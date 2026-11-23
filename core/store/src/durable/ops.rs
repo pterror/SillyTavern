@@ -180,7 +180,7 @@ fn mark<K: Staging>(tx: &mut Tx<'_, K>, pos: u64, node: NodeId, e: EntityId) {
     tx.hold(Holder::Entity(e));
 }
 
-fn comp_at(b: &[u8]) -> Result<Option<Name>> {
+pub fn comp_at(b: &[u8]) -> Result<Option<Name>> {
     match b.first() {
         Some(0) => Ok(None),
         Some(1) => {
@@ -356,19 +356,7 @@ fn op_node<K: Staging>(tx: &mut Tx<'_, K>, parents: &[NodeId]) -> Result<NodeId>
     let sides = tx.add_node(id, parents, pos)?;
     tx.hold(Holder::Node(id));
     if parents.len() > 1 {
-        let mut dirty = Vec::new();
-        for s in sides {
-            for (k, _) in tx.all(&keys::nodecells(s))? {
-                let prefix = keys::nodecells(s).len();
-                let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
-                dirty.push((e, comp_at(&k[prefix + 8..])?, id));
-            }
-        }
-        dirty.sort();
-        dirty.dedup();
-        for (e, c, m) in &dirty {
-            tx.put(keys::emerge(*e, c.as_deref(), *m), &[]);
-        }
+        let dirty = tx.merge_cells(id, &sides)?;
         tx.derive(dirty)?;
     }
     tx.report(&Step::Node(parents.to_vec()), vec![], pos)?;
@@ -413,16 +401,16 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
         let mut cells = Vec::new();
         for (k, _) in tx.all(&keys::compes(c))? {
             let e = EntityId(u64_of(&k[k.len() - 8..])?);
-            for x in tx.sum(e)?.nodes(c) {
-                cells.push((e, *x));
+            for x in tx.cell_nodes(e, c)? {
+                cells.push((e, x));
             }
         }
         let mut plans = Vec::new();
         for (e, x) in &cells {
             plans.push((*e, *x, tx.current_plan(*e, c, *x)?));
         }
-        for (e, x, plan) in plans {
-            if let Some(lo) = tx.apply_current(e, c, x, plan)? {
+        for (e, _, plan) in plans {
+            if let Some(lo) = tx.apply_current(c, plan)? {
                 rewrites.push((e, Some(c.clone()), lo));
             }
         }
@@ -517,7 +505,7 @@ fn op_squash<K: Staging>(
     let drop: BTreeSet<u64> = run.iter().map(|r| r.0).filter(|p| Some(*p) != keep).collect();
     tx.remove_recs(&drop)?;
     if let Some((k, at, whole, ver)) = fixed {
-        tx.fix(keys::cell(entity, c, node, k), k, at, whole, ver)?;
+        tx.fix(k, at, whole, ver)?;
     }
     let pos = tx.take_pos()?;
     mark(tx, pos, node, entity);
@@ -567,10 +555,8 @@ fn op_purge<K: Staging>(
         under = tx.under(n)?;
         for x in &under {
             gone_nodes.insert(*x);
-            for (k, _) in tx.all(&keys::nodecells(*x))? {
-                let prefix = keys::nodecells(*x).len();
-                let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
-                let ps = match comp_at(&k[prefix + 8..])? {
+            for (e, c) in tx.changed_at(*x)? {
+                let ps = match c {
                     Some(c) => tx.writes_at(e, &c, *x)?,
                     None => tx.dels_at(e, *x)?,
                 };
@@ -593,9 +579,15 @@ fn op_purge<K: Staging>(
     }
     let mut held_at: Vec<(NodeId, EntityId)> = Vec::new();
     for x in &under {
-        for (k, _) in tx.all(&keys::xcells(*x))? {
-            held_at.push((*x, EntityId(u64_of(&k[k.len() - 8..])?)));
+        for e in tx.deciding_at(*x)? {
+            held_at.push((*x, e));
         }
+    }
+    for (x, e) in &held_at {
+        tx.forget_rows_at(*e, *x)?;
+    }
+    for x in &under {
+        tx.forget_node_cells(*x)?;
     }
     tx.remove_recs(&gone_recs)?;
     for p in &markers {
@@ -619,12 +611,6 @@ fn op_purge<K: Staging>(
     let pos = tx.take_pos()?;
     tx.hold(Holder::Kept);
     tx.report(&Step::Reset, vec![], pos)?;
-    for (x, e) in &held_at {
-        for c in tx.comps_of(*e)? {
-            tx.derive_cell(*e, &c, *x)?;
-        }
-        tx.forget_cell(*e, *x)?;
-    }
     let mut rewrites = Vec::new();
     for (e, lo) in &ents {
         rewrites.push((*e, None, (*lo).min(pos)));
@@ -779,7 +765,7 @@ impl Run for Facts<'_> {
 // ---------------------------------------------------------------- records
 
 /// The version of the records' format.
-const VERSION: u8 = 7;
+const VERSION: u8 = 8;
 
 fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
     match ns {

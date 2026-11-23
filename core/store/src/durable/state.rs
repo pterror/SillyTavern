@@ -21,6 +21,8 @@ pub struct Meta {
     pub elems: u64,
     pub lists: u64,
     pub idxs: u64,
+    /// The next id of a first-parent path of the graph.
+    pub paths: u64,
 }
 
 impl Meta {
@@ -32,6 +34,7 @@ impl Meta {
             elems: 1,
             lists: 1,
             idxs: 1,
+            paths: 1,
             ..Default::default()
         }
     }
@@ -48,6 +51,7 @@ impl Meta {
             self.elems,
             self.lists,
             self.idxs,
+            self.paths,
         ] {
             w.var(v);
         }
@@ -66,6 +70,7 @@ impl Meta {
             elems: r.var()?,
             lists: r.var()?,
             idxs: r.var()?,
+            paths: r.var()?,
         })
     }
 }

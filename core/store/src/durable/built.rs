@@ -2,7 +2,6 @@
 //! a commit of its rows), kept current like declared ones from then on, and dropped when they need more rows than
 //! the store gives them. A dropped index leaves the registry at once; its rows are swept in bounded steps.
 
-use std::collections::BTreeSet;
 
 use super::codec::u64_of;
 use super::disk::{Keys, Staging};
@@ -107,10 +106,8 @@ impl<K: Keys> Tx<'_, K> {
             if let Some((c, mut r)) = rebuild
                 && since.is_none_or(|s| r.since < s)
             {
-                let from = keys::ent(EntityId(r.done.map_or(0, |d| d.0 + 1)));
-                match self.first_in(&from, &keys::table(keys::ENT).1)? {
-                    Some((k, _)) => {
-                        let e = EntityId(u64_of(&k[1..9])?);
+                match self.next_with(Some(&c), r.done)? {
+                    Some(e) => {
                         self.rebuild_entity(&c, &r, e)?;
                         r.done = Some(e);
                         self.put_enc(keys::rebuild(&c), &r);
@@ -126,12 +123,8 @@ impl<K: Keys> Tx<'_, K> {
             }
             let Some(id) = built else { break };
             let done = self.built_state(id).unwrap().done;
-            let from = keys::ent(EntityId(done.map_or(0, |d| d.0 + 1)));
-            let next = match self.first_in(&from, &keys::table(keys::ENT).1)? {
-                Some((k, _)) => Some(EntityId(u64_of(&k[1..9])?)),
-                None => None,
-            };
-            match next {
+            let comp = self.reg.ix[&id].comp.clone();
+            match self.next_with(comp.as_deref(), done)? {
                 Some(e) => {
                     self.read_into(id, e)?;
                     let b = self.registry().ix.get_mut(&id).unwrap().built.as_mut().unwrap();
@@ -149,26 +142,16 @@ impl<K: Keys> Tx<'_, K> {
         Ok(self.building())
     }
 
-    /// Reads one entity's rows, at every node that holds rows for it, into the index `id`.
-    fn read_into(&mut self, id: u64, e: EntityId) -> Result<()>
-    where
-        K: Staging,
-    {
-        let ix = self.reg.ix[&id].clone();
-        match (&ix.comp, ix.index.as_ref().unwrap()) {
-            (None, Index::Order(_)) => self.order_rows(id, e, None),
-            (Some(c), i) => {
-                let pid = self.presence_id(c);
-                let mut nodes: BTreeSet<NodeId> = self.row_nodes(pid, e)?.into_iter().collect();
-                nodes.extend(self.cell_nodes(e, c)?);
-                for x in nodes {
-                    let vals = self.row_values(e, c, x)?;
-                    let keys = self.keys_for(i, &vals)?;
-                    self.set_rows(id, e, x, keys, false)?;
-                }
-                Ok(())
-            }
-            _ => Err(super::codec::corrupt("a built index of no component")),
+    /// The first entity after `done` with a change to `c`, or with any change for none.
+    fn next_with(&self, c: Option<&str>, done: Option<EntityId>) -> Result<Option<EntityId>> {
+        let after = done.map_or(0, |d| d.0 + 1);
+        let (from, end) = match c {
+            Some(c) => (keys::compe(c, EntityId(after)), super::codec::prefix_end(&keys::compes(c))),
+            None => (keys::ent(EntityId(after)), keys::table(keys::ENT).1),
+        };
+        match self.first_in(&from, &end)? {
+            Some((k, _)) => Ok(Some(EntityId(u64_of(&k[k.len() - 8..])?))),
+            None => Ok(None),
         }
     }
 
@@ -217,7 +200,7 @@ impl<K: Keys> Tx<'_, K> {
         let (s, e) = keys::table(keys::DROPPED);
         for (k, _) in self.scan(&s, &e, 16, false)? {
             let id = u64_of(&k[1..9])?;
-            for prefix in [keys::rows(id), keys::backs(id)] {
+            for prefix in [keys::rows(id), keys::hists(id), keys::ekeys_all(id), keys::counts(id)] {
                 let page = self.scan_prefix(&prefix, left, false)?;
                 left -= page.len();
                 for (rk, _) in page {

@@ -44,6 +44,10 @@ pub trait Keys {
     fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), Fault>;
     /// The record at `pos`, a position this read has reached; `None` once it was released.
     fn read_record(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault>;
+    /// The part at `pos`, which history keeps: a change whose entry is still there, never released.
+    fn read_part(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault> {
+        self.read_record(pos)
+    }
     /// The record of no position at `at`, while a commit's [`Staging::hold`] keeps it.
     fn read_held(&self, at: RecordAt) -> Result<Option<Vec<u8>>, Fault>;
     /// Calls `f` with each position's part after `pos` in position order, released ones left out, until it returns
@@ -62,6 +66,9 @@ pub trait Staging: Keys {
         self.put_with(key, value.len(), |b| b.copy_from_slice(value));
     }
     fn del(&mut self, key: &[u8]);
+    /// Adds `n` to the count at `key`, which reads as [`counter_of`](super::codec::counter_of) decodes it: a fold
+    /// the engine makes on read, so no write reads the count first.
+    fn add(&mut self, key: &[u8], n: i64);
     /// Releases the record at `pos`, `len` bytes long: history no longer holds anything of it, and nothing reads it
     /// again. `tag` (0 for none) names what it held, for [`Staging::purge_tagged`].
     fn release(&mut self, pos: u64, len: u64, tag: u64);

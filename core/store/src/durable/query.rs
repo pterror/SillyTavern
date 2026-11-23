@@ -1,15 +1,17 @@
-//! Queries, read from indexes: candidates from the rows that cover the condition at the node (filtered by
-//! ancestry), each checked on its values there. An unordered query streams its candidates in entity order and stops
-//! once its page is full; an order is walked off the index that serves it. As of a past position, the rows are
-//! those of the indexes declared then, with the positions they held between.
+//! Queries, read from index rows alone. A condition becomes streams of entities in id order: a key's entities at
+//! the node (each decided by its nearest row on the node's first-parent ancestry), unions, intersections driven by
+//! the part with the fewest rows, differences for `not`, and checks of one entity's keys for conditions that range
+//! over them. An order is walked off the index that serves it, a key at a time. A page reads what it gives and the
+//! rows it passes over, and holds nothing else.
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::BTreeSet;
 
 use super::cells::View;
-use super::codec::{list_prefix, prefix_end, sort_key, u64_of, value_bytes, value_of};
+use super::codec::{list_prefix, prefix_end, u64_of, value_bytes, value_of};
 use super::disk::Keys;
+use super::graph::Seg;
 use super::keys;
-use super::rows::PRESENT;
+use super::rows::{PRESENT, get_keys, get_row};
 use super::state::Kind;
 use super::tx::Tx;
 use crate::interface::*;
@@ -84,159 +86,6 @@ impl<K: Keys> Declared for Then<'_, '_, K> {
     }
 }
 
-/// Entities in id order after a point, each once.
-enum Src {
-    /// The rows of one key of an index, in entity order; as of a past position, its current rows from then or its
-    /// closed rows that held then.
-    Key {
-        start: Vec<u8>,
-        end: Vec<u8>,
-        buf: VecDeque<(EntityId, NodeId)>,
-        batch: usize,
-        done: bool,
-        past: Option<(u64, bool)>,
-    },
-    Set(std::collections::btree_set::IntoIter<EntityId>),
-    Union(Vec<(Src, Option<EntityId>)>),
-    /// Every entity some change has been made to.
-    All {
-        at: Vec<u8>,
-        done: bool,
-    },
-}
-
-fn row_tail(k: &[u8]) -> Result<(EntityId, NodeId)> {
-    let n = k.len();
-    Ok((EntityId(u64_of(&k[n - 16..n - 8])?), NodeId(u64_of(&k[n - 8..])?)))
-}
-
-/// The rows of a key read into a buffer at once: first as many as a page of a few rows takes, then twice the last
-/// read each time, up to the most.
-const FIRST_ROWS: usize = 32;
-const MOST_ROWS: usize = 256;
-
-/// Reads the next rows of a key into `buf` when it is empty: current rows (their value the position they hold
-/// from), or closed ones (their key ending in the position they held from, their value the one they held until).
-fn fill<K: Keys>(
-    tx: &Tx<'_, K>,
-    start: &mut Vec<u8>,
-    end: &[u8],
-    buf: &mut VecDeque<(EntityId, NodeId)>,
-    batch: &mut usize,
-    done: &mut bool,
-    past: Option<(u64, bool)>,
-) -> Result<()> {
-    while buf.is_empty() && !*done {
-        let want = *batch;
-        *batch = (want * 2).min(MOST_ROWS);
-        let mut read = 0;
-        let mut last = None;
-        let mut bad = None;
-        tx.visit(start, end, false, |k, v| {
-            read += 1;
-            let n = k.len();
-            let row = match past {
-                None => row_tail(k).map(Some),
-                Some((at, false)) => u64_of(v).and_then(|from| (from <= at).then(|| row_tail(k)).transpose()),
-                Some((at, true)) => u64_of(&k[n - 8..]).and_then(|from| {
-                    let to = u64_of(v)?;
-                    (from <= at && at < to).then(|| row_tail(&k[..n - 8])).transpose()
-                }),
-            };
-            match row {
-                Ok(Some(r)) => buf.push_back(r),
-                Ok(None) => {}
-                Err(e) => {
-                    bad = Some(e);
-                    return false;
-                }
-            }
-            if read == want {
-                last = Some(k.to_vec());
-            }
-            read < want
-        })?;
-        if let Some(e) = bad {
-            return Err(e);
-        }
-        *done = read < want;
-        if let Some(mut k) = last {
-            k.push(0);
-            *start = k;
-        }
-    }
-    Ok(())
-}
-
-impl Src {
-    fn next<K: Keys>(&mut self, tx: &Tx<'_, K>, n: NodeId) -> Result<Option<EntityId>> {
-        match self {
-            Src::Key {
-                start,
-                end,
-                buf,
-                batch,
-                done,
-                past,
-            } => loop {
-                fill(tx, start, end, buf, batch, done, *past)?;
-                let Some((e, x)) = buf.pop_front() else { return Ok(None) };
-                let mut hit = tx.is_ancestor(x, n)?;
-                loop {
-                    fill(tx, start, end, buf, batch, done, *past)?;
-                    match buf.front() {
-                        Some((f, y)) if *f == e => {
-                            let y = *y;
-                            buf.pop_front();
-                            if !hit {
-                                hit = tx.is_ancestor(y, n)?;
-                            }
-                        }
-                        _ => break,
-                    }
-                }
-                if hit {
-                    return Ok(Some(e));
-                }
-            },
-            Src::Set(it) => Ok(it.next()),
-            Src::Union(parts) => {
-                for (s, head) in parts.iter_mut() {
-                    if head.is_none() {
-                        *head = s.next(tx, n)?;
-                    }
-                }
-                let Some(min) = parts.iter().filter_map(|p| p.1).min() else {
-                    return Ok(None);
-                };
-                for (_, head) in parts.iter_mut() {
-                    if *head == Some(min) {
-                        *head = None;
-                    }
-                }
-                Ok(Some(min))
-            }
-            Src::All { at, done } => {
-                if *done {
-                    return Ok(None);
-                }
-                let (_, end) = keys::table(keys::ENT);
-                match tx.first_in(at, &end)? {
-                    Some((k, _)) => {
-                        let e = u64_of(&k[1..9])?;
-                        *at = keys::ent(EntityId(e + 1));
-                        Ok(Some(EntityId(e)))
-                    }
-                    None => {
-                        *done = true;
-                        Ok(None)
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// What a query reads: at a node, as of a position when it is past, through a scope.
 pub struct Q<'s> {
     pub n: NodeId,
@@ -244,13 +93,269 @@ pub struct Q<'s> {
     pub scope: &'s Scope,
 }
 
-impl Q<'_> {
-    fn view<K: Keys>(&self, tx: &Tx<'_, K>) -> View {
-        View::asof(self.past.unwrap_or(tx.last))
+/// Where a query reads rows: the stretches of its node's first-parent ancestry, nearest first, as of a position.
+struct At<'t, 'a, K: Keys> {
+    tx: &'t Tx<'a, K>,
+    segs: Vec<Seg>,
+    at: u64,
+    past: bool,
+}
+
+/// The entity and depth at the end of a row's key, and the position a closed row held from, when `closed`.
+fn row_tail(k: &[u8], closed: bool) -> Result<(EntityId, u32)> {
+    let n = k.len() - if closed { 8 } else { 0 };
+    Ok((EntityId(u64_of(&k[n - 16..n - 8])?), u64_of(&k[n - 8..n])? as u32))
+}
+
+impl<K: Keys> At<'_, '_, K> {
+    /// The first entity from `from` with a row of `key` in index `id` at a depth of `seg` the query reads, holding
+    /// as of its position.
+    fn first_on(&self, id: u64, seg: Seg, key: &[u8], from: EntityId) -> Result<Option<EntityId>> {
+        let mut best: Option<EntityId> = None;
+        for closed in [false, true] {
+            if closed && !self.past {
+                continue;
+            }
+            let base = if closed {
+                keys::hists_of(id, seg.path, key)
+            } else {
+                keys::rows_of(id, seg.path, key)
+            };
+            let mut start = base.clone();
+            start.extend_from_slice(&from.0.to_be_bytes());
+            let mut end = prefix_end(&base);
+            if let Some(b) = best {
+                end = base.clone();
+                end.extend_from_slice(&b.0.to_be_bytes());
+            }
+            let at = self.at;
+            let mut found = None;
+            let mut bad = None;
+            self.tx.visit(&start, &end, false, |k, v| {
+                let held = row_tail(k, closed).and_then(|(e, d)| {
+                    if d > seg.cut {
+                        return Ok(None);
+                    }
+                    let (_, pos) = get_row(v)?;
+                    let ok = if closed {
+                        u64_of(&k[k.len() - 8..])? <= at && at < pos
+                    } else {
+                        pos <= at
+                    };
+                    Ok(ok.then_some(e))
+                });
+                match held {
+                    Ok(Some(e)) => {
+                        found = Some(e);
+                        false
+                    }
+                    Ok(None) => true,
+                    Err(err) => {
+                        bad = Some(err);
+                        false
+                    }
+                }
+            })?;
+            if let Some(e) = bad {
+                return Err(e);
+            }
+            if let Some(e) = found {
+                best = Some(best.map_or(e, |b| b.min(e)));
+            }
+        }
+        Ok(best)
+    }
+
+    /// The sign of the nearest row of `key` for `e` in index `id` on `seg`, holding as of the query's position.
+    fn nearest_on(&self, id: u64, seg: Seg, key: &[u8], e: EntityId) -> Result<Option<(u32, bool)>> {
+        let mut best: Option<(u32, bool)> = None;
+        let lo = keys::row(id, seg.path, key, e, 0);
+        let hi = keys::row(id, seg.path, key, e, seg.cut.saturating_add(1));
+        let end = if seg.cut == u32::MAX { prefix_end(&lo[..lo.len() - 8]) } else { hi };
+        let at = self.at;
+        let mut bad = None;
+        self.tx.visit(&lo, &end, true, |k, v| {
+            match (row_tail(k, false), get_row(v)) {
+                (Ok((_, d)), Ok((s, from))) => {
+                    if from <= at {
+                        best = Some((d, s));
+                        return false;
+                    }
+                    true
+                }
+                (Err(err), _) | (_, Err(err)) => {
+                    bad = Some(err);
+                    false
+                }
+            }
+        })?;
+        if let Some(e) = bad {
+            return Err(e);
+        }
+        if self.past {
+            let base = keys::hists_of(id, seg.path, key);
+            let mut start = base.clone();
+            start.extend_from_slice(&e.0.to_be_bytes());
+            let end = prefix_end(&start);
+            self.tx.visit(&start, &end, false, |k, v| {
+                match (row_tail(k, true), get_row(v), u64_of(&k[k.len() - 8..])) {
+                    (Ok((_, d)), Ok((s, to)), Ok(from)) => {
+                        if d <= seg.cut && from <= at && at < to && best.is_none_or(|b| d > b.0) {
+                            best = Some((d, s));
+                        }
+                        true
+                    }
+                    (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
+                        bad = Some(err);
+                        false
+                    }
+                }
+            })?;
+            if let Some(e) = bad {
+                return Err(e);
+            }
+        }
+        Ok(best)
+    }
+
+    /// Whether `e` has `key` in index `id` at the node: its nearest row says so.
+    fn has_key(&self, id: u64, key: &[u8], e: EntityId) -> Result<bool> {
+        for s in &self.segs {
+            if let Some((_, sign)) = self.nearest_on(id, *s, key, e)? {
+                return Ok(sign);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The first entity from `from` that has `key` in index `id` at the node.
+    fn key_from(&self, id: u64, key: &[u8], mut from: EntityId) -> Result<Option<EntityId>> {
+        loop {
+            let mut cand: Option<EntityId> = None;
+            for s in &self.segs {
+                if let Some(e) = self.first_on(id, *s, key, from)? {
+                    cand = Some(cand.map_or(e, |c| c.min(e)));
+                }
+            }
+            let Some(e) = cand else { return Ok(None) };
+            if self.has_key(id, key, e)? {
+                return Ok(Some(e));
+            }
+            from = EntityId(e.0 + 1);
+        }
+    }
+
+    /// The entity's keys in index `id` at the node: those of the nearest node deciding them.
+    fn entity_keys(&self, id: u64, e: EntityId) -> Result<BTreeSet<Vec<u8>>> {
+        for s in &self.segs {
+            let lo = keys::ekeys_path(id, e, s.path);
+            let mut depth = s.cut;
+            loop {
+                let hi = keys::ekeys(id, e, s.path, depth, self.at.saturating_add(1));
+                let Some((k, v)) = self.tx.last_in(&lo, &hi)? else { break };
+                let n = k.len();
+                let d = u64_of(&k[n - 16..n - 8])? as u32;
+                if u64_of(&k[n - 8..])? <= self.at {
+                    return get_keys(&v);
+                }
+                depth = d;
+            }
+        }
+        Ok(BTreeSet::new())
     }
 }
 
-impl<K: Keys> Tx<'_, K> {
+/// A range of keys in their byte order, the end excluded.
+#[derive(Clone, Debug)]
+struct Span {
+    lo: Vec<u8>,
+    hi: Vec<u8>,
+}
+
+impl Span {
+    fn holds(&self, k: &[u8]) -> bool {
+        self.lo.as_slice() <= k && k < self.hi.as_slice()
+    }
+}
+
+/// Entities in id order.
+enum Src {
+    Nothing,
+    Is(EntityId),
+    Key { id: u64, key: Vec<u8> },
+    Any(Vec<Src>),
+    /// Its first part drives; each entity it gives is sought in the rest.
+    All(Vec<Src>),
+    Not(Box<Src>, Box<Src>),
+    /// What `base` gives whose keys in index `id` fall in `span`.
+    Range { base: Box<Src>, id: u64, span: Span },
+}
+
+impl Src {
+    fn seek<K: Keys>(&self, at: &At<'_, '_, K>, from: EntityId) -> Result<Option<EntityId>> {
+        match self {
+            Src::Nothing => Ok(None),
+            Src::Is(e) => Ok((*e >= from).then_some(*e)),
+            Src::Key { id, key } => at.key_from(*id, key, from),
+            Src::Any(parts) => {
+                let mut best: Option<EntityId> = None;
+                for p in parts {
+                    if let Some(e) = p.seek(at, from)? {
+                        best = Some(best.map_or(e, |b| b.min(e)));
+                    }
+                }
+                Ok(best)
+            }
+            Src::All(parts) => {
+                let Some((first, rest)) = parts.split_first() else { return Ok(None) };
+                let mut x = from;
+                'next: loop {
+                    let Some(e) = first.seek(at, x)? else { return Ok(None) };
+                    x = e;
+                    for p in rest {
+                        match p.seek(at, x)? {
+                            None => return Ok(None),
+                            Some(y) if y == x => {}
+                            Some(y) => {
+                                x = y;
+                                continue 'next;
+                            }
+                        }
+                    }
+                    return Ok(Some(x));
+                }
+            }
+            Src::Not(all, not) => {
+                let mut x = from;
+                loop {
+                    let Some(e) = all.seek(at, x)? else { return Ok(None) };
+                    if not.seek(at, e)? != Some(e) {
+                        return Ok(Some(e));
+                    }
+                    x = EntityId(e.0 + 1);
+                }
+            }
+            Src::Range { base, id, span } => {
+                let mut x = from;
+                loop {
+                    let Some(e) = base.seek(at, x)? else { return Ok(None) };
+                    if at.entity_keys(*id, e)?.iter().any(|k| span.holds(k)) {
+                        return Ok(Some(e));
+                    }
+                    x = EntityId(e.0 + 1);
+                }
+            }
+        }
+    }
+}
+
+/// A stream and how many rows it may give, which orders a conjunction's parts.
+struct Plan {
+    src: Src,
+    rows: u64,
+}
+
+impl<'a, K: Keys> Tx<'a, K> {
     fn ix_id(&self, c: &str, i: &Index, past: bool) -> Option<u64> {
         let declared = self.reg.find(Kind::Declared, Some(c), Some(i));
         if past {
@@ -269,153 +374,90 @@ impl<K: Keys> Tx<'_, K> {
         }
     }
 
-    /// The entities with rows of index `id` in `[start, end)` at or above the query's node, as of its position.
-    fn rows_in(&self, q: &Q, id: u64, start: &[u8], end: &[u8], from: Option<EntityId>) -> Result<BTreeSet<EntityId>> {
-        let mut out = BTreeSet::new();
-        let mut seen: HashSet<(EntityId, NodeId)> = HashSet::new();
-        let mut add = |tx: &Tx<'_, K>, e: EntityId, x: NodeId, out: &mut BTreeSet<EntityId>| -> Result<()> {
-            if from.is_some_and(|f| e <= f) || out.contains(&e) || !seen.insert((e, x)) {
-                return Ok(());
-            }
-            if tx.is_ancestor(x, q.n)? {
-                out.insert(e);
-            }
-            Ok(())
-        };
-        let (rs, re) = (
-            keys::K::t(keys::ROW).u(id).b(start).k(),
-            keys::K::t(keys::ROW).u(id).b(end).k(),
-        );
-        let mut at = rs;
-        loop {
-            let batch = self.scan(&at, &re, 256, false)?;
-            for (k, v) in &batch {
-                if q.past.is_some_and(|p| u64_of(v).is_ok_and(|f| f > p)) {
-                    continue;
-                }
-                let (e, x) = row_tail(k)?;
-                add(self, e, x, &mut out)?;
-            }
-            if batch.len() < 256 {
-                break;
-            }
-            at = batch.last().unwrap().0.clone();
-            at.push(0);
-        }
-        if let Some(p) = q.past {
-            let (hs, he) = (
-                keys::K::t(keys::HIST).u(id).b(start).k(),
-                keys::K::t(keys::HIST).u(id).b(end).k(),
-            );
-            let mut at = hs;
-            loop {
-                let batch = self.scan(&at, &he, 256, false)?;
-                for (k, v) in &batch {
-                    let n = k.len();
-                    let from_pos = u64_of(&k[n - 8..])?;
-                    let to = u64_of(v)?;
-                    if from_pos <= p && p < to {
-                        let e = EntityId(u64_of(&k[n - 24..n - 16])?);
-                        let x = NodeId(u64_of(&k[n - 16..n - 8])?);
-                        add(self, e, x, &mut out)?;
-                    }
-                }
-                if batch.len() < 256 {
-                    break;
-                }
-                at = batch.last().unwrap().0.clone();
-                at.push(0);
-            }
-        }
-        Ok(out)
-    }
-
-    fn key_src(&self, q: &Q, id: u64, key: &[u8], from: Option<EntityId>) -> Result<Src> {
-        let rows = |tag: u8, past: Option<(u64, bool)>| {
-            let prefix = keys::K::t(tag).u(id).b(key).k();
-            let start = match from {
-                Some(f) => keys::K::t(tag).u(id).b(key).u(f.0 + 1).k(),
-                None => prefix.clone(),
-            };
-            Src::Key {
-                start,
-                end: prefix_end(&prefix),
-                buf: VecDeque::new(),
-                batch: FIRST_ROWS,
-                done: false,
-                past,
-            }
-        };
-        Ok(match q.past {
-            None => rows(keys::ROW, None),
-            Some(p) => Src::Union(vec![
-                (rows(keys::ROW, Some((p, false))), None),
-                (rows(keys::HIST, Some((p, true))), None),
-            ]),
+    fn key_plan(&self, id: u64, key: Vec<u8>) -> Result<Plan> {
+        let rows = self.key_count(id, &key)?;
+        Ok(Plan {
+            src: Src::Key { id, key },
+            rows,
         })
     }
 
-    /// Entities that may match `cond` at the query's node, from the indexes alone, in entity order after `from`;
-    /// `None` where they can't say.
-    fn cands(&self, q: &Q, cond: &Cond, d: &dyn Declared, from: Option<EntityId>) -> Result<Option<Src>> {
-        let past = q.past.is_some();
-        let rows_for = |tx: &Tx<'_, K>, f: &Field| -> Option<(u64, bool)> {
-            d.indexes(&f.component).into_iter().find_map(|i| match &i {
-                Index::Ordered(k) if *k == f.key => tx.ix_id(&f.component, &i, past).map(|id| (id, false)),
-                Index::Composite(ks) if ks.first() == Some(&f.key) => {
-                    tx.ix_id(&f.component, &i, past).map(|id| (id, true))
-                }
-                _ => None,
-            })
-        };
-        let by_index = |tx: &Tx<'_, K>, c: &str, i: &Index| -> Option<u64> {
-            d.indexes(c).contains(i).then(|| tx.ix_id(c, i, past)).flatten()
-        };
-        let eq = |tx: &Tx<'_, K>, id: u64, composite: bool, v: &Value| -> Result<Src> {
-            if composite {
-                let p = list_prefix(std::slice::from_ref(v));
-                Ok(Src::Set(tx.rows_in(q, id, &p, &prefix_end(&p), from)?.into_iter()))
-            } else {
-                tx.key_src(q, id, &value_bytes(v), from)
+    fn presence_plan(&self, c: &str) -> Result<Plan> {
+        match self.reg.find(Kind::Presence, Some(c), None) {
+            Some(id) => self.key_plan(id, PRESENT.to_vec()),
+            None => Ok(Plan {
+                src: Src::Nothing,
+                rows: 0,
+            }),
+        }
+    }
+
+    /// The index serving `=`, `in` and comparisons on the field, and whether it is a composite one starting with it.
+    fn field_index(&self, f: &Field, d: &dyn Declared, past: bool) -> Option<(u64, bool)> {
+        d.indexes(&f.component).into_iter().find_map(|i| match &i {
+            Index::Ordered(k) if *k == f.key => self.ix_id(&f.component, &i, past).map(|id| (id, false)),
+            Index::Composite(ks) if ks.first() == Some(&f.key) => {
+                self.ix_id(&f.component, &i, past).map(|id| (id, true))
             }
-        };
+            _ => None,
+        })
+    }
+
+    fn range_plan(&self, c: &str, id: u64, span: Span) -> Result<Plan> {
+        let base = self.presence_plan(c)?;
+        Ok(Plan {
+            rows: base.rows,
+            src: Src::Range {
+                base: Box::new(base.src),
+                id,
+                span,
+            },
+        })
+    }
+
+    /// The stream of what `cond` holds for, from the indexes alone; `None` where none serves a part of it.
+    fn plan(&self, cond: &Cond, d: &dyn Declared, past: bool) -> Result<Option<Plan>> {
+        let by_index =
+            |tx: &Self, c: &str, i: &Index| -> Option<u64> { d.indexes(c).contains(i).then(|| tx.ix_id(c, i, past)).flatten() };
         Ok(Some(match cond {
-            Cond::Has(c) => {
-                let Some(pid) = self.reg.find(Kind::Presence, Some(c), None) else {
-                    return Ok(Some(Src::Set(BTreeSet::new().into_iter())));
-                };
-                self.key_src(q, pid, PRESENT, from)?
-            }
-            Cond::Is(e) => Src::Set(
-                if from.is_none_or(|f| *e > f) {
-                    BTreeSet::from([*e])
-                } else {
-                    BTreeSet::new()
-                }
-                .into_iter(),
-            ),
+            Cond::Has(c) => self.presence_plan(c)?,
+            Cond::Is(e) => Plan {
+                src: Src::Is(*e),
+                rows: 1,
+            },
             Cond::Eq(f, v) => {
-                let Some((id, comp)) = rows_for(self, f) else {
-                    return Ok(None);
-                };
-                eq(self, id, comp, v)?
+                let Some((id, composite)) = self.field_index(f, d, past) else { return Ok(None) };
+                if composite {
+                    let p = list_prefix(std::slice::from_ref(v));
+                    self.range_plan(
+                        &f.component,
+                        id,
+                        Span {
+                            hi: prefix_end(&p),
+                            lo: p,
+                        },
+                    )?
+                } else {
+                    self.key_plan(id, value_bytes(v))?
+                }
             }
             Cond::In(f, vs) => {
-                let Some((id, comp)) = rows_for(self, f) else {
-                    return Ok(None);
-                };
                 let mut parts = Vec::new();
+                let mut rows = 0u64;
                 for v in vs {
-                    parts.push((eq(self, id, comp, v)?, None));
+                    let Some(p) = self.plan(&Cond::Eq(f.clone(), v.clone()), d, past)? else { return Ok(None) };
+                    rows = rows.saturating_add(p.rows);
+                    parts.push(p.src);
                 }
-                Src::Union(parts)
+                Plan {
+                    src: Src::Any(parts),
+                    rows,
+                }
             }
             Cond::Cmp(f, op, v) => {
-                let Some((id, comp)) = rows_for(self, f) else {
-                    return Ok(None);
-                };
+                let Some((id, composite)) = self.field_index(f, d, past) else { return Ok(None) };
                 let kind = value_bytes(v)[0];
-                let (lo, hi) = if comp {
+                let (lo, hi) = if composite {
                     let mut lo = vec![6u8];
                     let mut hi = vec![6u8];
                     match op {
@@ -435,64 +477,188 @@ impl<K: Keys> Tx<'_, K> {
                         Ordering::Lt | Ordering::Le => (vec![kind], prefix_end(&value_bytes(v))),
                     }
                 };
-                Src::Set(self.rows_in(q, id, &lo, &hi, from)?.into_iter())
+                let p = self.range_plan(&f.component, id, Span { lo, hi })?;
+                let exact = Cond::Cmp(f.clone(), *op, v.clone());
+                return Ok(Some(self.exact_cmp(p, &exact)));
             }
-            Cond::To(f, id) => {
-                let Some(ix) = by_index(self, &f.component, &Index::Relation(f.key.clone())) else {
-                    return Ok(None);
-                };
-                self.key_src(q, ix, &value_bytes(&id.value()), from)?
+            Cond::To(f, e) => {
+                let Some(id) = by_index(self, &f.component, &Index::Relation(f.key.clone())) else { return Ok(None) };
+                self.key_plan(id, value_bytes(&e.value()))?
             }
             Cond::Words(f, text) => {
-                let Some(ix) = by_index(self, &f.component, &Index::Text(f.key.clone())) else {
-                    return Ok(None);
-                };
-                match rules::words(text).into_iter().next() {
-                    Some(w) => self.key_src(q, ix, &value_bytes(&Value::Str(w.into())), from)?,
-                    None => return self.cands(q, &Cond::Has(f.component.clone()), d, from),
+                let Some(id) = by_index(self, &f.component, &Index::Text(f.key.clone())) else { return Ok(None) };
+                let ws = rules::words(text);
+                if ws.is_empty() {
+                    return Ok(Some(self.key_plan(id, super::rows::TEXT.to_vec())?));
+                }
+                let mut parts = Vec::new();
+                for w in ws {
+                    parts.push(self.key_plan(id, value_bytes(&Value::Str(w.into())))?);
+                }
+                parts.sort_by_key(|p| p.rows);
+                Plan {
+                    rows: parts[0].rows,
+                    src: Src::All(parts.into_iter().map(|p| p.src).collect()),
                 }
             }
             Cond::All(cs) => {
-                for c in cs {
-                    if let Some(s) = self.cands(q, c, d, from)? {
-                        return Ok(Some(s));
-                    }
-                }
-                return Ok(None);
-            }
-            Cond::Any(cs) => {
                 let mut parts = Vec::new();
                 for c in cs {
-                    match self.cands(q, c, d, from)? {
-                        Some(s) => parts.push((s, None)),
+                    match self.plan(c, d, past)? {
+                        Some(p) => parts.push(p),
                         None => return Ok(None),
                     }
                 }
-                Src::Union(parts)
+                if parts.is_empty() {
+                    return Ok(None);
+                }
+                parts.sort_by_key(|p| p.rows);
+                Plan {
+                    rows: parts[0].rows,
+                    src: Src::All(parts.into_iter().map(|p| p.src).collect()),
+                }
+            }
+            Cond::Any(cs) => {
+                let mut parts = Vec::new();
+                let mut rows = 0u64;
+                for c in cs {
+                    match self.plan(c, d, past)? {
+                        Some(p) => {
+                            rows = rows.saturating_add(p.rows);
+                            parts.push(p.src);
+                        }
+                        None => return Ok(None),
+                    }
+                }
+                Plan {
+                    src: Src::Any(parts),
+                    rows,
+                }
             }
             Cond::Op { component, func, arg } => {
                 let i = Index::Ordered(Key::Op {
                     func: func.clone(),
                     arg: arg.clone(),
                 });
-                let Some(ix) = by_index(self, component, &i) else {
-                    return Ok(None);
-                };
-                self.key_src(q, ix, &value_bytes(&Value::Bool(true)), from)?
+                let Some(id) = by_index(self, component, &i) else { return Ok(None) };
+                self.key_plan(id, value_bytes(&Value::Bool(true)))?
             }
-            Cond::Not(_) => return Ok(None),
+            Cond::Not(c) => {
+                let Some(inner) = self.plan(c, d, past)? else { return Ok(None) };
+                let all = self.universe_any()?;
+                Plan {
+                    rows: all.rows,
+                    src: Src::Not(Box::new(all.src), Box::new(inner.src)),
+                }
+            }
         }))
     }
 
-    fn all_src(from: Option<EntityId>) -> Src {
-        Src::All {
-            at: keys::ent(EntityId(from.map_or(0, |f| f.0 + 1))),
-            done: false,
+    /// A comparison's range in key order holds what the comparison does but for keys of other kinds, which compare
+    /// to nothing, and the bound itself for a strict one: both are left out of the range itself.
+    fn exact_cmp(&self, p: Plan, cond: &Cond) -> Plan {
+        let Cond::Cmp(_, op, v) = cond else { return p };
+        let Src::Range { base, id, span } = p.src else { return p };
+        let bound = value_bytes(v);
+        let span = match op {
+            Ordering::Gt => Span {
+                lo: prefix_end(&bound),
+                hi: span.hi,
+            },
+            Ordering::Lt if span.lo.first() == Some(&6) => {
+                let mut hi = list_prefix(std::slice::from_ref(v));
+                hi.truncate(hi.len());
+                Span { lo: span.lo, hi }
+            }
+            Ordering::Lt => Span { lo: span.lo, hi: bound },
+            _ => span,
+        };
+        Plan {
+            rows: p.rows,
+            src: Src::Range { base, id, span },
         }
     }
 
+    /// Every entity with a component at the node.
+    fn universe_any(&self) -> Result<Plan> {
+        match self.reg.find(Kind::Presence, None, None) {
+            Some(id) => self.key_plan(id, PRESENT.to_vec()),
+            None => Ok(Plan {
+                src: Src::Nothing,
+                rows: 0,
+            }),
+        }
+    }
+
+    /// Every entity with a component in the scope at the node.
+    fn universe(&self, scope: &Scope) -> Result<Plan> {
+        match &scope.components {
+            None => self.universe_any(),
+            Some(_) => {
+                let mut parts = Vec::new();
+                let mut rows = 0u64;
+                for (_, x) in self.reg.ix.iter() {
+                    if x.kind == Kind::Presence
+                        && let Some(c) = &x.comp
+                        && rules::covers(&scope.components, c)
+                    {
+                        let p = self.presence_plan(c)?;
+                        rows = rows.saturating_add(p.rows);
+                        parts.push(p.src);
+                    }
+                }
+                Ok(Plan {
+                    src: Src::Any(parts),
+                    rows,
+                })
+            }
+        }
+    }
+
+    /// What a query at `q` gives for `cond`: its plan, with the scope's entity condition and its components.
+    fn query_plan(&self, q: &Q, cond: &Cond, d: &dyn Declared) -> Result<Option<Src>> {
+        let past = q.past.is_some();
+        let Some(main) = self.plan(cond, d, past)? else { return Ok(None) };
+        let mut parts = vec![main];
+        let requires = match &q.scope.components {
+            None => self.requires_any(cond),
+            Some(_) => {
+                let mut ns = Vec::new();
+                rules::names(cond, &mut ns);
+                ns.iter().any(|c| rules::requires(cond, c) && rules::covers(&q.scope.components, c))
+            }
+        };
+        if !requires {
+            parts.push(self.universe(q.scope)?);
+        }
+        if let Some(s) = &q.scope.entities {
+            let Some(p) = self.plan(s, d, past)? else { return Ok(None) };
+            parts.push(p);
+        }
+        parts.sort_by_key(|p| p.rows);
+        Ok(Some(match parts.len() {
+            1 => parts.pop().unwrap().src,
+            _ => Src::All(parts.into_iter().map(|p| p.src).collect()),
+        }))
+    }
+
+    fn requires_any(&self, cond: &Cond) -> bool {
+        let mut ns = Vec::new();
+        rules::names(cond, &mut ns);
+        ns.iter().any(|c| rules::requires(cond, c))
+    }
+
+    fn at_of<'t>(&'t self, q: &Q) -> Result<At<'t, 'a, K>> {
+        Ok(At {
+            tx: self,
+            segs: self.segments(q.n)?.collect::<Result<_>>()?,
+            at: q.past.unwrap_or(self.last),
+            past: q.past.is_some(),
+        })
+    }
+
     /// A page of the query, its indexes ready: walked off the index serving its order, streamed in entity order
-    /// when it has none, or, as of a past position, gathered and sorted.
+    /// when it has none. As of a past position, a part no index declared then serves is checked on values.
     pub fn query_page(
         &self,
         q: &Q,
@@ -501,7 +667,6 @@ impl<K: Keys> Tx<'_, K> {
         after: Option<&(Vec<Value>, EntityId)>,
         limit: usize,
     ) -> Result<Page> {
-        let v = q.view(self);
         let page = |rows: Vec<(Vec<Value>, EntityId)>| {
             let next = (rows.len() > limit).then(|| rules::row_cursor(&rows[limit - 1].0, rows[limit - 1].1));
             Page {
@@ -509,237 +674,224 @@ impl<K: Keys> Tx<'_, K> {
                 next,
             }
         };
-        let served = if q.past.is_none() {
-            rules::served(order, cond, &Now(self))
-        } else {
-            None
-        };
-        if let Some(index) = served {
-            return Ok(page(self.walk(q, &index, cond, order, after, limit + 1)?));
-        }
-        let keys_of = |tx: &Tx<'_, K>, e: EntityId| -> Result<Vec<Value>> {
-            let mut sides = |c: &str| Ok(tx.scoped_read(q.scope, q.n, e, c, v)?.sides());
-            rules::sort_keys(order, &mut sides, &|f, a| tx.call(f, a))
-        };
+        let at = self.at_of(q)?;
         let d: &dyn Declared = match q.past {
             None => &Now(self),
-            Some(_) => &Then(self, v.at),
+            Some(p) => &Then(self, p),
         };
-        if order.is_empty() {
-            let from = after.map(|a| a.1);
-            let mut src = match self.cands(q, cond, d, from)? {
-                Some(s) => s,
-                None => Self::all_src(from),
-            };
-            let mut rows = Vec::new();
-            while rows.len() <= limit {
-                let Some(e) = src.next(self, q.n)? else { break };
-                if self.member(cond, q.n, e, q.scope, v)? {
+        let src = self.query_plan(q, cond, d)?;
+        let served = rules::served(order, cond, d);
+        match (src, served) {
+            (Some(src), _) if order.is_empty() => {
+                let mut rows = Vec::new();
+                let mut from = after.map_or(EntityId(0), |a| EntityId(a.1.0 + 1));
+                while rows.len() <= limit {
+                    let Some(e) = src.seek(&at, from)? else { break };
                     rows.push((vec![], e));
+                    from = EntityId(e.0 + 1);
                 }
+                Ok(page(rows))
             }
-            return Ok(page(rows));
+            (Some(src), Some(index)) => Ok(page(self.walk(&at, &index, &src, order, after, limit + 1)?)),
+            _ => Ok(page(self.gathered(q, cond, order, after, limit + 1)?)),
         }
-        let mut src = match self.cands(q, cond, d, None)? {
-            Some(s) => s,
-            None => Self::all_src(None),
-        };
-        let mut rows: Vec<(Vec<Value>, EntityId)> = Vec::new();
-        while let Some(e) = src.next(self, q.n)? {
-            if self.member(cond, q.n, e, q.scope, v)? {
-                let k = keys_of(self, e)?;
-                if after.is_none_or(|(ak, ae)| rules::row_cmp(order, (&k, e), (ak, *ae)).is_gt()) {
-                    rows.push((k, e));
-                }
-            }
-        }
-        rows.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
-        Ok(page(rows))
     }
 
-    /// Up to `want` entities in `order` after the row `after`, read off the index that serves the order: each
-    /// entity at the row whose key is its own at the node (filtered by ancestry, then checked).
-    fn walk(
+    /// The query's rows as of a past position where the indexes declared then don't serve it: every entity with a
+    /// component checked on its values, sorted.
+    fn gathered(
         &self,
         q: &Q,
-        index: &Index,
         cond: &Cond,
         order: &[Sort],
         after: Option<&(Vec<Value>, EntityId)>,
         want: usize,
     ) -> Result<Vec<(Vec<Value>, EntityId)>> {
-        let v = q.view(self);
-        let keys_of = |tx: &Tx<'_, K>, e: EntityId| -> Result<Vec<Value>> {
-            let mut sides = |c: &str| Ok(tx.scoped_read(q.scope, q.n, e, c, v)?.sides());
-            rules::sort_keys(order, &mut sides, &|f, a| tx.call(f, a))
-        };
-        let past =
-            |k: &[Value], e: EntityId| after.is_some_and(|(ak, ae)| rules::row_cmp(order, (k, e), (ak, *ae)).is_le());
+        let v = View::asof(q.past.unwrap_or(self.last));
+        let mut rows = Vec::new();
+        let mut at = keys::ent(EntityId(0));
+        let (_, end) = keys::table(keys::ENT);
+        while let Some((k, _)) = self.first_in(&at, &end)? {
+            let e = EntityId(u64_of(&k[1..9])?);
+            at = keys::ent(EntityId(e.0 + 1));
+            if self.member(cond, q.n, e, q.scope, v)? {
+                let mut sides = |c: &str| Ok(self.scoped_read(q.scope, q.n, e, c, v)?.sides());
+                let ks = rules::sort_keys(order, &mut sides, &|f, a| self.call(f, a))?;
+                if after.is_none_or(|(ak, ae)| rules::row_cmp(order, (&ks, e), (ak, *ae)).is_gt()) {
+                    rows.push((ks, e));
+                }
+            }
+        }
+        rows.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
+        rows.truncate(want);
+        Ok(rows)
+    }
+
+    /// The first key from `bound` on (back from it, when `desc`) that index `id` has a row of on a stretch the
+    /// query reads.
+    fn next_key(&self, at: &At<'_, '_, K>, id: u64, bound: &Bound, desc: bool) -> Result<Option<Vec<u8>>> {
+        let mut best: Option<Vec<u8>> = None;
+        for s in &at.segs {
+            for closed in [false, true] {
+                if closed && !at.past {
+                    continue;
+                }
+                let base = if closed {
+                    keys::K::t(keys::HIST).u(id).u(s.path).k()
+                } else {
+                    keys::rows_on(id, s.path)
+                };
+                let with = |k: &[u8]| {
+                    let mut b = base.clone();
+                    b.extend_from_slice(k);
+                    b
+                };
+                let (mut lo, mut hi) = (base.clone(), prefix_end(&base));
+                match bound {
+                    Bound::All => {}
+                    Bound::From(k) if desc => hi = with(k),
+                    Bound::From(k) => lo = with(k),
+                    Bound::After(k) if desc => hi = with(k),
+                    Bound::After(k) => lo = prefix_end(&with(k)),
+                }
+                if let Some(b) = &best {
+                    if desc {
+                        lo = prefix_end(&with(b));
+                    } else {
+                        hi = with(b);
+                    }
+                }
+                let tail = if closed { 24 } else { 16 };
+                let mut found = None;
+                let cut = s.cut;
+                let mut bad = None;
+                self.visit(&lo, &hi, desc, |k, _| match row_tail(k, closed) {
+                    Ok((_, d)) if d <= cut => {
+                        found = Some(k[base.len()..k.len() - tail].to_vec());
+                        false
+                    }
+                    Ok(_) => true,
+                    Err(e) => {
+                        bad = Some(e);
+                        false
+                    }
+                })?;
+                if let Some(e) = bad {
+                    return Err(e);
+                }
+                if found.is_some() {
+                    best = found;
+                }
+            }
+        }
+        Ok(best)
+    }
+
+    /// Up to `want` entities in `order` after the row `after`, walked off the index that serves it a key at a
+    /// time: an entity at a key where its nearest row holds it and the key is the first of its own in the order.
+    /// Where the order is on fewer keys than a composite index holds, the entities of one value of those keys are
+    /// put in id order together.
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        &self,
+        at: &At<'_, '_, K>,
+        index: &Index,
+        src: &Src,
+        order: &[Sort],
+        after: Option<&(Vec<Value>, EntityId)>,
+        want: usize,
+    ) -> Result<Vec<(Vec<Value>, EntityId)>> {
         let mut out: Vec<(Vec<Value>, EntityId)> = Vec::new();
-        let mut seen = HashSet::new();
+        let past = |ks: &[Value], e: EntityId| after.is_some_and(|(ak, ae)| rules::row_cmp(order, (ks, e), (ak, *ae)).is_le());
         if let Index::Order(o) = index {
             let id = self
                 .reg
                 .orders()
                 .find(|(_, x)| x.index.as_ref() == Some(index))
                 .map(|(id, _)| id)
-                .expect("a served order has its index");
+                .ok_or_else(|| super::codec::corrupt("a served order has no index"))?;
             let desc: Vec<bool> = o.iter().map(|s| s.desc).collect();
-            let base = keys::rows(id);
-            let mut at = match after {
-                Some(a) => keys::K::t(keys::ROW).u(id).b(&sort_key(&a.0, &desc)).k(),
-                None => base.clone(),
+            let mut bound = match after {
+                Some(a) => Bound::From(super::codec::sort_key(&a.0, &desc)),
+                None => Bound::All,
             };
-            let end = prefix_end(&base);
-            'scan: loop {
-                let batch = self.scan(&at, &end, 64, false)?;
-                for (k, _) in &batch {
+            while let Some(k) = self.next_key(at, id, &bound, false)? {
+                let ks = super::codec::sort_keys_of(&k, &desc)?;
+                let mut from = EntityId(0);
+                while let Some(e) = at.key_from(id, &k, from)? {
+                    from = EntityId(e.0 + 1);
+                    if past(&ks, e) || src.seek(at, e)? != Some(e) {
+                        continue;
+                    }
+                    out.push((ks.clone(), e));
                     if out.len() == want {
-                        break 'scan;
-                    }
-                    let (e, x) = row_tail(k)?;
-                    if seen.contains(&e) || !self.is_ancestor(x, q.n)? {
-                        continue;
-                    }
-                    let sk = &k[base.len()..k.len() - 16];
-                    let mine = keys_of(self, e)?;
-                    if sort_key(&mine, &desc) != sk || past(&mine, e) {
-                        continue;
-                    }
-                    seen.insert(e);
-                    if self.member(cond, q.n, e, q.scope, v)? {
-                        out.push((mine, e));
+                        return Ok(out);
                     }
                 }
-                if batch.len() < 64 {
-                    break;
-                }
-                at = batch.last().unwrap().0.clone();
-                at.push(0);
+                bound = Bound::After(k);
             }
             return Ok(out);
         }
-        let c = &order[0].field.component;
-        let Some(id) = self.ix_id(c, index, false) else {
-            return Ok(vec![]);
-        };
         let composite = matches!(index, Index::Composite(_));
+        let lead = if composite { order.len() } else { 1 };
         let desc = order[0].desc;
-        let base = keys::rows(id);
-        let bound = after.map(|a| {
-            let mut k = base.clone();
-            if composite {
-                k.extend(list_prefix(&a.0));
-            } else {
-                k.extend(value_bytes(&a.0[0]));
-            }
-            k
-        });
-        let (mut lo, mut hi) = match (&bound, desc) {
-            (Some(b), false) => (b.clone(), prefix_end(&base)),
-            (Some(b), true) => (base.clone(), prefix_end(b)),
-            (None, _) => (base.clone(), prefix_end(&base)),
+        let Some(id) = self.ix_id(&order[0].field.component, index, at.past) else { return Ok(out) };
+        let lead_of = |k: &[u8]| -> Result<Vec<Value>> {
+            Ok(match value_of(k)? {
+                Value::List(l) if composite => l[..lead].to_vec(),
+                v => vec![v],
+            })
         };
-        let lead = |k: &Value| -> Vec<Value> {
-            match k {
-                Value::List(l) if composite => l[..order.len()].to_vec(),
-                k => vec![k.clone()],
+        let mut bound = match after {
+            None => Bound::All,
+            Some(a) => {
+                let k = if composite { list_prefix(&a.0) } else { value_bytes(&a.0[0]) };
+                if desc { Bound::From(prefix_end(&k)) } else { Bound::From(k) }
             }
         };
-        let whole = match index {
-            Index::Composite(ks) => ks.len() == order.len(),
-            _ => true,
-        };
-        if whole {
-            let mut take = |tx: &Self, k: &[u8], out: &mut Vec<(Vec<Value>, EntityId)>| -> Result<bool> {
-                let lk = lead(&value_of(&k[base.len()..k.len() - 16])?);
-                let (e, x) = row_tail(k)?;
-                if seen.contains(&e) || !tx.is_ancestor(x, q.n)? {
-                    return Ok(false);
-                }
-                let mine = keys_of(tx, e)?;
-                if mine != lk || past(&mine, e) {
-                    return Ok(false);
-                }
-                seen.insert(e);
-                if tx.member(cond, q.n, e, q.scope, v)? {
-                    out.push((mine, e));
-                }
-                Ok(out.len() == want)
-            };
-            let mut rows_of = |tx: &Self, from: Vec<u8>, to: &[u8], out: &mut Vec<_>| -> Result<bool> {
-                let mut at = from;
-                loop {
-                    let batch = tx.scan(&at, to, 64, false)?;
-                    for (k, _) in &batch {
-                        if take(tx, k, out)? {
-                            return Ok(true);
-                        }
-                    }
-                    if batch.len() < 64 {
-                        return Ok(false);
-                    }
-                    at = batch.last().unwrap().0.clone();
-                    at.push(0);
-                }
-            };
-            if !desc {
-                rows_of(self, lo, &hi, &mut out)?;
-                return Ok(out);
-            }
-            while let Some((k, _)) = self.last_in(&lo, &hi)? {
-                let key = &k[..k.len() - 16];
-                if rows_of(self, key.to_vec(), &prefix_end(key), &mut out)? {
-                    break;
-                }
-                hi = key.to_vec();
-            }
-            return Ok(out);
-        }
         let mut group: Vec<(Vec<Value>, EntityId)> = Vec::new();
-        let mut group_key: Option<Vec<Value>> = None;
-        let flush = |group: &mut Vec<(Vec<Value>, EntityId)>, out: &mut Vec<(Vec<Value>, EntityId)>| {
-            group.sort_by_key(|g| g.1);
-            out.append(group);
-        };
-        'rows: loop {
-            let batch = self.scan(&lo, &hi, 64, desc)?;
-            for (k, _) in &batch {
-                let key = value_of(&k[base.len()..k.len() - 16])?;
-                let (e, x) = row_tail(k)?;
-                let lk = lead(&key);
-                if group_key.as_ref().is_some_and(|g| *g != lk) {
-                    flush(&mut group, &mut out);
-                    if out.len() >= want {
-                        break 'rows;
+        let mut group_lead: Option<Vec<Value>> = None;
+        while let Some(k) = self.next_key(at, id, &bound, desc)? {
+            bound = Bound::After(k.clone());
+            let l = lead_of(&k)?;
+            if group_lead.as_ref().is_some_and(|g| *g != l) {
+                group.sort_by_key(|g| g.1);
+                for g in group.drain(..) {
+                    out.push(g);
+                    if out.len() == want {
+                        return Ok(out);
                     }
                 }
-                group_key = Some(lk.clone());
-                if seen.contains(&e) || !self.is_ancestor(x, q.n)? {
-                    continue;
-                }
-                let mine = keys_of(self, e)?;
-                if mine != lk || past(&mine, e) {
-                    continue;
-                }
-                seen.insert(e);
-                if self.member(cond, q.n, e, q.scope, v)? {
-                    group.push((mine, e));
-                }
             }
-            if batch.len() < 64 {
+            group_lead = Some(l.clone());
+            let mut from = EntityId(0);
+            while let Some(e) = at.key_from(id, &k, from)? {
+                from = EntityId(e.0 + 1);
+                let mine = at.entity_keys(id, e)?;
+                let first = if desc { mine.iter().next_back() } else { mine.iter().next() };
+                if first.map(|f| lead_of(f)).transpose()?.as_ref() != Some(&l) || group.iter().any(|g| g.1 == e) {
+                    continue;
+                }
+                if past(&l, e) || src.seek(at, e)? != Some(e) {
+                    continue;
+                }
+                group.push((l.clone(), e));
+            }
+        }
+        group.sort_by_key(|g| g.1);
+        for g in group {
+            out.push(g);
+            if out.len() == want {
                 break;
             }
-            let last = batch.last().unwrap().0.clone();
-            if desc {
-                hi = last;
-            } else {
-                lo = last;
-                lo.push(0);
-            }
         }
-        flush(&mut group, &mut out);
-        out.truncate(want);
         Ok(out)
     }
+}
+
+/// Where a walk over an index's keys starts.
+enum Bound {
+    All,
+    From(Vec<u8>),
+    After(Vec<u8>),
 }

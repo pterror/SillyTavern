@@ -462,14 +462,16 @@ impl<L: Log> Store for DurableStore<L> {
                 return Err(Error::NotFound);
             }
             let mut out = Vec::new();
-            for c in tx.children_of(node)? {
-                if out.len() == limit {
-                    break;
+            let mut from = after;
+            while out.len() < limit {
+                let page = tx.children_of(node, from, limit - out.len())?;
+                let Some(&last) = page.last() else { break };
+                for c in page {
+                    if self.node_in(tx, c)? {
+                        out.push(c);
+                    }
                 }
-                if after.is_some_and(|a| c <= a) || !self.node_in(tx, c)? {
-                    continue;
-                }
-                out.push(c);
+                from = Some(last);
             }
             Ok(out)
         })
@@ -938,7 +940,9 @@ impl<L: Log> DurableStore<L> {
 }
 
 impl<K: Keys> Tx<'_, K> {
-    /// The changes that made the component's value at the node, along its ancestry, newest first, before `before`.
+    /// The changes that made the component's value at the node, along its ancestry, newest first, before `before`:
+    /// the history entries of each path its first-parent ancestry crosses up to the depth it crosses at, and of each
+    /// side of the merges on it.
     fn history(
         &self,
         node: NodeId,
@@ -949,17 +953,50 @@ impl<K: Keys> Tx<'_, K> {
         v: View,
     ) -> Result<Vec<Entry>> {
         let hi = before.unwrap_or(u64::MAX).min(v.at.saturating_add(1));
-        let mut ps: Vec<(u64, cells::Rec)> = Vec::new();
-        let sum = self.sum(e)?;
-        for x in cells::nodes_of(&sum, c) {
-            if self.is_ancestor(x, node)? {
-                ps.extend(self.newest(e, c, x, hi, limit, sum.dels.contains(&x))?);
+        let mut spans: Vec<(u64, u32, u32)> = Vec::new();
+        for s in self.segments(node)? {
+            let s = s?;
+            spans.push((s.path, 0, s.cut));
+        }
+        let mut m = self.gn(node)?.merge;
+        while let Some(x) = m {
+            for s in self.sides(x)? {
+                spans.push((s.path, s.from, s.to));
+            }
+            let first = self.gn(x)?.first().ok_or_else(|| codec::corrupt("a merge without parents"))?;
+            m = self.gn(first)?.merge;
+        }
+        let mut ps: Vec<u64> = Vec::new();
+        for (p, lo, top) in spans {
+            for comp in [Some(c), None] {
+                let prefix = keys::ehists(e, comp, p);
+                let end = keys::ehist(e, comp, p, hi);
+                let mut got = 0;
+                let mut bad = None;
+                self.visit(&prefix, &end, true, |k, b| {
+                    match (u64_of(&k[k.len() - 8..]), codec::var_of(b)) {
+                        (Ok(pos), Ok(d)) => {
+                            let d = d as u32;
+                            if lo <= d && d <= top {
+                                ps.push(pos);
+                                got += 1;
+                            }
+                        }
+                        (Err(err), _) | (_, Err(err)) => bad = Some(err),
+                    }
+                    bad.is_none() && got < limit
+                })?;
+                if let Some(err) = bad {
+                    return Err(err);
+                }
             }
         }
-        ps.sort_by_key(|p| std::cmp::Reverse(p.0));
+        ps.sort_by(|a, b| b.cmp(a));
+        ps.dedup();
         ps.truncate(limit);
         ps.into_iter()
-            .map(|(p, r)| {
+            .map(|p| {
+                let r = self.must_rec(p)?;
                 let result = match (&r.how, r.result_at(v.at)) {
                     (How::Delete, _) | (_, None) => None,
                     (_, Some((val, ver))) => {
@@ -990,42 +1027,18 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let mut sum = (*self.sum(e)?).clone();
-        for (c, ns) in &sum.comps {
-            if ns.is_empty() {
-                self.del(keys::compe(c, e));
+        for c in self.comps_of(e)? {
+            let p = keys::owns(e, Some(&c));
+            if self.first_in(&p, &codec::prefix_end(&p))?.is_none() {
+                self.del(keys::ecomp(e, &c));
+                self.del(keys::compe(&c, e));
             }
         }
-        sum.comps.retain(|c| !c.1.is_empty());
-        if sum.is_empty() {
+        let p = keys::owns_all(e);
+        if self.first_in(&p, &codec::prefix_end(&p))?.is_none() {
             self.del(keys::ent(e));
-            self.del_prefix(&keys::emerges_all(e))?;
         }
-        self.put_sum(e, sum);
         Ok(())
     }
 
-    /// Deletes every row the entity had at a node that is gone, with their history.
-    fn forget_cell(&mut self, e: EntityId, x: NodeId) -> Result<()>
-    where
-        K: Staging,
-    {
-        let ids: Vec<u64> = self.reg.ix.keys().copied().collect();
-        for id in ids {
-            for (k, _) in self.back(id, e, x)? {
-                self.del(keys::row(id, &k, e, x));
-            }
-            self.del(keys::back(id, e, x));
-            let prefix = keys::rhists(id, e, x);
-            for (k, _) in self.all(&prefix)? {
-                let from = u64_of(&k[prefix.len() + 8..prefix.len() + 16])?;
-                let key = k[prefix.len() + 16..].to_vec();
-                self.del(keys::hist(id, &key, e, x, from));
-                self.del(k);
-            }
-        }
-        self.del(keys::xcell(x, e));
-        self.del(keys::exnode(e, x));
-        Ok(())
-    }
 }

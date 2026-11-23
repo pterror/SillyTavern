@@ -1,16 +1,21 @@
-//! Index rows. A row is `(key, entity, node)`, kept once for the node whose own change (or merge) gave it, so a
-//! branch costs nothing until it changes something indexed. Rows of presence and of declared indexes carry the
-//! positions they held between, so a read as of any position reads the rows there were then; rows of built
-//! indexes are current only.
+//! Index rows, keyed by the paths of the graph. A node deciding an entity's value (see `cells`) holds a row for each
+//! key where its keys differ from its first parent's: positive where it gains the key, negative where it loses it.
+//! A query at a node reads the rows of the paths its first-parent ancestry crosses, each up to the depth it crosses
+//! at, and the nearest row of an entity and key decides whether the entity has the key there; a branch costs nothing
+//! until it changes something indexed, and no read checks a value.
 //!
-//! Each index keeps, per row, `I | id | key | entity | node -> from`; per cell, `B | id | entity | node` with
-//! its current keys; and, for those with history, each closed row both by key (`H`) and by cell (`RH`).
+//! `R | id | path | key | entity | depth -> sign | from`; rows of presence and of declared indexes are kept once
+//! closed, `H | id | path | key | entity | depth | from -> sign | to`, so a read as of a past position reads the rows
+//! there were then. Ordered, composite and order indexes keep each deciding node's keys by entity too, a version
+//! from each position they changed at (`B | id | entity | path | depth | from`), for a condition checked of one
+//! entity; and every index keeps a count of each key's positive rows, which plans a conjunction.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cells::{Dirty, Rewrites, View};
-use super::codec::{Enc, R, Sink, W, corrupt, prefix_end, sort_key, u64_of, value_bytes};
+use super::codec::{R, W, corrupt, prefix_end, sort_key, u64_of, value_bytes};
 use super::disk::{Keys, Staging};
+use super::graph::GNode;
 use super::keys;
 use super::state::{BuiltState, Ix, Kind};
 use super::tx::Tx;
@@ -20,29 +25,64 @@ use crate::rules;
 /// The key of a presence row.
 pub const PRESENT: &[u8] = &[1];
 
-/// The current rows of a cell in one index: each key with the position it holds from.
-pub type Back = Vec<(Vec<u8>, u64)>;
+/// The key a text index holds for every text, beside its words' (a nil, which no word is).
+pub const TEXT: &[u8] = &[0];
 
-/// A cell's current rows, as their entry keeps them.
-struct Backs<'a>(&'a Back);
+/// What an index's keys are of: a component's presence (no index) or one of its indexes, any component's presence,
+/// or an order of entities.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Of {
+    Comp(Name, Option<Index>),
+    Any,
+    Order(Vec<Sort>),
+}
 
-impl Enc for Backs<'_> {
-    fn enc<S: Sink>(&self, w: &mut W<S>) {
-        w.var(self.0.len() as u64);
-        for (k, f) in self.0 {
-            w.bytes(k).var(*f);
-        }
+impl Of {
+    /// Whether it keeps each entity's keys by entity, for conditions that range over them.
+    pub fn by_entity(&self) -> bool {
+        matches!(
+            self,
+            Of::Comp(_, Some(Index::Ordered(_) | Index::Composite(_))) | Of::Order(_)
+        )
     }
 }
 
-fn decode_back(b: &[u8]) -> Result<Back> {
-    let mut r = R::new(b);
-    let n = r.var()?;
-    (0..n).map(|_| Ok((r.bytes()?.to_vec(), r.var()?))).collect()
+/// An index a write keeps rows of, and whether its rows keep history.
+#[derive(Clone, Debug)]
+pub struct Kept {
+    pub id: u64,
+    pub of: Of,
+    pub hist: bool,
 }
 
-pub fn node_at_end(k: &[u8]) -> Result<NodeId> {
-    u64_of(&k[k.len() - 8..]).map(NodeId)
+/// A node's rows: each key it differs from its first parent by, positive or negative.
+type Delta = BTreeMap<Vec<u8>, bool>;
+
+fn put_keys(ks: &BTreeSet<Vec<u8>>) -> Vec<u8> {
+    let mut w = W::new();
+    w.var(ks.len() as u64);
+    for k in ks {
+        w.bytes(k);
+    }
+    w.done()
+}
+
+pub fn get_keys(b: &[u8]) -> Result<BTreeSet<Vec<u8>>> {
+    let mut r = R::new(b);
+    let n = r.var()?;
+    (0..n).map(|_| Ok(r.bytes()?.to_vec())).collect()
+}
+
+/// A row's value: its sign and a position.
+fn put_row(positive: bool, at: u64) -> Vec<u8> {
+    let mut w = W::new();
+    w.byte(positive as u8).var(at);
+    w.done()
+}
+
+pub fn get_row(b: &[u8]) -> Result<(bool, u64)> {
+    let mut r = R::new(b);
+    Ok((r.byte()? != 0, r.var()?))
 }
 
 impl<K: Keys> Tx<'_, K> {
@@ -66,6 +106,19 @@ impl<K: Keys> Tx<'_, K> {
         }
     }
 
+    /// The index of where an entity has any component.
+    pub fn any_id(&mut self) -> u64 {
+        match self.reg.find(Kind::Presence, None, None) {
+            Some(id) => id,
+            None => self.new_ix(Ix {
+                kind: Kind::Presence,
+                comp: None,
+                index: None,
+                built: None,
+            }),
+        }
+    }
+
     pub fn declared_id(&mut self, c: &str, i: &Index) -> u64 {
         match self.reg.find(Kind::Declared, Some(c), Some(i)) {
             Some(id) => id,
@@ -78,109 +131,54 @@ impl<K: Keys> Tx<'_, K> {
         }
     }
 
-    /// The indexes of `c`'s values a write keeps current: declared now, and built.
-    pub fn comp_indexes(&mut self, c: &str) -> Result<Vec<(u64, Index, Kind)>> {
-        let mut out = Vec::new();
+    /// The indexes of `c`'s values a write keeps current: its presence, declared now, and built.
+    pub fn comp_indexes(&mut self, c: &str) -> Result<Vec<Kept>> {
+        let mut out = vec![Kept {
+            id: self.presence_id(c),
+            of: Of::Comp(c.into(), None),
+            hist: true,
+        }];
         if let Some(s) = self.decl(c)?.and_then(|d| d.schema) {
             for i in s.indexes {
                 if !matches!(i, Index::List { .. } | Index::Order(_)) {
                     let id = self.declared_id(c, &i);
-                    out.push((id, i, Kind::Declared));
+                    out.push(Kept {
+                        id,
+                        of: Of::Comp(c.into(), Some(i)),
+                        hist: true,
+                    });
                 }
             }
         }
         for (id, x) in self.reg.of(c) {
             if x.kind == Kind::Built {
-                out.push((id, x.index.clone().unwrap(), Kind::Built));
+                out.push(Kept {
+                    id,
+                    of: Of::Comp(c.into(), x.index.clone()),
+                    hist: false,
+                });
             }
         }
         Ok(out)
     }
 
-    pub fn back(&self, id: u64, e: EntityId, x: NodeId) -> Result<Back> {
-        match self.get(&keys::back(id, e, x))? {
-            Some(b) => decode_back(&b),
-            None => Ok(vec![]),
-        }
-    }
-
-    /// Sets the rows the entity has at `x` in index `id` from this position on.
-    pub fn set_rows(&mut self, id: u64, e: EntityId, x: NodeId, mut new: Vec<Vec<u8>>, hist: bool) -> Result<()>
-    where
-        K: Staging,
-    {
-        new.sort();
-        new.dedup();
-        let old = self.back(id, e, x)?;
-        if old.len() == new.len() && old.iter().all(|(k, _)| new.binary_search(k).is_ok()) {
-            return Ok(());
-        }
-        let pos = self.last;
-        let mut back: Back = Vec::new();
-        for (k, from) in &old {
-            if new.binary_search(k).is_ok() {
-                back.push((k.clone(), *from));
-                continue;
-            }
-            self.del(keys::row(id, k, e, x));
-            if hist && *from < pos {
-                self.close_row(id, e, x, k, *from, pos);
+    /// The indexes of every entity whatever component changes: any component's presence, and the order indexes.
+    pub fn entity_indexes(&mut self) -> Vec<Kept> {
+        let mut out = vec![Kept {
+            id: self.any_id(),
+            of: Of::Any,
+            hist: true,
+        }];
+        for (id, x) in self.reg.orders() {
+            if let Some(Index::Order(o)) = &x.index {
+                out.push(Kept {
+                    id,
+                    of: Of::Order(o.clone()),
+                    hist: false,
+                });
             }
         }
-        for k in &new {
-            if !old.iter().any(|(o, _)| o == k) {
-                self.put(keys::row(id, k, e, x), &pos.to_be_bytes());
-                back.push((k.clone(), pos));
-            }
-        }
-        if back.is_empty() {
-            self.del(keys::back(id, e, x));
-        } else {
-            self.put_enc(keys::back(id, e, x), &Backs(&back));
-            self.put(keys::xcell(x, e), &[]);
-            self.put(keys::exnode(e, x), &[]);
-        }
-        if let Some(b) = self.registry().ix.get_mut(&id).and_then(|i| i.built.as_mut()) {
-            b.writes += 1;
-            let size = |k: &[u8]| k.len() as u64 + 16;
-            b.bytes = (b.bytes + new.iter().map(|k| size(k)).sum::<u64>())
-                .saturating_sub(old.iter().map(|k| size(&k.0)).sum::<u64>());
-            self.reg_dirty.insert(id);
-        }
-        Ok(())
-    }
-
-    /// The nodes holding rows for the entity in index `id` now.
-    pub fn row_nodes(&self, id: u64, e: EntityId) -> Result<Vec<NodeId>> {
-        self.all(&keys::backs_of(id, e))?
-            .into_iter()
-            .map(|(k, _)| node_at_end(&k))
-            .collect()
-    }
-
-    /// Sets the rows of the entity's `c` at `x` in every index, list and order, from what it holds there now.
-    pub fn derive_cell(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()>
-    where
-        K: Staging,
-    {
-        let vals = self.row_values(e, c, x)?;
-        let pid = self.presence_id(c);
-        let present = if vals.is_empty() {
-            vec![]
-        } else {
-            vec![PRESENT.to_vec()]
-        };
-        self.set_rows(pid, e, x, present, true)?;
-        for (id, index, kind) in self.comp_indexes(c)? {
-            let keys = self.keys_for(&index, &vals)?;
-            self.set_rows(id, e, x, keys, kind == Kind::Declared)?;
-        }
-        self.derive_list(e, c, x, &vals)?;
-        let orders: Vec<u64> = self.reg.orders().map(|o| o.0).collect();
-        for o in orders {
-            self.order_rows(o, e, Some(x))?;
-        }
-        Ok(())
+        out
     }
 
     pub fn keys_for(&self, index: &Index, vals: &[Value]) -> Result<Vec<Vec<u8>>> {
@@ -193,82 +191,263 @@ impl<K: Keys> Tx<'_, K> {
         Ok(out)
     }
 
-    /// Sets the entity's rows in order index `o`, at `only` or at every node that may hold one.
-    pub fn order_rows(&mut self, o: u64, e: EntityId, only: Option<NodeId>) -> Result<()>
-    where
-        K: Staging,
-    {
-        let Some(Index::Order(order)) = self.reg.ix.get(&o).and_then(|i| i.index.clone()) else {
-            return Err(corrupt("an order index without an order"));
-        };
-        let comps = self.comps_of(e)?;
-        let nodes: Vec<NodeId> = match only {
-            Some(x) => vec![x],
-            None => {
-                let mut ns = BTreeSet::new();
-                for c in &comps {
-                    let pid = self.presence_id(c);
-                    ns.extend(self.row_nodes(pid, e)?);
-                }
-                ns.extend(self.row_nodes(o, e)?);
-                ns.into_iter().collect()
-            }
-        };
-        let desc: Vec<bool> = order.iter().map(|s| s.desc).collect();
-        for x in nodes {
-            let mut holds = false;
-            if self.exists(x)? {
-                for c in &comps {
-                    let pid = self.presence_id(c);
-                    if !self.back(pid, e, x)?.is_empty() {
-                        holds = true;
-                        break;
-                    }
-                }
-            }
-            let keys = if holds {
-                vec![sort_key(&self.order_keys(&order, e, x, self.now_view())?, &desc)]
-            } else {
-                vec![]
-            };
-            self.set_rows(o, e, x, keys, false)?;
-        }
-        Ok(())
-    }
-
     pub fn order_keys(&self, order: &[Sort], e: EntityId, x: NodeId, v: View) -> Result<Vec<Value>> {
         let mut sides = |c: &str| Ok(self.read(x, e, c, v)?.sides());
         rules::sort_keys(order, &mut sides, &|f, a| self.call(f, a))
     }
 
-    /// The nodes whose rows for the entity's `c` a change at `x` may change: `x` and every node under it that holds
-    /// rows or may come to (its changes, the merges where a change of it meets another side, and its rows).
-    pub fn reached(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<Vec<NodeId>> {
-        let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-        ns.extend(self.merges_of(e, c)?);
-        let pid = self.presence_id(c);
-        ns.extend(self.row_nodes(pid, e)?);
-        ns.extend(self.list_row_nodes(c, e)?);
-        let orders: Vec<u64> = self.reg.orders().map(|o| o.0).collect();
-        for o in orders {
-            ns.extend(self.row_nodes(o, e)?);
-        }
-        let mut out = Vec::new();
-        for y in ns {
-            if y != x && self.is_ancestor(x, y)? {
-                out.push(y);
+    fn any_present(&self, e: EntityId, x: NodeId, v: View) -> Result<bool> {
+        for c in self.comps_of(e)? {
+            if self.read(x, e, &c, v)? != Got::Absent {
+                return Ok(true);
             }
         }
-        out.push(x);
+        Ok(false)
+    }
+
+    /// The entity's keys in `of` at `x` in `v`; none at a node not made yet.
+    pub fn keyset(&self, of: &Of, e: EntityId, x: NodeId, v: View) -> Result<BTreeSet<Vec<u8>>> {
+        if self.gn(x)?.made > v.at {
+            return Ok(BTreeSet::new());
+        }
+        Ok(match of {
+            Of::Comp(c, index) => {
+                let vals: Vec<Value> = self.value(x, e, c, v)?.got().sides().into_iter().filter(|s| *s != Value::Nil).collect();
+                if vals.is_empty() {
+                    BTreeSet::new()
+                } else {
+                    match index {
+                        None => [PRESENT.to_vec()].into(),
+                        Some(i) => {
+                            let mut ks: BTreeSet<Vec<u8>> = self.keys_for(i, &vals)?.into_iter().collect();
+                            if let Index::Text(key) = i {
+                                for v in &vals {
+                                    if matches!(rules::key_of(key, v, &|f, a| self.call(f, a))?, Value::Str(_)) {
+                                        ks.insert(TEXT.to_vec());
+                                    }
+                                }
+                            }
+                            ks
+                        }
+                    }
+                }
+            }
+            Of::Any if self.any_present(e, x, v)? => [PRESENT.to_vec()].into(),
+            Of::Any => BTreeSet::new(),
+            Of::Order(o) if self.any_present(e, x, v)? => {
+                let desc: Vec<bool> = o.iter().map(|s| s.desc).collect();
+                [sort_key(&self.order_keys(o, e, x, v)?, &desc)].into()
+            }
+            Of::Order(_) => BTreeSet::new(),
+        })
+    }
+
+    /// The rows the entity has at `g` in `of` in `v`: where its keys there differ from its first parent's.
+    fn delta(&self, k: &Kept, e: EntityId, x: NodeId, g: &GNode, v: View) -> Result<(Delta, BTreeSet<Vec<u8>>)> {
+        let declared = match &k.of {
+            Of::Comp(c, Some(i)) if k.hist => self
+                .decl_at(c, v.at)?
+                .and_then(|d| d.schema)
+                .is_some_and(|s| s.indexes.contains(i)),
+            _ => true,
+        };
+        if g.made > v.at || !declared {
+            return Ok((Delta::new(), BTreeSet::new()));
+        }
+        let of = &k.of;
+        let mine = self.keyset(of, e, x, v)?;
+        let up = match g.first() {
+            Some(p) => self.keyset(of, e, p, v)?,
+            None => BTreeSet::new(),
+        };
+        let mut d = Delta::new();
+        for k in mine.difference(&up) {
+            d.insert(k.clone(), true);
+        }
+        for k in up.difference(&mine) {
+            d.insert(k.clone(), false);
+        }
+        Ok((d, mine))
+    }
+
+    /// The count of positive rows of `key` in index `id`.
+    pub fn key_count(&self, id: u64, key: &[u8]) -> Result<u64> {
+        let n = self.get_with(&keys::count(id, key), |b| b.map(super::codec::counter_of))?;
+        Ok(n.transpose()?.unwrap_or(0).max(0) as u64)
+    }
+}
+
+impl<K: Staging> Tx<'_, K> {
+    /// Makes the row of `key` at `g` hold from `at` with `positive`, unless it does.
+    fn open_row(&mut self, k: &Kept, g: &GNode, key: &[u8], e: EntityId, positive: bool, at: u64) -> Result<()> {
+        let rk = keys::row(k.id, g.path, key, e, g.pdepth);
+        if let Some((s, _)) = self.get_with(&rk, |b| b.map(get_row))?.transpose()? {
+            if s == positive {
+                return Ok(());
+            }
+            self.close_row(k, g, key, e, s, at)?;
+        }
+        self.put(rk, &put_row(positive, at));
+        if positive {
+            self.add(keys::count(k.id, key), 1);
+        }
+        Ok(())
+    }
+
+    /// Ends the row of `key` at `g` at `at`, while it holds with `positive`, keeping it closed where its index keeps
+    /// history.
+    fn close_row(&mut self, k: &Kept, g: &GNode, key: &[u8], e: EntityId, positive: bool, at: u64) -> Result<()> {
+        let rk = keys::row(k.id, g.path, key, e, g.pdepth);
+        let Some((s, from)) = self.get_with(&rk, |b| b.map(get_row))?.transpose()? else {
+            return Ok(());
+        };
+        if s != positive {
+            return Ok(());
+        }
+        self.del(rk);
+        if k.hist && from < at {
+            self.put(keys::hist(k.id, g.path, key, e, g.pdepth, from), &put_row(s, at));
+        }
+        if s {
+            self.add(keys::count(k.id, key), -1);
+        }
+        Ok(())
+    }
+
+    /// What a built index counts the entity's rows at `x` as in `v`, as every store counts them: the keys of its
+    /// values there where its own changes or a merge make a value no parent has.
+    fn logical(&self, k: &Kept, e: EntityId, x: NodeId, v: View) -> Result<Vec<Value>> {
+        let mut out: Vec<Value> = Vec::new();
+        match &k.of {
+            Of::Comp(c, Some(i)) => {
+                for val in self.row_values_at(e, c, x, v)? {
+                    for key in rules::index_keys(i, &val, &|f, a| self.call(f, a))? {
+                        if !out.contains(&key) {
+                            out.push(key);
+                        }
+                    }
+                }
+            }
+            Of::Order(o) => {
+                let mut holds = false;
+                for c in self.comps_of(e)? {
+                    if !self.row_values_at(e, &c, x, v)?.is_empty() {
+                        holds = true;
+                        break;
+                    }
+                }
+                if holds {
+                    out = self.order_keys(o, e, x, v)?;
+                }
+            }
+            _ => {}
+        }
         Ok(out)
     }
 
-    /// Brings the rows of what changed up to date, in (node, entity) order.
-    pub fn derive(&mut self, dirty: Dirty) -> Result<()>
-    where
-        K: Staging,
-    {
-        let mut cells: Vec<(NodeId, EntityId, Name)> = Vec::new();
+    /// Counts what the entity's rows at `x` in built index `k` changed from `old` to `new`.
+    fn charge(&mut self, k: &Kept, old: &[Value], new: &[Value]) {
+        if old == new {
+            return;
+        }
+        let bytes = |ks: &[Value]| match &k.of {
+            Of::Order(_) if !ks.is_empty() => rules::row_bytes(ks),
+            Of::Order(_) => 0,
+            _ => ks.iter().map(|x| rules::row_bytes(std::slice::from_ref(x))).sum(),
+        };
+        if let Some(b) = self.registry().ix.get_mut(&k.id).and_then(|i| i.built.as_mut()) {
+            b.writes += 1;
+            b.bytes = (b.bytes + bytes(new)).saturating_sub(bytes(old));
+            self.reg_dirty.insert(k.id);
+        }
+    }
+
+    /// Moves the rows at `g` from `old` to `new` at `at`.
+    fn set_delta(&mut self, k: &Kept, g: &GNode, e: EntityId, old: &Delta, new: &Delta, at: u64) -> Result<()> {
+        for (key, s) in old {
+            if new.get(key) != Some(s) {
+                self.close_row(k, g, key, e, *s, at)?;
+            }
+        }
+        for (key, s) in new {
+            if old.get(key) != Some(s) {
+                self.open_row(k, g, key, e, *s, at)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps `mine` as the entity's keys at `g` from `at`, where they changed.
+    fn set_ekeys(&mut self, k: &Kept, g: &GNode, e: EntityId, mine: &BTreeSet<Vec<u8>>, at: u64) -> Result<()> {
+        let prefix = keys::ekeys_at(k.id, e, g.path, g.pdepth);
+        let last = self.last_in(&prefix, &keys::ekeys(k.id, e, g.path, g.pdepth, at.saturating_add(1)))?;
+        if let Some((lk, b)) = &last {
+            if get_keys(b)? == *mine {
+                return Ok(());
+            }
+            if !k.hist {
+                self.del(lk.clone());
+            }
+        }
+        self.put(keys::ekeys(k.id, e, g.path, g.pdepth, at), &put_keys(mine));
+        Ok(())
+    }
+
+    /// Brings the entity's rows at `x` in `k` up to date as of this write's position.
+    fn derive_rows(&mut self, k: &Kept, e: EntityId, x: NodeId) -> Result<()> {
+        let g = (*self.gn(x)?).clone();
+        let now = self.last;
+        let (new, mine) = self.delta(k, e, x, &g, View::asof(now))?;
+        let old = if now == 0 {
+            Delta::new()
+        } else {
+            self.delta(k, e, x, &g, View::asof(now - 1))?.0
+        };
+        self.set_delta(k, &g, e, &old, &new, now)?;
+        if k.of.by_entity() && self.decides_any(&k.of, e, x)? {
+            self.set_ekeys(k, &g, e, &mine, now)?;
+        }
+        if !k.hist {
+            let before = if now == 0 { vec![] } else { self.logical(k, e, x, View::asof(now - 1))? };
+            let after = self.logical(k, e, x, View::asof(now))?;
+            self.charge(k, &before, &after);
+        }
+        Ok(())
+    }
+
+    /// Whether `x` decides what `of` reads of the entity: it has a cell of the component, or of any component.
+    fn decides_any(&self, of: &Of, e: EntityId, x: NodeId) -> Result<bool> {
+        let v = self.now_view();
+        match of {
+            Of::Comp(c, _) => self.decides_at(e, c, x, v),
+            _ => {
+                for c in self.comps_of(e)? {
+                    if self.decides_at(e, &c, x, v)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+        }
+    }
+
+    /// Sets the rows of the entity's `c` at `x` in every index and its list, from what it holds there now; and its
+    /// rows of every entity's indexes.
+    pub fn derive_cell(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()> {
+        for k in self.comp_indexes(c)? {
+            self.derive_rows(&k, e, x)?;
+        }
+        let vals = self.row_values(e, c, x)?;
+        self.derive_list(e, c, x, &vals)?;
+        for k in self.entity_indexes() {
+            self.derive_rows(&k, e, x)?;
+        }
+        Ok(())
+    }
+
+    /// Brings the rows of what changed up to date: at every node a change reaches, ancestors first.
+    pub fn derive(&mut self, dirty: Dirty) -> Result<()> {
+        let mut cells: Vec<(u32, NodeId, EntityId, Name)> = Vec::new();
         for (e, c, x) in dirty {
             let cs: Vec<Name> = match c {
                 Some(c) => vec![c],
@@ -276,24 +455,39 @@ impl<K: Keys> Tx<'_, K> {
             };
             for c in cs {
                 for y in self.reached(e, &c, x)? {
-                    cells.push((y, e, c.clone()));
+                    cells.push((self.gn(y)?.depth, y, e, c.clone()));
                 }
             }
         }
         cells.sort();
         cells.dedup();
-        for (x, e, c) in cells {
+        for (_, x, e, c) in cells {
             self.derive_cell(e, &c, x)?;
         }
         Ok(())
     }
 
+    /// The nodes whose rows for the entity's `c` a change at `x` may change: those its cells reach, and those any
+    /// other component's cells reach there, whose rows of every entity's indexes read it too; and the nodes under `x`
+    /// holding its list rows.
+    pub fn reached(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<Vec<NodeId>> {
+        let mut out: BTreeSet<NodeId> = self.reach(e, c, x)?.into_iter().collect();
+        for other in self.comps_of(e)? {
+            if *other != *c {
+                out.extend(self.reach(e, &other, x)?);
+            }
+        }
+        for y in self.list_row_nodes(c, e)? {
+            if self.is_ancestor(x, y)? {
+                out.insert(y);
+            }
+        }
+        Ok(out.into_iter().collect())
+    }
+
     /// Rows of history `rewrites` took away: each entity's component reads anew as of every position from the
-    /// rewrite's on, and its rows' history from there is made again from what it reads.
-    pub fn rederive(&mut self, rewrites: Rewrites) -> Result<()>
-    where
-        K: Staging,
-    {
+    /// rewrite's on, and its cells' and rows' history from there is made again from what it reads.
+    pub fn rederive(&mut self, rewrites: Rewrites) -> Result<()> {
         let mut todo: BTreeMap<(EntityId, Name), u64> = BTreeMap::new();
         for (e, c, lo) in rewrites {
             let cs = match c {
@@ -311,192 +505,231 @@ impl<K: Keys> Tx<'_, K> {
         Ok(())
     }
 
-    /// Every node that holds or held rows for the entity's `c`, or may come to.
-    fn history_nodes(&mut self, e: EntityId, c: &str) -> Result<Vec<NodeId>> {
-        let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-        ns.extend(self.merges_of(e, c)?);
-        let prefix = keys::exnodes(e);
-        for (k, _) in self.all(&prefix)? {
-            ns.insert(node_at_end(&k)?);
-        }
-        Ok(ns.into_iter().collect())
-    }
-
-    /// Up to `limit` positions from `from` on the value of the entity's `c` may change at, in order: those of the
-    /// entity's log entries (its changes, reverts and markers, whose positions are those of every toggle and result
-    /// of its changes too), and the component's declarations'.
-    fn events_from(&self, e: EntityId, c: &str, from: u64, limit: usize) -> Result<Vec<u64>> {
-        let prefix = keys::eposes(e);
-        let mut start = prefix.clone();
-        start.extend_from_slice(&from.to_be_bytes());
-        let mut got = Vec::new();
-        self.visit(&start, &prefix_end(&prefix), false, |k, _| {
-            got.push(u64_of(&k[k.len() - 8..]));
-            got.len() < limit
-        })?;
-        let mut out: Vec<u64> = got.into_iter().collect::<Result<_>>()?;
-        let upto = if out.len() == limit {
-            *out.last().unwrap()
-        } else {
-            u64::MAX
-        };
-        out.extend(self.decls(c).iter().map(|d| d.0).filter(|p| *p >= from && *p <= upto));
-        out.sort();
-        out.dedup();
-        Ok(out)
-    }
-
-    /// Makes the rows' history of the entity's `c` again from `lo` on, from what it reads as of each position its
-    /// value may change at, holding only the rows of one value at a time.
-    fn rederive_cell(&mut self, e: EntityId, c: &str, lo: u64) -> Result<()>
-    where
-        K: Staging,
-    {
-        // The positions held at once, so remaking a long history holds a bounded number of them.
-        const BATCH: usize = 256;
-        let pid = self.presence_id(c);
-        let mut ids: Vec<(u64, Option<Index>)> = vec![(pid, None)];
-        for (id, x) in self.reg.of(c) {
-            if x.kind == Kind::Declared {
-                ids.push((id, x.index.clone()));
+    /// The nodes where the entity's rows of `c`, or of every entity's indexes, may be.
+    fn row_holders(&self, e: EntityId, c: &str, entity_wide: bool) -> Result<Vec<NodeId>> {
+        let mut out: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
+        if entity_wide {
+            for other in self.comps_of(e)? {
+                out.extend(self.cell_nodes(e, &other)?);
             }
         }
-        let decls = self.decls(c);
-        let declared_at = |i: &Index, t: u64| {
-            decls
-                .iter()
-                .rev()
-                .find(|d| d.0 <= t)
-                .and_then(|d| d.1.schema.as_ref())
-                .is_some_and(|s| s.indexes.contains(i))
-        };
+        Ok(out.into_iter().collect())
+    }
+
+    /// Makes the cells' and the rows' history of the entity's `c` again from `lo` on, from what it reads as of each
+    /// position its value may change at.
+    fn rederive_cell(&mut self, e: EntityId, c: &str, lo: u64) -> Result<()> {
+        let mut ks: Vec<(Kept, bool)> = self.comp_indexes(c)?.into_iter().map(|k| (k, false)).collect();
+        ks.extend(self.entity_indexes().into_iter().map(|k| (k, true)));
+        let mut events = self.events_from(e, c, lo)?;
+        events.extend(self.cell_times(e, c, lo)?);
+        if ks.iter().any(|k| k.1) {
+            for other in self.comps_of(e)? {
+                events.extend(self.events_from(e, &other, lo)?);
+                events.extend(self.cell_times(e, &other, lo)?);
+            }
+        }
+        events.sort();
+        events.dedup();
         let now = self.last;
-        for y in self.history_nodes(e, c)? {
-            let made = self.gnode(y)?.map(|g| g.made);
-            let mut open: Vec<BTreeMap<Vec<u8>, u64>> = Vec::with_capacity(ids.len());
-            for (id, _) in &ids {
-                open.push(self.cut_history(*id, e, y, lo)?);
-            }
-            let mut first = true;
-            let mut next = lo;
-            'times: loop {
-                let mut ts = self.events_from(e, c, next, BATCH)?;
-                let more = ts.len() >= BATCH;
-                if first {
-                    ts.push(lo);
-                }
-                if let Some(m) = made
-                    && m >= next
-                    && (!more || ts.last().is_some_and(|l| m <= *l))
-                {
-                    ts.push(m);
-                }
-                ts.sort();
-                ts.dedup();
-                for &t in &ts {
-                    if t > now {
-                        break 'times;
+        let base = |t: u64| if t == 0 { None } else { Some(View::asof(t - 1)) };
+        let mut groups: BTreeSet<(usize, NodeId, Vec<u8>)> = BTreeSet::new();
+        for (i, (k, wide)) in ks.iter().enumerate() {
+            for y in self.row_holders(e, c, *wide)? {
+                let g = (*self.gn(y)?).clone();
+                let mut times: Vec<View> = events.iter().filter(|t| **t <= now).map(|t| View::asof(*t)).collect();
+                times.extend(base(lo));
+                for v in times {
+                    for key in self.delta(k, e, y, &g, v)?.0.into_keys() {
+                        groups.insert((i, y, key));
                     }
-                    let vals = if made.is_some() {
-                        self.row_values_at(e, c, y, View::asof(t))?
-                    } else {
-                        vec![]
-                    };
-                    for (i, (id, index)) in ids.iter().enumerate() {
-                        let ks: BTreeSet<Vec<u8>> = match index {
-                            None if !vals.is_empty() => [PRESENT.to_vec()].into(),
-                            None => BTreeSet::new(),
-                            Some(ix) if declared_at(ix, t) => self.keys_for(ix, &vals)?.into_iter().collect(),
-                            Some(_) => BTreeSet::new(),
-                        };
-                        let gone: Vec<Vec<u8>> = open[i].keys().filter(|k| !ks.contains(*k)).cloned().collect();
-                        for k in gone {
-                            let from = open[i].remove(&k).unwrap();
-                            if first || from < t {
-                                self.close_row(*id, e, y, &k, from, t);
-                            }
-                        }
-                        if first {
-                            open[i].retain(|k, _| ks.contains(k));
-                        }
-                        for k in ks {
-                            open[i].entry(k).or_insert(t);
-                        }
-                    }
-                    first = false;
-                }
-                match ts.last() {
-                    Some(l) if more => next = l + 1,
-                    _ => break,
-                }
-            }
-            for (i, (id, _)) in ids.iter().enumerate() {
-                let back: Back = std::mem::take(&mut open[i]).into_iter().collect();
-                for (k, from) in &back {
-                    self.put(keys::row(*id, k, e, y), &from.to_be_bytes());
-                }
-                if !back.is_empty() {
-                    self.put_enc(keys::back(*id, e, y), &Backs(&back));
-                    self.put(keys::xcell(y, e), &[]);
-                    self.put(keys::exnode(e, y), &[]);
                 }
             }
         }
-        for y in self.history_nodes(e, c)? {
-            self.derive_cell(e, c, y)?;
+        for (i, y, key) in &groups {
+            let g = (*self.gn(*y)?).clone();
+            self.truncate_rows(&ks[*i].0, &g, key, e, lo)?;
+        }
+        for (k, _) in &ks {
+            if k.of.by_entity() {
+                for y in self.row_holders(e, c, true)? {
+                    let g = (*self.gn(y)?).clone();
+                    self.truncate_ekeys(k, &g, e, lo)?;
+                }
+            }
+        }
+        let mut held: Vec<Vec<NodeId>> = Vec::new();
+        for (_, wide) in &ks {
+            held.push(self.row_holders(e, c, *wide)?);
+        }
+        let mut counted: Vec<(usize, NodeId, Vec<Value>)> = Vec::new();
+        for (i, (k, wide)) in ks.iter().enumerate() {
+            if !k.hist {
+                for y in self.row_holders(e, c, *wide)? {
+                    counted.push((i, y, self.logical(k, e, y, self.now_view())?));
+                }
+            }
+        }
+        self.recompose_history(e, c, lo)?;
+        let mut events = self.events_from(e, c, lo)?;
+        events.extend(self.cell_times(e, c, lo)?);
+        if ks.iter().any(|k| k.1) {
+            for other in self.comps_of(e)? {
+                events.extend(self.events_from(e, &other, lo)?);
+                events.extend(self.cell_times(e, &other, lo)?);
+            }
+        }
+        events.sort();
+        events.dedup();
+        for (i, (k, wide)) in ks.iter().enumerate() {
+            let mut ys: BTreeSet<NodeId> = self.row_holders(e, c, *wide)?.into_iter().collect();
+            ys.extend(held[i].iter().copied());
+            for y in ys {
+                if !self.exists(y)? {
+                    continue;
+                }
+                let g = (*self.gn(y)?).clone();
+                let mut state = match base(lo) {
+                    Some(v) if k.hist => self.delta(k, e, y, &g, v)?.0,
+                    _ => Delta::new(),
+                };
+                if !k.hist {
+                    let v = self.now_view();
+                    let (new, mine) = self.delta(k, e, y, &g, v)?;
+                    let old: Delta = self.open_rows_of(k, &g, e, &groups, &ks)?;
+                    self.set_delta(k, &g, e, &old, &new, now)?;
+                    if k.of.by_entity() && self.decides_any(&k.of, e, y)? {
+                        self.set_ekeys(k, &g, e, &mine, now)?;
+                    }
+                    continue;
+                }
+                for &t in events.iter().filter(|t| **t <= now) {
+                    let (d, mine) = self.delta(k, e, y, &g, View::asof(t))?;
+                    self.set_delta(k, &g, e, &state, &d, t)?;
+                    if k.of.by_entity() && self.decides_any(&k.of, e, y)? {
+                        self.set_ekeys(k, &g, e, &mine, t)?;
+                    }
+                    state = d;
+                }
+            }
+        }
+        for (i, y, before) in counted {
+            let k = ks[i].0.clone();
+            let after = if self.exists(y)? { self.logical(&k, e, y, self.now_view())? } else { vec![] };
+            self.charge(&k, &before, &after);
         }
         self.check_from(e, lo)
     }
 
-    /// Takes away the rows' history of the cell in index `id` from `lo` on, giving the rows that held at `lo` from
-    /// before it, each with the position it held from.
-    fn cut_history(&mut self, id: u64, e: EntityId, y: NodeId, lo: u64) -> Result<BTreeMap<Vec<u8>, u64>>
-    where
-        K: Staging,
-    {
-        let mut earlier = BTreeMap::new();
-        let prefix = keys::rhists(id, e, y);
-        let mut start = prefix.clone();
-        start.extend_from_slice(&(lo + 1).to_be_bytes());
+    /// The rows that hold now at `g` in `k` among `groups`.
+    fn open_rows_of(
+        &self,
+        k: &Kept,
+        g: &GNode,
+        e: EntityId,
+        groups: &BTreeSet<(usize, NodeId, Vec<u8>)>,
+        ks: &[(Kept, bool)],
+    ) -> Result<Delta> {
+        let mut out = Delta::new();
+        for (i, _, key) in groups {
+            if ks[*i].0.id != k.id {
+                continue;
+            }
+            let rk = keys::row(k.id, g.path, key, e, g.pdepth);
+            if let Some((s, _)) = self.get_with(&rk, |b| b.map(get_row))?.transpose()? {
+                out.insert(key.clone(), s);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Takes away the history of the row of `key` at `g` from `lo` on: a row it held from there goes, and the one it
+    /// held just before holds again.
+    fn truncate_rows(&mut self, k: &Kept, g: &GNode, key: &[u8], e: EntityId, lo: u64) -> Result<()> {
+        if !k.hist {
+            return Ok(());
+        }
+        let rk = keys::row(k.id, g.path, key, e, g.pdepth);
+        let cur = self.get_with(&rk, |b| b.map(get_row))?.transpose()?;
+        if let Some((s, from)) = cur
+            && from >= lo
+        {
+            self.del(rk.clone());
+            if s {
+                self.add(keys::count(k.id, key), -1);
+            }
+        }
+        let prefix = keys::hist_group(k.id, g.path, key, e, g.pdepth);
         let mut closed = Vec::new();
-        self.visit(&start, &prefix_end(&prefix), false, |k, _| {
-            closed.push(k.to_vec());
+        self.visit(&prefix, &prefix_end(&prefix), false, |hk, b| {
+            closed.push((hk.to_vec(), b.to_vec()));
             true
         })?;
-        for k in closed {
-            let at = prefix.len();
-            let from = u64_of(&k[at + 8..at + 16])?;
-            let key = k[at + 16..].to_vec();
-            self.del(keys::hist(id, &key, e, y, from));
-            self.del(k);
-            if from < lo {
-                earlier.insert(key, from);
+        for (hk, b) in closed {
+            let from = u64_of(&hk[hk.len() - 8..])?;
+            let (s, to) = get_row(&b)?;
+            if from >= lo {
+                self.del(hk);
+            } else if to >= lo {
+                self.del(hk);
+                self.put(rk.clone(), &put_row(s, from));
+                if s {
+                    self.add(keys::count(k.id, key), 1);
+                }
             }
         }
-        for (k, from) in self.back(id, e, y)? {
-            self.del(keys::row(id, &k, e, y));
-            if from < lo {
-                earlier.insert(k, from);
+        Ok(())
+    }
+
+    fn truncate_ekeys(&mut self, k: &Kept, g: &GNode, e: EntityId, lo: u64) -> Result<()> {
+        let start = keys::ekeys(k.id, e, g.path, g.pdepth, lo);
+        let end = prefix_end(&keys::ekeys_at(k.id, e, g.path, g.pdepth));
+        let mut gone = Vec::new();
+        self.visit(&start, &end, false, |ek, _| {
+            gone.push(ek.to_vec());
+            true
+        })?;
+        for ek in gone {
+            self.del(ek);
+        }
+        Ok(())
+    }
+
+    /// Takes away every row and key the entity has at `x`, a node going from the graph.
+    pub fn forget_rows_at(&mut self, e: EntityId, x: NodeId) -> Result<()> {
+        let g = (*self.gn(x)?).clone();
+        let mut ks: Vec<Kept> = self.entity_indexes();
+        for c in self.comps_of(e)? {
+            ks.extend(self.comp_indexes(&c)?);
+        }
+        let mut times = Vec::new();
+        for c in self.comps_of(e)? {
+            times.extend(self.events_from(e, &c, 0)?);
+            times.extend(self.cell_times(e, &c, 0)?);
+        }
+        times.sort();
+        times.dedup();
+        for k in &ks {
+            let mut found = BTreeSet::new();
+            for t in &times {
+                found.extend(self.delta(k, e, x, &g, View::asof(*t))?.0.into_keys());
             }
+            for key in found {
+                let rk = keys::row(k.id, g.path, &key, e, g.pdepth);
+                if let Some((s, _)) = self.get_with(&rk, |b| b.map(get_row))?.transpose()? {
+                    self.del(rk);
+                    if s {
+                        self.add(keys::count(k.id, &key), -1);
+                    }
+                }
+                self.del_prefix(&keys::hist_group(k.id, g.path, &key, e, g.pdepth))?;
+            }
+            self.del_prefix(&keys::ekeys_at(k.id, e, g.path, g.pdepth))?;
         }
-        self.del(keys::back(id, e, y));
-        Ok(earlier)
+        Ok(())
     }
 
-    /// Keeps a row of index `id` that held from `from` until `to` as closed.
-    fn close_row(&mut self, id: u64, e: EntityId, y: NodeId, k: &[u8], from: u64, to: u64)
-    where
-        K: Staging,
-    {
-        if from < to {
-            self.put(keys::hist(id, k, e, y, from), &to.to_be_bytes());
-            self.put(keys::rhist(id, e, y, to, from, k), &[]);
-        }
-    }
-
-    /// Every cell of `c` that holds rows, or may: each entity's changes, the merges beside them, its rows and its
-    /// list rows.
-    /// Every (node, entity) holding or that held rows of `c`, or may come to.
+    /// Every (node, entity) holding cells of `c`.
     pub fn cells_of(&mut self, c: &str) -> Result<Vec<(NodeId, EntityId)>> {
         let prefix = keys::compes(c);
         let ents: Vec<EntityId> = self
@@ -506,28 +739,50 @@ impl<K: Keys> Tx<'_, K> {
             .collect::<Result<_>>()?;
         let mut out = Vec::new();
         for e in ents {
-            out.extend(self.rows_nodes(c, e)?.into_iter().map(|x| (x, e)));
+            let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
+            ns.extend(self.list_row_nodes(c, e)?);
+            out.extend(ns.into_iter().map(|x| (x, e)));
         }
         out.sort();
         Ok(out)
     }
 
-    /// The nodes the entity holds or held rows of `c` at, or may come to.
-    fn rows_nodes(&mut self, c: &str, e: EntityId) -> Result<BTreeSet<NodeId>> {
-        let pid = self.presence_id(c);
-        let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-        ns.extend(self.merges_of(e, c)?);
-        ns.extend(self.row_nodes(pid, e)?);
-        ns.extend(self.list_row_nodes(c, e)?);
-        Ok(ns)
+    /// Reads one entity's rows, at every node deciding them, into the built index `id`.
+    pub fn read_into(&mut self, id: u64, e: EntityId) -> Result<()> {
+        let ix = self.reg.ix[&id].clone();
+        let (of, c) = match (&ix.comp, ix.index.clone()) {
+            (None, Some(Index::Order(o))) => (Of::Order(o), None),
+            (Some(c), i) => (Of::Comp(c.clone(), i), Some(c.clone())),
+            _ => return Err(corrupt("a built index of no component")),
+        };
+        let k = Kept { id, of, hist: false };
+        let nodes = match &c {
+            Some(c) => self.row_holders(e, c, false)?,
+            None => {
+                let mut ns = BTreeSet::new();
+                for c in self.comps_of(e)? {
+                    ns.extend(self.cell_nodes(e, &c)?);
+                }
+                ns.into_iter().collect()
+            }
+        };
+        let now = self.last;
+        for x in nodes {
+            let g = (*self.gn(x)?).clone();
+            let (new, mine) = self.delta(&k, e, x, &g, self.now_view())?;
+            self.set_delta(&k, &g, e, &Delta::new(), &new, now)?;
+            if k.of.by_entity() {
+                self.set_ekeys(&k, &g, e, &mine, now)?;
+            }
+            let after = self.logical(&k, e, x, self.now_view())?;
+            self.charge(&k, &[], &after);
+        }
+        Ok(())
     }
 
     /// Takes a declaration's change of `c`'s schema into the registry: the indexes it declares get entries, and the
     /// built ones it declares go. Each entity's rows are made again by [`Tx::rebuild_entity`].
-    pub fn reindex(&mut self, c: &str) -> Result<()>
-    where
-        K: Staging,
-    {
+    pub fn reindex(&mut self, c: &str) -> Result<()> {
         let declared: Vec<Index> = self.decl(c)?.and_then(|d| d.schema).map_or(vec![], |s| s.indexes);
         for i in &declared {
             if !matches!(i, Index::List { .. } | Index::Order(_)) {
@@ -554,26 +809,15 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     /// Makes the entity's rows of `c` again as the rebuild `r` asks: their history from the declaration on.
-    pub fn rebuild_entity(&mut self, c: &str, r: &super::state::Rebuild, e: EntityId) -> Result<()>
-    where
-        K: Staging,
-    {
+    pub fn rebuild_entity(&mut self, c: &str, r: &super::state::Rebuild, e: EntityId) -> Result<()> {
         if !self.has(&keys::compe(c, e))? {
             return Ok(());
         }
-        let lo = r.from;
-        self.rederive(vec![(e, Some(c.into()), lo)])?;
-        for x in self.rows_nodes(c, e)? {
-            self.derive_cell(e, c, x)?;
-        }
-        Ok(())
+        self.rederive(vec![(e, Some(c.into()), r.from)])
     }
 
     /// Takes a built index out of the registry; its rows are swept in bounded steps.
-    pub fn drop_ix(&mut self, id: u64)
-    where
-        K: Staging,
-    {
+    pub fn drop_ix(&mut self, id: u64) {
         self.registry().ix.remove(&id);
         self.reg_dirty.insert(id);
         self.put(keys::dropped(id), &[]);
