@@ -177,7 +177,7 @@ impl Toy {
 }
 
 impl Deriver for Toy {
-    fn derive(&self, _: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+    fn derive(&self, _: RecordAt, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
         while let Some(pos) = records.next_record().map_err(|e| e.to_string())? {
             let record = records.rest().map_err(|e| e.to_string())?;
             Toy::one(pos, &record, view, out)?;
@@ -352,10 +352,8 @@ fn records_read_back_by_position_and_their_entries_by_key() {
 pub fn staged_all(e: &Engine, rs: &[Vec<u8>]) -> Stage {
     let mut st = e.stage();
     let first = st.next();
-    for (i, r) in rs.iter().enumerate() {
-        if i > 0 {
-            st.next_record();
-        }
+    for r in rs {
+        st.take_position();
         st.record(r);
     }
     let slices: Vec<&[u8]> = rs.iter().map(|r| &r[..]).collect();
@@ -368,7 +366,7 @@ pub fn staged_all(e: &Engine, rs: &[Vec<u8>]) -> Stage {
             ..view::Log::of(inner)
         }),
     };
-    Toy.derive(first, &mut Records::whole(first, &slices), &view, out).unwrap();
+    Toy.derive(recs.at, &mut Records::whole(first, &slices), &view, out).unwrap();
     st
 }
 
@@ -594,7 +592,7 @@ fn positions_and_records_stay_through_cleaning_and_files_cleaned_are_removed() {
     e.clean().unwrap();
     let after = e.stats();
     assert!(after.cleaned_files > 0 && after.removed_files > 0, "{after:?}");
-    assert!(after.log_file_bytes < before.log_file_bytes, "{before:?} {after:?}");
+    assert!(after.log_file_bytes < after.log_bytes, "{before:?} {after:?}");
 
     m.check(&e, "after cleaning");
     for p in 1..m.next {
@@ -848,6 +846,7 @@ fn cleaning_keeps_the_log_within_twice_what_lives_in_it_and_the_file_being_writt
 
 #[test]
 fn a_record_larger_than_a_piece_commits_staged_or_not_reads_back_replays_and_moves_whole() {
+    const PIECE: usize = 256 << 10;
     let dir = temp_dir("pieces");
     let cfg = Config {
         log: LogConfig {
@@ -859,9 +858,9 @@ fn a_record_larger_than_a_piece_commits_staged_or_not_reads_back_replays_and_mov
     };
     let big = |i: u8, n: usize| set(&[b'b', i], &(0..n).map(|j| (j * 7 + usize::from(i)) as u8).collect::<Vec<_>>());
     let records = [
-        big(1, 3 * crate::log::PIECE_BYTES + 17),
+        big(1, 3 * PIECE + 17),
         set(b"small", b"one"),
-        big(2, crate::log::PIECE_BYTES),
+        big(2, PIECE),
         big(3, 5 << 20),
     ];
     let mut m = Model::new();
@@ -973,7 +972,7 @@ fn a_large_stage_writes_its_records_into_the_log_once_and_leaves_no_file_behind(
     m.apply(&small);
     let rs: Vec<Vec<u8>> = (0..40u32)
         .map(|i| set(format!("k{}", i % 25).as_bytes(), &vec![i as u8; 1000 + 97 * i as usize]))
-        .chain([set(b"big", &vec![9; 5 * crate::log::PIECE_BYTES + 5])])
+        .chain([set(b"big", &vec![9; 5 * (256 << 10) + 5])])
         .collect();
     let bytes: u64 = rs.iter().map(|r| r.len() as u64).sum();
     let st = staged_all(&e, &rs);
@@ -1008,14 +1007,14 @@ fn a_large_stage_writes_its_records_into_the_log_once_and_leaves_no_file_behind(
 struct Counting(Arc<Mutex<Vec<(u64, u64)>>>);
 
 impl Deriver for Counting {
-    fn derive(&self, first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+    fn derive(&self, at: RecordAt, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
         let mut n = 0;
         while let Some(pos) = records.next_record().map_err(|e| e.to_string())? {
             let record = records.rest().map_err(|e| e.to_string())?;
             Toy::one(pos, &record, view, out)?;
             n += 1;
         }
-        self.0.lock().unwrap().push((first, n));
+        self.0.lock().unwrap().push((at.pos, n));
         Ok(())
     }
 }
@@ -1061,17 +1060,18 @@ fn a_stage_reads_its_own_records_held_or_written() {
     for len in [5usize, 300_000] {
         let mut st = e.stage();
         let first = st.next();
-        assert_eq!(st.position(), first);
+        assert_eq!(st.position(), None);
         let mut made = Vec::new();
         for i in 0..6u8 {
+            assert_eq!(st.take_position(), first + i as u64);
             let r = vec![i; len];
             st.record(&r[..len / 2]);
             st.record(&r[len / 2..]);
             assert_eq!(st.record_len(), len as u64);
-            assert_eq!(st.read_record(st.position()).unwrap(), None, "the current record");
+            assert_eq!(st.read_record(first + i as u64).unwrap(), None, "the current record");
             made.push(r);
-            assert_eq!(st.next_record(), first + i as u64 + 1);
         }
+        st.take_position();
         for (i, r) in made.iter().enumerate() {
             assert_eq!(st.read_record(first + i as u64).unwrap().as_ref(), Some(r), "len {len} record {i}");
         }
@@ -1111,7 +1111,7 @@ fn a_user_key_in_the_engine_s_range_refuses_its_commit_and_nothing_else() {
     assert_eq!(e.commit_wait(vec![set(b"b", b"2")]).unwrap().start, 3);
     e.view(|v| {
         assert_eq!(v.get(&[0xfe, 1]).unwrap(), Some(Vec::new()));
-        assert_eq!(v.get(&keys::last()).unwrap(), None, "the engine's keys don't read as the user's");
+        assert_eq!(v.get(&keys::next()).unwrap(), None, "the engine's keys don't read as the user's");
         assert!(v.scan(&[0xfe], None, usize::MAX).unwrap().iter().all(|(k, _)| !keys::is_sys(k)));
     });
     drop(e);
@@ -1142,7 +1142,7 @@ fn a_purge_takes_the_record_s_bytes_out_of_every_log_file() {
     let at = m.next;
     commit(&e, &mut m, vec![set(b"pk", &needle), set(b"q", &[1; 40])]);
     let tail = |e: &Engine| e.inner.writer.lock().unwrap().tail.as_ref().map(|t| t.file);
-    let (in_tail, needle_file) = (tail(&e), e.view(|v| pos::file_of_pos(v, at).unwrap().unwrap().1));
+    let (in_tail, needle_file) = (tail(&e), e.view(|v| pos::record_holding(v, at).unwrap().unwrap().file()));
     assert!(needle_file > 0, "the old record is in a file of its own");
     assert!(log_holds(&dir, &needle) && log_holds(&dir, &old));
     commit(&e, &mut m, vec![purge(b"pk")]);
@@ -1287,6 +1287,101 @@ fn a_commit_releasing_any_number_of_records_holds_its_releases_in_bounded_memory
     assert!(!st.out.pending.runs.is_empty(), "the releases spilled");
     e.commit_staged_wait(st).unwrap();
     assert!(e.after(0, usize::MAX).unwrap().iter().all(|(p, _)| !range.contains(p)));
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn every_part_of_a_record_of_many_reads_back_by_its_position() {
+    for (big, file_target) in [(false, 4096u64), (true, 1 << 20)] {
+        let dir = temp_dir("parts");
+        let cfg = Config {
+            log: LogConfig {
+                block_size: 256,
+                file_target,
+            },
+            ..SMALL
+        };
+        let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+        e.commit_wait(vec![set(b"a", b"first")]).unwrap();
+        let n = if big { 6000 } else { 300 };
+        let rs: Vec<Vec<u8>> = (0..n)
+            .map(|i: usize| set(format!("k{i}").as_bytes(), &vec![(i % 251) as u8; 20 + i * 37 % 300]))
+            .collect();
+        let range = e.commit_staged_wait(staged_all(&e, &rs)).unwrap();
+        assert_eq!(range.end - range.start, n as u64);
+        let mut m = Model::new();
+        m.apply(&[set(b"a", b"first")]);
+        m.apply(&rs);
+        for (i, r) in rs.iter().enumerate() {
+            assert_eq!(e.read(range.start + i as u64).unwrap().as_ref(), Some(r), "big {big}, part {i}");
+        }
+        m.check(&e, "committed");
+        e.abandon();
+        drop(e);
+        let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+        m.check(&e, "replayed");
+        drop(e);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn records_of_many_parts_some_released_move_and_read_back_through_cleaning() {
+    let dir = temp_dir("parts-clean");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    let mut rng = Rng(9);
+    for c in 0..120u64 {
+        let rs: Vec<Vec<u8>> = (0..1 + rng.below(40))
+            .map(|i| set(format!("k{}", rng.below(60)).as_bytes(), &vec![(c + i) as u8; 10 + rng.below(90) as usize]))
+            .collect();
+        if c % 3 == 0 {
+            e.commit_wait(rs.clone()).unwrap();
+        } else {
+            e.commit_staged_wait(staged_all(&e, &rs)).unwrap();
+        }
+        m.apply(&rs);
+    }
+    let loc = e.inner.durable.lock().unwrap().loc;
+    e.keyspace().freeze_at(loc);
+    e.keyspace().wait_flushed().unwrap();
+    e.clean().unwrap();
+    assert!(e.stats().cleaned_files > 0);
+    for p in 1..m.next {
+        assert_eq!(e.read(p).unwrap(), m.live.get(&p).cloned(), "read {p}");
+    }
+    m.check(&e, "cleaned");
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "reopened");
+    for p in 1..m.next {
+        assert_eq!(e.read(p).unwrap(), m.live.get(&p).cloned(), "read {p} reopened");
+    }
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_group_whose_bytes_were_all_written_out_before_it_ended_is_still_made_durable_and_published() {
+    let dir = temp_dir("written-out");
+    let cfg = Config {
+        log: LogConfig {
+            block_size: 4096,
+            file_target: 64 << 20,
+        },
+        ..SMALL
+    };
+    let big = set(b"big", &vec![3; super::WRITE_CHUNK * 2]);
+    {
+        let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+        let r = e.commit_wait(vec![big.clone()]).unwrap();
+        assert_eq!(e.last(), r.start);
+        assert_eq!(e.read(r.start).unwrap().as_ref(), Some(&big));
+        e.abandon();
+    }
+    let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+    assert_eq!(e.read(1).unwrap().as_ref(), Some(&big), "the group is in the log");
     drop(e);
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -51,71 +51,114 @@ fn payload(rng: &mut Rng, pos: u64) -> Vec<u8> {
     (0..len).map(|i| (pos + i) as u8).collect()
 }
 
-/// Groups laid out into one file: the items of each, in order.
-fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Item>>) {
+/// What a group holds, record by record: a record's head and payload whole, or a mark.
+#[derive(Debug, Clone, PartialEq)]
+enum Laid {
+    Record(Head, Vec<u8>),
+    Cleaned(u64),
+    Removed(u64),
+}
+
+fn lay(l: &mut Layout, seal: &Seal, x: &Laid) {
+    match x {
+        Laid::Record(h, p) => {
+            let mut w = RecordWriter::new(*h);
+            let cut = p.len() / 3;
+            w.write(l, seal, &p[..cut]);
+            w.write(l, seal, &p[cut..]);
+            w.finish(l, seal);
+        }
+        Laid::Cleaned(f) => {
+            l.cleaned(seal, *f);
+        }
+        Laid::Removed(f) => {
+            l.removed(seal, *f);
+        }
+    }
+}
+
+/// The records and marks of scanned items, each record's pieces put together.
+fn laid_of(items: Vec<Item>) -> Vec<Laid> {
+    let mut out = Vec::new();
+    for i in items {
+        match i {
+            Item::Head {
+                pos,
+                nth,
+                count,
+                joined,
+                moved,
+                payload,
+                ..
+            } => out.push(Laid::Record(
+                Head {
+                    pos,
+                    nth,
+                    count,
+                    joined,
+                    moved,
+                },
+                payload,
+            )),
+            Item::Piece { pos, payload, .. } => match out.last_mut() {
+                Some(Laid::Record(h, p)) if h.pos == pos => p.extend_from_slice(&payload),
+                _ => panic!("a piece of no record before it"),
+            },
+            Item::Cleaned { file } => out.push(Laid::Cleaned(file)),
+            Item::Removed { file } => out.push(Laid::Removed(file)),
+        }
+    }
+    out
+}
+
+/// Groups laid out into one file: the records and marks of each, in order.
+fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Laid>>) {
     let mut f = File::new(seal);
-    let mut l = Layout::new(&CFG, 0, f.nonce, 0, None);
+    let mut l = Layout::new(&CFG, 0, f.nonce, 0);
     let mut pos = 1;
     let mut want = Vec::new();
     for _ in 0..groups {
         let mut items = Vec::new();
         for _ in 0..1 + rng.below(6) {
             let item = match rng.below(12) {
-                11 => Item::Removed { file: rng.below(9) },
-                0 => {
-                    let file = rng.below(9);
-                    Item::Cleaned {
-                        file,
-                        lo: file * 10,
-                        hi: file * 10 + 9,
-                    }
-                }
-                1 => Item::Record {
-                    pos: rng.below(pos),
-                    moved: true,
-                    joined: false,
-                    payload: payload(rng, pos),
-                    piece: Piece::Whole,
-                },
-                2 => {
-                    let piece = [Piece::First, Piece::Middle, Piece::Last][rng.below(3) as usize];
-                    let moved = rng.below(2) == 0;
-                    Item::Record {
+                11 => Laid::Removed(rng.below(9)),
+                0 => Laid::Cleaned(rng.below(9)),
+                1 => Laid::Record(
+                    Head {
                         pos: rng.below(pos),
-                        moved,
-                        joined: !moved && rng.below(2) == 0,
-                        payload: payload(rng, pos),
-                        piece,
-                    }
-                }
-                _ => {
-                    pos += 1;
-                    Item::Record {
-                        pos: pos - 1,
+                        nth: 0,
+                        count: rng.below(3),
+                        joined: false,
+                        moved: true,
+                    },
+                    payload(rng, pos),
+                ),
+                2 => Laid::Record(
+                    Head {
+                        pos,
+                        nth: rng.below(3) as u32,
+                        count: 0,
+                        joined: false,
                         moved: false,
-                        joined: rng.below(2) == 0,
-                        payload: payload(rng, pos),
-                        piece: Piece::Whole,
-                    }
+                    },
+                    payload(rng, pos),
+                ),
+                _ => {
+                    let count = 1 + rng.below(3);
+                    pos += count;
+                    Laid::Record(
+                        Head {
+                            pos: pos - count,
+                            nth: 0,
+                            count,
+                            joined: rng.below(2) == 0,
+                            moved: false,
+                        },
+                        payload(rng, pos),
+                    )
                 }
             };
-            match &item {
-                Item::Record {
-                    pos,
-                    moved,
-                    joined,
-                    payload,
-                    piece,
-                } => {
-                    l.piece(seal, *pos, *moved, *joined, *piece, payload);
-                }
-                Item::Cleaned { file, lo, hi } => {
-                    l.cleaned(seal, *file, *lo, *hi);
-                }
-                Item::Removed { file } => {
-                    l.removed(seal, *file);
-                }
-            }
+            lay(&mut l, seal, &item);
             items.push(item);
         }
         l.close();
@@ -128,10 +171,10 @@ fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Ite
     (f, want)
 }
 
-fn groups_of(seal: &Seal, f: &File, upto: usize) -> Result<(Vec<Vec<Item>>, Recovered), Damage> {
+fn groups_of(seal: &Seal, f: &File, upto: usize) -> Result<(Vec<Vec<Laid>>, Recovered), Damage> {
     let mut got = Vec::new();
     let r = recover(&CFG, seal, f.nonce, &f.bytes[..upto], |g, _| {
-        got.push(g.into_iter().map(|(_, i)| i).collect())
+        got.push(laid_of(g.into_iter().map(|(_, i)| i).collect()))
     })?;
     Ok((got, r))
 }
@@ -196,30 +239,35 @@ fn damage_before_whole_groups_is_reported_and_damage_in_the_last_group_is_a_torn
 fn a_group_taken_back_after_its_bytes_were_written_leaves_a_skip_and_nothing_else() {
     let seal = Seal::plain();
     let mut f = File::new(&seal);
-    let mut l = Layout::new(&CFG, 0, f.nonce, 0, None);
-    l.record(&seal, 1, false, b"kept");
+    let mut l = Layout::new(&CFG, 0, f.nonce, 0);
+    let rec = |pos, p: &[u8]| {
+        Laid::Record(
+            Head {
+                pos,
+                nth: 0,
+                count: 1,
+                joined: false,
+                moved: false,
+            },
+            p.to_vec(),
+        )
+    };
+    lay(&mut l, &seal, &rec(1, b"kept"));
     let mark = l.mark();
     for pos in 2..40 {
-        l.record(&seal, pos, false, &[pos as u8; 30]);
+        lay(&mut l, &seal, &rec(pos, &[pos as u8; 30]));
         f.write(l.take());
     }
     l.restore(mark);
-    l.record(&seal, 2, false, b"after");
+    lay(&mut l, &seal, &rec(2, b"after"));
     l.close();
     f.write(l.take());
     let (got, _) = groups_of(&seal, &f, f.bytes.len()).unwrap();
-    let rec = |pos, p: &[u8]| Item::Record {
-        pos,
-        moved: false,
-        joined: false,
-        payload: p.to_vec(),
-        piece: Piece::Whole,
-    };
     assert_eq!(got, vec![vec![rec(1, b"kept"), rec(2, b"after")]]);
-    let mut l2 = Layout::new(&CFG, 0, f.nonce, 0, None);
-    l2.record(&seal, 1, false, b"x");
+    let mut l2 = Layout::new(&CFG, 0, f.nonce, 0);
+    lay(&mut l2, &seal, &rec(1, b"x"));
     let m = l2.mark();
-    l2.record(&seal, 2, false, b"y");
+    lay(&mut l2, &seal, &rec(2, b"y"));
     l2.restore(m);
     assert_eq!(l2.pending_bytes(), l2.take().iter().map(|r| r.1.len()).sum::<usize>());
 }
@@ -257,26 +305,53 @@ fn a_block_read_alone_yields_the_records_that_start_in_it() {
 }
 
 #[test]
-fn the_position_index_names_each_block_s_first_own_record() {
-    let seal = Seal::plain();
-    let f = File::new(&seal);
-    let mut l = Layout::new(&CFG, 0, f.nonce, 0, None);
-    let mut at = Vec::new();
-    for pos in 1..60 {
-        if pos % 7 == 0 {
-            l.record(&seal, pos - 5, true, &[0; 20]);
+fn every_byte_of_a_record_is_where_its_head_and_the_piece_room_say() {
+    for seal in [Seal::plain(), Seal::encrypted(&[7; 32])] {
+        let mut rng = Rng(5);
+        let mut f = File::new(&seal);
+        let mut l = Layout::new(&CFG, 0, f.nonce, 0);
+        let mut laid = Vec::new();
+        for i in 0..60u64 {
+            let len = [0, 1, 50, 127, 128, 129, 400, 1000][rng.below(8) as usize] + rng.below(3) as usize;
+            let p: Vec<u8> = (0..len).map(|j| (i as usize * 31 + j) as u8).collect();
+            let pos = 1_000_000 * i + 1;
+            let mut w = RecordWriter::new(Head {
+                pos,
+                nth: 0,
+                count: 1,
+                joined: false,
+                moved: false,
+            });
+            w.write(&mut l, &seal, &p);
+            let (at, head_len) = w.finish(&mut l, &seal);
+            laid.push((pos, at, head_len, p));
+            if rng.below(4) == 0 {
+                l.close();
+            }
         }
-        let (off, first) = l.record(&seal, pos, false, &[1; 25]);
-        at.push((pos, off, first));
-        if pos % 11 == 0 {
-            l.close();
+        l.close();
+        f.write(l.take());
+        let piece = |block: u64, at: u64, pos: u64| -> Vec<u8> {
+            let mut s = Scanner::new(&CFG, &seal, f.nonce, &f.bytes[block as usize..], block);
+            loop {
+                match s.step().unwrap() {
+                    Some((o, Found::Item(Item::Head { pos: p, payload, .. } | Item::Piece { pos: p, payload, .. })))
+                        if o == at && p == pos =>
+                    {
+                        return payload;
+                    }
+                    Some(_) => {}
+                    None => panic!("no piece of {pos} at {at}"),
+                }
+            }
+        };
+        for (pos, at, head_len, p) in laid {
+            for x in 0..p.len() as u64 {
+                let (block, within) = locate(&CFG, &seal, pos, at, head_len, x);
+                let start = if x < head_len as u64 { at } else { block };
+                assert_eq!(piece(block, start, pos)[within as usize], p[x as usize], "{pos} byte {x}");
+            }
         }
-    }
-    let mut last = None;
-    for (pos, off, first) in at {
-        let b = off - off % CFG.block_size;
-        assert_eq!(first, (last != Some(b)).then_some(b), "position {pos}");
-        last = Some(b);
     }
 }
 
@@ -299,7 +374,7 @@ fn damaged_log_bytes_never_panic_a_scan_or_a_recovery() {
                 }
                 _ if d.len() > HEADER_LEN => {
                     let i = HEADER_LEN + rng.below((d.len() - HEADER_LEN) as u64) as usize;
-                    d[i] = [PAD, TRAILER, RECORD, MOVED, CLEANED, SKIP][rng.below(6) as usize];
+                    d[i] = [PAD, TRAILER, HEAD, MOVED, PIECE, CLEANED, SKIP][rng.below(7) as usize];
                 }
                 _ => {}
             }
@@ -309,19 +384,3 @@ fn damaged_log_bytes_never_panic_a_scan_or_a_recovery() {
 }
 
 
-#[test]
-fn a_record_splits_into_pieces_that_cover_it_in_order() {
-    for len in [0, 1, PIECE_BYTES - 1, PIECE_BYTES, PIECE_BYTES + 1, 3 * PIECE_BYTES + 5] {
-        let pieces: Vec<_> = Piece::split(len).collect();
-        assert!(pieces[0].0.first() && pieces.last().unwrap().0.last(), "{len}");
-        assert!(pieces.iter().skip(1).take(pieces.len().saturating_sub(2)).all(|p| p.0 == Piece::Middle));
-        let mut at = 0;
-        for (_, r) in &pieces {
-            assert_eq!(r.start, at);
-            assert!(r.len() <= PIECE_BYTES);
-            at = r.end;
-        }
-        assert_eq!(at, len);
-        assert_eq!(pieces.len(), len.div_ceil(PIECE_BYTES).max(1));
-    }
-}

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use st_core_engine::engine::{Config, Deriver, Engine, Out, Records, View};
+use st_core_engine::engine::{Config, Deriver, Engine, Out, RecordAt, Records, View};
 use st_core_engine::keyspace::KsConfig;
 use st_core_engine::keyspace::pool::Pool;
 use st_core_engine::log::LogConfig;
@@ -23,7 +23,7 @@ static ALLOCATOR: Counting<std::alloc::System> = Counting(std::alloc::System);
 struct Sets;
 
 impl Deriver for Sets {
-    fn derive(&self, _: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+    fn derive(&self, _: RecordAt, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
         while let Some(pos) = records.next_record().map_err(|e| e.to_string())? {
             let record = records.rest().map_err(|e| e.to_string())?;
             Sets::one(pos, &record, view, out)?;

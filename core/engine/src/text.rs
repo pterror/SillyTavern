@@ -527,6 +527,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::engine::RecordAt;
     use crate::engine::tests::{Rng, SMALL, small_pool, temp_dir};
     use crate::engine::{Deriver, Engine, Records};
     use crate::unlock::Unlock;
@@ -578,7 +579,7 @@ mod tests {
     struct Docs;
 
     impl Deriver for Docs {
-        fn derive(&self, _: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+        fn derive(&self, _: RecordAt, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
             while records.next_record().map_err(|e| e.to_string())?.is_some() {
                 let record = records.rest().map_err(|e| e.to_string())?;
                 Docs::one(&record, view, out)?;

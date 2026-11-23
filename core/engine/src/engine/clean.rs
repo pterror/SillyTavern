@@ -13,7 +13,6 @@ pub(super) struct Cleaning {
     file: u64,
     nonce: Nonce,
     state: ScanState,
-    native: (u64, u64),
 }
 
 #[derive(Default)]
@@ -139,7 +138,6 @@ impl Inner {
                     file,
                     nonce,
                     state: ScanState::at(&nonce, 0),
-                    native: (u64::MAX, 0),
                 }
             }
         };
@@ -151,12 +149,9 @@ impl Inner {
         let (mut bytes, mut ended, mut inside) = (0u64, false, false);
         while bytes < self.cfg.clean_bytes || inside {
             match scan.step()? {
-                Ok(Some((_, Found::Item(Item::Record { pos, moved, payload, piece, .. })))) => {
-                    if !moved && piece.first() {
-                        cleaning.native = (cleaning.native.0.min(pos), cleaning.native.1.max(pos));
-                    }
+                Ok(Some((_, Found::Item(Item::Head { payload, last, .. } | Item::Piece { payload, last, .. })))) => {
                     bytes += payload.len() as u64;
-                    inside = !piece.last();
+                    inside = !last;
                 }
                 Ok(Some(_)) => {}
                 Ok(None) => {
@@ -173,7 +168,7 @@ impl Inner {
         }
         cleaning.state = scan.state();
         let (file, nonce, to) = (cleaning.file, cleaning.nonce, cleaning.state.offset());
-        let last = ended.then_some(cleaning.native);
+        let last = ended;
         {
             let mut c = self.clean.lock().unwrap();
             c.waiting = true;

@@ -1,16 +1,18 @@
-//! Reads of records by position, through a view's position index.
+//! Reads of records by position, through a view's index of records, and of their bytes a block at a time through
+//! the cache.
 //!
-//! A record not moved is found by two lookups: the `FILE` entry at or before its position names its file, and
-//! the `NATIVE` entry at or before it the block it starts in. A moved record's `MOVED` entry names where it is.
+//! The record holding a position is the last whose key ([`keys::record`]) is at or before it: its entry names where
+//! its head is and how many positions it holds.
 
-use std::collections::VecDeque;
 use std::fs::File;
 use std::io;
 use std::sync::Arc;
 
+use super::record::{self, Payload};
 use super::view::{Log, View};
-use super::{EngineError, EngineResult, Inner, Reader, corrupt_index, keys};
-use crate::log::{self, FileScan, Found, Item, LogConfig, Overlay, Piece, ReadAt, ScanState, split};
+use super::{EngineError, EngineResult, Inner, Reader, RecordAt, corrupt_index, keys};
+use crate::keyspace::cache::{LOG, Shared};
+use crate::log::{self, FileScan, Found, Item, LogConfig, Overlay, ReadAt, ScanState, split};
 use crate::seal::{Nonce, Seal};
 
 /// The writer's tail as a read sees it: its file, and what is laid out there and not written yet.
@@ -22,16 +24,42 @@ pub(super) struct Fresh<'a> {
     pub runs: &'a [(u64, Vec<u8>)],
 }
 
-/// Where a record is: its file, the block it starts in, and for a moved one where in the block.
-#[derive(Clone, Copy)]
-struct At {
-    file: u64,
-    block: u64,
-    moved: Option<u64>,
+/// The items starting in one block of a log file, each checked.
+pub struct LogBlock {
+    items: Vec<(u64, Item)>,
 }
 
-/// The items starting in the block at `block` of a file whose bytes `src` reads, `len` long, each checked, a
-/// record whole with the pieces after its first read on past the block.
+impl LogBlock {
+    /// The bytes of heap it owns.
+    pub fn heap(&self) -> usize {
+        self.items.capacity() * size_of::<(u64, Item)>()
+            + self
+                .items
+                .iter()
+                .map(|(_, i)| match i {
+                    Item::Head { payload, .. } | Item::Piece { payload, .. } => payload.capacity(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+    }
+
+    /// Which item is the piece of the record at `pos` starting at `at`.
+    fn piece(&self, at: u64, pos: u64) -> Option<usize> {
+        self.items.iter().position(|(o, i)| {
+            *o == at && matches!(i, Item::Head { pos: p, .. } | Item::Piece { pos: p, .. } if *p == pos)
+        })
+    }
+
+    /// The payload of item `i`, a piece, and whether it is its record's last.
+    fn payload(&self, i: usize) -> (&[u8], bool) {
+        match &self.items[i].1 {
+            Item::Head { payload, last, .. } | Item::Piece { payload, last, .. } => (payload, *last),
+            _ => unreachable!("a piece's item"),
+        }
+    }
+}
+
+/// The items starting in the block at `block` of a file whose bytes `src` reads, `len` long.
 pub(super) fn block_items(
     cfg: &LogConfig,
     seal: &Seal,
@@ -40,109 +68,112 @@ pub(super) fn block_items(
     nonce: Nonce,
     block: u64,
     corrupt: impl Fn(String) -> EngineError,
-) -> EngineResult<Vec<(u64, Item)>> {
+) -> EngineResult<LogBlock> {
     let mut scan = FileScan::new(cfg, seal, nonce, src, len, ScanState::at(&nonce, block)).by_block();
-    let mut out = Vec::new();
+    let mut items = Vec::new();
     let end = block + cfg.block_size;
-    let mut whole: Option<(u64, Item)> = None;
-    while whole.is_some() || scan.state().offset() < end {
-        let (at, item) = match scan.step()? {
-            Ok(Some((at, Found::Item(i)))) => (at, i),
-            Ok(Some(_)) => continue,
-            Ok(None) if whole.is_none() => break,
-            Ok(None) => return Err(corrupt("a record's pieces end before its last".into())),
+    while scan.state().offset() < end {
+        match scan.step()? {
+            Ok(Some((at, Found::Item(i)))) => items.push((at, i)),
+            Ok(Some(_)) => {}
+            Ok(None) => break,
             Err(e) => return Err(corrupt(format!("{e:?}"))),
-        };
-        if let Some((_, Item::Record { pos, moved, payload, .. })) = &mut whole {
-            let Item::Record {
-                pos: p,
-                moved: m,
-                payload: more,
-                piece,
-                ..
-            } = item
-            else {
-                return Err(corrupt(format!("an item at {at} inside a record's pieces")));
-            };
-            if p != *pos || m != *moved || piece.first() {
-                return Err(corrupt(format!("an item at {at} inside a record's pieces")));
-            }
-            payload.extend_from_slice(&more);
-            if piece.last() {
-                out.extend(whole.take());
-            }
-            continue;
-        }
-        match item {
-            Item::Record { piece, .. } if !piece.first() => {}
-            Item::Record {
-                pos,
-                moved,
-                joined,
-                payload,
-                piece,
-            } if !piece.last() => {
-                whole = Some((
-                    at,
-                    Item::Record {
-                        pos,
-                        moved,
-                        joined,
-                        payload,
-                        piece: Piece::Whole,
-                    },
-                ));
-            }
-            i => out.push((at, i)),
         }
     }
-    Ok(out)
+    items.shrink_to_fit();
+    Ok(LogBlock { items })
 }
 
-/// The record at `pos` starting in the block at `block`, moved or not, of a file whose bytes `src` reads.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn record_in(
-    cfg: &LogConfig,
-    seal: &Seal,
-    src: &dyn ReadAt,
-    len: u64,
-    nonce: Nonce,
-    block: u64,
-    pos: u64,
-    moved: bool,
-    corrupt: impl Fn(String) -> EngineError,
-) -> EngineResult<Option<Vec<u8>>> {
-    Ok(block_items(cfg, seal, src, len, nonce, block, corrupt)?
-        .into_iter()
-        .find_map(|(_, i)| match i {
-            Item::Record {
-                pos: p,
-                moved: m,
-                payload,
-                ..
-            } if p == pos && m == moved => Some(payload),
-            _ => None,
-        }))
+/// A record as the index names it: where it starts in the position order, where its head is, and how many
+/// positions it holds.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Rec {
+    pub at: RecordAt,
+    pub loc: u64,
+    pub count: u64,
+}
+
+impl Rec {
+    pub fn file(&self) -> u64 {
+        split(self.loc).0
+    }
+}
+
+/// The record a key and value of the index name.
+pub(super) fn rec_of(k: &[u8], v: &[u8]) -> EngineResult<Rec> {
+    let (pos, nth) = keys::record_at(k).ok_or_else(corrupt_index)?;
+    let (loc, count) = keys::record_of(v).ok_or_else(corrupt_index)?;
+    Ok(Rec {
+        at: RecordAt { pos, nth },
+        loc,
+        count,
+    })
+}
+
+/// The record holding position `pos`, by `v`'s index.
+pub(super) fn record_holding(v: &View, pos: u64) -> EngineResult<Option<Rec>> {
+    if pos == 0 {
+        return Ok(None);
+    }
+    let (lo, mut hi) = (keys::record(0, 0), keys::record(pos, u32::MAX));
+    hi.push(0);
+    let found = v.sys_scan(&lo, &hi, 1, true)?.pop();
+    let Some((k, val)) = found else { return Ok(None) };
+    let b = val.resolved(&k).ok_or_else(corrupt_index)?;
+    let r = rec_of(&k, &b)?;
+    Ok((r.at.pos + r.count > pos).then_some(r))
+}
+
+/// The record at `at`, by `v`'s index, while it has an entry.
+pub(super) fn record_at(v: &View, at: RecordAt) -> EngineResult<Option<Rec>> {
+    let k = keys::record(at.pos, at.nth);
+    match v.sys_get(&k)?.and_then(|val| val.resolved(&k)) {
+        Some(b) => Ok(Some(rec_of(&k, &b)?)),
+        None => Ok(None),
+    }
+}
+
+/// The index as published names a removed file.
+fn gone(rec: Rec) -> EngineError {
+    EngineError::Corrupt {
+        file: log::file_name(rec.file()),
+        why: format!("the record at position {} is in a file that was removed", rec.at.pos),
+    }
+}
+
+/// The view `log` reads its index through: `view` with a replayed commit's index above it.
+fn with_index<T>(view: &View, log: Log, f: impl FnOnce(&View) -> T) -> T {
+    match log.idx {
+        Some(idx) => {
+            let g = idx.read().unwrap();
+            f(&view.under(g.layers()))
+        }
+        None => f(view),
+    }
 }
 
 /// The log files one read reads, the last kept open while the read goes on.
-struct Files<'a> {
+pub(super) struct Files<'a> {
     inner: &'a Inner,
     fresh: Option<Fresh<'a>>,
     last: Option<(u64, Reader)>,
+    /// Whether a block was asked of a file that is gone.
+    pub gone: bool,
 }
 
 impl<'a> Files<'a> {
-    fn new(inner: &'a Inner, fresh: Option<Fresh<'a>>) -> Files<'a> {
+    pub fn new(inner: &'a Inner, fresh: Option<Fresh<'a>>) -> Files<'a> {
         Files {
             inner,
             fresh,
             last: None,
+            gone: false,
         }
     }
 
-    /// The items starting in a block of `file`; `None` when the file is gone.
-    fn items(&mut self, file: u64, block: u64) -> EngineResult<Option<Vec<(u64, Item)>>> {
+    /// The items starting in a block of `file`; `None` when the file is gone. A block the writer will append no
+    /// more to goes through the cache.
+    fn block(&mut self, file: u64, block: u64) -> EngineResult<Option<Shared<LogBlock>>> {
         let i = self.inner;
         let corrupt = |why: String| EngineError::Corrupt {
             file: i.log_dir.join(log::file_name(file)).display().to_string(),
@@ -154,91 +185,126 @@ impl<'a> Files<'a> {
                 runs: f.runs,
             };
             let len = src.file_len()?;
-            return block_items(&i.cfg.log, &i.seal, &src, len, f.nonce, block, corrupt).map(Some);
+            return block_items(&i.cfg.log, &i.seal, &src, len, f.nonce, block, corrupt).map(|b| Some(Shared::new(b)));
+        }
+        let key = (LOG | i.uid << 24 | file, block);
+        if let Some(b) = i.ks.cache().get_at::<LogBlock>(key) {
+            return Ok(Some(b));
         }
         if self.last.as_ref().is_none_or(|(f, _)| *f != file) {
             match i.reader(file)? {
                 Some(r) => self.last = Some((file, r)),
-                None => return Ok(None),
+                None => {
+                    self.gone = true;
+                    return Ok(None);
+                }
             }
         }
         let r = &self.last.as_ref().unwrap().1;
         let (handle, nonce) = &**r;
         let len = handle.metadata()?.len();
-        block_items(&i.cfg.log, &i.seal, handle, len, *nonce, block, corrupt).map(Some)
-    }
-
-    /// The record at `pos` where `at` says; `None` when its file is gone.
-    fn record(&mut self, at: At, pos: u64) -> EngineResult<Option<Option<Vec<u8>>>> {
-        let Some(items) = self.items(at.file, at.block)? else {
-            return Ok(None);
-        };
-        Ok(Some(items.into_iter().find_map(|(o, i)| match i {
-            Item::Record {
-                pos: p,
-                moved,
-                payload,
-                ..
-            } if p == pos && moved == at.moved.is_some() && at.moved.is_none_or(|m| m == o) => Some(payload),
-            _ => None,
-        })))
+        let b = Shared::new(block_items(&i.cfg.log, &i.seal, handle, len, *nonce, block, corrupt)?);
+        let (end_file, end) = split(i.durable.lock().unwrap().loc);
+        if file < end_file || file == end_file && block + i.cfg.log.block_size <= end {
+            let heap = b.heap();
+            i.ks.cache().insert_at(key, b.clone(), heap);
+        }
+        Ok(Some(b))
     }
 }
 
-/// The entry of `[start, end)` nearest `end` (`rev`) or `start`.
-fn nearest(v: &View, start: &[u8], end: &[u8], rev: bool) -> EngineResult<Option<(Vec<u8>, u64)>> {
-    match v.sys_scan(start, end, 1, rev)?.pop() {
-        None => Ok(None),
-        Some((k, val)) => {
-            let n = keys::num_of(&val, &k).ok_or_else(corrupt_index)?;
-            Ok(Some((k, n)))
+/// The bytes of one record's payload, read a block at a time.
+pub(super) struct RecordBytes<'f, 'a> {
+    files: &'f mut Files<'a>,
+    rec: Rec,
+    /// The block holding its head, and which item the head is, once read.
+    head: Option<(Shared<LogBlock>, usize)>,
+}
+
+impl<'f, 'a> RecordBytes<'f, 'a> {
+    pub fn new(files: &'f mut Files<'a>, rec: Rec) -> RecordBytes<'f, 'a> {
+        RecordBytes { files, rec, head: None }
+    }
+
+    fn missing(&self) -> EngineError {
+        EngineError::Corrupt {
+            file: log::file_name(self.rec.file()),
+            why: format!("the record at position {} isn't where its entry says", self.rec.at.pos),
         }
     }
-}
 
-/// The file whose own records `pos` is among, and the first position of them.
-pub(super) fn file_of_pos(v: &View, pos: u64) -> EngineResult<Option<(u64, u64)>> {
-    Ok(match nearest(v, &keys::file(0), &keys::file(pos.saturating_add(1)), true)? {
-        Some((k, file)) => Some((keys::file_pos(&k).ok_or_else(corrupt_index)?, file)),
-        None => None,
-    })
-}
-
-/// Where the record at `pos` is, by `v`'s position index; `None` when it has none or it was released.
-fn locate(v: &View, pos: u64, block_size: u64) -> EngineResult<Option<At>> {
-    let at = match v.sys_num(&keys::moved(pos))? {
-        Some(loc) => {
-            let (file, o) = split(loc);
-            At {
-                file,
-                block: log::block_start(block_size, o),
-                moved: Some(o),
-            }
-        }
-        None => {
-            let Some((first, file)) = file_of_pos(v, pos)? else {
+    /// The record's piece holding byte `x` of its payload: its block, which item it is, and how far into it `x`
+    /// is; `None` when its file is gone.
+    fn piece_at(&mut self, x: u64) -> EngineResult<Option<(Shared<LogBlock>, usize, usize)>> {
+        let i = self.files.inner;
+        let (file, head_at) = split(self.rec.loc);
+        let bs = i.cfg.log.block_size;
+        if self.head.is_none() {
+            let Some(b) = self.files.block(file, log::block_start(bs, head_at))? else {
                 return Ok(None);
             };
-            let Some((_, block)) = nearest(v, &keys::native(first), &keys::native(pos + 1), true)? else {
-                return Err(corrupt_index());
-            };
-            At { file, block, moved: None }
+            let n = b.piece(head_at, self.rec.at.pos).ok_or_else(|| self.missing())?;
+            self.head = Some((b, n));
         }
-    };
-    if v.sys_get(&keys::released(at.file, pos))?.is_some() {
-        return Ok(None);
+        let (hb, hn) = self.head.as_ref().unwrap();
+        let (head, head_last) = hb.payload(*hn);
+        if x < head.len() as u64 || head_last {
+            return Ok(Some((hb.clone(), *hn, (x as usize).min(head.len()))));
+        }
+        let (block, within) = log::locate(&i.cfg.log, &i.seal, self.rec.at.pos, head_at, head.len(), x);
+        let Some(b) = self.files.block(file, block)? else {
+            return Ok(None);
+        };
+        let n = b.piece(block, self.rec.at.pos).ok_or_else(|| self.missing())?;
+        if within as usize > b.payload(n).0.len() {
+            return Err(self.missing());
+        }
+        Ok(Some((b, n, within as usize)))
     }
-    Ok(Some(at))
+
+    /// Up to `n` bytes of the payload from `x`, fewer where it ends; `None` when its file is gone.
+    fn read_some(&mut self, mut x: u64, n: usize) -> EngineResult<Option<Vec<u8>>> {
+        let mut out = Vec::new();
+        while out.len() < n {
+            let Some((b, item, within)) = self.piece_at(x)? else {
+                return Ok(None);
+            };
+            let (p, last) = b.payload(item);
+            let take = (p.len() - within).min(n - out.len());
+            out.extend_from_slice(&p[within..within + take]);
+            x += take as u64;
+            if last && within + take == p.len() {
+                break;
+            }
+        }
+        Ok(Some(out))
+    }
+
+    /// Part `i`; `None` when its file is gone, `Some(None)` when it holds nothing: a part of no bytes is one
+    /// released or never written.
+    pub fn part(&mut self, i: u64) -> EngineResult<Option<Option<Vec<u8>>>> {
+        if self.rec.count <= 1 {
+            let all = self.read_some(0, usize::MAX)?;
+            return Ok(all.map(|b| (!b.is_empty()).then_some(b)));
+        }
+        let count = self.rec.count;
+        let range = record::part_range(self, count, i);
+        if self.files.gone {
+            return Ok(None);
+        }
+        let Some((x, len)) = range? else {
+            return Ok(Some(None));
+        };
+        if len == 0 {
+            return Ok(Some(None));
+        }
+        Ok(self.read_some(x, len as usize)?.map(Some))
+    }
 }
 
-/// The view `log` reads its position index through: `view` with a replayed commit's index above it.
-fn with_index<T>(view: &View, log: Log, f: impl FnOnce(&View) -> T) -> T {
-    match log.idx {
-        Some(idx) => {
-            let g = idx.read().unwrap();
-            f(&view.under(g.layers()))
-        }
-        None => f(view),
+impl Payload for RecordBytes<'_, '_> {
+    fn read(&mut self, x: u64, n: usize) -> EngineResult<Vec<u8>> {
+        Ok(self.read_some(x, n)?.unwrap_or_default())
     }
 }
 
@@ -263,39 +329,65 @@ impl Inner {
         Ok(Some(Arc::new((handle, nonce))))
     }
 
+    /// The part at position `pos` of the record `rec`, unless it was released; `None` when its file is gone.
+    fn read_part(&self, files: &mut Files, v: &View, rec: Rec, pos: u64) -> EngineResult<Option<Option<Vec<u8>>>> {
+        if v.sys_get(&keys::released(rec.file(), pos))?.is_some() {
+            return Ok(Some(None));
+        }
+        files.gone = false;
+        RecordBytes::new(files, rec).part(pos - rec.at.pos)
+    }
+
     pub(super) fn record(&self, view: &View, log: Log, pos: u64) -> EngineResult<Option<Vec<u8>>> {
         if pos == 0 {
             return Ok(None);
         }
         if let Some(st) = log.stage
-            && pos >= st.first
+            && pos >= st.at.pos
         {
-            return st.read(&self.seal, pos);
+            return st.read(self, pos);
         }
         let mut files = Files::new(self, log.fresh);
-        let bs = self.cfg.log.block_size;
-        let Some(at) = with_index(view, log, |v| locate(v, pos, bs))? else {
-            return Ok(None);
-        };
-        if let Some(r) = files.record(at, pos)? {
+        let found = with_index(view, log, |v| -> EngineResult<_> {
+            let Some(rec) = record_holding(v, pos)? else { return Ok(Some(None)) };
+            self.read_part(&mut files, v, rec, pos)
+        })?;
+        if let Some(r) = found {
             return Ok(r);
         }
         // The file the view's index names was cleaned and removed since: the record is where the index as
-        // published now says, at the same position with the same bytes.
-        loop {
-            let snap = self.ks.snapshot();
-            let v = View {
-                ks: &self.ks,
-                layers: snap.layers(),
-                log: None,
-            };
-            let Some(at) = locate(&v, pos, bs)? else {
-                return Ok(None);
-            };
-            if let Some(r) = files.record(at, pos)? {
-                return Ok(r);
-            }
+        // published now says, at the same position with the same bytes, since a file is removed only once what
+        // moved out of it is published.
+        let snap = self.ks.snapshot();
+        let v = View {
+            ks: &self.ks,
+            layers: snap.layers(),
+            log: None,
+        };
+        let Some(rec) = record_holding(&v, pos)? else { return Ok(None) };
+        self.read_part(&mut files, &v, rec, pos)?.ok_or_else(|| gone(rec))
+    }
+
+    /// The bytes of the record of no position at `at`, while something holds it.
+    pub(super) fn held(&self, view: &View, log: Log, at: RecordAt) -> EngineResult<Option<Vec<u8>>> {
+        let mut files = Files::new(self, log.fresh);
+        let found = with_index(view, log, |v| -> EngineResult<_> {
+            let Some(rec) = record_at(v, at)?.filter(|r| r.count == 0) else { return Ok(Some(None)) };
+            files.gone = false;
+            RecordBytes::new(&mut files, rec).part(0)
+        })?;
+        if let Some(r) = found {
+            return Ok(r);
         }
+        let snap = self.ks.snapshot();
+        let v = View {
+            ks: &self.ks,
+            layers: snap.layers(),
+            log: None,
+        };
+        let Some(rec) = record_at(&v, at)?.filter(|r| r.count == 0) else { return Ok(None) };
+        files.gone = false;
+        RecordBytes::new(&mut files, rec).part(0)?.ok_or_else(|| gone(rec))
     }
 
     pub(super) fn visit_records(
@@ -316,16 +408,23 @@ impl Inner {
                     layers: snap.layers(),
                     log: None,
                 };
+                let from = at;
                 if let Some(go) = self.try_visit(&mut files, &mut at, &mut f, |g| g(&v))? {
                     break go;
+                }
+                if at == from {
+                    return Err(EngineError::Corrupt {
+                        file: self.log_dir.display().to_string(),
+                        why: format!("the record after position {at} is in a file that was removed"),
+                    });
                 }
             },
         };
         if let Some(st) = log.stage
             && go
         {
-            for p in st.first.max(at.saturating_add(1))..st.pos {
-                if let Some(r) = st.read(&self.seal, p)?
+            for p in st.at.pos.max(at.saturating_add(1))..st.at.pos + st.count {
+                if let Some(r) = st.read(self, p)?
                     && !f(p, &r)
                 {
                     break;
@@ -335,10 +434,9 @@ impl Inner {
         Ok(())
     }
 
-    /// Merges the records the position index `look` reads names in blocks, in position order, with those it
-    /// names as moved, handing each after `*at` to `f` and moving `*at` to it; a record named both ways was
-    /// moved, and its block holds an old copy. Whether `f` wants more, or `None` when a file the index names is
-    /// gone. Each lookup reads the index anew, so `f` may read the keyspace.
+    /// Hands each part after `*at` that the index `look` reads names, in position order, to `f`, moving `*at` to
+    /// it, until `f` wants no more. Whether `f` wants more, or `None` when a file the index names is gone. Each
+    /// lookup reads the index anew, so `f` may read the keyspace.
     fn try_visit(
         &self,
         files: &mut Files,
@@ -346,111 +444,78 @@ impl Inner {
         f: &mut impl FnMut(u64, &[u8]) -> bool,
         look: impl Fn(&mut dyn FnMut(&View) -> EngineResult<()>) -> EngineResult<()>,
     ) -> EngineResult<Option<bool>> {
-        let from = at.saturating_add(1);
-        let mut native_from = keys::native(from);
-        look(&mut |v| {
-            if let Some((k, _)) = v.sys_scan(&keys::native(0), &keys::native(from.saturating_add(1)), 1, true)?.pop() {
-                native_from = k;
-            }
-            Ok(())
-        })?;
-        let mut moved_from = keys::moved(from);
-        // The file whose own records start at `.0`, up to `.1`.
-        let mut file_span: Option<(u64, u64, u64)> = None;
-        let mut natives: VecDeque<(u64, u64, Vec<u8>)> = VecDeque::new();
-        let mut moves: VecDeque<(u64, u64)> = VecDeque::new();
-        let (mut natives_done, mut moves_done) = (false, false);
         loop {
-            while natives.is_empty() && !natives_done {
-                let mut found = None;
-                look(&mut |v| {
-                    found = nearest(v, &native_from, &keys::native(u64::MAX), false)?;
-                    Ok(())
-                })?;
-                let Some((k, block)) = found else {
-                    natives_done = true;
-                    break;
-                };
-                let first = keys::native_pos(&k).ok_or_else(corrupt_index)?;
-                if file_span.is_none_or(|(lo, hi, _)| first < lo || first >= hi) {
-                    look(&mut |v| {
-                        let (lo, file) = file_of_pos(v, first)?.ok_or_else(corrupt_index)?;
-                        let hi = match nearest(v, &keys::file(lo + 1), &keys::file(u64::MAX), false)? {
-                            Some((k, _)) => keys::file_pos(&k).ok_or_else(corrupt_index)?,
-                            None => u64::MAX,
-                        };
-                        file_span = Some((lo, hi, file));
-                        Ok(())
-                    })?;
-                }
-                let file = file_span.unwrap().2;
-                let Some(items) = files.items(file, block)? else {
-                    return Ok(None);
-                };
-                for (_, i) in items {
-                    if let Item::Record {
-                        pos: p,
-                        moved: false,
-                        payload,
-                        ..
-                    } = i
-                        && p >= from.max(first)
-                    {
-                        natives.push_back((p, file, payload));
-                    }
-                }
-                native_from = keys::native(first + 1);
-            }
-            if moves.is_empty() && !moves_done {
-                let mut found = None;
-                look(&mut |v| {
-                    found = nearest(v, &moved_from, &keys::moved(u64::MAX), false)?;
-                    Ok(())
-                })?;
-                match found {
-                    Some((k, loc)) => {
-                        let p = keys::moved_pos(&k).ok_or_else(corrupt_index)?;
-                        moves.push_back((p, loc));
-                        moved_from = keys::moved(p + 1);
-                    }
-                    None => moves_done = true,
-                }
-            }
-            let take_moved = match (natives.front().map(|n| n.0), moves.front().map(|m| m.0)) {
-                (None, None) => return Ok(Some(true)),
-                (Some(_), None) => false,
-                (None, Some(_)) => true,
-                (Some(n), Some(m)) => {
-                    if n == m {
-                        natives.pop_front();
-                    }
-                    m <= n
-                }
-            };
-            let (p, file, payload) = if take_moved {
-                let (p, loc) = moves.pop_front().unwrap();
-                let (file, offset) = split(loc);
-                let at = At {
-                    file,
-                    block: log::block_start(self.cfg.log.block_size, offset),
-                    moved: Some(offset),
-                };
-                let Some(r) = files.record(at, p)? else {
-                    return Ok(None);
-                };
-                (p, file, r.ok_or_else(corrupt_index)?)
-            } else {
-                natives.pop_front().unwrap()
-            };
-            let mut released = false;
+            let from = at.saturating_add(1);
+            let mut next = None;
             look(&mut |v| {
-                released = v.sys_get(&keys::released(file, p))?.is_some();
+                next = match record_holding(v, from)? {
+                    Some(r) => Some(r),
+                    None => {
+                        let (lo, hi) = keys::records(from, u64::MAX);
+                        let mut found = None;
+                        v.sys_visit(&lo, &hi, |k, b| {
+                            found = Some(rec_of(k, b));
+                            found.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|r| r.count == 0))
+                        })?;
+                        found.transpose()?.filter(|r| r.count > 0)
+                    }
+                };
                 Ok(())
             })?;
-            *at = p;
-            if !released && !f(p, &payload) {
-                return Ok(Some(false));
+            let Some(rec) = next else { return Ok(Some(true)) };
+            for p in from.max(rec.at.pos)..rec.at.pos + rec.count {
+                let mut released = false;
+                look(&mut |v| {
+                    released = v.sys_get(&keys::released(rec.file(), p))?.is_some();
+                    Ok(())
+                })?;
+                *at = p;
+                if released {
+                    continue;
+                }
+                files.gone = false;
+                let Some(part) = RecordBytes::new(files, rec).part(p - rec.at.pos)? else {
+                    *at = p - 1;
+                    return Ok(None);
+                };
+                if let Some(b) = part
+                    && !f(p, &b)
+                {
+                    return Ok(Some(false));
+                }
             }
         }
+    }
+}
+
+impl record::StageRecords {
+    /// The ended part at `pos`: held, or in the stage's file.
+    pub(super) fn read(&self, inner: &Inner, pos: u64) -> EngineResult<Option<Vec<u8>>> {
+        let Some(i) = pos.checked_sub(self.at.pos).filter(|_| self.count > 0) else {
+            return Ok(None);
+        };
+        if i >= self.part {
+            return Ok(None);
+        }
+        if let Some(b) = self.held_part(i) {
+            return Ok(Some(b.to_vec()));
+        }
+        let Some(f) = &self.file else { return Ok(None) };
+        let view = View {
+            ks: &inner.ks,
+            layers: self.idx.layers().collect(),
+            log: None,
+        };
+        let Some(rec) = record_holding(&view, pos)? else {
+            return Err(corrupt_index());
+        };
+        let fresh = Fresh {
+            file: super::STAGE_FILE,
+            handle: &f.handle,
+            nonce: f.nonce,
+            runs: f.layout.pending(),
+        };
+        let mut files = Files::new(inner, Some(fresh));
+        Ok(RecordBytes::new(&mut files, rec).part(pos - rec.at.pos)?.flatten())
     }
 }

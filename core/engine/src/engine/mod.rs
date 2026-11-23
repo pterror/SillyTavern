@@ -34,7 +34,8 @@ use crate::keyspace::val::Val;
 use crate::keyspace::cache::Cache;
 use crate::keyspace::{Hooks, KsConfig, KsError, Keyspace, Snapshot};
 use crate::lock::{DirLock, LockError};
-use crate::log::{self, FileScan, Found, Item, Layout, LogConfig, Piece, ScanError, ScanState, Tail, location, split};
+use crate::log::{self, FileScan, Found, Head, Item, Layout, LogConfig, RecordWriter, ScanError, ScanState, Tail, location, split};
+use crate::varint::get_uvarint;
 use crate::seal::{FileKind, Nonce, Seal};
 use crate::unlock::{Unlock, UnlockError};
 
@@ -112,14 +113,22 @@ impl From<LockError> for EngineError {
 
 pub type EngineResult<T> = Result<T, EngineError>;
 
+/// Where a record is in the log's order: the first position it holds (the next one given, for a record of none),
+/// and which of the records starting there it is. Records of no position share the position of what follows them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RecordAt {
+    pub pos: u64,
+    pub nth: u32,
+}
+
 /// Turns each commit into entries of the derived keyspace. The engine calls it for each record of an
 /// [`Engine::commit`], as a commit of its own, at commit, and for every commit a replay reads (a staged one too),
-/// with what the keyspace held before that commit each time, so it must derive from its arguments alone. `first`
-/// is the position of the commit's first record; `records` hands out its records in turn. A replay reads each
-/// record's pieces as the deriver reads them, so a commit of any size derives in bounded memory. `view` reads
-/// the commit's own records by position too.
+/// with what the keyspace held before that commit each time, so it must derive from its arguments alone. `at` is
+/// where the commit's record is; `records` hands out its parts in turn. A replay reads each part as the deriver
+/// reads it, so a commit of any size derives in bounded memory. `view` reads the commit's own parts by position
+/// too.
 pub trait Deriver: Send + Sync + 'static {
-    fn derive(&self, first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String>;
+    fn derive(&self, at: RecordAt, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String>;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -165,13 +174,13 @@ enum Work {
     Commit(Whole),
     Staged(Box<Stage>),
     /// The records of `file` from `from` to `to` to move to the log's end, those still current, read as they are
-    /// moved; `last` holds the positions of the file's own records once these are its last.
+    /// moved; `last` when these are its last.
     Relocate {
         file: u64,
         nonce: Nonce,
         from: ScanState,
         to: u64,
-        last: Option<(u64, u64)>,
+        last: bool,
     },
     Remove(u64),
 }
@@ -277,26 +286,39 @@ fn merge_spilled(ks: &Keyspace, runs: &mut Vec<(Arc<Run>, u64)>) -> EngineResult
     Ok(())
 }
 
-/// The last position whose record `view` holds what it derived.
-fn last_derived(view: &View) -> EngineResult<u64> {
-    Ok(view
-        .sys_get(&keys::last())?
-        .and_then(|v| v.resolved(&keys::last()))
-        .and_then(|b| crate::keyspace::val::max_value(&b))
-        .unwrap_or(0))
+/// Where the next record goes after those `view` holds what they derived.
+fn next_record(view: &View) -> EngineResult<RecordAt> {
+    match view.sys_get(&keys::next())?.and_then(|v| v.resolved(&keys::next())) {
+        None => Ok(RecordAt { pos: 1, nth: 0 }),
+        Some(b) => {
+            let (pos, nth) = keys::next_of(&b).ok_or_else(corrupt_index)?;
+            Ok(RecordAt { pos, nth })
+        }
+    }
 }
 
-/// What one commit derives, made by its committer: records, one per position from [`Stage::next`], written as
-/// they are made, and entries over the keyspace as published when the stage was made. The engine takes the entries
-/// as what the records derive, without deriving them, and refuses the commit when a record was derived since the
-/// stage was made; a replay derives the records as one commit, so the deriver must make from them what the stage
-/// held. Neither the records nor the entries need fit in memory: past a group's worth, the records are written to a
-/// log file of the stage's own, which the commit makes the log's next.
+/// Where the record after one at `at` holding `count` positions goes.
+fn after_record(at: RecordAt, count: u64) -> RecordAt {
+    match count {
+        0 => RecordAt {
+            pos: at.pos,
+            nth: at.nth + 1,
+        },
+        n => RecordAt { pos: at.pos + n, nth: 0 },
+    }
+}
+
+/// What one commit derives, made by its committer: a record of parts, a part per position it takes from
+/// [`Stage::next`] (or one part and no position), written as they are made, and entries over the keyspace as
+/// published when the stage was made. The engine takes the entries as what the record derives, without deriving
+/// it, and refuses the commit when a record was committed since the stage was made; a replay derives the record as
+/// its commit, so the deriver must make from it what the stage held. Neither the parts nor the entries need fit in
+/// memory: past a group's worth, the parts are written to a log file of the stage's own, which the commit makes the
+/// log's next.
 pub struct Stage {
     inner: Arc<Inner>,
     pin: crate::keyspace::Pinned,
     out: Out,
-    base: u64,
     recs: record::StageRecords,
 }
 
@@ -308,7 +330,7 @@ impl Stage {
         }
     }
 
-    /// Reads the keyspace as it was published when the stage was made, under what the stage holds; its records
+    /// Reads the keyspace as it was published when the stage was made, under what the stage holds; its parts
     /// read by position.
     pub fn view<T>(&self, f: impl FnOnce(&View) -> T) -> T {
         let mut layers: Vec<Layer> = self.out.lay.layers().collect();
@@ -355,38 +377,45 @@ impl Stage {
         &mut self.out
     }
 
-    /// Appends `bytes` to the current record.
+    /// Appends `bytes` to the current part.
     pub fn record(&mut self, bytes: &[u8]) {
         self.recs.write(&self.inner.seal, bytes);
     }
 
-    /// How long the current record is so far.
+    /// How long the current part is so far.
     pub fn record_len(&self) -> u64 {
         self.recs.cur_len()
     }
 
-    /// Ends the current record and begins the next; returns its position.
-    pub fn next_record(&mut self) -> u64 {
-        self.recs.next_record(&self.inner.seal)
+    /// Gives the current part a position, the first part's own the first time, and else ends it and begins the
+    /// next part at the next position; returns the position. A part's position is taken before it holds more than a
+    /// stage keeps in memory.
+    pub fn take_position(&mut self) -> u64 {
+        self.recs.take_position(&self.inner.seal)
     }
 
-    /// The current record's position.
-    pub fn position(&self) -> u64 {
-        self.recs.pos
+    /// The current part's position, once it has one.
+    pub fn position(&self) -> Option<u64> {
+        self.recs.position()
     }
 
-    /// The record at `pos`, before the current one: one the stage ended, or one in the log as the stage's view
+    /// The part at `pos`, before the current one: one the stage ended, or one in the log as the stage's view
     /// reads it; `None` when it was released or never written.
     pub fn read_record(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
-        if pos >= self.recs.pos {
+        if self.position().is_some_and(|p| pos >= p) || self.recs.count == 0 && pos >= self.recs.at.pos {
             return Ok(None);
         }
         self.view(|v| v.record(pos))
     }
 
-    /// The position the stage's first record gets.
+    /// The position the stage's first part gets.
     pub fn next(&self) -> u64 {
-        self.recs.first
+        self.recs.at.pos
+    }
+
+    /// Where the stage's record goes.
+    pub fn at(&self) -> RecordAt {
+        self.recs.at
     }
 }
 
@@ -395,7 +424,6 @@ struct TailFile {
     path: PathBuf,
     reader: Reader,
     offset: u64,
-    last_first: Option<u64>,
 }
 
 impl TailFile {
@@ -411,7 +439,7 @@ impl TailFile {
 struct Writer {
     tail: Option<TailFile>,
     next_file: u64,
-    next_pos: u64,
+    next: RecordAt,
     failed: Option<String>,
 }
 
@@ -454,6 +482,12 @@ type Reader = Arc<(File, Nonce)>;
 /// Records with their positions.
 pub type Positioned = Vec<(u64, Vec<u8>)>;
 
+static NEXT_UID: AtomicU64 = AtomicU64::new(0);
+
+/// The file number a stage's records are at in its index until the stage commits and its file gets one: one no
+/// log file has, since a location's file is below `1 << (64 - FILE_SHIFT)`.
+pub(super) const STAGE_FILE: u64 = (1 << (64 - log::FILE_SHIFT)) - 1;
+
 /// What a writer reads below its own entries: its group's, and what is published.
 #[derive(Clone, Copy)]
 struct Below<'a> {
@@ -462,6 +496,8 @@ struct Below<'a> {
 }
 
 pub struct Inner {
+    /// Names this engine's log blocks in a cache other engines may share.
+    uid: u64,
     log_dir: PathBuf,
     cfg: Config,
     seal: Arc<Seal>,
@@ -641,6 +677,7 @@ impl Engine {
                 a
             };
             Inner {
+                uid: NEXT_UID.fetch_add(1, Ordering::Relaxed),
                 log_dir: log_dir.clone(),
                 cfg,
                 seal: seal.clone(),
@@ -650,7 +687,7 @@ impl Engine {
                 writer: Mutex::new(Writer {
                     tail: None,
                     next_file: last.map_or(0, |f| f + 1),
-                    next_pos: 1,
+                    next: RecordAt { pos: 1, nth: 0 },
                     failed: None,
                 }),
                 queue: Mutex::new(VecDeque::new()),
@@ -712,26 +749,23 @@ impl Engine {
     /// itself.
     pub fn stage(&self) -> Stage {
         let pin = self.inner.ks.pin();
-        let base = {
+        let at = {
             let view = View {
                 ks: &self.inner.ks,
                 layers: pin.layers(),
                 log: None,
             };
-            last_derived(&view)
+            next_record(&view)
         };
-        let base = base.unwrap_or(u64::MAX);
+        let at = at.unwrap_or(RecordAt {
+            pos: u64::MAX,
+            nth: u32::MAX,
+        });
         Stage {
             inner: self.inner.clone(),
             pin,
             out: Out::spilling(self.inner.ks.clone()),
-            base,
-            recs: record::StageRecords::new(
-                self.inner.log_dir.clone(),
-                self.inner.cfg.log,
-                self.inner.ks.clone(),
-                base.saturating_add(1),
-            ),
+            recs: record::StageRecords::new(self.inner.log_dir.clone(), self.inner.cfg.log, self.inner.ks.clone(), at),
         }
     }
 
@@ -739,7 +773,7 @@ impl Engine {
     /// [`Stage`].
     pub fn commit_staged(&self, mut stage: Stage, done: impl FnOnce(EngineResult<Range<u64>>) + Send + 'static) {
         let Stage { inner, recs, .. } = &mut stage;
-        recs.end_record(&inner.seal);
+        recs.end(&inner.seal);
         self.inner.submit(Job {
             work: Work::Staged(Box::new(stage)),
             done: Box::new(done),
@@ -763,9 +797,14 @@ impl Engine {
         f(&view)
     }
 
-    /// The record at `pos`; `None` when no record has it or it was released.
+    /// The part at `pos`; `None` when no record has it or it was released.
     pub fn read(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
         self.view(|v| v.record(pos))
+    }
+
+    /// The record of no position at `at`, while something holds it.
+    pub fn read_held(&self, at: RecordAt) -> EngineResult<Option<Vec<u8>>> {
+        self.view(|v| v.held(at))
     }
 
     /// Up to `limit` records after `pos` in position order, released ones left out.
@@ -912,28 +951,26 @@ impl Inner {
         lay.spill_if_full(&self.ks)
     }
 
-    /// The engine's own entries of a record not moved, `len` bytes long, in `file`: its block in the position
-    /// index when it is the first to start there, the file's entry when it is the file's first, and its bytes in
-    /// the file's account.
-    fn place_record(&self, lay: &mut Layered, file: u64, block: Option<u64>, first_of_file: bool, pos: u64, len: u64) {
-        if first_of_file {
-            lay.put(keys::file(pos), Val::Put(keys::num_bytes(file)));
-        }
-        if let Some(block) = block {
-            lay.put(keys::native(pos), Val::Put(keys::num_bytes(block)));
-        }
-        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, len as i64)]));
-        lay.put(keys::last(), Val::Max(pos));
+    /// The engine's own entries of a record not moved, whose head is at `loc` and whose parts are `total` bytes:
+    /// its entry in the index, its bytes in its file's account, and where the next record goes.
+    fn place_record(&self, lay: &mut Layered, head: Head, loc: u64, total: u64) {
+        lay.put(keys::record(head.pos, head.nth), Val::Put(keys::record_value(loc, head.count)));
+        lay.put(keys::account(split(loc).0), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
+        let next = after_record(RecordAt { pos: head.pos, nth: head.nth }, head.count);
+        lay.put(keys::next(), Val::Put(keys::next_value(next.pos, next.nth)));
     }
 
-    /// Takes in what deriving a commit wrote; the commit ends at log location `end`, and `tail` is the file the
-    /// writer appends to.
+    /// Takes in what deriving a commit wrote; the commit's first record is `first`, whose parts are `total` bytes
+    /// when it holds no position, and the commit ends at log location `end`; `tail` is the file the writer appends
+    /// to.
+    #[allow(clippy::too_many_arguments)]
     fn take_out(
         &self,
         lay: &mut Layered,
         below: Below,
         mut out: Out,
-        next_pos: u64,
+        first: Head,
+        total: u64,
         end: u64,
         tail: Option<u64>,
     ) -> Result<Taken, JobError> {
@@ -959,12 +996,27 @@ impl Inner {
             let (page, more, _charge) = self.page(&pending, &mut at, &[view::PENDING_RELEASE + 1])?;
             for (k, v) in page {
                 let r = view::Release::decode(&k, &v).ok_or_else(corrupt_index)?;
-                taken.roll |= self.release(lay, below, r, next_pos, tail)?;
+                taken.roll |= self.release(lay, below, r, tail)?;
             }
             self.spill_if_full(lay)?;
             if !more {
                 break;
             }
+        }
+        let mut at = vec![view::PENDING_HELD];
+        loop {
+            let (page, more, _charge) = self.page(&pending, &mut at, &[view::PENDING_HELD + 1])?;
+            for (k, v) in page {
+                let (rec, len) = view::decode_held(&k, &v).ok_or_else(corrupt_index)?;
+                self.release_held(lay, below, rec, len)?;
+            }
+            self.spill_if_full(lay)?;
+            if !more {
+                break;
+            }
+        }
+        if first.count == 0 && !out.held {
+            self.release_held(lay, below, RecordAt { pos: first.pos, nth: first.nth }, total)?;
         }
         let mut at = vec![view::PENDING_TAG];
         loop {
@@ -983,58 +1035,59 @@ impl Inner {
         Ok(taken)
     }
 
-    /// The log file a record is in now, by the position index.
-    fn file_of(&self, view: &View, pos: u64) -> EngineResult<Option<u64>> {
-        if let Some(loc) = view.sys_num(&keys::moved(pos))? {
-            return Ok(Some(split(loc).0));
+    /// Counts `len` released bytes in `file`'s account, and queues the file for cleaning once half of it is
+    /// released, or at once for a purge: cleaning a file at half released moves at most as many bytes as it frees,
+    /// which keeps the log within twice what lives in it.
+    fn released_bytes(&self, lay: &mut Layered, below: Below, file: u64, len: u64, purge: bool) -> EngineResult<()> {
+        let account = self
+            .view(lay, below)
+            .sys_get(&keys::account(file))?
+            .and_then(|v| v.into_counts(&keys::account(file)))
+            .unwrap_or_default();
+        let slot = |s: u32| account.iter().find(|p| p.0 == s).map_or(0, |p| p.1);
+        let (total, released) = (slot(keys::TOTAL), slot(keys::RELEASED_BYTES) + len);
+        lay.put(keys::account(file), Val::AddMap(vec![(keys::RELEASED_BYTES, len as i64)]));
+        if purge || released * 2 >= total {
+            lay.put(keys::queued(file), Val::Put(Vec::new()));
         }
-        Ok(pos::file_of_pos(view, pos)?.map(|(_, file)| file))
+        Ok(())
     }
 
-    /// Releases a record; whether it was purged from `tail`.
-    fn release(
-        &self,
-        lay: &mut Layered,
-        below: Below,
-        r: view::Release,
-        next_pos: u64,
-        tail: Option<u64>,
-    ) -> Result<bool, JobError> {
+    /// Releases a position's part; whether it was purged from `tail`.
+    fn release(&self, lay: &mut Layered, below: Below, r: view::Release, tail: Option<u64>) -> Result<bool, JobError> {
         let pos = r.pos;
-        if pos == 0 || pos >= next_pos {
-            return Err(JobError::Refused(format!("position {pos} was never given")));
-        }
-        let (file, account) = {
+        let file = {
             let view = self.view(lay, below);
-            let Some(file) = self.file_of(&view, pos)? else {
+            let Some(rec) = pos::record_holding(&view, pos)? else {
                 return Err(JobError::Refused(format!("position {pos} has no record")));
             };
-            if view.sys_get(&keys::released(file, pos))?.is_some() {
+            if view.sys_get(&keys::released(rec.file(), pos))?.is_some() {
                 return Err(JobError::Refused(format!("position {pos} was released already")));
             }
-            let account = view
-                .sys_get(&keys::account(file))?
-                .and_then(|v| v.into_counts(&keys::account(file)))
-                .unwrap_or_default();
-            (file, account)
+            rec.file()
         };
-        let slot = |s: u32| account.iter().find(|p| p.0 == s).map_or(0, |p| p.1);
-        let (total, released) = (slot(keys::TOTAL), slot(keys::RELEASED_BYTES) + r.len);
         let tag = if r.tag == 0 { Vec::new() } else { keys::num_bytes(r.tag) };
         lay.put(keys::released(file, pos), Val::Put(tag));
         if r.tag != 0 {
             lay.put(keys::tagged(r.tag, pos), Val::Put(keys::num_bytes(file)));
         }
-        lay.put(keys::account(file), Val::AddMap(vec![(keys::RELEASED_BYTES, r.len as i64)]));
-        // Cleaning a file at half released moves at most as many bytes as it frees, which keeps the log within
-        // twice what lives in it; a purge cleans its file whatever its share.
-        if r.purge || released * 2 >= total {
-            lay.put(keys::queued(file), Val::Put(Vec::new()));
-        }
+        self.released_bytes(lay, below, file, r.len, r.purge)?;
         Ok(r.purge && tail == Some(file))
     }
 
-    /// Queues every file holding a record released with `tag`; whether one is `tail`.
+    /// Releases the record of no position at `at`, whose part is `len` bytes long: its entry goes, so nothing reads
+    /// it again and cleaning drops it.
+    fn release_held(&self, lay: &mut Layered, below: Below, at: RecordAt, len: u64) -> Result<(), JobError> {
+        let rec = pos::record_at(&self.view(lay, below), at)?.filter(|r| r.count == 0);
+        let Some(rec) = rec else {
+            return Err(JobError::Refused(format!("no record of no position is held at {at:?}")));
+        };
+        lay.put(keys::record(at.pos, at.nth), Val::Del);
+        self.released_bytes(lay, below, rec.file(), len, false)?;
+        Ok(())
+    }
+
+    /// Queues every file holding a part released with `tag`; whether one is `tail`.
     fn purge_tagged(&self, lay: &mut Layered, below: Below, tag: u64, tail: Option<u64>) -> Result<bool, JobError> {
         let (mut at, to) = keys::tagged_in(tag);
         let mut roll = false;
@@ -1053,19 +1106,20 @@ impl Inner {
     }
 
     /// The entries of `[at, to)` in key order, as many as the pool has room for and one at least, charged to the
-    /// pool while the page lives; `at` moves past them.
+    /// pool while the page lives (each entry's bytes and the page's slots, as allocated); `at` moves past them.
     fn page(&self, view: &View, at: &mut Vec<u8>, to: &[u8]) -> EngineResult<Page> {
-        let mut got = Vec::new();
+        let mut got: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         let (mut bytes, mut more) = (0i64, false);
         view.sys_visit(at, to, |k, v| {
             if !got.is_empty() && !self.pool.has_room() {
                 more = true;
                 return false;
             }
-            let n = (k.len() + v.len()) as i64;
+            let slots = got.capacity();
+            got.push((k.to_vec(), v.to_vec()));
+            let n = (k.len() + v.len() + (got.capacity() - slots) * size_of::<(Vec<u8>, Vec<u8>)>()) as i64;
             self.pool.charge(n);
             bytes += n;
-            got.push((k.to_vec(), v.to_vec()));
             true
         })?;
         if let Some((k, _)) = got.last() {
@@ -1075,79 +1129,48 @@ impl Inner {
         Ok((got, more, Charge(self.pool.clone(), bytes)))
     }
 
-    fn moved_here(&self, lay: &mut Layered, file: u64, at: u64, pos: u64, len: usize) {
-        lay.put(keys::moved(pos), Val::Put(keys::num_bytes(location(file, at))));
-        self.moved_bytes(lay, file, len);
-    }
-
-    /// Counts bytes of a moved record in the account of the file it is moved to.
-    fn moved_bytes(&self, lay: &mut Layered, file: u64, len: usize) {
-        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, len as i64)]));
-    }
-
-    /// What a cleaning mark derives: the cleaned file's releases, their tags, accounts and own entries of the
-    /// position index go, and it waits to be removed once runs cover the mark at `mark`.
-    fn cleaned(
-        &self,
-        lay: &mut Layered,
-        below: Below,
-        file: u64,
-        native: (u64, u64),
-        mark: u64,
-    ) -> Result<(), JobError> {
+    /// What a cleaning mark derives: the cleaned file's releases and their tags go, so do the entries of the
+    /// records still named as in it, every part of which is released there, and it waits to be removed once runs
+    /// cover the mark at `mark`.
+    fn cleaned(&self, lay: &mut Layered, below: Below, file: u64, mark: u64) -> Result<(), JobError> {
         let (from, to) = keys::released_in(file);
-        self.delete_pages(lay, below, &from, &to, |view, k, v, dels| {
-            let pos = keys::released_pos(k).ok_or_else(corrupt_index)?;
-            if !v.is_empty() {
-                dels.push(keys::tagged(keys::num(v).ok_or_else(corrupt_index)?, pos));
-            }
-            if let Some(loc) = view.sys_num(&keys::moved(pos))?
-                && split(loc).0 == file
+        let mut at = from;
+        // The record holding the last released position read, and how many of its positions were released.
+        let mut cur: Option<(pos::Rec, u64)> = None;
+        let drop_dead = |lay: &mut Layered, cur: Option<(pos::Rec, u64)>| {
+            if let Some((r, n)) = cur
+                && n == r.count
+                && r.file() == file
             {
-                dels.push(keys::moved(pos));
+                lay.put(keys::record(r.at.pos, r.at.nth), Val::Del);
             }
-            Ok(())
-        })?;
-        let (lo, hi) = native;
-        if lo <= hi {
-            self.delete_pages(lay, below, &keys::native(lo), &keys::native(hi + 1), |_, _, _, _| Ok(()))?;
-            lay.put(keys::file(lo), Val::Del);
+        };
+        loop {
+            let (page, more, _charge) = self.page(&self.view(lay, below), &mut at, &to)?;
+            for (k, v) in page {
+                let p = keys::released_pos(&k).ok_or_else(corrupt_index)?;
+                if !v.is_empty() {
+                    lay.put(keys::tagged(keys::num(&v).ok_or_else(corrupt_index)?, p), Val::Del);
+                }
+                lay.put(k, Val::Del);
+                if cur.is_none_or(|(r, _)| p >= r.at.pos + r.count) {
+                    drop_dead(lay, cur.take());
+                    cur = pos::record_holding(&self.view(lay, below), p)?.map(|r| (r, 0));
+                }
+                if let Some((_, n)) = &mut cur {
+                    *n += 1;
+                }
+            }
+            self.spill_if_full(lay)?;
+            if !more {
+                break;
+            }
         }
+        drop_dead(lay, cur);
         lay.put(keys::account(file), Val::Del);
         lay.put(keys::queued(file), Val::Del);
         lay.put(keys::gone(file), Val::Put(keys::num_bytes(mark)));
         Ok(())
-    }
-
-    /// Deletes every key of `[from, to)` a page at a time, and what `also` adds for each.
-    fn delete_pages(
-        &self,
-        lay: &mut Layered,
-        below: Below,
-        from: &[u8],
-        to: &[u8],
-        also: impl Fn(&View, &[u8], &[u8], &mut Vec<Vec<u8>>) -> EngineResult<()>,
-    ) -> Result<(), JobError> {
-        let mut at = from.to_vec();
-        loop {
-            let mut dels = Vec::new();
-            let more = {
-                let view = self.view(lay, below);
-                let (page, more, _charge) = self.page(&view, &mut at, to)?;
-                for (k, v) in page {
-                    also(&view, &k, &v, &mut dels)?;
-                    dels.push(k);
-                }
-                more
-            };
-            for k in dels {
-                lay.put(k, Val::Del);
-            }
-            self.spill_if_full(lay)?;
-            if !more {
-                return Ok(());
-            }
-        }
     }
 
     fn write_step(&self) -> bool {
@@ -1206,7 +1229,6 @@ impl Inner {
             path,
             reader,
             offset: 0,
-            last_first: None,
         })
     }
 
@@ -1222,7 +1244,7 @@ impl Inner {
             w.tail = Some(self.new_tail(w)?);
         }
         let tail = w.tail.as_ref().unwrap();
-        let layout = Layout::new(&self.cfg.log, tail.file, tail.nonce(), tail.offset, tail.last_first);
+        let layout = Layout::new(&self.cfg.log, tail.file, tail.nonce(), tail.offset);
         Ok(Writing {
             start: layout.offset(),
             layout,
@@ -1233,7 +1255,7 @@ impl Inner {
     }
 
     /// Ends a group of the tail, makes it durable and publishes it.
-    fn finish_segment(&self, w: &mut Writer, g: Writing, next_pos: u64) -> EngineResult<()> {
+    fn finish_segment(&self, w: &mut Writer, g: Writing, next: RecordAt) -> EngineResult<()> {
         let Writing {
             mut layout,
             snap,
@@ -1253,12 +1275,11 @@ impl Inner {
         tail.handle().sync_data()?;
         let end_loc = location(tail.file, end);
         tail.offset = end;
-        tail.last_first = layout.last_first();
         *self.durable.lock().unwrap() = Durable {
             loc: end_loc,
-            last_pos: next_pos - 1,
+            last_pos: next.pos - 1,
         };
-        w.next_pos = next_pos;
+        w.next = next;
         drop(snap);
         self.publish(group, end_loc, end - start)?;
         self.counters.groups.fetch_add(1, Ordering::Relaxed);
@@ -1290,13 +1311,13 @@ impl Inner {
     ) -> (Vec<(Done, EngineResult<Range<u64>>)>, usize, Option<EngineError>) {
         let mut dones: Vec<(Done, EngineResult<Range<u64>>)> = Vec::new();
         let mut settled = 0;
-        let mut next_pos = w.next_pos;
+        let mut next = w.next;
         let mut seg: Option<Writing> = None;
         let mut jobs = jobs.into_iter();
         let failed = loop {
             let Some(job) = jobs.next() else {
                 if let Some(g) = seg.take()
-                    && let Err(e) = self.finish_segment(w, g, next_pos)
+                    && let Err(e) = self.finish_segment(w, g, next)
                 {
                     break Some(e);
                 }
@@ -1305,7 +1326,7 @@ impl Inner {
             };
             if matches!(&job.work, Work::Staged(st) if st.recs.file.is_some()) {
                 if let Some(g) = seg.take()
-                    && let Err(e) = self.finish_segment(w, g, next_pos)
+                    && let Err(e) = self.finish_segment(w, g, next)
                 {
                     dones.push((job.done, Err(EngineError::Closed)));
                     break Some(e);
@@ -1313,7 +1334,7 @@ impl Inner {
                 settled = dones.len();
                 self.end_tail(w);
                 let Work::Staged(st) = job.work else { unreachable!() };
-                match self.commit_filed(w, *st, &mut next_pos) {
+                match self.commit_filed(w, *st, &mut next) {
                     Ok(r) => dones.push((job.done, Ok(r))),
                     Err(JobError::Refused(why)) => dones.push((job.done, Err(EngineError::Refused(why)))),
                     Err(JobError::Fail(e)) => {
@@ -1336,9 +1357,9 @@ impl Inner {
             let g = seg.as_mut().unwrap();
             let tail = w.tail.as_ref().unwrap();
             let mark = g.layout.mark();
-            let first = next_pos;
+            let first = next;
             let mut lay = Layered::default();
-            match self.run_job(tail, g, &mut lay, job.work, &mut next_pos) {
+            match self.run_job(tail, g, &mut lay, job.work, &mut next) {
                 Ok((range, taken)) => match g.group.absorb(&self.ks, lay) {
                     Ok(()) => {
                         g.taken = g.taken.and(taken);
@@ -1351,7 +1372,7 @@ impl Inner {
                 },
                 Err(JobError::Refused(why)) => {
                     g.layout.restore(mark);
-                    next_pos = first;
+                    next = first;
                     dones.push((job.done, Err(EngineError::Refused(why))));
                 }
                 Err(JobError::Fail(e)) => {
@@ -1366,16 +1387,20 @@ impl Inner {
         (dones, settled, failed)
     }
 
+    /// Refuses a stage made over a keyspace through other records than those the writer has given.
+    fn check_base(&self, view: &View, stage: RecordAt, next: RecordAt) -> Result<(), JobError> {
+        if next_record(view)? != stage || stage != next {
+            return Err(JobError::Refused(format!(
+                "the stage is of the keyspace before the record at {stage:?}, and more was derived since"
+            )));
+        }
+        Ok(())
+    }
+
     /// Commits a stage whose records are in a file of its own: the file, its group ended and synced, becomes the
     /// log's next, and its entries are published.
-    fn commit_filed(&self, w: &mut Writer, stage: Stage, next_pos: &mut u64) -> Result<Range<u64>, JobError> {
-        let Stage {
-            pin,
-            out,
-            base,
-            mut recs,
-            ..
-        } = stage;
+    fn commit_filed(&self, w: &mut Writer, stage: Stage, next: &mut RecordAt) -> Result<Range<u64>, JobError> {
+        let Stage { pin, out, mut recs, .. } = stage;
         drop(pin);
         if let Some(e) = recs.failed.take() {
             return Err(JobError::Fail(e.into()));
@@ -1389,23 +1414,47 @@ impl Inner {
             group: &empty,
             snap: &snap,
         };
-        if last_derived(&self.view(&empty, below))? != base || recs.first != *next_pos {
-            return Err(JobError::Refused(format!(
-                "the stage is of the keyspace through position {base}, and more was derived since"
-            )));
-        }
-        let (first, last) = (recs.first, recs.pos);
+        self.check_base(&self.view(&empty, below), recs.at, *next)?;
+        let (at, count) = (recs.at, recs.count);
         let file = w.next_file;
         let mut f = recs.file.take().expect("a stage committed from its file has one");
         let remove = |f: &record::StageFile| {
             let _ = crate::faults::op(crate::faults::Op::Remove, &f.path).and_then(|()| fs::remove_file(&f.path));
         };
-        let mut lay = std::mem::take(&mut recs.idx);
-        lay.put(keys::file(first), Val::Put(keys::num_bytes(file)));
+        let mut lay = Layered::default();
+        {
+            let idx = std::mem::take(&mut recs.idx);
+            let staged = View {
+                ks: &self.ks,
+                layers: idx.layers().collect(),
+                log: None,
+            };
+            let (mut k, to) = keys::records(0, u64::MAX);
+            loop {
+                let (page, more, _charge) = self.page(&staged, &mut k, &to)?;
+                for (key, v) in page {
+                    let r = pos::rec_of(&key, &v)?;
+                    let loc = location(file, split(r.loc).1);
+                    lay.put(key, Val::Put(keys::record_value(loc, r.count)));
+                }
+                self.spill_if_full(&mut lay)?;
+                if !more {
+                    break;
+                }
+            }
+        }
         lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, recs.total as i64)]));
-        lay.put(keys::last(), Val::Max(last));
+        let after = after_record(at, count);
+        lay.put(keys::next(), Val::Put(keys::next_value(after.pos, after.nth)));
         let items_end = location(file, f.layout.offset());
-        let taken = match self.take_out(&mut lay, below, out, last + 1, items_end, None) {
+        let first = Head {
+            pos: at.pos,
+            nth: at.nth,
+            count,
+            joined: false,
+            moved: false,
+        };
+        let taken = match self.take_out(&mut lay, below, out, first, recs.total, items_end, None) {
             Ok(t) => t,
             Err(e) => {
                 remove(&f);
@@ -1433,23 +1482,23 @@ impl Inner {
             }
         };
         w.next_file += 1;
-        *next_pos = last + 1;
-        w.next_pos = last + 1;
+        *next = after;
+        w.next = after;
         let end_loc = location(file, end);
         *self.durable.lock().unwrap() = Durable {
             loc: end_loc,
-            last_pos: last,
+            last_pos: after.pos - 1,
         };
         drop(snap);
         let bytes = end - crate::seal::HEADER_LEN as u64;
         self.publish(lay, end_loc, bytes)?;
         self.counters.groups.fetch_add(1, Ordering::Relaxed);
         self.counters.log_bytes.fetch_add(bytes, Ordering::Relaxed);
-        self.counters.records.fetch_add(last + 1 - first, Ordering::Relaxed);
+        self.counters.records.fetch_add(recs.records, Ordering::Relaxed);
         if let Some(loc) = taken.forget {
             self.forgot(end_loc, loc);
         }
-        Ok(first..last + 1)
+        Ok(at.pos..after.pos)
     }
 
     fn publish(&self, mut group: Layered, end_loc: u64, bytes: u64) -> EngineResult<()> {
@@ -1488,29 +1537,24 @@ impl Inner {
         Ok(())
     }
 
-    /// Lays out a record not moved at `pos`, `joined` to the commit of the record before it, and its engine
-    /// entries.
+    /// Lays out a record not moved of the parts `held` holds, each starting where `starts` says, and its engine
+    /// entries; returns where its head is.
     fn lay_record(
         &self,
         tail: &TailFile,
         g: &mut Writing,
         lay: &mut Layered,
-        pos: u64,
-        joined: bool,
-        bytes: &[u8],
-    ) -> Result<(), JobError> {
-        let first_of_file = g.layout.last_first().is_none();
-        let mut block = None;
-        for (piece, r) in Piece::split(bytes.len()) {
-            let (_, b) = g.layout.piece(&self.seal, pos, false, joined, piece, &bytes[r]);
-            if piece.first() {
-                block = b;
-            }
-            self.check_size(g)?;
-            self.write_some(tail, g)?;
-        }
-        self.place_record(lay, g.layout.file, block, first_of_file, pos, bytes.len() as u64);
-        Ok(())
+        head: Head,
+        held: &[u8],
+        starts: &[u32],
+    ) -> Result<u64, JobError> {
+        let (at, _) = record::lay_parts(&mut g.layout, &self.seal, head, held, starts);
+        self.check_size(g)?;
+        self.write_some(tail, g)?;
+        let loc = location(g.layout.file, at);
+        self.place_record(lay, head, loc, held.len() as u64);
+        self.counters.records.fetch_add(1, Ordering::Relaxed);
+        Ok(loc)
     }
 
     fn run_job(
@@ -1519,16 +1563,22 @@ impl Inner {
         g: &mut Writing,
         lay: &mut Layered,
         work: Work,
-        next_pos: &mut u64,
+        next: &mut RecordAt,
     ) -> Result<(Range<u64>, Taken), JobError> {
-        let first = *next_pos;
+        let first = next.pos;
         let mut taken = Taken::default();
         match work {
             Work::Commit(records) => {
                 for record in records {
-                    let pos = *next_pos;
-                    *next_pos += 1;
-                    self.lay_record(tail, g, lay, pos, false, &record)?;
+                    let head = Head {
+                        pos: next.pos,
+                        nth: next.nth,
+                        count: 1,
+                        joined: false,
+                        moved: false,
+                    };
+                    self.lay_record(tail, g, lay, head, &record, &[0])?;
+                    *next = after_record(*next, 1);
                     let mut out = Out::spilling(self.ks.clone());
                     let derived = {
                         let below = Below {
@@ -1546,7 +1596,8 @@ impl Inner {
                             ..view::Log::of(self)
                         });
                         let one = [&record[..]];
-                        self.deriver.derive(pos, &mut Records::whole(pos, &one), &view, &mut out)
+                        let at = RecordAt { pos: head.pos, nth: head.nth };
+                        self.deriver.derive(at, &mut Records::whole(head.pos, &one), &view, &mut out)
                     };
                     if let Some(e) = out.failed.take() {
                         return Err(JobError::Fail(e));
@@ -1557,43 +1608,44 @@ impl Inner {
                         snap: &g.snap,
                     };
                     let end = location(g.layout.file, g.layout.offset());
-                    taken = taken.and(self.take_out(lay, below, out, *next_pos, end, Some(tail.file))?);
-                    self.counters.records.fetch_add(1, Ordering::Relaxed);
+                    taken = taken.and(self.take_out(lay, below, out, head, record.len() as u64, end, Some(tail.file))?);
                     self.spill_if_full(lay)?;
                 }
             }
             Work::Staged(stage) => {
-                let Stage {
-                    pin, out, base, recs, ..
-                } = *stage;
+                let Stage { pin, out, recs, .. } = *stage;
                 drop(pin);
                 let mut recs = recs;
                 if let Some(e) = recs.failed.take() {
                     return Err(JobError::Fail(e.into()));
                 }
-                let below = Below {
-                    group: &g.group,
-                    snap: &g.snap,
+                if let Some(why) = recs.too_large.take() {
+                    return Err(JobError::Refused(why));
+                }
+                {
+                    let below = Below {
+                        group: &g.group,
+                        snap: &g.snap,
+                    };
+                    self.check_base(&self.view(lay, below), recs.at, *next)?;
+                }
+                let (held, starts) = recs.held().expect("a stage committed from memory holds its parts");
+                let head = Head {
+                    pos: recs.at.pos,
+                    nth: recs.at.nth,
+                    count: recs.count,
+                    joined: false,
+                    moved: false,
                 };
-                if last_derived(&self.view(lay, below))? != base || recs.first != first {
-                    return Err(JobError::Refused(format!(
-                        "the stage is of the keyspace through position {base}, and more was derived since"
-                    )));
-                }
-                let held = recs.held().expect("a stage committed from memory holds its records");
-                for (i, r) in held.iter().enumerate() {
-                    let pos = *next_pos;
-                    *next_pos += 1;
-                    self.lay_record(tail, g, lay, pos, i > 0, r)?;
-                    self.spill_if_full(lay)?;
-                }
+                self.lay_record(tail, g, lay, head, held, starts)?;
+                *next = after_record(*next, recs.count);
+                self.spill_if_full(lay)?;
                 let below = Below {
                     group: &g.group,
                     snap: &g.snap,
                 };
                 let end = location(g.layout.file, g.layout.offset());
-                taken = self.take_out(lay, below, out, *next_pos, end, Some(tail.file))?;
-                self.counters.records.fetch_add(*next_pos - first, Ordering::Relaxed);
+                taken = self.take_out(lay, below, out, head, held.len() as u64, end, Some(tail.file))?;
                 self.spill_if_full(lay)?;
             }
             Work::Relocate {
@@ -1604,14 +1656,14 @@ impl Inner {
                 last,
             } => {
                 self.relocate(tail, g, lay, file, nonce, from, to)?;
-                if let Some(native) = last {
-                    let at = g.layout.cleaned(&self.seal, file, native.0, native.1);
+                if last {
+                    let at = g.layout.cleaned(&self.seal, file);
                     let mark = location(g.layout.file, at);
                     let below = Below {
                         group: &g.group,
                         snap: &g.snap,
                     };
-                    self.cleaned(lay, below, file, native, mark)?;
+                    self.cleaned(lay, below, file, mark)?;
                     self.counters.cleaned_files.fetch_add(1, Ordering::Relaxed);
                 }
             }
@@ -1620,11 +1672,11 @@ impl Inner {
                 lay.put(keys::gone(file), Val::Del);
             }
         }
-        Ok((first..*next_pos, taken))
+        Ok((first..next.pos, taken))
     }
 
-    /// Moves the records of `file` that start in `[from, to)` and are still current to the log's end, a piece at a
-    /// time as it reads them.
+    /// Moves what is current of the records of `file` whose heads are in `[from, to)` to the log's end, a record at
+    /// a time as it reads them: a record whose entry still names it, without its released parts, once any is left.
     #[allow(clippy::too_many_arguments)]
     fn relocate(
         &self,
@@ -1646,11 +1698,9 @@ impl Inner {
             })
         };
         let mut scan = FileScan::new(&self.cfg.log, &self.seal, nonce, &handle, len, from);
-        // The record being copied: its position, whether it is current, and where its copy starts.
-        let mut copying: Option<(u64, bool, u64)> = None;
+        let mut copying: Option<Copying> = None;
         loop {
-            let at_end = scan.state().offset() >= to && copying.is_none();
-            if at_end {
+            if scan.state().offset() >= to && copying.is_none() {
                 return Ok(());
             }
             let (at, item) = match scan.step()? {
@@ -1659,76 +1709,99 @@ impl Inner {
                 Ok(None) => return Ok(()),
                 Err(e) => return Err(corrupt(format!("{e:?}"))),
             };
-            let Item::Record {
-                pos,
-                moved,
-                payload,
-                piece,
-                ..
-            } = item
-            else {
-                continue;
-            };
-            if piece.first() {
-                if copying.is_some() {
-                    return Err(corrupt(format!("a record at {at} starts inside another")));
+            let (payload, last) = match item {
+                Item::Head {
+                    pos,
+                    nth,
+                    count,
+                    last,
+                    payload,
+                    ..
+                } => {
+                    if copying.is_some() {
+                        return Err(corrupt(format!("a record at {at} starts inside another")));
+                    }
+                    let rec = RecordAt { pos, nth };
+                    let live = self.live_parts(lay, Below { group: &g.group, snap: &g.snap }, rec, location(file, at), count)?;
+                    copying = Some(Copying::new(rec, count, live));
+                    (payload, last)
                 }
-                let current = {
-                    let below = Below {
-                        group: &g.group,
-                        snap: &g.snap,
-                    };
-                    let view = self.view(lay, below);
-                    let here = view.sys_num(&keys::moved(pos))?;
-                    let current = if moved {
-                        here == Some(location(file, at))
-                    } else {
-                        here.is_none()
-                    };
-                    current && view.sys_get(&keys::released(file, pos))?.is_none()
-                };
-                copying = Some((pos, current, 0));
-            } else if copying.is_none_or(|(p, ..)| p != pos) {
-                return Err(corrupt(format!("a piece at {at} of no record before it")));
-            }
-            let (p, current, loc) = copying.as_mut().unwrap();
-            if *current {
-                let (o, _) = g.layout.piece(&self.seal, *p, true, false, piece, &payload);
-                if piece.first() {
-                    *loc = location(g.layout.file, o);
+                Item::Piece { pos, last, payload } => {
+                    if copying.as_ref().is_none_or(|c| c.at.pos != pos) {
+                        return Err(corrupt(format!("a piece at {at} of no record before it")));
+                    }
+                    (payload, last)
+                }
+                _ => continue,
+            };
+            let c = copying.as_mut().unwrap();
+            c.take(self, g, &payload)?;
+            self.write_some(tail, g)?;
+            if last {
+                let c = copying.take().unwrap();
+                let live = c.live.clone();
+                if let Some((head, loc, total)) = c.finish(self, g).map_err(|e| corrupt(e.to_string()))? {
+                    lay.put(keys::record(head.pos, head.nth), Val::Put(keys::record_value(loc, head.count)));
+                    lay.put(keys::account(g.layout.file), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
+                    for (i, l) in live.iter().flatten().enumerate() {
+                        if !l {
+                            lay.put(keys::released(g.layout.file, head.pos + i as u64), Val::Put(Vec::new()));
+                        }
+                    }
+                    self.counters.moved.fetch_add(1, Ordering::Relaxed);
+                    self.counters.moved_bytes.fetch_add(total, Ordering::Relaxed);
                 }
                 self.check_size(g)?;
                 self.write_some(tail, g)?;
-                self.counters.moved_bytes.fetch_add(payload.len() as u64, Ordering::Relaxed);
-                self.moved_bytes(lay, g.layout.file, payload.len());
-            }
-            if piece.last() {
-                let (p, current, loc) = copying.take().unwrap();
-                if current {
-                    lay.put(keys::moved(p), Val::Put(keys::num_bytes(loc)));
-                    self.counters.moved.fetch_add(1, Ordering::Relaxed);
-                    self.spill_if_full(lay)?;
-                }
+                self.spill_if_full(lay)?;
             }
         }
+    }
+
+    /// Which of the parts of the record at `at`, whose head is at `loc`, holding `count` positions, are current:
+    /// `None` when the record is not (its entry names another place, or none), else for each part whether it is.
+    fn live_parts(
+        &self,
+        lay: &Layered,
+        below: Below,
+        at: RecordAt,
+        loc: u64,
+        count: u64,
+    ) -> EngineResult<Option<Vec<bool>>> {
+        let view = self.view(lay, below);
+        if pos::record_at(&view, at)?.is_none_or(|r| r.loc != loc) {
+            return Ok(None);
+        }
+        let mut live = vec![true; count.max(1) as usize];
+        if count > 0 {
+            let file = split(loc).0;
+            let (from, to) = (keys::released(file, at.pos), keys::released(file, at.pos + count));
+            view.sys_visit(&from, &to, |k, _| {
+                if let Some(p) = keys::released_pos(k) {
+                    live[(p - at.pos) as usize] = false;
+                }
+                true
+            })?;
+        }
+        Ok(live.iter().any(|l| *l).then_some(live))
     }
 
     /// Derives every whole group of the log past what the runs cover, as its commit did.
     fn replay(&self) -> EngineResult<()> {
         let covered = self.ks.covered();
         let (from_file, from_offset) = split(covered);
-        let (mut next_pos, newest_file) = {
+        let mut next = {
             let snap = self.ks.snapshot();
             let view = View {
                 ks: &self.ks,
                 layers: snap.layers(),
                 log: None,
             };
-            (last_derived(&view)? + 1, pos::file_of_pos(&view, u64::MAX)?.map(|f| f.1))
+            next_record(&view)?
         };
         let mut durable = Durable {
             loc: covered,
-            last_pos: next_pos - 1,
+            last_pos: next.pos - 1,
         };
         let last = last_log_file(&self.log_dir)?;
         for file in from_file..=last.unwrap_or(0) {
@@ -1744,13 +1817,6 @@ impl Inner {
                 why,
             })?;
             let at = if file == from_file { from_offset } else { 0 };
-            let mut last_first = if at > 0 {
-                self.first_before(&handle, len, nonce, at)?
-            } else {
-                None
-            };
-            // A file's entry in the position index is the newest one when runs cover any of its own records.
-            let mut file_known = at > 0 && newest_file == Some(file);
             let mut scan = FileScan::new(&self.cfg.log, &self.seal, nonce, &handle, len, ScanState::at(&nonce, at));
             let mut lay = Layered::default();
             let mut start = scan.state().offset();
@@ -1780,33 +1846,31 @@ impl Inner {
                         start = end;
                         durable = Durable {
                             loc: end_loc,
-                            last_pos: next_pos - 1,
+                            last_pos: next.pos - 1,
                         };
                         continue;
                     }
-                    Found::Item(Item::Record {
+                    Found::Item(Item::Head {
                         pos,
+                        nth,
+                        count,
                         moved: true,
+                        last,
                         payload,
-                        piece,
                         ..
-                    }) if piece.first() => {
-                        let (mut len, mut done) = (payload.len(), piece.last());
+                    }) => {
+                        let mut total = payload.len() as u64;
+                        let mut bytes = if count > 1 { payload } else { Vec::new() };
+                        let mut done = last;
                         while !done {
                             match scan.step()? {
                                 Ok(Some((_, Found::Gap))) => {}
-                                Ok(Some((
-                                    _,
-                                    Found::Item(Item::Record {
-                                        pos: p,
-                                        moved: true,
-                                        payload,
-                                        piece,
-                                        ..
-                                    }),
-                                ))) if p == pos && !piece.first() => {
-                                    len += payload.len();
-                                    done = piece.last();
+                                Ok(Some((_, Found::Item(Item::Piece { pos: p, last, payload })))) if p == pos => {
+                                    total += payload.len() as u64;
+                                    if count > 1 {
+                                        bytes.extend_from_slice(&payload);
+                                    }
+                                    done = last;
                                 }
                                 _ => {
                                     return Err(corrupt(format!(
@@ -1815,50 +1879,75 @@ impl Inner {
                                 }
                             }
                         }
-                        self.moved_here(&mut lay, file, at, pos, len);
+                        if count > 1 {
+                            let parts = record::parts_of(&bytes, count)?;
+                            total = parts.iter().map(|p| p.1 as u64).sum::<u64>();
+                            for (i, p) in parts.iter().enumerate() {
+                                if p.1 == 0 {
+                                    lay.put(keys::released(file, pos + i as u64), Val::Put(Vec::new()));
+                                }
+                            }
+                        }
+                        lay.put(keys::record(pos, nth), Val::Put(keys::record_value(location(file, at), count)));
+                        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
                         Ok(())
                     }
-                    Found::Item(Item::Record {
+                    Found::Item(Item::Head {
                         pos,
-                        moved: false,
+                        nth,
+                        count,
                         joined: false,
+                        moved: false,
+                        last,
                         payload,
-                        piece,
-                    }) if piece.first() => {
+                    }) => {
+                        let rec = RecordAt { pos, nth };
+                        if rec != next {
+                            return Err(corrupt(format!("a record at {at} is at {rec:?}, where {next:?} was due")));
+                        }
                         let idx = RwLock::new(Layered::default());
+                        let first = Head {
+                            pos,
+                            nth,
+                            count,
+                            joined: false,
+                            moved: false,
+                        };
                         let mut st = Replaying {
                             inner: self,
                             scan: &mut scan,
                             file,
                             idx: &idx,
-                            last_first: &mut last_first,
-                            file_known: &mut file_known,
-                            next_pos: &mut next_pos,
                             pushback: &mut pushback,
-                            first: Some((at, pos, payload, piece)),
+                            first: Some((at, first, payload, last)),
                             cur: None,
+                            next,
+                            total: 0,
                             end: 0,
                             error: None,
                         };
-                        match self.replay_commit(&mut lay, &mut st, pos) {
+                        match self.replay_commit(&mut lay, &mut st, first) {
                             Err(_) if st.error.is_some() => return Err(corrupt(st.error.take().unwrap())),
-                            r => r,
+                            Ok(n) => {
+                                next = n;
+                                Ok(())
+                            }
+                            Err(e) => Err(e),
                         }
                     }
-                    Found::Item(Item::Record { pos, joined, .. }) => {
-                        return Err(corrupt(if joined {
-                            format!("a record at {at}, position {pos}, joined to no commit before it")
-                        } else {
-                            format!("a piece at {at} of the record at position {pos}, before its first")
-                        }));
+                    Found::Item(Item::Head { pos, .. }) => {
+                        return Err(corrupt(format!("a record at {at}, position {pos}, joined to no commit before it")));
                     }
-                    Found::Item(Item::Cleaned { file: f, lo, hi }) => {
+                    Found::Item(Item::Piece { pos, .. }) => {
+                        return Err(corrupt(format!("a piece at {at} of the record at position {pos}, before its head")));
+                    }
+                    Found::Item(Item::Cleaned { file: f }) => {
                         let (empty, snap) = (Layered::default(), self.ks.snapshot());
                         let below = Below {
                             group: &empty,
                             snap: &snap,
                         };
-                        self.cleaned(&mut lay, below, f, (lo, hi), location(file, at))
+                        self.cleaned(&mut lay, below, f, location(file, at))
                     }
                     Found::Item(Item::Removed { file: f }) => {
                         lay.put(keys::gone(f), Val::Del);
@@ -1881,17 +1970,19 @@ impl Inner {
             }
         }
         let mut w = self.writer.lock().unwrap();
-        w.next_pos = next_pos;
+        w.next = next;
         *self.durable.lock().unwrap() = durable;
         Ok(())
     }
 
-    /// Derives the commit whose first record `st` holds, as its commit did.
-    fn replay_commit(&self, lay: &mut Layered, st: &mut Replaying, first: u64) -> Result<(), JobError> {
+    /// Derives the commit whose first record `st` holds the head of, as its commit did; returns where the next
+    /// record goes.
+    fn replay_commit(&self, lay: &mut Layered, st: &mut Replaying, first: Head) -> Result<RecordAt, JobError> {
         let snap = self.ks.snapshot();
         let empty = Layered::default();
         let idx = st.idx;
         let mut out = Out::spilling(self.ks.clone());
+        let at = RecordAt { pos: first.pos, nth: first.nth };
         let (derived, rest) = {
             let below = Below {
                 group: &empty,
@@ -1902,10 +1993,10 @@ impl Inner {
                 idx: Some(idx),
                 ..view::Log::of(self)
             });
-            let mut recs = Records::stream(&mut *st);
-            let derived = self.deriver.derive(first, &mut recs, &view, &mut out);
+            let mut recs = Records::stream(at, &mut *st);
+            let derived = self.deriver.derive(at, &mut recs, &view, &mut out);
             let rest = (|| -> EngineResult<()> {
-                while recs.next_record()?.is_some() {}
+                while recs.next_part()? {}
                 Ok(())
             })();
             (derived, rest)
@@ -1921,25 +2012,8 @@ impl Inner {
             group: &empty,
             snap: &snap,
         };
-        self.take_out(lay, below, out, *st.next_pos, location(st.file, st.end), None)?;
-        Ok(())
-    }
-
-    /// The last block before `at` of a file where a record not moved starts, when it is `at`'s own block.
-    fn first_before(&self, handle: &File, len: u64, nonce: Nonce, at: u64) -> EngineResult<Option<u64>> {
-        let block = log::block_start(self.cfg.log.block_size, at);
-        let mut scan =
-            FileScan::new(&self.cfg.log, &self.seal, nonce, handle, len, ScanState::at(&nonce, block)).by_block();
-        while scan.state().offset() < at {
-            match scan.step()? {
-                Ok(Some((o, Found::Item(Item::Record { moved: false, piece, .. })))) if o < at && piece.first() => {
-                    return Ok(Some(block));
-                }
-                Ok(Some(_)) => {}
-                _ => break,
-            }
-        }
-        Ok(None)
+        self.take_out(lay, below, out, first, st.total, location(st.file, st.end), None)?;
+        Ok(st.next)
     }
 
     fn forget_reader(&self, file: u64) {
@@ -1995,25 +2069,114 @@ impl Inner {
     }
 }
 
-/// A replay's reading of one commit's records from the log, entering each record's entries in the position index
-/// as it reads it.
+/// A record cleaning is copying: what of its payload it read, and which parts live.
+struct Copying {
+    at: RecordAt,
+    count: u64,
+    /// For each part whether it lives; `None` when the record doesn't.
+    live: Option<Vec<bool>>,
+    /// A record of several parts, whole, which holds at most what a stage holds; a record of one part goes straight
+    /// to its copy.
+    bytes: Vec<u8>,
+    writer: Option<(RecordWriter, u64)>,
+}
+
+impl Copying {
+    fn new(at: RecordAt, count: u64, live: Option<Vec<bool>>) -> Copying {
+        Copying {
+            at,
+            count,
+            live,
+            bytes: Vec::new(),
+            writer: None,
+        }
+    }
+
+    fn head(&self, count: u64) -> Head {
+        Head {
+            pos: self.at.pos,
+            nth: self.at.nth,
+            count,
+            joined: false,
+            moved: true,
+        }
+    }
+
+    fn take(&mut self, inner: &Inner, g: &mut Writing, payload: &[u8]) -> Result<(), JobError> {
+        if self.live.is_none() {
+            return Ok(());
+        }
+        if self.count > 1 {
+            self.bytes.extend_from_slice(payload);
+            return Ok(());
+        }
+        let head = self.head(self.count);
+        let (w, n) = self.writer.get_or_insert_with(|| (RecordWriter::new(head), 0));
+        w.write(&mut g.layout, &inner.seal, payload);
+        *n += payload.len() as u64;
+        inner.check_size(g)
+    }
+
+    /// Ends the copy: where its head is and the bytes of its parts, once anything of it lived.
+    fn finish(self, inner: &Inner, g: &mut Writing) -> EngineResult<Option<(Head, u64, u64)>> {
+        let Some(live) = self.live.as_ref() else { return Ok(None) };
+        let head = self.head(self.count);
+        if self.count <= 1 {
+            let (w, n) = match self.writer {
+                Some(w) => w,
+                None => (RecordWriter::new(head), 0),
+            };
+            let (at, _) = w.finish(&mut g.layout, &inner.seal);
+            return Ok(Some((head, location(g.layout.file, at), n)));
+        }
+        let parts = record::parts_of(&self.bytes, self.count)?;
+        let mut held = Vec::new();
+        let mut starts = Vec::with_capacity(parts.len());
+        for ((x, n), l) in parts.iter().zip(live) {
+            starts.push(held.len() as u32);
+            if *l {
+                held.extend_from_slice(&self.bytes[*x..x + n]);
+            }
+        }
+        let (at, _) = record::lay_parts(&mut g.layout, &inner.seal, head, &held, &starts);
+        Ok(Some((head, location(g.layout.file, at), held.len() as u64)))
+    }
+}
+
+/// A replay's reading of one commit's records from the log, entering each record's entry in the index as it reads
+/// it.
 struct Replaying<'s, 'f> {
     inner: &'s Inner,
     scan: &'s mut FileScan<'f>,
     file: u64,
     idx: &'s RwLock<Layered>,
-    last_first: &'s mut Option<u64>,
-    file_known: &'s mut bool,
-    next_pos: &'s mut u64,
     pushback: &'s mut Option<(u64, Found)>,
-    /// The commit's first record, read before the commit began: where it starts, its position, its first piece.
-    first: Option<(u64, u64, Vec<u8>, Piece)>,
-    /// The record being read: its position, whether it is joined, and its bytes so far.
-    cur: Option<(u64, bool, u64)>,
+    /// The commit's first record's head, read before the commit began: where it starts, its fields, its bytes and
+    /// whether they are all of it.
+    first: Option<(u64, Head, Vec<u8>, bool)>,
+    cur: Option<Reading>,
+    /// Where the record after the last one begun goes.
+    next: RecordAt,
+    /// The bytes of the parts of the last record ended.
+    total: u64,
     /// Where the last piece read ends in the file.
     end: u64,
     /// Why the log is damaged, when it is.
     error: Option<String>,
+}
+
+/// The record a replay is reading.
+struct Reading {
+    head: Head,
+    /// Its bytes read and not handed out, and whether its last piece was read.
+    buf: Vec<u8>,
+    done: bool,
+    /// The lengths of its parts when it holds several, the part being read, and how much of it is not handed out
+    /// (`None` for the one part of a record of one, which ends with it).
+    lens: Vec<u64>,
+    part: usize,
+    left: Option<u64>,
+    total: u64,
 }
 
 impl Replaying<'_, '_> {
@@ -2031,97 +2194,194 @@ impl Replaying<'_, '_> {
         }
     }
 
-    fn begin(&mut self, at: u64, pos: u64, joined: bool, len: usize, last: bool) -> io::Result<()> {
-        let block = log::block_start(self.inner.cfg.log.block_size, at);
-        {
-            let mut idx = self.idx.write().unwrap();
-            if *self.last_first != Some(block) {
-                idx.put(keys::native(pos), Val::Put(keys::num_bytes(block)));
-                *self.last_first = Some(block);
-            }
-            if !*self.file_known {
-                idx.put(keys::file(pos), Val::Put(keys::num_bytes(self.file)));
-                *self.file_known = true;
-            }
+    /// Reads the current record's next piece into its buffer; whether there was one.
+    fn more_of_record(&mut self) -> io::Result<bool> {
+        let Some(r) = &self.cur else { return Ok(false) };
+        if r.done {
+            return Ok(false);
         }
-        *self.next_pos = (*self.next_pos).max(pos + 1);
-        self.inner.counters.replayed.fetch_add(1, Ordering::Relaxed);
-        self.cur = Some((pos, joined, 0));
-        self.piece(len, last)
-    }
-
-    fn piece(&mut self, len: usize, last: bool) -> io::Result<()> {
-        self.end = self.scan.state().offset();
-        let cur = self.cur.as_mut().expect("a piece of a record begun");
-        cur.2 += len as u64;
-        if last {
-            let (pos, _, total) = self.cur.take().unwrap();
-            let mut idx = self.idx.write().unwrap();
-            idx.put(keys::account(self.file), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
-            idx.put(keys::last(), Val::Max(pos));
-            idx.spill_if_full(&self.inner.ks).map_err(io::Error::other)?;
-        }
-        Ok(())
-    }
-}
-
-impl record::Stream for Replaying<'_, '_> {
-    fn next_record(&mut self) -> io::Result<Option<(u64, Vec<u8>, bool)>> {
-        let (at, pos, joined, payload, piece) = match self.first.take() {
-            Some((at, pos, payload, piece)) => (at, pos, false, payload, piece),
-            None => loop {
-                let next = match self.pushback.take() {
-                    Some(f) => Some(f),
-                    None => self.step()?,
-                };
-                match next {
-                    Some((_, Found::Gap)) => {}
-                    Some((
-                        at,
-                        Found::Item(Item::Record {
-                            pos,
-                            moved: false,
-                            joined: true,
-                            payload,
-                            piece,
-                        }),
-                    )) if piece.first() => break (at, pos, true, payload, piece),
-                    other => {
-                        *self.pushback = other;
-                        return Ok(None);
-                    }
-                }
-            },
-        };
-        let last = piece.last();
-        self.begin(at, pos, joined, payload.len(), last)?;
-        Ok(Some((pos, payload, last)))
-    }
-
-    fn next_piece(&mut self) -> io::Result<(Vec<u8>, bool)> {
-        let Some((pos, joined, _)) = self.cur else {
-            return Err(self.fail("a piece read past a record's last".into()));
-        };
+        let pos = r.head.pos;
         loop {
             match self.step()? {
                 Some((_, Found::Gap)) => {}
-                Some((
-                    _,
-                    Found::Item(Item::Record {
-                        pos: p,
-                        moved: false,
-                        joined: j,
-                        payload,
-                        piece,
-                    }),
-                )) if p == pos && j == joined && !piece.first() => {
-                    let last = piece.last();
-                    self.piece(payload.len(), last)?;
-                    return Ok((payload, last));
+                Some((_, Found::Item(Item::Piece { pos: p, last, payload }))) if p == pos => {
+                    self.end = self.scan.state().offset();
+                    let r = self.cur.as_mut().unwrap();
+                    r.buf.extend_from_slice(&payload);
+                    r.done = last;
+                    return Ok(true);
                 }
                 _ => return Err(self.fail(format!("the pieces of the record at position {pos} end before its last"))),
             }
         }
+    }
+
+    /// At least `n` bytes of the current record in its buffer, or all it has left.
+    fn fill(&mut self, n: usize) -> io::Result<()> {
+        while self.cur.as_ref().is_some_and(|r| r.buf.len() < n) && self.more_of_record()? {}
+        Ok(())
+    }
+
+    /// Begins a record: enters it in the index, and reads its table when it holds several parts.
+    fn begin(&mut self, at: u64, head: Head, payload: Vec<u8>, last: bool) -> io::Result<()> {
+        self.end = self.scan.state().offset();
+        if (RecordAt { pos: head.pos, nth: head.nth }) != self.next {
+            return Err(self.fail(format!("a record at {at} is not at the place due after the one before it")));
+        }
+        self.inner.counters.replayed.fetch_add(1, Ordering::Relaxed);
+        self.cur = Some(Reading {
+            head,
+            buf: payload,
+            done: last,
+            lens: Vec::new(),
+            part: 0,
+            left: None,
+            total: 0,
+        });
+        if head.count > 1 {
+            self.fill(10)?;
+            let mut p = 0;
+            let lens_len = get_uvarint(&self.cur.as_ref().unwrap().buf, &mut p);
+            let Ok(lens_len) = lens_len else {
+                return Err(self.fail("a record's table doesn't read".into()));
+            };
+            let from = p + 8 * ((head.count - 1) as usize / record::SKIP);
+            let to = from + lens_len as usize;
+            self.fill(to)?;
+            let r = self.cur.as_mut().unwrap();
+            if r.buf.len() < to {
+                return Err(self.fail("a record ends inside its table".into()));
+            }
+            let lens: Vec<u8> = r.buf.drain(..to).skip(from).collect();
+            let mut p = 0;
+            let mut out = Vec::with_capacity(head.count as usize);
+            for _ in 0..head.count {
+                match get_uvarint(&lens, &mut p) {
+                    Ok(n) => out.push(n),
+                    Err(_) => return Err(self.fail("a record's table doesn't read".into())),
+                }
+            }
+            if p != lens.len() {
+                return Err(self.fail("a record's table runs on".into()));
+            }
+            let r = self.cur.as_mut().unwrap();
+            r.left = Some(out[0]);
+            r.lens = out;
+        }
+        let mut idx = self.idx.write().unwrap();
+        idx.put(keys::record(head.pos, head.nth), Val::Put(keys::record_value(location(self.file, at), head.count)));
+        drop(idx);
+        self.next = after_record(RecordAt { pos: head.pos, nth: head.nth }, head.count);
+        Ok(())
+    }
+
+    /// Ends the current record, read to its end: its bytes counted in its file's account, and where the next record
+    /// goes.
+    fn end_record(&mut self) -> io::Result<()> {
+        self.fill(1)?;
+        let r = self.cur.take().expect("a record begun");
+        if !r.buf.is_empty() || !r.done {
+            return Err(self.fail(format!("the record at position {} runs on past its parts", r.head.pos)));
+        }
+        self.total = r.total;
+        let mut idx = self.idx.write().unwrap();
+        idx.put(keys::account(self.file), Val::AddMap(vec![(keys::TOTAL, r.total as i64)]));
+        idx.put(keys::next(), Val::Put(keys::next_value(self.next.pos, self.next.nth)));
+        idx.spill_if_full(&self.inner.ks).map_err(io::Error::other)
+    }
+
+    /// The first bytes of the current part, and whether they are all of it.
+    fn hand(&mut self) -> io::Result<(Option<u64>, Vec<u8>, bool)> {
+        let (head, part) = {
+            let r = self.cur.as_ref().unwrap();
+            (r.head, r.part)
+        };
+        let pos = (head.count > 0).then_some(head.pos + part as u64);
+        let (b, last) = record::Stream::more(self)?;
+        Ok((pos, b, last))
+    }
+}
+
+impl record::Stream for Replaying<'_, '_> {
+    fn next_part(&mut self) -> io::Result<Option<(Option<u64>, Vec<u8>, bool)>> {
+        if let Some((at, head, payload, last)) = self.first.take() {
+            self.begin(at, head, payload, last)?;
+            return self.hand().map(Some);
+        }
+        let Some(r) = self.cur.as_mut() else { return Ok(None) };
+        if r.part + 1 < r.lens.len() {
+            r.part += 1;
+            r.left = Some(r.lens[r.part]);
+            return self.hand().map(Some);
+        }
+        self.end_record()?;
+        let next = match self.pushback.take() {
+            Some(f) => Some(f),
+            None => loop {
+                match self.step()? {
+                    Some((_, Found::Gap)) => {}
+                    other => break other,
+                }
+            },
+        };
+        match next {
+            Some((
+                at,
+                Found::Item(Item::Head {
+                    pos,
+                    nth,
+                    count,
+                    joined: true,
+                    moved: false,
+                    last,
+                    payload,
+                }),
+            )) => {
+                let head = Head {
+                    pos,
+                    nth,
+                    count,
+                    joined: true,
+                    moved: false,
+                };
+                self.begin(at, head, payload, last)?;
+                self.hand().map(Some)
+            }
+            other => {
+                *self.pushback = other;
+                Ok(None)
+            }
+        }
+    }
+
+    fn more(&mut self) -> io::Result<(Vec<u8>, bool)> {
+        let Some(r) = self.cur.as_ref() else {
+            return Ok((Vec::new(), true));
+        };
+        if r.left == Some(0) {
+            return Ok((Vec::new(), true));
+        }
+        if r.buf.is_empty() {
+            self.fill(1)?;
+        }
+        let r = self.cur.as_mut().unwrap();
+        let n = match r.left {
+            Some(left) => (left as usize).min(r.buf.len()),
+            None => r.buf.len(),
+        };
+        if n == 0 && r.left.is_some() {
+            return Err(self.fail("a record ends inside a part".into()));
+        }
+        let b: Vec<u8> = r.buf.drain(..n).collect();
+        r.total += n as u64;
+        let last = match &mut r.left {
+            Some(left) => {
+                *left -= n as u64;
+                *left == 0
+            }
+            None => r.done && r.buf.is_empty(),
+        };
+        Ok((b, last))
     }
 }
 
