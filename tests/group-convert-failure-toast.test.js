@@ -81,6 +81,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     adoptStored: jest.fn(),
     firstMessageForRequest: jest.fn(() => null),
     messageIdOf: jest.fn(),
+    updateMessageBookmarkButton: jest.fn(),
 }));
 
 jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({
