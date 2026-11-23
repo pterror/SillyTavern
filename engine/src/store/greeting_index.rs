@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn missing_indexes_build_resumably() {
         static N: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = st_test_run_root::run_root().join(format!(
             "greeting-index-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)

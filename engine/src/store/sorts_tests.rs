@@ -16,7 +16,7 @@ const CONSTANT: u64 = 105;
 const DISABLE: u64 = 112;
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("st-engine-sorts-{}-{name}", std::process::id()));
+    let dir = st_test_run_root::run_root().join(format!("st-engine-sorts-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }

@@ -1951,7 +1951,7 @@ mod sink_tests {
 
     #[test]
     fn sink_spills_each_slot_once() {
-        let dir = std::env::temp_dir().join(format!("st-engine-sink-{}", std::process::id()));
+        let dir = st_test_run_root::run_root().join(format!("st-engine-sink-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let (a, b) = (
@@ -2001,7 +2001,7 @@ mod sink_tests {
     #[test]
     fn sink_keeps_count_past_32_bits() {
         use crate::keyspace::val::{count_bytes, map_counts};
-        let dir = std::env::temp_dir().join(format!("st-engine-sink-wide-{}", std::process::id()));
+        let dir = st_test_run_root::run_root().join(format!("st-engine-sink-wide-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let a = super::super::kinds::key::test_add_map(1).into_raw();

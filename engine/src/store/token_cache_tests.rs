@@ -7,7 +7,7 @@ use super::*;
 
 fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = st_test_run_root::run_root().join(format!(
         "st-engine-tokens-{}-{name}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)

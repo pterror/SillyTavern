@@ -144,7 +144,7 @@ fn entries(dir: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("st-engine-{name}-{}", std::process::id()));
+    let d = st_test_run_root::run_root().join(format!("st-engine-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

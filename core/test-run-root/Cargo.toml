@@ -1,0 +1,9 @@
+[package]
+name = "st-test-run-root"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0"
+description = "The run root a test process makes its temp dirs in, shared with the JS suites (tests/util/temp-run-root.js)."
+
+[dependencies]

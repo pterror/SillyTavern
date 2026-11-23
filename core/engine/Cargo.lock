@@ -293,9 +293,14 @@ dependencies = [
  "crc32c",
  "getrandom",
  "lz4_flex",
+ "st-test-run-root",
  "sysinfo",
  "unicode-normalization",
 ]
+
+[[package]]
+name = "st-test-run-root"
+version = "0.1.0"
 
 [[package]]
 name = "subtle"
