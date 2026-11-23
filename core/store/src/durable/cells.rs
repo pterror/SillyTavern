@@ -247,6 +247,14 @@ impl Sum {
     }
 }
 
+/// The nodes where `sum` says its entity has changes to `c`, or deletes of it.
+pub fn nodes_of(sum: &Sum, c: &str) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = sum.nodes(c).iter().chain(&sum.dels).copied().collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// What one step changed: (entity, component or every one, node).
 pub type Dirty = Vec<(EntityId, Option<Name>, NodeId)>;
 
@@ -344,6 +352,12 @@ impl<K: Keys> Tx<'_, K> {
     fn must_rec(&self, pos: u64) -> Result<Rec> {
         self.rec(pos)?
             .ok_or_else(|| corrupt("a change history names is missing"))
+    }
+
+    /// The function, field and argument of the change at `pos`, from its record.
+    pub fn write_at(&self, pos: u64) -> Result<(Func, Path, Value)> {
+        let rec = self.record_at(pos)?.ok_or_else(|| corrupt("a change's record is missing"))?;
+        super::ops::write_of(self, &rec)?.ok_or_else(|| corrupt("a change's record holds no write"))
     }
 
     /// The function and field of the change at `pos`, from its record.
@@ -473,11 +487,7 @@ impl<K: Keys> Tx<'_, K> {
 
     /// The nodes with changes to the entity's `c`, or deletes of it.
     pub fn cell_nodes(&self, e: EntityId, c: &str) -> Result<Vec<NodeId>> {
-        let sum = self.sum(e)?;
-        let mut out: Vec<NodeId> = sum.nodes(c).iter().chain(&sum.dels).copied().collect();
-        out.sort();
-        out.dedup();
-        Ok(out)
+        Ok(nodes_of(&*self.sum(e)?, c))
     }
 
     /// The positions of the writes to the entity's `c` at `x`, in order.
@@ -495,14 +505,16 @@ impl<K: Keys> Tx<'_, K> {
             .collect()
     }
 
-    /// Up to `limit` of the changes at `x` to the entity's `c` and its deletes there before `hi`, newest first.
-    pub fn newest(&self, e: EntityId, c: &str, x: NodeId, hi: u64, limit: usize) -> Result<Vec<(u64, Rec)>> {
+    /// Up to `limit` of the changes at `x` to the entity's `c` and its deletes there before `hi`, newest first; `dels`
+    /// whether the entity has deletes at `x`.
+    pub fn newest(&self, e: EntityId, c: &str, x: NodeId, hi: u64, limit: usize, dels: bool) -> Result<Vec<(u64, Rec)>> {
         let mut out = Vec::new();
-        for (start, end) in [
+        let ranges = [
             (keys::cell_at(e, c, x), keys::cell(e, c, x, hi)),
             (keys::dels_at(e, x), keys::del(e, x, hi)),
-        ] {
-            for (k, v) in self.scan(&start, &end, limit, true)? {
+        ];
+        for (start, end) in &ranges[..1 + usize::from(dels)] {
+            for (k, v) in self.scan(start, end, limit, true)? {
                 out.push((pos_of(&k)?, Rec::decode(&v)?));
             }
         }

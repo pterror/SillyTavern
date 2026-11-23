@@ -353,6 +353,9 @@ impl<'a, K: Keys> Tx<'a, K> {
 impl<K: Staging> Tx<'_, K> {
     /// Takes the next position for a step of this write: the first part's, or a part begun after the last.
     pub fn take_pos(&mut self) -> Result<u64> {
+        // A step encodes what it read itself; the ids of what earlier steps read are not kept past them, so an
+        // operation of any number of steps holds the ids of one step's reads.
+        self.decoded.ids.borrow_mut().clear();
         if self.claimed {
             let len = self.ended_len()?;
             self.end_record(len)?;
