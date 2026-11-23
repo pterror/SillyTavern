@@ -1177,9 +1177,12 @@ body .panelControlBar {
     border: 1px solid var(--SmartThemeBorderColor);
 }
 
+/* Sized by its content alone: a shrink-to-fit width would change with the inset that placement sets from it. */
 .st-float {
     margin: 0;
     overflow: visible;
+    width: max-content;
+    max-width: calc(100vw - 16px);
 }
 
 .st-select {
