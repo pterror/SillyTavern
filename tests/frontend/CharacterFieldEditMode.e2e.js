@@ -1051,7 +1051,7 @@ test.describe('character field edit mode', () => {
                         const style = getComputedStyle(el);
                         return Object.fromEntries(props.map(p => [p, style.getPropertyValue(p)]));
                     }, TEXT_METRICS);
-                    const preview = await read(f.preview);
+                    const preview = await read(f.preview.locator('.chat-text'));
                     await enterEdit(page, field);
                     expect(await read(f.content)).toEqual(preview);
                     await f.cancel.click();
@@ -1063,7 +1063,7 @@ test.describe('character field edit mode', () => {
             const field = FIELDS.find(x => x.id === 'description_textarea');
             await withCharacter(page, field, 'x', async () => {
                 await withDrawerPinned(page, async () => {
-                    const mesText = page.locator('#chat .mes[mesid="0"] .mes_text');
+                    const mesText = page.locator('#chat .mes[mesid="0"] .mes_text .chat-text');
                     await expect(mesText).toHaveCount(1, { timeout: 10000 });
                     const read = (/** @type {import('@playwright/test').Locator} */ locator) => locator.evaluate((el, props) => {
                         const style = getComputedStyle(el);

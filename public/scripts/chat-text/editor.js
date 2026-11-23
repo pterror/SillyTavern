@@ -29,7 +29,7 @@ import { cyclePaste, hasPasteChoice, pastePicker } from './paste.js';
 import { savedText } from './saved-text.js';
 import { liveSearch, showPresets } from './search.js';
 import { macroSuggestions, mentionSuggestions } from './suggest.js';
-import { renderedText, grammarOf, lookOf, redrawEditor, TEXT_CLASS } from './surface.js';
+import { renderedText, grammarOf, lookOf, redrawEditor, textClasses } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
 
@@ -314,7 +314,7 @@ export function toolbarFor(view, tools) {
 }
 
 /**
- * How an editor draws its text: its grammar, and its look with macros as the given pieces
+ * How an editor draws its text: its grammar, its look with macros as the given pieces, and the classes styling it
  * @param {TextSetup} setup
  * @param {(source: string, from: number) => import('@pterror/interact-editor/look').Piece | undefined} pill
  * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] where the editor's text is a model's or has
@@ -322,7 +322,11 @@ export function toolbarFor(view, tools) {
  * @returns {import('@codemirror/state').Extension}
  */
 export function renderedWith(setup, pill, authorship = () => undefined) {
-    return [grammarLanguage(grammarOf(setup.grammar)), lookDecorations(lookOf(setup, pill, authorship))];
+    return [
+        grammarLanguage(grammarOf(setup.grammar)),
+        lookDecorations(lookOf(setup, pill, authorship)),
+        EditorView.contentAttributes.of({ class: textClasses(setup) }),
+    ];
 }
 
 /**
@@ -476,7 +480,6 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         extensions: [
             kept.extension,
             drawing.of(renderedWith(setup, pill, authorship)),
-            EditorView.contentAttributes.of({ class: TEXT_CLASS }),
             history(),
             keymap.of(editorKeymap()),
             EditorView.lineWrapping,

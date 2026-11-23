@@ -178,8 +178,6 @@
   are three today: the chat text editor (`public/scripts/chat-text/`), worldbuilding's CodeMirror
   (`packages/areas/worldbuilding/page/Text.tsx`) and the swipe list's textareas. "we need a consistent
   component" (owner, 2026-11-11).
-- The chat box and reasoning editors sit outside chat's text classes, so chat's rules don't reach them. Decided: one
-  class for message text's styles, separate from the box (`docs/design/editor.md`).
 - Lists, code blocks, tables and rules aren't drawn as chat's elements; their elements bring layout the written text
   already shows, so each needs a decision on what of chat's look the editor takes.
 - The cursor sometimes goes onto the wrong line; Shift+Home sometimes selects to the start of the next line; the editor

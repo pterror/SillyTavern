@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 
 const stubs = {
     'lib.js': ['DOMPurify'],
-    'scripts/chat-text/surface.js': ['renderedText', 'grammarOf', 'lookOf', 'redrawEditor', 'TEXT_CLASS'],
+    'scripts/chat-text/surface.js': ['renderedText', 'grammarOf', 'lookOf', 'redrawEditor', 'textClasses'],
     'scripts/chat-text/search.js': ['liveSearch', 'showPresets'],
     'scripts/chat-text/suggest.js': ['macroSuggestions', 'mentionSuggestions'],
     'scripts/chat-text/tooltips.js': ['editorTooltips'],

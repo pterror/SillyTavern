@@ -15,7 +15,7 @@ import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, 
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
 import { macroSuggestions, mentionSuggestions, slashSuggestions } from './suggest.js';
-import { redrawEditor, TEXT_CLASS } from './surface.js';
+import { redrawEditor } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
 
@@ -78,7 +78,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         edit: text.edited,
         extensions: [
             drawing.of(renderedWith(setup, pill)),
-            EditorView.contentAttributes.of({ ...BROWSER_TEXT_AIDS, class: TEXT_CLASS, 'aria-multiline': 'true', 'aria-label': label }),
+            EditorView.contentAttributes.of({ ...BROWSER_TEXT_AIDS, 'aria-multiline': 'true', 'aria-label': label }),
             history(),
             keymap.of(editorKeymap()),
             EditorView.lineWrapping,

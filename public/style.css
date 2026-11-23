@@ -412,49 +412,40 @@ input[type='checkbox']:focus-visible {
     filter: grayscale(25%);
 }
 
-.mes_text table,
-.mes_reasoning table {
+.message-text table {
     border-spacing: 0;
     border-collapse: collapse;
     margin-bottom: 10px;
 }
 
-.mes_text td,
-.mes_text th,
-.mes_reasoning td,
-.mes_reasoning th {
+.message-text td,
+.message-text th {
     border: 1px solid;
     border-collapse: collapse;
     padding: 0.25em;
 }
 
-.mes_text p,
-.mes_reasoning p {
+.message-text p {
     margin-top: 0;
     margin-bottom: 10px;
 }
 
-.mes_text p:last-child,
-.mes_reasoning p:last-child {
+.message-text p:last-child {
     margin-bottom: 0;
 }
 
-.mes_text li tt,
-.mes_reasoning li tt {
+.message-text li tt {
     display: inline-block;
 }
 
-.mes_text ol,
-.mes_text ul,
-.mes_reasoning ol,
-.mes_reasoning ul {
+.message-text ol,
+.message-text ul {
     margin-top: 5px;
     margin-bottom: 5px;
 }
 
-.mes_text br,
-.mes_bias br,
-.mes_reasoning br {
+.message-text br,
+.mes_bias br {
     content: ' ';
 }
 
@@ -473,6 +464,9 @@ input[type='checkbox']:focus-visible {
     padding-left: 14px;
     margin-bottom: 0.5em;
     overflow-y: auto;
+}
+
+.reasoning-text {
     color: hsl(from var(--reasoning-body-color) h calc(s * var(--reasoning-saturation)) l);
 }
 
@@ -571,86 +565,75 @@ input[type='checkbox']:focus-visible {
     margin-left: 0.5em;
 }
 
-.mes_text i,
-.mes_text em {
+.message-text i,
+.message-text em {
     color: var(--SmartThemeEmColor);
 }
 
-:is(.mes_reasoning, .reasoning_editor) i,
-:is(.mes_reasoning, .reasoning_editor) em {
+.reasoning-text i,
+.reasoning-text em {
     color: hsl(from var(--reasoning-em-color) h calc(s * var(--reasoning-saturation)) l);
 }
 
-.mes_text q i,
-.mes_text q em {
+.message-text q i,
+.message-text q em {
     color: inherit;
 }
 
-:is(.mes_reasoning, .reasoning_editor) q i,
-:is(.mes_reasoning, .reasoning_editor) q em {
+.reasoning-text q i,
+.reasoning-text q em {
     color: hsl(from var(--SmartThemeQuoteColor) h calc(s * var(--reasoning-saturation)) l);
 }
 
-.mes_text u {
+.message-text u {
     color: var(--SmartThemeUnderlineColor);
 }
 
-:is(.mes_reasoning, .reasoning_editor) u {
+.reasoning-text u {
     color: hsl(from var(--SmartThemeUnderlineColor) h calc(s * var(--reasoning-saturation)) l);
 }
 
-.mes_text q {
+.message-text q {
     color: var(--SmartThemeQuoteColor);
 }
 
-:is(.mes_reasoning, .reasoning_editor) q {
+.reasoning-text q {
     color: hsl(from var(--SmartThemeQuoteColor) h calc(s * var(--reasoning-saturation)) l);
 }
 
-.mes_text font[color] em,
-.mes_text font[color] i,
-.mes_text font[color] u,
-.mes_text font[color] q,
-:is(.mes_reasoning, .reasoning_editor) font[color] em,
-:is(.mes_reasoning, .reasoning_editor) font[color] i,
-:is(.mes_reasoning, .reasoning_editor) font[color] u,
-:is(.mes_reasoning, .reasoning_editor) font[color] q {
+.message-text font[color] em,
+.message-text font[color] i,
+.message-text font[color] u,
+.message-text font[color] q {
     color: inherit;
 }
 
-.mes_text rp {
+.message-text rp {
     display: block;
 }
 
-.mes_text blockquote,
-.mes_reasoning blockquote {
+.message-text blockquote {
     border-left: 3px solid var(--SmartThemeQuoteColor);
     padding-left: 10px;
     background-color: var(--black30a);
     margin: 0;
 }
 
-.mes_text strong em,
-.mes_text strong,
-.mes_text h2,
-.mes_text h1,
-.mes_reasoning strong em,
-.mes_reasoning strong,
-.mes_reasoning h2,
-.mes_reasoning h1 {
+.message-text strong em,
+.message-text strong,
+.message-text h2,
+.message-text h1 {
     font-weight: bold;
 }
 
-.mes_text pre code,
-.mes_reasoning pre code {
+.message-text pre code {
     position: relative;
     display: block;
     overflow-x: auto;
     padding: 1em;
 }
 
-.mes_text img:not(.mes_img),
-.mes_reasoning img:not(.mes_img) {
+.message-text img:not(.mes_img) {
     max-width: 100%;
     max-height: var(--doc-height);
 }
@@ -1373,10 +1356,8 @@ body .panelControlBar {
     pointer-events: none;
 }
 
-.mes_text q:before,
-.mes_text q:after,
-:is(.mes_reasoning, .reasoning_editor) q:before,
-:is(.mes_reasoning, .reasoning_editor) q:after {
+.message-text q:before,
+.message-text q:after {
     content: '';
 
 }
@@ -1690,9 +1671,17 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
 
 .mes_text,
 .mes_reasoning {
+    max-width: 100%;
+}
+
+.message-text {
     font-weight: 500;
     line-height: calc(var(--mainFontSize) + .5rem);
-    max-width: 100%;
+}
+
+/* The second selector outranks CodeMirror's line wrapping, which sets how an editor's content breaks words */
+.message-text,
+.cm-content.cm-lineWrapping.message-text {
     overflow-wrap: anywhere;
 }
 
@@ -1703,7 +1692,7 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     padding-right: var(--mes-right-spacing);
 }
 
-.mes_text hr {
+.message-text hr {
     opacity: 0.4;
 }
 
@@ -5654,20 +5643,20 @@ input[type="range"]::-webkit-slider-thumb {
     line-height: inherit;
 }
 
-.chat-editor .cm-content.cm-lineWrapping {
+/* CodeMirror's line wrapping breaks words in an editor's content; chat text breaks them as the page does */
+.cm-content.cm-lineWrapping.chat-text {
     word-break: inherit;
-    overflow-wrap: inherit;
 }
 
 /* CodeMirror measures lines, not the margins between the blocks wrapping them, so a block's margin would put the lines
  * where it doesn't have them. */
-.chat-editor .cm-content :not(.cm-line):has(.cm-line) {
+.cm-content.chat-text :not(.cm-line):has(.cm-line) {
     display: flow-root;
     margin: 0;
 }
 
 /* The <br> CodeMirror puts in an empty line gives the line its height; page rules for read <br>s must not reach it. */
-.chat-editor .cm-line > br {
+.cm-content.chat-text .cm-line > br {
     all: revert !important;
 }
 
@@ -7633,19 +7622,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 .char_info_tab_panel.field_edit_attention .field_edit_done,
 .char_info_tab_panel.field_edit_attention .field_edit_cancel {
     animation: field_edit_attention 0.8s ease-in-out;
-}
-
-#chat_box q {
-    color: var(--SmartThemeQuoteColor);
-}
-
-#chat_box font[color] q {
-    color: inherit;
-}
-
-#chat_box q::before,
-#chat_box q::after {
-    content: '';
 }
 
 :is(.chat-editor, .chat-box-editor) .cm-editor .cm-panels {
