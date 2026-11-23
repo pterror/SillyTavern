@@ -148,7 +148,14 @@ impl<'a> View<'a> {
     /// released.
     pub fn record(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
         let log = self.log.ok_or(EngineError::Closed)?;
-        log.inner.record(self, log, pos)
+        log.inner.record(self, log, pos, true)
+    }
+
+    /// The part at `pos`, which the caller knows holds what was written there and wasn't released: read through
+    /// this view's index of records with no look for its release.
+    pub fn part(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
+        let log = self.log.ok_or(EngineError::Closed)?;
+        log.inner.record(self, log, pos, false)
     }
 
     /// The record of no position at `at`, while something holds it.
