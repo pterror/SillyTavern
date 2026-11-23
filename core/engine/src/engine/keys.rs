@@ -15,9 +15,12 @@ pub fn is_sys(key: &[u8]) -> bool {
     key >= USER_END
 }
 
-/// A record, by the first position it holds and which of the records starting there it is. Its value is where it
-/// is and how many positions it holds. A record of no position has one only while something holds it.
+/// A record holding positions, by the last of them, so the record holding a position is the first at or after it.
+/// Its value is where it is and how many positions it holds.
 const RECORD: u8 = b'N';
+/// A record of no position while something holds it, by the position of what follows it and which of the records
+/// starting there it is. Its value is as a `RECORD`'s.
+const HELD: u8 = b'H';
 /// A position the user released, by the file its record is in. Its value is the tag it was released with, empty
 /// for none.
 const RELEASED: u8 = b'D';
@@ -49,24 +52,33 @@ fn part(k: &[u8], i: usize) -> Option<u64> {
     k.get(2 + 8 * i..10 + 8 * i).map(|b| u64::from_be_bytes(b.try_into().unwrap()))
 }
 
-pub fn record(pos: u64, nth: u32) -> Vec<u8> {
-    let mut k = key(RECORD, &[pos]);
+/// The key of the record at `pos` and `nth` holding `count` positions.
+pub fn record(pos: u64, nth: u32, count: u64) -> Vec<u8> {
+    if count > 0 {
+        return key(RECORD, &[pos + count - 1]);
+    }
+    let mut k = key(HELD, &[pos]);
     k.extend_from_slice(&nth.to_be_bytes());
     k
 }
 
-/// The keys of the records starting at positions `lo..=hi`.
-pub fn records(lo: u64, hi: u64) -> (Vec<u8>, Vec<u8>) {
-    let end = match hi.checked_add(1) {
-        Some(h) => key(RECORD, &[h]),
-        None => vec![SYS, RECORD + 1],
-    };
-    (key(RECORD, &[lo]), end)
+/// The keys of the records holding positions whose last is at or after `pos`.
+pub fn records_from(pos: u64) -> (Vec<u8>, Vec<u8>) {
+    (key(RECORD, &[pos]), vec![SYS, RECORD + 1])
 }
 
-/// The first position and place of a record's key.
-pub fn record_at(k: &[u8]) -> Option<(u64, u32)> {
-    (k.len() == 14 && k[1] == RECORD).then(|| Some((part(k, 0)?, u32::from_be_bytes(k[10..14].try_into().ok()?))))?
+/// The keys of every record's entry, of either kind.
+pub fn all_records() -> (Vec<u8>, Vec<u8>) {
+    (vec![SYS, HELD], vec![SYS, RECORD + 1])
+}
+
+/// The record a key names with the count its value holds: its first position and place.
+pub fn record_at(k: &[u8], count: u64) -> Option<(u64, u32)> {
+    match (k.len(), k.get(1)) {
+        (10, Some(&RECORD)) if count > 0 => Some((part(k, 0)?.checked_sub(count - 1)?, 0)),
+        (14, Some(&HELD)) if count == 0 => Some((part(k, 0)?, u32::from_be_bytes(k[10..14].try_into().ok()?))),
+        _ => None,
+    }
 }
 
 /// A record's entry: where it is and how many positions it holds.

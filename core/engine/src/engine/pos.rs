@@ -97,12 +97,16 @@ impl Rec {
     pub fn file(&self) -> u64 {
         split(self.loc).0
     }
+
+    pub fn key(&self) -> Vec<u8> {
+        keys::record(self.at.pos, self.at.nth, self.count)
+    }
 }
 
 /// The record a key and value of the index name.
 pub(super) fn rec_of(k: &[u8], v: &[u8]) -> EngineResult<Rec> {
-    let (pos, nth) = keys::record_at(k).ok_or_else(corrupt_index)?;
     let (loc, count) = keys::record_of(v).ok_or_else(corrupt_index)?;
+    let (pos, nth) = keys::record_at(k, count).ok_or_else(corrupt_index)?;
     Ok(Rec {
         at: RecordAt { pos, nth },
         loc,
@@ -110,27 +114,34 @@ pub(super) fn rec_of(k: &[u8], v: &[u8]) -> EngineResult<Rec> {
     })
 }
 
-/// The record holding position `pos`, by `v`'s index.
+/// The record holding position `pos`, by `v`'s index: the first whose last position is at or after it.
 pub(super) fn record_holding(v: &View, pos: u64) -> EngineResult<Option<Rec>> {
     if pos == 0 {
         return Ok(None);
     }
-    let (lo, mut hi) = (keys::record(0, 0), keys::record(pos, u32::MAX));
-    hi.push(0);
-    let found = v.sys_scan(&lo, &hi, 1, true)?.pop();
-    let Some((k, val)) = found else { return Ok(None) };
-    let b = val.resolved(&k).ok_or_else(corrupt_index)?;
-    let r = rec_of(&k, &b)?;
-    Ok((r.at.pos + r.count > pos).then_some(r))
+    Ok(first_record_from(v, pos)?.filter(|r| r.at.pos <= pos))
 }
 
-/// The record at `at`, by `v`'s index, while it has an entry.
-pub(super) fn record_at(v: &View, at: RecordAt) -> EngineResult<Option<Rec>> {
-    let k = keys::record(at.pos, at.nth);
-    match v.sys_get(&k)?.and_then(|val| val.resolved(&k)) {
-        Some(b) => Ok(Some(rec_of(&k, &b)?)),
-        None => Ok(None),
-    }
+/// The first record holding positions whose last is at or after `pos`.
+pub(super) fn first_record_from(v: &View, pos: u64) -> EngineResult<Option<Rec>> {
+    let (lo, hi) = keys::records_from(pos);
+    let mut found = None;
+    v.sys_visit(&lo, &hi, |k, b| {
+        found = Some(rec_of(k, b));
+        false
+    })?;
+    found.transpose()
+}
+
+/// The record at `at` holding `count` positions, by `v`'s index, while it has an entry.
+pub(super) fn record_at(v: &View, at: RecordAt, count: u64) -> EngineResult<Option<Rec>> {
+    let k = keys::record(at.pos, at.nth, count);
+    let found = v.sys_get(&k)?.and_then(|val| val.resolved(&k));
+    let rec = match found {
+        Some(b) => rec_of(&k, &b)?,
+        None => return Ok(None),
+    };
+    Ok(Some(Rec { at, ..rec }))
 }
 
 /// The index as published names a removed file.
@@ -372,7 +383,7 @@ impl Inner {
     pub(super) fn held(&self, view: &View, log: Log, at: RecordAt) -> EngineResult<Option<Vec<u8>>> {
         let mut files = Files::new(self, log.fresh);
         let found = with_index(view, log, |v| -> EngineResult<_> {
-            let Some(rec) = record_at(v, at)?.filter(|r| r.count == 0) else { return Ok(Some(None)) };
+            let Some(rec) = record_at(v, at, 0)? else { return Ok(Some(None)) };
             files.gone = false;
             RecordBytes::new(&mut files, rec).part(0)
         })?;
@@ -385,7 +396,7 @@ impl Inner {
             layers: snap.layers(),
             log: None,
         };
-        let Some(rec) = record_at(&v, at)?.filter(|r| r.count == 0) else { return Ok(None) };
+        let Some(rec) = record_at(&v, at, 0)? else { return Ok(None) };
         files.gone = false;
         RecordBytes::new(&mut files, rec).part(0)?.ok_or_else(|| gone(rec))
     }
@@ -448,18 +459,7 @@ impl Inner {
             let from = at.saturating_add(1);
             let mut next = None;
             look(&mut |v| {
-                next = match record_holding(v, from)? {
-                    Some(r) => Some(r),
-                    None => {
-                        let (lo, hi) = keys::records(from, u64::MAX);
-                        let mut found = None;
-                        v.sys_visit(&lo, &hi, |k, b| {
-                            found = Some(rec_of(k, b));
-                            found.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|r| r.count == 0))
-                        })?;
-                        found.transpose()?.filter(|r| r.count > 0)
-                    }
-                };
+                next = first_record_from(v, from)?;
                 Ok(())
             })?;
             let Some(rec) = next else { return Ok(Some(true)) };

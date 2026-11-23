@@ -429,7 +429,7 @@ impl StageRecords {
     fn indexed(&mut self, head: Head, at: u64) {
         self.records += 1;
         self.idx.put(
-            keys::record(head.pos, head.nth),
+            keys::record(head.pos, head.nth, head.count),
             Val::Put(keys::record_value(log::location(super::STAGE_FILE, at), head.count)),
         );
         if let Err(e) = self.idx.spill_if_full(&self.ks) {
