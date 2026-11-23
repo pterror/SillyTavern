@@ -7911,11 +7911,16 @@ button.view_picker_row_name, button.view_pill_field_option { text-align: start; 
 button.search_pill_remove { padding: 0; }
 
 .st-autocomplete-menu {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 18em;
     min-width: 12em;
     max-width: min(36em, calc(100vw - 16px));
 }
 
 .st-autocomplete-menu [role="listbox"] {
-    max-height: 18em;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
 }

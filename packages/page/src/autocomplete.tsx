@@ -21,6 +21,15 @@ function Suggestions(props: {
     status: string;
 }) {
     let menu: HTMLDivElement | undefined;
+    // As wide as its field: a shrink-to-fit width changes with the left edge that placement sets from the width.
+    const fitWidth = () => {
+        if (menu) menu.style.width = `${String(props.anchor.offsetWidth)}px`;
+    };
+    const anchorResized = new ResizeObserver(fitWidth);
+    anchorResized.observe(props.anchor);
+    onCleanup(() => {
+        anchorResized.disconnect();
+    });
     float(() => menu, { anchor: () => props.anchor, also: () => [props.anchor], close: props.close });
     createEffect(
         () => props.active,
@@ -33,6 +42,7 @@ function Suggestions(props: {
             <div
                 ref={(element) => {
                     menu = element;
+                    fitWidth();
                 }}
                 class="st-autocomplete-menu"
             >
