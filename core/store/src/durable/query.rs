@@ -513,10 +513,39 @@ impl<'a, K: Keys> Tx<'a, K> {
                     return Ok(None);
                 }
                 parts.sort_by_key(|p| p.rows);
-                Plan {
-                    rows: parts[0].rows,
-                    src: Src::All(parts.into_iter().map(|p| p.src).collect()),
+                let (ranges, streams): (Vec<Plan>, Vec<Plan>) =
+                    parts.into_iter().partition(|p| matches!(p.src, Src::Range { .. }));
+                let mut checks = Vec::new();
+                let mut base = match streams.len() {
+                    0 => None,
+                    1 => Some(streams.into_iter().next().unwrap()),
+                    _ => Some(Plan {
+                        rows: streams[0].rows,
+                        src: Src::All(streams.into_iter().map(|p| p.src).collect()),
+                    }),
+                };
+                for r in ranges {
+                    let mut src = r.src;
+                    while let Src::Range { base: own, id, span } = src {
+                        checks.push((id, span));
+                        src = *own;
+                    }
+                    if base.is_none() {
+                        base = Some(Plan { src, rows: r.rows });
+                    }
                 }
+                let mut out = base.unwrap();
+                for (id, span) in checks {
+                    out = Plan {
+                        rows: out.rows,
+                        src: Src::Range {
+                            base: Box::new(out.src),
+                            id,
+                            span,
+                        },
+                    };
+                }
+                out
             }
             Cond::Any(cs) => {
                 let mut parts = Vec::new();
@@ -834,6 +863,10 @@ impl<'a, K: Keys> Tx<'a, K> {
         }
         let composite = matches!(index, Index::Composite(_));
         let lead = if composite { order.len() } else { 1 };
+        let whole = match index {
+            Index::Composite(ks) => ks.len() == order.len(),
+            _ => true,
+        };
         let desc = order[0].desc;
         let Some(id) = self.ix_id(&order[0].field.component, index, at.past) else { return Ok(out) };
         let lead_of = |k: &[u8]| -> Result<Vec<Value>> {
@@ -873,6 +906,13 @@ impl<'a, K: Keys> Tx<'a, K> {
                     continue;
                 }
                 if past(&l, e) || src.seek(at, e)? != Some(e) {
+                    continue;
+                }
+                if whole {
+                    out.push((l.clone(), e));
+                    if out.len() == want {
+                        return Ok(out);
+                    }
                     continue;
                 }
                 group.push((l.clone(), e));
