@@ -158,7 +158,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual((await search([{ text: 'dragon' }, { text: 'drake', negate: true }])).hits.map(h => h.doc), [3n, 1n]);
         const page = await search([{ text: 'dragon' }], { limit: 1 });
         assert.ok(page.more);
-        const next = await search([{ text: 'dragon' }], { limit: 1, after: page.hits[0] });
+        const next = await search([{ text: 'dragon' }], { limit: 1, after: page.next });
         assert.deepEqual(next.hits.map(h => h.doc), [1n]);
         await assert.rejects(async () => store.search({ scope: 'nope', clauses: [], limit: 1 }), /no search scope/);
         await store.close();
@@ -384,7 +384,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual(await store.chatQuery('keyStates', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [{ id: 1n }, null]);
         assert.deepEqual(await store.chatQuery('nextIds', {}), { message: 3n, position: 10n, user: 2n, change: 2n });
         const [b] = await store.chatQuery('treeBookmarks', { tree: 3n, limit: 10 });
-        assert.deepEqual(b, { id: 9n, at: 1n, root: null, mode: 2, name: 'Checkpoint', createdAt: 1n, session: 1n, user: 1n });
+        assert.deepEqual(b, { id: 9n, at: 1n, root: null, mode: 2, name: 'Checkpoint', createdAt: 1n, time: 1_700_000_000_001, session: 1n, user: 1n });
         assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 1n }), [
             { variable: true, field: 'x', json: '1' },
             { variable: false, field: 'note', json: '"hi"' },
