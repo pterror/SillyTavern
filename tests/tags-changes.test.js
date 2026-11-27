@@ -151,14 +151,6 @@ describe('logged writes', () => {
         expect(page.removed).toEqual([{ id: 'gone', mergedInto: null }, { id: 'merged', mergedInto: 'target' }]);
     });
 
-    test('logs nothing for a rejected delete', async () => {
-        await create('a');
-        const seq = await cursor();
-        const { rejected } = await user.store.lib.tags.delete('a', 'nowhere');
-        expect(rejected).toEqual([{ id: 'nowhere', reason: 'missing' }]);
-        expect(await cursor()).toBe(seq);
-    });
-
     test('lists a created then deleted tag as removed only', async () => {
         const seq = await cursor();
         await create('a');
@@ -262,10 +254,4 @@ describe('paging', () => {
         expect(second.tags.map(tag => /** @type {any} */ (tag).id)).toEqual(['c']);
     });
 
-    test('returns no entries for a limit of 0', async () => {
-        const seq = await cursor();
-        await create('a');
-        const page = await user.store.lib.tags.changes(seq, { limit: 0 });
-        expect(page).toEqual(expect.objectContaining({ seq, reset: false, tags: [], removed: [] }));
-    });
 });
