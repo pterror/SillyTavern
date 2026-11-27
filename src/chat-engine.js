@@ -1457,6 +1457,19 @@ export class ChatEngine {
     }
 
     /**
+     * @param {bigint} tree
+     * @param {bigint} user
+     * @param {bigint} session
+     * @returns {Promise<object[]>} the records placing the session where it lands in the tree, none when it has a place
+     *   there
+     */
+    async placeRecords(tree, user, session) {
+        if (await this.store.chatQuery('sessionInTree', { session, tree }) !== null) return [];
+        const lands = await this.store.chatQuery('landing', { tree, session, user });
+        return [lands === null ? { kind: 'pointerRoot', session, user, tree, time: this.now() } : { kind: 'pointerMove', session, user, target: lands }];
+    }
+
+    /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1464,14 +1477,17 @@ export class ChatEngine {
      * @param {InsertPosition} [p.insertAt] where the first new opening goes; each one after it follows the one before
      * @param {Actor} p.actor
      * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the openings' texts are by
+     * @param {string} [p.keep] a session of the actor's that shows after the add what it showed before: one with no
+     *   place in the tree shows where it lands, which a new opening can change, so it is placed there
      * @returns {Promise<{ ok: true, node_ids: (string | null)[], added: number, total: number }>}
      */
-    addFirstMessages({ tree, treeSpeaker, contents, insertAt = LAST, actor, writer = null }) {
+    addFirstMessages({ tree, treeSpeaker, contents, insertAt = LAST, actor, writer = null, keep }) {
         return this.serialized(tree, async () => {
             const list = Array.isArray(contents) ? contents : [contents];
             /** @type {object[]} */
             const records = [];
-            const user = await this.idOf(SPACE.user, actor.user, 'user', records);
+            const { user, session } = await this.actorIds({ user: actor.user, session: keep ?? null }, records);
+            if (session !== null) records.push(...await this.placeRecords(tree, user, session));
             const rows = await this.firstMessages(tree);
             const placing = new Placement(this, tree, { user, session: null }, records);
             /** @type {(bigint | null)[]} */
