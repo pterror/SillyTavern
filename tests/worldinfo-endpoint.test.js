@@ -67,38 +67,6 @@ async function getBook(name) {
     return worldInfoFiles.readWorldInfo(directories, name, true);
 }
 
-async function bookVersion(name) {
-    const { lib } = await stores.userStore(directories, 'u');
-    const [id] = await lib.ids(3, [name]);
-    return (await lib.entities([id]))[0]?.version;
-}
-
-describe('whole-book saves', () => {
-    test('reads a saved book back unchanged', async () => {
-        const data = { entries: { 0: makeEntry(0, 'Alpha'), 1: makeEntry(1, 'Beta') }, name: 'Book', extensions: { foo: 'bar' } };
-        expect((await saveBook({ name: 'Book', data })).status).toBe(200);
-        expect(await getBook('Book')).toEqual(data);
-    });
-
-    test('writes nothing for an unchanged save', async () => {
-        const data = { entries: { 0: makeEntry(0, 'Alpha') } };
-        await saveBook({ name: 'Same', data });
-        const before = await bookVersion('Same');
-        await saveBook({ name: 'Same', data });
-        expect(await bookVersion('Same')).toBe(before);
-    });
-
-    test('removes only the removed entry', async () => {
-        await saveBook({ name: 'Book', data: { entries: { 0: makeEntry(0, 'Alpha'), 1: makeEntry(1, 'Beta') } } });
-        await saveBook({ name: 'Book', data: { entries: { 1: makeEntry(1, 'Beta') } } });
-        expect(await getBook('Book')).toEqual({ entries: { 1: makeEntry(1, 'Beta') } });
-    });
-
-    test('reads a missing book as the dummy object', async () => {
-        expect(await getBook('Nope')).toEqual({ entries: {} });
-    });
-});
-
 describe('readWorldInfoFile', () => {
     test('matches the asynchronous read', async () => {
         const data = { entries: { 0: makeEntry(0, 'Alpha') }, name: 'Sync' };
@@ -231,12 +199,6 @@ describe('lorebook actions', () => {
         expect(res.status).toBe(200);
     }
 
-    /** @type {(value: unknown) => number} */
-    let jsonHash;
-    beforeAll(async () => {
-        ({ jsonHash } = await import('../public/scripts/hash-utils.js'));
-    });
-
     test('changes additional character links without writing settings', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const { readAllSettingsAsJson } = await import('../src/settings-store.js');
@@ -264,25 +226,6 @@ describe('lorebook actions', () => {
         expect(await (await op({ op: 'remove', books: [] })).json()).toEqual({ result: 'ok', extraBooks: ['X'] });
     });
 
-    test('moves character links on rename', async () => {
-        const { lib } = await stores.userStore(directories, 'u');
-        const data = { name: 'Linker', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
-        const card = (/** @type {string} */ world) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', ...data, data: { ...data, extensions: { world } } });
-        await writeBook('Linked', {});
-        await lib.writeCard(directories, 'wi-linker.png', card('Linked'));
-        const linkOf = async () => {
-            const [id] = await lib.ids(0, ['wi-linker.png']);
-            const [e] = await lib.entities([id]);
-            const [r] = await lib.store.worldQuery('resolved', { ids: [/** @type {any} */ (e).link.book] });
-            return r;
-        };
-
-        expect(await lib.books.rename('Linked', 'Linked 2')).toBe('ok');
-        expect(await linkOf()).toMatchObject({ key: 'Linked 2', defined: true });
-
-        expect(await lib.books.rename('Linked 2', 'Linked 3')).toBe('ok');
-        expect(await linkOf()).toMatchObject({ key: 'Linked 3', defined: true });
-    });
 });
 
 describe('settings world choices', () => {

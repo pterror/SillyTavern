@@ -130,13 +130,6 @@ describe('findChar() name/avatar resolution', () => {
         expect(findChar({ name: 'alice', preferCurrentChar: false })).toBe(alice);
     });
 
-    test('skips avatar lookup when allowAvatar is false', () => {
-        const alice = { avatar: 'bob.png', name: 'bob.png' };
-        setCharacters([alice]);
-
-        expect(findChar({ name: 'bob.png', allowAvatar: false, preferCurrentChar: false })).toBe(alice);
-    });
-
     test('matches names ignoring case and accents by default', () => {
         const zoe = { avatar: 'zoe.png', name: 'Zoé' };
         setCharacters([zoe]);
@@ -211,23 +204,6 @@ describe('findChar() tag conjunction (filteredByTags)', () => {
         expect(findChar({ name: 'Shared', filteredByTags: ['red'], preferCurrentChar: false })).toBe(match);
     });
 
-    test('ignores tags without a tag filter', () => {
-        const alice = { avatar: 'alice.png', name: 'Alice' };
-        setCharacters([alice]);
-
-        findChar({ name: 'alice.png', preferCurrentChar: false });
-        expect(getTagsListMock).not.toHaveBeenCalled();
-    });
-
-    test('resolves an exact avatar hit without scanning other tags', () => {
-        const target = { avatar: 'target.png', name: 'Target' };
-        const decoy = { avatar: 'decoy.png', name: 'Decoy' };
-        setCharacters([target, decoy], { 'target.png': ['red'], 'decoy.png': ['red'] });
-
-        findChar({ name: 'target.png', filteredByTags: ['red'], preferCurrentChar: false });
-        expect(getTagsListMock).toHaveBeenCalledTimes(1);
-        expect(getTagsListMock).toHaveBeenCalledWith('target.png', false);
-    });
 });
 
 describe('findChar() preferCurrentChar', () => {

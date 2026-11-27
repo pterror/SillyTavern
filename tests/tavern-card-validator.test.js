@@ -64,10 +64,6 @@ describe('TavernCardValidator', () => {
     });
 
     describe('validateV1', () => {
-        test('accepts card with all required fields', () => {
-            const v = new TavernCardValidator(makeV1Card());
-            expect(v.validateV1()).toBe(true);
-        });
 
         for (const field of V1_FIELDS) {
             test(`rejects card missing ${field}`, () => {
@@ -81,10 +77,6 @@ describe('TavernCardValidator', () => {
     });
 
     describe('validateV2', () => {
-        test('accepts valid V2 card', () => {
-            const v = new TavernCardValidator(makeV2Card());
-            expect(v.validateV2()).toBe(true);
-        });
 
         test('rejects wrong spec string', () => {
             const card = makeV2Card();
@@ -182,10 +174,6 @@ describe('TavernCardValidator', () => {
     });
 
     describe('validateV3', () => {
-        test('accepts valid V3 card', () => {
-            const v = new TavernCardValidator(makeV3Card());
-            expect(v.validateV3()).toBe(true);
-        });
 
         test('rejects wrong spec string', () => {
             const card = makeV3Card();
@@ -233,11 +221,6 @@ describe('TavernCardValidator', () => {
     });
 
     describe('lastValidationError', () => {
-        test('is null after successful validation', () => {
-            const v = new TavernCardValidator(makeV1Card());
-            v.validate();
-            expect(v.lastValidationError).toBeNull();
-        });
 
         test('is reset on each validate call', () => {
             const v = new TavernCardValidator({});

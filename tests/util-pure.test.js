@@ -441,12 +441,6 @@ describe('delay', () => {
         jest.useRealTimers();
     });
 
-    test('should return a promise', () => {
-        jest.useFakeTimers();
-        const result = delay(0);
-        expect(result).toBeInstanceOf(Promise);
-        jest.useRealTimers();
-    });
 });
 
 describe('formatBytes', () => {

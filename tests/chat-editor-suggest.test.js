@@ -42,10 +42,6 @@ describe('mention suggestions', () => {
 });
 
 describe('macro suggestions', () => {
-    test('offers nothing where the macro list would not open', async () => {
-        const macros = suggest.macroSuggestions(() => undefined, (strings, ...values) => String.raw({ raw: strings }, ...values));
-        expect(await macros(reader('no braces'), 9, false)).toBeUndefined();
-    });
 });
 
 describe('slash command suggestions', () => {

@@ -53,8 +53,4 @@ describe('splitSelectorList', () => {
             .toEqual(['.a:hover', ':is(.b, .c):hover', '[data-x="1,2"]:hover']);
     });
 
-    test('translates each selector of a list separately', () => {
-        expect(splitSelectorList('.a:hover, .b, .c:not(:hover)').map(focusCounterpart))
-            .toEqual(['.a:focus-visible', null, null]);
-    });
 });

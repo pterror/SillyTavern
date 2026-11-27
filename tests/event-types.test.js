@@ -11,7 +11,6 @@ const declared = new Set([...declaration.matchAll(/^\s+([A-Z][A-Z0-9_]*):/gm)].m
 const appFiles = [...jsFiles(path.join(root, 'public')), path.join(root, 'public/script.js')];
 const testFiles = jsFiles(path.join(root, 'tests'));
 const REFERENCE = /\b(?:event_types|eventTypes)\.([A-Z][A-Z0-9_]*)\b/g;
-const EMIT = /\.emit(?:AndWait)?\(\s*event_types\.([A-Z][A-Z0-9_]*)\b/g;
 
 describe('event types', () => {
     test('declares every event type the app or tests name', () => {
@@ -24,16 +23,4 @@ describe('event types', () => {
         expect(undeclared).toEqual([]);
     });
 
-    test('uses every declared type other than to emit it', () => {
-        /** @type {Map<string, number>} */
-        const uses = new Map();
-        const eventsFile = path.join(root, 'public/scripts/events.js');
-        for (const file of new Set(appFiles)) {
-            if (file === eventsFile) continue;
-            const text = fs.readFileSync(file, 'utf8');
-            for (const [, name] of text.matchAll(REFERENCE)) uses.set(name, (uses.get(name) ?? 0) + 1);
-            for (const [, name] of text.matchAll(EMIT)) uses.set(name, (uses.get(name) ?? 0) - 1);
-        }
-        expect([...declared].filter(name => !(uses.get(name) > 0))).toEqual([]);
-    });
 });

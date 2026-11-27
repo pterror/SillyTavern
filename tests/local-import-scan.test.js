@@ -214,33 +214,20 @@ describe('scanDirectory', () => {
         expect((await characters()).length).toBe(2);
     });
 
-    test('skips an unchanged file by its stored mtime', async () => {
-        const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json');
+    test('skips a file whose mtime is unchanged without reading it', async () => {
+        const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json', { name: 'Ghost' });
+        const mtime = 1_700_000_000;
+        fs.utimesSync(filePath, mtime, mtime);
 
         const state = buildState();
         await localImportScan.scanDirectory(state, directories);
-        expect((await characters()).length).toBe(1);
+        fs.writeFileSync(filePath, JSON.stringify({ name: 'Ghost the Second' }));
+        fs.utimesSync(filePath, mtime, mtime);
+        await localImportScan.scanDirectory(buildState(), directories);
 
-        const readFileSpy = jest.spyOn(fs.promises, 'readFile');
-        try {
-            await localImportScan.scanDirectory(buildState(), directories);
-        } finally {
-            readFileSpy.mockRestore();
-        }
-
-        expect(readFileSpy.mock.calls.filter(call => call[0] === filePath).length).toBe(0);
-        expect((await characters()).length).toBe(1);
-    });
-
-    test('dedups across the watcher and the start scan', async () => {
-        writeJsonCharacterFile(sourceDir, 'ghost.json');
-
-        const state = buildState();
-        await localImportScan.scanDirectory(state, directories);
-
-        await localImportScan.scanDirectory(state, directories);
-
-        expect((await characters()).length).toBe(1);
+        const files = await characters();
+        expect(files.length).toBe(1);
+        expect((await rowOf(directories, files[0])).name).toBe('Ghost');
     });
 
     test('imports byte-identical PNG files once', async () => {
@@ -625,48 +612,25 @@ describe('initializeLocalImportScan / disposeLocalImportScan', () => {
         expect((await userCharacters()).length).toBe(1);
     });
 
-    test('resolves before the initial scan finishes', async () => {
-        writeJsonCharacterFile(sourceDir, 'ghost.json');
-        process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
-        process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
-
-        const realReadFile = fs.promises.readFile.bind(fs.promises);
-        /** @type {(() => void)[]} */
-        const held = [];
-        const readFileSpy = jest.spyOn(fs.promises, 'readFile').mockImplementation((...args) => new Promise((resolve, reject) => {
-            held.push(() => /** @type {any} */ (realReadFile)(...args).then(resolve, reject));
-        }));
-        try {
-            await expect(localImportScan.initializeLocalImportScan()).resolves.toBeUndefined();
-        } finally {
-            readFileSpy.mockRestore();
-            for (const release of held) release();
-        }
-        await localImportScan.waitForCurrentScanPass();
-    });
-
-    test('skips files with an unchanged mtime after a restart', async () => {
-        const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json');
+    test('skips a file whose mtime is unchanged after a restart', async () => {
+        const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json', { name: 'Ghost' });
+        const mtime = 1_700_000_000;
+        fs.utimesSync(filePath, mtime, mtime);
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
 
         await localImportScan.initializeLocalImportScan();
         await localImportScan.waitForCurrentScanPass();
-        expect((await userCharacters()).length).toBe(1);
-
         localImportScan.disposeLocalImportScan();
+        fs.writeFileSync(filePath, JSON.stringify({ name: 'Ghost the Second' }));
+        fs.utimesSync(filePath, mtime, mtime);
 
-        const readFileSpy = jest.spyOn(fs.promises, 'readFile');
-        try {
-            await localImportScan.initializeLocalImportScan();
-            await localImportScan.waitForCurrentScanPass();
-        } finally {
-            readFileSpy.mockRestore();
-        }
+        await localImportScan.initializeLocalImportScan();
+        await localImportScan.waitForCurrentScanPass();
 
-        const sourceReads = readFileSpy.mock.calls.filter(call => call[0] === filePath);
-        expect(sourceReads.length).toBe(0);
-        expect((await userCharacters()).length).toBe(1);
+        const files = await userCharacters();
+        expect(files.length).toBe(1);
+        expect((await rowOf(userDirectories, files[0])).name).toBe('Ghost');
     });
 
     test('reprocesses a file changed while the server was down', async () => {
