@@ -25,13 +25,9 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
             <header class="wb-entry-head">
                 <Show when={props.entry.picture}>{(url) => <Picture url={url()} class="wb-entry-pic" />}</Show>
                 <div class="wb-entry-headwords">
-                    <div class="wb-entry-title">
-                        {props.title ?? (
-                            <Show when={props.entry.label.labelKind !== 'excerpt'} fallback={t('Untitled entry')}>
-                                <Label named={props.entry.label} />
-                            </Show>
-                        )}
-                    </div>
+                    <Show when={props.title !== undefined || props.entry.label.labelKind !== 'excerpt'}>
+                        <div class="wb-entry-title">{props.title ?? <Label named={props.entry.label} />}</div>
+                    </Show>
                     <Show
                         when={
                             props.title === undefined &&

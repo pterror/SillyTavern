@@ -94,3 +94,14 @@ test('the first hover shows the card', () => {
         done();
     }
 });
+
+test('a card for an untitled entry has no title element', () => {
+    const { host, done } = hovered({ thing: '7', text: 'Bells ring at dusk.', labelKind: 'excerpt' });
+    try {
+        expect(host.querySelector('.wb-hover')).not.toBeNull();
+        expect(host.querySelector('.wb-entry-title')).toBeNull();
+        expect(host.textContent).not.toContain('Untitled');
+    } finally {
+        done();
+    }
+});
