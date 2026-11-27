@@ -51,9 +51,11 @@ export async function deleteWorld(page, name) {
  * @param {string} name
  */
 export async function openWorld(page, name) {
+    // The inspector holds the promise an evaluation returns only weakly: drawing the page inside it can let it be
+    // collected, which fails the evaluation as if the page had navigated. The world is opened after it settles.
     await page.evaluate(async (name) => {
         const { openWorld } = await import('/scripts/world-links.js');
-        openWorld(name);
+        setTimeout(() => openWorld(name));
     }, name);
     await expect(page.locator('#Worldbuilding h1.wb-landing-name')).toHaveText(name);
 }
