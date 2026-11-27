@@ -403,6 +403,7 @@ export function start(options: StartOptions) {
             onTargetOpened={worldbuilding.targetOpened}
             notify={(words, action) => options.worldbuilding.notify(words, action)}
             activationSettings={() => <WorldInfoSettings />}
+            text={options.worldbuilding.text}
         />
     ));
 

@@ -4,6 +4,7 @@ import { useUi } from '@st/page/context';
 import type { HoverCard } from '../protocol.ts';
 import { Label, Picture } from './Label.tsx';
 import { LOGICS, WHERES } from './EntrySettings.tsx';
+import { ReadText } from './Text.tsx';
 
 type Content = Pick<HoverCard, 'label' | 'picture' | 'title' | 'keys' | 'text' | 'settings'>;
 
@@ -114,7 +115,7 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
                     );
                 }}
             </Show>
-            {props.body ?? <div class="wb-text wb-entry-readonly">{props.entry.text}</div>}
+            {props.body ?? <ReadText class="wb-text wb-entry-readonly" text={props.entry.text} label={t('Content')} />}
         </>
     );
 }

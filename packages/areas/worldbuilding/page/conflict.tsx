@@ -4,6 +4,8 @@ import type { ActionResult } from '@st/page/client';
 import type { ConflictField, EntryConflict, EntryVersion } from '../protocol.ts';
 import { localDrafts } from './local-drafts.ts';
 import type { TextField } from './local-drafts.ts';
+import type { TextBoxPorts } from '@st/page/text-box';
+import type { TextPorts } from './Text.tsx';
 
 const FIELD_LABELS: Record<string, string> = {
     content: 'Content',
@@ -80,7 +82,7 @@ function ConflictFieldView(props: { field: ConflictField; t: (text: string) => s
 
 type Resolved = 'mine' | 'theirs' | { text: string } | null;
 
-async function resolve(conflict: EntryConflict, t: (text: string) => string): Promise<Resolved> {
+async function resolve(conflict: EntryConflict, t: (text: string) => string, editor: TextBoxPorts): Promise<Resolved> {
     const text = conflict.fields.length === 1 ? (conflict.fields[0]?.merged ?? null) : null;
     const picked = await ask(
         {
@@ -98,7 +100,7 @@ async function resolve(conflict: EntryConflict, t: (text: string) => string): Pr
     );
     if (picked === 'mine' || picked === 'theirs') return picked;
     if (picked !== 'hand' || text === null) return null;
-    const merged = await ask({ kind: 'input', message: t('Edit merged'), value: text, multiline: true }, t);
+    const merged = await ask({ kind: 'input', message: t('Edit merged'), value: text, editor }, t);
     return merged === null ? null : { text: merged };
 }
 
@@ -115,7 +117,7 @@ export type Edited =
 // kept in the browser's copy until the server has it or the person keeps the other side; dismissing the question keeps
 // the copy apart, for the entry's next opening to carry.
 export async function editEntry(
-    wb: { act: (type: string, payload: unknown) => Promise<ActionResult> },
+    wb: { act: (type: string, payload: unknown) => Promise<ActionResult>; text: TextPorts },
     t: (text: string) => string,
     type: string,
     payload: EntryEditPayload,
@@ -133,7 +135,7 @@ export async function editEntry(
         }
         if (!isConflict(done.outcome)) return { done: 'rejected' };
         const { conflict } = done.outcome;
-        const resolved = await resolve(conflict, t);
+        const resolved = await resolve(conflict, t, wb.text([], t('Edit merged')));
         if (resolved === 'mine') {
             sending = { ...sending, version: conflict.version };
         } else if (resolved !== null && resolved !== 'theirs' && text !== undefined) {

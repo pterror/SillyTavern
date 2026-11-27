@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld, openWorld } from './worlds.js';
+import { openCharacterManagementDrawer, openInfoTab, testSetup } from './frontent-test-utils.js';
+import { deleteCharacter, deleteWorld, makeWorld, openWorld } from './worlds.js';
 
 const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -105,7 +105,7 @@ test.describe('worlds page', () => {
         const name = unique('Text');
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
-        await pane(page).getByRole('textbox', { name: 'Content' }).click();
+        await pane(page).getByRole('textbox', { name: 'Content' }).dblclick();
         const editor = pane(page).locator('.cm-content');
         await editor.click();
         await page.keyboard.press('Control+End');
@@ -121,6 +121,52 @@ test.describe('worlds page', () => {
         await pane(page).locator('.wb-text .wb-link', { hasText: 'Ilse Varro' }).click();
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro');
         await deleteWorld(page, name);
+    });
+
+    test('draws an entry text in the editor every text field uses, in the same font as a character field', async ({ page }) => {
+        const name = unique('Macros');
+        await makeWorld(page, name, { 0: entry(0, 'The Keeper', ['The Keeper'], 'The keeper greets {{user}} at the gate.') });
+        const avatar = await page.evaluate(async (name) => {
+            const { getRequestHeaders } = await import('/scripts/request-headers.js');
+            const form = new FormData();
+            form.set('ch_name', name);
+            form.set('description', 'Some words.');
+            const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
+            return response.text();
+        }, unique('Field font'));
+        try {
+            await openCharacterManagementDrawer(page);
+            await page.evaluate(async (avatar) => {
+                // @ts-ignore
+                await stTest.context().getCharacters();
+                const { selectCharacterByAvatar } = await import('/script.js');
+                await selectCharacterByAvatar(avatar);
+            }, avatar);
+            await openInfoTab(page, 'description');
+            const field = page.locator('.field_preview[data-for="description_textarea"] .chat-text');
+            await expect(field).toHaveCount(1, { timeout: 10000 });
+            const metrics = (/** @type {import('@playwright/test').Locator} */ text) => text.evaluate((element) => {
+                const style = getComputedStyle(element);
+                return Object.fromEntries(['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing']
+                    .map(name => [name, style.getPropertyValue(name)]));
+            });
+            const fieldFont = await metrics(field);
+
+            await openWorld(page, name);
+            await openEntry(page, 'The Keeper');
+            const read = pane(page).locator('.wb-text .chat-text.message-text');
+            await expect(read.locator('[data-macro-source="{{user}}"]')).toHaveCount(1);
+            expect(await metrics(read)).toEqual(fieldFont);
+
+            await pane(page).getByRole('textbox', { name: 'Content' }).dblclick();
+            const editor = pane(page).locator('.wb-text .chat-editor .cm-content.message-text');
+            await expect(editor.locator('[data-macro-source="{{user}}"]')).toHaveCount(1);
+            expect(await metrics(editor)).toEqual(fieldFont);
+            await page.keyboard.press('Escape');
+        } finally {
+            await deleteCharacter(page, avatar);
+            await deleteWorld(page, name);
+        }
     });
 
     test('manages names and triggers as separate rows', async ({ page }) => {

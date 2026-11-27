@@ -9,6 +9,7 @@ import { Picture } from './Cards.tsx';
 import type { CardActions } from './Cards.tsx';
 import { useWb } from './context.ts';
 import { Editable } from './Editable.tsx';
+import { EditableText } from './Text.tsx';
 import { Icon } from './icons.tsx';
 import { TopLevel, renderedEntries } from './Overview.tsx';
 import { Results } from './Search.tsx';
@@ -111,22 +112,15 @@ export function WorldPage(props: {
                         </div>
                     </div>
                 </div>
-                <Editable
+                <EditableText
                     class="wb-landing-desc"
-                    multiline
                     label={t('World description')}
+                    placeholder={t('Add a description')}
                     value={props.world.description}
                     onSave={(description) =>
                         void wb.act('worldbuilding.setWorldDescription', { book: book(), description })
                     }
-                >
-                    <Show
-                        when={props.world.description.trim() !== ''}
-                        fallback={<span class="wb-ghost">{t('Add a description')}</span>}
-                    >
-                        {props.world.description}
-                    </Show>
-                </Editable>
+                />
             </Show>
             <Show when={props.world.nameSuggestion}>
                 {(suggestion) => (

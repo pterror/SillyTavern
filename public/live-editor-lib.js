@@ -7,6 +7,7 @@ export { syntaxTree } from '@codemirror/language';
 export { walk } from '@pterror/interact-editor/walk';
 export { textEditor } from '@pterror/interact-editor/text-editor';
 export { lookChanged, lookDecorations } from '@pterror/interact-editor/decorations';
+export { overlays } from '@pterror/interact-editor/overlays';
 export { grammarLanguage } from '@pterror/interact-editor/grammar-language';
 export { keyHints } from '@pterror/interact-editor/key-hints';
 export { suggestions } from '@pterror/interact-editor/suggestions';

@@ -128,12 +128,12 @@
     box-shadow: none;
 }
 
-.wb a {
+:where(.wb) a {
     color: inherit;
     text-decoration: none;
 }
 
-.wb p {
+:where(.wb) p {
     margin: 0;
 }
 
@@ -480,26 +480,9 @@
 }
 
 .wb .wb-landing-desc {
-    font-size: calc(var(--mainFontSize) * 1.1);
-    line-height: 1.7;
     margin: 18px 0 26px;
     max-width: 66ch;
     cursor: text;
-    white-space: pre-wrap;
-}
-
-.wb textarea.wb-landing-desc {
-    display: block;
-    width: 66ch;
-    max-width: 100%;
-    background: transparent;
-    border: 0;
-    border-radius: 10px;
-    outline: 1px solid var(--wb-tone-14);
-    outline-offset: 10px;
-    padding: 0;
-    resize: none;
-    overflow: hidden;
 }
 
 .wb-name-suggestion {
@@ -1204,27 +1187,8 @@
 
 .wb-text {
     margin-top: 22px;
-    font-size: calc(var(--mainFontSize) * 1.0667);
-    line-height: 1.7;
     max-width: 68ch;
     cursor: text;
-}
-
-.wb-text p {
-    margin: 0 0 14px;
-    white-space: pre-wrap;
-}
-
-.wb-text-editing {
-    border-radius: 10px;
-    outline: 1px solid var(--wb-tone-14);
-    outline-offset: 10px;
-    padding-bottom: 14px;
-}
-
-.wb-text-editing .cm-line.wb-text-gap {
-    line-height: 14px;
-    height: 14px;
 }
 
 .wb-link {
@@ -1344,8 +1308,6 @@
 }
 
 .wb-entry-readonly {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
     text-align: left;
 }
 
@@ -1701,12 +1663,6 @@
     background: none;
     box-shadow: 0 0 0 2px var(--wb-accent-85);
     border-radius: 10px;
-}
-
-.wb .wb-text ::selection,
-.wb .wb-text-editing .cm-selectionBackground,
-.wb .wb-text-editing.cm-focused .cm-selectionBackground {
-    background: var(--wb-accent-35);
 }
 
 .wb .wb-drag-hidden .wb-card-more {
@@ -2431,10 +2387,6 @@
         font-size: calc(var(--mainFontSize) * 1.6);
     }
 
-    .wb .wb-landing-desc {
-        font-size: var(--mainFontSize);
-    }
-
     .wb-landing .wb-grid,
     .wb-entry .wb-grid {
         grid-template-columns: minmax(0, 1fr);
@@ -2583,10 +2535,6 @@
 
     .wb-text {
         margin-top: 18px;
-    }
-
-    .wb-text p {
-        margin: 0 0 12px;
     }
 
     .wb .wb-section h3 {

@@ -9,6 +9,8 @@ import type { CardRequest, CardView, HoverCard } from '../protocol.ts';
 import { WbProvider } from './context.ts';
 import type { Wb } from './context.ts';
 import { hoverCards } from './HoverCard.tsx';
+import { TextPortsProvider } from './Text.tsx';
+import { testTextPorts } from './text-ports.testing.ts';
 
 const cardOf = (label: HoverCard['label']): HoverCard => ({
     book: '1',
@@ -62,7 +64,9 @@ function hovered(label: HoverCard['label']) {
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
                 <WbProvider value={wb}>
-                    <Probe />
+                    <TextPortsProvider value={testTextPorts}>
+                        <Probe />
+                    </TextPortsProvider>
                 </WbProvider>
             </UiProvider>
         ),
