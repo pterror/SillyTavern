@@ -1426,11 +1426,13 @@ router.post('/message/swipe/delete', validateAvatarUrlMiddleware, async function
         if (!node) return response.status(400).send({ error: 'node_id is required' });
         const chat = await chatOf(request);
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
+        const preview = request.body.preview === true;
         const result = await chat.store.chats.deleteSubtree({
             tree: chat.tree, node_id: node, actor: chat.session.actor(),
-            preview: request.body.preview === true, confirm: request.body.confirm,
+            preview, confirm: request.body.confirm,
         });
-        return response.status(result.ok ? 200 : 409).send(result.ok && request.body.preview !== true ? { ...result, ...await chatEndFields(response, chat) } : result);
+        chat.session.setHeaders(response, { moved: result.ok && !preview });
+        return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, ...await chatEndFields(response, chat) } : result);
     } catch (error) {
         console.error('Error deleting alternative:', error);
         return response.status(500).send({ error: true });
