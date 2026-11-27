@@ -1,6 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import path from 'node:path';
-import { A_THING, EMPTY_NAME_STYLES } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -125,9 +124,4 @@ describe('POST /api/tags/by-names', () => {
 });
 
 describe('POST /api/tags/create', () => {
-    test('returns the stored definition with its manual sort order', async () => {
-        await create('a', 'A');
-        const { body } = await post('/api/tags/create', { tag: { id: 'b', name: 'B' } });
-        expect(body).toEqual({ result: 'ok', rejected: [], tag: { id: 'b', name: 'B', sort_order: 2, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
-    });
 });

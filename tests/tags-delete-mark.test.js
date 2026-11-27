@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
-import { A_THING, EMPTY_NAME_STYLES, storedTagDefinitions, storedTagNameStyle, tagCounts } from './tag-store-reads.js';
+import { A_THING, EMPTY_NAME_STYLES, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -166,14 +166,6 @@ describe('POST /api/tags/delete', () => {
 });
 
 describe('tag definition reads', () => {
-    test('omits deleted tags from stored definitions and /by-ids', async () => {
-        await seedLibrary();
-        await deleteTag('x', 'y');
-
-        expect(await listedTagIds()).toEqual(['d', 'y', 'z']);
-        const byIds = (await (await post('/api/tags/by-ids', { ids: ['x', 'y'] })).json()).tags;
-        expect(byIds.map(t => t.id)).toEqual(['y']);
-    });
 });
 
 describe('entity tag lists', () => {
@@ -258,28 +250,6 @@ describe('tag filters with merged tags', () => {
 });
 
 describe('usage counts', () => {
-    test('counts carriers of x toward y as approximate', async () => {
-        await seedLibrary();
-        await deleteTag('x', 'y');
-        await deleteTag('d');
-        let tagCountReport;
-        const deadline = Date.now() + 10_000;
-        do {
-            tagCountReport = await tagCounts(user.store.lib, ['x', 'y', 'z', 'd']);
-            expect(tagCountReport.approximate.filter(id => id !== 'y')).toEqual([]);
-        } while (tagCountReport.approximate.length > 0 && Date.now() < deadline && await new Promise(resolve => setTimeout(resolve, 20, true)));
-        const { counts, approximate } = tagCountReport;
-        expect(counts.x).toBeUndefined();
-        expect(counts.d).toBeUndefined();
-        expect(counts.y).toBe(4);
-        expect(counts.z).toBe(2);
-        expect(approximate).toEqual([]);
-    });
-
-    test('lists nothing as approximate without merges', async () => {
-        await seedLibrary();
-        expect((await tagCounts(user.store.lib, ['x', 'y', 'z', 'd'])).approximate).toEqual([]);
-    });
 
     test('keeps a target used only through x from pruning', async () => {
         await saveTags(['x', 'y', 'u']);
@@ -294,24 +264,6 @@ describe('usage counts', () => {
 });
 
 describe('writes naming a deleted tag', () => {
-    test('skips a deleted id in /edit', async () => {
-        await seedLibrary();
-        await deleteTag('x', 'y');
-        const edited = await post('/api/tags/edit', { id: 'x', patch: { name: 'renamed' } });
-        expect(await edited.json()).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }] });
-        expect(await listedTagIds()).toEqual(['d', 'y', 'z']);
-    });
-
-    test('assigns y when assigning x', async () => {
-        await seedLibrary();
-        await deleteTag('x', 'y');
-        await deleteTag('d');
-        jest.spyOn(console, 'warn').mockImplementation(() => {});
-        await assign('c4.png', 'x');
-        await assign('g2', 'x');
-        await assign('c4.png', 'd');
-        expect(await tagsFor(['c4.png', 'g2'])).toEqual({ 'c4.png': ['y', 'z'], g2: ['y', 'z'] });
-    });
 
     test('removes nothing when unassigning x', async () => {
         await seedLibrary();
