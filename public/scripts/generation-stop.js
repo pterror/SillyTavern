@@ -13,6 +13,7 @@ let streamId = null;
  * @property {string|null} [mes]
  * @property {string|null} [node_id]
  * @property {Record<string, any>|null} [extra]
+ * @property {import('./llamacpp-compact-stream.js').StoredAlternative[]} [alternatives]
  */
 
 function newId() {

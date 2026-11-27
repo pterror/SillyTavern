@@ -242,12 +242,44 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
         updates.swipe_info = swipeInfo;
     }
     const updated = updateMessage(mesId, updates);
-    const storedReply = typeof mes === 'string' ? applyStoredReply(mesId, { mes, extra: event.detail?.extra ?? {} }) : updated;
+    const applied = typeof mes === 'string' ? applyStoredReply(mesId, { mes, extra: event.detail?.extra ?? {} }) : updated;
+    const storedReply = applied ? showStoredAlternatives(mesId, event.detail?.alternatives, { replacingUnstored: true }) : applied;
     if (storedReply) {
         markStoredAs(nodeId, storedReply);
         updateMessageBlock(mesId, storedReply);
     }
 });
+
+/**
+ * Shows a stored reply's alternatives (its other generated choices) as swipes of its message after those it has, each
+ * with its node. With `replacingUnstored`, the swipes the page shows that aren't stored, but the one selected, give
+ * way to them.
+ * @param {number} mesId
+ * @param {import('./llamacpp-compact-stream.js').StoredAlternative[]|undefined} alternatives
+ * @param {{replacingUnstored?: boolean}} [options]
+ * @returns {ChatMessage|null} the message as now shown
+ */
+export function showStoredAlternatives(mesId, alternatives, { replacingUnstored = false } = {}) {
+    const msg = /** @type {ChatMessage | undefined} */ (chat[mesId]);
+    if (msg == null) return null;
+    if (!Array.isArray(alternatives) || !alternatives.length) return msg;
+    const selected = msg.swipe_id ?? 0;
+    const swipes = Array.isArray(msg.swipes) ? [...msg.swipes] : [msg.mes];
+    const swipeInfo = Array.isArray(msg.swipe_info) ? [...msg.swipe_info] : [];
+    let kept = swipes.map((_, i) => i);
+    if (replacingUnstored) kept = kept.filter(i => i === selected || isStoredNodeId(swipeInfo[i]?.node_id));
+    const nextSwipes = kept.map(i => swipes[i]);
+    /** @type {(SwipeInfo | undefined)[]} */
+    const nextInfo = kept.map(i => swipeInfo[i]);
+    const shown = new Set(nextInfo.map(info => info?.node_id).filter(isStoredNodeId));
+    for (const alternative of /** @type {any[]} */ (alternatives)) {
+        if (!isStoredNodeId(alternative?.node_id) || shown.has(alternative.node_id) || typeof alternative.mes !== 'string') continue;
+        shown.add(alternative.node_id);
+        nextSwipes.push(alternative.mes);
+        nextInfo.push({ send_date: msg.send_date, gen_started: msg.gen_started, gen_finished: msg.gen_finished, extra: structuredClone(alternative.extra ?? {}), node_id: alternative.node_id });
+    }
+    return updateMessage(mesId, { swipes: nextSwipes, swipe_info: nextInfo, swipe_id: kept.indexOf(selected) }) ?? null;
+}
 
 /**
  * @param {number} mesId
@@ -288,10 +320,10 @@ export function applyStoredReply(mesId, stored, { received = false } = {}) {
 /**
  * @param {import('./generation-stop.js').StopResult} stop
  */
-function _showStoredReplyText({ mes, extra }) {
+function _showStoredReplyText({ mes, extra, alternatives }) {
     if (typeof mes !== 'string') return;
     const mesId = chat.length - 1;
-    const updated = applyStoredReply(mesId, { mes, extra: extra ?? {} });
+    const updated = applyStoredReply(mesId, { mes, extra: extra ?? {} }) ? showStoredAlternatives(mesId, alternatives) : null;
     if (updated) updateMessageBlock(mesId, updated);
 }
 

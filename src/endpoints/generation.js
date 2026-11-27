@@ -39,7 +39,7 @@ const GENERATORS = Object.freeze({
 /**
  * @param {string} id
  * @param {string|undefined} handle
- * @returns {Promise<{state: 'unknown'|'saved'|'failed', node_id?: string, mes?: string, extra?: object, reason?: string}>}
+ * @returns {Promise<{state: 'unknown'|'saved'|'failed', node_id?: string, mes?: string, extra?: object, alternatives?: object[], reason?: string}>}
  */
 export async function retryGenerationStore(id, handle) {
     const entry = generationEntryOf(id, handle);
@@ -47,7 +47,7 @@ export async function retryGenerationStore(id, handle) {
         return { state: 'unknown' };
     }
     if (entry.persisted) {
-        return { state: 'saved', node_id: entry.persisted.node_id, mes: entry.persisted.mes, extra: entry.persisted.extra };
+        return { state: 'saved', node_id: entry.persisted.node_id, mes: entry.persisted.mes, extra: entry.persisted.extra, ...(entry.persisted.alternatives?.length ? { alternatives: entry.persisted.alternatives } : {}) };
     }
     const unsaved = entry.unsaved;
     if (!unsaved) {
@@ -62,7 +62,7 @@ export async function retryGenerationStore(id, handle) {
         }
         recordGenerationPersisted(entry, result, remove);
         entry.unsaved = null;
-        return { state: 'saved', node_id: result.node_id, mes: result.mes, extra: result.extra };
+        return { state: 'saved', node_id: result.node_id, mes: result.mes, extra: result.extra, ...('alternatives' in result && result.alternatives?.length ? { alternatives: result.alternatives } : {}) };
     }
     const reason = result?.error ?? 'nothing to store';
     unsaved.reason = reason;

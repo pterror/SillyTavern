@@ -37,6 +37,31 @@ export function replyTextAsPageShows(data, api) {
 }
 
 /**
+ * A generated choice besides the first, which is stored as an alternative of the reply: its text, with the answer as
+ * it reads for that choice alone (whole), or the reasoning it streamed (streamed).
+ * @typedef {{ text: string, completion?: {data?: any}, reasoning?: string }} ReplyAlternative
+ */
+
+/**
+ * The choices of a whole answer besides the first, as their texts read.
+ * @param {any} data
+ * @param {string|undefined} api the connection's `main_api`
+ * @returns {ReplyAlternative[]}
+ */
+export function alternativesOfAnswer(data, api) {
+    if (api === 'textgenerationwebui' && Array.isArray(data)) {
+        return data.slice(1).map(result => ({ text: typeof result?.content === 'string' ? result.content : '', completion: { data: result } }));
+    }
+    if (api !== 'openai' && api !== 'textgenerationwebui') return [];
+    const choices = data?.choices;
+    if (!Array.isArray(choices) || choices.length < 2) return [];
+    return choices.slice(1).map(choice => {
+        const text = choice?.message?.content ?? choice?.text;
+        return { text: typeof text === 'string' ? text : '', completion: { data: { ...data, choices: [choice] } } };
+    });
+}
+
+/**
  * @param {any} data
  * @param {string} key
  * @returns {{ kind: 'unreadable-reply', key: string, message: string }}
@@ -91,7 +116,8 @@ export function isStoredReply(pending) {
  * @param {object|null} pending.anchorContent
  * @param {import('./generation-stop.js').StopEntry} [pending.generationStop]
  * @param {string} generatedText
- * @param {{data?: any}} [completion]
+ * @param {{data?: any, alternatives?: ReplyAlternative[]}} [completion] a whole answer's data, or a stream's choices
+ *   besides the first; a whole answer's are read from its data
  * @returns {Promise<StoredReply|UnstoredReply|null>}
  */
 export function persistAssistantReply(pending, generatedText, completion = {}) {
@@ -151,11 +177,14 @@ export function storedReplyRemover(pending, stored) {
 async function removeStoredReply(pending, stored) {
     if (pending.isContinue) return;
     const { store, tree, session } = pending.chat;
-    const removed = await store.chats.deleteSubtree({ tree, node_id: stored.node_id, actor: session.actor(), confirm: 'any' });
-    if (!removed.ok && removed.reason !== 'unknown node') throw new Error(`the reply could not be removed: ${removed.reason}`);
+    for (const node_id of [stored.node_id, ...(stored.alternatives ?? []).map(alternative => alternative.node_id)]) {
+        const removed = await store.chats.deleteSubtree({ tree, node_id, actor: session.actor(), confirm: 'any' });
+        if (!removed.ok && removed.reason !== 'unknown node') throw new Error(`the reply could not be removed: ${removed.reason}`);
+    }
 }
 
-/** @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[]}} StoredReply */
+/** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
+/** @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, alternatives?: StoredAlternative[], links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[]}} StoredReply */
 
 /**
  * @param {object} body
@@ -168,7 +197,7 @@ export function attachStoredReply(body, persisted) {
         return;
     }
     body.assistant_node_id = persisted.node_id;
-    body.assistant_message = { mes: persisted.mes, extra: persisted.extra, ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) };
+    body.assistant_message = { mes: persisted.mes, extra: persisted.extra, ...(persisted.alternatives?.length ? { alternatives: persisted.alternatives } : {}), ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) };
     if (persisted.links) body.assistant_links = persisted.links;
 }
 
@@ -266,7 +295,7 @@ async function persistReply(pending, generatedText) {
     }
     if (!result || 'error' in result) return result;
     const replyMessage = await pending.chat.store.chats.displayedMessage(pending.chat.tree, result.node_id);
-    const stored = replyMessage ? { node_id: result.node_id, mes: replyMessage.mes, extra: replyMessage.extra ?? {} } : result;
+    const stored = replyMessage ? { ...result, mes: replyMessage.mes, extra: replyMessage.extra ?? {} } : result;
     return withReplyMacros(pending, await withReplyLinks(pending, await withReplyCounts(pending, stored)));
 }
 
@@ -442,5 +471,63 @@ async function storeReply(pending, generatedText) {
         console.error('Failed to persist assistant reply:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };
     }
-    return { node_id: appended.node_ids[appended.node_ids.length - 1], mes: finished.mes, extra: finished.extra };
+    const nodeId = appended.node_ids[appended.node_ids.length - 1];
+    const alternatives = await storeAlternatives(pending, nodeId, { title, times, changes, writer });
+    return { node_id: nodeId, mes: finished.mes, extra: finished.extra, ...(alternatives.length ? { alternatives } : {}) };
+}
+
+/**
+ * Stores the reply's other choices as alternatives of it, each finished as the reply is, the reply staying the one
+ * shown. One that can't be stored is left out, with a warning.
+ * @param {any} pending
+ * @param {string} nodeId the reply's
+ * @param {{ title: string, times: object, changes: import('./chat-engine.js').StateOp[], writer: import('./message-authorship.js').MessageWriter }} stored as the reply is
+ * @returns {Promise<StoredAlternative[]>}
+ */
+async function storeAlternatives(pending, nodeId, { title, times, changes, writer }) {
+    const given = pending.completion?.alternatives ?? alternativesOfAnswer(pending.completion?.data, pending.finish?.mainApi);
+    const alternatives = given.filter(alternative => alternative.text);
+    if (!alternatives.length) return [];
+    const { store, tree, treeSpeaker, session } = pending.chat;
+    const reply = await store.chats.messageOf(tree, nodeId);
+    const after = reply?.parent == null ? null : (await store.chats.externalIds([reply.parent]))[0];
+    const by = await generatedBy(pending);
+    const activations = activationsOf(pending);
+    /** @type {StoredAlternative[]} */
+    const stored = [];
+    const taken = new Set([nodeId]);
+    let failed = 0;
+    for (const alternative of alternatives) {
+        const replyStream = typeof alternative.reasoning === 'string'
+            ? { reasoning: alternative.reasoning, reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 }
+            : null;
+        const finished = finishReply({ ...pending, isContinue: false, replyStream }, alternative.text, alternative.completion ?? {});
+        Object.assign(finished.extra, by);
+        if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
+        const content = { name: pending.name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
+        const added = await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });
+        if (!added.ok || !added.node_ids.length) {
+            console.error('Failed to store an alternative of the reply:', added.reason);
+            failed++;
+            continue;
+        }
+        const id = added.node_ids[0];
+        if (taken.has(id)) continue;
+        taken.add(id);
+        stored.push({ node_id: id, mes: finished.mes, extra: finished.extra });
+    }
+    if (failed && Array.isArray(pending.warnings)) pending.warnings.push(alternativesNotSavedWarning(nodeId, failed));
+    return stored;
+}
+
+/**
+ * @param {string} nodeId
+ * @param {number} count
+ */
+export function alternativesNotSavedWarning(nodeId, count) {
+    return {
+        kind: 'alternatives-not-saved',
+        key: nodeId,
+        message: `The reply was saved, but ${count} of the other replies generated with it ${count === 1 ? 'wasn\'t' : 'weren\'t'}.`,
+    };
 }
