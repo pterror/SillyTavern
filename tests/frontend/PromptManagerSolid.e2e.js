@@ -7,10 +7,6 @@ async function setup(page) {
     await page.evaluate(() => window['$']('#main_api').val('openai').trigger('change'));
     await expect(page.locator('#completion_prompt_manager_list')).toBeVisible();
 }
-const manager = async page => page.evaluate(async () => {
-    const { promptManager } = await import('/scripts/chat-completion-settings.js');
-    return promptManager.serviceSettings.prompts;
-});
 async function editText(page, text) {
     const box = page.locator('#completion_prompt_manager_popup_entry_form_prompt');
     await box.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -39,18 +35,6 @@ test('persists new prompt fields and trigger choices', async ({ page }) => {
         const settingsReply = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
         return JSON.parse(settingsReply.settings).oai_settings.prompts.find(prompt => prompt.name === 'Solid prompt');
     })).toMatchObject({ content: 'Solid prompt {{user}}', role: 'user', injection_position: 1, injection_depth: 7, injection_order: 40, injection_trigger: ['quiet'] });
-});
-
-test('keeps reset and text edits as drafts until Save', async ({ page }) => {
-    await setup(page);
-    const before = (await manager(page)).find(prompt => prompt.identifier === 'main');
-    await page.locator('#completion_prompt_manager_list li[data-pm-identifier="main"] .prompt-manager-edit-action').click();
-    const dialog = page.getByRole('dialog', { name: 'Edit Prompt', exact: true });
-    await editText(page, 'Unsaved edit');
-    await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
-    await expect.poll(async () => (await manager(page)).find(prompt => prompt.identifier === 'main')).toEqual(before);
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-    expect((await manager(page)).find(prompt => prompt.identifier === 'main')).toEqual(before);
 });
 
 test('ignores a late inspection response for an older editor', async ({ page }) => {

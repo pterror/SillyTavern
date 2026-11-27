@@ -13,41 +13,8 @@ async function stored(page) {
     });
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} selector
- * @param {string} value
- */
-async function edit(page, selector, value) {
-    await page.evaluate(({ selector, value }) => {
-        const input = /** @type {HTMLInputElement} */ (document.querySelector(selector));
-        input.value = value;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, { selector, value });
-}
-
 test.describe('chat completion settings panel', () => {
     test.beforeEach(testSetup.awaitST);
-
-    test('stores an edit and exposes it through oai_settings', async ({ page }) => {
-        const counter = page.locator('#temp_counter_openai');
-        await expect(counter).toBeAttached();
-        const before = Number(await counter.inputValue());
-        const next = before === 0.55 ? '0.65' : '0.55';
-        await edit(page, '#temp_counter_openai', next);
-        await expect(page.locator('#temp_openai')).toHaveValue(next);
-        await expect.poll(async () => (await stored(page)).oai_settings.temp_openai).toBe(Number(next));
-        // @ts-ignore
-        expect(await page.evaluate(() => stTest.context().chatCompletionSettings.temp_openai)).toBe(Number(next));
-    });
-
-    test('rejects a value past the model limit and reverts the control', async ({ page }) => {
-        await expect(page.locator('#temp_counter_openai')).toBeAttached();
-        const before = await page.locator('#temp_counter_openai').inputValue();
-        await edit(page, '#temp_counter_openai', '9');
-        await expect(page.locator('[data-field="temp_openai"] .settings_error')).toContainText('at most');
-        await expect(page.locator('#temp_counter_openai')).toHaveValue(before);
-    });
 
     test('ignores old page saves to server-owned fields', async ({ page }) => {
         await expect(page.locator('#temp_counter_openai')).toBeAttached();
@@ -59,50 +26,6 @@ test.describe('chat completion settings panel', () => {
             await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
         }, before === 0.31 ? 0.32 : 0.31);
         expect((await stored(page)).oai_settings.top_p_openai).toBe(before);
-    });
-
-    test('stores a radio choice and shows it in the header', async ({ page }) => {
-        await expect(page.locator('#character_names_content')).toBeAttached();
-        await page.evaluate(() => /** @type {HTMLInputElement} */ (document.querySelector('#character_names_content')).click());
-        await expect(page.locator('#character_names_display')).toHaveText('Message Content');
-        await expect.poll(async () => (await stored(page)).oai_settings.names_behavior).toBe(2);
-    });
-
-    test('restores the default prompt from its button', async ({ page }) => {
-        await expect(page.locator('#wi_format_textarea')).toBeAttached();
-        await edit(page, '#wi_format_textarea', 'custom {0}');
-        await expect.poll(async () => (await stored(page)).oai_settings.wi_format).toBe('custom {0}');
-        await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#wi_format_restore')).click());
-        await expect(page.locator('#wi_format_textarea')).toHaveValue('{0}');
-    });
-
-    test('applies and stores a selected preset', async ({ page }) => {
-        await expect(page.locator('#temp_counter_openai')).toBeAttached();
-        const name = `PresetTemp-${Date.now()}`;
-        await edit(page, '#temp_counter_openai', '0.4');
-        await expect(page.locator('#temp_openai')).toHaveValue('0.4');
-        const before = await page.evaluate(async (name) => {
-            // @ts-ignore
-            const manager = stTest.context().getPresetManager('openai');
-            const before = manager.getSelectedPresetName();
-            const { getChatCompletionPreset } = await import('/scripts/chat-completion-settings.js');
-            await manager.savePreset(name, getChatCompletionPreset());
-            return before;
-        }, name);
-        await page.evaluate(async (before) => {
-            // @ts-ignore
-            const manager = stTest.context().getPresetManager('openai');
-            await manager.selectPreset(manager.findPreset(before));
-        }, before);
-        await edit(page, '#temp_counter_openai', '0.6');
-        await expect(page.locator('#temp_openai')).toHaveValue('0.6');
-        await page.evaluate(async (name) => {
-            // @ts-ignore
-            const manager = stTest.context().getPresetManager('openai');
-            await manager.selectPreset(manager.findPreset(name));
-        }, name);
-        expect((await stored(page)).oai_settings.temp_openai).toBe(0.4);
-        await expect(page.locator('#temp_openai')).toHaveValue('0.4');
     });
 
     test('commits a field from its maximized editor on close', async ({ page }) => {

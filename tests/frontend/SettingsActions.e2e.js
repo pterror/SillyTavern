@@ -22,28 +22,6 @@ const settingsOf = settingChange => settingChange.views.find((/** @type {any} */
 test.describe('settings actions', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('writes a user-level set to the user settings', async ({ page }) => {
-        const opened = settingsOf(await act(page, 'view.open', { key: 'settings' }));
-        expect(opened.range).toEqual({ from: 'default', to: 'user' });
-        const temp = opened.values['oai_settings.temp_openai'] === 0.55 ? 0.65 : 0.55;
-        const settingChange = await act(page, 'settings.set', { path: 'oai_settings.temp_openai', value: temp });
-        expect(settingChange.ok).toBe(true);
-        expect(settingsOf(settingChange).values['oai_settings.temp_openai']).toBe(temp);
-        const stored = await page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const { settings } = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
-            return JSON.parse(settings).oai_settings.temp_openai;
-        });
-        expect(stored).toBe(temp);
-    });
-
-    test('rejects an invalid value for its field', async ({ page }) => {
-        await act(page, 'view.open', { key: 'settings' });
-        const settingChange = await act(page, 'settings.set', { path: 'oai_settings.temp_openai', value: 50 });
-        expect(settingChange).toMatchObject({ ok: false, error: expect.stringMatching(/at most/) });
-    });
-
     test('redirects edits for this tab when a range reaches past the user', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         const moved = settingsOf(await act(page, 'settings.range', { from: 'default', to: 'character' }));

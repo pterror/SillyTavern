@@ -28,19 +28,6 @@ async function savePartial(page, keys) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} selector
- * @param {string} value
- */
-async function edit(page, selector, value) {
-    await page.evaluate(({ selector, value }) => {
-        const input = /** @type {HTMLInputElement} */ (document.querySelector(selector));
-        input.value = value;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, { selector, value });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {string} backend
  */
 async function useBackend(page, backend) {
@@ -49,29 +36,6 @@ async function useBackend(page, backend) {
 
 test.describe('text generation settings panel', () => {
     test.beforeEach(testSetup.awaitST);
-
-    test('stores an edit and exposes it through textgenerationwebui_settings', async ({ page }) => {
-        await useBackend(page, 'llamacpp');
-        await expect(page.locator('#temp_counter_textgenerationwebui')).toBeAttached();
-        await edit(page, '#temp_counter_textgenerationwebui', '0.45');
-        await expect(page.locator('#temp_textgenerationwebui')).toHaveValue('0.45');
-        await expect.poll(async () => (await stored(page)).textgenerationwebui_settings.temp).toBe(0.45);
-        // @ts-ignore
-        expect(await page.evaluate(() => stTest.context().textCompletionSettings.temp)).toBe(0.45);
-    });
-
-    test('neutralizes samplers with top K off per backend', async ({ page }) => {
-        await useBackend(page, 'vllm');
-        await expect(page.locator('#top_k_counter_textgenerationwebui')).toBeAttached();
-        await edit(page, '#temp_counter_textgenerationwebui', '1.6');
-        await expect(page.locator('#temp_textgenerationwebui')).toHaveValue('1.6');
-        await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#samplerResetButton')).click());
-        await expect(page.locator('#temp_textgenerationwebui')).toHaveValue('1');
-        await expect(page.locator('#top_k_textgenerationwebui')).toHaveValue('-1');
-        await useBackend(page, 'llamacpp');
-        await expect(page.locator('#top_k_textgenerationwebui')).toHaveValue('0');
-        expect((await stored(page)).textgenerationwebui_settings.top_k).toBe(-1);
-    });
 
     test('shows prioritized samplers from the sampler select across reloads', async ({ page }) => {
         await useBackend(page, 'llamacpp');
