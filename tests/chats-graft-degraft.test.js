@@ -143,6 +143,18 @@ describe('POST /api/chats/message/swipe/delete', () => {
         expect((await fixture.repliesOf(user.store, { avatar }, (await sessionMessages(avatar))[0].node_id)).length).toBe(1);
     });
 
+    test('tells the tab its session moved when the shown swipe goes', async () => {
+        const { avatar, ids: [, , n2] } = await seedChain();
+        await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n2, contents: [makeMessage('other')] });
+        const res = await fetch(`${baseUrl}/api/chats/message/swipe/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-ST-Session': tab },
+            body: JSON.stringify({ avatar_url: avatar, node_id: n2 }),
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('X-ST-Session-Moved')).toBe(tab);
+    });
+
     test('returns 400 when node_id is missing', async () => {
         const { avatar } = await seedChain();
         const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar });
