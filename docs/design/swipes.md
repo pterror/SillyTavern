@@ -63,25 +63,28 @@ A new swipe goes last; an edit saved as a new swipe goes directly after the one 
 ## An edit with another swipe's text
 
 "An edit that becomes identical to an existing greeting or swipe goes to that one, with no duplicate", for every
-message. Identical is the exact text, whitespace included, by the same author (owner, 2026-11-16): a user message's
-persona by its avatar key, any other's character by its id. Names never count: two personas or two characters with one
-name are two authors. No two messages under one parent are the same message: every write that puts a message under a
-parent (a message sent or generated, a new swipe, an added greeting, an import, an edit, a cut, a graft) goes through
-one placement step, which takes a new message that is one already there as that one, and merges a moved or edited
-message into the one already there as below. A tool turn is never the same as another message, and a regenerated reply
-whose state changes differ from the stored one's is another message.
+message. A message's identity is everything it carries (owner, 2026-11-28): its author, its exact text, whitespace
+included (owner, 2026-11-16), the tool calls it records, and the state changes it makes, in order. The author of a user
+message is its persona by its avatar key, of any other its character by its id; names never count, so two personas or
+two characters with one name are two authors. A card greeting is its character's text and makes no state changes. Two
+messages with one identity are the same message, and two that differ in any of these are two messages.
 
-The server decides, in the request that saves the edit, and the edit is all or none. When the text is another
-swipe's, a finished edit merges the edited message into that swipe, so no duplicate is ever stored: everything under
-the edited message moves under the swipe, each message among it merging the same way into one already there with its
-text and author; bookmarks keep their messages, and one on a merged message goes to the message it merged into; the
-merged messages go, with their own state changes. The session shows the swipe, with the conversation it showed after
-the edited message. A card greeting that isn't stored is stored as the opening that holds it (its greeting id, its
-exact text, so it is offered once) when there is something to move under it; with nothing, the session just shows the
-card greeting and nothing is stored. The page shows the edit at once, then what the answer says, with a notice naming
-the swipe. A save while typing is refused with the swipe it matches and the editor keeps its text unsaved, so typing
-through another swipe's text never moves the editor; so is Done while a reply is being generated, until the reply is
-in.
+No two messages under one parent are the same message. Every write that puts a message under a parent (a message sent
+or generated, a new swipe, an added greeting, an import, an edit, a cut, a graft) goes through one placement step:
+a new message that is one already there is that one, and a moved or edited message merges into the one already there,
+as below.
+
+The server decides, in the request that saves the edit, and the edit is all or none. When the edit makes it the same
+message as another swipe, a finished edit merges the edited message into that swipe, so no duplicate is ever stored:
+everything under the edited message moves under the swipe, each message among it merging the same way into the same
+message already there; bookmarks keep their messages, and one on a merged message goes to the message it merged into;
+the merged messages go: the state changes they make are the survivor's too, and any set on them later go with them. The
+session shows the swipe, with the conversation it showed after the edited message. A card greeting that isn't stored is
+stored as the opening that holds it (its greeting id, its exact text, so it is offered once) when there is something to
+move under it; with nothing, the session just shows the card greeting and nothing is stored. The page shows the edit at
+once, then what the answer says, with a notice naming the swipe. A save while typing is refused with the swipe it
+matches and the editor keeps its text unsaved, so typing through another swipe's text never moves the editor; so is Done
+while a reply is being generated, until the reply is in.
 
 ## A group chat's first message
 
