@@ -67,14 +67,17 @@ message. Identical is the exact text, whitespace included, by the same author (o
 persona by its avatar key, any other's character by its id. Names never count: two personas or two characters with one
 name are two authors. The same rule decides when a message written to the tree is one already stored beside it.
 
-The server decides, in the request that saves the edit. When the text is another swipe's, the edit is not
-stored; a finished edit makes the session show that swipe, and the conversation after the edited message moves
-with it, under that swipe (its own continuations stay, as branches; bookmarks keep their messages). The edited message
-keeps its own text and stays a swipe. A card greeting that isn't stored is stored as the opening that holds it (its
-greeting id, its exact text, so it is offered once) when there is a conversation to move under it; with none, the
-session just shows the card greeting and nothing is stored. The page shows the edit at once, then what the answer says,
-with a notice naming the swipe; a save while typing is refused with the swipe it matches and
-the editor keeps its text unsaved, so typing through another swipe's text never moves the editor.
+The server decides, in the request that saves the edit, and the edit is all or none. When the text is another
+swipe's, a finished edit merges the edited message into that swipe, so no duplicate is ever stored: everything under
+the edited message moves under the swipe, each message among it merging the same way into one already there with its
+text and author; bookmarks keep their messages, and one on a merged message goes to the message it merged into; the
+merged messages go, with their own state changes. The session shows the swipe, with the conversation it showed after
+the edited message. A card greeting that isn't stored is stored as the opening that holds it (its greeting id, its
+exact text, so it is offered once) when there is something to move under it; with nothing, the session just shows the
+card greeting and nothing is stored. The page shows the edit at once, then what the answer says, with a notice naming
+the swipe. A save while typing is refused with the swipe it matches and the editor keeps its text unsaved, so typing
+through another swipe's text never moves the editor; so is Done while a reply is being generated, until the reply is
+in.
 
 ## A group chat's first message
 

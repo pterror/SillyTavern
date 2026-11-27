@@ -189,6 +189,52 @@ test.describe('edit matching another swipe', () => {
         await saveWhileTyping(page, false);
     });
 
+    test('leaves one swipe when a greeting is edited and then edited back', async ({ page }) => {
+        const s = stamp();
+        const greeting = `Hello ${s}`;
+        const edited = `Edited ${s}`;
+        const avatar = await createCharacter(page, `EditBack-${s}`, [greeting]);
+        await openCharacter(page, avatar);
+
+        await startEdit(page, 0, edited);
+        await done(page, 0);
+        await expect.poll(() => firstMessageSwipes(page, avatar), { timeout: 10000 }).toEqual([{ stored: false, mes: greeting }, { stored: true, mes: edited }]);
+        expect((await message(page, 0)).swipes).toEqual([greeting, edited]);
+
+        await startEdit(page, 0, greeting);
+        await done(page, 0);
+        await expect.poll(() => firstMessageSwipes(page, avatar), { timeout: 10000 }).toEqual([{ stored: false, mes: greeting }]);
+        expect(await message(page, 0)).toMatchObject({ mes: greeting, swipes: [greeting] });
+        await expectNoWarnings(page);
+
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await openCharacter(page, avatar);
+        expect(await message(page, 0)).toMatchObject({ mes: greeting, swipes: [greeting] });
+    });
+
+    test('leaves one swipe when a reply is saved as a new swipe and then edited back', async ({ page }) => {
+        const s = stamp();
+        const replies = [`Two days ${s}`, `Three days ${s}`];
+        const avatar = await createCharacter(page, `EditBackReply-${s}`, [`Hello ${s}`]);
+        await openCharacter(page, avatar);
+        await chatWithReplies(page, avatar, replies, `Fine ${s}`);
+        const first = (await message(page, 2)).node_id;
+
+        await page.locator('#chat .mes[mesid="2"] .mes_edit').click();
+        await page.locator('.mes_editor .cm-content').fill(`Four days ${s}`);
+        await page.locator('#chat .mes[mesid="2"] .mes_edit_duplicate').click({ force: true });
+        await expect.poll(async () => (await message(page, 2)).swipes, { timeout: 10000 }).toEqual([replies[0], `Four days ${s}`, replies[1]]);
+        expect(await storedSwipes(page, first)).toEqual([replies[0], `Four days ${s}`, replies[1]]);
+
+        await startEdit(page, 2, replies[0]);
+        await done(page, 2);
+        await expect.poll(async () => (await message(page, 2)).swipes, { timeout: 10000 }).toEqual(replies);
+        expect(await storedSwipes(page, first)).toEqual(replies);
+        expect(await message(page, 2)).toMatchObject({ node_id: first, mes: replies[0] });
+        await expectNoWarnings(page);
+    });
+
     test('switches a reply to the swipe with that text', async ({ page }) => {
         const s = stamp();
         const replies = [`Two days ${s}`, `Three days ${s}`];
@@ -201,10 +247,12 @@ test.describe('edit matching another swipe', () => {
         await done(page, 2);
 
         await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
-        expect((await message(page, 2)).swipe_id).toBe(1);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
+        expect((await message(page, 2)).swipe_id).toBe(0);
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         await expectNoWarnings(page);
-        expect(await storedSwipes(page, first)).toEqual(replies);
+        expect((await message(page, 2)).swipes).toEqual([replies[1]]);
+        expect(await storedSwipes(page, (await message(page, 2)).node_id)).toEqual([replies[1]]);
+        expect(first).not.toBe((await message(page, 2)).node_id);
 
         await page.reload();
         await testSetup.awaitST({ page });
@@ -245,8 +293,8 @@ test.describe('edit matching another swipe', () => {
         expect((await again).status()).toBe(409);
         await done(page, 2);
         await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
-        expect(await storedSwipes(page, first)).toEqual([spaced, replies[1]]);
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
+        expect(await storedSwipes(page, (await message(page, 2)).node_id)).toEqual([replies[1]]);
         await expectNoWarnings(page);
     });
 
@@ -336,20 +384,22 @@ test.describe('edit matching another swipe', () => {
         await done(page, 0);
         await expect.poll(async () => (await message(page, 0)).swipe_id, { timeout: 10000 }).toBe(1);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
-        expect(await firstMessageSwipes(page, avatar)).toEqual([
-            { stored: false, mes: g[0] }, { stored: true, mes: `Own ${s}` }, { stored: false, mes: g[1] }, { stored: true, mes: `Other ${s}` }, { stored: false, mes: g[2] },
-        ]);
+        const merged = [{ stored: false, mes: g[0] }, { stored: true, mes: `Own ${s}` }, { stored: false, mes: g[1] }, { stored: false, mes: g[2] }];
+        expect(await firstMessageSwipes(page, avatar)).toEqual(merged);
+        expect((await message(page, 0)).swipes).toEqual(merged.map(x => x.mes));
+        expect((await message(page, 0)).node_id).not.toBe(other);
 
-        await showFirstMessage(page, 3);
-        expect((await message(page, 0)).node_id).toBe(other);
+        await showFirstMessage(page, 2);
+        await startEdit(page, 0, `Other ${s}`);
+        await done(page, 0);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([g[0], `Own ${s}`, g[1], `Other ${s}`, g[2]]);
         await startEdit(page, 0, g[1]);
         await done(page, 0);
         await expect.poll(async () => (await message(page, 0)).swipe_id, { timeout: 10000 }).toBe(2);
         expect((await message(page, 0)).node_id.startsWith('card:')).toBe(true);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 3');
-        expect(await firstMessageSwipes(page, avatar)).toEqual([
-            { stored: false, mes: g[0] }, { stored: true, mes: `Own ${s}` }, { stored: false, mes: g[1] }, { stored: true, mes: `Other ${s}` }, { stored: false, mes: g[2] },
-        ]);
+        expect(await firstMessageSwipes(page, avatar)).toEqual(merged);
+        expect((await message(page, 0)).swipes).toEqual(merged.map(x => x.mes));
         await expectNoWarnings(page);
     });
 

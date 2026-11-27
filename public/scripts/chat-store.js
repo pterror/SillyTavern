@@ -515,7 +515,8 @@ export async function ensureFirstMessageRow(mesId = 0) {
 /**
  * @typedef {{ node: string, sameSwipe?: true } | { same: true } | null} EditSaved what saving a message came to: the node it
  *   is now, which with `sameSwipe` is the alternative with the text of the edit, that the edit went to; `same` when the
- *   edit, still being typed, has the text of another alternative, so it isn't saved yet; null when nothing was saved
+ *   edit, still being typed or made while a reply is generated, has the text of another alternative, so it isn't saved
+ *   yet; null when nothing was saved
  */
 
 /**
@@ -976,13 +977,14 @@ function _rejectGenerating(mesId) {
 
 /**
  * Saves the message as the page shows it: a card greeting not stored in the tree saves as a new stored opening. An edit
- * with the text of another of the message's alternatives isn't stored; once it is finished the message goes to that
+ * with the text of another of the message's alternatives isn't stored; once it is finished the message merges into that
  * alternative, as the server answers.
  * @param {number} mesId
- * @param {{ typing?: boolean }} [options] typing: the edit is still being typed
+ * @param {{ typing?: boolean, replying?: boolean }} [options] typing: the edit is still being typed; replying: a reply
+ *   is being generated in the chat, so the edit can't merge the message into another yet
  * @returns {Promise<EditSaved>}
  */
-export async function chatOpEdit(mesId, { typing = false } = {}) {
+export async function chatOpEdit(mesId, { typing = false, replying = false } = {}) {
     if (isReplyGenerating(mesId)) {
         _rejectGenerating(mesId);
         return null;
@@ -1003,7 +1005,7 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
         /** @type {any} */
         let chatWrite;
         try {
-            chatWrite = await _chatOpPostAccepting('/api/chats/message/edit', { ...edit, ...(typing ? { typing: true } : {}) }, [409]);
+            chatWrite = await _chatOpPostAccepting('/api/chats/message/edit', { ...edit, ...(typing ? { typing: true } : {}), ...(replying ? { reply_pending: true } : {}) }, [409]);
         } catch (error) {
             _stopWaitingHere([mesId], { failed: true });
             throw error;

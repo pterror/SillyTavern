@@ -52,16 +52,17 @@ async function fresh(engine) {
     };
     const edit = (/** @type {string} */ node, /** @type {string} */ mes, finished = true) => chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node, patch: { mes }, finished }], actor: a });
     const card = async () => chats.cardGreetings(t);
+    const under = async (/** @type {string | null} */ node) => chats.externalIds(await chats.children(t, node === null ? null : (await chats.messageIds([node]))[0]));
     const chosen = async () => {
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         return chats.cardChoice(session, t);
     };
-    return { store, chats, t, id, send, visiblePath, textOf, edit, card, chosen };
+    return { store, chats, t, id, send, visiblePath, textOf, edit, under, card, chosen };
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: matches a finished reply edit to the identical swipe`, async () => {
-        const { store, chats, t, id, send, visiblePath, textOf, edit } = await fresh(engine);
+    test(`${kind}: merges a finished reply edit into the identical swipe`, async () => {
+        const { store, chats, t, id, send, visiblePath, textOf, edit, under } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2']);
         await send('u1', ['b1x']);
@@ -75,43 +76,77 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         const done = await edit(id.b1x, 'b1');
         assert.deepEqual([done.applied, done.rejected, done.sameTextSwipes], [0, [], [{ node_id: id.b1x, same: { node_id: id.b1 } }]]);
-        assert.equal(await textOf(id.b1x), 'b1x', 'the edit is not stored as a duplicate');
+        assert.deepEqual(await under(id.u1), [id.b1], 'the edited message is merged into the one with its text');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'u2'], 'the session shows the one with that text, with what is under it');
+        assert.deepEqual((await edit(id.b1x, 'b1x!')).rejected, [{ node_id: id.b1x, reason: 'unknown node' }], 'an edit of the merged message from elsewhere finds no message');
+        assert.deepEqual(await under(id.u1), [id.b1]);
 
+        await send('u1', ['b1y']);
         for (const text of [' b1', 'b1 ', 'b1\n']) {
-            const kept = await edit(id.b1x, text);
+            const kept = await edit(id.b1y, text);
             assert.deepEqual([kept.applied, kept.sameTextSwipes], [1, []], `${JSON.stringify(text)} differs from "b1"`);
-            assert.equal(await textOf(id.b1x), text);
+            assert.equal(await textOf(id.b1y), text);
         }
 
-        await chats.select({ tree: t, node_id: id.b1x, actor: a });
+        await chats.select({ tree: t, node_id: id.b1y, actor: a });
         assert.equal(await chats.showSameSwipe({ tree: t, treeSpeaker: ivy, after: id.u1, content: said('b1!'), typing: false, actor: a }), null);
         assert.deepEqual(await chats.showSameSwipe({ tree: t, treeSpeaker: ivy, after: id.u1, content: said('b1'), typing: false, actor: a }), { node_id: id.b1 }, 'a new alternative typed with a reply\'s text is that reply');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'u2']);
-        assert.equal((await chats.children(t, (await chats.messageIds([id.u1]))[0])).length, 2);
+        assert.deepEqual(await under(id.u1), [id.b1, id.b1y]);
         await store.close();
     });
 
-    test(`${kind}: reparents the visible continuation onto a matched swipe`, async () => {
-        const { store, chats, t, id, send, visiblePath, edit } = await fresh(engine);
-        await send(null, ['g', 'u1', 'b1', 'target child']);
+    test(`${kind}: leaves one message after a new swipe is edited back to the text it was made from`, async () => {
+        const { store, chats, t, id, send, visiblePath, edit, under } = await fresh(engine);
+        await send(null, ['g', 'u1', 'A']);
+        [id.B] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.u1, contents: [said('B')], insertAt: { after: id.A }, actor: a })).node_ids;
+        assert.deepEqual(await under(id.u1), [id.A, id.B]);
+        await edit(id.B, 'A');
+        assert.deepEqual(await under(id.u1), [id.A]);
+        assert.deepEqual(await visiblePath(), ['g', 'u1', 'A']);
+        await store.close();
+    });
+
+    test(`${kind}: moves what is under a merged swipe, and its bookmarks, to the swipe it merges into`, async () => {
+        const { store, chats, t, id, send, visiblePath, edit, under } = await fresh(engine);
+        await send(null, ['g', 'u1', 'b1', 'u2', 'their end']);
+        await send('b1', ['target child']);
         await send('u1', ['b1x', 'my child', 'my end']);
-        const made = await chats.createBookmark({ tree: t, node_id: id['my end'], name: 'Continuation', actor: a });
-        assert.ok(made.ok);
+        await send('b1x', ['u2!', 'my other end']);
+        await chats.select({ tree: t, node_id: id['my child'], actor: a });
+        const mark = async (/** @type {string} */ node, /** @type {string} */ name) => assert.ok((await chats.createBookmark({ tree: t, node_id: id[node], name, actor: a })).ok);
+        await mark('my end', 'Continuation');
+        await mark('b1x', 'Edited');
+        assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1x', 'my child', 'my end']);
+
         await edit(id.b1x, 'b1');
+        assert.deepEqual(await under(id.u1), [id.b1]);
+        assert.deepEqual(await under(id.b1), [id.u2, id['target child'], id['my child'], id['u2!']], 'every message under it moves');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'my child', 'my end']);
-        const [target, child, other] = await chats.messageIds([id.b1, id['my child'], id['target child']]);
-        const stored = await chats.stored([child, other]);
-        assert.equal(stored.get(child).parent, target);
-        assert.equal(stored.get(other).parent, target);
-        assert.equal((await chats.bookmarks({ tree: t, limit: 10 })).rows[0].at, id['my end']);
-        await chats.select({ tree: t, node_id: id.b1x, actor: a });
-        assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1x']);
+        const at = Object.fromEntries((await chats.bookmarks({ tree: t, limit: 10 })).rows.map((/** @type {any} */ b) => [b.name, b.at]));
+        assert.deepEqual(at, { Continuation: id['my end'], Edited: id.b1 }, 'a bookmark keeps its message, and the merged message\'s goes to the one it merged into');
+        await store.close();
+    });
+
+    test(`${kind}: merges what is under a merged swipe into what is under the swipe it merges into`, async () => {
+        const { store, chats, t, id, send, visiblePath, edit, under } = await fresh(engine);
+        await send(null, ['g', 'u1', 'b1', 'u2', 'their end']);
+        await send('u1', ['b1x']);
+        const [mine, end] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.b1x, contents: [said('u2'), said('my end')], actor: a })).node_ids;
+        assert.notEqual(mine, id.u2);
+        assert.ok((await chats.createBookmark({ tree: t, node_id: mine, name: 'Mine', actor: a })).ok);
+        assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1x', 'u2', 'my end']);
+
+        await edit(id.b1x, 'b1');
+        assert.deepEqual(await under(id.b1), [id.u2], 'a message under it with the text and author of one there merges into that one');
+        assert.deepEqual(await under(id.u2), [id['their end'], end]);
+        assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'u2', 'my end']);
+        assert.equal((await chats.bookmarks({ tree: t, limit: 10 })).rows[0].at, id.u2);
         await store.close();
     });
 
     test(`${kind}: matches an edited greeting to the identical stored greeting`, async () => {
-        const { store, id, send, visiblePath, textOf, edit } = await fresh(engine);
+        const { store, id, send, visiblePath, textOf, edit, under } = await fresh(engine);
         await send(null, ['Own A']);
         await send(null, ['Own B']);
         await send('Own B', ['u1']);
@@ -120,41 +155,44 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual((await edit(id['Own B'], 'Own A', false)).rejected.map(r => r.same), [{ node_id: id['Own A'] }]);
         const done = await edit(id['Own B'], 'Own A');
         assert.deepEqual(done.sameTextSwipes, [{ node_id: id['Own B'], same: { node_id: id['Own A'] } }]);
-        assert.equal(await textOf(id['Own B']), 'Own B');
+        assert.deepEqual(await under(null), [id['Own A']]);
         assert.deepEqual(await visiblePath(), ['Own A', 'u1']);
 
-        const spaced = await edit(id['Own B'], 'Own A ');
+        await send(null, ['Own C']);
+        const spaced = await edit(id['Own C'], 'Own A ');
         assert.deepEqual([spaced.applied, spaced.sameTextSwipes], [1, []]);
-        assert.equal(await textOf(id['Own B']), 'Own A ');
+        assert.equal(await textOf(id['Own C']), 'Own A ');
         await store.close();
     });
 
     test(`${kind}: matches an edited greeting to the identical card greeting`, async () => {
-        const { store, chats, t, id, send, visiblePath, textOf, edit, card, chosen } = await fresh(engine);
-        await send(null, [said('Greeting 2, edited', { greeting_id: 7 })]);
-        assert.deepEqual(await visiblePath(), ['Greeting 2, edited']);
+        const { store, chats, t, id, send, visiblePath, textOf, edit, under, card, chosen } = await fresh(engine);
         const offered = async () => (/** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 }, card: await card() }))).swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]);
         const before = await offered();
+        await send(null, [said('Greeting 2, edited', { greeting_id: 7 })]);
+        assert.deepEqual(await visiblePath(), ['Greeting 2, edited']);
 
         const done = await edit(id['Greeting 2, edited'], 'Greeting 2');
         assert.deepEqual([done.applied, done.sameTextSwipes], [0, [{ node_id: id['Greeting 2, edited'], same: { greeting_id: 7 } }]]);
-        assert.equal(await textOf(id['Greeting 2, edited']), 'Greeting 2, edited');
+        assert.deepEqual(await under(null), [], 'the edited opening is merged into the greeting');
         assert.deepEqual(await visiblePath(), [], 'with nothing after the opening, the session is at the root');
         assert.deepEqual(await chosen(), { card: t, id: 7, epoch: 0 });
         assert.deepEqual(await offered(), before, 'and nothing is stored');
 
-        const spaced = await edit(id['Greeting 2, edited'], 'Greeting 2 ');
+        await send(null, [said('Greeting 2, again', { greeting_id: 7 })]);
+        const spaced = await edit(id['Greeting 2, again'], 'Greeting 2 ');
         assert.deepEqual([spaced.applied, spaced.sameTextSwipes], [1, []]);
-        assert.equal(await textOf(id['Greeting 2, edited']), 'Greeting 2 ');
+        assert.equal(await textOf(id['Greeting 2, again']), 'Greeting 2 ');
         await store.close();
     });
 
     test(`${kind}: moves the conversation under a matched card greeting`, async () => {
-        const { store, chats, t, id, send, visiblePath, textOf, edit, card, chosen } = await fresh(engine);
+        const { store, chats, t, id, send, visiblePath, textOf, edit, under, card, chosen } = await fresh(engine);
         await send(null, [said('Greeting 2, edited', { greeting_id: 7 }), 'u1', 'b1']);
         await send('u1', ['b1x']);
         const made = await chats.createBookmark({ tree: t, node_id: id.b1x, name: 'Branch', actor: a });
         assert.ok(made.ok);
+        assert.ok((await chats.createBookmark({ tree: t, node_id: id['Greeting 2, edited'], name: 'Opening', actor: a })).ok);
         assert.deepEqual(await visiblePath(), ['Greeting 2, edited', 'u1', 'b1x']);
 
         const done = await edit(id['Greeting 2, edited'], 'Greeting 2');
@@ -162,7 +200,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const [held] = done.sameTextSwipes.map((/** @type {any} */ x) => x.same.node_id);
         assert.deepEqual(done.sameTextSwipes, [{ node_id: id['Greeting 2, edited'], same: { node_id: held } }]);
         assert.notEqual(held, id['Greeting 2, edited']);
-        assert.equal(await textOf(id['Greeting 2, edited']), 'Greeting 2, edited', 'the edited opening keeps its text');
+        assert.deepEqual(await under(null), [held], 'the edited opening is merged into the greeting');
         assert.equal(await textOf(held), 'Greeting 2');
         const [stored] = (await chats.stored((await chats.messageIds([held])).filter(x => x !== null))).values();
         assert.equal((await chats.decoded([stored]))[0].extra.greeting_id, 7);
@@ -170,14 +208,12 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(await chosen(), null);
         const [u1, greeting] = await chats.messageIds([id.u1, held]);
         assert.equal((await chats.stored([(u1)])).get(u1).parent, greeting);
-        assert.equal((await chats.bookmarks({ tree: t, limit: 10 })).rows[0].at, id.b1x);
+        const at = Object.fromEntries((await chats.bookmarks({ tree: t, limit: 10 })).rows.map((/** @type {any} */ b) => [b.name, b.at]));
+        assert.deepEqual(at, { Branch: id.b1x, Opening: held });
 
         const firstMessageSwipes = /** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 }, card: await card() }));
-        assert.deepEqual(firstMessageSwipes.swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]), [['Greeting 1', true], ['Greeting 2', false], ['Greeting 2, edited', false], ['Greeting 3', true]], 'the greeting is offered once, stored');
+        assert.deepEqual(firstMessageSwipes.swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]), [['Greeting 1', true], ['Greeting 2', false], ['Greeting 3', true]], 'the greeting is offered once, stored');
         assert.equal(firstMessageSwipes.swipes[firstMessageSwipes.default_index].node_id, held);
-
-        await chats.select({ tree: t, node_id: id['Greeting 2, edited'], actor: a });
-        assert.deepEqual(await visiblePath(), ['Greeting 2, edited']);
         await store.close();
     });
 

@@ -1822,10 +1822,77 @@ export class ChatEngine {
     }
 
     /**
-     * An edit that gives a message the text of another of its alternatives (`sameSwipe`) is not stored: a
-     * `finished` one makes the session show that alternative, and the message after the edited one on the shown path
-     * moves under it; any other is refused. A matching card greeting no stored opening holds is stored first when there
-     * is something to move under it.
+     * Records that merge message `s` into `same`, an alternative of it with the text and author `s` is edited to: what
+     * is under `s` goes under `same`, each message merged in turn into one already there with its text and author;
+     * bookmarks on a merged message go to the one it merged into; the merged messages are deleted, with their own state
+     * changes. A card greeting no stored opening holds is stored first when something is to go under it; otherwise the
+     * session shows the greeting. The session shows `same`, with the conversation it showed after `s`.
+     * @param {bigint} tree
+     * @param {Speaker | null} treeSpeaker
+     * @param {any} s the stored message edited
+     * @param {SameSwipe} same
+     * @param {{ user: bigint, session: bigint }} who
+     * @param {import('./message-authorship.js').MessageWriter | null} writer
+     * @param {object[]} records where the records go
+     * @returns {Promise<SameSwipe>} what `s` merged into
+     */
+    async mergeRecords(tree, treeSpeaker, s, same, { user, session }, writer, records) {
+        const actorPart = { user, session };
+        const time = this.now();
+        /** @param {bigint} m */
+        const marksOn = async m => /** @type {bigint[]} */ (await this.store.chatQuery('bookmarksAt', { message: m }));
+        let target;
+        if ('node' in same) target = same.node;
+        else {
+            const under = await this.children(tree, s.id);
+            if (!under.length && !(await marksOn(s.id)).length) {
+                records.push(...await this.showRecords(tree, s.parent, same, user, session));
+                records.push({ kind: 'subtreeDelete', message: s.id, ...actorPart, time });
+                return same;
+            }
+            target = await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, writer, records);
+        }
+        /** @type {Map<bigint, bigint>} */
+        const into = new Map();
+        /**
+         * @param {bigint} from
+         * @param {bigint} to
+         * @param {boolean} written whether `to` is written by these records, so nothing is under it yet
+         */
+        const merge = async (from, to, written) => {
+            into.set(from, to);
+            const mine = await this.children(tree, from);
+            const theirs = written ? [] : await this.children(tree, to);
+            const stored = await this.stored([...mine, ...theirs]);
+            const keysOf = async (/** @type {bigint[]} */ ids) => (await this.decoded(ids.map(id => stored.get(id))))
+                .map((m, i) => (isToolTurn(m) ? null : duplicateKey(m, speakerIdOf(stored.get(ids[i])))));
+            const theirKeys = await keysOf(theirs);
+            for (const [i, key] of (await keysOf(mine)).entries()) {
+                const k = key === null ? -1 : theirKeys.indexOf(key);
+                if (k >= 0) await merge(mine[i], theirs[k], false);
+                else records.push({ kind: 'messageParent', message: mine[i], parent: to, ...actorPart });
+            }
+        };
+        await merge(s.id, target, !('node' in same));
+        for (const [from, to] of into) {
+            for (const b of await marksOn(from)) records.push({ kind: 'positionMove', id: b, time, at: to });
+        }
+        const path = await this.currentPath(tree, session);
+        const at = path?.indexOf(s.id) ?? -1;
+        const shown = [target, ...(path !== null && at >= 0 ? path.slice(at + 1) : []).map(m => into.get(m) ?? m)];
+        if (shown.length === 1 && 'node' in same) records.push(...await this.selectRecords(tree, s.parent, target, user, session));
+        else {
+            records.push(this.moveTo(session, user, s.parent, target)[0]);
+            for (let i = 1; i < shown.length; i++) records.push(this.moveTo(session, user, shown[i - 1], shown[i])[0]);
+            records.push({ kind: 'pointerMove', session, user, target: shown[shown.length - 1] });
+        }
+        records.push({ kind: 'subtreeDelete', message: s.id, ...actorPart, time });
+        return { node: target };
+    }
+
+    /**
+     * An edit that gives a message the text of another of its alternatives (`sameSwipe`) is not stored: a `finished`
+     * one merges the message into that alternative (`mergeRecords`); any other is refused.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1893,20 +1960,7 @@ export class ChatEngine {
                         rejected.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
                         continue;
                     }
-                    const path = await this.currentPath(tree, session);
-                    const at = path?.indexOf(s.id) ?? -1;
-                    const child = path !== null && at >= 0 ? path[at + 1] : undefined;
-                    if (path === null || child === undefined) {
-                        records.push(...await this.showRecords(tree, s.parent, same, user, session));
-                        went.push({ node_id: edit.node_id, same });
-                        continue;
-                    }
-                    const target = 'node' in same ? same.node : await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, writer, records);
-                    records.push({ kind: 'messageParent', message: child, parent: target, user, session });
-                    records.push(this.moveTo(session, user, s.parent, target)[0]);
-                    records.push(this.moveTo(session, user, target, child)[0]);
-                    records.push({ kind: 'pointerMove', session, user, target: path[path.length - 1] });
-                    went.push({ node_id: edit.node_id, same: { node: target } });
+                    went.push({ node_id: edit.node_id, same: await this.mergeRecords(tree, treeSpeaker, s, same, { user, session }, writer, records) });
                     continue;
                 }
                 await recordProduced();

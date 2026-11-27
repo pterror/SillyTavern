@@ -6835,6 +6835,16 @@ async function messageEditDone(div) {
         await messageEditCancel(this_edit_mes_id);
         return;
     }
+    if (!composed && isGenerating()) {
+        const saved = await chatOpEdit(Number(this_edit_mes_id), { replying: true }).catch(error => {
+            console.error('Could not save the edited message:', error);
+            return null;
+        });
+        if (saved !== null && 'same' in saved) {
+            toastr.warning(t`The text is the same as another swipe's, so the message goes to that one. Press Done again once the reply is in.`, t`Not saved yet`, { preventDuplicates: true });
+            return;
+        }
+    }
 
     await eventSource.emit(event_types.MESSAGE_EDITED, this_edit_mes_id);
     mes = chat[this_edit_mes_id] ?? mes;

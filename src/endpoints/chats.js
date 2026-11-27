@@ -1184,7 +1184,7 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
         if (!nodeId) return response.status(400).send({ error: 'node_id is required' });
         const chat = await chatOf(request);
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
-        const edit = { node_id: nodeId, content: request.body.content, patch: request.body.patch, unset: request.body.unset, finished: request.body.typing !== true };
+        const edit = { node_id: nodeId, content: request.body.content, patch: request.body.patch, unset: request.body.unset, finished: request.body.typing !== true && request.body.reply_pending !== true };
         const before = await chat.store.chats.messageOf(chat.tree, nodeId);
         const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits: [edit], actor: chat.session.actor(), writer: chat.writer?.() ?? null });
         const rejected = result.rejected[0];
