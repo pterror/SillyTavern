@@ -204,7 +204,7 @@ test.describe('edit matching another swipe', () => {
         await startEdit(page, 0, greeting);
         await done(page, 0);
         await expect.poll(() => firstMessageSwipes(page, avatar), { timeout: 10000 }).toEqual([{ stored: false, mes: greeting }]);
-        expect(await message(page, 0)).toMatchObject({ mes: greeting, swipes: [greeting] });
+        await expect.poll(() => message(page, 0), { timeout: 10000 }).toMatchObject({ mes: greeting, swipes: [greeting] });
         await expectNoWarnings(page);
 
         await page.reload();

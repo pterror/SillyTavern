@@ -508,6 +508,240 @@ export function greetingChoice(greetingId, epoch) {
     return greetingId === null ? 0 : epoch * EPOCH + greetingId + 1;
 }
 
+/**
+ * The one way a commit puts a message under a parent. No two messages under one parent are the same message: the same
+ * `duplicateKey`, a tool turn never being the same as another. A message placed where one with its key is merges into
+ * that one: what is under it is placed under that one in turn, its bookmarks go to it, and it is deleted with its own
+ * state changes. Placements read the tree as the commit leaves it, so each counts those before it in the commit.
+ * `finish` gives the commit's session records the messages that stay, and deletes the merged messages.
+ */
+class Placement {
+    /**
+     * @param {ChatEngine} engine
+     * @param {bigint} tree
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @param {object[]} records the commit's records, where the placement's go
+     */
+    constructor(engine, tree, who, records) {
+        this.engine = engine;
+        this.tree = tree;
+        this.records = records;
+        this.actorPart = { user: who.user, ...(who.session === null ? {} : { session: who.session }) };
+        /** @type {Map<bigint | null, Map<bigint, string | null>>} the messages under each parent read, by key */
+        this.under = new Map();
+        /** @type {Map<bigint, bigint | null>} the parent of each message this commit moves */
+        this.parents = new Map();
+        /** @type {Map<bigint, string | null>} the key of each message this commit writes or edits */
+        this.keys = new Map();
+        /** @type {Set<bigint>} */
+        this.written = new Set();
+        /** @type {Map<bigint, bigint>} each merged message, to the one it merged into */
+        this.into = new Map();
+        /** @type {Set<bigint>} messages deleted with nothing to merge into */
+        this.removed = new Set();
+        /** @type {Set<bigint>} the roots of the subtrees the commit deletes besides */
+        this.deleted = new Set();
+    }
+
+    /**
+     * Says which subtrees the commit deletes besides, so nothing is placed with or into them
+     * @param {bigint[]} roots
+     */
+    deleting(roots) {
+        for (const r of roots) this.deleted.add(r);
+        this.under.clear();
+    }
+
+    /**
+     * @param {Record<string, any>} content
+     * @param {bigint | null} speaker as for `authorOf`
+     * @returns {string | null} null for a tool turn, which is the same as no other message
+     */
+    static keyOf(content, speaker) {
+        return isToolTurn(content) ? null : duplicateKey(content, speaker);
+    }
+
+    /** @param {bigint[]} ids */
+    async storedKeys(ids) {
+        const stored = await this.engine.stored(ids);
+        const decoded = await this.engine.decoded(ids.map(id => stored.get(id)));
+        return ids.map((id, i) => (this.keys.has(id) ? /** @type {string | null} */ (this.keys.get(id)) : Placement.keyOf(decoded[i], speakerIdOf(stored.get(id)))));
+    }
+
+    /**
+     * @param {bigint} id
+     * @returns {Promise<bigint | null>}
+     */
+    async parentOf(id) {
+        if (this.parents.has(id)) return /** @type {bigint | null} */ (this.parents.get(id));
+        return (await this.engine.stored([id])).get(id)?.parent ?? null;
+    }
+
+    /**
+     * @param {bigint | null} parent
+     * @returns {Promise<Map<bigint, string | null>>} what is under `parent` as the commit leaves it so far
+     */
+    async kids(parent) {
+        const known = this.under.get(parent);
+        if (known) return known;
+        const stored = parent !== null && this.written.has(parent) ? [] : await this.engine.children(this.tree, parent);
+        const here = stored.filter(id => !this.into.has(id) && !this.removed.has(id) && !this.deleted.has(id) && (!this.parents.has(id) || this.parents.get(id) === parent));
+        const keys = await this.storedKeys(here);
+        const kids = new Map(here.map((id, i) => [id, keys[i]]));
+        this.under.set(parent, kids);
+        return kids;
+    }
+
+    /**
+     * @param {bigint | null} parent
+     * @param {string | null} key
+     * @param {bigint | null} [except]
+     * @returns {Promise<bigint[]>} the messages under `parent` with `key`, other than `except`
+     */
+    async matches(parent, key, except = null) {
+        if (key === null) return [];
+        return [...(await this.kids(parent))].filter(([id, k]) => k === key && id !== except).map(([id]) => id);
+    }
+
+    /**
+     * @param {bigint | null} parent
+     * @param {string | null} key
+     * @param {bigint | null} [except]
+     */
+    async match(parent, key, except = null) {
+        return (await this.matches(parent, key, except))[0] ?? null;
+    }
+
+    /**
+     * A new message under `parent`, written by `write` unless one with its key is there
+     * @param {bigint | null} parent
+     * @param {string | null} key
+     * @param {() => bigint | Promise<bigint>} write writes the message's records, without its parent's list's place
+     * @param {(id: bigint) => Promise<boolean>} [same] whether one with its key is it too; a regenerated reply with other
+     *   produced state changes is another
+     * @returns {Promise<{ id: bigint, made: boolean }>}
+     */
+    async add(parent, key, write, same = async () => true) {
+        for (const id of await this.matches(parent, key)) {
+            if (await same(id)) return { id, made: false };
+        }
+        const id = await write();
+        this.written.add(id);
+        this.keys.set(id, key);
+        (await this.kids(parent)).set(id, key);
+        return { id, made: true };
+    }
+
+    /**
+     * Moves a stored message under `parent`
+     * @param {bigint} id
+     * @param {bigint | null} parent
+     * @returns {Promise<bigint>} the message, or the one it merged into
+     */
+    async move(id, parent) {
+        const [key] = await this.storedKeys([id]);
+        const from = await this.parentOf(id);
+        (await this.kids(from)).delete(id);
+        const same = await this.match(parent, key, id);
+        if (same !== null) {
+            await this.merge(id, same);
+            return same;
+        }
+        this.records.push({ kind: 'messageParent', message: id, ...(parent === null ? {} : { parent }), ...this.actorPart });
+        this.parents.set(id, parent);
+        (await this.kids(parent)).set(id, key);
+        return id;
+    }
+
+    /**
+     * Merges message `from` into `to`, the same message under the same parent
+     * @param {bigint} from
+     * @param {bigint} to
+     */
+    async merge(from, to) {
+        (await this.kids(await this.parentOf(from))).delete(from);
+        const under = [...(await this.kids(from)).keys()];
+        this.into.set(from, to);
+        for (const c of under) await this.move(c, to);
+        const time = this.engine.now();
+        for (const b of /** @type {bigint[]} */ (await this.engine.store.chatQuery('bookmarksAt', { message: from }))) {
+            this.records.push({ kind: 'positionMove', id: b, time, at: to });
+        }
+    }
+
+    /**
+     * Deletes a message with nothing under it, which has nothing to merge into
+     * @param {bigint} id
+     */
+    async remove(id) {
+        (await this.kids(await this.parentOf(id))).delete(id);
+        this.removed.add(id);
+    }
+
+    /**
+     * A stored message edited to `key` in place
+     * @param {bigint} id
+     * @param {string | null} key
+     */
+    async edited(id, key) {
+        this.keys.set(id, key);
+        (await this.kids(await this.parentOf(id))).set(id, key);
+    }
+
+    /**
+     * @param {bigint} id
+     * @returns {bigint} the message that stays of `id`
+     */
+    survivor(id) {
+        let at = id;
+        while (this.into.has(at)) at = /** @type {bigint} */ (this.into.get(at));
+        return at;
+    }
+
+    /**
+     * @param {bigint} id
+     * @returns {boolean} whether the commit merges or removes `id`
+     */
+    gone(id) {
+        return this.into.has(id) || this.removed.has(id);
+    }
+
+    /** @returns {bigint[]} the messages merged into others */
+    merged() {
+        return [...this.into.keys()];
+    }
+
+    /**
+     * Points the commit's session records and moved bookmarks at the messages that stay, and deletes the merged ones
+     * and those removed that no subtree the commit deletes holds
+     */
+    async finish() {
+        const session = this.actorPart.session;
+        if (session !== undefined && !this.records.some(r => /** @type {any} */ (r).session === session && ['pointerMove', 'pointerRoot'].includes(/** @type {any} */ (r).kind))) {
+            const [now] = await this.engine.store.chatQuery('sessions', { ids: [session] });
+            if (now?.tree === this.tree && now.at !== null && this.into.has(now.at)) this.records.push({ kind: 'pointerMove', session, user: this.actorPart.user, target: now.at });
+        }
+        for (const r of /** @type {Record<string, any>[]} */ (this.records)) {
+            if (r.kind === 'forkSelection') {
+                r.reply = this.survivor(r.reply);
+                if (r.message !== undefined) r.message = this.survivor(r.message);
+            } else if (r.kind === 'pointerMove') r.target = this.survivor(r.target);
+            else if (r.kind === 'positionMove' && r.at !== undefined) r.at = this.survivor(r.at);
+        }
+        const gone = [...this.into.keys(), ...this.removed];
+        const time = this.engine.now();
+        const deleting = new Set([...gone, ...this.deleted]);
+        for (const m of gone) {
+            const path = /** @type {bigint[]} */ (await this.engine.store.chatQuery('path', { tree: this.tree, at: m }));
+            let held = false;
+            for (let i = path.length - 2; i >= 0 && !this.parents.has(path[i + 1]); i--) {
+                if (deleting.has(path[i])) held = true;
+            }
+            if (!held) this.records.push({ kind: 'subtreeDelete', message: m, ...this.actorPart, time });
+        }
+    }
+}
+
 export class ChatEngine {
     /**
      * @param {any} store
@@ -1240,15 +1474,11 @@ export class ChatEngine {
     addFirstMessages({ tree, treeSpeaker, contents, insertAt = LAST, actor, writer = null }) {
         return this.serialized(tree, async () => {
             const list = Array.isArray(contents) ? contents : [contents];
+            /** @type {object[]} */
             const records = [];
             const user = await this.idOf(SPACE.user, actor.user, 'user', records);
             const rows = await this.firstMessages(tree);
-            /** @type {Map<string, bigint>} */
-            const byIdentity = new Map();
-            for (const r of rows) {
-                const key = duplicateKey(r.message, speakerIdOf(r.stored));
-                if (!byIdentity.has(key)) byIdentity.set(key, r.id);
-            }
+            const placing = new Placement(this, tree, { user, session: null }, records);
             /** @type {(bigint | null)[]} */
             const ids = [];
             const now = this.now();
@@ -1262,21 +1492,15 @@ export class ChatEngine {
                     ids.push(null);
                     continue;
                 }
-                const key = duplicateKey(content, speaker?.id ?? null);
-                const existing = byIdentity.get(key);
-                if (existing !== undefined) {
-                    ids.push(existing);
-                    continue;
-                }
-                const id = this.next.message++;
                 const time = now + added;
-                records.push(...messageRecords(id, this.encoded(content, time, speaker), { parent: null, owner: tree, time, session: null, user, sendKey: null }));
-                this.keyNew(records, id);
-                records.push(...('last' in insertAt ? await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, null, false) : placed(id)));
-                byIdentity.set(key, id);
+                const { id, made } = await placing.add(null, Placement.keyOf(content, speaker?.id ?? null),
+                    () => this.newMessageRecords(records, tree, null, content, speaker, { time, session: null, user, sendKey: null }));
                 ids.push(id);
+                if (!made) continue;
+                records.push(...('last' in insertAt ? await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, null, false) : placed(id)));
                 added++;
             }
+            await placing.finish();
             if (added) await this.store.commit(records);
             const external = await this.externalIds(ids.filter(id => id !== null));
             let at = 0;
@@ -1349,6 +1573,7 @@ export class ChatEngine {
             }
             const { user, session } = await this.actorIds(actor, records);
             const placed = await this.placer(insertAt, user, session);
+            const placing = new Placement(this, tree, { user, session }, records);
             const keys = sendKeys.map(k => (typeof k === 'string' && k !== '' ? Buffer.from(k, 'utf8') : null));
             const present = keys.filter(k => k !== null);
             const sent = present.length ? await this.store.chatQuery('sent', { owner: tree, keys: present }) : [];
@@ -1373,16 +1598,18 @@ export class ChatEngine {
                 state ??= await this.stateMap(tree, cursor);
                 const produced = producedChanges(changes[i], state);
                 const speaker = await this.speakerFor(content, treeSpeaker);
-                const duplicate = isToolTurn(content) ? null : await this.duplicateOf(tree, cursor, content, speaker, ids, regenerated ? produced : undefined);
-                if (duplicate !== null) {
-                    if (session !== null && i === contents.length - 1) records.push(...this.moveTo(session, user, cursor, duplicate));
-                    ids.push(duplicate);
-                    cursor = duplicate;
+                const time = now + i;
+                const parent = cursor;
+                const { id, made } = await placing.add(parent, Placement.keyOf(content, speaker?.id ?? null),
+                    () => this.newMessageRecords(records, tree, parent, content, speaker, { time, session, user, sendKey: key }),
+                    regenerated ? async other => this.sameProduced(other, produced) : undefined);
+                if (!made) {
+                    if (session !== null && i === contents.length - 1) records.push(...this.moveTo(session, user, cursor, id));
+                    ids.push(id);
+                    cursor = id;
                     state = null;
                     continue;
                 }
-                const time = now + i;
-                const id = this.newMessageRecords(records, tree, cursor, content, speaker, { time, session, user, sendKey: key });
                 if (i === 0 && after === null && 'last' in insertAt) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
                 else if (i === 0) records.push(...placed(id));
                 for (const c of produced) {
@@ -1405,6 +1632,7 @@ export class ChatEngine {
                     const record = base === null ? null : draftRecord(draftSent.owner, now, draftAfterSend(base, now, draftSent.text), { user, ...(session === null ? {} : { session }) }, draftSent);
                     if (record !== null) records.push(record);
                 }
+                await placing.finish();
                 await this.claimConversation(records, tree, actor, { user, session });
                 if (records.length) await this.store.commit(records);
             });
@@ -1482,7 +1710,17 @@ export class ChatEngine {
         const decoded = await this.decoded(siblings.map(id => stored.get(id)));
         const at = decoded.findIndex((m, i) => m?.mes === text && authorOf(m, speakerIdOf(stored.get(siblings[i]))) === author);
         if (at >= 0) return { node: siblings[at] };
-        if (parent !== null) return null;
+        return parent === null ? this.sameGreeting(tree, { text, author }, self) : null;
+    }
+
+    /**
+     * The card greeting no stored opening holds, other than `self`, with exactly this text and author
+     * @param {bigint} tree
+     * @param {{ text: string, author: string }} edited
+     * @param {{ greeting?: GreetingRef }} self
+     * @returns {Promise<SameSwipe | null>}
+     */
+    async sameGreeting(tree, { text, author }, self) {
         const card = await this.cardGreetings(tree);
         const isSelf = (/** @type {number} */ k) => self.greeting !== undefined && card.ids[k] === self.greeting.id && card.cards[k] === self.greeting.card;
         const k = card.greetings.findIndex((g, i) => g.mes === text && authorOf({}, card.cards[i]) === author && !isSelf(i));
@@ -1526,10 +1764,11 @@ export class ChatEngine {
      * @param {bigint} user
      * @param {bigint} session
      * @param {import('./message-authorship.js').MessageWriter | null} writer
-     * @param {object[]} records where the records go
+     * @param {Placement} placing the commit's placement, whose records the opening's go in
      * @returns {Promise<bigint>} the stored opening
      */
-    async storedGreeting(tree, treeSpeaker, greeting, user, session, writer, records) {
+    async storedGreeting(tree, treeSpeaker, greeting, user, session, writer, placing) {
+        const records = placing.records;
         const card = await this.cardGreetings(tree);
         const k = ChatEngine.greetingAt(card, greeting);
         if (k < 0) throw new Error(`no greeting ${greeting.id} of character ${greeting.card}`);
@@ -1537,8 +1776,9 @@ export class ChatEngine {
         const greetings = ChatEngine.treeGreetings(card);
         const content = await this.contentToStore(tree, null, { ...given, extra: { ...given.extra, greeting_id: greeting.id } }, treeSpeaker, greetings, writer);
         const speaker = await this.speakerFor(content, treeSpeaker);
-        const id = this.newMessageRecords(records, tree, null, content, speaker, { time: this.now(), session, user, sendKey: null });
-        records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
+        const { id, made } = await placing.add(null, Placement.keyOf(content, speaker?.id ?? null),
+            () => this.newMessageRecords(records, tree, null, content, speaker, { time: this.now(), session, user, sendKey: null }));
+        if (made) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
         return id;
     }
 
@@ -1725,31 +1965,16 @@ export class ChatEngine {
     }
 
     /**
-     * @param {bigint} tree
-     * @param {bigint | null} parent
-     * @param {Record<string, any>} content
-     * @param {Speaker | null} speaker the character `content` will be stored as spoken by (`speakerFor`)
-     * @param {bigint[]} written
-     * @param {ProducedChange[]} [produced]
+     * @param {bigint} message
+     * @param {ProducedChange[]} produced
+     * @returns {Promise<boolean>} whether `message` produced exactly these state changes
      */
-    async duplicateOf(tree, parent, content, speaker, written, produced) {
-        if (parent !== null && written.includes(parent)) return null;
-        const siblings = await this.children(tree, parent);
-        if (!siblings.length) return null;
-        const stored = await this.stored(siblings);
-        const decoded = await this.decoded(siblings.map(id => stored.get(id)));
-        const want = duplicateKey(content, speaker?.id ?? null);
-        const same = siblings.filter((id, i) => duplicateKey(decoded[i], speakerIdOf(stored.get(id))) === want);
-        if (!same.length || produced === undefined) return same[0] ?? null;
-        const theirs = await this.store.chatQuery('produced', { messages: same });
-        const producedJson = JSON.stringify(produced);
-        for (const [i, list] of theirs.entries()) {
-            const resolvedValues = await this.resolvedState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
-            let k = 0;
-            const changes = list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : resolvedValues[k++].json }));
-            if (JSON.stringify(changes) === producedJson) return same[i];
-        }
-        return null;
+    async sameProduced(message, produced) {
+        const [list] = await this.store.chatQuery('produced', { messages: [message] });
+        const resolvedValues = await this.resolvedState(list.filter((/** @type {any} */ c) => c.value !== null).map((/** @type {any} */ c) => ({ variable: c.variable, field: c.key, json: c.value })));
+        let k = 0;
+        const changes = list.map((/** @type {any} */ c) => ({ key: c.key, variable: c.variable, json: c.value === null ? null : resolvedValues[k++].json }));
+        return JSON.stringify(changes) === JSON.stringify(produced);
     }
 
     /**
@@ -1822,77 +2047,48 @@ export class ChatEngine {
     }
 
     /**
-     * Records that merge message `s` into `same`, an alternative of it with the text and author `s` is edited to: what
-     * is under `s` goes under `same`, each message merged in turn into one already there with its text and author;
-     * bookmarks on a merged message go to the one it merged into; the merged messages are deleted, with their own state
-     * changes. A card greeting no stored opening holds is stored first when something is to go under it; otherwise the
+     * Merges message `s`, edited to be the same message as `same`, into it (`Placement.merge`). A card greeting no stored
+     * opening holds is stored first when something is under `s` or a bookmark is on it; otherwise `s` is deleted and the
      * session shows the greeting. The session shows `same`, with the conversation it showed after `s`.
+     * @param {Placement} placing
      * @param {bigint} tree
      * @param {Speaker | null} treeSpeaker
      * @param {any} s the stored message edited
      * @param {SameSwipe} same
      * @param {{ user: bigint, session: bigint }} who
      * @param {import('./message-authorship.js').MessageWriter | null} writer
-     * @param {object[]} records where the records go
      * @returns {Promise<SameSwipe>} what `s` merged into
      */
-    async mergeRecords(tree, treeSpeaker, s, same, { user, session }, writer, records) {
-        const actorPart = { user, session };
-        const time = this.now();
-        /** @param {bigint} m */
-        const marksOn = async m => /** @type {bigint[]} */ (await this.store.chatQuery('bookmarksAt', { message: m }));
+    async mergeEdited(placing, tree, treeSpeaker, s, same, { user, session }, writer) {
+        const records = placing.records;
+        /** @type {bigint} */
         let target;
         if ('node' in same) target = same.node;
         else {
-            const under = await this.children(tree, s.id);
-            if (!under.length && !(await marksOn(s.id)).length) {
+            if (!(await placing.kids(s.id)).size && !(await this.store.chatQuery('bookmarksAt', { message: s.id })).length) {
                 records.push(...await this.showRecords(tree, s.parent, same, user, session));
-                records.push({ kind: 'subtreeDelete', message: s.id, ...actorPart, time });
+                await placing.remove(s.id);
                 return same;
             }
-            target = await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, writer, records);
-        }
-        /** @type {Map<bigint, bigint>} */
-        const into = new Map();
-        /**
-         * @param {bigint} from
-         * @param {bigint} to
-         * @param {boolean} written whether `to` is written by these records, so nothing is under it yet
-         */
-        const merge = async (from, to, written) => {
-            into.set(from, to);
-            const mine = await this.children(tree, from);
-            const theirs = written ? [] : await this.children(tree, to);
-            const stored = await this.stored([...mine, ...theirs]);
-            const keysOf = async (/** @type {bigint[]} */ ids) => (await this.decoded(ids.map(id => stored.get(id))))
-                .map((m, i) => (isToolTurn(m) ? null : duplicateKey(m, speakerIdOf(stored.get(ids[i])))));
-            const theirKeys = await keysOf(theirs);
-            for (const [i, key] of (await keysOf(mine)).entries()) {
-                const k = key === null ? -1 : theirKeys.indexOf(key);
-                if (k >= 0) await merge(mine[i], theirs[k], false);
-                else records.push({ kind: 'messageParent', message: mine[i], parent: to, ...actorPart });
-            }
-        };
-        await merge(s.id, target, !('node' in same));
-        for (const [from, to] of into) {
-            for (const b of await marksOn(from)) records.push({ kind: 'positionMove', id: b, time, at: to });
+            target = await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, writer, placing);
         }
         const path = await this.currentPath(tree, session);
+        await placing.merge(s.id, target);
         const at = path?.indexOf(s.id) ?? -1;
-        const shown = [target, ...(path !== null && at >= 0 ? path.slice(at + 1) : []).map(m => into.get(m) ?? m)];
+        const shown = [target, ...(path !== null && at >= 0 ? path.slice(at + 1) : []).map(m => placing.survivor(m))];
         if (shown.length === 1 && 'node' in same) records.push(...await this.selectRecords(tree, s.parent, target, user, session));
         else {
             records.push(this.moveTo(session, user, s.parent, target)[0]);
             for (let i = 1; i < shown.length; i++) records.push(this.moveTo(session, user, shown[i - 1], shown[i])[0]);
             records.push({ kind: 'pointerMove', session, user, target: shown[shown.length - 1] });
         }
-        records.push({ kind: 'subtreeDelete', message: s.id, ...actorPart, time });
         return { node: target };
     }
 
     /**
-     * An edit that gives a message the text of another of its alternatives (`sameSwipe`) is not stored: a `finished`
-     * one merges the message into that alternative (`mergeRecords`); any other is refused.
+     * An edit that makes a message the same message as another of its alternatives, or as a card greeting no stored
+     * opening holds, is not stored: a `finished` one merges the message into that alternative (`mergeEdited`); any
+     * other is refused.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1907,8 +2103,10 @@ export class ChatEngine {
     editMessages({ tree, treeSpeaker, edits, author = AUTHOR.user, ref = null, actor, asStart = null, writer = null }) {
         const lorebooks = edits.flatMap(e => (Array.isArray(e.changes) ? e.changes : [])).filter(op => op?.key === WORLD_INFO && !op.variable).map(op => op.value);
         return this.serialized(tree, () => this.withWorldLinks(lorebooks, async link => {
+            /** @type {object[]} */
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
+            const placing = new Placement(this, tree, { user, session }, records);
             const ids = await this.messageIds(edits.map(e => String(e.node_id ?? '')));
             const stored = await this.stored(ids.filter(id => id !== null));
             const decoded = new Map((await this.decoded([...stored.values()])).map((d, i) => [[...stored.keys()][i], d]));
@@ -1920,7 +2118,7 @@ export class ChatEngine {
             for (const [i, edit] of edits.entries()) {
                 const id = ids[i];
                 const s = id === null ? undefined : stored.get(id);
-                if (!s || s.owner !== tree) {
+                if (id === null || !s || s.owner !== tree || placing.gone(id)) {
                     rejected.push({ node_id: edit.node_id, reason: 'unknown node' });
                     continue;
                 }
@@ -1953,14 +2151,20 @@ export class ChatEngine {
                     continue;
                 }
                 const speaker = await this.speakerFor(next, treeSpeaker);
-                const author = authorOf(next, speaker?.id ?? null);
-                const same = typeof next.mes === 'string' && next.mes !== now.mes && !isToolTurn(next) ? await this.sameSwipe(tree, s.parent, { text: next.mes, author }, { node: id }) : null;
+                const key = Placement.keyOf(next, speaker?.id ?? null);
+                const parent = await placing.parentOf(id);
+                /** @type {SameSwipe | null} */
+                let same = null;
+                if (key !== null && key !== (await placing.storedKeys([id]))[0]) {
+                    const node = await placing.match(parent, key, id);
+                    same = node !== null ? { node } : parent === null ? await this.sameGreeting(tree, { text: String(next.mes ?? ''), author: authorOf(next, speaker?.id ?? null) }, {}) : null;
+                }
                 if (same !== null) {
                     if (edit.finished !== true || session === null) {
                         rejected.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
                         continue;
                     }
-                    went.push({ node_id: edit.node_id, same: await this.mergeRecords(tree, treeSpeaker, s, same, { user, session }, writer, records) });
+                    went.push({ node_id: edit.node_id, same: await this.mergeEdited(placing, tree, treeSpeaker, s, same, { user, session }, writer) });
                     continue;
                 }
                 await recordProduced();
@@ -1970,14 +2174,16 @@ export class ChatEngine {
                     else Object.assign(r, { user });
                 }
                 records.push(...changed);
+                await placing.edited(id, key);
                 if (s.parent === null && changed.length) roots.add(id);
                 if (s.parent === null && relinked(now, next)) {
                     records.push(...await this.rootPlacement(tree, id, next, speaker?.id ?? null, ChatEngine.treeGreetings(await this.cardGreetings(tree)), user, session, true));
                 }
                 applied++;
             }
+            await placing.finish();
             await this.claimConversation(records, tree, actor, { user, session });
-            const rootIds = [...roots];
+            const rootIds = [...roots].filter(id => !placing.gone(id));
             const ranksBefore = rootIds.length ? await this.store.chatQuery('ranks', { ids: rootIds }) : [];
             const groups = [...new Set([...ranksBefore.map(p => String(p.group)),
                 ...records.filter(r => r.kind === 'messagePlace' && roots.has(r.message)).map(r => String(r.group))])];
@@ -2242,6 +2448,7 @@ export class ChatEngine {
      */
     graftMessage({ tree, treeSpeaker, after, before, content: given, sendKey = null, actor, writer = null }) {
         return this.serialized(tree, async () => {
+            /** @type {object[]} */
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
             if (sendKey) {
@@ -2259,18 +2466,16 @@ export class ChatEngine {
             const [now] = session === null ? [null] : await this.store.chatQuery('sessions', { ids: [session] });
             const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatQuery('within', { message: b, at: now.at }));
             const speaker = await this.speakerFor(content, treeSpeaker);
-            let id = await this.duplicateOf(tree, a, content, speaker, []);
-            if (id === null) {
-                id = this.next.message++;
-                const time = this.now();
-                records.push(...messageRecords(id, this.encoded(content, time, speaker), { parent: a, owner: tree, time, session: moves ? session : null, user, sendKey: sendKey ? Buffer.from(sendKey, 'utf8') : null }));
-                this.keyNew(records, id);
-            } else if (moves) {
-                records.push(...this.moveTo(session, user, a, id));
-            }
+            const placing = new Placement(this, tree, { user, session }, records);
+            const time = this.now();
+            const { id, made } = await placing.add(a, Placement.keyOf(content, speaker?.id ?? null),
+                () => this.newMessageRecords(records, tree, a, content, speaker, { time, session: moves ? session : null, user, sendKey: sendKey ? Buffer.from(sendKey, 'utf8') : null }),
+                async other => other !== b);
+            if (!made && moves) records.push(...this.moveTo(session, user, a, id));
             records.push({ kind: 'messagePlace', message: id, after: b, first: false, user, ...(session === null ? {} : { session }) });
-            records.push({ kind: 'messageParent', message: b, parent: id, user, ...(session === null ? {} : { session }) });
-            if (moves) records.push(...this.moveTo(session, user, id, b));
+            const under = await placing.move(/** @type {bigint} */ (b), id);
+            if (moves) records.push(...this.moveTo(session, user, id, under));
+            await placing.finish();
             await this.claimConversation(records, tree, actor, { user, session });
             await this.store.commit(records);
             return { ok: true, node_id: (await this.externalIds([id]))[0] };
@@ -2491,7 +2696,18 @@ export class ChatEngine {
                 while (k - 1 > li && replies(k - 1) === 1) k--;
             }
             const before = fi > 0 ? path[fi - 1] : null;
+            const moved = k === li + 1 && k <= end;
+            /** @type {bigint[]} */
+            const roots = [];
+            if (replies(li) - (moved ? 1 : 0) <= 0) {
+                let t = li;
+                while (t - 1 >= fi && replies(t - 1) === 1) t--;
+                roots.push(path[t]);
+            }
+            /** @type {object[]} */
             const records = [];
+            const placing = new Placement(this, p.tree, { user, session }, records);
+            placing.deleting(roots);
             /** @type {[bigint, bigint][]} */
             const copies = [];
             /** @type {bigint | null} */
@@ -2499,28 +2715,30 @@ export class ChatEngine {
             /** @type {bigint | null} */
             let first = null;
             for (let i = li + 1; i < k; i++) {
-                const id = this.next.message++;
+                const [key] = await placing.storedKeys([path[i]]);
+                const under = parent;
+                const { id } = await placing.add(under, key, async () => {
+                    const id = this.next.message++;
+                    records.push(...await this.copyRecords(stored.get(path[i]), id, under, user));
+                    this.keyNew(records, id);
+                    return id;
+                });
                 copies.push([path[i], id]);
-                records.push(...await this.copyRecords(stored.get(path[i]), id, parent, user));
-                this.keyNew(records, id);
                 first ??= id;
                 parent = id;
             }
             if (k <= end) {
-                records.push({ kind: 'messageParent', message: path[k], user, ...(parent === null ? {} : { parent }), ...(session === null ? {} : { session }) });
-                if (parent === before) records.push({ kind: 'messagePlace', message: path[k], after: path[fi], first: false, user, ...(session === null ? {} : { session }) });
-                first ??= path[k];
+                const at = await placing.move(path[k], parent);
+                if (at === path[k] && parent === before) records.push({ kind: 'messagePlace', message: path[k], after: path[fi], first: false, user, ...(session === null ? {} : { session }) });
+                first ??= at;
             }
             if (first !== null) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, first)[0]);
-            const newEnd = k <= end ? path[end] : parent;
+            const newEnd = k <= end ? placing.survivor(path[end]) : parent;
             if (newEnd !== path[end]) {
                 records.push(newEnd === null ? { kind: 'pointerRoot', session, user, tree: p.tree, time: this.now() } : { kind: 'pointerMove', session, user, target: newEnd });
             }
-            const moved = k === li + 1 && k <= end;
-            if (replies(li) - (moved ? 1 : 0) > 0) return { roots: [], records, copies };
-            let t = li;
-            while (t - 1 >= fi && replies(t - 1) === 1) t--;
-            return { roots: [path[t]], keep: moved ? [path[k]] : [], records, copies };
+            await placing.finish();
+            return { roots, keep: [...(moved ? [path[k]] : []), ...placing.merged()], records, copies };
         });
     }
 
@@ -2534,13 +2752,16 @@ export class ChatEngine {
             const { path, fi, li } = range;
             const before = fi > 0 ? path[fi - 1] : null;
             const actorPart = { user, ...(session === null ? {} : { session }) };
+            /** @type {object[]} */
             const records = [];
+            const placing = new Placement(this, p.tree, { user, session }, records);
+            placing.deleting([path[fi]]);
             const keep = [];
             let anchor = path[fi];
             for (let i = fi; i <= li; i++) {
                 for (const c of await this.children(p.tree, path[i])) {
                     if (i < li && c === path[i + 1]) continue;
-                    records.push({ kind: 'messageParent', message: c, ...(before === null ? {} : { parent: before }), ...actorPart });
+                    if (await placing.move(c, before) !== c) continue;
                     if (before !== null) {
                         records.push({ kind: 'messagePlace', message: c, after: anchor, first: false, ...actorPart });
                         anchor = c;
@@ -2549,7 +2770,8 @@ export class ChatEngine {
                 }
             }
             if (li < path.length - 1) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, path[li + 1])[0]);
-            return { roots: [path[fi]], keep, records };
+            await placing.finish();
+            return { roots: [path[fi]], keep: [...keep, ...placing.merged()], records };
         });
     }
 
@@ -2709,8 +2931,10 @@ export class ChatEngine {
     async importChat({ tree, treeSpeaker, name, messages, metadata, actor, bookmark = true }) {
         const asStart = await this.startWriter(tree);
         const pathNodeIds = await this.serialized(tree, async () => {
+            /** @type {object[]} */
             const records = [];
             const { user } = await this.actorIds({ user: actor.user }, records);
+            const placing = new Placement(this, tree, { user, session: null }, records);
             const now = this.now();
             /** @type {bigint[]} */
             const chosen = [];
@@ -2718,7 +2942,6 @@ export class ChatEngine {
             let parent = null;
             let written = 0;
             for (const msg of messages) {
-                const level = await this.level(tree, parent);
                 const { contents: given, selected } = swipesOf(msg);
                 const contents = [];
                 for (const content of given) contents.push(await authoredContent(null, parent === null ? asStart(content, (await this.speakerFor(content, treeSpeaker))?.id ?? null) : content, null));
@@ -2726,20 +2949,17 @@ export class ChatEngine {
                 let pick = null;
                 for (const [k, content] of contents.entries()) {
                     const speaker = await this.speakerFor(content, treeSpeaker);
-                    const key = duplicateKey(content, speaker?.id ?? null);
-                    let sid = level.get(key) ?? null;
-                    if (sid === null) {
-                        sid = this.next.message++;
+                    const under = parent;
+                    const { id: sid } = await placing.add(under, Placement.keyOf(content, speaker?.id ?? null), () => {
                         const time = now + written++;
-                        records.push(...messageRecords(sid, this.encoded(content, time, speaker), { parent, owner: tree, time, session: null, user, sendKey: null }));
-                        this.keyNew(records, sid);
-                        level.set(key, sid);
-                    }
+                        return this.newMessageRecords(records, tree, under, content, speaker, { time, session: null, user, sendKey: null });
+                    });
                     if (k === selected) pick = sid;
                 }
                 parent = /** @type {bigint} */ (pick);
                 chosen.push(parent);
             }
+            await placing.finish();
             if (records.length) await this.store.commit(records);
             return this.externalIds(chosen);
         });
@@ -2774,26 +2994,6 @@ export class ChatEngine {
         const session = await this.sessionNamed(name);
         return session === null ? null : { session };
     }
-
-    /**
-     * The messages of one list (`children`) by their duplicate key, the first of each
-     * @param {bigint} tree
-     * @param {bigint | null} parent
-     * @returns {Promise<Map<string, bigint>>}
-     */
-    async level(tree, parent) {
-        const ids = await this.children(tree, parent);
-        const stored = await this.stored(ids);
-        const decoded = await this.decoded(ids.map(id => stored.get(id)));
-        /** @type {Map<string, bigint>} */
-        const byKey = new Map();
-        for (const [i, id] of ids.entries()) {
-            const key = duplicateKey(decoded[i], speakerIdOf(stored.get(id)));
-            if (!byKey.has(key)) byKey.set(key, id);
-        }
-        return byKey;
-    }
-
 
     /**
      * @param {Record<string, any>} record
