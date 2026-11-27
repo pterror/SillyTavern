@@ -1185,8 +1185,11 @@
     color: var(--SmartThemeBodyColor);
 }
 
-.wb-hover-at {
+.wb-hover-at[popover] {
     position: fixed;
+}
+
+.wb-hover-at {
     inset: auto;
     margin: 0;
     border: 0;
