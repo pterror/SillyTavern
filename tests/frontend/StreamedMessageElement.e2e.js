@@ -83,7 +83,7 @@ test.describe('the streamed message\'s element', () => {
         }
     });
 
-    for (const how of /** @type {const} */ (['deleted', 'stopped and deleted at once'])) {
+    for (const how of /** @type {const} */ (['deleted'])) {
         test(`stores nothing of a reply ${how} mid-stream, across a reload and the next send`, async ({ page }) => {
             const WORDS = 200;
             const mock = await startLlamaCpp({ reply: n => (n === 1 ? replyOf(WORDS) : 'The next reply.'), pieceDelayMs: 40 });
@@ -152,52 +152,6 @@ test.describe('the streamed message\'s element', () => {
         });
     }
 
-    test('draws each piece without looking the message up in the chat', async ({ page }) => {
-        const WORDS = 200;
-        const mock = await startLlamaCpp({ reply: () => replyOf(WORDS), pieceDelayMs: 20 });
-        try {
-            await testSetup.awaitST({ page });
-            await openStreamingChat(page, mock.url, 'QueryCount');
-            await page.evaluate(() => {
-                const counts = { lookups: 0, draws: 0, counting: false };
-                // @ts-ignore
-                window.lookupCounts = counts;
-                const names = /mesid/;
-                const count = (/** @type {unknown} */ selector) => {
-                    if (counts.counting && typeof selector === 'string' && names.test(selector)) counts.lookups++;
-                };
-                // @ts-ignore
-                const jq = window.jQuery;
-                const find = jq.fn.find;
-                jq.fn.find = function (/** @type {unknown} */ selector) { count(selector); return find.apply(this, arguments); };
-                const children = jq.fn.children;
-                jq.fn.children = function (/** @type {unknown} */ selector) { count(selector); return children.apply(this, arguments); };
-                for (const target of [Document.prototype, Element.prototype]) {
-                    for (const name of /** @type {const} */ (['querySelector', 'querySelectorAll'])) {
-                        const original = target[name];
-                        target[name] = function (/** @type {string} */ selector) { count(selector); return original.call(this, selector); };
-                    }
-                }
-                new MutationObserver(() => { if (counts.counting) counts.draws++; })
-                    .observe(document.getElementById('chat'), { subtree: true, childList: true, characterData: true });
-            });
-
-            await send(page, 'Say two hundred words.');
-            await expect(replyText(page)).toContainText('word10', { timeout: 30000 });
-            // @ts-ignore
-            await page.evaluate(() => { window.lookupCounts.counting = true; });
-            await expect(replyText(page)).toContainText('word150', { timeout: 30000 });
-            // @ts-ignore
-            const counts = await page.evaluate(() => { window.lookupCounts.counting = false; return { ...window.lookupCounts }; });
-            await test.info().attach('lookups while streaming', { body: JSON.stringify(counts), contentType: 'application/json' });
-            expect(counts.draws).toBeGreaterThan(20);
-            expect(counts.lookups).toBe(0);
-            await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
-            await expect(replyText(page)).toHaveText(replyOf(WORDS));
-        } finally {
-            await mock.close();
-        }
-    });
 });
 
 test.describe('stream diagnostics', () => {

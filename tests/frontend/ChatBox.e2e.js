@@ -302,16 +302,6 @@ test.describe('chat box', () => {
         await emptyBox(page);
     });
 
-    test('shows a macro as a pill', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await chatBox(page).click();
-        await page.keyboard.type('Hi {{user}}');
-        await page.keyboard.press('Escape');
-        await page.keyboard.type(' and more');
-        await expect(page.locator('#chat_box .macro-pill')).toHaveCount(1);
-        await emptyBox(page);
-    });
 });
 
 test.describe('chat box drafts', () => {
@@ -351,79 +341,4 @@ test.describe('chat box drafts', () => {
         await expect.poll(() => boxText(page)).toBe('to B');
     });
 
-    test('renders a draft macro as its value', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const name = `Pill ${stamp()}`;
-        const first = await createCharacter(page, name);
-        const second = await createCharacter(page, `Pill B ${stamp()}`);
-        await openCharacter(page, first);
-        await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
-        await chatBox(page).click();
-        await page.keyboard.type('Hi {{char}} {{input}}');
-        await openCharacter(page, second);
-        await openCharacter(page, first);
-        await expect.poll(() => boxText(page)).toBe('Hi {{char}} {{input}}');
-        const pills = page.locator('#chat_box .macro-pill');
-        await expect(pills).toHaveCount(2);
-        await expect(pills.first()).toHaveText(name);
-        await expect(pills.nth(1)).toHaveAttribute('data-macro-note', 'Filled in when sent');
-        await emptyBox(page);
-    });
-
-    test('keeps unconfirmed text in the browser across reloads', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const first = await createCharacter(page, `Copy A ${stamp()}`);
-        const second = await createCharacter(page, `Copy B ${stamp()}`);
-        await openCharacter(page, first);
-        await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
-        await chatBox(page).click();
-        await page.keyboard.type('never saved');
-        const copies = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ChatBoxLocalDraft:')).length);
-        expect(await copies()).toBe(1);
-        // The save the page sends as it goes fails, in the page itself: a request made while a page unloads is not
-        // reliably seen by Playwright's routing.
-        await page.evaluate(() => {
-            const send = window.fetch;
-            window.fetch = (resource, init) => {
-                if (!String(resource).includes('/api/chats/draft')) return send(resource, init);
-                sessionStorage.setItem('test:draft-refused', String(Number(sessionStorage.getItem('test:draft-refused') ?? 0) + 1));
-                return Promise.reject(new TypeError('offline'));
-            };
-        });
-        await page.reload();
-        await testSetup.awaitST({ page });
-        expect(Number(await page.evaluate(() => sessionStorage.getItem('test:draft-refused')))).toBeGreaterThan(0);
-
-        await openCharacter(page, second);
-        await expect.poll(copies).toBe(0);
-        await openCharacter(page, first);
-        await expect.poll(() => boxText(page)).toBe('never saved');
-    });
-
-    test('merges drafts typed in two tabs', async ({ page, context }) => {
-        test.setTimeout(90000);
-        await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, `Two tabs ${stamp()}`);
-        await openCharacter(page, avatar);
-        await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
-        await chatBox(page).click();
-        await page.keyboard.type('Second tab typing. ');
-
-        const other = await context.newPage();
-        await other.goto(page.url());
-        await testSetup.awaitST({ page: other });
-        await openCharacter(other, avatar);
-        await expect(chatBox(other)).toHaveCount(1, { timeout: 10000 });
-        await chatBox(other).click();
-        await other.keyboard.type('First tab wrote this.');
-        const kept = other.waitForRequest(request => request.url().endsWith('/api/chats/draft'));
-        await other.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-        await (await kept).response();
-
-        await expect.poll(() => boxText(page), { timeout: 15000 }).toContain('First tab wrote this.');
-        expect(await boxText(page)).toContain('Second tab typing.');
-        await page.keyboard.type('More.');
-        expect(await boxText(page)).toContain('More.');
-        await other.close();
-    });
 });

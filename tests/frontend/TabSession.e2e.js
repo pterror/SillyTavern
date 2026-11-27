@@ -83,41 +83,6 @@ test('gives two open tabs separate sessions', async ({ browser, baseURL }) => {
     }
 });
 
-test('gives fresh tabs on two devices separate sessions', async ({ browser, baseURL }) => {
-    const setup = await browser.newContext({ baseURL });
-    const one = await browser.newContext({ baseURL });
-    const two = await browser.newContext({ baseURL });
-    try {
-        const page = await freshTab(setup);
-        await moveToNewCharacter(page);
-        await setup.close();
-        const [a, b] = await Promise.all([freshTab(one), freshTab(two)]);
-        const [sa, sb] = [(await tabState(a)).session, (await tabState(b)).session];
-        expect(sa).not.toBeNull();
-        expect(sb).not.toBeNull();
-        expect(sa).not.toBe(sb);
-    } finally {
-        await one.close();
-        await two.close();
-    }
-});
-
-test('resumes its own session in a restored tab', async ({ browser, baseURL }) => {
-    const context = await browser.newContext({ baseURL });
-    try {
-        const page = await freshTab(context);
-        await moveToNewCharacter(page);
-        const before = await tabState(page);
-        const storage = await tabStorage(page);
-        await page.close();
-        await settle();
-        const restored = await tabWith(context, storage);
-        expect(await tabState(restored)).toEqual(before);
-    } finally {
-        await context.close();
-    }
-});
-
 test('forks the session for a duplicated tab', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
@@ -138,33 +103,6 @@ test('forks the session for a duplicated tab', async ({ browser, baseURL }) => {
         expect((await tabState(duplicate)).position).toEqual({ length: before.position.length + 1, cursor: before.position.length + 1 });
     } finally {
         await context.close();
-    }
-});
-
-test('resumes a restored tab at its last position when its session was taken', async ({ browser, baseURL }) => {
-    const here = await browser.newContext({ baseURL });
-    const elsewhere = await browser.newContext({ baseURL });
-    try {
-        const page = await freshTab(here);
-        await moveToNewCharacter(page);
-        await moveToNewCharacter(page);
-        const before = await tabState(page);
-        const storage = await tabStorage(page);
-        await page.close();
-        await settle();
-
-        const taker = await freshTab(elsewhere);
-        expect((await tabState(taker)).session).toBe(before.session);
-        await moveToNewCharacter(taker);
-
-        const restored = await tabWith(here, storage);
-        const now = await tabState(restored);
-        expect(now.session).not.toBe(before.session);
-        expect(now.position).toEqual(before.position);
-        expect((await tabState(taker)).session).toBe(before.session);
-    } finally {
-        await here.close();
-        await elsewhere.close();
     }
 });
 

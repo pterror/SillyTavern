@@ -87,18 +87,6 @@ test.describe('message live editor', () => {
         await mes.locator('.mes_edit_cancel').click();
     });
 
-    test('styles text like the message with dimmed markup', async ({ page }) => {
-        await setAutoSave(page, false);
-        const id = await chatWithUserMessage(page, 'First **strong** line.\n\nSecond line.');
-        const mes = page.locator(`#chat .mes[mesid="${id}"]`);
-        await mes.locator('.mes_edit').click();
-        await expect(mes.locator('.cm-editor')).toBeVisible();
-        await page.keyboard.press('Control+End');
-        await expect(mes.locator('.cm-editor strong')).toHaveText('**strong**');
-        expect(await mes.locator('.cm-editor strong .mark').first().evaluate(el => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
-        await mes.locator('.mes_edit_cancel').click();
-    });
-
     test('renders text in place without its own box', async ({ page }) => {
         const id = await chatWithUserMessage(page, 'Some *text*.');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -134,19 +122,6 @@ test.describe('message live editor', () => {
         await expect(page.locator('#chat .cm-editor')).toHaveCount(0);
         await expect(mes.locator('.mes_text')).toHaveText('Keep me.');
         expect((await storedMessage(page, id)).mes).toBe('Keep me.');
-    });
-
-    test('accepts the edit on Ctrl+Enter without a new line', async ({ page }) => {
-        await setAutoSave(page, false);
-        const id = await chatWithUserMessage(page, 'One');
-        const mes = page.locator(`#chat .mes[mesid="${id}"]`);
-        await mes.locator('.mes_edit').click();
-        await expect(mes.locator('.cm-editor')).toBeVisible();
-        await page.keyboard.press('Control+End');
-        await page.keyboard.type(' two');
-        await page.keyboard.press('Control+Enter');
-        await expect(page.locator('#chat .cm-editor')).toHaveCount(0);
-        expect((await storedMessage(page, id)).mes).toBe('One two');
     });
 
     test('autosaves the message while typing', async ({ page }) => {

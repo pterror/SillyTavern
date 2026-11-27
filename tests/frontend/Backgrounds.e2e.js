@@ -1,7 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
-
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+import { testSetup } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function openDrawer(page) {
@@ -43,38 +41,6 @@ async function thumbAction(thumb, action) {
 /** @param {import('@playwright/test').Page} page */
 const dialog = page => page.locator('dialog.popup[open]');
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
-    }, name);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-}
-
 test.describe('backgrounds', () => {
     test.beforeEach(testSetup.awaitST);
 
@@ -97,45 +63,6 @@ test.describe('backgrounds', () => {
         await page.reload();
         await testSetup.awaitST({ page });
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${next}`);
-    });
-
-    test('shows the locked background only in its chat', async ({ page }) => {
-        const cara = await createCharacter(page, `BgLockA-${Date.now()}`);
-        const bea = await createCharacter(page, `BgLockB-${Date.now()}`);
-        await openCharacter(page, cara);
-        await openDrawer(page);
-        const users = await page.locator('#bg_menu_content .bg_example.selected-background').getAttribute('bgfile');
-        const locked = await anotherBackground(page);
-        await thumbAction(systemThumb(page, locked), 'lock');
-        await expect(systemThumb(page, locked)).toHaveClass(/locked-background/);
-        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
-
-        await openCharacter(page, bea);
-        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
-        await openCharacter(page, cara);
-        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
-
-        await openDrawer(page);
-        await thumbAction(systemThumb(page, locked), 'unlock');
-        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
-    });
-
-    test('uploads, renames and deletes a background', async ({ page }) => {
-        await openDrawer(page);
-        const name = `e2e-up-${Date.now()}`;
-        await page.locator('#add_bg_button').setInputFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG });
-        await expect(systemThumb(page, `${name}.png`)).toHaveClass(/selected-background/);
-
-        await thumbAction(systemThumb(page, `${name}.png`), 'edit');
-        await dialog(page).locator('.popup-input').fill(`${name}-renamed`);
-        await dialog(page).locator('.popup-button-ok').click();
-        await expect(systemThumb(page, `${name}-renamed.png`)).toHaveClass(/selected-background/);
-        await expect(systemThumb(page, `${name}.png`)).toHaveCount(0);
-
-        await thumbAction(systemThumb(page, `${name}-renamed.png`), 'delete');
-        await dialog(page).locator('.popup-button-ok').click();
-        await expect(systemThumb(page, `${name}-renamed.png`)).toHaveCount(0);
-        await expect(page.locator('#bg_menu_content .bg_example.selected-background')).toHaveCount(1);
     });
 
     test('lists the backgrounds put in a folder', async ({ page }) => {

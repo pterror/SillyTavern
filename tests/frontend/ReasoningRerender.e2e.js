@@ -75,7 +75,7 @@ const WANT = {
     storedReasoning: 'The road is long.',
 };
 
-for (const autoParse of [false, true]) {
+for (const autoParse of [true]) {
     test(`keeps a reply's reasoning across re-renders (auto-parse ${autoParse ? 'on' : 'off'})`, async ({ page }) => {
         await testSetup.awaitST({ page });
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

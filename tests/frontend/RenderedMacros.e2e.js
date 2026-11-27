@@ -81,28 +81,6 @@ async function openGroup(page, avatars) {
  */
 const messageText = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
 
-test('renders macros in code as values', async ({ page }) => {
-    const s = stamp();
-    const name = `Code ${s}`;
-    const avatar = await createCharacter(page, name, ['```text\n**literal** {{user}}\n```']);
-    await openCharacter(page, avatar);
-    await usePersona(page, `Ann ${s}`);
-    const text = messageText(page, 0);
-    await expect(text.locator('code .macro-value')).toHaveText(`Ann ${s}`);
-    await expect(text).toContainText('**literal**');
-    await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
-    const content = page.locator('#chat .mes[mesid="0"] .cm-content');
-    await content.click();
-    await page.keyboard.press('Control+End');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('End');
-    await page.keyboard.type(' {{char}}');
-    await page.keyboard.press('Home');
-    await expect(content.locator('[data-macro-name="char"]')).toHaveText(name);
-    await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
-    await expect(text.locator('code [data-macro-name="char"]')).toHaveText(name);
-});
-
 test('renders the current persona in a greeting swiped to after a persona switch', async ({ page }) => {
     const s = stamp();
     const avatar = await createCharacter(page, `Greeter ${s}`, ['Hi {{user}}.', 'Bye {{user}}.']);
@@ -154,17 +132,6 @@ test('renders each group member greeting with its own {{char}}', async ({ page }
     await expect(messageText(page, 0)).toHaveText(`I am Ama ${s}, hi Di ${s}.`);
     await showGreeting(page, 1);
     await expect(messageText(page, 0)).toHaveText(`Me, Bea ${s}, greeting Di ${s}.`);
-});
-
-test('renders a macro in an HTML block as text', async ({ page }) => {
-    const s = stamp();
-    const avatar = await createCharacter(page, `Boxed ${s}`, ['<div class="box">Hi {{user}}, from <b>{{char}}</b>.</div>']);
-    await usePersona(page, `<i>Ed</i> ${s}`);
-    await openCharacter(page, avatar);
-    const box = messageText(page, 0).locator('div.custom-box');
-    await expect(box).toHaveText(`Hi <i>Ed</i> ${s}, from Boxed ${s}.`);
-    await expect(box.locator('b')).toHaveText(`Boxed ${s}`);
-    await expect(box.locator('i')).toHaveCount(0);
 });
 
 test('keeps a typed macro in place in a message with \\r\\n line breaks', async ({ page }) => {

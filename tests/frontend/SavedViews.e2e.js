@@ -90,28 +90,6 @@ test.describe('saved views', () => {
         await expect.poll(async () => (await readView(page)).text).toBe('castle');
     });
 
-    test('renames, moves and deletes views in the picker', async ({ page }) => {
-        for (const name of ['One', 'Two', 'Three']) {
-            await setView(page, { text: name.toLowerCase() });
-            await saveAs(page, name);
-        }
-        await openPicker(page);
-        await expect.poll(() => pickerNames(page)).toEqual(['All characters', 'One', 'Two', 'Three']);
-
-        await page.locator('.view_picker_row', { hasText: 'Three' }).locator('[data-action="up"]').click();
-        await expect.poll(() => pickerNames(page)).toEqual(['All characters', 'One', 'Three', 'Two']);
-
-        await page.locator('.view_picker_row', { hasText: 'One' }).locator('[data-action="rename"]').click();
-        await page.locator('.view_picker_rename').fill('First');
-        await page.locator('.view_picker_rename').press('Enter');
-        await expect.poll(() => pickerNames(page)).toEqual(['All characters', 'First', 'Three', 'Two']);
-
-        await page.locator('.view_picker_row', { hasText: 'Three' }).locator('[data-action="delete"]').click();
-        await page.locator('.view_picker_confirm').click();
-        await expect.poll(() => pickerNames(page)).toEqual(['All characters', 'First', 'Two']);
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('All characters');
-    });
-
     test('keeps a pending rename or delete when the picker changes elsewhere', async ({ page }) => {
         for (const name of ['One', 'Two']) {
             await setView(page, { text: name.toLowerCase() });

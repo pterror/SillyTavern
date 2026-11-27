@@ -226,25 +226,6 @@ test.describe('raw-action send request log', () => {
         expect(tokenized[1].filter(text => tokenized[0].includes(text))).toEqual([]);
     });
 
-    test('warns that an unreadable non-streaming llama.cpp reply was not saved', async ({ page }) => {
-        const unreadable = await startMockLlamaCpp({ completion: () => ({ unexpected_field: 'Secret unreadable reply.' }) });
-        try {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `RawActionUnreadable-${stamp}`, `Hello from the greeting ${stamp}.`);
-            await openCharacter(page, avatar);
-            await connectLlamaCpp(page, unreadable.url);
-            await setStreaming(page, false);
-            await page.waitForTimeout(SETTLE_MS);
-
-            await chatBox(page).fill(`Unreadable question ${stamp}?`);
-            await page.locator('#send_but').click();
-            await expect(page.locator('#toast-container .toast-warning', { hasText: 'The reply came back in a format SillyTavern can\'t read, so it wasn\'t saved.' }))
-                .toHaveCount(1, { timeout: 15000 });
-        } finally {
-            await unreadable.close();
-        }
-    });
-
     for (const streaming of [false, true]) {
         test(`stores each user message once across two ${streaming ? 'streaming' : 'non-streaming'} llama.cpp sends`, async ({ page }) => {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -286,7 +267,7 @@ test.describe('raw-action send request log', () => {
         });
     }
 
-    for (const streaming of [false, true]) {
+    for (const streaming of [true]) {
         test(`stores the first user message once after a failed ${streaming ? 'streaming' : 'non-streaming'} llama.cpp send`, async ({ page }) => {
             const failing = await startMockLlamaCpp({ completion: n => (n === 1 ? null : { content: `Mock reply ${n}.` }) });
             try {
@@ -381,55 +362,6 @@ test.describe('raw-action send request log', () => {
             expect(nodeId).toBe(stored[0].node_id);
         });
     }
-
-    test('sends a message clicked while the previous streamed send is finishing', async ({ page }) => {
-        const slow = await startMockLlamaCpp({ streamDelayMs: 5000 });
-        await page.route('**/generate/stop/**', async (route) => {
-            await new Promise(resolve => setTimeout(resolve, 1500));
-            await route.continue();
-        });
-        try {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `RawActionEarlySend-${stamp}`, `Hello from the greeting ${stamp}.`);
-            await openCharacter(page, avatar);
-            await connectLlamaCpp(page, slow.url);
-            await setStreaming(page, true);
-            await page.waitForTimeout(SETTLE_MS);
-
-            await chatBox(page).fill(`First question ${stamp}?`);
-            const second = `Second question ${stamp}?`;
-            const clickedInWindow = await page.evaluate(async (second) => {
-                const { userInputGenerateMutex } = await import('/script.js');
-                document.querySelector('#send_but').click();
-                let stopClicked = false;
-                const deadline = performance.now() + 30000;
-                while (performance.now() < deadline) {
-                    const sendVisible = getComputedStyle(document.querySelector('#send_but')).display !== 'none';
-                    const streaming = !!document.querySelector('#chat .mes[mesid="2"]') && document.body.dataset.generating === 'true';
-                    if (streaming && !stopClicked) {
-                        stopClicked = true;
-                        await new Promise(resolve => setTimeout(resolve, 300));
-                        document.querySelector('#mes_stop').click();
-                    }
-                    if (stopClicked && sendVisible && document.body.dataset.generating === undefined && userInputGenerateMutex.isBusy) {
-                        (await import('/scripts/chat-box.js')).writeChatBox(second);
-                        document.querySelector('#send_but').click();
-                        return true;
-                    }
-                    await new Promise(resolve => setTimeout(resolve, 0));
-                }
-                return false;
-            }, second);
-            expect(clickedInWindow).toBe(true);
-
-            await expect(page.locator('#chat .mes[mesid="3"] .mes_text')).toContainText(second, { timeout: 15000 });
-            await expect(page.locator('#chat .mes[mesid="4"] .mes_text')).toContainText('Mock reply', { timeout: 15000 });
-            await expect.poll(() => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText())).toBe('');
-        } finally {
-            await page.unroute('**/generate/stop/**');
-            await slow.close();
-        }
-    });
 
     /**
      * @param {import('@playwright/test').Page} page

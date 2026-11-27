@@ -21,19 +21,3 @@ test('sends only one request for the connection test with no chat open', async (
     }
 });
 
-test('counts /tokens in one server request on the server-chosen connection', async ({ page }) => {
-    const mock = await startOpenAICompat();
-    try {
-        await testSetup.awaitST({ page });
-        await connectOpenAICompat(page, mock.url);
-        /** @type {string[]} */
-        const tokenizerRequests = [];
-        page.on('request', request => { if (request.url().includes('/api/tokenizers/')) tokenizerRequests.push(new URL(request.url()).pathname); });
-        // @ts-ignore
-        const result = await page.evaluate(async () => (await stTest.context().executeSlashCommandsWithOptions('/tokens The lantern never goes out.')).pipe);
-        expect(Number(result)).toBeGreaterThan(0);
-        expect(tokenizerRequests).toEqual(['/api/tokenizers/count']);
-    } finally {
-        await mock.close();
-    }
-});

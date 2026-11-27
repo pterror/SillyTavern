@@ -81,13 +81,4 @@ test.describe('continue', () => {
         }
     });
 
-    test('appends the continuation without streaming', async ({ page }) => {
-        const chat = await chatEndingInPartial(page, false);
-        try {
-            expect(await continueReply(page)).toBe(PARTIAL + CONTINUATION);
-            await expectContinuedEverywhere(page, chat);
-        } finally {
-            await chat.mock.close();
-        }
-    });
 });

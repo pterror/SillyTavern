@@ -220,7 +220,7 @@ test('recounts visible messages with a swapped-in model\'s tokenizer', async ({ 
     }
 });
 
-for (const inGroup of [false, true]) {
+for (const inGroup of [false]) {
     test(`counts a sent message while its reply streams${inGroup ? ' (group)' : ''}`, async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');

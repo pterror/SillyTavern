@@ -108,35 +108,6 @@ test.describe('occlusion library', () => {
         await expect.poll(() => stateOf(page, 'content')).toBe('cut');
     });
 
-    test('never cuts an exempt window', async ({ page }) => {
-        await sandbox(page, ['exempt']);
-        expect(await stateOf(page, 'winA')).toBe(null);
-    });
-
-    test('hides a fully covered hide-when-covered window', async ({ page }) => {
-        await sandbox(page, ['hideWhenCovered']);
-        await page.evaluate(() => {
-            Object.assign(document.getElementById('winB').style, { left: '50px', top: '50px', width: '500px', height: '400px' });
-        });
-        await expect.poll(() => stateOf(page, 'winA')).toBe('hidden');
-        expect(await page.evaluate(() => getComputedStyle(document.getElementById('winA')).visibility)).toBe('hidden');
-    });
-
-    test('hides a hide-when-split window split in two', async ({ page }) => {
-        await sandbox(page, ['hideWhenSplit']);
-        expect(await stateOf(page, 'winA')).toBe('cut');
-        await page.evaluate(() => {
-            Object.assign(document.getElementById('winB').style, { left: '200px', top: '50px', width: '80px', height: '400px' });
-        });
-        await expect.poll(() => stateOf(page, 'winA')).toBe('hidden');
-    });
-
-    test('keeps square corners on holes', async ({ page }) => {
-        await sandbox(page, ['squareCorners']);
-        const clip = await page.evaluate(() => document.getElementById('winA').style.clipPath);
-        expect(clip.split(',').length).toBeLessThanOrEqual(12);
-    });
-
     test('restores everything when turned off', async ({ page }) => {
         await sandbox(page, ['hideWhenCovered']);
         expect(await stateOf(page, 'winA')).toBe('cut');

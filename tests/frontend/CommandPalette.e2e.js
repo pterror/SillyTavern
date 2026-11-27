@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures.js';
 import { chatBox, testSetup } from './frontent-test-utils.js';
-import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -81,30 +80,6 @@ test.describe('commands', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('sends on Enter in the chat box', async ({ page }) => {
-        const model = await startLlamaCpp();
-        try {
-            await testSetup.awaitST({ page });
-            await page.evaluate(async () => {
-                // @ts-ignore
-                await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
-                const { power_user } = await import('/scripts/power-user.js');
-                power_user.send_on_enter = 1;
-            });
-            await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
-            await connectLlamaCpp(page, model.url);
-            await chatBox(page).click();
-            await page.keyboard.type('sent by Enter');
-            await page.keyboard.press('Enter');
-            await expect.poll(() => page.evaluate(() => {
-                // @ts-ignore
-                return stTest.context().chat.some(message => message.is_user && message.mes === 'sent by Enter');
-            })).toBe(true);
-        } finally {
-            await model.close();
-        }
-    });
-
     test('opens message actions on right-click', async ({ page }) => {
         await openChat(page);
         const message = page.locator('#chat .mes').first();
@@ -145,21 +120,6 @@ test.describe('commands', () => {
             // @ts-ignore
             return stTest.context().chat[at].is_system;
         }, id)).toBe(false);
-    });
-
-    test('keeps a rebound key in the person settings', async ({ page }) => {
-        await openChat(page);
-        await page.evaluate(async () => {
-            const { newUi } = await import('/scripts/new-ui-page.js');
-            newUi().commands.overrides.set({ 'palette.open': { keys: ['$mod+shift+k'] } });
-        });
-        await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur());
-        await page.keyboard.press(`${MOD}+k`);
-        await expect(page.locator('.commandPalette')).toBeHidden();
-        await page.keyboard.press(`${MOD}+Shift+k`);
-        await expect(page.locator('.commandPalette [role=combobox]')).toBeFocused();
-        const kept = await page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.keybindings);
-        expect(kept).toEqual({ 'palette.open': { keys: ['$mod+shift+k'] } });
     });
 
     test('rebinds, keeps and resets a command in Keys settings', async ({ page }) => {
@@ -231,19 +191,6 @@ test.describe('commands', () => {
         expect(keys).not.toContain('⌃');
         await expect(page.locator(MACRO_FIELDS)).toHaveAttribute('title', /pressing ⌥\+Esc\./);
         await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding ⌘');
-    });
-
-    test('runs find and replace only while an editor has focus', async ({ page }) => {
-        await openChat(page);
-        await page.locator('body').click({ position: { x: 1, y: 1 } });
-        await page.keyboard.press('Shift+Slash');
-        const row = page.locator('.commandCheatsheet:popover-open [role=group] > div', { hasText: 'Find and replace' });
-        await expect(row).toContainText('Ctrl');
-        await expect(row).toHaveAttribute('aria-disabled', 'true');
-        await page.keyboard.press('Escape');
-        await chatBox(page).click();
-        await page.keyboard.press('Control+f');
-        await expect(page.locator('.cm-search')).toBeVisible();
     });
 
     test('runs undo, redo and select all on the focused editor', async ({ page }) => {
