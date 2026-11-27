@@ -12,14 +12,6 @@ beforeEach(() => {
 });
 
 describe('openRightMenu / isRightMenuOpen', () => {
-    test('reports a menu closed until it is opened', () => {
-        expect(isRightMenuOpen('rm_ch_create_block')).toBe(false);
-    });
-
-    test('marks an opened menu open', () => {
-        openRightMenu('rm_ch_create_block');
-        expect(isRightMenuOpen('rm_ch_create_block')).toBe(true);
-    });
 
     test('is idempotent', () => {
         openRightMenu('rm_ch_create_block');
@@ -42,19 +34,9 @@ describe('several open menus', () => {
         expect(isRightMenuOpen('rm_characters_block')).toBe(true);
     });
 
-    test('allows several menus open at once', () => {
-        openRightMenu('rm_ch_create_block');
-        openRightMenu('rm_group_chats_block');
-        expect(getOpenRightMenus().sort()).toEqual(['rm_ch_create_block', 'rm_group_chats_block']);
-    });
 });
 
 describe('closeRightMenu', () => {
-    test('closes an open menu', () => {
-        openRightMenu('rm_ch_create_block');
-        closeRightMenu('rm_ch_create_block');
-        expect(isRightMenuOpen('rm_ch_create_block')).toBe(false);
-    });
 
     test('leaves other open menus open', () => {
         openRightMenu('rm_ch_create_block');

@@ -24,6 +24,7 @@ assert.equal(
 assert.equal(substituteParams('{{group}}', { name1: 'Alice', name2: 'Bob', group: 'Explicit Group' }), 'Explicit Group');
 
 assert.equal(substituteParams('{{original}} / {{original}}', { original: 'ORIG' }), 'ORIG / ');
+assert.equal(substituteParams('{{original}}'), '');
 
 assert.equal(
     substituteParams('{{description}} says {{personality}}', {

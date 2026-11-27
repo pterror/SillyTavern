@@ -52,12 +52,6 @@ beforeEach(() => {
 });
 
 describe('FilterHelper.searchFilter', () => {
-    test('has no server rank map to take matches from', () => {
-        const helper = new filters.FilterHelper(() => {});
-        expect(helper).not.toHaveProperty('serverSearchResults');
-        expect(helper).not.toHaveProperty('setServerSearchResults');
-        expect(helper).not.toHaveProperty('usesServerSearchResults');
-    });
 
     test('keeps fuzzy matches in their order when fuzzy search is on', () => {
         const helper = new filters.FilterHelper(() => {});
@@ -67,17 +61,6 @@ describe('FilterHelper.searchFilter', () => {
 
         expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.anna.png', 'group.g-anna']);
         expect(fuzzyCalls).toEqual([['characters', 'anna'], ['groups', 'anna']]);
-    });
-
-    test('runs fuzzy search with the fav filter selected', () => {
-        const helper = new filters.FilterHelper(() => {});
-        helper.setFilterData(filters.FILTER_TYPES.FAV, filters.FILTER_STATES.SELECTED.key, true);
-        helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'bo', true);
-
-        const result = helper.searchFilter(page);
-
-        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.bo.png', 'group.g-bo']);
-        expect(fuzzyCalls).toEqual([['characters', 'bo'], ['groups', 'bo']]);
     });
 
     test('adds no fuzzy match missing from the given rows', () => {

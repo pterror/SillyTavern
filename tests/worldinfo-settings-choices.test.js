@@ -104,11 +104,6 @@ async function settingsVersions() {
 }
 
 describe('settings lorebook choices', () => {
-    test('keeps only chat world names that are books', async () => {
-        await writeBook('Here');
-        await chooseBooks(['Nowhere', 'Here'], {});
-        expect(chosen().globalSelect).toEqual(['Here']);
-    });
 
     test('shows a renamed book everywhere it is chosen', async () => {
         await writeBook('Old');

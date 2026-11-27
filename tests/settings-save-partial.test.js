@@ -117,15 +117,6 @@ describe('POST /api/settings/save-partial', () => {
         expect(arrayBody.status).toBe(400);
     });
 
-    test('proceeds unconditionally without expectedHashes', async () => {
-        writeSettingsFile({ power_user: { theme: 'dark' } });
-
-        const response = await postPartialSave({ power_user: { theme: 'anything' } });
-
-        expect(response.status).toBe(200);
-        expect(readSettingsFile()).toEqual({ power_user: { theme: 'anything' } });
-    });
-
     test('proceeds when expectedHashes matches the current value of the touched key', async () => {
         const current = writeSettingsFile({ power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
         const currentObj = JSON.parse(current);

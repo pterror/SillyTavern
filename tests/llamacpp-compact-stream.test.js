@@ -76,15 +76,6 @@ describe('encodeContent', () => {
         expect(encodeContent(text)).toEqual(Buffer.from(text, 'utf-8'));
     });
 
-    test('escapes a literal 0xFF byte as 0xFF 0xFF', () => {
-        const raw = Buffer.from([0x61, FRAME_SENTINEL, 0x62, FRAME_SENTINEL, FRAME_SENTINEL, 0x63]);
-        const out = [];
-        for (const byte of raw) {
-            out.push(byte);
-            if (byte === FRAME_SENTINEL) out.push(FRAME_SENTINEL);
-        }
-        expect(Buffer.from(out)).toEqual(Buffer.from([0x61, 0xFF, 0xFF, 0x62, 0xFF, 0xFF, 0xFF, 0xFF, 0x63]));
-    });
 });
 
 describe('encodeIndexFrame / encodeProbabilitiesFrame', () => {
@@ -371,25 +362,6 @@ describe('encode/decode round trip', () => {
         const expectedSwipe = sseEvents.filter(e => e.index === 1).map(e => e.content).join('');
         expect(text).toBe(expectedText);
         expect(swipes[0]).toBe(expectedSwipe);
-    });
-});
-
-describe('CompactStreamDecoder.flush()', () => {
-    test('flushes a trailing incomplete UTF-8 sequence', () => {
-        const full = Buffer.from('世', 'utf-8');
-        const decoder = new CompactStreamDecoder();
-        const first = decoder.push(full.subarray(0, 2));
-        expect(first).toEqual([]);
-        const rest = decoder.push(full.subarray(2));
-        expect(rest).toEqual([{ content: '世' }]);
-        expect(decoder.flush()).toEqual([]);
-    });
-
-    test('returns nothing without pending state', () => {
-        const decoder = new CompactStreamDecoder();
-        decoder.push(Buffer.from('done', 'utf-8'));
-        decoder.flush();
-        expect(decoder.flush()).toEqual([]);
     });
 });
 

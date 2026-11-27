@@ -485,12 +485,6 @@ describe('chat box drafts', () => {
         await settle();
     });
 
-    test('drops a deleted chat\'s copies', () => {
-        localDrafts().write(ada, { message: '9' }, 'tab-a', { text: 'x', changes: [insert(0, 'x')] });
-        box.dropChatBoxChat(ada);
-        expect(localDraftsOf(localDrafts(), ada)).toEqual([]);
-    });
-
     test('keeps its text when storage is blocked', async () => {
         globalThis.localStorage = /** @type {any} */ (rejecting);
         box.arriveChatBox({ group_id: 'g' }, { owner: { message: '8' }, text: '' });

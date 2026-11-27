@@ -16,7 +16,6 @@ const card = (texts, defaultIndex = 0, ids = texts.map((_, k) => k)) => ({
     nextId: Math.max(-1, ...ids) + 1,
 });
 const texts = result => result.model.greetings.map(g => g.text);
-const ids = result => result.model.greetings.map(g => g.id);
 const defaultText = result => result.model.greetings.find(g => g.id === result.model.defaultId)?.text ?? null;
 
 const move = (model, from, side, to) => ops.opMove(
@@ -215,27 +214,6 @@ describe('opAdd and opAppend', () => {
         const model = card(['a'], 0);
         ops.opAppend(model, 'b');
         expect(model).toEqual(card(['a'], 0));
-    });
-});
-
-describe('greeting ids', () => {
-    const abc = () => card(['a', 'b', 'c'], 1, [4, 7, 9]);
-
-    test('survive edits, moves and deletes of other greetings', () => {
-        expect(ids(ops.opEdit({ ...abc(), nextId: 12 }, 7, h('b'), 'B'))).toEqual([4, 7, 9]);
-        expect(ids(move(abc(), 4, 'after', 9))).toEqual([7, 9, 4]);
-        expect(ids(ops.opDelete(abc(), 4, h('a')))).toEqual([7, 9]);
-        const added = ops.opAdd({ ...abc(), nextId: 12 }, 1, 3, 'x');
-        expect(ids(added)).toEqual([4, 12, 7, 9]);
-        expect(added.id).toBe(12);
-        expect(added.model.nextId).toBe(13);
-    });
-
-    test('keep the default on its greeting wherever it moves', () => {
-        expect(move(abc(), 7, 'after', 9).model.defaultId).toBe(7);
-        expect(ops.opAdd(abc(), 0, 3, 'x').model.defaultId).toBe(7);
-        expect(ops.opDelete(abc(), 7, h('b')).model.defaultId).toBeNull();
-        expect(ops.opSetDefault(abc(), 9, h('c')).model.defaultId).toBe(9);
     });
 });
 

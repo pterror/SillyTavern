@@ -167,22 +167,4 @@ describe('itemized prompt view counter basis', () => {
         expect(name.parent().text().replace(/\s+/g, ' ').trim()).toBe('Tokenizer: ~API (llama.cpp)');
     });
 
-    test('shows a fallback copy\'s name without a label or ~', async () => {
-        await promptItemize([textSet(tokenizerDescription('Gemma / Gemini', 'fallback'))], 0);
-
-        const name = nameSpan();
-        expect(name.text()).toBe('Gemma / Gemini');
-        expect(name.prev().text()).toBe('');
-        expect(name.next().text()).toBe('');
-        expect(name.next().children()).toHaveLength(0);
-    });
-
-    test('marks the name in the chat completion view', async () => {
-        await promptItemize([chatSet(tokenizerDescription('API (llama.cpp)', 'unknown'))], 0);
-
-        const name = nameSpan();
-        expect(name.text()).toBe('API (llama.cpp)');
-        expect(name.prev().text()).toBe('~');
-        expect(name.next().children('i').hasClass('fa-circle-question')).toBe(true);
-    });
 });

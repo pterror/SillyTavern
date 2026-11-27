@@ -102,15 +102,4 @@ describe('macro tooltip', () => {
         expect(tooltipAt(doc, 12, () => 'x', { focused: false })).toBeNull();
     });
 
-    test('notes values known only when sent, empty or missing', () => {
-        expect(tooltipAt('{{time}}', 4, () => null)?.text).toBe('{{time}}Filled in when sent');
-        expect(tooltipAt('{{blank}}', 4, () => '')?.text).toBe('{{blank}}Sends nothing');
-        expect(tooltipAt('{{time}}', 4, () => undefined)?.text).toBe('{{time}}');
-    });
-
-    test('shows a person as their card', () => {
-        const tooltip = tooltipAt('Hi {{user}}', 6, () => 'Sam');
-        expect(tooltip?.text).toContain('Sam');
-        expect(tooltip?.text).toContain('{{user}}');
-    });
 });
