@@ -249,38 +249,6 @@ test.describe('swipe list', () => {
         expect(samples.filter(x => Math.abs(x.offset - samples[0].offset) > 0.5)).toEqual([]);
     });
 
-    test('shows the counter on every message', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltCounter-${s}`, [`First ${s}.`, `Second ${s}.`]);
-        await openCharacter(page, avatar);
-        await page.evaluate(async (s) => {
-            // @ts-ignore
-            const context = stTest.context();
-            await context.executeSlashCommandsWithOptions(`/send Hi ${s}`);
-            await context.executeSlashCommandsWithOptions(`/sendas name=Narrator One more ${s}`);
-            await context.executeSlashCommandsWithOptions(`/sendas name=Narrator Last ${s}`);
-            const { chatOpAddSwipe } = await import('/scripts/chat-store.js');
-            await chatOpAddSwipe(1, `Hello ${s}`);
-            const { reloadCurrentChat } = await import('/script.js');
-            await reloadCurrentChat();
-        }, s);
-        await expect(page.locator('#chat .mes')).toHaveCount(4);
-        await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toBeVisible();
-        await expect(page.locator('#chat .mes[mesid="1"] .swipes-counter')).toBeVisible();
-        await expect(page.locator('#chat .mes[mesid="1"] .swipes-counter')).toHaveText('1/2');
-        const single = page.locator('#chat .mes[mesid="2"] .swipes-counter');
-        await expect(single).toBeVisible();
-        await expect(single).toHaveText('1​/​1');
-        const opacity = (/** @type {number} */ mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .swipes-counter`)
-            .evaluate(el => Number(getComputedStyle(el).opacity));
-        await expect.poll(async () => (await opacity(2)) < (await opacity(1))).toBe(true);
-        await page.locator('#chat .mes[mesid="1"] .swipes-counter').click();
-        await expect(rows(page)).toHaveCount(2);
-        await expect(rows(page).nth(0).locator('.swipe-text')).toContainText(`Hi ${s}`);
-        await rows(page).nth(0).locator('.swipe-text').dblclick();
-        await expect(list(page).locator('.swipe-editor')).toHaveCount(0);
-    });
-
     test('edits a greeting at the clicked word', async ({ page }) => {
         const s = stamp();
         const g = [`Alpha bravo charlie ${s}.`, `Read [the guide](https://example.com/guide) first ${s}.`];

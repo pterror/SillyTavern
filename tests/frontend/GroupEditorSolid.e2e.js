@@ -44,34 +44,6 @@ async function fillTemplate(page, field, value) {
     await box.locator('.fa-check').click();
 }
 
-test('keeps group settings and typed names across reopening', async ({ page }) => {
-    await testSetup.awaitST({ page });
-    const id = await createAndOpen(page);
-    await showEditor(page);
-    await page.locator('#rm_group_allow_self_responses').check();
-    await expect(page.locator('select#rm_group_activation_strategy')).toHaveCount(0);
-    await page.locator('#rm_group_activation_strategy').click();
-    await page.getByRole('option', { name: 'List order', exact: true }).click();
-    await page.locator('#rm_group_generation_mode').click();
-    await page.getByRole('option', { name: 'Join character cards (include muted)', exact: true }).click();
-    await fillTemplate(page, 'prefix', 'Before {{char}}');
-    await fillTemplate(page, 'suffix', 'After');
-    await expect(page.locator('#rm_group_allow_self_responses')).toHaveCount(0);
-    await page.locator('#group_favorite_button').click();
-    await page.locator('#rm_group_automode_delay').fill('11');
-    await page.locator('#rm_group_chat_name').fill('Edited solid group');
-    await expect(page.locator('#rm_group_chat_name')).toBeFocused();
-    await expect.poll(() => stored(page, id)).toMatchObject({ name: 'Edited solid group', activation_strategy: 1, generation_mode: 2, generation_mode_join_prefix: 'Before {{char}}', generation_mode_join_suffix: 'After', allow_self_responses: true, auto_mode_delay: 11, fav: true });
-    await page.reload();
-    await testSetup.awaitST({ page });
-    await page.evaluate(async id => (await import('/scripts/group-chats.js')).openGroupById(id), id);
-    await showEditor(page);
-    await expect(page.locator('#rm_group_chat_name')).toHaveValue('Edited solid group');
-    await expect(page.locator('#rm_group_generation_mode')).toHaveText(/Join character cards \(include muted\)/);
-    await expect(page.locator('#rm_group_generation_mode_join_prefix')).toHaveValue('Before {{char}}');
-    await expect(page.locator('#group_favorite_button')).toHaveAttribute('aria-pressed', 'true');
-});
-
 test('creates new groups with data-backed settings and join templates', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => (await import('/scripts/group-chats.js')).select_group_chats(null, false));

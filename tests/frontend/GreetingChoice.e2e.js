@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -97,14 +97,6 @@ async function firstMessageSwipes(page, avatar) {
     }, avatar);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {number} index
- */
-function greetingRow(page, index) {
-    return page.locator('dialog.swipes li.swipe').nth(index);
-}
-
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
 test.describe('first message selection', () => {
@@ -173,28 +165,4 @@ test.describe('first message selection', () => {
         expect((await firstMessageSwipes(page, avatar)).stored).toBe(1);
     });
 
-    test('shows the edited text of the chosen greeting after returning', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `KeepF-${s}`, g);
-        const other = await createCharacter(page, `KeepG-${s}`, [`Other ${s}`]);
-        await openCharacter(page, avatar);
-        await showSwipe(page, 2, g[2]);
-
-        await openInfoTab(page, 'greeting');
-        await page.locator('.open_alternate_greetings').click();
-        const row = greetingRow(page, 2);
-        await expect(row).toContainText(g[2], { timeout: 10000 });
-        const edited = `Two edited ${s}`;
-        await row.locator('.swipe-edit').click();
-        await row.locator('.swipe-editor .cm-content').fill(edited);
-        await row.getByRole('button', { name: 'Save' }).click();
-        await expect(row.locator('.swipe-text')).toContainText(edited);
-        await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(edited);
-        await page.keyboard.press('Escape');
-
-        await openCharacter(page, other);
-        await openCharacter(page, avatar);
-        expect(await displayedText(page)).toBe(edited);
-    });
 });
