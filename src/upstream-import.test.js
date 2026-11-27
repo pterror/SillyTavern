@@ -143,6 +143,38 @@ test('imports a 10k-message chat in one import', async () => {
     assert.deepEqual(chat[9_998].swipes, ['reply 9998', 'alt 9998']);
 });
 
+test('imports an old upstream group\'s chat metadata into its chats', async () => {
+    const id = '1700000000001';
+    write(`groups/${id}.json`, JSON.stringify({
+        id, name: 'Old party', members: ['nia.png'], chat_id: 'Old now', chats: ['Old now', 'Old past', 'Old headed', 'Old gone'],
+        chat_metadata: { note_prompt: 'now' },
+        past_metadata: { 'Old past': { note_prompt: 'past' }, 'Old headed': { note_prompt: 'group' }, 'Old gone': { note_prompt: 'gone' }, 'Old unlisted': { note_prompt: 'x' } },
+    }));
+    const line = (/** @type {string} */ mes) => ({ name: 'User', is_user: true, mes, send_date: 'x', extra: {} });
+    write('group chats/Old now.jsonl', jsonl([line('now')]));
+    write('group chats/Old past.jsonl', jsonl([line('past')]));
+    write('group chats/Old headed.jsonl', jsonl([{ chat_metadata: { note_prompt: 'header' } }, line('headed')]));
+
+    const run = await importUpstreamData(store, directories);
+    const tree = await treeOf(store, { group: id });
+    const metadataOf = async (/** @type {string} */ name) => {
+        const [b] = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
+        const row = (await store.chats.bookmarks({ tree, limit: 500 })).rows.find(r => String(r.id) === String(b.id ?? b));
+        return /** @type {any} */ ((await store.chats.stateAt({ tree, at: row.at })).state);
+    };
+    assert.equal((await metadataOf('Old now')).note_prompt, 'now');
+    assert.equal((await metadataOf('Old past')).note_prompt, 'past');
+    assert.equal((await metadataOf('Old headed')).note_prompt, 'header');
+    const [group] = /** @type {any[]} */ (await store.lib.groups([id]));
+    assert.equal('chat_metadata' in group || 'past_metadata' in group, false);
+    const why = run.notImported.filter(n => n.file === `groups/${id}.json`).map(n => n.why).sort();
+    assert.deepEqual(why, [
+        'the metadata of chat "Old gone": no chat file',
+        'the metadata of chat "Old headed": its chat file has other metadata of its own',
+        'the metadata of chat "Old unlisted": the group doesn\'t list the chat',
+    ]);
+});
+
 test('imports upstream extra books after the characters', async () => {
     await store.lib.books.write('Extra', { entries: {} });
     await store.lib.books.write('Main', { entries: {} });

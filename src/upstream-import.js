@@ -132,10 +132,14 @@ async function runImport(store, directories) {
 
     /** @type {Map<string, string[]>} */
     const groupChats = new Map();
+    /** @type {Map<string, Map<string, Record<string, unknown>>>} */
+    const groupChatMetadata = new Map();
+    /** @type {Map<string, string>} */
+    const groupFiles = new Map();
     for (const file of jsonFiles(directories.groups)) {
         const where = rel(file);
         try {
-            const group = normalizeGroupRecord(JSON.parse(await fs.promises.readFile(file, 'utf8')));
+            const { chat_metadata: chatMetadata, past_metadata: pastMetadata, ...group } = normalizeGroupRecord(JSON.parse(await fs.promises.readFile(file, 'utf8')));
             const id = typeof group?.id === 'string' || typeof group?.id === 'number' ? String(group.id) : '';
             if (!id) {
                 report.notImported.push({ file: where, why: 'the group has no id' });
@@ -143,6 +147,8 @@ async function runImport(store, directories) {
             }
             group.id = id;
             groupChats.set(id, Array.isArray(group.chats) ? group.chats.map(String) : []);
+            groupFiles.set(id, where);
+            groupChatMetadata.set(id, oldGroupChatMetadata(group.chat_id, chatMetadata, pastMetadata));
             const [had] = await store.lib.ids(TYPE.group, [id]);
             if (had !== null && had !== undefined) {
                 report.present.push({ file: where, why: `group ${id} is in the store already` });
@@ -166,8 +172,10 @@ async function runImport(store, directories) {
      * @param {string} name
      * @param {'chats' | 'groupChats'} kind
      * @param {{avatar?: string, groupId?: string}} owner
+     * @param {{ file: string, metadata: Record<string, unknown> }} [groupMetadata] The chat's metadata as an upstream
+     *   group file from before chat file headers kept it.
      */
-    const importChatFile = async (file, tree, treeSpeaker, name, kind, owner) => {
+    const importChatFile = async (file, tree, treeSpeaker, name, kind, owner, groupMetadata) => {
         const where = rel(file);
         if (map.chats[where]) {
             report.present.push({ file: where, why: `imported before, as ${map.chats[where]}` });
@@ -184,9 +192,15 @@ async function runImport(store, directories) {
             return;
         }
         const header = /** @type {Record<string, any> | null} */ (parsed.header);
+        let metadata = header?.chat_metadata;
+        if (groupMetadata && hasContent(metadata) && JSON.stringify(metadata) !== JSON.stringify(groupMetadata.metadata)) {
+            report.notImported.push({ file: groupMetadata.file, why: `the metadata of chat "${name}": its chat file has other metadata of its own` });
+        } else if (groupMetadata) {
+            metadata = groupMetadata.metadata;
+        }
         const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), readReasoningFormat(directories, owner));
         const imported = await store.chats.importChat({
-            tree, treeSpeaker, name, messages, metadata: header?.chat_metadata, actor,
+            tree, treeSpeaker, name, messages, metadata, actor,
         });
         if (!imported.ok) {
             report.notImported.push({ file: where, why: `the chat couldn't be stored (${imported.reason})` });
@@ -230,11 +244,19 @@ async function runImport(store, directories) {
                 report.notImported.push({ file: rel(file), why: group === undefined ? 'no group lists this chat' : `group ${group} isn't in the store` });
                 continue;
             }
-            await importChatFile(file, tree, null, id, 'groupChats', { groupId: group });
+            const metadata = groupChatMetadata.get(group)?.get(id);
+            groupChatMetadata.get(group)?.delete(id);
+            await importChatFile(file, tree, null, id, 'groupChats', { groupId: group }, metadata && { file: /** @type {string} */ (groupFiles.get(group)), metadata });
         } catch (err) {
             report.notImported.push({ file: rel(file), why: messageOf(err) });
         }
         await paced();
+    }
+    for (const [group, left] of groupChatMetadata) {
+        const listed = new Set(groupChats.get(group));
+        for (const id of left.keys()) {
+            report.notImported.push({ file: /** @type {string} */ (groupFiles.get(group)), why: `the metadata of chat "${id}": ${listed.has(id) ? 'no chat file' : 'the group doesn\'t list the chat'}` });
+        }
     }
 
     await writeMap(mapPath, map, report);
@@ -356,6 +378,32 @@ function directoriesIn(dir) {
     } catch {
         return [];
     }
+}
+
+/**
+ * Upstream before 1.19.0 (SillyTavern#4805) kept each group chat's metadata in the group file: the current chat's as
+ * `chat_metadata`, the others' by chat id as `past_metadata`.
+ * @param {unknown} chatId
+ * @param {unknown} chatMetadata
+ * @param {unknown} pastMetadata
+ * @returns {Map<string, Record<string, unknown>>} each chat's metadata that has any, by chat id
+ */
+function oldGroupChatMetadata(chatId, chatMetadata, pastMetadata) {
+    /** @type {Map<string, Record<string, unknown>>} */
+    const out = new Map();
+    if (pastMetadata && typeof pastMetadata === 'object') {
+        for (const [id, metadata] of Object.entries(pastMetadata)) if (hasContent(metadata)) out.set(id, metadata);
+    }
+    if (hasContent(chatMetadata) && (typeof chatId === 'string' || typeof chatId === 'number')) out.set(String(chatId), chatMetadata);
+    return out;
+}
+
+/**
+ * @param {unknown} metadata
+ * @returns {metadata is Record<string, unknown>}
+ */
+function hasContent(metadata) {
+    return typeof metadata === 'object' && metadata !== null && !Array.isArray(metadata) && Object.keys(metadata).length > 0;
 }
 
 /** @param {unknown} err */

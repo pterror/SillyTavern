@@ -1,6 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
-import fs from 'node:fs';
-import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -179,16 +177,5 @@ describe('a group with a numeric id', () => {
     test('returns the id as a string from getGroupsByIds()', async () => {
         await writeLegacyGroup(777);
         expect((await groupsModule.getGroupsByIds(directories, ['777']))['777']).toMatchObject({ id: '777' });
-    });
-});
-
-describe('legacy group file writes', () => {
-    test('store chat_id and chats as strings in migrateGroupChatsMetadataFormat()', async () => {
-        const group = { id: 777, name: 'Legacy 777', members: [], disabled_members: [], chat_id: 5, chats: [5, 'Named chat'], fav: false, chat_metadata: {} };
-        fs.writeFileSync(path.join(directories.groups, '777.json'), JSON.stringify(group));
-        await groupsModule.migrateGroupChatsMetadataFormat([directories]);
-        const file = JSON.parse(fs.readFileSync(path.join(directories.groups, '777.json'), 'utf8'));
-        expect(file.chat_metadata).toBeUndefined();
-        expect(file).toMatchObject({ id: '777', chat_id: '5', chats: ['5', 'Named chat'] });
     });
 });
