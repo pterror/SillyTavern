@@ -201,6 +201,21 @@ let pageFetchesInFlight = 0;
 let visibleRefreshPending = false;
 let serverPagedList = false;
 
+/**
+ * @returns {number} a mark of the list's page fetches so far, for `characterListFetchedSince`
+ */
+export function characterListFetchMark() {
+    return listRequest;
+}
+
+/**
+ * @param {number} mark from `characterListFetchMark`
+ * @returns {boolean} whether the list has started a page fetch since the mark
+ */
+export function characterListFetchedSince(mark) {
+    return listRequest !== mark;
+}
+
 export function isCharacterListShowing() {
     const panel = document.getElementById('right-nav-panel');
     return Boolean(panel?.classList.contains('openDrawer')) && getComputedStyle(panel).visibility !== 'hidden';

@@ -252,7 +252,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         expect(topSearchQueries(log, from)).toEqual([]);
     });
 
-    test('syncs and fetches the page on return with a search term', async ({ page }) => {
+    test('syncs while hidden and fetches the page once on return with a search term', async ({ page }) => {
         await setSearchTerm(page, log, 'zq');
         await page.locator('#rm_button_create').click();
         await expect.poll(() => listShowing(page)).toBe(false);
@@ -260,15 +260,16 @@ test.describe('change message ({}) on /changes/stream', () => {
         const changesBefore = log.changes;
 
         await sendStreamMessage(page, {});
+        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
         await waitForQuiet(log);
         expect(log.queries.slice(from)).toEqual([]);
-        expect(log.changes).toBe(changesBefore);
+        const changesSynced = log.changes;
 
         await page.locator('#rm_button_back').click();
         await expect.poll(() => pageQueries(log, from).length).toBe(1);
         await waitForQuiet(log);
 
-        expect(log.changes).toBeGreaterThan(changesBefore);
+        expect(log.changes).toBe(changesSynced);
         expect(pageQueries(log, from)).toEqual([{ search: 'zq', pageSize: expect.any(Number), page: 1, fav: undefined }]);
         expect(topSearchQueries(log, from)).toEqual([]);
     });
@@ -364,18 +365,32 @@ test.describe('character list becoming visible', () => {
         expect(log.changes).toBe(changesBefore);
     });
 
-    test('syncs and fetches the page once on uncover after a change message', async ({ page }) => {
+    test('syncs while covered and fetches the page once on uncover after a change message', async ({ page }) => {
         await coverList(page);
         const from = log.queries.length;
         const changesBefore = log.changes;
         await sendStreamMessage(page, {});
+        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
         await waitForQuiet(log);
-        expect(log.changes).toBe(changesBefore);
+        expect(log.queries.slice(from)).toEqual([]);
+        const changesSynced = log.changes;
 
         await page.locator('#charInfoDrawerIcon').click();
-        await expect.poll(() => log.changes).toBeGreaterThan(changesBefore);
         await expect.poll(() => pageQueries(log, from).length).toBe(1);
         await waitForQuiet(log);
+
+        expect(log.changes).toBe(changesSynced);
+        expect(pageQueries(log, from)).toHaveLength(1);
+        expect(topSearchQueries(log, from)).toEqual([]);
+    });
+
+    test('fetches the page once when uncovered before a change message\'s sync', async ({ page }) => {
+        await coverList(page);
+        const from = log.queries.length;
+        await sendStreamMessage(page, {});
+        await page.locator('#charInfoDrawerIcon').click();
+        await expect.poll(() => pageQueries(log, from).length).toBe(1);
+        await waitForQuiet(log, CHANGE_DEBOUNCE_TIMEOUT_MS);
 
         expect(pageQueries(log, from)).toHaveLength(1);
         expect(topSearchQueries(log, from)).toEqual([]);
@@ -802,22 +817,23 @@ test.describe('change stream reconnection', () => {
             expect(topSearchQueries(log, from)).toEqual([]);
         });
 
-        test('defers the sync until the covered list is uncovered', async ({ page }) => {
+        test('syncs while the list is covered and fetches the page once on uncover', async ({ page }) => {
             await coverListWithCharacterInfo(page);
             await waitForQuiet(log);
             const from = log.queries.length;
             const changesBefore = log.changes;
 
             await fireStreamEvents(page, ['error', 'open']);
+            await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
             await waitForQuiet(log);
             expect(log.queries.slice(from)).toEqual([]);
-            expect(log.changes).toBe(changesBefore);
+            const changesSynced = log.changes;
 
             await page.locator('#charInfoDrawerIcon').click();
-            await expect.poll(() => log.changes).toBeGreaterThan(changesBefore);
             await expect.poll(() => pageQueries(log, from).length).toBe(1);
             await waitForQuiet(log);
 
+            expect(log.changes).toBe(changesSynced);
             expect(pageQueries(log, from)).toHaveLength(1);
             expect(topSearchQueries(log, from)).toEqual([]);
         });

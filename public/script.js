@@ -8,7 +8,7 @@ import {
 
 import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
 import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
-import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, renameCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, entitiesFilter } from './scripts/character-list.js';
+import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, renameCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, characterListFetchMark, characterListFetchedSince, entitiesFilter } from './scripts/character-list.js';
 import { onSavedViewsChanged } from './scripts/saved-views.js';
 export { entitiesFilter };
 import {
@@ -885,7 +885,11 @@ export function saveSettingsDebounced(...keys) {
     scheduleSettingsSave(noteSettingsKeys(keys));
 }
 
-const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: true, skipPrint: !isCharacterListShowing() }), 2000);
+/** The list's fetch mark when the last library change message came (`characterListFetchMark`). */
+let listMarkAtChange = 0;
+
+/** A page fetch the list started after the change came already shows it, so the sync doesn't reprint the list. */
+const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: true, skipPrint: !isCharacterListShowing() || characterListFetchedSince(listMarkAtChange) }), 2000);
 
 /**
  * The warning for a queued tag move the server couldn't apply.
@@ -907,6 +911,7 @@ function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, r
 const CHANGE_STREAM_NOTICE_AFTER_MS = 10000;
 
 function onCharacterChangeMessage() {
+    listMarkAtChange = characterListFetchMark();
     getCharactersDebounced();
 }
 
