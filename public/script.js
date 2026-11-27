@@ -1775,15 +1775,14 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
 
 
     const messages = targetChat.slice(startIndex);
+    const newMessageElements = messages.map((message, offset) => {
+        const i = startIndex + offset;
+        const messageElement = updateMessageElement(message, { messageId: i });
 
-    if (messages.length > 0) {
-        const newMessageElements = messages.map((message, offset) => {
-            const i = startIndex + offset;
-            const messageElement = updateMessageElement(message, { messageId: i });
+        return messageElement[0];
+    });
 
-            return messageElement[0];
-        });
-
+    if (newMessageElements.length > 0) {
         //The last_mes has been removed, add it to the new last message.
         newMessageElements.at(-1).classList.add('last_mes');
 
@@ -1792,6 +1791,11 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
 
         applyCharacterTagsToMessageDivs({ mesIds: Array.from({ length: Math.max(0, targetChat.length - startIndex) }, (_, i) => startIndex + i) });
     }
+    streamedMessageMoved((messageId, element) => {
+        if (messageId < startIndex) return { messageId, element };
+        const shown = newMessageElements[messageId - startIndex];
+        return shown ? { messageId, element: shown } : null;
+    });
 
     refreshSwipeButtons(false, fade);
     applyStylePins();
@@ -1835,6 +1839,34 @@ function scrollOnMediaLoad() {
 }
 
 /**
+ * The renderer owns which element shows a message: each change that replaces, removes or renumbers message elements
+ * tells the streamed reply where its message is shown after it. A reply whose message is no longer shown stops.
+ * @param {(messageId: number, element: HTMLElement) => { messageId: number, element: HTMLElement } | null} shownAfter
+ *   the place and element showing, after the change, the message shown at `messageId` by `element` before it; null
+ *   when it is not shown anymore
+ */
+function streamedMessageMoved(shownAfter) {
+    const processor = streamingProcessor;
+    if (!processor || processor.isStopped || processor.messageId < 0 || !processor.messageDom) return;
+    const shown = shownAfter(processor.messageId, processor.messageDom);
+    if (shown) {
+        processor.showIn(shown.element, shown.messageId);
+        return;
+    }
+    const streaming = !processor.isFinished;
+    processor.messageGone();
+    if (streaming) stopGeneration();
+}
+
+/**
+ * Removes every message element from the chat; a reply streaming into one stops.
+ */
+export function removeMessageElements() {
+    chatElement.children('.mes').remove();
+    streamedMessageMoved(() => null);
+}
+
+/**
  * Visually removes all chat message elements.
  * @param {object} [options] Options
  * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
@@ -1848,6 +1880,7 @@ export async function clearChat({ clearData = false } = {}) {
     }
     //This will also remove non '.mes' elements, e.g. '<div id="show_more_messages">Show more messages</div>'.
     chatElement.children().remove();
+    streamedMessageMoved(() => null);
     $('.zoomed_avatar[forChar]').remove();
 
     itemizedPrompts.length = 0;
@@ -1869,6 +1902,7 @@ async function deleteLastMessage() {
     }
     chat.length = chat.length - 1;
     chatElement.children('.mes').last().remove();
+    streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null));
     await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
 }
 
@@ -1964,6 +1998,7 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
         chat.splice(messageId, 1);
         chatElement.find(`.mes[mesid="${messageId}"]`).remove();
     }
+    streamedMessageMoved((messageId, element) => (messageIds.includes(messageId) ? null : { messageId, element }));
 
     chat_metadata.tainted = true;
 
@@ -2756,12 +2791,22 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
  * @returns {number|undefined} the count shown: only ever the count of the text shown
  */
 function renderCounter(messageElement, mes) {
+    return drawCounter(messageElement.find('.tokenCounterDisplay')[0] ?? null, mes);
+}
+
+/**
+ * @param {HTMLElement|null} counter the message's `.tokenCounterDisplay`
+ * @param {ChatMessage} mes
+ * @returns {number|undefined} the count shown: only ever the count of the text shown
+ */
+function drawCounter(counter, mes) {
     const counted = hasCountOf(mes.extra, mes.mes);
     const waiting = !counted && !!mes.extra?.token_count_waiting;
-    messageElement.find('.tokenCounterDisplay')
-        .text(counted ? `${mes.extra?.token_count}t` : waiting ? '…' : '')
-        .toggleClass('waiting', waiting)
-        .attr('title', waiting ? t`Counting tokens…` : '');
+    if (counter) {
+        counter.textContent = counted ? `${mes.extra?.token_count}t` : waiting ? '…' : '';
+        counter.classList.toggle('waiting', waiting);
+        counter.title = waiting ? t`Counting tokens…` : '';
+    }
     return counted ? mes.extra?.token_count : undefined;
 }
 
@@ -3402,6 +3447,8 @@ export class StreamingProcessor {
         this.messageTextDom = null;
         /** @type {HTMLElement} */
         this.messageTimerDom = null;
+        /** @type {HTMLElement} */
+        this.messageCounterDom = null;
         this.type = type;
         this.force_name2 = forceName2;
         this.isStopped = false;
@@ -3433,21 +3480,37 @@ export class StreamingProcessor {
         this.reasoningSignature = null;
     }
 
+    /** whether the message the reply streams into is no longer shown, so nothing is drawn for it anymore */
+    #messageGone = false;
+
     /**
-     * Initializes DOM elements for the current message.
-     * @param {number} messageId Current message ID
-     * @param {boolean?} continueOnReasoning If continuing on reasoning
+     * Draws the reply from now on into the element the renderer shows its message with.
+     * @param {HTMLElement} messageElement the message's `.mes`
+     * @param {number} messageId the message's place in the chat
      */
-    async #checkDomElements(messageId, continueOnReasoning = null) {
-        if (this.messageDom === null || this.messageTextDom === null) {
-            this.messageDom = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
-            this.messageTextDom = this.messageDom?.querySelector('.mes_text');
-            this.messageTimerDom = this.messageDom?.querySelector('.mes_timer');
-        }
-        if (continueOnReasoning) {
-            await this.reasoningHandler.process(messageId, false, this.promptReasoning);
-        }
-        this.reasoningHandler.updateDom(messageId);
+    showIn(messageElement, messageId) {
+        this.messageId = messageId;
+        this.messageDom = messageElement;
+        this.messageTextDom = messageElement.querySelector('.mes_text');
+        this.messageTimerDom = messageElement.querySelector('.mes_timer');
+        this.messageCounterDom = messageElement.querySelector('.tokenCounterDisplay');
+        this.reasoningHandler.showIn(messageElement);
+    }
+
+    /**
+     * The renderer no longer shows the reply's message: a reply still streaming stops without finishing it.
+     */
+    messageGone() {
+        this.#messageGone = true;
+        this.messageDom = null;
+        this.messageTextDom = null;
+        this.messageTimerDom = null;
+        this.messageCounterDom = null;
+        if (this.isFinished) return;
+        this.isStopped = true;
+        this.isFinished = true;
+        this.abortController.abort();
+        this.markUIGenStopped();
     }
 
     #updateMessageBlockVisibility() {
@@ -3478,7 +3541,14 @@ export class StreamingProcessor {
         } else {
             await saveReply({ type: this.type, getMessage: text, fromStreaming: true });
             messageId = chat.length - 1;
-            await this.#checkDomElements(messageId, continueOnReasoning);
+            this.messageId = messageId;
+            const messageElement = chatElement.children(`.mes[mesid="${messageId}"]`)[0];
+            if (messageElement) this.showIn(messageElement, messageId);
+            if (continueOnReasoning) {
+                await this.reasoningHandler.process(messageId, false, this.promptReasoning);
+            }
+            messageId = this.messageId;
+            this.reasoningHandler.updateDom(messageId);
             this.markUIGenStarted();
         }
         hideSwipeButtons({ hideCounters: true });
@@ -3515,8 +3585,9 @@ export class StreamingProcessor {
         if (isImpersonate) {
             writeChatBox(processedText);
         } else {
+            if (this.#messageGone) return;
             const mesChanged = chat[messageId].mes !== processedText;
-            await this.#checkDomElements(messageId);
+            this.reasoningHandler.updateDom(messageId);
             this.#updateMessageBlockVisibility();
             const currentTime = new Date();
 
@@ -3528,8 +3599,9 @@ export class StreamingProcessor {
             });
 
             await this.reasoningHandler.process(messageId, mesChanged, this.promptReasoning);
+            if (this.#messageGone) return;
+            messageId = this.messageId;
             processedText = chat[messageId].mes;
-
 
             if ((this.type == 'swipe' || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
                 const newSwipes = [...chat[messageId].swipes];
@@ -3553,7 +3625,7 @@ export class StreamingProcessor {
                 this.messageTimerDom.textContent = timePassed.timerValue;
                 this.messageTimerDom.title = timePassed.timerTitle;
             }
-            renderCounter(chatElement.find(`.mes[mesid="${messageId}"]`), chat[messageId]);
+            drawCounter(this.messageCounterDom, chat[messageId]);
 
             this.setFirstSwipe(messageId);
         }
@@ -3574,7 +3646,7 @@ export class StreamingProcessor {
      */
     async finalizeIntermediaryMessage(messageId, text, { unlockUI = true }) {
         await this.onProgressStreaming(messageId, text, true);
-        const messageElement = chatElement.find(`.mes[mesid="${messageId}"]`);
+        const messageElement = $(this.messageDom);
         let message = chat[messageId];
         addCopyToCodeBlocks(messageElement);
 
@@ -3716,7 +3788,7 @@ export class StreamingProcessor {
                 trailingDraw = null;
             }
             lastDraw = Date.now();
-            drawing = drawing.then(() => this.onProgressStreaming(this.messageId, this.continueMessage + this.result));
+            drawing = drawing.then(() => this.onProgressStreaming(this.messageId, this.continueMessage + this.result, false));
             return drawing;
         };
         const requestDraw = async () => {
@@ -7906,6 +7978,7 @@ export function updateViewMessageIds(startIndex = null) {
         $(element).attr('mesid', minId + index);
         $(element).find('.mesIDDisplay').text(`#${minId + index}`);
     });
+    streamedMessageMoved((messageId, element) => (element.isConnected ? { messageId: Number(element.getAttribute('mesid')), element } : { messageId, element }));
 
     chatElement.find('.mes').removeClass('last_mes');
     chatElement.find('.mes').last().addClass('last_mes');
@@ -11057,6 +11130,7 @@ jQuery(async function () {
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').remove();
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).remove();
             chat.length = this_del_mes;
+            streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null));
             chat_metadata.tainted = true;
             chatElement.scrollTop(chatElement[0].scrollHeight);
             await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);

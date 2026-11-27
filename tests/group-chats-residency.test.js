@@ -145,7 +145,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     animation_duration: 0,
     depth_prompt_role_default: '',
     shouldAutoContinue: jest.fn(),
-    chatElement: { find: () => ({ remove: jest.fn() }) },
+    removeMessageElements: jest.fn(),
     ensureMessageMediaIsArray: jest.fn(),
 }));
 

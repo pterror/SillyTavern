@@ -375,7 +375,7 @@ export class ReasoningHandler {
         }
 
         // Prefill main dom element, as message might not have been rendered yet
-        this.messageDom = messageElement;
+        this.showIn(messageElement);
 
         if (reset) {
             this.state = this.#isHiddenReasoningModel ? ReasoningState.Thinking : ReasoningState.None;
@@ -604,24 +604,21 @@ export class ReasoningHandler {
      * @param {number} messageId - The ID of the message to cache the DOM elements for
      */
     #checkDomElements(messageId) {
-        // Make sure we reset dom elements if we are checking for a different message (shouldn't happen, but be sure)
-        if (this.messageDom !== null && this.messageDom.getAttribute('mesid') !== messageId.toString()) {
-            this.messageDom = null;
-        }
+        if (this.messageDom !== null && this.messageDom.getAttribute('mesid') === messageId.toString()) return;
+        const messageElement = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
+        if (!(messageElement instanceof HTMLElement)) throw new Error('message dom does not exist');
+        this.showIn(messageElement);
+    }
 
-        if (this.messageDom === null) {
-            this.messageDom = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
-            if (this.messageDom === null) throw new Error('message dom does not exist');
-        }
-        if (this.messageReasoningDetailsDom === null) {
-            this.messageReasoningDetailsDom = this.messageDom.querySelector('.mes_reasoning_details');
-        }
-        if (this.messageReasoningContentDom === null) {
-            this.messageReasoningContentDom = this.messageDom.querySelector('.mes_reasoning');
-        }
-        if (this.messageReasoningHeaderDom === null) {
-            this.messageReasoningHeaderDom = this.messageDom.querySelector('.mes_reasoning_header_title');
-        }
+    /**
+     * Shows the reasoning from now on in the given message element.
+     * @param {HTMLElement} messageElement the message's `.mes`
+     */
+    showIn(messageElement) {
+        this.messageDom = messageElement;
+        this.messageReasoningDetailsDom = messageElement.querySelector('.mes_reasoning_details');
+        this.messageReasoningContentDom = messageElement.querySelector('.mes_reasoning');
+        this.messageReasoningHeaderDom = messageElement.querySelector('.mes_reasoning_header_title');
     }
 
     /**
