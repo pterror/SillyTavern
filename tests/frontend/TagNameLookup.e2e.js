@@ -184,8 +184,8 @@ test.describe('server tag name lookup', () => {
         await input.click();
         await input.pressSequentially(`/random ${stamp}`);
         await input.press('Control+Space');
-        await expect(page.locator('.autoComplete .item', { hasText: `Randomused ${stamp}` })).toBeVisible();
-        await expect(page.locator('.autoComplete .item', { hasText: `Randomunused ${stamp}` })).toHaveCount(0);
+        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: `Randomused ${stamp}` })).toBeVisible();
+        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: `Randomunused ${stamp}` })).toHaveCount(0);
     });
 
     test('reuses existing tags by name when importing card tags', async ({ page }) => {

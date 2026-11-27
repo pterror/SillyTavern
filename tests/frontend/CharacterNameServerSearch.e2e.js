@@ -73,7 +73,7 @@ test.describe('server character name search', () => {
             await input.click();
             await input.pressSequentially(`/char-find Autocompletee${stamp.slice(0, 6)}`);
             await input.press('Control+Space');
-            await expect(page.locator('.autoComplete .item', { hasText: name })).toBeVisible();
+            await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: name })).toBeVisible();
         } finally {
             await deleteCharacter(page, avatar);
         }
