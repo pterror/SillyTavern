@@ -338,6 +338,8 @@ export type OpenEntryView = EntryAt & {
     settings: EntrySettings;
     settingsDifferFromDefaults: boolean;
     tokens: number | null;
+    // The tokenizer that counted `tokens`, as the page's other counts name theirs.
+    tokensKey: string | null;
     characterFilter: CharacterFilterView;
     mentionedIn: MentionedIn;
 };
@@ -405,6 +407,7 @@ export type OpenWorldView = World & {
     nameSuggestion: NameSuggestion | null;
     description: string;
     descriptionTokens: number | null;
+    descriptionTokensKey: string | null;
     inCurrentChat: boolean;
     cameWith: Named | null;
 };

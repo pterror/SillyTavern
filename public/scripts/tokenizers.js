@@ -11,7 +11,7 @@ import { horde_settings } from './horde.js';
 import { showTokenizerWarnings } from './tokenizer-notices.js';
 import { getRequestHeaders } from './request-headers.js';
 import { currentChatOwner, takeMessageCounts } from './chat-store.js';
-import { forgetTextCounts, shownCard, shownTexts, takeTextCounts } from './text-counts.js';
+import { countUnder, shownCard, shownTexts, takeTextCounts } from './text-counts.js';
 
 const BYTES_PER_TOKEN = 3.35;
 export const TOKENIZER_SUPPORTED_KEY = 'tokenizationSupported';
@@ -491,7 +491,7 @@ async function refreshCurrentTokenizer({ recount = false } = {}) {
     }, true, getRequestHeaders());
     if (typeof data?.counts_key === 'string') refreshedKey = data.counts_key;
     rememberTokenizer(stateKey, data?.tokenizer);
-    if (previousKey !== null && typeof data?.counts_key === 'string' && data.counts_key !== previousKey) forgetTextCounts();
+    if (typeof data?.counts_key === 'string') countUnder(data.counts_key);
     if (data?.text_counts) takeTextCounts({ ...data.text_counts, tokenizer: data.tokenizer });
     if (data?.card_token_counts) shownCard()?.take({ ...data.card_token_counts, tokenizer: data.tokenizer });
     takeMessageCounts(data?.message_counts);
@@ -585,7 +585,8 @@ export function getTokenizerBestMatch(forApi) {
 /**
  * Texts counted by the server as the chosen connection counts them: the one action whose answer is a count.
  * @param {string[]} texts
- * @returns {Promise<{ counts: number[], tokenizer: CurrentTokenizer|null }>}
+ * @returns {Promise<{ counts: number[], tokenizer: CurrentTokenizer|null, key: string|null }>} `key`: the tokenizer that
+ *   counted them, as the answer to asking for the tokenizer names it; null for an estimate
  */
 export async function countWithConnection(texts) {
     try {
@@ -599,10 +600,10 @@ export async function countWithConnection(texts) {
         const counts = Array.isArray(tokenCounts?.counts) ? tokenCounts.counts.map(Number) : texts.map(text => guesstimate(text));
         const tokenizer = tokenCounts?.tokenizer ?? null;
         if (tokenizer) rememberTokenizer(JSON.stringify(getTokenizerState()), tokenizer);
-        return { counts, tokenizer };
+        return { counts, tokenizer, key: typeof tokenCounts?.key === 'string' ? tokenCounts.key : null };
     } catch (error) {
         console.error('Could not count the texts:', error);
-        return { counts: texts.map(text => guesstimate(text)), tokenizer: null };
+        return { counts: texts.map(text => guesstimate(text)), tokenizer: null, key: null };
     }
 }
 

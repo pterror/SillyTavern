@@ -277,6 +277,8 @@ test('a change of tokenizer answers with the counts of every text shown and of t
     const first = await refresh(1, null);
     const counted = await postJson('/api/tokenizers/current/count', 'POST', { state: state(1), texts: shown, padding: 0 });
     assert.deepEqual(first.text_counts.counts, Object.fromEntries(shown.map((text, i) => [textCountKey(text), counted.counts[i]])));
+    assert.equal(first.text_counts.key, first.counts_key, 'the counts name the tokenizer that counted them');
+    assert.equal(first.card_token_counts.key, first.counts_key);
     assert.equal(first.card_token_counts.avatar, 'Shown card.png');
     assert.ok(first.card_token_counts.counts[1] > 0, 'the description is counted');
 

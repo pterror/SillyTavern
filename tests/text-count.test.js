@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { Window } from 'happy-dom';
 
 const window = new Window({ url: 'http://localhost:8000/' });
@@ -19,6 +19,14 @@ beforeAll(async () => {
 
 /** @type {(() => void)[]} */
 const stops = [];
+/** The tokenizer each test counts under */
+let tokenizerKey = '';
+let tokenizers = 0;
+beforeEach(() => {
+    tokenizerKey = `tokenizer ${++tokenizers}`;
+    counts.countUnder(tokenizerKey);
+});
+
 afterEach(() => {
     for (const stop of stops.splice(0)) stop();
     jest.useRealTimers();
@@ -47,9 +55,10 @@ function mount(draft) {
  * @param {Record<string, number>} byText
  * @param {unknown} [tokenizer]
  */
-const answer = (byText, tokenizer = { id: 1 }) => ({
+const answer = (byText, tokenizer = { id: 1 }, key = tokenizerKey) => ({
     counts: Object.fromEntries(Object.entries(byText).map(([text, count]) => [keys.textCountKey(text), count])),
     tokenizer,
+    key,
 });
 
 describe('the count of a saved text', () => {
@@ -79,9 +88,9 @@ describe('the count of a saved text', () => {
 
     test('shows the count a view carries of the text it holds', () => {
         const s = mount();
-        s.count.show('A stone lock.', { text: 'A stone lock.', count: 4 });
+        s.count.show('A stone lock.', { text: 'A stone lock.', count: 4, key: tokenizerKey });
         expect([s.shown(), s.busy()]).toEqual(['4t', false]);
-        s.count.show('A stone lock. Typed.', { text: 'A stone lock.', count: 4 });
+        s.count.show('A stone lock. Typed.', { text: 'A stone lock.', count: 4, key: tokenizerKey });
         expect([s.shown(), s.busy()]).toEqual(['4t', true]);
     });
 
@@ -113,18 +122,30 @@ describe('a change of tokenizer', () => {
         const viewed = mount();
         counts.takeTextCounts(answer({ 'Counted before.': 7 }));
         answered.count.show('Counted before.');
-        viewed.count.show('An entry.', { text: 'An entry.', count: 3 });
-        counts.forgetTextCounts();
+        viewed.count.show('An entry.', { text: 'An entry.', count: 3, key: tokenizerKey });
+        counts.countUnder('the next tokenizer');
         expect([answered.shown(), answered.busy()]).toEqual(['…', true]);
-        viewed.count.show('An entry. Typed.', { text: 'An entry.', count: 3 });
+        viewed.count.show('An entry. Typed.', { text: 'An entry.', count: 3, key: tokenizerKey });
         expect([viewed.shown(), viewed.busy()]).toEqual(['…', true]);
-        counts.takeTextCounts(answer({ 'Counted before.': 9, 'An entry. Typed.': 5 }, { id: 2 }));
+        counts.takeTextCounts(answer({ 'Counted before.': 9, 'An entry. Typed.': 5 }, { id: 2 }, 'the next tokenizer'));
         expect([answered.shown(), answered.busy()]).toEqual(['9t', false]);
         expect([viewed.shown(), viewed.busy()]).toEqual(['5t', false]);
     });
 
+    test('shows a count answered under the tokenizer before only while it is the one chosen, whichever answer comes last', () => {
+        const s = mount();
+        const before = tokenizerKey;
+        s.count.show('A persona.');
+        counts.countUnder('the next tokenizer');
+        counts.takeTextCounts(answer({ 'A persona.': 6 }, { id: 2 }, 'the next tokenizer'));
+        counts.takeTextCounts(answer({ 'A persona.': 4 }, { id: 1 }, before));
+        expect([s.shown(), s.busy()]).toEqual(['6t', false]);
+        counts.countUnder(before);
+        expect([s.shown(), s.busy()]).toEqual(['4t', false]);
+    });
+
     test('recounts the texts shown now, drafts among them, but not one another answer counts then', () => {
-        const draft = mount({ after: 400, count: async () => ({ count: 1, tokenizer: null }) });
+        const draft = mount({ after: 400, count: async () => ({ count: 1, tokenizer: null, key: tokenizerKey }) });
         const saved = mount();
         const card = counting.textCount(/** @type {any} */ (document.createElement('div')), { t, recounted: false });
         stops.push(card.stop);
@@ -143,7 +164,7 @@ describe('the count of a draft no request saves', () => {
         jest.useFakeTimers();
         /** @type {string[]} */
         const asked = [];
-        const s = mount({ after: 400, count: async (text) => (asked.push(text), { count: text.length, tokenizer: null }) });
+        const s = mount({ after: 400, count: async (text) => (asked.push(text), { count: text.length, tokenizer: null, key: tokenizerKey }) });
         const draft = `A draft ${Math.random()}`;
         s.count.show(draft.slice(0, 5));
         jest.advanceTimersByTime(200);
@@ -158,7 +179,7 @@ describe('the count of a draft no request saves', () => {
         jest.useFakeTimers();
         /** @type {string[]} */
         const asked = [];
-        const s = mount({ after: 400, count: async (text) => (asked.push(text), { count: 1, tokenizer: null }) });
+        const s = mount({ after: 400, count: async (text) => (asked.push(text), { count: 1, tokenizer: null, key: tokenizerKey }) });
         s.count.show(`Sent at once ${Math.random()}`);
         jest.advanceTimersByTime(100);
         s.count.show('');
@@ -171,7 +192,7 @@ describe('the count of a draft no request saves', () => {
         jest.useFakeTimers();
         /** @type {string[]} */
         const asked = [];
-        const s = mount({ after: 400, count: async (text) => (asked.push(text), { count: 1, tokenizer: null }) });
+        const s = mount({ after: 400, count: async (text) => (asked.push(text), { count: 1, tokenizer: null, key: tokenizerKey }) });
         counts.takeTextCounts(answer({ 'Known draft.': 3 }));
         s.count.show('Known draft.');
         s.count.show('');

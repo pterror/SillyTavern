@@ -218,7 +218,7 @@ export function onCharacterEditorMaybeVisible() {
 
 askOnChatOpen('card_token_counts', owner => (owner.type === 'character' ? { page_macro_context: currentPageMacroContext() } : undefined));
 
-/** @type {{ avatar: string, counts: number[], tokenizer: any } | null} */
+/** @type {{ avatar: string, counts: number[], tokenizer: any, key: string | null } | null} */
 let savedCardCounts = null;
 let editedCardCounts = null;
 
@@ -229,18 +229,18 @@ recountShownCard({
 
 /**
  * Takes the counts of a card's texts the server answered a save of it with.
- * @param {{ avatar?: string, counts?: number[], tokenizer?: any }|null|undefined} counts
+ * @param {{ avatar?: string, counts?: number[], tokenizer?: any, key?: string }|null|undefined} counts
  */
 export function takeCardCounts(counts) {
     if (!counts || typeof counts.avatar !== 'string' || !Array.isArray(counts.counts)) return;
     editedCardCounts = null;
-    savedCardCounts = { avatar: counts.avatar, counts: counts.counts, tokenizer: counts.tokenizer ?? null };
+    savedCardCounts = { avatar: counts.avatar, counts: counts.counts, tokenizer: counts.tokenizer ?? null, key: typeof counts.key === 'string' ? counts.key : null };
     countCharTokensWhenVisible();
 }
 
 /**
  * The counts the server last gave for the card in the editor, by the text they count.
- * @returns {{ tokenizer: any, counts: Map<string, number> } | null}
+ * @returns {{ tokenizer: any, key: string | null, counts: Map<string, number> } | null}
  */
 function knownCardCounts() {
     if (menu_type === 'create') return null;
@@ -253,7 +253,7 @@ function knownCardCounts() {
     if (!card) return null;
     const texts = cardTokenTexts(card, cardToGreetingsModel(card).greetings);
     if (!Array.isArray(part.counts) || texts.length !== part.counts.length) return null;
-    return { tokenizer: part.tokenizer ?? null, counts: new Map(texts.map((text, i) => [text, Number(part.counts[i])])) };
+    return { tokenizer: part.tokenizer ?? null, key: typeof part.key === 'string' ? part.key : null, counts: new Map(texts.map((text, i) => [text, Number(part.counts[i])])) };
 }
 
 /** The card's counted texts by their form fields, and whether each is sent with every prompt */
@@ -278,7 +278,7 @@ export async function RA_CountCharTokens() {
     let permanent_tokens = 0;
     const known = knownCardCounts();
     const totalTokenizer = known?.tokenizer ?? null;
-    if (known) takeCountsOf(known.counts, known.tokenizer);
+    if (known) takeCountsOf(known.counts, known.tokenizer, known.key);
 
     for (const [id, isPermanent] of Object.entries(COUNTED_FIELDS)) {
         const value = String($(document.getElementById(id)).val() ?? '');
@@ -706,13 +706,14 @@ export function initRossMods() {
 export function keepCardCountsBeforeGreetingEdit(avatar) {
     if (String($('#avatar_url_pole').val() ?? '') !== avatar) return;
     const known = knownCardCounts();
-    editedCardCounts = { avatar, counts: new Map(known?.counts ?? []), tokenizer: known?.tokenizer ?? null };
+    editedCardCounts = { avatar, counts: new Map(known?.counts ?? []), tokenizer: known?.tokenizer ?? null, key: known?.key ?? null };
 }
 
-/** @param {{avatar: string, text: string, count: number, tokenizer: any}|null} greetingCount */
+/** @param {{avatar: string, text: string, count: number, tokenizer: any, key?: string}|null} greetingCount */
 export function takeGreetingTokenCount(greetingCount) {
     if (!greetingCount || editedCardCounts?.avatar !== greetingCount.avatar || !Number.isFinite(greetingCount.count)) return;
     editedCardCounts.counts.set(greetingCount.text, greetingCount.count);
     editedCardCounts.tokenizer = greetingCount.tokenizer;
+    editedCardCounts.key = greetingCount.key ?? null;
     countCharTokensWhenVisible();
 }

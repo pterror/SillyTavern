@@ -360,7 +360,7 @@ await testCase('/current/*: each route names the tokenizer it used', async () =>
 
     const tokenizerReply = await postCurrent('tokenizer', { state: llama3State });
     check(tokenizerReply.tokenizer, 'tokenizer');
-    assert.deepEqual(Object.keys(tokenizerReply), ['tokenizer']);
+    assert.deepEqual(Object.keys(tokenizerReply), ['counts_key', 'tokenizer'], 'the answer names the tokenizer as counts name theirs');
 });
 
 await testCase('/current/*: a registry entry picked in Advanced Formatting is named by the answer', async () => {

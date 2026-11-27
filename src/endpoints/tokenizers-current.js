@@ -272,21 +272,20 @@ router.post('/current/tokenizer', currentTokenizerRoute(
         shownTexts: Array.isArray(body.shown_texts) ? [...new Set(body.shown_texts.filter(text => typeof text === 'string' && text !== ''))] : [],
     }),
     async ({ displayedChat, displayedCard, shownTexts }, _resolved, _options, storedCounter, { request, state, opened }) => {
-        if (!displayedChat && !displayedCard && shownTexts.length === 0) return {};
         const { countingKey, countingWith } = await import('../message-count-service.js');
         const key = await countingKey(state, opened);
-        if (key === request.body.counts_key) return { counts_key: key };
+        if (key === request.body.counts_key || (!displayedChat && !displayedCard && shownTexts.length === 0)) return { counts_key: key };
         const counter = await storedCounter();
         const messageCounts = displayedChat ? await displayedChatCounts(request, displayedChat, countingWith(counter, state.api, key, opened.writeTokenCounts)) : null;
         const textCounts = await countTextsWith(counter, state, shownTexts);
         const { wholeCharacter } = await import('./characters.js');
         const { cardTokenCounts } = await import('../card-token-counts.js');
         const card = displayedCard ? await wholeCharacter(request, displayedCard) : null;
-        const cardCounts = card ? await cardTokenCounts(request, { avatar: displayedCard, card }, async texts => ({ counts: await countTextsWith(counter, state, texts), tokenizer: null })) : null;
+        const cardCounts = card ? await cardTokenCounts(request, { avatar: displayedCard, card }, async texts => ({ counts: await countTextsWith(counter, state, texts), tokenizer: null, key })) : null;
         return {
             counts_key: key,
             ...(messageCounts ? { message_counts: messageCounts } : {}),
-            ...(shownTexts.length > 0 ? { text_counts: { counts: Object.fromEntries(shownTexts.map((text, i) => [textCountKey(text), textCounts[i]])) } } : {}),
+            ...(shownTexts.length > 0 ? { text_counts: { counts: Object.fromEntries(shownTexts.map((text, i) => [textCountKey(text), textCounts[i]])), key } } : {}),
             ...(cardCounts ? { card_token_counts: cardCounts } : {}),
         };
     },

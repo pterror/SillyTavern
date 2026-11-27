@@ -25,7 +25,7 @@ const edit = async (book, entry, change) => ports.editEntry(who, book, entry, ch
 const ports = worldbuildingEntryPorts({
     libOf: async () => lib,
     referencesOf: async () => new References(lib, { defaults: matchDefaultsOf(worldInfoGlobalsOf(undefined)) }),
-    countTokens: async (_user, texts) => texts.map(text => text.split(' ').length),
+    countTokens: async (_user, texts) => ({ counts: texts.map(text => text.split(' ').length), key: 'test' }),
 });
 
 test('cuts a mention sentence at a word past 200 characters', () => {
@@ -109,6 +109,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.equal(entryContent.settings.depth, 2);
     assert.equal(entryContent.settingsDifferFromDefaults, true);
     assert.equal(entryContent.tokens, 5);
+    assert.equal(entryContent.tokensKey, 'test', 'the count names the tokenizer it is of');
     assert.deepEqual(entryContent.mentionedIn, { pages: [{
         cursor: null,
         entries: [{

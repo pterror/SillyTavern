@@ -1,8 +1,7 @@
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { tokenizerStateFor } from './connection-counts.js';
+import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
-import { describeTokenizer } from './tokenizer-resolve.js';
 import { firstMessageState } from './first-message-state.js';
 import { extraOf, firstMessageSwipes, targetsOf } from './message-counts.js';
 import { requestStore } from './user-stores.js';
@@ -55,13 +54,7 @@ export function countingWith(counter, api, key, write) {
     };
 }
 
-/**
- * @param {import('./tokenizer-resolve.js').TokenizerState} state
- * @param {{ resolved: import('./tokenizer-resolve.js').ResolvedTokenizer, outcome: import('./tokenizer-resolve.js').TokenizerOutcome, identity: () => Promise<string | null> }} opened
- */
-export async function countingKey(state, opened) {
-    return (await opened.identity()) ?? describeTokenizer(state, opened.resolved, opened.outcome).key;
-}
+export { countingKey } from './connection-counts.js';
 
 /**
  * @param {import('./users.js').UserDirectoryList} directories

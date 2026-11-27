@@ -26,11 +26,11 @@ const who = { user: uiUser, session: 's' };
  */
 const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readCardSettings(uiUser, book, [entry], false))[0]?.version ?? '0');
 const ports = {
-    ...worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => texts.map(text => text.length) }),
+    ...worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => ({ counts: texts.map(text => text.length), key: 'test' }) }),
     ...worldbuildingEntryPorts({
         libOf: async () => lib,
         referencesOf: async () => new References(lib, { defaults: matchDefaultsOf(worldInfoGlobalsOf(undefined)) }),
-        countTokens: async (_user, texts) => texts.map(text => text.split(' ').length),
+        countTokens: async (_user, texts) => ({ counts: texts.map(text => text.split(' ').length), key: 'test' }),
     }),
     ...worldbuildingSearchPorts({ libOf: async () => lib }),
 };
@@ -81,7 +81,7 @@ test('opens the character book as an unlisted world', async () => {
     assert.equal(await ports.characterBook(uiUser, plain), null);
     assert.deepEqual(await ports.readWorld(uiUser, id), {
         id, name: 'Nia\'s notes', entries: 2, isGlobal: false, nameSuggestion: { entries: 1, example: (await ports.labelEntries(uiUser, id, [(await entryIds(id))[0]]))[0], running: null, marked: 0 },
-        picture: null, description: '', descriptionTokens: 0, cameWith: { thing: character, text: 'Nia', labelKind: 'name' },
+        picture: null, description: '', descriptionTokens: 0, descriptionTokensKey: null, cameWith: { thing: character, text: 'Nia', labelKind: 'name' },
     });
     assert.equal((await ports.readWorld(uiUser, plain))?.cameWith, null);
     assert.equal(await ports.openWorld(who, id), id);

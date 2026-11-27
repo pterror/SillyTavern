@@ -42,7 +42,7 @@ const takenError = (/** @type {string} */ name) => `A world named "${name}" alre
  * @typedef {object} WorldPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
  * @property {BooksChanged} booksChanged
- * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<number[] | null>} countTokens
+ * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<{ counts: number[], key: string } | null>} countTokens
  */
 
 /**
@@ -243,7 +243,11 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
             const [entity] = await lib.entities([id]);
             const card = await cardBookOf(lib, entity);
             const description = descriptionOf(entity);
-            const details = { picture: pictureOf(entity), description, descriptionTokens: description === '' ? 0 : (await countTokens(user, [description]))?.[0] ?? null };
+            const counted = description === '' ? null : await countTokens(user, [description]);
+            const details = {
+                picture: pictureOf(entity), description,
+                descriptionTokens: description === '' ? 0 : counted?.counts[0] ?? null, descriptionTokensKey: counted?.key ?? null,
+            };
             if (card !== null) {
                 const cameWith = { thing: String(card.character), text: card.characterName, labelKind: /** @type {const} */ ('name') };
                 return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), isGlobal: false, nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)), ...details, cameWith };
