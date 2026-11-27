@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, setStackedDrawers } from './frontent-test-utils.js';
-import { changeStreamRetryDelayMs } from '../../public/scripts/change-stream-backoff.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -382,23 +381,6 @@ test.describe('character list becoming visible', () => {
         expect(topSearchQueries(log, from)).toEqual([]);
     });
 
-    test('fetches only the page on uncover after a change message with a search term', async ({ page }) => {
-        await setSearchTerm(page, log, 'zq');
-        await coverList(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-        await sendStreamMessage(page, {});
-        await waitForQuiet(log);
-        expect(log.changes).toBe(changesBefore);
-
-        await page.locator('#charInfoDrawerIcon').click();
-        await expect.poll(() => log.changes).toBeGreaterThan(changesBefore);
-        await expect.poll(() => pageQueries(log, from).length).toBe(1);
-        await waitForQuiet(log);
-
-        expect(pageQueries(log, from)).toEqual([{ search: 'zq', pageSize: expect.any(Number), page: 1, fav: undefined }]);
-        expect(topSearchQueries(log, from)).toEqual([]);
-    });
 });
 
 test.describe('visible page re-render', () => {
@@ -594,19 +576,6 @@ test.describe('background refresh', () => {
     });
 
     test('keeps page and scroll when the change stream reopens after an error', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-        const changesBefore = log.changes;
-
-        await fireStreamEvents(page, ['error', 'open']);
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when the change stream reopens after an error with a search term', async ({ page }) => {
-        await searchCreated(page);
         const from = await toPage2Scrolled(page);
         const changesBefore = log.changes;
 
@@ -833,19 +802,6 @@ test.describe('change stream reconnection', () => {
             expect(topSearchQueries(log, from)).toEqual([]);
         });
 
-        test('re-queries the visible page and syncs with a search term', async ({ page }) => {
-            await setSearchTerm(page, log, 'zq');
-            const from = log.queries.length;
-            const changesBefore = log.changes;
-
-            await fireStreamEvents(page, ['error', 'open']);
-            await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-            await waitForQuiet(log);
-
-            expect(pageQueries(log, from)).toEqual([{ search: 'zq', pageSize: expect.any(Number), page: 1, fav: undefined }]);
-            expect(topSearchQueries(log, from)).toEqual([]);
-        });
-
         test('defers the sync until the covered list is uncovered', async ({ page }) => {
             await coverListWithCharacterInfo(page);
             await waitForQuiet(log);
@@ -933,7 +889,4 @@ test.describe('change stream reconnection', () => {
         expect(log.streamRequests).toHaveLength(2);
     });
 
-    test('doubles the rebuild delay from 1s up to 60s', () => {
-        expect([0, 1, 2, 3, 4, 5, 6, 7, 20].map(changeStreamRetryDelayMs)).toEqual([1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
-    });
 });

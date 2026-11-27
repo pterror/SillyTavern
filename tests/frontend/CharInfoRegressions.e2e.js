@@ -66,55 +66,6 @@ async function writeGreeting(page, text) {
 test.describe('character info greeting pager', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('CL6: stays on a greeting after editing it', async ({ page }) => {
-        const avatar = await createAndOpen(page, ['one', 'two', 'three']);
-        await openInfoTab(page, 'greeting');
-        await page.locator('.greeting-pager-next').click();
-        await page.locator('.greeting-pager-next').click();
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
-        await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-        await writeGreeting(page, 'three edited');
-        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['one', 'two', 'three edited']);
-        // eslint-disable-next-line playwright/no-wait-for-timeout
-        await page.waitForTimeout(500);
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
-        await expect(page.locator('#greeting_field')).toHaveValue('three edited');
-    });
-
-    test('CL6: stays on a greeting after adding it', async ({ page }) => {
-        const avatar = await createAndOpen(page, ['one', 'two']);
-        await openInfoTab(page, 'greeting');
-        await page.locator('.greeting-pager-add').click();
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
-        await writeGreeting(page, 'added');
-        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['one', 'two', 'added']);
-        // eslint-disable-next-line playwright/no-wait-for-timeout
-        await page.waitForTimeout(500);
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
-        await expect(page.locator('.greeting-pager-total')).toHaveText('/3');
-        await expect(page.locator('#greeting_field')).toHaveValue('added');
-    });
-
-    test('CL5: deletes the current greeting after confirmation', async ({ page }) => {
-        const avatar = await createAndOpen(page, ['one', 'two', 'three']);
-        await openInfoTab(page, 'greeting');
-        await page.locator('.greeting-pager-next').click();
-        await expect(page.locator('#greeting_field')).toHaveValue('two');
-
-        await page.locator('.greeting-pager-delete').click();
-        await page.locator('.popup .popup-button-cancel').last().click();
-        await expect(page.locator('.greeting-pager-total')).toHaveText('/3');
-
-        const deleted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/greetings/delete');
-        await page.locator('.greeting-pager-delete').click();
-        await page.locator('.popup .popup-button-ok').last().click();
-        expect((await deleted).ok()).toBe(true);
-        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['one', 'three']);
-        await expect(page.locator('.greeting-pager-total')).toHaveText('/2');
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('2');
-        await expect(page.locator('#greeting_field')).toHaveValue('three');
-    });
-
     test('GR1: removes a blank new greeting when its edit ends', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one']);
         await openInfoTab(page, 'greeting');

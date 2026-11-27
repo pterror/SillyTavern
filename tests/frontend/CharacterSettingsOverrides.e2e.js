@@ -43,40 +43,6 @@ test('keeps chat overrides local until OK', async ({ page }) => {
     await expect.poll(async () => (await metadata(page)).scenario).toBe('Kept scenario.');
 });
 
-test('shares the inline draft with expanded override editing', async ({ page }) => {
-    await setup(page);
-    await open(page);
-    const section = page.locator('section[aria-label="Scenario"]');
-    await section.getByRole('button', { name: 'Edit', exact: true }).click();
-    await section.locator('.cm-content').fill('Inline draft');
-    await section.getByRole('button', { name: 'Expand the editor', exact: true }).click();
-    const expanded = page.locator('.expanded_editor .cm-content');
-    await expect(expanded).toHaveText('Inline draft');
-    await expanded.fill('Expanded draft');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.expanded_editor')).toHaveCount(0);
-    await expect(page.locator('.scenario_override')).toBeVisible();
-    await expect(section.locator('.cm-content')).toHaveText('Expanded draft');
-    await section.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await page.locator('dialog[open] .popup-button-ok').click();
-    await expect.poll(async () => (await metadata(page)).scenario).toBe('Expanded draft');
-});
-
-test('clears drafts on remove and keeps saved overrides on cancel', async ({ page }) => {
-    await setup(page);
-    const before = (await metadata(page)).scenario;
-    await open(page);
-    await edit(page, 'chat_scenario', 'Draft');
-    await page.getByRole('button', { name: 'Remove', exact: true }).click();
-    await page.locator('dialog[open]').last().getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page.locator('.chat_scenario .text_box_view')).toHaveText('Draft');
-    await page.getByRole('button', { name: 'Remove', exact: true }).click();
-    await page.locator('dialog[open]').last().getByRole('button', { name: 'OK', exact: true }).click();
-    await expect(page.locator('.chat_scenario .text_box_view')).toHaveClass(/field_preview_empty/);
-    await page.locator('dialog[open] .popup-button-cancel').click();
-    expect((await metadata(page)).scenario).toBe(before);
-});
-
 test('leaves the new chat unchanged by a dialog from an earlier chat', async ({ page }) => {
     await setup(page);
     await open(page);

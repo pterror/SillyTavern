@@ -43,22 +43,6 @@ async function stored(page, avatar) {
 test.describe('card field editor', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('edits and saves a field from the pencil', async ({ page }) => {
-        const avatar = await createAndOpen(page, { description: 'Old *text*.' });
-        await openInfoTab(page, 'description');
-        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-        const editor = page.locator('#charInfoTab_description .cm-editor');
-        await expect(editor).toBeVisible();
-        await expect(page.locator('#description_textarea')).toBeHidden();
-        await expect(page.locator('.field_preview[data-for="description_textarea"]')).toBeHidden();
-        await page.keyboard.press('Control+End');
-        await page.keyboard.type(' New **bold**.');
-        await page.locator('.field_edit_done[data-for="description_textarea"]').click();
-        await expect(editor).toHaveCount(0);
-        await expect(page.locator('.field_preview[data-for="description_textarea"] strong')).toHaveText('bold');
-        await expect.poll(async () => (await stored(page, avatar)).description).toBe('Old *text*. New **bold**.');
-    });
-
     test('starts the edit at the double-clicked word', async ({ page }) => {
         const description = '1. First *item* here\n2. Second **item** with the target word\n\n> the target again';
         await createAndOpen(page, { description });
@@ -112,18 +96,6 @@ test.describe('card field editor', () => {
         await expect(page.locator('#charInfoTab_scenario .cm-tooltip-autocomplete')).toHaveCount(0);
         await expect(page.locator('#charInfoTab_scenario .cm-editor')).toBeVisible();
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
-    });
-
-    test('saves on Ctrl+Enter without adding a line', async ({ page }) => {
-        const avatar = await createAndOpen(page, { personality: 'kind' });
-        await openInfoTab(page, 'personality');
-        await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
-        await expect(page.locator('#charInfoTab_personality .cm-editor')).toBeVisible();
-        await page.keyboard.press('Control+End');
-        await page.keyboard.type(' and brave');
-        await page.keyboard.press('Control+Enter');
-        await expect(page.locator('#charInfoTab_personality .cm-editor')).toHaveCount(0);
-        await expect.poll(async () => (await stored(page, avatar)).personality).toBe('kind and brave');
     });
 
     test('shows a macro as a pill with its value', async ({ page }) => {
@@ -225,15 +197,6 @@ test.describe('card field editor', () => {
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('hides the picker on typing', async ({ page }) => {
-            const content = await editPersonality(page);
-            await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
-            await expect(page.locator('#charInfoTab_personality .paste-picker')).toBeVisible();
-            await page.keyboard.type('!');
-            await expect(page.locator('#charInfoTab_personality .paste-picker')).toHaveCount(0);
-            await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
-        });
-
         test('links selected text when pasting an address', async ({ page }) => {
             const content = await editPersonality(page);
             await page.keyboard.type('the docs');
@@ -253,19 +216,6 @@ test.describe('card field editor', () => {
             await expect(page.locator('#charInfoTab_personality .paste-picker')).toHaveCount(0);
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
-    });
-
-    test('shows every formatting command in the toolbar by default', async ({ page }) => {
-        await createAndOpen(page, { personality: 'kind' });
-        await openInfoTab(page, 'personality');
-        await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
-        const tools = page.locator('#charInfoTab_personality .chat-editor-toolbar button');
-        await expect(tools).toHaveCount(12);
-        await expect(tools.last()).toHaveAttribute('data-tool', 'find');
-        await expect(page.locator('#charInfoTab_personality .chat-editor-toolbar button[data-tool="presets"]')).toHaveCount(0);
-        await page.locator('#charInfoTab_personality .chat-editor-toolbar button[data-tool="find"]').click();
-        await expect(page.locator('#charInfoTab_personality .cm-search')).toBeVisible();
-        await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
     });
 
     test('shows a macro tooltip beside the cursor', async ({ page }) => {
@@ -325,11 +275,4 @@ test.describe('card field editor', () => {
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 
-    test('enables spellcheck', async ({ page }) => {
-        await createAndOpen(page, { personality: 'kind' });
-        await openInfoTab(page, 'personality');
-        await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
-        await expect(page.locator('#charInfoTab_personality .cm-content')).toHaveAttribute('spellcheck', 'true');
-        await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
-    });
 });

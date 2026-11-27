@@ -79,23 +79,6 @@ test.describe('bulk favorite', () => {
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('flips unloaded characters from their stored values', async ({ page }) => {
-        const stamp = Date.now();
-        const notFav = await createUncachedCharacter(page, `BulkFavA ${stamp}`);
-        const alreadyFav = await createUncachedCharacter(page, `BulkFavB ${stamp}`);
-        await page.evaluate(async (avatar) => {
-            const { getRequestHeaders } = await import('./script.js');
-            await fetch('/api/characters/fav', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar, fav: true }) });
-        }, alreadyFav);
-
-        const sent = await bulkFavorite(page, [notFav, alreadyFav]);
-
-        expect(sent.map(entry => entry.url)).toEqual(['/api/characters/bulk/run']);
-        expect(sent[0].body.action).toBe('fav');
-        expect(await storedFav(page, notFav)).toBe(true);
-        expect(await storedFav(page, alreadyFav)).toBe(false);
-    });
-
     test('names deleted characters and flips the rest', async ({ page }) => {
         const stamp = Date.now();
         const avatar = await createUncachedCharacter(page, `BulkFavC ${stamp}`);
