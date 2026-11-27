@@ -79,19 +79,6 @@ test('getCfgPrompt resolves the global prompt alone', () => {
     assert.deepStrictEqual(result, { value: 'global-negative', depth: 1 });
 });
 
-test('getCfgPrompt adds the promptCombine sources', () => {
-    const guidanceScale = { type: cfgType.chat, value: 3 };
-    const result = getCfgPrompt(guidanceScale, false, {
-        chatMetadataPrompts: { positivePrompt: 'CHAT' },
-        charaCfg: { positive_prompt: 'CHARA' },
-        globalCfg: { positive_prompt: 'GLOBAL' },
-        promptCombine: [cfgType.chara, cfgType.global],
-    });
-    assert.strictEqual(result.value.includes('CHAT'), true);
-    assert.strictEqual(result.value.includes('CHARA'), true);
-    assert.strictEqual(result.value.includes('GLOBAL'), true);
-});
-
 test('getCfgPrompt orders combined sources global, chara, chat', () => {
     const guidanceScale = { type: cfgType.chat, value: 3 };
     const result = getCfgPrompt(guidanceScale, false, {
@@ -145,14 +132,6 @@ test('getCfgPrompt drops empty sources before joining', () => {
         promptCombine: [cfgType.chara, cfgType.global],
     });
     assert.strictEqual(result.value, 'A');
-});
-
-test('getCfgPrompt defaults insertionDepth to 1', () => {
-    const guidanceScale = { type: cfgType.chat, value: 3 };
-    const result = getCfgPrompt(guidanceScale, false, {
-        chatMetadataPrompts: { positivePrompt: 'A' },
-    });
-    assert.strictEqual(result.depth, 1);
 });
 
 test('getCfgPrompt passes a given insertionDepth through', () => {

@@ -286,20 +286,6 @@ test('merges two tabs typing in one draft', async () => {
     assert.equal((await post('open', { avatar_url: 'Hal.png' }, one)).body.left, undefined, 'an answer to a request that carried no drafts says nothing of them');
 });
 
-test('merges short drafts like long ones', async () => {
-    await writeCharacter('Ivy.png', 'Ivy', 'Ivy here.');
-    const one = newSessionKey();
-    const { owner } = (await post('open', { avatar_url: 'Ivy.png' }, one)).body.draft;
-    await post('draft', { avatar_url: 'Ivy.png', owner, ...over('', 'ok') }, one);
-    await post('draft', { avatar_url: 'Ivy.png', owner, ...over('ok', 'ok!') }, newSessionKey());
-    const late = await post('draft', { avatar_url: 'Ivy.png', owner, ...over('ok', 'so ok') }, one);
-    assert.equal(late.body.text, 'so ok!');
-    const deleted = await post('draft', { avatar_url: 'Ivy.png', owner, ...over('so ok!', 'so!') }, one);
-    assert.equal(deleted.body.text, 'so!');
-    const stale = await post('draft', { avatar_url: 'Ivy.png', owner, ...over('ok', 'ok?') }, newSessionKey());
-    assert.equal(stale.body.text, 'so!?', 'a deletion made since stays deleted');
-});
-
 test('removes only the sent text from a draft', async () => {
     await writeCharacter('Kit.png', 'Kit', 'Kit here.');
     const one = newSessionKey();

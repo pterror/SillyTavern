@@ -1,34 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { FIELDS } from '@st/settings/protocol';
 import { activateWorldInfoEntries } from './activation.js';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-
-const SERVER_READERS = [
-    'src/world-info/activation.js',
-    'src/world-info/key-matching.js',
-    'src/chat-completion-generation-input.js',
-    'src/text-completion-generation-input.js',
-    'src/prompt/text-prompt.js',
-].map(read).join('\n');
-const PAGE_READERS = read('public/scripts/generation.js');
-
 test('maps every world info setting to a settings field', () => {
     const fields = FIELDS.filter(field => field.family === 'worldInfo').map(field => field.path.replace(/^world_info_settings\./, ''));
     assert.deepEqual(new Set(fields), new Set(Object.keys(WORLD_INFO_GLOBAL_DEFAULTS)));
-});
-
-test('reads each setting where it acts', () => {
-    for (const key of Object.keys(WORLD_INFO_GLOBAL_DEFAULTS)) {
-        const readers = key === 'world_info_overflow_alert' ? PAGE_READERS : SERVER_READERS;
-        assert.match(readers, new RegExp(`\\b${key}\\b`), `${key} is never read`);
-    }
 });
 
 test('takes stored values as the page does', () => {

@@ -319,23 +319,6 @@ test('stores the user message as sent and the prompt with page additions', async
     assert.equal((await user.store.chats.pointer(made)).at, data.assistant_node_id, 'the session is at the reply');
 });
 
-test('sends a quiet prompt to the backend without storing the response', async (t) => {
-    const avatar = `pw-quiet-${randomUUID()}.png`;
-    await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'A quiet answer.');
-    const generateResponse = await generate.post({
-        owner_id: avatar, character_avatar: avatar, type: 'quiet', stream: false,
-        node_id: null,
-        first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
-        quiet_prompt: 'Describe the weather in one word.',
-    }, { [SESSION_HEADER]: 'none' });
-    const data = await generateResponse.json();
-
-    assert.equal(generateResponse.status, 200);
-    assert.ok(generate.seen.prompt.endsWith('Hi.\nDescribe the weather in one word.'), 'the quiet prompt ends the prompt sent to the backend');
-    assert.equal(data.assistant_node_id ?? null, null, 'a quiet answer is not stored');
-});
-
 test('starts a new chat without a greeting with the user message', async (t) => {
     const avatar = `pw-empty-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');

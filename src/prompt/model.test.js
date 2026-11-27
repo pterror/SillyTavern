@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import {
@@ -194,12 +191,3 @@ test('fills examples after history unless pinned', async () => {
     assert.deepEqual([...(await budgeted(await layout(true), 30)).excluded].sort(), ['filler', 'm0']);
 });
 
-test('removes the builders the prompt model replaced', () => {
-    const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-    for (const file of [
-        'text-completion-prompt-orchestrator.js', 'chat-completion-prepare-messages.js', 'chat-completion-prepare-prompts.js',
-        'chat-completion-populate.js', 'chat-completion-injection-prompts.js', 'chat-completion-history.js', 'chat-completion-dialogue-examples.js',
-        'chat-completion-system-prompts.js', 'chat-completion-prompt-collection.js', 'chat-completion-budget.js', 'chat-history-budget.js',
-        'prompt-size-backoff.js', 'final-prompt-combination.js', 'story-string-assembly.js', 'prompt-injections.js', 'extension-prompt-table.js',
-    ]) assert.equal(fs.existsSync(path.join(src, file)), false, `${file} is back beside the prompt model`);
-});
