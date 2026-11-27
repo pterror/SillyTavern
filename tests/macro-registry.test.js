@@ -1,35 +1,28 @@
-import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { describe, expect, test } from '@jest/globals';
+import { MacroRegistry } from '/scripts/macros/engine/MacroRegistry.js';
 
-test.describe('MacroRegistry', () => {
-    // Currently this test suits runs without ST context. Enable, if ever needed
-    test.beforeEach(testSetup.awaitST);
-
-    test.describe('register valid', () => {
-        test('should register a macro with valid options', async ({ page }) => {
-            const result = await page.evaluate(async () => {
-                /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
-
-                MacroRegistry.unregisterMacro('test-valid');
-                MacroRegistry.registerMacro('test-valid', {
-                    unnamedArgs: 2,
-                    list: { min: 1, max: 3 },
-                    strictArgs: false,
-                    description: 'Test macro for validation.',
-                    handler: ({ args }) => args.join(','),
-                });
-
-                const def = MacroRegistry.getMacro('test-valid');
-                return {
-                    name: def?.name,
-                    minArgs: def?.minArgs,
-                    maxArgs: def?.maxArgs,
-                    list: def?.list,
-                    strictArgs: def?.strictArgs,
-                    description: def?.description,
-                };
+describe('MacroRegistry', () => {
+    describe('register valid', () => {
+        test('should register a macro with valid options', async () => {
+            MacroRegistry.unregisterMacro('test-valid');
+            MacroRegistry.registerMacro('test-valid', {
+                unnamedArgs: 2,
+                list: { min: 1, max: 3 },
+                strictArgs: false,
+                description: 'Test macro for validation.',
+                handler: ({ args }) => args.join(','),
             });
+
+            const def = MacroRegistry.getMacro('test-valid');
+            const result = {
+                name: def?.name,
+                minArgs: def?.minArgs,
+                maxArgs: def?.maxArgs,
+                list: def?.list,
+                strictArgs: def?.strictArgs,
+                description: def?.description,
+            };
+
 
             expect(result).toEqual({
                 name: 'test-valid',
@@ -42,9 +35,9 @@ test.describe('MacroRegistry', () => {
         });
     });
 
-    test.describe('register reject', () => {
-        test('should reject invalid macro name', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+    describe('register reject', () => {
+        test('should reject invalid macro name', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: '   ',
                 options: {},
             });
@@ -58,8 +51,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('Must start with a letter, followed by alphanumeric characters or hyphens.');
         });
 
-        test('should reject invalid options object', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid options object', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'invalid-options',
                 options: null,
             });
@@ -73,8 +66,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options must be a non-null object');
         });
 
-        test('should reject invalid handler', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid handler', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'no-handler',
                 options: { handler: null },
             });
@@ -88,8 +81,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options.handler must be a function');
         });
 
-        test('should reject invalid unnamedArgs', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid unnamedArgs', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'bad-required',
                 options: {
                     unnamedArgs: -1,
@@ -105,8 +98,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options.unnamedArgs must be a non-negative integer');
         });
 
-        test('should reject invalid strictArgs', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid strictArgs', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'bad-strict',
                 options: {
                     strictArgs: 'yes',
@@ -122,8 +115,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options.strictArgs must be a boolean');
         });
 
-        test('should reject invalid list configuration', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid list configuration', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'bad-list-type',
                 options: {
                     list: 'invalid',
@@ -139,8 +132,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options.list must be a boolean');
         });
 
-        test('should reject invalid list.min', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid list.min', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'bad-list-min',
                 options: {
                     list: { min: -1 },
@@ -156,8 +149,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options.list.min must be a non-negative integer');
         });
 
-        test('should reject invalid list.max', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid list.max', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'bad-list-max',
                 options: {
                     list: { min: 2, max: 1 },
@@ -173,8 +166,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('options.list.max must be greater than or equal to options.list.min');
         });
 
-        test('should reject invalid description', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid description', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'bad-desc',
                 options: {
                     description: 123,
@@ -191,9 +184,9 @@ test.describe('MacroRegistry', () => {
         });
     });
 
-    test.describe('identifier validation', () => {
-        test('should accept valid identifier with letters only', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+    describe('identifier validation', () => {
+        test('should accept valid identifier with letters only', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'validMacro',
                 options: {},
             });
@@ -201,8 +194,8 @@ test.describe('MacroRegistry', () => {
             expect(result.errors.length).toBe(0);
         });
 
-        test('should accept valid identifier with hyphens', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should accept valid identifier with hyphens', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'my-macro-name',
                 options: {},
             });
@@ -210,8 +203,8 @@ test.describe('MacroRegistry', () => {
             expect(result.errors.length).toBe(0);
         });
 
-        test('should accept valid identifier with underscores', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should accept valid identifier with underscores', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'my_macro_name',
                 options: {},
             });
@@ -219,8 +212,8 @@ test.describe('MacroRegistry', () => {
             expect(result.errors.length).toBe(0);
         });
 
-        test('should accept valid identifier with digits after first char', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should accept valid identifier with digits after first char', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'macro123',
                 options: {},
             });
@@ -228,8 +221,8 @@ test.describe('MacroRegistry', () => {
             expect(result.errors.length).toBe(0);
         });
 
-        test('should reject identifier starting with digit', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject identifier starting with digit', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: '123macro',
                 options: {},
             });
@@ -238,8 +231,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('is invalid');
         });
 
-        test('should reject identifier starting with hyphen', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject identifier starting with hyphen', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: '-macro',
                 options: {},
             });
@@ -248,8 +241,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('is invalid');
         });
 
-        test('should reject identifier with special characters', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject identifier with special characters', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'macro@name',
                 options: {},
             });
@@ -258,8 +251,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('is invalid');
         });
 
-        test('should reject identifier with spaces', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject identifier with spaces', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'macro name',
                 options: {},
             });
@@ -268,8 +261,8 @@ test.describe('MacroRegistry', () => {
             expect(registrationError?.errorMessage).toContain('is invalid');
         });
 
-        test('should accept valid alias identifier', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should accept valid alias identifier', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'primaryMacro',
                 options: {
                     aliases: [{ alias: 'valid-alias_123' }],
@@ -279,8 +272,8 @@ test.describe('MacroRegistry', () => {
             expect(result.errors.length).toBe(0);
         });
 
-        test('should reject invalid alias identifier', async ({ page }) => {
-            const result = await registerMacroAndCaptureErrors(page, {
+        test('should reject invalid alias identifier', async () => {
+            const result = await registerMacroAndCaptureErrors({
                 macroName: 'primaryMacro2',
                 options: {
                     aliases: [{ alias: '123-invalid' }],
@@ -292,38 +285,34 @@ test.describe('MacroRegistry', () => {
         });
     });
 
-    test.describe('registerMacroAlias', () => {
-        test.describe('valid', () => {
-            test('should register an alias for an existing macro', async ({ page }) => {
-                const result = await page.evaluate(async () => {
-                    /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                    const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
+    describe('registerMacroAlias', () => {
+        describe('valid', () => {
+            test('should register an alias for an existing macro', async () => {
+                // Clean up any existing registrations
+                MacroRegistry.unregisterMacro('alias-target');
+                MacroRegistry.unregisterMacro('my-alias');
 
-                    // Clean up any existing registrations
-                    MacroRegistry.unregisterMacro('alias-target');
-                    MacroRegistry.unregisterMacro('my-alias');
-
-                    // Register target macro
-                    MacroRegistry.registerMacro('alias-target', {
-                        description: 'Target macro for alias test',
-                        handler: () => 'target-result',
-                    });
-
-                    // Register alias
-                    const success = MacroRegistry.registerMacroAlias('alias-target', 'my-alias');
-
-                    const aliasDef = MacroRegistry.getMacro('my-alias');
-                    const targetDef = MacroRegistry.getMacro('alias-target');
-
-                    return {
-                        success,
-                        aliasName: aliasDef?.name,
-                        aliasOf: aliasDef?.aliasOf,
-                        aliasVisible: aliasDef?.aliasVisible,
-                        targetName: targetDef?.name,
-                        sameHandler: aliasDef?.handler === targetDef?.handler,
-                    };
+                // Register target macro
+                MacroRegistry.registerMacro('alias-target', {
+                    description: 'Target macro for alias test',
+                    handler: () => 'target-result',
                 });
+
+                // Register alias
+                const success = MacroRegistry.registerMacroAlias('alias-target', 'my-alias');
+
+                const aliasDef = MacroRegistry.getMacro('my-alias');
+                const targetDef = MacroRegistry.getMacro('alias-target');
+
+                const result = {
+                    success,
+                    aliasName: aliasDef?.name,
+                    aliasOf: aliasDef?.aliasOf,
+                    aliasVisible: aliasDef?.aliasVisible,
+                    targetName: targetDef?.name,
+                    sameHandler: aliasDef?.handler === targetDef?.handler,
+                };
+
 
                 expect(result.success).toBe(true);
                 expect(result.aliasName).toBe('my-alias');
@@ -333,86 +322,74 @@ test.describe('MacroRegistry', () => {
                 expect(result.sameHandler).toBe(true);
             });
 
-            test('should register alias with visible=false option', async ({ page }) => {
-                const result = await page.evaluate(async () => {
-                    /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                    const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
+            test('should register alias with visible=false option', async () => {
+                MacroRegistry.unregisterMacro('alias-target-hidden');
+                MacroRegistry.unregisterMacro('hidden-alias');
 
-                    MacroRegistry.unregisterMacro('alias-target-hidden');
-                    MacroRegistry.unregisterMacro('hidden-alias');
-
-                    MacroRegistry.registerMacro('alias-target-hidden', {
-                        description: 'Target macro',
-                        handler: () => 'result',
-                    });
-
-                    const success = MacroRegistry.registerMacroAlias('alias-target-hidden', 'hidden-alias', { visible: false });
-                    const aliasDef = MacroRegistry.getMacro('hidden-alias');
-
-                    return {
-                        success,
-                        aliasVisible: aliasDef?.aliasVisible,
-                    };
+                MacroRegistry.registerMacro('alias-target-hidden', {
+                    description: 'Target macro',
+                    handler: () => 'result',
                 });
+
+                const success = MacroRegistry.registerMacroAlias('alias-target-hidden', 'hidden-alias', { visible: false });
+                const aliasDef = MacroRegistry.getMacro('hidden-alias');
+
+                const result = {
+                    success,
+                    aliasVisible: aliasDef?.aliasVisible,
+                };
+
 
                 expect(result.success).toBe(true);
                 expect(result.aliasVisible).toBe(false);
             });
 
-            test('should resolve alias of alias to primary definition', async ({ page }) => {
-                const result = await page.evaluate(async () => {
-                    /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                    const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
+            test('should resolve alias of alias to primary definition', async () => {
+                MacroRegistry.unregisterMacro('primary-macro');
+                MacroRegistry.unregisterMacro('first-alias');
+                MacroRegistry.unregisterMacro('second-alias');
 
-                    MacroRegistry.unregisterMacro('primary-macro');
-                    MacroRegistry.unregisterMacro('first-alias');
-                    MacroRegistry.unregisterMacro('second-alias');
-
-                    // Register primary macro
-                    MacroRegistry.registerMacro('primary-macro', {
-                        description: 'Primary macro',
-                        handler: () => 'primary-result',
-                    });
-
-                    // Register first alias
-                    MacroRegistry.registerMacroAlias('primary-macro', 'first-alias');
-
-                    // Register alias of alias (should resolve to primary)
-                    const success = MacroRegistry.registerMacroAlias('first-alias', 'second-alias');
-
-                    const secondAliasDef = MacroRegistry.getMacro('second-alias');
-
-                    return {
-                        success,
-                        aliasOf: secondAliasDef?.aliasOf,
-                    };
+                // Register primary macro
+                MacroRegistry.registerMacro('primary-macro', {
+                    description: 'Primary macro',
+                    handler: () => 'primary-result',
                 });
+
+                // Register first alias
+                MacroRegistry.registerMacroAlias('primary-macro', 'first-alias');
+
+                // Register alias of alias (should resolve to primary)
+                const success = MacroRegistry.registerMacroAlias('first-alias', 'second-alias');
+
+                const secondAliasDef = MacroRegistry.getMacro('second-alias');
+
+                const result = {
+                    success,
+                    aliasOf: secondAliasDef?.aliasOf,
+                };
+
 
                 expect(result.success).toBe(true);
                 // Should point to primary, not to the intermediate alias
                 expect(result.aliasOf).toBe('primary-macro');
             });
 
-            test('should be case-insensitive for lookup', async ({ page }) => {
-                const result = await page.evaluate(async () => {
-                    /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                    const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
+            test('should be case-insensitive for lookup', async () => {
+                MacroRegistry.unregisterMacro('case-target');
+                MacroRegistry.unregisterMacro('CaseAlias');
 
-                    MacroRegistry.unregisterMacro('case-target');
-                    MacroRegistry.unregisterMacro('CaseAlias');
-
-                    MacroRegistry.registerMacro('case-target', {
-                        handler: () => '',
-                    });
-
-                    MacroRegistry.registerMacroAlias('case-target', 'CaseAlias');
-
-                    return {
-                        foundLowercase: !!MacroRegistry.getMacro('casealias'),
-                        foundUppercase: !!MacroRegistry.getMacro('CASEALIAS'),
-                        foundMixed: !!MacroRegistry.getMacro('CaseAlias'),
-                    };
+                MacroRegistry.registerMacro('case-target', {
+                    handler: () => '',
                 });
+
+                MacroRegistry.registerMacroAlias('case-target', 'CaseAlias');
+
+                const result = {
+                    foundLowercase: !!MacroRegistry.getMacro('casealias'),
+                    foundUppercase: !!MacroRegistry.getMacro('CASEALIAS'),
+                    foundMixed: !!MacroRegistry.getMacro('CaseAlias'),
+                };
+
 
                 expect(result.foundLowercase).toBe(true);
                 expect(result.foundUppercase).toBe(true);
@@ -420,9 +397,9 @@ test.describe('MacroRegistry', () => {
             });
         });
 
-        test.describe('reject', () => {
-            test('should reject invalid alias name', async ({ page }) => {
-                const result = await registerAliasAndCaptureErrors(page, {
+        describe('reject', () => {
+            test('should reject invalid alias name', async () => {
+                const result = await registerAliasAndCaptureErrors({
                     targetMacroName: 'random',
                     aliasName: '123-invalid',
                 });
@@ -436,8 +413,8 @@ test.describe('MacroRegistry', () => {
                 expect(registrationError?.errorMessage).toContain('is invalid');
             });
 
-            test('should reject alias same as target name (case insensitive)', async ({ page }) => {
-                const result = await registerAliasAndCaptureErrors(page, {
+            test('should reject alias same as target name (case insensitive)', async () => {
+                const result = await registerAliasAndCaptureErrors({
                     targetMacroName: 'random',
                     aliasName: 'RANDOM',
                 });
@@ -450,8 +427,8 @@ test.describe('MacroRegistry', () => {
                 expect(registrationError?.errorMessage).toContain('cannot be the same as the target macro name');
             });
 
-            test('should reject alias for non-existent target macro', async ({ page }) => {
-                const result = await registerAliasAndCaptureErrors(page, {
+            test('should reject alias for non-existent target macro', async () => {
+                const result = await registerAliasAndCaptureErrors({
                     targetMacroName: 'non-existent-macro-xyz',
                     aliasName: 'my-alias',
                 });
@@ -464,8 +441,8 @@ test.describe('MacroRegistry', () => {
                 expect(registrationError?.errorMessage).toContain('is not registered');
             });
 
-            test('should reject alias with special characters', async ({ page }) => {
-                const result = await registerAliasAndCaptureErrors(page, {
+            test('should reject alias with special characters', async () => {
+                const result = await registerAliasAndCaptureErrors({
                     targetMacroName: 'random',
                     aliasName: 'alias@name',
                 });
@@ -475,8 +452,8 @@ test.describe('MacroRegistry', () => {
                 expect(registrationError?.errorMessage).toContain('is invalid');
             });
 
-            test('should reject alias starting with hyphen', async ({ page }) => {
-                const result = await registerAliasAndCaptureErrors(page, {
+            test('should reject alias starting with hyphen', async () => {
+                const result = await registerAliasAndCaptureErrors({
                     targetMacroName: 'random',
                     aliasName: '-alias',
                 });
@@ -487,9 +464,9 @@ test.describe('MacroRegistry', () => {
             });
         });
 
-        test.describe('warnings', () => {
-            test('should warn when alias overwrites existing macro', async ({ page }) => {
-                const result = await page.evaluate(async () => {
+        describe('warnings', () => {
+            test('should warn when alias overwrites existing macro', async () => {
+                const result = await (async () => {
                     /** @type {string[]} */
                     const warnings = [];
                     const originalWarn = console.warn;
@@ -499,8 +476,6 @@ test.describe('MacroRegistry', () => {
                     };
 
                     try {
-                        /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                        const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
 
                         MacroRegistry.unregisterMacro('overwrite-target');
                         MacroRegistry.unregisterMacro('overwrite-existing');
@@ -522,7 +497,7 @@ test.describe('MacroRegistry', () => {
                     } finally {
                         console.warn = originalWarn;
                     }
-                });
+                })();
 
                 expect(result.success).toBe(true);
                 const overwriteWarning = result.warnings.find(w =>
@@ -531,8 +506,8 @@ test.describe('MacroRegistry', () => {
                 expect(overwriteWarning).toBeTruthy();
             });
 
-            test('should warn when alias overwrites another alias', async ({ page }) => {
-                const result = await page.evaluate(async () => {
+            test('should warn when alias overwrites another alias', async () => {
+                const result = await (async () => {
                     /** @type {string[]} */
                     const warnings = [];
                     const originalWarn = console.warn;
@@ -542,8 +517,6 @@ test.describe('MacroRegistry', () => {
                     };
 
                     try {
-                        /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-                        const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
 
                         MacroRegistry.unregisterMacro('alias-warn-target1');
                         MacroRegistry.unregisterMacro('alias-warn-target2');
@@ -566,7 +539,7 @@ test.describe('MacroRegistry', () => {
                     } finally {
                         console.warn = originalWarn;
                     }
-                });
+                })();
 
                 const overwriteWarning = result.warnings.find(w =>
                     w.includes('overwrites an existing macro') && w.includes('shared-alias-name'),
@@ -584,104 +557,90 @@ test.describe('MacroRegistry', () => {
  */
 
 /**
- * @param {import('@playwright/test').Page} page
- * @param {{ macroName: string, options: import('../../public/scripts/macros/engine/MacroRegistry.js').MacroDefinitionOptions|null }} params
- * @returns {Promise<{ registered: unknown, errors: CapturedConsoleError[] }>}
+ * @param {{ macroName: string, options: import('../public/scripts/macros/engine/MacroRegistry.js').MacroDefinitionOptions|null }} params
+ * @returns {{ registered: unknown, errors: CapturedConsoleError[] }}
  */
-async function registerMacroAndCaptureErrors(page, { macroName, options }) {
-    const result = await page.evaluate(async ({ macroName, options }) => {
-        /** @type {CapturedConsoleError[]} */
-        const errors = [];
-        const originalError = console.error;
+function registerMacroAndCaptureErrors({ macroName, options }) {
+    /** @type {CapturedConsoleError[]} */
+    const errors = [];
+    const originalError = console.error;
 
-        console.error = (...args) => {
-            const text = args
-                .map(a => (typeof a === 'string' ? a : (a instanceof Error ? `Error: ${a.message}` : '')))
-                .filter(Boolean)
-                .join(' ');
+    console.error = (...args) => {
+        const text = args
+            .map(a => (typeof a === 'string' ? a : (a instanceof Error ? `Error: ${a.message}` : '')))
+            .filter(Boolean)
+            .join(' ');
 
-            /** @type {string|null} */
-            let errorMessage = null;
-            for (const a of args) {
-                if (a instanceof Error) {
-                    errorMessage ??= a.message;
-                    continue;
-                }
-                if (a && typeof a === 'object' && 'error' in a && a.error instanceof Error) {
-                    errorMessage ??= a.error.message;
-                }
+        /** @type {string|null} */
+        let errorMessage = null;
+        for (const a of args) {
+            if (a instanceof Error) {
+                errorMessage ??= a.message;
+                continue;
             }
-
-            errors.push({ text, errorMessage });
-        };
-
-        try {
-            /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-            const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
-
-            /** @type {any} */
-            let resolvedOptions = options;
-            if (resolvedOptions && typeof resolvedOptions === 'object' && !('handler' in resolvedOptions)) {
-                resolvedOptions = {
-                    ...resolvedOptions,
-                    handler: () => '',
-                };
+            if (a && typeof a === 'object' && 'error' in a && a.error instanceof Error) {
+                errorMessage ??= a.error.message;
             }
-
-            // Registering an invalid macro does not throw. It returns null and logs an error.
-            const registered = MacroRegistry.registerMacro(macroName, resolvedOptions);
-            return { registered, errors };
-        } finally {
-            console.error = originalError;
         }
-    }, { macroName, options });
 
-    return result;
+        errors.push({ text, errorMessage });
+    };
+
+    try {
+
+        /** @type {any} */
+        let resolvedOptions = options;
+        if (resolvedOptions && typeof resolvedOptions === 'object' && !('handler' in resolvedOptions)) {
+            resolvedOptions = {
+                ...resolvedOptions,
+                handler: () => '',
+            };
+        }
+
+        // Registering an invalid macro does not throw. It returns null and logs an error.
+        const registered = MacroRegistry.registerMacro(macroName, resolvedOptions);
+        return { registered, errors };
+    } finally {
+        console.error = originalError;
+    }
 }
 
 /**
- * @param {import('@playwright/test').Page} page
  * @param {{ targetMacroName: string, aliasName: string, options?: { visible?: boolean } }} params
- * @returns {Promise<{ success: boolean, errors: CapturedConsoleError[] }>}
+ * @returns {{ success: boolean, errors: CapturedConsoleError[] }}
  */
-async function registerAliasAndCaptureErrors(page, { targetMacroName, aliasName, options = {} }) {
-    const result = await page.evaluate(async ({ targetMacroName, aliasName, options }) => {
-        /** @type {CapturedConsoleError[]} */
-        const errors = [];
-        const originalError = console.error;
+function registerAliasAndCaptureErrors({ targetMacroName, aliasName, options = {} }) {
+    /** @type {CapturedConsoleError[]} */
+    const errors = [];
+    const originalError = console.error;
 
-        console.error = (...args) => {
-            const text = args
-                .map(a => (typeof a === 'string' ? a : (a instanceof Error ? `Error: ${a.message}` : '')))
-                .filter(Boolean)
-                .join(' ');
+    console.error = (...args) => {
+        const text = args
+            .map(a => (typeof a === 'string' ? a : (a instanceof Error ? `Error: ${a.message}` : '')))
+            .filter(Boolean)
+            .join(' ');
 
-            /** @type {string|null} */
-            let errorMessage = null;
-            for (const a of args) {
-                if (a instanceof Error) {
-                    errorMessage ??= a.message;
-                    continue;
-                }
-                if (a && typeof a === 'object' && 'error' in a && a.error instanceof Error) {
-                    errorMessage ??= a.error.message;
-                }
+        /** @type {string|null} */
+        let errorMessage = null;
+        for (const a of args) {
+            if (a instanceof Error) {
+                errorMessage ??= a.message;
+                continue;
             }
-
-            errors.push({ text, errorMessage });
-        };
-
-        try {
-            /** @type {import('../../public/scripts/macros/engine/MacroRegistry.js')} */
-            const { MacroRegistry } = await import('./scripts/macros/engine/MacroRegistry.js');
-
-            // Registering an invalid alias does not throw. It returns false and logs an error.
-            const success = MacroRegistry.registerMacroAlias(targetMacroName, aliasName, options);
-            return { success, errors };
-        } finally {
-            console.error = originalError;
+            if (a && typeof a === 'object' && 'error' in a && a.error instanceof Error) {
+                errorMessage ??= a.error.message;
+            }
         }
-    }, { targetMacroName, aliasName, options });
 
-    return result;
+        errors.push({ text, errorMessage });
+    };
+
+    try {
+
+        // Registering an invalid alias does not throw. It returns false and logs an error.
+        const success = MacroRegistry.registerMacroAlias(targetMacroName, aliasName, options);
+        return { success, errors };
+    } finally {
+        console.error = originalError;
+    }
 }
