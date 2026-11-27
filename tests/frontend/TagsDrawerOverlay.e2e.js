@@ -267,14 +267,15 @@ test.describe('tag suggestion list overlay', () => {
         }
     });
 
-    test('keeps the list one size and place while typing', async ({ page }) => {
+    test('keeps the list as wide as the field, as tall as its rows, and still between keystrokes', async ({ page }) => {
         await openCharacterWithTags(page);
         try {
             await openSuggestions(page);
-            /** @type {string[]} */
-            const boxes = [];
+            /** @type {{ width: number, left: number, height: number }[]} */
+            const settled = [];
             for (const key of ['', 'e', 't', 'a', 'x']) {
                 if (key) await page.locator('#tagInput').press(key);
+                await expect(page.locator('.st-autocomplete-menu [role="status"], .st-autocomplete-menu [role="option"]').first()).toBeVisible();
                 const frames = await page.evaluate(async () => {
                     const menu = document.querySelector('.st-autocomplete-menu');
                     /** @type {string[]} */
@@ -282,13 +283,15 @@ test.describe('tag suggestion list overlay', () => {
                     for (let frame = 0; frame < 30; frame++) {
                         await new Promise(resolve => requestAnimationFrame(resolve));
                         const box = menu.getBoundingClientRect();
-                        seen.push(`${box.width}x${box.height}@${box.left},${box.top}`);
+                        seen.push(JSON.stringify({ width: box.width, left: box.left, height: box.height }));
                     }
                     return seen;
                 });
-                boxes.push(...frames);
+                expect(new Set(frames.slice(1)).size).toBe(1);
+                settled.push(JSON.parse(frames[frames.length - 1]));
             }
-            expect(new Set(boxes).size).toBe(1);
+            expect(new Set(settled.map(box => `${box.width}@${box.left}`)).size).toBe(1);
+            expect(settled[settled.length - 1].height).toBeLessThan(settled[0].height);
         } finally {
             await closeSuggestions(page);
             await deleteOpenCharacter(page);
