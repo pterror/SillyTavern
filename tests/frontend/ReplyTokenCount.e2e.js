@@ -55,8 +55,8 @@ async function expectStoredCountVisible(page, mesId, counted) {
         // @ts-ignore
         return typeof stTest.context().chat[mesId]?.node_id === 'string';
     }, mesId), { timeout: 10000 }).toBe(true);
+    await expect.poll(() => storedCount(page, mesId), { timeout: 10000 }).toEqual(expect.any(Number));
     const count = await storedCount(page, mesId);
-    expect(typeof count).toBe('number');
     expect(count).toBeGreaterThan(1);
     await expect(reply.locator('.tokenCounterDisplay')).toHaveText(`${count}t`);
     await page.waitForTimeout(500);

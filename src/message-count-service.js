@@ -221,6 +221,18 @@ async function countFor(directories, store, owner, sources, options) {
 }
 
 /**
+ * Counts messages without waiting on a count: each gets its stored count, or `token_count_waiting` and its count is
+ * pushed once made.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {Owner} owner
+ * @param {Record<string, any>[]} messages their `extra` is replaced with the counted one
+ */
+export async function countMessagesLater(directories, store, owner, messages) {
+    await countFor(directories, store, owner, { messages });
+}
+
+/**
  * @param {import('express').Request} request
  * @param {Owner} owner
  * @param {import('./message-counts.js').CountSources} sources

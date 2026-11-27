@@ -6,6 +6,7 @@ import { finishReply, finishUnstoredReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
+import { countMessagesLater } from './message-count-service.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 
 /**
@@ -348,7 +349,7 @@ async function withReplyLinks(pending, reply) {
 async function withReplyCounts(pending, reply) {
     if (typeof pending.countText !== 'function') return reply;
     const entry = pending.generationStop;
-    if (entry?.stopped) return reply;
+    if (entry?.stopped) return countedLater(pending, reply);
     /** @type {() => void} */
     let stopped = () => {};
     const cancelled = new Promise(resolve => { stopped = () => resolve(null); });
@@ -356,7 +357,7 @@ async function withReplyCounts(pending, reply) {
     try {
         const counted = tokenCountText(reply.extra, reply.mes);
         const counts = await Promise.race([Promise.all([pending.countText(counted), pending.countText(reply.mes)]), cancelled]);
-        if (!counts) return reply;
+        if (!counts) return countedLater(pending, reply);
         const [tokenCount, textTokenCount] = counts;
         return { ...reply, extra: { ...reply.extra, token_count: tokenCount, token_count_hash: getStringHash(counted), text_token_count: textTokenCount } };
     } catch (error) {
@@ -366,6 +367,25 @@ async function withReplyCounts(pending, reply) {
         const index = entry?.aborts.indexOf(stopped) ?? -1;
         if (index >= 0) entry.aborts.splice(index, 1);
     }
+}
+
+/**
+ * The reply of a stopped generation, which doesn't wait on its count: with its stored count, or one pushed once made.
+ * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList }} pending
+ * @param {StoredReply} reply
+ * @returns {Promise<StoredReply>}
+ */
+async function countedLater(pending, reply) {
+    const directories = pending.directories ?? pending.chat.directories;
+    if (!directories) return reply;
+    const counted = { node_id: reply.node_id, mes: reply.mes, extra: reply.extra };
+    try {
+        await countMessagesLater(directories, pending.chat.store, pending.chat, [counted]);
+    } catch (error) {
+        console.warn('Could not count the stored reply:', error);
+        return reply;
+    }
+    return { ...reply, extra: counted.extra };
 }
 
 /**

@@ -180,6 +180,7 @@ export function stampReplyNode(mesId, nodeId) {
         markStoredAs(stamped.node_id, stamped);
     }
     if (stamped) updateMessageItemizedPromptButton(stamped, { messageId: mesId });
+    claimPushedCounts();
 }
 
 /** @type {import('./state-sync.js').MetadataChanges|null} */
