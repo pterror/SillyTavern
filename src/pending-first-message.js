@@ -68,7 +68,7 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
     const made = await store.chats.appendMessages({
         tree, treeSpeaker, after: null,
         contents: [...firstMessageContents, ...contents],
-        sendKeys: [...firstMessageContents.map(() => null), ...contents.map((_, i) => sendKeys[i] ?? null)],
+        sendKeys: [...firstMessageContents.map((_, i) => pending.refs[i] || null), ...contents.map((_, i) => sendKeys[i] ?? null)],
         changes: [...firstMessageChanges, ...contents.map((_, i) => changes[i] ?? null)],
         actor: session.actor(),
         draftSent,

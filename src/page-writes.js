@@ -73,7 +73,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
         } else {
             const made = await store.chats.appendMessages({
                 tree, treeSpeaker, after: null, contents,
-                sendKeys: [...firstMessage.refs.map(() => null), ...(pushed?.refs ?? []).map(ref => ref || null)], actor: session.actor(),
+                sendKeys: refs.map(ref => ref || null), actor: session.actor(),
                 draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null,
             });
             if (!made.ok || made.node_ids.length !== contents.length) return fail(made.reason ?? 'the opening could not be stored');
