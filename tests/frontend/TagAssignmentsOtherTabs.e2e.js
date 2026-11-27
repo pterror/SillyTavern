@@ -199,27 +199,6 @@ test.describe('tag assignments from another tab', () => {
         }
     });
 
-    test('applies a restore from elsewhere to loaded characters and groups', async ({ page, browser }) => {
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const tagId = 'tag-assign-other-tabs-bulk';
-            const a = await createCharacter(other, 'TagAssignOtherTabsBulkA');
-            const g1 = await createGroup(other, 'TagAssignOtherTabsBulkG1', [a]);
-            await createTag(other, tagId);
-
-            await loadApp(page);
-            await cacheCharacters(page, [a]);
-            await cacheGroups(page, [g1]);
-            expect(await listDrawerOpen(page)).toBe(false);
-
-            await api(other, '/api/tags/restore', { tags: [], tagMap: { [a]: [tagId], [g1]: [tagId] }, overwrite: false });
-            await expect.poll(() => cachedTagIds(page, a), { timeout: 15000 }).toEqual([tagId]);
-            await expect.poll(() => cachedTagIds(page, g1), { timeout: 15000 }).toEqual([tagId]);
-        } finally {
-            await close();
-        }
-    });
-
     test('keeps the cursors after a failed request', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {

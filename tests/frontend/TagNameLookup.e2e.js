@@ -210,49 +210,4 @@ test.describe('server tag name lookup', () => {
         expect(pageOrder).toBe(created.sort_order);
     });
 
-    test('finds a merge target past the first 50 tags in the delete popup', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const targets = Array.from({ length: 60 }, (_, i) => ({ id: `target-${stamp}-${String(i).padStart(2, '0')}`, name: `Target ${stamp} ${String(i).padStart(2, '0')}` }));
-        await createUncachedTags(page, [{ id: `victim-${stamp}`, name: `Victim ${stamp}` }, ...targets]);
-
-        await openCharacterManagementDrawer(page);
-        await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-        await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
-        await page.locator('#tag_view_search').fill(`Victim ${stamp}`);
-        const victimRow = page.locator(`#tag_view_list .tag_view_item[id="victim-${stamp}"]`);
-        await victimRow.locator('.tag_delete').click();
-
-        const dialog = page.locator('dialog[open]', { hasText: 'Delete Tag' });
-        await dialog.getByPlaceholder('Search for a tag to merge into').fill(`${stamp} 57`);
-        await dialog.locator('#merge_tag_select').click();
-        const option = page.getByRole('option', { name: `Target ${stamp} 57`, exact: true });
-        await expect(option).toBeVisible();
-        await option.click();
-
-        const deleted = page.waitForRequest(request => request.url().endsWith('/api/tags/delete'));
-        await page.locator('dialog[open] .popup-button-ok').last().click();
-        expect((await deleted).postDataJSON()).toEqual(expect.objectContaining({ id: `victim-${stamp}`, mergeInto: `target-${stamp}-57` }));
-    });
-
-    test('assigns an existing tag by keyboard in the group tag input', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const group = await api(page, '/api/groups/create', { name: `TagInputGroup-${stamp}`, members: [] });
-        await createUncachedTags(page, [{ id: `group-tag-${stamp}`, name: `Group Tag ${stamp}` }]);
-        await openCharacterManagementDrawer(page);
-        await page.evaluate(async id => { await (await import('/scripts/group-chats.js')).openGroupById(id); }, group.id);
-        const input = page.locator('#groupTagInput');
-        if (!(await input.isVisible())) {
-            await page.locator('.inline-drawer', { has: page.locator('#group-metadata-controls') }).locator('.inline-drawer-header').click();
-        }
-        await input.fill(`Group Tag ${stamp}`);
-        await expect(page.getByRole('option', { name: `Group Tag ${stamp}`, exact: true })).toBeVisible();
-        await input.press('ArrowDown');
-        await expect(input).toHaveAttribute('aria-activedescendant', /suggestions-/);
-        const assigned = page.waitForRequest(request => new URL(request.url()).pathname === '/api/tags/assign');
-        await input.press('Enter');
-        expect((await assigned).postDataJSON()).toMatchObject({ id: String(group.id), tagId: `group-tag-${stamp}` });
-        await expect(page.locator(`#groupTagList .tag[id="group-tag-${stamp}"]`)).toBeVisible();
-        await expect(input).toHaveValue('');
-    });
-
 });

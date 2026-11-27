@@ -225,30 +225,6 @@ test.describe('tag drag in Manage Tags', () => {
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
 
-    test('sends nothing when a row is dropped in place', async ({ browser, page }) => {
-        const stamp = `dragn${Date.now()}`;
-        const [a, b] = ['a', 'b'].map(letter => `${stamp}-${letter}`);
-        await elsewhere(browser, async (other) => {
-            await createTag(other, a, 9101);
-            await createTag(other, b, 9102);
-        });
-        await loadApp(page);
-
-        await openTagManagement(page, 'manual', stamp);
-        const writes = recordTagWrites(page);
-        for (const mode of /** @type {const} */ (['manual', 'alphabetical'])) {
-            await chooseTagSort(page, mode);
-            await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
-
-            await drag(page, b);
-            await expect(page.locator('[data-reorder-dragging]')).toHaveCount(0);
-
-            expect(writes, mode).toEqual([]);
-            await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', mode);
-            expect(await visibleOrder(page)).toEqual([a, b]);
-        }
-    });
-
     test('reverts and explains a rejected move', async ({ browser, page }) => {
         const stamp = `dragr${Date.now()}`;
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);

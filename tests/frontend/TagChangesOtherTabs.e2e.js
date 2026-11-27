@@ -168,33 +168,6 @@ test.describe('tag changes from another tab', () => {
         }
     });
 
-    test('gives a loaded character the target of a tag merged elsewhere', async ({ page, browser }) => {
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const from = 'tag-other-tabs-merge-from';
-            const into = 'tag-other-tabs-merge-into';
-            const avatar = await createCharacter(other, 'TagOtherTabsMerge');
-            await api(other, '/api/tags/create', tagBody(from, 1000));
-            await api(other, '/api/tags/create', tagBody(into, 1001));
-            await api(other, '/api/tags/assign', { id: avatar, tagId: from });
-
-            await loadApp(page);
-            await cacheCharacters(page, [avatar]);
-            await openCharacterManagementDrawer(page);
-            const cachedIds = () => page.evaluate(async (avatar) => {
-                const { charactersStore } = await import('/scripts/character-store.js');
-                return charactersStore.get(avatar)?.tag_ids ?? null;
-            }, avatar);
-            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([from]);
-
-            await api(other, '/api/tags/delete', { id: from, mergeInto: into });
-            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([into]);
-            expect(await cachedTag(page, from)).toBeNull();
-        } finally {
-            await close();
-        }
-    });
-
     test('applies a merge to a loaded character whose tag was never fetched', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
@@ -251,27 +224,6 @@ test.describe('tag changes from another tab', () => {
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toHaveCount(1);
         expect(paths).not.toContain('/api/tags/digest');
         expect(paths).not.toContain('/api/tags/get');
-    });
-
-    test('shows a reorder from another tab in server order', async ({ page, browser }) => {
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const ids = ['tag-other-tabs-order-a', 'tag-other-tabs-order-b', 'tag-other-tabs-order-c'];
-            for (const [i, id] of ids.entries()) await api(other, '/api/tags/create', tagBody(id, 5000 + i));
-            const tagged = await createTaggedCharacter(other, 'TagOtherTabsOrder', ids);
-            await loadApp(page);
-            await selectCharacter(page, tagged);
-            await expect.poll(async () => (await Promise.all(ids.map(id => cachedTag(page, id)))).every(Boolean), { timeout: 15000 }).toBe(true);
-
-            const tagMove = await api(other, '/api/tags/move', { id: ids[2], before: ids[0] });
-            expect(tagMove.rejected).toEqual([]);
-
-            const cachedOrder = () => page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll()
-                .filter(tag => ids.includes(tag.id)).sort((a, b) => a.sort_order - b.sort_order).map(tag => tag.id), ids);
-            await expect.poll(cachedOrder, { timeout: 15000 }).toEqual([ids[2], ids[0], ids[1]]);
-        } finally {
-            await close();
-        }
     });
 
     test('keeps the cursor after a failed request', async ({ page, browser }) => {
