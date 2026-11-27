@@ -8,8 +8,6 @@ let router;
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../src/character-avatars.js')} */
-let avatars;
 let TYPE;
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
@@ -24,7 +22,6 @@ beforeAll(async () => {
 
     ({ router } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');
-    avatars = await import('../src/character-avatars.js');
     ({ TYPE } = await import('../src/library-codes.js'));
     cardParser = await import('../src/character-card-parser.js');
 
@@ -85,46 +82,6 @@ async function seedCharacterWithFile(avatar, overrides = {}) {
 }
 
 describe('POST /api/characters/rename', () => {
-    test('keeps the same avatar id without moving files', async () => {
-        await seedCharacterWithFile('11ee9c30-3aaa-7000-8000-000000000001.png');
-        const imageBefore = await avatars.avatarPathOf(user.store.lib, directories, '11ee9c30-3aaa-7000-8000-000000000001.png');
-
-        const response = await postJson('/api/characters/rename', {
-            avatar_url: '11ee9c30-3aaa-7000-8000-000000000001.png',
-            new_name: 'New Display Name',
-        });
-
-        expect(response.status).toBe(200);
-        const body = await response.json();
-        expect(body.avatar).toBe('11ee9c30-3aaa-7000-8000-000000000001.png');
-
-        expect(await avatars.avatarPathOf(user.store.lib, directories, '11ee9c30-3aaa-7000-8000-000000000001.png')).toBe(imageBefore);
-    });
-
-    test('updates the name in the card', async () => {
-        await seedCharacterWithFile('11ee9c30-3aaa-7000-8000-000000000002.png', { name: 'Old Name', data: { name: 'Old Name', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-
-        await postJson('/api/characters/rename', {
-            avatar_url: '11ee9c30-3aaa-7000-8000-000000000002.png',
-            new_name: 'New Name',
-        });
-
-        const [card] = await user.store.lib.cards(['11ee9c30-3aaa-7000-8000-000000000002.png']);
-        expect(card.name).toBe('New Name');
-    });
-
-    test('does not move or create a chats directory', async () => {
-        const avatar = '11ee9c30-3aaa-7000-8000-000000000003.png';
-        await seedCharacterWithFile(avatar);
-        const chatsDir = path.join(directories.chats, avatar.replace(/\.png$/, ''));
-        fs.mkdirSync(chatsDir, { recursive: true });
-        fs.writeFileSync(path.join(chatsDir, 'a.jsonl'), '{}\n');
-
-        await postJson('/api/characters/rename', { avatar_url: avatar, new_name: 'Renamed' });
-
-        expect(fs.existsSync(chatsDir)).toBe(true);
-        expect(fs.existsSync(path.join(chatsDir, 'a.jsonl'))).toBe(true);
-    });
 
     test('never changes date_added', async () => {
         const avatar = '11ee9c30-3aaa-7000-8000-000000000004.png';

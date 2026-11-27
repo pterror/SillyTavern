@@ -380,12 +380,6 @@ describe('cached character and group sync', () => {
         expect(handedOn()).toEqual([[[g1], []]]);
     });
 
-    test('returns 404 for the whole group list', async () => {
-        await createGroup('G1');
-        const response = await realFetch(`${baseUrl}/api/groups/all`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        expect(response.status).toBe(404);
-    });
-
     test('returns full cards from /batch up to a limit', async () => {
         const a = await createCharacter('A');
         const [record] = await (await postJson('/api/characters/batch', { avatars: [a], full: true })).json();

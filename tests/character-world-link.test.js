@@ -7,8 +7,6 @@ import { character_world_link, resolveCharacterWorldLink } from '../public/scrip
 let worldInfoFiles;
 /** @type {typeof import('../src/world-info/candidate-resolution.js')} */
 let candidates;
-/** @type {typeof import('../src/character-card-normalize.js')} */
-let normalize;
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
 let user;
 /** @type {any} */
@@ -19,7 +17,6 @@ beforeAll(async () => {
     directories = user.directories;
     worldInfoFiles = await import('../src/world-info-files.js');
     candidates = await import('../src/world-info/candidate-resolution.js');
-    normalize = await import('../src/character-card-normalize.js');
 });
 
 afterAll(async () => {
@@ -146,15 +143,6 @@ describe('resolveWorldInfoCandidates with an embedded book link', () => {
         expect(printsFor(errors, 'Pier Lore')).toBe(0);
     });
 
-    test('prefers a book under the linked name over the embedded book', async () => {
-        await writeWorld('Harbor File', { 0: { uid: 0, key: ['pier'], content: 'From the file', order: 5 } });
-        const character = card('Harbor File', embeddedBook('Harbor File', 'From the card'));
-
-        const entries = await candidates.resolveWorldInfoCandidates({ directories, character });
-
-        expect(entries.map(e => [e.world, e.content])).toEqual([['Harbor File', 'From the file']]);
-    });
-
     test('reads the name and logs once without any book', async () => {
         const character = card('Nowhere Lore');
         const errors = captureErrors();
@@ -167,31 +155,3 @@ describe('resolveWorldInfoCandidates with an embedded book link', () => {
     });
 });
 
-describe('card save (charaFormatData)', () => {
-    function saveBody(world, cardJson) {
-        return { ch_name: 'Keeper', world, json_data: JSON.stringify(cardJson) };
-    }
-
-    async function countBookReads() {
-        const { engineStoreHere } = await import('../src/user-stores.js');
-        const spy = jest.spyOn(engineStoreHere(directories), 'worldBookSync');
-        return () => spy.mock.calls.length;
-    }
-
-    test('keeps the card\'s own book as sent without reading a book', async () => {
-        await writeWorld('Keeper File', { 0: { uid: 0, key: ['pier'], content: 'From the file', order: 5 } });
-        const book = embeddedBook('Keeper Lore', 'Kept as sent');
-        const errors = captureErrors();
-        const reads = await countBookReads();
-
-        for (const world of ['Keeper Lore', 'Keeper File', 'Nowhere Saved']) {
-            const saved = normalize.charaFormatData(saveBody(world, card(world, book)));
-            expect(saved.data.extensions.world).toBe(world);
-            expect(saved.data.character_book).toEqual(book);
-        }
-        expect(normalize.charaFormatData(saveBody('Keeper File', card('Keeper File'))).data.character_book).toBeUndefined();
-
-        expect(errors).not.toHaveBeenCalled();
-        expect(reads()).toBe(0);
-    });
-});

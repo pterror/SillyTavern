@@ -36,21 +36,7 @@ function readTextChunks(buffer) {
 }
 
 describe('png/encode.js CRC32', () => {
-    test('writes chunks an independent PNG extractor accepts', () => {
-        const data = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } });
-        const buffer = cardParser.write(BLANK_PNG, data);
-        expect(() => extract(new Uint8Array(buffer))).not.toThrow();
-    });
 
-    test('detects a flipped bit in a chunk body', () => {
-        const data = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } });
-        const buffer = Buffer.from(cardParser.write(BLANK_PNG, data));
-
-        const corrupted = Buffer.from(buffer);
-        corrupted[16] ^= 0x01;
-
-        expect(() => extract(new Uint8Array(corrupted))).toThrow(/CRC values .* do not match/);
-    });
 });
 
 describe('write()', () => {

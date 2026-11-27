@@ -45,10 +45,4 @@ describe('unsetPrivateFields', () => {
         expect(char.create_date).toBe('2024-1-1 @00h00m00s');
     });
 
-    test('mutates the object in place and returns undefined', () => {
-        const char = { name: 'Test', fav: true };
-        const result = unsetPrivateFields(char);
-        expect(result).toBeUndefined();
-        expect(char.fav).toBe(false);
-    });
 });

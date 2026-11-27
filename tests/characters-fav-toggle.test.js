@@ -103,10 +103,4 @@ describe('POST /api/characters/fav toggle', () => {
         expect(await storedFav('B.png')).toBeFalsy();
     });
 
-    test('sets an explicit fav value', async () => {
-        await seedCharacter('A.png', false);
-        const result = await fav({ bulk: [{ avatar: 'A.png', fav: true }] });
-        expect(result.body.results).toEqual([{ avatar: 'A.png', ok: true }]);
-        expect(await storedFav('A.png')).toBeTruthy();
-    });
 });

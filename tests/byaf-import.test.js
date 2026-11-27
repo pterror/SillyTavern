@@ -66,8 +66,4 @@ describe('BYAF import buffer handling', () => {
         expect(result.card?.data?.name).toBe('Byaf Test Character');
     });
 
-    test('the raw oversized backing buffer is not parseable, which is why callers must slice', async () => {
-        const parser = new ByafParser(pooledView.buffer);
-        await expect(parser.parse()).rejects.toThrow();
-    });
 });

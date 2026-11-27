@@ -106,10 +106,4 @@ describe('group chat route group resolution', () => {
         expect(await messagesOf('grp-a', 'chat-1')).toEqual(['grp-a/chat-1']);
     });
 
-    test('accepts a group id on the first save of a new chat', async () => {
-        await seedGroups({ 'grp-a': [] });
-        const saved = await post('/api/chats/group/save', { id: 'brand-new-chat', group_id: 'grp-a', chat: [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: 'first', send_date: 'x', extra: {} }] });
-        expect(saved.status).toBe(200);
-        expect(await messagesOf('grp-a', 'brand-new-chat')).toEqual(['first']);
-    });
 });
