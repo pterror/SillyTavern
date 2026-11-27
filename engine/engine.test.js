@@ -54,12 +54,12 @@ test('uses an existing file for the hash without fetching', async () => {
     assert.deepEqual(requests, []);
 });
 
-test('fails with a message naming an unpublished hash', async () => {
+test('fails with a message naming an unpublished hash when it cannot build here', async () => {
     release.clear();
     const distDir = freshDist();
-    await assert.rejects(ensureEngine({ releaseBase, distDir }), (error) => {
+    await assert.rejects(ensureEngine({ platform: null, releaseBase, distDir }), (error) => {
         assert.ok(error instanceof EngineFetchError);
-        assert.match(error.message, new RegExp(`source hash ${key} has no release yet.*Retry once CI has finished`));
+        assert.match(error.message, new RegExp(`source hash ${key} has no release yet.*retry once CI has finished`));
         return true;
     });
     assert.deepEqual(fs.readdirSync(distDir), []);
@@ -97,8 +97,10 @@ test('never uses another hash\'s file', async () => {
     release.clear();
     const distDir = freshDist();
     fs.copyFileSync(path.join(DIST_DIR, nativeName), path.join(distDir, nativeFileName('0000000000000000', platform)));
-    await assert.rejects(ensureEngine({ releaseBase, distDir }), EngineFetchError);
+    fs.copyFileSync(path.join(DIST_DIR, wasmName), path.join(distDir, wasmFileName('0000000000000000')));
+    await assert.rejects(ensureEngine({ platform: null, releaseBase, distDir }), EngineFetchError);
     assert.throws(() => loadEngine({ distDir }), EngineLoadError);
+    assert.throws(() => loadEngine({ platform: null, distDir }), EngineLoadError);
 });
 
 test('removes other hashes\' files once this hash\'s file exists', async () => {
