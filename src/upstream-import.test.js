@@ -212,5 +212,4 @@ test('imports upstream extra books after the characters', async () => {
 
 after(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });
