@@ -126,7 +126,7 @@ for (const autoParse of [true]) {
         expect(await page.evaluate(async () => {
             const { switchToSwipePath } = await import('/scripts/node-navigation.js');
             return switchToSwipePath(1, 0);
-        })).toBe(true);
+        })).toBe('switched');
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
         await expect.poll(() => replyState(page, avatar)).toEqual(WANT);
 

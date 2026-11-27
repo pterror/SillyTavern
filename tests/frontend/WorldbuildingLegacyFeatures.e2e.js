@@ -32,7 +32,7 @@ test.describe('legacy lorebook features', () => {
             await pane(page).locator('.wb-card-open', { hasText: 'Lamp' }).click();
             await pane(page).getByRole('button', { name: 'Entry settings' }).click();
             const sentence = pane(page).getByRole('dialog', { name: 'Entry settings' });
-            await sentence.getByRole('button', { name: '+ More' }).click();
+            await sentence.getByRole('button', { name: 'Add setting' }).click();
             await sentence.locator('.wb-choice', { hasText: 'Character filter' }).click();
             await sentence.getByRole('textbox', { name: 'Character or tag' }).fill(who.slice(0, 8));
             await sentence.getByRole('option', { name: who }).click();
