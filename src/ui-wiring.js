@@ -57,6 +57,7 @@ import { readTokenizerState } from './connection-state-header.js';
 import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js';
 import { textMatches } from './text-matches.js';
 import { getEngine } from '../engine/load.js';
+import { openReading } from '../engine/reads.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 import { scopeMacroValues } from './message-macros.js';
@@ -847,7 +848,47 @@ const presetScopeOf = async context => ({
     range: settings.tabRange(context.session),
 });
 
-export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area], {
+/**
+ * Each read of a view is one reading (`engine/reads.js`); a view read in parts reads them all in it.
+ * @param {import('@st/server-ui').ViewReader} read
+ * @returns {import('@st/server-ui').ViewReader}
+ */
+function readOnce(read) {
+    return context => {
+        const r = openReading();
+        let value;
+        try {
+            value = r.run(() => read(context));
+        } catch (error) {
+            r.end();
+            throw error;
+        }
+        if (!(typeof value === 'object' && value !== null && Symbol.asyncIterator in value)) return Promise.resolve(value).finally(r.end);
+        const parts = value[Symbol.asyncIterator]();
+        return (async function* () {
+            try {
+                for (;;) {
+                    const next = await r.run(() => parts.next());
+                    if (next.done) return;
+                    yield next.value;
+                }
+            } finally {
+                await parts.return?.();
+                r.end();
+            }
+        })();
+    };
+}
+
+/**
+ * @param {import('@st/server-ui').Area} area
+ * @returns {import('@st/server-ui').Area}
+ */
+function viewsReadOnce(area) {
+    return { ...area, views: Object.fromEntries(Object.entries(area.views).map(([key, read]) => [key, readOnce(read)])) };
+}
+
+export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area].map(viewsReadOnce), {
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);

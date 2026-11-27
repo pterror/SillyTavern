@@ -17,7 +17,7 @@ use crate::search::Scope;
 use crate::search::query::{After, Clause, Filter, Found, Limits, Order, Query};
 use crate::store::kinds::key;
 use crate::store::{
-    Store as Inner, StoreConfig, StoreError, StoreResult, library, library_query, library_search,
+    Reads, Store as Inner, StoreConfig, StoreError, StoreResult, library, library_query, library_search,
     tags,
 };
 
@@ -355,7 +355,7 @@ where
     Ok(promise)
 }
 
-type TreeQuery = Box<dyn FnOnce(&Inner) -> StoreResult<JsTree> + Send>;
+type TreeQuery = Box<dyn FnOnce(&crate::store::Snapshot) -> StoreResult<JsTree> + Send>;
 
 pub struct JsTree(crate::store::chat_query::Js);
 
@@ -1422,22 +1422,6 @@ impl Store {
         })
     }
 
-    #[napi(ts_args_type = "key: string", ts_return_type = "any")]
-    pub fn world_book_sync(&self, key: Unknown) -> Result<Option<BookWithEntriesJs>> {
-        let key = string("key", key)?;
-        Ok(self
-            .store
-            .world_book(&key)
-            .map_err(store_error)?
-            .map(BookWithEntriesJs))
-    }
-
-    #[napi(ts_args_type = "key: string")]
-    pub fn world_book_exists_sync(&self, key: Unknown) -> Result<bool> {
-        let key = string("key", key)?;
-        self.store.world_book_exists(&key).map_err(store_error)
-    }
-
     #[napi(ts_return_type = "Promise<void>")]
     pub fn ready<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
         derived(env, &self.store, |s| s.wait_ready())
@@ -1671,11 +1655,6 @@ impl Store {
         Ok(promise)
     }
 
-    #[napi(ts_return_type = "Promise<number>")]
-    pub fn pairs_mode<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
-        derived(env, &self.store, |s| s.pairs_mode().map(|m| m as u32))
-    }
-
     #[napi(ts_return_type = "Promise<object>")]
     pub fn read(&self, position: BigInt) -> Result<AsyncTask<ReadTask>> {
         Ok(AsyncTask::new(ReadTask(
@@ -1693,10 +1672,234 @@ impl Store {
         )))
     }
 
+    /// A character and its own book of `slot` as they will be once `records` are committed.
+    #[napi(
+        ts_args_type = "records: object[], character: bigint | number, slot: string",
+        ts_return_type = "Promise<{ character: object | null, book: object | null, entries: { entity: object, position: number }[] }>"
+    )]
+    pub fn card_preview<'env>(
+        &self,
+        env: &'env Env,
+        records: Vec<Object>,
+        character: Unknown,
+        slot: String,
+    ) -> Result<Object<'env>> {
+        let records = records
+            .iter()
+            .map(record_from_js)
+            .collect::<Result<Vec<_>>>()?;
+        let character = integer("character", character)?;
+        derived(env, &self.store, move |s| {
+            s.preview(records, |v| {
+                use crate::store::{books, library};
+                let owner = library_query::entity(v, character)?;
+                let book_key = format!("{character}:{slot}");
+                let Some(book) = library::entity_by_key(v, books::OWNED, book_key.as_bytes())?
+                else {
+                    return Ok(CardPreview {
+                        character: owner,
+                        book: None,
+                        entries: Vec::new(),
+                    });
+                };
+                let mut entries = Vec::new();
+                for (id, position) in books::all_entries(v, book)? {
+                    if let Some(e) = library_query::entity(v, id)? {
+                        entries.push((e, position));
+                    }
+                }
+                Ok(CardPreview {
+                    character: owner,
+                    book: library_query::entity(v, book)?,
+                    entries,
+                })
+            })
+        })
+    }
+
+}
+
+fn library_entities_args(
+    ids: Vec<Unknown>,
+    only: Option<Object>,
+) -> Result<(Vec<u64>, Option<library_query::Only>)> {
+    let ids = ids
+        .into_iter()
+        .map(|v| integer("id", v))
+        .collect::<Result<Vec<_>>>()?;
+    let only = match only {
+        None => None,
+        Some(o) => {
+            let mut fields = Vec::new();
+            for v in o.get::<Vec<Unknown>>("fields")?.unwrap_or_default() {
+                fields.push(match v.get_type()? {
+                    ValueType::String => FieldRef::Key(string("field", v)?),
+                    _ => FieldRef::Code(integer("field", v)?),
+                });
+            }
+            let lists = o
+                .get::<Vec<Unknown>>("lists")?
+                .unwrap_or_default()
+                .into_iter()
+                .map(|v| integer("list", v))
+                .collect::<Result<Vec<_>>>()?;
+            Some(library_query::Only { fields, lists })
+        }
+    };
+    Ok((ids, only))
+}
+
+fn library_keys(keys: Vec<Vec<Unknown>>) -> Result<Vec<(u64, Vec<u8>)>> {
+    keys.into_iter()
+        .map(|pair| {
+            let mut it = pair.into_iter();
+            let (Some(t), Some(k), None) = (it.next(), it.next(), it.next()) else {
+                return Err(invalid("a key is [type, key]".into()));
+            };
+            Ok((integer("type", t)?, string("key", k)?))
+        })
+        .collect()
+}
+
+#[napi]
+impl Store {
+
+    #[napi]
+    pub fn durable_end(&self) -> u64 {
+        self.store.durable_end()
+    }
+
+    #[napi]
+    pub fn stats(&self) -> StoreStats {
+        let s = self.store.stats();
+        StoreStats {
+            log_rounds: s.log_rounds as f64,
+            log_bytes: s.log_bytes as f64,
+            runs: s.ks.runs as f64,
+            run_bytes: s.ks.run_bytes as f64,
+            flushes: s.ks.flushes as f64,
+            merges: s.ks.merges as f64,
+            flush_bytes: s.ks.flush_bytes as f64,
+            merge_bytes: s.ks.merge_bytes as f64,
+            replay_bytes: s.replay_bytes as f64,
+            replay_ms: s.replay_micros as f64 / 1000.0,
+            cleaned_files: s.cleaned_files as f64,
+            relocated_bytes: s.relocated_bytes as f64,
+            removed_bytes: s.removed_bytes as f64,
+        }
+    }
+
+    #[napi]
+    pub fn load(&self, budget: Option<f64>) -> Result<Load> {
+        let budget = match budget {
+            Some(b) if b.is_finite() && b >= 1.0 => Some(b as usize),
+            Some(_) => {
+                return Err(invalid(
+                    "a load's budget is a number of bytes, at least 1".into(),
+                ));
+            }
+            None => None,
+        };
+        let loader = self.store.loader_in(budget).map_err(store_error)?;
+        Ok(Load {
+            loader: Arc::new(std::sync::Mutex::new(Some(loader))),
+        })
+    }
+
+    #[napi]
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            pin: Some(Arc::new(Pin {
+                store: self.store.clone(),
+                at: Mutex::new(None),
+            })),
+        }
+    }
+
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn close(&self) -> AsyncTask<CloseTask> {
+        AsyncTask::new(CloseTask(self.store.clone()))
+    }
+}
+
+/// The store at one state, for reads: every read through one snapshot sees the state it was taken at, which is the
+/// state when its first read runs. `release` lets the store drop what only it still holds; reads already started
+/// finish at its state.
+#[napi]
+pub struct Snapshot {
+    pin: Option<Arc<Pin>>,
+}
+
+struct Pin {
+    store: Arc<Inner>,
+    at: Mutex<Option<Arc<crate::store::Snapshot>>>,
+}
+
+impl Pin {
+    fn get(&self) -> StoreResult<Arc<crate::store::Snapshot>> {
+        let mut at = self.at.lock().unwrap();
+        if let Some(s) = &*at {
+            return Ok(s.clone());
+        }
+        let s = Arc::new(self.store.snapshot()?);
+        *at = Some(s.clone());
+        Ok(s)
+    }
+}
+
+impl Snapshot {
+    fn pin(&self) -> Result<Arc<Pin>> {
+        self.pin
+            .clone()
+            .ok_or_else(|| invalid("this snapshot was released".into()))
+    }
+
+    fn reading<'env, T, F>(&self, env: &'env Env, query: F) -> Result<Object<'env>>
+    where
+        T: ToNapiValue + Send + 'static,
+        F: FnOnce(&crate::store::Snapshot) -> StoreResult<T> + Send + 'static,
+    {
+        let pin = self.pin()?;
+        let store = pin.store.clone();
+        derived(env, &store, move |_| query(&*pin.get()?))
+    }
+
+    fn now(&self) -> Result<Arc<crate::store::Snapshot>> {
+        self.pin()?.get().map_err(store_error)
+    }
+}
+
+#[napi]
+impl Snapshot {
+    #[napi]
+    pub fn release(&mut self) {
+        self.pin = None;
+    }
+
+    #[napi(ts_args_type = "key: string", ts_return_type = "any")]
+    pub fn world_book_sync(&self, key: Unknown) -> Result<Option<BookWithEntriesJs>> {
+        let key = string("key", key)?;
+        Ok(self.now()?
+            .world_book(&key)
+            .map_err(store_error)?
+            .map(BookWithEntriesJs))
+    }
+
+    #[napi(ts_args_type = "key: string")]
+    pub fn world_book_exists_sync(&self, key: Unknown) -> Result<bool> {
+        let key = string("key", key)?;
+        self.now()?.world_book_exists(&key).map_err(store_error)
+    }
+
+    #[napi(ts_return_type = "Promise<number>")]
+    pub fn pairs_mode<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        self.reading(env, |s| s.pairs_mode().map(|m| m as u32))
+    }
+
     #[napi(ts_return_type = "Promise<boolean | null>")]
     pub fn fav<'env>(&self, env: &'env Env, entity: Unknown) -> Result<Object<'env>> {
         let e = integer("entity", entity)?;
-        derived(env, &self.store, move |s| s.fav(e))
+        self.reading(env, move |s| s.fav(e))
     }
 
     #[napi(
@@ -1711,7 +1914,7 @@ impl Store {
     ) -> Result<Object<'env>> {
         let e = integer("entity", entity)?;
         let f = field_arg(field)?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.text(e, &f)?
                 .map(|b| text_to_js(b).map_err(|e| StoreError::Entry(e.to_string())))
                 .transpose()
@@ -1729,12 +1932,12 @@ impl Store {
         args: Object,
     ) -> Result<Object<'env>> {
         let query = chat_query_job(op, &args)?;
-        derived(env, &self.store, query)
+        self.reading(env, query)
     }
 
     #[napi(ts_args_type = "op: string, args: object", ts_return_type = "any")]
     pub fn chat_query_sync(&self, op: String, args: Object) -> Result<JsTree> {
-        chat_query_job(op, &args)?(&self.store).map_err(store_error)
+        chat_query_job(op, &args)?(&*self.now()?).map_err(store_error)
     }
 
     #[napi(
@@ -1770,7 +1973,7 @@ impl Store {
                 }
             },
         };
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             let m = s.chat_search_messages(tree, &clauses, start, limit, scan_bytes)?;
             let hits = m
                 .hits
@@ -1838,7 +2041,7 @@ impl Store {
             Some(m) => ListStart::ScanBelow(m),
             None => ListStart::Items { after },
         };
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             let p = s.chat_search_list(tree, &clauses, session, start, limit, scan)?;
             let items = |items: Vec<chat_search::Item>| {
                 Js::Arr(
@@ -1882,12 +2085,12 @@ impl Store {
         args: Object,
     ) -> Result<Object<'env>> {
         let query = world_query_job(op, &args)?;
-        derived(env, &self.store, query)
+        self.reading(env, query)
     }
 
     #[napi(ts_args_type = "op: string, args: object", ts_return_type = "any")]
     pub fn world_query_sync(&self, op: String, args: Object) -> Result<JsTree> {
-        world_query_job(op, &args)?(&self.store).map_err(store_error)
+        world_query_job(op, &args)?(&*self.now()?).map_err(store_error)
     }
 
     #[napi(
@@ -1896,7 +2099,7 @@ impl Store {
     )]
     pub fn version<'env>(&self, env: &'env Env, entity: Unknown) -> Result<Object<'env>> {
         let e = integer("entity", entity)?;
-        derived(env, &self.store, move |s| s.version(e))
+        self.reading(env, move |s| s.version(e))
     }
 
     #[napi(
@@ -1905,7 +2108,7 @@ impl Store {
     )]
     pub fn search<'env>(&self, env: &'env Env, query: Object) -> Result<Object<'env>> {
         let q = query_from_js(&query)?;
-        derived(env, &self.store, move |s| s.search(&q).map(SearchPage))
+        self.reading(env, move |s| s.search(&q).map(SearchPage))
     }
 
     #[napi(
@@ -1914,7 +2117,7 @@ impl Store {
     )]
     pub fn library_page<'env>(&self, env: &'env Env, query: Object) -> Result<Object<'env>> {
         let q = library_query_from_js(&query, true)?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_page(&q).map(LibraryPage)
         })
     }
@@ -1925,7 +2128,7 @@ impl Store {
     )]
     pub fn library_page_sync(&self, query: Object) -> Result<LibraryPage> {
         let q = library_query_from_js(&query, true)?;
-        self.store
+        self.now()?
             .library_page(&q)
             .map(LibraryPage)
             .map_err(store_error)
@@ -1949,7 +2152,7 @@ impl Store {
         } else {
             library_search::Ordered::List
         };
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_search(&q, &clauses, ordered).map(LibrarySearched)
         })
     }
@@ -1965,54 +2168,9 @@ impl Store {
         only: Option<Object>,
     ) -> Result<Object<'env>> {
         let (ids, only) = library_entities_args(ids, only)?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_entities_with(&ids, only.as_ref())
                 .map(LibraryEntities)
-        })
-    }
-
-    /// A character and its own book of `slot` as they will be once `records` are committed.
-    #[napi(
-        ts_args_type = "records: object[], character: bigint | number, slot: string",
-        ts_return_type = "Promise<{ character: object | null, book: object | null, entries: { entity: object, position: number }[] }>"
-    )]
-    pub fn card_preview<'env>(
-        &self,
-        env: &'env Env,
-        records: Vec<Object>,
-        character: Unknown,
-        slot: String,
-    ) -> Result<Object<'env>> {
-        let records = records
-            .iter()
-            .map(record_from_js)
-            .collect::<Result<Vec<_>>>()?;
-        let character = integer("character", character)?;
-        derived(env, &self.store, move |s| {
-            s.preview(records, |v| {
-                use crate::store::{books, library};
-                let owner = library_query::entity(v, character)?;
-                let book_key = format!("{character}:{slot}");
-                let Some(book) = library::entity_by_key(v, books::OWNED, book_key.as_bytes())?
-                else {
-                    return Ok(CardPreview {
-                        character: owner,
-                        book: None,
-                        entries: Vec::new(),
-                    });
-                };
-                let mut entries = Vec::new();
-                for (id, position) in books::all_entries(v, book)? {
-                    if let Some(e) = library_query::entity(v, id)? {
-                        entries.push((e, position));
-                    }
-                }
-                Ok(CardPreview {
-                    character: owner,
-                    book: library_query::entity(v, book)?,
-                    entries,
-                })
-            })
         })
     }
 
@@ -2026,7 +2184,7 @@ impl Store {
         only: Option<Object>,
     ) -> Result<LibraryEntities> {
         let (ids, only) = library_entities_args(ids, only)?;
-        self.store
+        self.now()?
             .library_entities_with(&ids, only.as_ref())
             .map(LibraryEntities)
             .map_err(store_error)
@@ -2038,54 +2196,9 @@ impl Store {
     )]
     pub fn library_ids_sync(&self, keys: Vec<Vec<Unknown>>) -> Result<Vec<Option<u64>>> {
         let keys = library_keys(keys)?;
-        self.store.library_ids(&keys).map_err(store_error)
+        self.now()?.library_ids(&keys).map_err(store_error)
     }
-}
 
-fn library_entities_args(
-    ids: Vec<Unknown>,
-    only: Option<Object>,
-) -> Result<(Vec<u64>, Option<library_query::Only>)> {
-    let ids = ids
-        .into_iter()
-        .map(|v| integer("id", v))
-        .collect::<Result<Vec<_>>>()?;
-    let only = match only {
-        None => None,
-        Some(o) => {
-            let mut fields = Vec::new();
-            for v in o.get::<Vec<Unknown>>("fields")?.unwrap_or_default() {
-                fields.push(match v.get_type()? {
-                    ValueType::String => FieldRef::Key(string("field", v)?),
-                    _ => FieldRef::Code(integer("field", v)?),
-                });
-            }
-            let lists = o
-                .get::<Vec<Unknown>>("lists")?
-                .unwrap_or_default()
-                .into_iter()
-                .map(|v| integer("list", v))
-                .collect::<Result<Vec<_>>>()?;
-            Some(library_query::Only { fields, lists })
-        }
-    };
-    Ok((ids, only))
-}
-
-fn library_keys(keys: Vec<Vec<Unknown>>) -> Result<Vec<(u64, Vec<u8>)>> {
-    keys.into_iter()
-        .map(|pair| {
-            let mut it = pair.into_iter();
-            let (Some(t), Some(k), None) = (it.next(), it.next(), it.next()) else {
-                return Err(invalid("a key is [type, key]".into()));
-            };
-            Ok((integer("type", t)?, string("key", k)?))
-        })
-        .collect()
-}
-
-#[napi]
-impl Store {
     #[napi(
         ts_args_type = "keys: [number, string][]",
         ts_return_type = "Promise<(bigint | null)[]>"
@@ -2096,12 +2209,12 @@ impl Store {
         keys: Vec<Vec<Unknown>>,
     ) -> Result<Object<'env>> {
         let keys = library_keys(keys)?;
-        derived(env, &self.store, move |s| s.library_ids(&keys))
+        self.reading(env, move |s| s.library_ids(&keys))
     }
 
     #[napi(ts_return_type = "Promise<bigint>")]
     pub fn library_next_id<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
-        derived(env, &self.store, |s| s.library_next_id())
+        self.reading(env, |s| s.library_next_id())
     }
 
     #[napi(ts_return_type = "Promise<bigint[]>")]
@@ -2113,7 +2226,7 @@ impl Store {
         limit: u32,
     ) -> Result<Object<'env>> {
         let hash = hash.to_vec();
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_by_hash(u64::from(which), &hash, limit as usize)
         })
     }
@@ -2129,7 +2242,7 @@ impl Store {
         limit: u32,
     ) -> Result<Object<'env>> {
         let (hash_a, hash_b) = (hash_a.to_vec(), hash_b.to_vec());
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_by_hashes(
                 (u64::from(which_a), &hash_a),
                 (u64::from(which_b), &hash_b),
@@ -2144,7 +2257,7 @@ impl Store {
     )]
     pub fn tag_page<'env>(&self, env: &'env Env, query: Object) -> Result<Object<'env>> {
         let q = tag_query_from_js(&query)?;
-        derived(env, &self.store, move |s| s.tag_page(&q).map(TagPage))
+        self.reading(env, move |s| s.tag_page(&q).map(TagPage))
     }
 
     #[napi(
@@ -2156,7 +2269,7 @@ impl Store {
             .into_iter()
             .map(|v| integer("id", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.tag_counts(&ids).map(TagCounts))
+        self.reading(env, move |s| s.tag_counts(&ids).map(TagCounts))
     }
 
     #[napi(
@@ -2187,7 +2300,7 @@ impl Store {
                 Ok((id, order))
             })
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.tag_positions(u64::from(sort), &items).map(TagPositions)
         })
     }
@@ -2196,7 +2309,7 @@ impl Store {
         ts_return_type = "Promise<{ entries: { seq: number, tag: bigint, after: boolean, anchor?: bigint, value?: string }[], more: boolean }>"
     )]
     pub fn tag_queue<'env>(&self, env: &'env Env, after: u32, limit: u32) -> Result<Object<'env>> {
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.tag_queue(u64::from(after), limit as usize)
                 .map(|(e, more)| TagQueue(e, more))
         })
@@ -2206,7 +2319,7 @@ impl Store {
         ts_return_type = "Promise<{ pass: number, mode?: number, phase?: number, n?: number, after?: Buffer, stamped: number, live: number }>"
     )]
     pub fn tag_pass<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
-        derived(env, &self.store, |s| s.tag_pass().map(TagPassStatus))
+        self.reading(env, |s| s.tag_pass().map(TagPassStatus))
     }
 
     #[napi(
@@ -2218,12 +2331,12 @@ impl Store {
             .into_iter()
             .map(|v| string("name", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.meta(&names).map(MetaValues))
+        self.reading(env, move |s| s.meta(&names).map(MetaValues))
     }
 
     #[napi(ts_return_type = "Promise<{ count: number, ids: bigint[] }>")]
     pub fn tag_unused<'env>(&self, env: &'env Env, limit: u32) -> Result<Object<'env>> {
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.tag_unused(limit as usize)
                 .map(|(n, ids)| TagUnused(n, ids))
         })
@@ -2238,7 +2351,7 @@ impl Store {
             .into_iter()
             .map(|v| string("name", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.tag_by_names(&names))
+        self.reading(env, move |s| s.tag_by_names(&names))
     }
 
     #[napi(
@@ -2254,7 +2367,7 @@ impl Store {
             .into_iter()
             .map(|v| string("name", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.deleted_tag_by_names(&names))
+        self.reading(env, move |s| s.deleted_tag_by_names(&names))
     }
 
     #[napi(
@@ -2269,7 +2382,7 @@ impl Store {
         limit: u32,
     ) -> Result<Object<'env>> {
         let after = after.map(String::into_bytes);
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_of_type(u64::from(kind), after, limit as usize)
                 .map(|(e, more)| OfType(e, more))
         })
@@ -2284,7 +2397,7 @@ impl Store {
             .into_iter()
             .map(|v| integer("id", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.library_keys(&ids).map(LibraryKeys)
         })
     }
@@ -2298,7 +2411,7 @@ impl Store {
             .into_iter()
             .map(|v| integer("id", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.library_tag_ids(&ids))
+        self.reading(env, move |s| s.library_tag_ids(&ids))
     }
 
     #[napi(
@@ -2312,7 +2425,7 @@ impl Store {
         limit: u32,
     ) -> Result<Object<'env>> {
         let from = integer("from", from)?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.tag_assignments(from, limit as usize)
                 .map(|(e, next)| TagAssignments(e, next))
         })
@@ -2327,12 +2440,12 @@ impl Store {
             .into_iter()
             .map(|v| integer("id", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.tag_keys(&ids).map(TagKeys))
+        self.reading(env, move |s| s.tag_keys(&ids).map(TagKeys))
     }
 
     #[napi(ts_return_type = "Promise<number | null>")]
     pub fn tag_max_order<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
-        derived(env, &self.store, |s| s.tag_max_order())
+        self.reading(env, |s| s.tag_max_order())
     }
 
     #[napi(
@@ -2344,7 +2457,7 @@ impl Store {
             .into_iter()
             .map(|v| string("key", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.tag_status(&keys).map(TagStatuses)
         })
     }
@@ -2366,57 +2479,10 @@ impl Store {
             other => return Err(invalid(format!("no tag feed {other}"))),
         };
         let after = position_arg(after)?;
-        derived(env, &self.store, move |s| {
+        self.reading(env, move |s| {
             s.tag_feed(structure, after, limit as usize)
                 .map(|(e, more, end)| TagFeed(e, more, end))
         })
-    }
-
-    #[napi]
-    pub fn durable_end(&self) -> u64 {
-        self.store.durable_end()
-    }
-
-    #[napi]
-    pub fn stats(&self) -> StoreStats {
-        let s = self.store.stats();
-        StoreStats {
-            log_rounds: s.log_rounds as f64,
-            log_bytes: s.log_bytes as f64,
-            runs: s.ks.runs as f64,
-            run_bytes: s.ks.run_bytes as f64,
-            flushes: s.ks.flushes as f64,
-            merges: s.ks.merges as f64,
-            flush_bytes: s.ks.flush_bytes as f64,
-            merge_bytes: s.ks.merge_bytes as f64,
-            replay_bytes: s.replay_bytes as f64,
-            replay_ms: s.replay_micros as f64 / 1000.0,
-            cleaned_files: s.cleaned_files as f64,
-            relocated_bytes: s.relocated_bytes as f64,
-            removed_bytes: s.removed_bytes as f64,
-        }
-    }
-
-    #[napi]
-    pub fn load(&self, budget: Option<f64>) -> Result<Load> {
-        let budget = match budget {
-            Some(b) if b.is_finite() && b >= 1.0 => Some(b as usize),
-            Some(_) => {
-                return Err(invalid(
-                    "a load's budget is a number of bytes, at least 1".into(),
-                ));
-            }
-            None => None,
-        };
-        let loader = self.store.loader_in(budget).map_err(store_error)?;
-        Ok(Load {
-            loader: Arc::new(std::sync::Mutex::new(Some(loader))),
-        })
-    }
-
-    #[napi(ts_return_type = "Promise<void>")]
-    pub fn close(&self) -> AsyncTask<CloseTask> {
-        AsyncTask::new(CloseTask(self.store.clone()))
     }
 }
 

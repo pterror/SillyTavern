@@ -17,6 +17,7 @@ import { hashGreetingText } from './greeting-ops.js';
 import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { authoredContent } from './message-authorship.js';
 import { countCommits } from './store-revision.js';
+import { reading } from '../engine/reads.js';
 
 export { SPACE };
 
@@ -769,7 +770,7 @@ export class ChatEngine {
     serialized(tree, write) {
         const id = String(tree);
         const before = this.writing.get(id) ?? Promise.resolve();
-        const run = before.then(write, write);
+        const run = before.then(() => reading(write), () => reading(write));
         const settled = run.then(() => {}, () => {});
         this.writing.set(id, settled);
         settled.then(() => {

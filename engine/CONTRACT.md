@@ -38,7 +38,8 @@ from the code but nothing checks it; **UNTESTED** a guarantee no test checks.
 ## API surface used by the SillyTavern layer
 
 `Store::open(dir, cfg)`; `Store::commit(records, done)`, whose `done` runs once its group is durable and
-published; reads through a `View`: `get`, `scan_vals`, `scan_vals_rev`, `estimate` (and `Keyspace::get` and the
+published; `Store::snapshot`, whose `Snapshot` serves the store's `Reads` at one state (the binding reads only through
+snapshots); reads through a `View`: `get`, `scan_vals`, `scan_vals_rev`, `estimate` (and `Keyspace::get` and the
 scans underneath); `Store::stats`; `Store::close` (flushes so runs cover the log). Derivers implement `Deriver`
 (`derive`, `partition`, and optionally `prepare` and `expand`, which may change a record before it is laid out).
 [verified in `store/mod.rs`, `store/derive.rs`, `keyspace/mod.rs`. `store_binding.rs` adds SillyTavern-specific
@@ -61,6 +62,7 @@ reads on top, which belong outside the core]
 | G11 | **A batch never costs more per item than single writes.** | Measured only (`examples/commitsize.rs`, a8450f2e8: 44–49 µs/record from 500 to 32k records). No test asserts it across sizes beyond G10's page bound: **UNTESTED** as a test |
 | G12 | **Replay derives exactly what commits derived.** | Same deriver code at both (`derive.rs`); `replay_restores_acknowledged_commits`, `bulk_load_derives_like_commits` [verified] |
 | G13 | **Opening is bounded**: footers and top blocks plus the log tail. | `store::fault_tests::opens_after_crash_with_full_log_tail` (ignored; by hand): a crash with a full `LOG_BYTES` tail, 63.6 MB of 264k text values, opens in 7 ms and is ready in 0.75 s (measured). Heavier derivers replay slower per byte (history records were ~4.3 s per 1.6 MB before a8450f2e8/b988ddcd3; not re-measured). Not asserted as a bound in CI |
+| G14 | **A snapshot reads one state**: every read through a `Store::snapshot` sees the state it was taken at, however many commits, flushes, merges and cleanings land while it is held; a cleaned log file is removed only once no snapshot older than its records' move is held. | `store::tests::a_snapshot_reads_one_state_across_commits_and_cleaning` (with the hold-back removed it fails reading a removed file) [verified] |
 
 ## Quality bar
 

@@ -8,6 +8,7 @@ import { CHAT_LINKS_NAME_STYLES } from '../public/scripts/name-scopes.js';
 import { TYPE } from './library-codes.js';
 import { readSettingsFor } from './settings-reads.js';
 import { onUserStoreOpened, userStore } from './user-stores.js';
+import { reading } from '../engine/reads.js';
 import { getCharacterWorldLink } from './world-info-files.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { characterOfBook } from './world-info-engine.js';
@@ -348,11 +349,13 @@ onUserStoreOpened(({ events, lib, root }) => {
         while (pending) {
             const seen = pending;
             pending = null;
-            if (!await touchesNames(lib, seen)) continue;
-            for (const [session, sessionLinks] of [...trackedBySession]) {
-                if (sessionLinks.directories.root !== root) continue;
-                await relink(session, sessionLinks, await userStore(sessionLinks.directories, sessionLinks.handle));
-            }
+            await reading(async () => {
+                if (!await touchesNames(lib, seen)) return;
+                for (const [session, sessionLinks] of [...trackedBySession]) {
+                    if (sessionLinks.directories.root !== root) continue;
+                    await relink(session, sessionLinks, await userStore(sessionLinks.directories, sessionLinks.handle));
+                }
+            });
         }
     };
     const start = () => {

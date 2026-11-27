@@ -340,6 +340,11 @@ struct CleanState {
     stop: bool,
     file: Option<(u64, u64)>,
     relocating: bool,
+    /// For each cleaned file, the sequence from which every snapshot sees its records at their new places. A file
+    /// cleaned before this opening has none: no snapshot from before the opening is held.
+    removable_from: std::collections::HashMap<u64, u64>,
+    /// A cleaned file is kept because a snapshot older than its move is held; dropping that snapshot retries.
+    held_back: bool,
 }
 
 pub struct Store {
@@ -527,21 +532,14 @@ impl Store {
         &self.inner.log
     }
 
-    pub(crate) fn derived<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
+    /// The store as it is now, for any number of reads: each read through it sees this one state, whatever commits
+    /// land while it is held. Holding it keeps what it reads (buffered entries, runs, log files) from being dropped.
+    pub fn snapshot(&self) -> StoreResult<Snapshot> {
         self.inner.wait_ready()?;
-        let _g = self.inner.gate.read().unwrap();
-        let snap = self.inner.ks.snapshot();
-        let view = View {
-            layers: Vec::new(),
-            pending: Vec::new(),
-            staged: None,
-            bulk: false,
-            ks: &self.inner.ks,
-            snap: Some(&snap),
-            log: &self.inner.log,
-            memo: None,
-        };
-        f(&view)
+        Ok(Snapshot {
+            snap: Some(self.inner.ks.snapshot_shared()),
+            inner: self.inner.clone(),
+        })
     }
 
     /// Runs `f` over the store as it will be once `records` are committed, without committing them: what a commit's
@@ -561,252 +559,6 @@ impl Store {
         self.inner.wait_ready()?;
         let _g = self.inner.gate.read().unwrap();
         self.inner.preview(records, f)
-    }
-
-    pub fn fav(&self, entity: u64) -> StoreResult<Option<bool>> {
-        self.derived(|v| {
-            let Some(b) = v.get(&key::id(key::FAV, entity))? else {
-                return Ok(None);
-            };
-            let (rec, _) = v.record(kinds::parse_loc(&b)?.pos)?;
-            Ok(Some(rec.values[1] == Value::Bit(true)))
-        })
-    }
-
-    pub fn text(&self, entity: u64, field: &FieldRef) -> StoreResult<Option<Vec<u8>>> {
-        self.derived(|v| kinds::text_value(v, entity, field))
-    }
-
-    pub fn version(&self, entity: u64) -> StoreResult<Option<u64>> {
-        self.derived(|v| {
-            v.get(&key::id(key::VERSION, entity))?
-                .map(|b| kinds::parse_pos(&b))
-                .transpose()
-        })
-    }
-
-    pub fn library_page(&self, q: &library_query::Query) -> StoreResult<library_query::Page> {
-        self.derived(|v| library_query::page(v, q))
-    }
-
-    pub fn chat_search_messages(
-        &self,
-        tree: u64,
-        clauses: &[crate::search::query::Clause],
-        start: chat_search::Start,
-        limit: usize,
-        scan_bytes: u64,
-    ) -> StoreResult<chat_search::Messages> {
-        let found = self.derived(|v| {
-            chat_search::messages(
-                v,
-                tree,
-                clauses,
-                start,
-                limit,
-                scan_bytes,
-                &self.inner.search_stats,
-            )
-        })?;
-        self.inner.tighten(&found.tighten);
-        Ok(found)
-    }
-
-    pub fn chat_search_list(
-        &self,
-        tree: u64,
-        clauses: &[crate::search::query::Clause],
-        session: Option<u64>,
-        start: chat_search::ListStart,
-        limit: usize,
-        scan: Option<chat_search::ListScan>,
-    ) -> StoreResult<chat_search::ListPage> {
-        self.derived(|v| {
-            chat_search::chat_list(
-                v,
-                tree,
-                clauses,
-                session,
-                start,
-                limit,
-                scan,
-                &self.inner.search_stats,
-            )
-        })
-    }
-
-    pub fn library_search(
-        &self,
-        q: &library_query::Query,
-        clauses: &[crate::search::query::Clause],
-        ordered: library_search::Ordered,
-    ) -> StoreResult<library_search::Searched> {
-        let mut ordered = ordered;
-        let mut partial = None;
-        loop {
-            let found = self.derived(|v| {
-                library_search::page_continued(
-                    v,
-                    q,
-                    clauses,
-                    ordered.clone(),
-                    &self.inner.search_stats,
-                    partial.take(),
-                )
-            })?;
-            self.inner.tighten(&found.tighten);
-            let Some(p) = found.partial else {
-                return Ok(found);
-            };
-            if let library_search::Ordered::Relevance { weights, .. } = &mut ordered
-                && weights.is_none()
-            {
-                *weights = found.weights;
-            }
-            partial = Some(p);
-        }
-    }
-
-    pub fn world_results(&self, query: &world_search::ResultsQuery) -> StoreResult<chat_query::Js> {
-        let (found, tighten) =
-            self.derived(|v| world_search::read_results(v, &self.inner.search_stats, query))?;
-        self.inner.tighten(&tighten);
-        Ok(found)
-    }
-
-    pub fn world_cells(&self, query: &world_cells::CellsQuery) -> StoreResult<chat_query::Js> {
-        let (found, tighten) = self.derived(|v| world_cells::read_cells(v, &self.inner.search_stats, query))?;
-        self.inner.tighten(&tighten);
-        Ok(found)
-    }
-
-    pub fn world_find(
-        &self,
-        book: u64,
-        clauses: &[crate::search::query::Clause],
-        limit: usize,
-    ) -> StoreResult<chat_query::Js> {
-        let (found, tighten) = self.derived(|v| {
-            world_search::find_entries(v, &self.inner.search_stats, book, clauses, limit)
-        })?;
-        self.inner.tighten(&tighten);
-        Ok(found)
-    }
-
-    pub fn world_bulk_chunk(&self, query: &world_bulk::BulkQuery) -> StoreResult<chat_query::Js> {
-        self.derived(|v| world_bulk::bulk_chunk(v, &self.inner.search_stats, query))
-    }
-
-    pub fn world_selection_count(
-        &self,
-        book: u64,
-        selected: &world_search::Selected,
-        except: &std::collections::HashSet<u64>,
-        cap: usize,
-        walk_steps: usize,
-    ) -> StoreResult<chat_query::Js> {
-        self.derived(|v| world_bulk::selection_count(v, &self.inner.search_stats, book, selected, except, cap, walk_steps))
-    }
-
-    pub fn library_entities(&self, ids: &[u64]) -> StoreResult<Vec<Option<library_query::Entity>>> {
-        self.library_entities_with(ids, None)
-    }
-
-    pub fn library_entities_with(
-        &self,
-        ids: &[u64],
-        only: Option<&library_query::Only>,
-    ) -> StoreResult<Vec<Option<library_query::Entity>>> {
-        self.derived(|v| match only {
-            Some(only) => library_query::entities_only(v, ids, only),
-            None => ids.iter().map(|e| library_query::entity(v, *e)).collect(),
-        })
-    }
-
-    pub fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookWithEntries>> {
-        self.derived(|v| books::world_book(v, k))
-    }
-
-    pub fn world_book_exists(&self, k: &[u8]) -> StoreResult<bool> {
-        self.derived(|v| books::world_book_exists(v, k))
-    }
-
-    pub fn library_ids(&self, keys: &[(u64, Vec<u8>)]) -> StoreResult<Vec<Option<u64>>> {
-        self.derived(|v| {
-            keys.iter()
-                .map(|(t, k)| library::entity_by_key(v, *t, k))
-                .collect()
-        })
-    }
-
-    pub fn library_of_type(
-        &self,
-        kind: u64,
-        after: Option<Vec<u8>>,
-        limit: usize,
-    ) -> StoreResult<(Vec<(Vec<u8>, u64)>, bool)> {
-        self.derived(|v| library::entities_of_type(v, kind, after.as_deref(), limit))
-    }
-
-    pub fn library_next_id(&self) -> StoreResult<u64> {
-        self.derived(|v| {
-            Ok(v.get(&key::of(key::NEXT_ENTITY))?
-                .and_then(|b| crate::keyspace::val::max_value(&b))
-                .unwrap_or(1))
-        })
-    }
-
-    pub fn library_by_hash(&self, which: u64, hash: &[u8], limit: usize) -> StoreResult<Vec<u64>> {
-        self.derived(|v| library_query::by_hash(v, which, hash, limit))
-    }
-
-    pub fn library_by_hashes(
-        &self,
-        a: (u64, &[u8]),
-        b: (u64, &[u8]),
-        limit: usize,
-    ) -> StoreResult<Vec<u64>> {
-        self.derived(|v| library_query::by_hashes(v, a, b, limit))
-    }
-
-    pub fn tag_page(&self, q: &tags::Query) -> StoreResult<tags::Page> {
-        self.derived(|v| tags::page(v, q))
-    }
-
-    pub fn tag_counts(&self, ids: &[u64]) -> StoreResult<Vec<(i64, bool)>> {
-        self.derived(|v| tags::counts(v, ids))
-    }
-
-    pub fn tag_unused(&self, limit: usize) -> StoreResult<(u64, Vec<u64>)> {
-        self.derived(|v| Ok((tags::unused_count(v)?, tags::unused_page(v, limit)?)))
-    }
-
-    pub fn tag_by_names(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<u64>>> {
-        self.derived(|v| names.iter().map(|n| tags::by_name(v, n)).collect())
-    }
-
-    pub fn deleted_tag_by_names(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<u64>>> {
-        self.derived(|v| names.iter().map(|n| tags::deleted_by_name(v, n)).collect())
-    }
-
-    pub fn tag_positions(
-        &self,
-        sort: u64,
-        items: &[(u64, Option<Option<f64>>)],
-    ) -> StoreResult<Vec<Option<Vec<u8>>>> {
-        self.derived(|v| tags::positions(v, sort, items))
-    }
-
-    pub fn tag_queue(&self, after: u64, limit: usize) -> StoreResult<(Vec<tags::Queued>, bool)> {
-        self.derived(|v| tags::queue(v, after, limit))
-    }
-
-    pub fn meta(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<Vec<u8>>>> {
-        self.derived(|v| kinds::meta(v, names))
-    }
-
-    pub fn chat_query<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
-        self.derived(f)
     }
 
     pub fn token_cache_put(
@@ -855,9 +607,6 @@ impl Store {
         ));
     }
 
-    pub fn pairs_mode(&self) -> StoreResult<u64> {
-        self.derived(|v| Ok(crate::search::pairs::state(v)?.0))
-    }
     pub fn greeting_index_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
         let more = Arc::new(AtomicBool::new(false));
         let found = more.clone();
@@ -972,82 +721,6 @@ impl Store {
         ));
     }
 
-    pub fn tag_pass(&self) -> StoreResult<tags::PassStatus> {
-        self.derived(tags::pass_status)
-    }
-
-    pub fn tag_max_order(&self) -> StoreResult<Option<f64>> {
-        self.derived(tags::max_order)
-    }
-
-    pub fn library_keys(&self, ids: &[u64]) -> StoreResult<Vec<Option<EntityKey>>> {
-        self.derived(|v| library_query::keys_many(v, ids))
-    }
-
-    pub fn library_tag_ids(&self, ids: &[u64]) -> StoreResult<Vec<Vec<u64>>> {
-        self.derived(|v| ids.iter().map(|e| library_query::tags_now(v, *e)).collect())
-    }
-
-    pub fn tag_assignments(&self, from: u64, limit: usize) -> StoreResult<AssignmentsPage> {
-        self.derived(|v| {
-            let p = key::of(key::MEMBER_OF);
-            let mut at = key::id(key::MEMBER_OF, from);
-            let mut out: Vec<(u64, Vec<u64>)> = Vec::new();
-            loop {
-                let found = v.scan(&at, &key::prefix_end(&p), 1)?;
-                let Some((k, _)) = found.into_iter().next() else {
-                    return Ok((out, None));
-                };
-                let mut i = p.len();
-                let e = crate::keyspace::val::get_u64(&k, &mut i)
-                    .ok_or_else(|| StoreError::Entry("a membership key doesn't decode".into()))?;
-                if out.len() == limit {
-                    return Ok((out, Some(e)));
-                }
-                out.push((e, library_query::tags_now(v, e)?));
-                at = key::prefix_end(&key::id(key::MEMBER_OF, e));
-            }
-        })
-    }
-
-    pub fn tag_keys(&self, ids: &[u64]) -> StoreResult<Vec<Option<KeyedStatus>>> {
-        self.derived(|v| {
-            ids.iter()
-                .map(|&t| match tags::key_of(v, t)? {
-                    Some(k) => Ok(tag_status(v, &k)?.filter(|st| st.id == t).map(|st| (k, st))),
-                    None => Ok(None),
-                })
-                .collect()
-        })
-    }
-
-    pub fn tag_status(&self, keys: &[Vec<u8>]) -> StoreResult<Vec<Option<TagStatus>>> {
-        self.derived(|v| keys.iter().map(|k| tag_status(v, k)).collect())
-    }
-
-    pub fn tag_feed(
-        &self,
-        structure: u64,
-        after: u64,
-        limit: usize,
-    ) -> StoreResult<tags::FeedPage> {
-        self.derived(|v| {
-            let (entries, more) = tags::feed(v, structure, after, limit)?;
-            Ok((entries, more, tags::feed_end(v, structure)?))
-        })
-    }
-
-    pub fn search(
-        &self,
-        q: &crate::search::query::Query,
-    ) -> StoreResult<crate::search::query::Found> {
-        let found = self.derived(|v| {
-            crate::search::query::run(v, q, &self.inner.search_stats, &Default::default())
-        })?;
-        self.inner.tighten(&found.tighten);
-        Ok(found)
-    }
-
     #[cfg(test)]
     pub(crate) fn search_unqueued(
         &self,
@@ -1118,19 +791,6 @@ impl Store {
         if !paused {
             self.inner.kick_folds();
         }
-    }
-
-    pub fn get(&self, key: &[u8]) -> StoreResult<Option<Vec<u8>>> {
-        self.derived(|v| v.get(key))
-    }
-
-    pub fn scan(
-        &self,
-        start: &[u8],
-        end: &[u8],
-        limit: usize,
-    ) -> StoreResult<Vec<(Vec<u8>, Vec<u8>)>> {
-        self.derived(|v| v.scan(start, end, limit))
     }
 
     pub fn read(&self, pos: u64) -> StoreResult<Record> {
@@ -1249,6 +909,409 @@ impl Store {
     #[cfg(test)]
     fn abandon(&self) {
         self.shut(false);
+    }
+}
+
+/// The store's reads. Through a [`Snapshot`] every read sees the one state the snapshot was taken at; through the
+/// [`Store`] each read takes a snapshot of its own, so two reads may see different states.
+pub trait Reads {
+    fn derived<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T>;
+
+    fn search_stats(&self) -> &crate::search::query::StatsCache;
+
+    /// Queues the tightenings a read found, for the store to apply later.
+    fn tighten(&self, reports: &[crate::search::query::Tighten]);
+
+    fn fav(&self, entity: u64) -> StoreResult<Option<bool>> {
+        self.derived(|v| {
+            let Some(b) = v.get(&key::id(key::FAV, entity))? else {
+                return Ok(None);
+            };
+            let (rec, _) = v.record(kinds::parse_loc(&b)?.pos)?;
+            Ok(Some(rec.values[1] == Value::Bit(true)))
+        })
+    }
+
+    fn text(&self, entity: u64, field: &FieldRef) -> StoreResult<Option<Vec<u8>>> {
+        self.derived(|v| kinds::text_value(v, entity, field))
+    }
+
+    fn version(&self, entity: u64) -> StoreResult<Option<u64>> {
+        self.derived(|v| {
+            v.get(&key::id(key::VERSION, entity))?
+                .map(|b| kinds::parse_pos(&b))
+                .transpose()
+        })
+    }
+
+    fn library_page(&self, q: &library_query::Query) -> StoreResult<library_query::Page> {
+        self.derived(|v| library_query::page(v, q))
+    }
+
+    fn chat_search_messages(
+        &self,
+        tree: u64,
+        clauses: &[crate::search::query::Clause],
+        start: chat_search::Start,
+        limit: usize,
+        scan_bytes: u64,
+    ) -> StoreResult<chat_search::Messages> {
+        let found = self.derived(|v| {
+            chat_search::messages(
+                v,
+                tree,
+                clauses,
+                start,
+                limit,
+                scan_bytes,
+                self.search_stats(),
+            )
+        })?;
+        self.tighten(&found.tighten);
+        Ok(found)
+    }
+
+    fn chat_search_list(
+        &self,
+        tree: u64,
+        clauses: &[crate::search::query::Clause],
+        session: Option<u64>,
+        start: chat_search::ListStart,
+        limit: usize,
+        scan: Option<chat_search::ListScan>,
+    ) -> StoreResult<chat_search::ListPage> {
+        self.derived(|v| {
+            chat_search::chat_list(
+                v,
+                tree,
+                clauses,
+                session,
+                start,
+                limit,
+                scan,
+                self.search_stats(),
+            )
+        })
+    }
+
+    fn library_search(
+        &self,
+        q: &library_query::Query,
+        clauses: &[crate::search::query::Clause],
+        ordered: library_search::Ordered,
+    ) -> StoreResult<library_search::Searched> {
+        let mut ordered = ordered;
+        let mut partial = None;
+        loop {
+            let found = self.derived(|v| {
+                library_search::page_continued(
+                    v,
+                    q,
+                    clauses,
+                    ordered.clone(),
+                    self.search_stats(),
+                    partial.take(),
+                )
+            })?;
+            self.tighten(&found.tighten);
+            let Some(p) = found.partial else {
+                return Ok(found);
+            };
+            if let library_search::Ordered::Relevance { weights, .. } = &mut ordered
+                && weights.is_none()
+            {
+                *weights = found.weights;
+            }
+            partial = Some(p);
+        }
+    }
+
+    fn world_results(&self, query: &world_search::ResultsQuery) -> StoreResult<chat_query::Js> {
+        let (found, tighten) =
+            self.derived(|v| world_search::read_results(v, self.search_stats(), query))?;
+        self.tighten(&tighten);
+        Ok(found)
+    }
+
+    fn world_cells(&self, query: &world_cells::CellsQuery) -> StoreResult<chat_query::Js> {
+        let (found, tighten) = self.derived(|v| world_cells::read_cells(v, self.search_stats(), query))?;
+        self.tighten(&tighten);
+        Ok(found)
+    }
+
+    fn world_find(
+        &self,
+        book: u64,
+        clauses: &[crate::search::query::Clause],
+        limit: usize,
+    ) -> StoreResult<chat_query::Js> {
+        let (found, tighten) = self.derived(|v| {
+            world_search::find_entries(v, self.search_stats(), book, clauses, limit)
+        })?;
+        self.tighten(&tighten);
+        Ok(found)
+    }
+
+    fn world_bulk_chunk(&self, query: &world_bulk::BulkQuery) -> StoreResult<chat_query::Js> {
+        self.derived(|v| world_bulk::bulk_chunk(v, self.search_stats(), query))
+    }
+
+    fn world_selection_count(
+        &self,
+        book: u64,
+        selected: &world_search::Selected,
+        except: &std::collections::HashSet<u64>,
+        cap: usize,
+        walk_steps: usize,
+    ) -> StoreResult<chat_query::Js> {
+        self.derived(|v| world_bulk::selection_count(v, self.search_stats(), book, selected, except, cap, walk_steps))
+    }
+
+    fn library_entities(&self, ids: &[u64]) -> StoreResult<Vec<Option<library_query::Entity>>> {
+        self.library_entities_with(ids, None)
+    }
+
+    fn library_entities_with(
+        &self,
+        ids: &[u64],
+        only: Option<&library_query::Only>,
+    ) -> StoreResult<Vec<Option<library_query::Entity>>> {
+        self.derived(|v| match only {
+            Some(only) => library_query::entities_only(v, ids, only),
+            None => ids.iter().map(|e| library_query::entity(v, *e)).collect(),
+        })
+    }
+
+    fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookWithEntries>> {
+        self.derived(|v| books::world_book(v, k))
+    }
+
+    fn world_book_exists(&self, k: &[u8]) -> StoreResult<bool> {
+        self.derived(|v| books::world_book_exists(v, k))
+    }
+
+    fn library_ids(&self, keys: &[(u64, Vec<u8>)]) -> StoreResult<Vec<Option<u64>>> {
+        self.derived(|v| {
+            keys.iter()
+                .map(|(t, k)| library::entity_by_key(v, *t, k))
+                .collect()
+        })
+    }
+
+    fn library_of_type(
+        &self,
+        kind: u64,
+        after: Option<Vec<u8>>,
+        limit: usize,
+    ) -> StoreResult<(Vec<(Vec<u8>, u64)>, bool)> {
+        self.derived(|v| library::entities_of_type(v, kind, after.as_deref(), limit))
+    }
+
+    fn library_next_id(&self) -> StoreResult<u64> {
+        self.derived(|v| {
+            Ok(v.get(&key::of(key::NEXT_ENTITY))?
+                .and_then(|b| crate::keyspace::val::max_value(&b))
+                .unwrap_or(1))
+        })
+    }
+
+    fn library_by_hash(&self, which: u64, hash: &[u8], limit: usize) -> StoreResult<Vec<u64>> {
+        self.derived(|v| library_query::by_hash(v, which, hash, limit))
+    }
+
+    fn library_by_hashes(
+        &self,
+        a: (u64, &[u8]),
+        b: (u64, &[u8]),
+        limit: usize,
+    ) -> StoreResult<Vec<u64>> {
+        self.derived(|v| library_query::by_hashes(v, a, b, limit))
+    }
+
+    fn tag_page(&self, q: &tags::Query) -> StoreResult<tags::Page> {
+        self.derived(|v| tags::page(v, q))
+    }
+
+    fn tag_counts(&self, ids: &[u64]) -> StoreResult<Vec<(i64, bool)>> {
+        self.derived(|v| tags::counts(v, ids))
+    }
+
+    fn tag_unused(&self, limit: usize) -> StoreResult<(u64, Vec<u64>)> {
+        self.derived(|v| Ok((tags::unused_count(v)?, tags::unused_page(v, limit)?)))
+    }
+
+    fn tag_by_names(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<u64>>> {
+        self.derived(|v| names.iter().map(|n| tags::by_name(v, n)).collect())
+    }
+
+    fn deleted_tag_by_names(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<u64>>> {
+        self.derived(|v| names.iter().map(|n| tags::deleted_by_name(v, n)).collect())
+    }
+
+    fn tag_positions(
+        &self,
+        sort: u64,
+        items: &[(u64, Option<Option<f64>>)],
+    ) -> StoreResult<Vec<Option<Vec<u8>>>> {
+        self.derived(|v| tags::positions(v, sort, items))
+    }
+
+    fn tag_queue(&self, after: u64, limit: usize) -> StoreResult<(Vec<tags::Queued>, bool)> {
+        self.derived(|v| tags::queue(v, after, limit))
+    }
+
+    fn meta(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<Vec<u8>>>> {
+        self.derived(|v| kinds::meta(v, names))
+    }
+
+    fn chat_query<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
+        self.derived(f)
+    }
+
+    fn pairs_mode(&self) -> StoreResult<u64> {
+        self.derived(|v| Ok(crate::search::pairs::state(v)?.0))
+    }
+
+    fn tag_pass(&self) -> StoreResult<tags::PassStatus> {
+        self.derived(tags::pass_status)
+    }
+
+    fn tag_max_order(&self) -> StoreResult<Option<f64>> {
+        self.derived(tags::max_order)
+    }
+
+    fn library_keys(&self, ids: &[u64]) -> StoreResult<Vec<Option<EntityKey>>> {
+        self.derived(|v| library_query::keys_many(v, ids))
+    }
+
+    fn library_tag_ids(&self, ids: &[u64]) -> StoreResult<Vec<Vec<u64>>> {
+        self.derived(|v| ids.iter().map(|e| library_query::tags_now(v, *e)).collect())
+    }
+
+    fn tag_assignments(&self, from: u64, limit: usize) -> StoreResult<AssignmentsPage> {
+        self.derived(|v| {
+            let p = key::of(key::MEMBER_OF);
+            let mut at = key::id(key::MEMBER_OF, from);
+            let mut out: Vec<(u64, Vec<u64>)> = Vec::new();
+            loop {
+                let found = v.scan(&at, &key::prefix_end(&p), 1)?;
+                let Some((k, _)) = found.into_iter().next() else {
+                    return Ok((out, None));
+                };
+                let mut i = p.len();
+                let e = crate::keyspace::val::get_u64(&k, &mut i)
+                    .ok_or_else(|| StoreError::Entry("a membership key doesn't decode".into()))?;
+                if out.len() == limit {
+                    return Ok((out, Some(e)));
+                }
+                out.push((e, library_query::tags_now(v, e)?));
+                at = key::prefix_end(&key::id(key::MEMBER_OF, e));
+            }
+        })
+    }
+
+    fn tag_keys(&self, ids: &[u64]) -> StoreResult<Vec<Option<KeyedStatus>>> {
+        self.derived(|v| {
+            ids.iter()
+                .map(|&t| match tags::key_of(v, t)? {
+                    Some(k) => Ok(tag_status(v, &k)?.filter(|st| st.id == t).map(|st| (k, st))),
+                    None => Ok(None),
+                })
+                .collect()
+        })
+    }
+
+    fn tag_status(&self, keys: &[Vec<u8>]) -> StoreResult<Vec<Option<TagStatus>>> {
+        self.derived(|v| keys.iter().map(|k| tag_status(v, k)).collect())
+    }
+
+    fn tag_feed(
+        &self,
+        structure: u64,
+        after: u64,
+        limit: usize,
+    ) -> StoreResult<tags::FeedPage> {
+        self.derived(|v| {
+            let (entries, more) = tags::feed(v, structure, after, limit)?;
+            Ok((entries, more, tags::feed_end(v, structure)?))
+        })
+    }
+
+    fn search(
+        &self,
+        q: &crate::search::query::Query,
+    ) -> StoreResult<crate::search::query::Found> {
+        let found = self.derived(|v| {
+            crate::search::query::run(v, q, self.search_stats(), &Default::default())
+        })?;
+        self.tighten(&found.tighten);
+        Ok(found)
+    }
+
+    fn get(&self, key: &[u8]) -> StoreResult<Option<Vec<u8>>> {
+        self.derived(|v| v.get(key))
+    }
+
+    fn scan(
+        &self,
+        start: &[u8],
+        end: &[u8],
+        limit: usize,
+    ) -> StoreResult<Vec<(Vec<u8>, Vec<u8>)>> {
+        self.derived(|v| v.scan(start, end, limit))
+    }
+}
+
+impl Reads for Store {
+    fn derived<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
+        self.snapshot()?.derived(f)
+    }
+
+    fn search_stats(&self) -> &crate::search::query::StatsCache {
+        &self.inner.search_stats
+    }
+
+    fn tighten(&self, reports: &[crate::search::query::Tighten]) {
+        self.inner.tighten(reports);
+    }
+}
+
+/// See [`Store::snapshot`].
+pub struct Snapshot {
+    inner: Arc<Inner>,
+    snap: Option<crate::keyspace::Snapshot<'static>>,
+}
+
+impl Reads for Snapshot {
+    fn derived<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
+        let view = View {
+            layers: Vec::new(),
+            pending: Vec::new(),
+            staged: None,
+            bulk: false,
+            ks: &self.inner.ks,
+            snap: self.snap.as_ref(),
+            log: &self.inner.log,
+            memo: None,
+        };
+        f(&view)
+    }
+
+    fn search_stats(&self) -> &crate::search::query::StatsCache {
+        &self.inner.search_stats
+    }
+
+    fn tighten(&self, reports: &[crate::search::query::Tighten]) {
+        self.inner.tighten(reports);
+    }
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        drop(self.snap.take());
+        if self.inner.clean.lock().unwrap().held_back {
+            self.inner.clean_act.kick();
+        }
     }
 }
 
@@ -2054,6 +2117,8 @@ impl Inner {
                 ],
                 None,
             );
+            let from = self.ks.published();
+            self.clean.lock().unwrap().removable_from.insert(file, from);
             self.counters.cleaned_files.fetch_add(1, Ordering::Relaxed);
             self.clean_cv.notify_all();
             return Ok(true);
@@ -2085,9 +2150,22 @@ impl Inner {
     fn remove_cleaned(&self) -> StoreResult<()> {
         let covered = self.ks.covered();
         let removable = key::of(key::REMOVABLE);
+        let mut held_back = false;
         for (k, v) in self.ks.scan(&removable, &key::prefix_end(&removable), usize::MAX)? {
             let file = file_from_key(&k)?;
             if kinds::parse_pos(&v)? <= covered {
+                let from = self
+                    .clean
+                    .lock()
+                    .unwrap()
+                    .removable_from
+                    .get(&file)
+                    .copied()
+                    .unwrap_or(0);
+                if self.ks.oldest_snapshot().is_some_and(|oldest| oldest < from) {
+                    held_back = true;
+                    continue;
+                }
                 let size = std::fs::metadata(self.log.file_path(file)).map_or(0, |m| m.len());
                 {
                     let _g = self.gate.write().unwrap();
@@ -2097,8 +2175,10 @@ impl Inner {
                     .removed_bytes
                     .fetch_add(size, Ordering::Relaxed);
                 self.ks.insert([(k, Val::Del)], None);
+                self.clean.lock().unwrap().removable_from.remove(&file);
             }
         }
+        self.clean.lock().unwrap().held_back = held_back;
         Ok(())
     }
 
