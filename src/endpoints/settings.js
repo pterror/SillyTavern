@@ -25,6 +25,7 @@ import { listBundles } from '../bundle-store.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
+import { settingsTexts, shownTextCounts, textCounts } from '../text-token-counts.js';
 import { readSettingsFor } from '../settings-reads.js';
 import { wholeCharacter } from './characters.js';
 
@@ -252,19 +253,20 @@ function checkSettingsConflict(request, directories) {
 }
 
 /**
- * The counts of the open card's texts, as the saved settings make them.
+ * The counts of the texts the page shows, as the saved settings make them: its text boxes' and the open card's.
  * @param {import('express').Request} request
- * @returns {Promise<{ card_token_counts?: object }>}
+ * @returns {Promise<{ text_counts?: import('../text-token-counts.js').TextCounts, card_token_counts?: object }>}
  */
-async function cardTokenCountsOf(request) {
+async function shownCountsOf(request) {
     try {
         const context = savedIn(request)?.context ?? {};
+        const counts = await shownTextCounts(request.user.directories, context);
         const { active_character: avatar } = readSettingsFor(request.user.directories, context, ['active_character']);
         const card = typeof avatar === 'string' && avatar ? await wholeCharacter(request, avatar) : null;
         const cardCounts = card ? await cardTokenCounts(request, { avatar, card }) : null;
-        return cardCounts ? { card_token_counts: cardCounts } : {};
+        return { ...(counts ? { text_counts: counts } : {}), ...(cardCounts ? { card_token_counts: cardCounts } : {}) };
     } catch (error) {
-        console.error('Could not count the open card:', error);
+        console.error('Could not count the shown texts:', error);
         return {};
     }
 }
@@ -290,7 +292,7 @@ router.post('/save', async function (request, response) {
         const stored = settingsSavedOver(request, directories);
         const keyHashes = {};
         seedKeyHashes(keyHashes, pageSettings(stored));
-        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await cardTokenCountsOf(request) });
+        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request) });
     } catch (err) {
         console.error(err);
         response.send(err);
@@ -304,7 +306,7 @@ router.post('/save', async function (request, response) {
  * @param {unknown} expectedHashes The hashes of the values the page changed, by the same keys.
  * @param {unknown} [shown] The macros the page draws in the open chat's messages, whose values the answer carries as
  *   the changed settings fill them in: `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`.
- * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
 export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
     const directories = request.user.directories;
@@ -362,7 +364,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await cardTokenCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
+    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
 }
 
 
@@ -450,6 +452,10 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     seedKeyHashes(keyHashes, pageSettings(JSON.parse(settings)));
     const { lib } = await requestStore(request);
     const filled = JSON.stringify(await withCharLore(lib, JSON.parse(settings)), null, 4);
+    const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings))).catch((error) => {
+        console.error('Could not count the shown texts:', error);
+        return null;
+    });
 
     response.send({
         settings: filled,
@@ -470,6 +476,7 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
         context,
         sysprompt,
         reasoning,
+        ...(counts ? { text_counts: counts } : {}),
         enable_accounts: ENABLE_ACCOUNTS,
         request_compression: {
             enabled: ENABLE_REQUEST_COMPRESSION,

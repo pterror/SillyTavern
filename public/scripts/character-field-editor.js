@@ -9,6 +9,7 @@ import { editPosition, showText, stopText } from './chat-text/surface.js';
 import { drawerStackChanged, addLayer } from './drawer-stack.js';
 import { withFilledAbout } from './safe-macros.js';
 import { handleLightboxImage } from './image-lightbox.js';
+import { textCount } from './text-count.js';
 
 /**
  * @typedef {object} CharacterFieldEditorDeps
@@ -770,6 +771,10 @@ export function characterFieldsUi() {
                 };
             },
             editor: mountFieldEditor,
+            count(host, id) {
+                const counter = textCount(host, { t: deps.t });
+                return { show: body => counter.show(originalValue(id, body)), stop: counter.stop };
+            },
         },
     };
 }

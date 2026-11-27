@@ -3,12 +3,15 @@ import {
     extension_prompt_roles,
     saveSettingsDebounced,
     getCurrentCharacter,
+    getCurrentChatId,
     getSelectionState,
 } from '../script.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { eventSource, event_types } from './events.js';
 import { extension_settings } from './extension-settings.js';
 import { saveMetadataDebounced } from './metadata-store.js';
+import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
+import { takeTextCounts } from './text-counts.js';
 import { selected_group } from './group-chats.js';
 import { getCharaFilename, delay } from './utils.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
@@ -17,6 +20,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashComma
 import { t } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
 
+askOnChatOpen('text_counts', () => ({}));
 
 const metadata_keys = {
     prompt: 'note_prompt',
@@ -368,6 +372,8 @@ async function onChatChanged() {
 
     // Disable the chara note if in a group
     $('#extension_floating_chara').prop('disabled', !!selected_group);
+
+    takeTextCounts(chatOpenPart('text_counts', getCurrentChatId()));
 }
 
 function onAllowWIScanCheckboxChanged() {

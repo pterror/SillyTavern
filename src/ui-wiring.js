@@ -713,6 +713,20 @@ const usageStats = usageStatsArea({
 export const nameStyles = nameStylesArea(nameStylesPorts({ libOf }));
 resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf(context, scope, things, o));
 
+/**
+ * @param {import('@st/server-ui').User} user
+ * @param {string[]} texts
+ * @returns {Promise<number[] | null>}
+ */
+async function countWorldTexts(user, texts) {
+    try {
+        return (await countWithConnection(directoriesOf(user), {}, texts))?.counts ?? null;
+    } catch (error) {
+        console.error('Could not count a world\'s texts:', error);
+        return null;
+    }
+}
+
 /** @type {import('@st/worldbuilding/server').Ports} */
 const worldbuildingPorts = {
     nameStylesOf: nameStyles.nameStylesOf,
@@ -722,18 +736,12 @@ const worldbuildingPorts = {
             const document = settingsDocumentOf(user.directories);
             return document ? document.booksChanged(change) : change();
         },
+        countTokens: countWorldTexts,
     }),
     ...worldbuildingEntryPorts({
         libOf,
         referencesOf,
-        async countTokens(user, texts) {
-            try {
-                return (await countWithConnection(directoriesOf(user), {}, texts))?.counts ?? null;
-            } catch (error) {
-                console.error('Could not count the entry\'s text:', error);
-                return null;
-            }
-        },
+        countTokens: countWorldTexts,
     }),
     ...worldbuildingSearchPorts({ libOf }),
     ...worldbuildingBulkPorts({ libOf }),

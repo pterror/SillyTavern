@@ -9,6 +9,7 @@ jest.unstable_mockModule('../public/scripts/chat-text/editors.js', () => ({ load
 jest.unstable_mockModule('../public/scripts/chat-text/chat-box-editor.js', () => ({ chatBoxEditor: (/** @type {any} */ options) => (mockEditor = { ...boxEditor(options.text), macroValue: options.macroValue }) }));
 jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
 jest.unstable_mockModule('../public/scripts/tab-session.js', () => ({ tabToken: () => tab }));
+jest.unstable_mockModule('../public/scripts/text-count.js', () => ({ textCount: () => ({ show() {}, stop() {} }) }));
 
 /** @type {typeof import('../public/scripts/chat-box.js')} */
 let box;
@@ -107,7 +108,7 @@ function boxEditor(text) {
 }
 
 beforeAll(async () => {
-    globalThis.document = /** @type {any} */ ({ addEventListener: () => {}, visibilityState: 'visible' });
+    globalThis.document = /** @type {any} */ ({ addEventListener: () => {}, visibilityState: 'visible', createElement: () => ({}) });
     globalThis.window = /** @type {any} */ ({ addEventListener: () => {} });
     box = await import('../public/scripts/chat-box.js');
 });

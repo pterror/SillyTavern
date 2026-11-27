@@ -24,7 +24,7 @@ function mount(preview: (text: string) => Promise<string>) {
             <UiProvider value={ui}>
                 <ExpandedText
                     state={state}
-                    old={{ changed, editor: () => ({ stop, update }) }}
+                    old={{ changed, editor: () => ({ stop, update }), count: () => ({ show() {}, stop() {} }) }}
                     close={close}
                     preview={preview}
                 />

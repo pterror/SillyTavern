@@ -6,6 +6,7 @@ import { cardTextSetup } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
 import { withFilledAbout } from './safe-macros.js';
+import { textCount } from './text-count.js';
 
 /**
  * Prompt text boxes (persona description, author's note, prompts, story string, overrides) shown as card fields are: the
@@ -122,6 +123,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
     };
     return {
         changed() {},
+        count: host => textCount(host, { t: deps.t }),
         editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
         image: handleLightboxImage,
         reader(element) {

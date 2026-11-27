@@ -2,11 +2,12 @@ import { Show, createSignal } from 'solid-js';
 import { elementSetup } from './element.ts';
 import { MacroPreview } from './macro-preview.tsx';
 import { useUi } from './context.ts';
+import { CountSlot } from './text-box.tsx';
 import type { TextBoxPorts, createTextBox } from './text-box.tsx';
 
 export function ExpandedText(props: {
     state: ReturnType<typeof createTextBox>;
-    old: Pick<TextBoxPorts, 'editor' | 'changed'>;
+    old: Pick<TextBoxPorts, 'editor' | 'changed' | 'count'>;
     close: () => void;
     preview?: ((text: string) => Promise<string>) | undefined;
 }) {
@@ -14,6 +15,7 @@ export function ExpandedText(props: {
     const [preview, setPreview] = createSignal<string | null>(null);
     return (
         <div class="height100p wide100p flex-container flexFlowColumn">
+            <CountSlot class="expanded_text_count" count={props.old.count} text={props.state.text} />
             <Show when={props.preview}>
                 <button
                     type="button"

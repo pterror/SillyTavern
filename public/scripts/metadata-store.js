@@ -1,3 +1,4 @@
+import { takeTextCounts } from './text-counts.js';
 import { getCurrentCharacter } from '../script.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -175,7 +176,7 @@ async function _postChatMetadata(owner) {
     const run = async () => {
         const changes = changedMetadata();
         if (!changes) return;
-        /** @returns {Promise<{ ok?: boolean, state?: ChatMetadata }>} */
+        /** @returns {Promise<{ ok?: boolean, state?: ChatMetadata, text_counts?: object }>} */
         const postMetadata = async () => {
             const response = await fetch('/api/chats/metadata', {
                 method: 'POST',
@@ -194,6 +195,7 @@ async function _postChatMetadata(owner) {
             const result = await _retryOp(postMetadata);
             if (result.ok === false && result.state) metadataChangesNotSaved(result.state, changes);
             else noteMetadataChangesStored(changes);
+            takeTextCounts(result.text_counts);
         } catch (error) {
             console.error('[saveMetadata] Failed to save metadata after retrying:', error);
             toastr.error(t`Could not save chat metadata. Check your connection and try again.`, t`Save failed`);

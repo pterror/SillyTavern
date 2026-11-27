@@ -11,7 +11,7 @@ import {
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
 import { displayedKeysOf } from './key-names.js';
-import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, editorBar } from './editor.js';
+import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, toolbarFor } from './editor.js';
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
 import { macroSuggestions, mentionSuggestions, slashSuggestions } from './suggest.js';
@@ -41,6 +41,8 @@ const { completionStatus } = cmAutocomplete;
  * @property {Parameters<typeof slashSuggestions>[0]} slashParser
  * @property {(text: string) => boolean} slashSuggestionsEnabled whether slash command suggestions show for the text as typed
  * @property {string} maxHeight how tall the box grows, a CSS length
+ * @property {Element} [beside] shown beside the toolbar, in the room the bar keeps
+ * @property {(text: string) => void} [changed] hears the text after each change, typed or written into it
  */
 
 /**
@@ -60,7 +62,7 @@ const { completionStatus } = cmAutocomplete;
  * @param {ChatBoxEditorOptions} options
  * @returns {ChatBoxEditor}
  */
-export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, label, slashParser, slashSuggestionsEnabled, maxHeight }) {
+export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, label, slashParser, slashSuggestionsEnabled, maxHeight, beside, changed = () => {} }) {
     const page = editorPage();
     /** @type {View} */
     let view;
@@ -95,6 +97,9 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, requester: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
             escapePastPendingSuggestions(),
             placeholders.of([]),
+            EditorView.updateListener.of((update) => {
+                if (update.docChanged) changed(update.state.doc.toString());
+            }),
         ],
     });
     view = made.view;
@@ -106,8 +111,11 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     };
     const byId = new Map([...formatTools(), macroTool(toggleMacros, () => rawMacros), findTool(), ...editTools()].map(tool => [tool.id, tool]));
     const stopKeys = commandKeys(view, byId);
-    const bar = editorBar(view, visibleTools(byId));
-    parent.prepend(bar.element);
+    const bar = toolbarFor(view, visibleTools(byId));
+    const row = document.createElement('div');
+    row.className = 'chat-editor-bar';
+    row.append(bar.element, ...(beside ? [beside] : []));
+    parent.prepend(row);
     return {
         view,
         /** @returns {boolean} whether suggestions are shown, which take Enter and the arrows */
@@ -135,6 +143,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             stopKeys();
             bar.stop();
             made.stop();
+            row.remove();
             editorHolder.remove();
         },
     };

@@ -33,7 +33,6 @@ import { macroSuggestions, mentionSuggestions } from './suggest.js';
 import { renderedText, grammarOf, lookOf, redrawEditor, textClasses } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
-import { tokenCount } from './token-count.js';
 
 const { EditorView, drawSelection, placeholder: placeholderText, keymap } = cmView;
 const { history, historyKeymap, defaultKeymap, deleteCharForward, undo, redo, selectAll } = cmCommands;
@@ -54,9 +53,6 @@ const { Compartment, MapMode, StateField } = cmState;
  *   chose none, and the toolbar holds every formatting command
  * @property {(file: File) => Promise<string>} uploadImage
  * @property {(macroName: string, speaker: string) => import('../macro-pill.js').MacroPerson | null} person
- * @property {(text: string) => Promise<{ count: number, tokenizer: unknown }>} countTokens a text's count as the server
- *   counts it with the chosen connection; never rejects
- * @property {(element: HTMLElement, tokenizer: unknown) => void} countBasis marks a shown count with how it was counted
  * @property {import('../macro-pill.js').Translate} t
  */
 
@@ -292,13 +288,12 @@ export function visibleTools(byId) {
 }
 
 /**
- * The bar of an editor: its toolbar, its buttons naming their keys, and the count of its text, in the space the bar
- * reserves
+ * The toolbar of an editor, in the space it reserves, its buttons naming their keys
  * @param {View} view
  * @param {import('@pterror/interact-editor/toolbar').Watched<readonly Tool[]>} tools
  * @returns {{ element: HTMLElement, stop: () => void }}
  */
-export function editorBar(view, tools) {
+export function toolbarFor(view, tools) {
     shortcutsVisible ??= modifierHeld({ modifier: isMac ? 'Meta' : 'Control' });
     /** @param {string} id */
     const keyOf = id => {
@@ -310,14 +305,9 @@ export function editorBar(view, tools) {
     const stopHints = keyHints({ buttons: bar.buttons, keyOf, held: shortcutsVisible });
     bar.element.classList.add('chat-editor-toolbar');
     bar.element.setAttribute('aria-label', page.t`Formatting`);
-    const count = tokenCount(view, { count: page.countTokens, basis: page.countBasis, label: page.t`tokens` });
-    const element = document.createElement('div');
-    element.className = 'chat-editor-bar';
-    element.append(bar.element, count.element);
     return {
-        element,
+        element: bar.element,
         stop() {
-            count.stop();
             stopHints();
             bar.stop();
         },
@@ -517,7 +507,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     view = made.view;
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, authorship)) }));
 
-    const bar = editorBar(view, visibleTools(byId));
+    const bar = toolbarFor(view, visibleTools(byId));
     holder.prepend(bar.element);
     const stopKeys = commandKeys(view, byId);
 

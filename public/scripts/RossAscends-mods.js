@@ -1,6 +1,7 @@
 import { currentPageMacroContext } from './macro-values.js';
 import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
 import { cardTokenTexts } from './card-token-texts.js';
+import { takeCountsOf } from './text-counts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
 import { t } from './i18n.js';
 import { DOMPurify, Bowser } from '../lib.js';
@@ -272,6 +273,7 @@ export async function RA_CountCharTokens() {
     let permanent_tokens = 0;
     const known = knownCardCounts();
     const totalTokenizer = known?.tokenizer ?? null;
+    if (known) takeCountsOf(known.counts, known.tokenizer);
 
     for (const [id, isPermanent] of Object.entries(COUNTED_FIELDS)) {
         const value = String($(document.getElementById(id)).val() ?? '');

@@ -1,5 +1,6 @@
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { textBox } from './text-box-editor.js';
+import { takeTextCounts } from './text-counts.js';
 import { displayedThumbnail } from './displayed-thumbnail.js';
 import { blockWhileFieldEditing } from './character-field-editor.js';
 import { Fuse } from '../lib.js';
@@ -168,7 +169,9 @@ async function saveGroupProperty(id, props) {
     if (!response.ok) {
         toastr.error(t`The change was not saved. Check the server console for details.`, t`Group could not be saved`);
         console.error('Group property could not be saved', response);
+        return;
     }
+    takeTextCounts((await response.json().catch(() => ({}))).text_counts);
 }
 
 groupsStore.onChange(() => invalidateGroupsFuseIndex());

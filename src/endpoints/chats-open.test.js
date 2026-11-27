@@ -222,7 +222,7 @@ test('returns only the requested parts as their own routes would', async () => {
     const { parts } = opened.body;
     assert.deepEqual(Object.keys(parts).sort(), ['card_token_counts', 'personas']);
 
-    const texts = ['Parts', 'I am Parts.', '', '', '', '', '', '', 'Hello, Tester.', 'Second\ngreeting.'];
+    const texts = ['Parts', 'I am Parts.', '', '', '', '', '', '', '', 'Hello, Tester.', 'Second\ngreeting.'];
     const counted = await postJson('/api/tokenizers/current/count', 'POST', { state: tokenizer, texts, padding: 0 });
     assert.deepEqual(parts.card_token_counts.counts, counted.counts, 'counted with the connection the settings choose');
     assert.equal(parts.card_token_counts.avatar, 'Parts.png');
@@ -234,6 +234,34 @@ test('returns only the requested parts as their own routes would', async () => {
     const group = await open({ group_id: 'g3', parts: { card_token_counts: {}, personas: {} } });
     assert.deepEqual(Object.keys(group.body.parts), ['personas'], 'a group\'s open has no card to count');
     assert.deepEqual((await open({ avatar_url: 'Parts.png' })).body.parts, {});
+    writeAllSettings(directories, { username: 'Tester' });
+});
+
+test('opens with the counts of the texts it shows, and a metadata save answers with the counts of the texts it saved', async () => {
+    const { textCountKey } = await import('../../public/scripts/text-count-key.js');
+    await writeCharacter('Noted.png', 'Noted', 'Hello.');
+    writeAllSettings(directories, {
+        username: 'Tester', main_api: 'textgenerationwebui', user_avatar: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller.' } }, context: { story_string: '{{description}}' } },
+        textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } },
+        extension_settings: { note: { default: 'Keep it short.', chara: [{ name: 'Noted', prompt: 'Noted limps.' }] } },
+    });
+    const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 1 };
+    const countOf = async (/** @type {string[]} */ texts) => (await postJson('/api/tokenizers/current/count', 'POST', { state: tokenizer, texts, padding: 0 })).counts;
+
+    const tab = newSessionKey();
+    const opened = await open({ avatar_url: 'Noted.png', parts: { text_counts: {} } }, tab);
+    const shown = ['A tall traveller.', '{{description}}', 'Keep it short.', 'Noted limps.'];
+    const counts = await countOf(shown);
+    for (const [i, text] of shown.entries()) assert.equal(opened.body.parts.text_counts.counts[textCountKey(text)], counts[i], text);
+
+    const saved = await fetch(`${base}/api/chats/metadata`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab },
+        body: JSON.stringify({ avatar_url: 'Noted.png', set: { note_prompt: 'It rains all day.', note_depth: 4 } }),
+    });
+    const answer = await saved.json();
+    assert.deepEqual(answer.text_counts.counts, { [textCountKey('It rains all day.')]: (await countOf(['It rains all day.']))[0] });
+    const reopened = await open({ avatar_url: 'Noted.png', parts: { text_counts: {} } }, tab);
+    assert.equal(typeof reopened.body.parts.text_counts.counts[textCountKey('It rains all day.')], 'number', 'the chat\'s own note opens with its count');
     writeAllSettings(directories, { username: 'Tester' });
 });
 

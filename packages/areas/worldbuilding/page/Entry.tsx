@@ -207,6 +207,7 @@ export function EntryPage(props: {
                 }
                 body={
                     <EntryText
+                        tokens={props.entry.tokens}
                         text={props.entry.text}
                         version={props.entry.version}
                         copyOf={{ ...at(), field: 'text' }}

@@ -26,6 +26,7 @@ function mount() {
             editors.push({ change, update });
             return { update, stop };
         },
+        count: () => ({ show() {}, stop() {} }),
     });
     const initial = { scenario: 'Original scenario', examples: 'Original examples', system_prompt: 'Original prompt' };
     const ui = { t: (text: string) => text } as unknown as Ui;

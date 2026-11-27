@@ -404,6 +404,7 @@ export type NameSuggestion = {
 export type OpenWorldView = World & {
     nameSuggestion: NameSuggestion | null;
     description: string;
+    descriptionTokens: number | null;
     inCurrentChat: boolean;
     cameWith: Named | null;
 };

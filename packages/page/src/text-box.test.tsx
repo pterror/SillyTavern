@@ -18,7 +18,9 @@ function mount() {
         editorStop = vi.fn(),
         update = vi.fn(),
         paint = vi.fn(),
-        changed = vi.fn();
+        changed = vi.fn(),
+        counted = vi.fn(),
+        countStop = vi.fn();
     let edit: ((text: string) => void) | undefined;
     let done: (() => void) | undefined;
     const old: TextBoxPorts = {
@@ -31,6 +33,7 @@ function mount() {
             done = onDone;
             return { update, stop: editorStop };
         }),
+        count: vi.fn(() => ({ show: counted, stop: countStop })),
     };
     const ui = { t: (text: string) => text } as unknown as Ui;
     const dispose = render(
@@ -59,6 +62,8 @@ function mount() {
         update,
         paint,
         changed,
+        counted,
+        countStop,
         click,
         dispose,
         edit: (text: string) => {
@@ -102,4 +107,20 @@ test('keeps edits on confirm and detaches on disposal', () => {
     s.update.mockClear();
     s.state.show('later');
     expect(s.update).not.toHaveBeenCalled();
+});
+test('shows the count of the text in the same place while it is read and while it is edited', () => {
+    const s = mount();
+    const slot = s.host.querySelector('.text_box_bar > .text_box_count');
+    expect(s.old.count).toHaveBeenCalledExactlyOnceWith(slot);
+    expect(s.counted).toHaveBeenLastCalledWith('initial', undefined);
+    s.click('.fa-pencil');
+    s.edit('typed');
+    flush();
+    expect(s.host.querySelector('.text_box_bar > .text_box_count')).toBe(slot);
+    expect(s.counted).toHaveBeenLastCalledWith('typed', undefined);
+    s.done();
+    expect(s.host.querySelector('.text_box_bar > .text_box_count')).toBe(slot);
+    expect(s.old.count).toHaveBeenCalledTimes(1);
+    s.dispose();
+    expect(s.countStop).toHaveBeenCalledTimes(1);
 });

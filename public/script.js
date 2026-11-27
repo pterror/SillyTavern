@@ -184,7 +184,6 @@ import {
 } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, initTokenizers } from './scripts/tokenizers.js';
-import { renderCountBasis } from './scripts/tokenizer-notices.js';
 import {
     user_avatar,
     getUserAvatars,
@@ -319,6 +318,8 @@ import {
     stampReplyNode, beginSwipeReply, isReplyGenerating, discardStreamedReply,
 } from './scripts/generation.js';
 import { takeStoredReply } from './scripts/llamacpp-compact-stream.js';
+import { takeTextCounts } from './scripts/text-counts.js';
+import { tokenCount } from './scripts/token-count.js';
 export {
     Generate,
     stopGeneration,
@@ -1340,11 +1341,6 @@ async function firstLoadInit() {
         toolbarChoice: () => (Array.isArray(power_user.editor_toolbar) ? power_user.editor_toolbar : []),
         uploadImage: uploadEditorImage,
         person: (macroName, speaker) => macroPerson(macroName, { name: speaker }),
-        countTokens: async (text) => {
-            const { counts: [count], tokenizer } = await countWithConnection([text]);
-            return { count, tokenizer };
-        },
-        countBasis: (element, tokenizer) => renderCountBasis(element, /** @type {any} */ (tokenizer)),
         t,
     });
     initTextBoxes({
@@ -1461,6 +1457,11 @@ async function firstLoadInit() {
         label: t`Message`,
         slashParser: chatBoxSlashParser,
         slashSuggestionsEnabled: slashSuggestionsEnabled,
+        countTokens: async (text) => {
+            const { counts: [count], tokenizer } = await countWithConnection([text]);
+            return { count, tokenizer };
+        },
+        t,
     }).catch(error => console.error('The chat box could not be made:', error));
     initMacroAutoComplete();
     initWorldLinks();
@@ -2812,12 +2813,19 @@ function drawCounter(counter, mes) {
     const counted = hasCountOf(mes.extra, mes.mes);
     const waiting = !counted && !!mes.extra?.token_count_waiting;
     if (counter) {
-        counter.textContent = counted ? `${mes.extra?.token_count}t` : waiting ? '…' : '';
-        counter.classList.toggle('waiting', waiting);
-        counter.title = waiting ? t`Counting tokens…` : '';
+        let piece = messageCounts.get(counter);
+        if (!piece || piece.element.parentNode !== counter) {
+            piece = tokenCount(t);
+            counter.replaceChildren(piece.element);
+            messageCounts.set(counter, piece);
+        }
+        piece.show(counted ? { count: mes.extra?.token_count } : null, !waiting);
     }
     return counted ? mes.extra?.token_count : undefined;
 }
+
+/** @type {WeakMap<HTMLElement, ReturnType<typeof tokenCount>>} each message counter's count */
+const messageCounts = new WeakMap();
 
 /**
  * @param {JQuery<HTMLElement>} messageElement
@@ -6195,6 +6203,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         knownServerSettingsHash = data.settingsHash;
         settings = JSON.parse(data.settings);
         Object.assign(serverKeyHashes, data.keyHashes);
+        takeTextCounts(data.text_counts);
         if (settings.username !== undefined && settings.username !== '') {
             setName1Raw(settings.username);
             drawYourName();
@@ -6442,7 +6451,7 @@ export function returnPendingSettingsChanges(changes) {
 
 /**
  * Takes the server's answer to settings changes it applied, as a save's or an action's that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, card_token_counts?: any, macro_values?: any }} saveReceipt
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
  * @param {Record<string, any>} sent The changes as they were sent, by key.
  */
 export async function noteSettingsChangesSaved(saveReceipt, sent) {
@@ -6455,6 +6464,7 @@ export async function noteSettingsChangesSaved(saveReceipt, sent) {
     if (saveReceipt.settingsHash != null) {
         knownServerSettingsHash = saveReceipt.settingsHash;
     }
+    takeTextCounts(saveReceipt.text_counts);
     takeCardCounts(saveReceipt.card_token_counts);
     await eventSource.emit(event_types.SETTINGS_UPDATED);
 }
@@ -6547,6 +6557,7 @@ async function performSave({ full }) {
             if (saveResponse.settingsHash != null) {
                 knownServerSettingsHash = saveResponse.settingsHash;
             }
+            takeTextCounts(saveResponse.text_counts);
             takeCardCounts(saveResponse.card_token_counts);
             await eventSource.emit(event_types.SETTINGS_UPDATED);
         } catch (error) {

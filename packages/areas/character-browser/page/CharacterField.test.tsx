@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
-import { CharacterField, createCharacterField } from './CharacterField.tsx';
+import { CharacterField, CharacterFieldControls, createCharacterField } from './CharacterField.tsx';
 import type { FieldConfig, FieldPorts, FieldView } from './CharacterField.tsx';
 
 const cleanups: (() => void)[] = [];
@@ -15,7 +15,8 @@ function mount() {
     const state = createCharacterField();
     const readerStop = vi.fn(),
         editorStop = vi.fn(),
-        show = vi.fn();
+        show = vi.fn(),
+        counted = vi.fn();
     const old: FieldPorts = {
         action: vi.fn(),
         original: vi.fn(),
@@ -23,6 +24,7 @@ function mount() {
         image: vi.fn(() => false),
         reader: vi.fn(() => ({ show, stop: readerStop })),
         editor: vi.fn(() => ({ focus() {}, text: () => '', save: async () => {}, stop: editorStop })),
+        count: vi.fn(() => ({ show: counted, stop: () => {} })),
     };
     const config: FieldConfig = {
         originalHost: null,
@@ -39,6 +41,7 @@ function mount() {
     const dispose = render(
         () => (
             <UiProvider value={ui}>
+                <CharacterFieldControls config={config} state={state} old={old} />
                 <CharacterField config={config} state={state} old={old} />
             </UiProvider>
         ),
@@ -61,7 +64,7 @@ function mount() {
         expanded: false,
     };
     state.show(view);
-    return { host, state, view, old, readerStop, editorStop, show };
+    return { host, state, view, old, readerStop, editorStop, show, counted };
 }
 test('updates readers in place and keeps editors while typing', () => {
     const s = mount();
@@ -88,4 +91,16 @@ test('prefers image activation over click-to-edit', () => {
     vi.mocked(s.old.image).mockReturnValue(false);
     s.host.querySelector<HTMLElement>('#preview')!.click();
     expect(s.old.action).toHaveBeenCalledWith('description_textarea', 'edit', 2);
+});
+test('shows the count of the field in the same place while it is read and while it is edited', () => {
+    const s = mount();
+    const slot = s.host.querySelector('.character_field_count');
+    expect(s.old.count).toHaveBeenCalledExactlyOnceWith(slot, 'description_textarea');
+    expect(s.counted).toHaveBeenLastCalledWith('first', undefined);
+    s.state.show({ ...s.view, editing: true, body: 'typed' });
+    expect(s.counted).toHaveBeenLastCalledWith('typed', undefined);
+    s.state.show({ ...s.view, body: 'saved' });
+    expect(s.counted).toHaveBeenLastCalledWith('saved', undefined);
+    expect(s.host.querySelector('.character_field_count')).toBe(slot);
+    expect(s.old.count).toHaveBeenCalledTimes(1);
 });

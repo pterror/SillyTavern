@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures.js';
 import { cardFieldEditor, chatBox, openInfoTab, testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
 
 const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -49,112 +48,8 @@ async function createCharacter(page) {
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
 }
 
-/**
- * The count an editor shows is the server's count of the text it holds, and follows what is typed
- * @param {import('@playwright/test').Page} page
- * @param {import('@playwright/test').Locator} editor the element holding the editor and its bar
- */
-async function expectCountOfTyping(page, editor) {
-    const count = editor.locator('.chat-editor-count');
-    await expect(count).toHaveCount(1);
-    await expect(count).not.toHaveAttribute('aria-busy');
-    await expect(count.locator('.chat-editor-count-value')).toHaveText(/^\d+$/);
-
-    const typed = ` and ${unique('more words')} to count`;
-    const counted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tokenizers/count'
-        && (response.request().postData() ?? '').includes(typed));
-    await editor.locator('.cm-content').focus();
-    await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.insertText(typed);
-    const response = await counted;
-    const answer = await response.json();
-    const text = await editor.locator('.cm-content').evaluate(async (element) => {
-        const { view } = await import('/live-editor-lib.js');
-        return view.EditorView.findFromDOM(/** @type {HTMLElement} */ (element))?.state.doc.toString();
-    });
-    await expect(count).not.toHaveAttribute('aria-busy');
-    expect(JSON.parse(response.request().postData() ?? '{}').texts).toEqual([text]);
-    await expect(count.locator('.chat-editor-count-value')).toHaveText(String(answer.counts[0]));
-    expect(answer.counts[0]).toBeGreaterThan(0);
-}
-
-test.describe('every editor shows the count of its text', () => {
-    test.beforeEach(testSetup.awaitST);
-
-    test('the chat box', async ({ page }) => {
-        await expect(chatBox(page)).toBeVisible();
-        await expectCountOfTyping(page, page.locator('#chat_box'));
-    });
-
-    test('a message', async ({ page }) => {
-        await setAutoSave(page, false);
-        const mes = await chatWithUserMessage(page, 'A message to edit.');
-        await mes.locator('.mes_edit').click();
-        await expectCountOfTyping(page, mes.locator('.mes_editor'));
-        await mes.locator('.mes_edit_cancel').click();
-    });
-
-    test('a reasoning block', async ({ page }) => {
-        await setAutoSave(page, false);
-        const mes = await chatWithUserMessage(page, 'Message');
-        await mes.locator('.mes_edit').click();
-        await mes.locator('.mes_edit_add_reasoning').click();
-        await expectCountOfTyping(page, mes.locator('.reasoning_editor'));
-        await mes.locator('.mes_edit_cancel').click();
-    });
-
-    test('a character field', async ({ page }) => {
-        await createCharacter(page);
-        await openInfoTab(page, 'description');
-        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-        await expect(cardFieldEditor(page, 'description_textarea')).toBeVisible();
-        await expectCountOfTyping(page, page.locator('#charInfoTab_description .chat-editor'));
-        await page.locator('.field_edit_cancel[data-for="description_textarea"]').click();
-    });
-
-    test('a prompt text box and its expanded editor', async ({ page }) => {
-        await page.locator('#persona-management-button > .drawer-toggle').click();
-        const box = page.locator('#persona_description + .text_box');
-        await box.locator('.fa-pencil').click();
-        await expectCountOfTyping(page, box.locator('.chat-editor'));
-        await box.locator('.fa-xmark').click();
-
-        await page.locator('.editor_maximize[data-for="persona_description"]').click();
-        await expectCountOfTyping(page, page.locator('.expanded_editor .chat-editor'));
-        await page.locator('.editorLayer .editorLayerClose, .editorLayer [title="Restore"]').first().click();
-    });
-
-    test('a prompt of the prompt manager', async ({ page }) => {
-        await page.locator('#leftNavDrawerIcon').click();
-        await page.evaluate(() => window['$']('#main_api').val('openai').trigger('change'));
-        await expect(page.locator('#completion_prompt_manager_list')).toBeVisible();
-        await page.locator('#completion_prompt_manager_list li[data-pm-identifier="main"] .prompt-manager-edit-action').click();
-        const box = page.locator('#completion_prompt_manager_popup_entry_form_prompt');
-        await box.getByRole('button', { name: 'Edit', exact: true }).click();
-        await expectCountOfTyping(page, box.locator('.chat-editor'));
-        await box.getByRole('button', { name: 'Cancel', exact: true }).click();
-    });
-
-    test('a worldbuilding entry', async ({ page }) => {
-        const name = unique('Counted world');
-        await makeWorld(page, name, {
-            0: {
-                uid: 0, key: ['Tidegate'], keysecondary: [], comment: 'The Tidegate', content: 'A stone lock.', constant: false,
-                selective: true, order: 100, position: 0, depth: 4, disable: false, probability: 100, useProbability: true,
-                displayIndex: 0, extensions: {},
-            },
-        });
-        const pane = page.locator('#Worldbuilding');
-        await pane.locator('.wb-card-open, .wb-region-head', { hasText: 'The Tidegate' }).first().click();
-        await pane.getByRole('textbox', { name: 'Content' }).dblclick();
-        await expectCountOfTyping(page, pane.locator('.wb-text .chat-editor'));
-        await page.keyboard.press('Escape');
-        await deleteWorld(page, name);
-    });
-});
-
 /** What a count draws within the room it keeps, and what CodeMirror draws over the text */
-const DRAWN_INSIDE = '.chat-editor-count *, .cm-cursorLayer, .cm-selectionLayer, .cm-cursorLayer *, .cm-selectionLayer *';
+const DRAWN_INSIDE = '.token-count *, .cm-cursorLayer, .cm-selectionLayer, .cm-cursorLayer *, .cm-selectionLayer *';
 
 /**
  * Keeps the box of each element under `root`
@@ -257,6 +152,29 @@ async function expectHoldingKeysMovesNothing(page, root, toolbar) {
     await expect(page.locator('.commandCheatsheet:popover-open')).toHaveCount(0);
 }
 
+/**
+ * Types into the focused editor with the answer to its save held, then lets the answer bring the count of what was typed
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Locator} root
+ * @param {string} save the path of the request that saves the text
+ * @param {import('@playwright/test').Locator} slot where the text's count is drawn
+ */
+async function expectCountChangeMovesNothing(page, root, save, slot) {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('A lantern.');
+    await expect(slot.locator('.token-count')).not.toHaveAttribute('aria-busy', { timeout: 10000 });
+    const answers = await holdAnswers(page, [save]);
+    await page.keyboard.insertText(' It burns all night.');
+    await expect(slot.locator('.token-count')).toHaveAttribute('aria-busy');
+    await keepSettledBoxes(root);
+    await expect.poll(() => answers.held.length, { timeout: 10000 }).toBeGreaterThan(0);
+    const before = await slot.locator('.token-count').textContent();
+    await answers.release();
+    await expect(slot.locator('.token-count')).not.toHaveAttribute('aria-busy', { timeout: 10000 });
+    await expect(slot.locator('.token-count')).not.toHaveText(before ?? '');
+    expect(await movedBoxes(root)).toEqual([]);
+}
+
 test.describe('an editor keeps its layout', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
@@ -286,45 +204,17 @@ test.describe('an editor keeps its layout', () => {
         await createCharacter(page);
         await openInfoTab(page, 'description');
         await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-        const editor = cardFieldEditor(page, 'description_textarea');
-        await editor.focus();
-        await page.keyboard.press('ControlOrMeta+a');
-        await page.keyboard.press('Delete');
-        // eslint-disable-next-line playwright/no-wait-for-timeout
-        await page.waitForTimeout(2000);
-        await expect(page.locator('.chat-editor-count[aria-busy]')).toHaveCount(0);
-
-        const answers = await holdAnswers(page, ['/api/tokenizers/count', '/api/characters/merge-attributes']);
-        await page.keyboard.insertText('A lantern.');
+        await cardFieldEditor(page, 'description_textarea').focus();
         const root = page.locator('#rm_ch_create_block');
-        await keepSettledBoxes(root);
-        await expect.poll(() => answers.held.length, { timeout: 5000 }).toBeGreaterThan(0);
-        // eslint-disable-next-line playwright/no-wait-for-timeout
-        await page.waitForTimeout(1500);
-        await answers.release();
-        // eslint-disable-next-line playwright/no-wait-for-timeout
-        await page.waitForTimeout(1500);
-        await expect(page.locator('.chat-editor-count[aria-busy]')).toHaveCount(0);
-        expect(await movedBoxes(root)).toEqual([]);
+        await expectCountChangeMovesNothing(page, root, '/api/characters/merge-attributes', page.locator('#charInfoTab_description .character_field_count'));
         await setAutoSave(page, false);
     });
 
-    test('while the count of a message changes', async ({ page }) => {
-        await setAutoSave(page, false);
-        const mes = await chatWithUserMessage(page, 'A message to edit.');
-        await mes.locator('.mes_edit').click();
-        await mes.locator('.mes_editor .cm-content').focus();
-        await expect(mes.locator('.chat-editor-count')).not.toHaveAttribute('aria-busy');
-
-        const answers = await holdAnswers(page, ['/api/tokenizers/count']);
-        await page.keyboard.press('ControlOrMeta+End');
-        await page.keyboard.insertText(' More.');
-        const root = page.locator('#chat');
-        await keepSettledBoxes(root);
-        await expect.poll(() => answers.held.length, { timeout: 5000 }).toBeGreaterThan(0);
-        await answers.release();
-        await expect(mes.locator('.chat-editor-count')).not.toHaveAttribute('aria-busy');
-        expect(await movedBoxes(root)).toEqual([]);
-        await mes.locator('.mes_edit_cancel').click();
+    test('while the count of a prompt text box changes', async ({ page }) => {
+        await page.locator('#persona-management-button > .drawer-toggle').click();
+        const box = page.locator('#persona_description + .text_box');
+        await box.locator('.fa-pencil').click();
+        await box.locator('.cm-content').focus();
+        await expectCountChangeMovesNothing(page, page.locator('#PersonaManagement'), '/api/settings/save-partial', box.locator('.text_box_count'));
     });
 });

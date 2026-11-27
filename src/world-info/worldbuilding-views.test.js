@@ -13,7 +13,7 @@ after(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
 const who = { user: uiUser, session: 's' };
-const worlds = worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change() });
+const worlds = worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => texts.map(text => text.length) });
 const views = worldbuildingViewPorts({ libOf: async () => lib });
 
 const holder = lib.nextId++;

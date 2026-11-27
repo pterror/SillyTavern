@@ -20,6 +20,7 @@ const who = { user: uiUser, session: 's' };
 const changes = [];
 const ports = worldbuildingWorldPorts({
     libOf: async () => lib,
+    countTokens: async (_user, texts) => texts.map(text => text.length),
     async booksChanged(_user, change) {
         const done = await change();
         changes.push(done.choosers);
@@ -52,7 +53,7 @@ const names = async () => (await ports.readWorlds(uiUser)).map(w => w.name);
 
 test('creates a world by name unless taken or invalid', async () => {
     const lantern = bookOf(await ports.createWorld(who, 'Lantern'));
-    assert.deepEqual(await ports.readWorld(uiUser, lantern), { id: lantern, name: 'Lantern', entries: 0, isGlobal: false, nameSuggestion: null, picture: null, description: '', cameWith: null });
+    assert.deepEqual(await ports.readWorld(uiUser, lantern), { id: lantern, name: 'Lantern', entries: 0, isGlobal: false, nameSuggestion: null, picture: null, description: '', descriptionTokens: 0, cameWith: null });
     assert.deepEqual(await ports.createWorld(who, 'Lantern'), { rejected: 'A world named "Lantern" already exists.' });
     assert.deepEqual(await ports.createWorld(who, '__embedded__'), { rejected: EMBEDDED_NAME_ERROR });
     assert.deepEqual(await ports.createWorld(who, 'a/b'), { rejected: NAME_ERROR });
@@ -65,14 +66,14 @@ test('imports a file under a free name', async () => {
     const book = { entries: { 0: { uid: 0, key: ['Ilse'], comment: ' Ilse', content: 'Keeper.' }, 1: { uid: 1, key: ['lamp'], content: 'A lamp.' } } };
     const ashfall = bookOf(await ports.importWorld(who, upload('Ashfall.json', book)));
     const world = await ports.readWorld(uiUser, ashfall);
-    assert.deepEqual({ ...world, nameSuggestion: null }, { id: ashfall, name: 'Ashfall', entries: 2, isGlobal: false, nameSuggestion: null, picture: null, description: '', cameWith: null });
+    assert.deepEqual({ ...world, nameSuggestion: null }, { id: ashfall, name: 'Ashfall', entries: 2, isGlobal: false, nameSuggestion: null, picture: null, description: '', descriptionTokens: 0, cameWith: null });
     assert.deepEqual({ ...world?.nameSuggestion, example: world?.nameSuggestion?.example?.text }, { entries: 1, example: ' Ilse', running: null, marked: 0 }, 'an imported key with the title\'s words is offered as a name');
     assert.equal(await ports.markTitleKeysAsNames(who, ashfall), 'ok');
     assert.deepEqual((await ports.readWorld(uiUser, ashfall))?.nameSuggestion, null, 'a book of one chunk is marked in the action\'s own request');
     const thing = String(world?.nameSuggestion?.example?.thing);
     assert.deepEqual(await lib.store.worldQuery('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', labelKind: 'name' }]);
     const again = bookOf(await ports.importWorld(who, upload('Ashfall.json', { kind: 'memory', entries: [{ name: 'Inn', entry: 'An inn.', keywords: ['inn'], weight: 1, enabled: true }] })));
-    assert.deepEqual(await ports.readWorld(uiUser, again), { id: again, name: 'Ashfall (1)', entries: 1, isGlobal: false, nameSuggestion: null, picture: null, description: '', cameWith: null });
+    assert.deepEqual(await ports.readWorld(uiUser, again), { id: again, name: 'Ashfall (1)', entries: 1, isGlobal: false, nameSuggestion: null, picture: null, description: '', descriptionTokens: 0, cameWith: null });
     assert.deepEqual(await ports.importWorld(who, upload('notes.json', { notes: [] })), { rejected: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' });
     assert.deepEqual(await names(), ['Ashfall (1)', 'Ashfall', 'Lantern']);
 });
@@ -80,7 +81,7 @@ test('imports a file under a free name', async () => {
 test('copies a world to the next free name', async () => {
     const [ashfall] = (await ports.readWorlds(uiUser)).filter(w => w.name === 'Ashfall');
     const copy = bookOf(await ports.duplicateWorld(who, ashfall.id));
-    assert.deepEqual(await ports.readWorld(uiUser, copy), { id: copy, name: 'Ashfall (2)', entries: 2, isGlobal: false, nameSuggestion: null, picture: null, description: '', cameWith: null });
+    assert.deepEqual(await ports.readWorld(uiUser, copy), { id: copy, name: 'Ashfall (2)', entries: 2, isGlobal: false, nameSuggestion: null, picture: null, description: '', descriptionTokens: 0, cameWith: null });
     const exported = await ports.exportWorld(uiUser, copy);
     assert.equal(exported?.fileName, 'Ashfall (2).json');
     assert.deepEqual(Object.values(JSON.parse(exported?.json ?? '{}').entries).map((/** @type {any} */ e) => e.key), [['Ilse'], ['lamp']]);
@@ -164,6 +165,7 @@ test('stores world and entry pictures outside the world file', async () => {
     const book = bookOf(await ports.createWorld(who, 'Drowned Coast'));
     await lib.books.write('Drowned Coast', { entries: { 0: { uid: 0, key: ['Ilse'], content: 'Ilse keeps the inn.' } }, description: 'A delta.' });
     assert.equal((await ports.readWorld(uiUser, book))?.description, 'A delta.', 'a world file\'s description is the world\'s');
+    assert.equal((await ports.readWorld(uiUser, book))?.descriptionTokens, 'A delta.'.length, 'the world opens with its description\'s count');
     assert.equal(await ports.setWorldDescription(who, book, 'A drowned delta.'), 'ok');
     assert.equal((await ports.readWorld(uiUser, book))?.description, 'A drowned delta.');
 

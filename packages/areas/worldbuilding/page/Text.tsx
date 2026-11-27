@@ -3,6 +3,7 @@ import { ChangeSet, Text } from '@codemirror/state';
 import { useUi } from '@st/page/context';
 import { elementSetup } from '@st/page/element';
 import { inlineName } from '@st/page/name';
+import { CountSlot } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
 import type { EntryVersion, TextLink } from '../protocol.ts';
 import type { Edited } from './conflict.tsx';
@@ -141,6 +142,8 @@ export function ReadText(props: { text: string; class: string; label: string }) 
 
 export function EntryText(props: {
     text: string;
+    // The count of `text`, as the entry's view carries it.
+    tokens: number | null;
     version: EntryVersion;
     copyOf: CopyOf;
     links: TextLink[];
@@ -158,6 +161,8 @@ export function EntryText(props: {
     const ports = useTextPorts()([links.overlay], t('Content'));
     // Where in the text the edit starts; null while it is read.
     const [editing, setEditing] = createSignal<number | null>(null);
+    // The text as the editor shows it, while it is edited.
+    const [typed, setTyped] = createSignal<string | null>(null);
     const edit = (event: MouseEvent) => {
         const text = event.currentTarget as HTMLElement;
         const link = linkAt(event.target);
@@ -179,52 +184,64 @@ export function EntryText(props: {
         if (selected) props.onSelect(selected);
     };
     return (
-        <Show
-            when={editing() !== null}
-            fallback={
-                <div
-                    class="wb-text"
-                    role="textbox"
-                    tabindex={0}
-                    aria-label={t('Content')}
-                    onMouseUp={(event) => {
-                        // A double click is the gesture that edits, not a selection of words.
-                        if (event.detail < 2) select(event.currentTarget);
-                    }}
-                    onClick={edit}
-                    onDblClick={edit}
-                    ref={elementSetup<HTMLDivElement>((element) => {
-                        const detach = focusActions.attach(element, {
-                            when: () => document.activeElement === element,
-                            activate: () => void setEditing(0),
-                        });
-                        const unwatch = props.onHover(element, linkOf);
-                        return () => {
-                            unwatch();
-                            detach();
-                        };
-                    })}
-                >
-                    <Show when={props.text.trim() !== ''} fallback={<p class="wb-ghost">{t('Content')}</p>}>
-                        <EntryReader text={props.text} links={props.links} overlay={links} ports={ports} />
-                    </Show>
-                </div>
-            }
-        >
-            <Editor
-                text={props.text}
-                version={props.version}
-                copyOf={props.copyOf}
-                links={props.links}
-                overlay={links}
-                ports={ports}
-                at={editing() ?? 0}
-                onSave={props.onSave}
-                onSelect={select}
-                onHover={(element) => props.onHover(element, linkOf)}
-                onDone={() => setEditing(null)}
+        <>
+            <CountSlot
+                class="wb-text-count"
+                count={ports.count}
+                text={() => (editing() !== null ? (typed() ?? props.text) : props.text)}
+                counted={() => ({ text: props.text, count: props.tokens })}
             />
-        </Show>
+            <Show
+                when={editing() !== null}
+                fallback={
+                    <div
+                        class="wb-text"
+                        role="textbox"
+                        tabindex={0}
+                        aria-label={t('Content')}
+                        onMouseUp={(event) => {
+                            // A double click is the gesture that edits, not a selection of words.
+                            if (event.detail < 2) select(event.currentTarget);
+                        }}
+                        onClick={edit}
+                        onDblClick={edit}
+                        ref={elementSetup<HTMLDivElement>((element) => {
+                            const detach = focusActions.attach(element, {
+                                when: () => document.activeElement === element,
+                                activate: () => void setEditing(0),
+                            });
+                            const unwatch = props.onHover(element, linkOf);
+                            return () => {
+                                unwatch();
+                                detach();
+                            };
+                        })}
+                    >
+                        <Show when={props.text.trim() !== ''} fallback={<p class="wb-ghost">{t('Content')}</p>}>
+                            <EntryReader text={props.text} links={props.links} overlay={links} ports={ports} />
+                        </Show>
+                    </div>
+                }
+            >
+                <Editor
+                    text={props.text}
+                    version={props.version}
+                    copyOf={props.copyOf}
+                    links={props.links}
+                    overlay={links}
+                    ports={ports}
+                    at={editing() ?? 0}
+                    onSave={props.onSave}
+                    onSelect={select}
+                    onHover={(element) => props.onHover(element, linkOf)}
+                    onShown={setTyped}
+                    onDone={() => {
+                        setEditing(null);
+                        setTyped(null);
+                    }}
+                />
+            </Show>
+        </>
     );
 }
 
@@ -250,6 +267,7 @@ function Editor(props: {
     onSave: (text: string, version: EntryVersion) => Promise<Edited>;
     onSelect: (within: HTMLElement) => void;
     onHover: (element: HTMLElement) => () => void;
+    onShown: (text: string) => void;
     onDone: () => void;
 }) {
     let editor: { update(text: string): void; stop(): void } | undefined;
@@ -265,6 +283,7 @@ function Editor(props: {
     const show = (text: string) => {
         shown = text;
         props.overlay.drawing(text);
+        props.onShown(text);
     };
     // Takes what the server changed, from `from` to `to`, into the text, past what was typed since `from`.
     const take = (from: string, to: string, past: ChangeSet | null) => {
@@ -369,8 +388,10 @@ function Editor(props: {
 
 // A text a person wrote, read in the app's reader and edited in place in its editor: leaving the editor keeps what was
 // typed, Escape doesn't.
+// `tokens`: the count of `value`, as its view carries it.
 export function EditableText(props: {
     value: string;
+    tokens: number | null;
     label: string;
     placeholder: string;
     class: string;
@@ -379,6 +400,7 @@ export function EditableText(props: {
     const { focusActions } = useUi();
     const ports = useTextPorts()([], props.label);
     const [editing, setEditing] = createSignal<number | null>(null);
+    const [typed, setTyped] = createSignal<string | null>(null);
     const edit = (event: MouseEvent) => {
         const text = event.currentTarget as HTMLElement;
         if (ports.image(event, text)) return;
@@ -386,40 +408,53 @@ export function EditableText(props: {
         if (at !== null) setEditing(at);
     };
     return (
-        <Show
-            when={editing() !== null}
-            fallback={
-                <div
-                    class={props.class}
-                    role="textbox"
-                    tabindex={0}
-                    aria-label={props.label}
-                    onClick={edit}
-                    onDblClick={edit}
-                    ref={elementSetup<HTMLDivElement>((element) =>
-                        focusActions.attach(element, {
-                            when: () => document.activeElement === element,
-                            activate: () => void setEditing(0),
-                        }),
-                    )}
-                >
-                    <Show when={props.value.trim() !== ''} fallback={<span class="wb-ghost">{props.placeholder}</span>}>
-                        <Reader text={props.value} ports={ports} />
-                    </Show>
-                </div>
-            }
-        >
-            <TextEditing
-                value={props.value}
-                class={props.class}
-                ports={ports}
-                at={editing() ?? 0}
-                onDone={(value) => {
-                    setEditing(null);
-                    if (value !== null && value !== props.value) props.onSave(value);
-                }}
+        <>
+            <CountSlot
+                class="wb-text-count"
+                count={ports.count}
+                text={() => (editing() !== null ? (typed() ?? props.value) : props.value)}
+                counted={() => ({ text: props.value, count: props.tokens })}
             />
-        </Show>
+            <Show
+                when={editing() !== null}
+                fallback={
+                    <div
+                        class={props.class}
+                        role="textbox"
+                        tabindex={0}
+                        aria-label={props.label}
+                        onClick={edit}
+                        onDblClick={edit}
+                        ref={elementSetup<HTMLDivElement>((element) =>
+                            focusActions.attach(element, {
+                                when: () => document.activeElement === element,
+                                activate: () => void setEditing(0),
+                            }),
+                        )}
+                    >
+                        <Show
+                            when={props.value.trim() !== ''}
+                            fallback={<span class="wb-ghost">{props.placeholder}</span>}
+                        >
+                            <Reader text={props.value} ports={ports} />
+                        </Show>
+                    </div>
+                }
+            >
+                <TextEditing
+                    value={props.value}
+                    class={props.class}
+                    ports={ports}
+                    at={editing() ?? 0}
+                    onTyped={setTyped}
+                    onDone={(value) => {
+                        setEditing(null);
+                        setTyped(null);
+                        if (value !== null && value !== props.value) props.onSave(value);
+                    }}
+                />
+            </Show>
+        </>
     );
 }
 
@@ -429,6 +464,7 @@ function TextEditing(props: {
     class: string;
     ports: TextBoxPorts;
     at: number;
+    onTyped: (value: string) => void;
     onDone: (value: string | null) => void;
 }) {
     let typed: string | null = null;
@@ -446,7 +482,10 @@ function TextEditing(props: {
                     host,
                     props.value,
                     props.at,
-                    (text) => (typed = text),
+                    (text) => {
+                        typed = text;
+                        props.onTyped(text);
+                    },
                     () => finish(false),
                 );
                 return () => editor.stop();

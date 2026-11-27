@@ -15,7 +15,8 @@ import {
 } from '../util.js';
 import { triggerAutoSave } from './settings.js';
 import { readAllSettings, writeSettingsKeys } from '../settings-store.js';
-import { readUserSettings } from '../settings-reads.js';
+import { readUserSettings, settingsContextOf } from '../settings-reads.js';
+import { chatTexts, textCounts } from '../text-token-counts.js';
 import { selectedGreeting } from '../tab-views.js';
 import { hashGreetingText } from '../greeting-ops.js';
 import { applyPageWrites } from '../page-writes.js';
@@ -921,7 +922,7 @@ async function openedChatOf(request, response, body) {
         messages,
         ...shaped,
         stored_sends: await chats.storedSendKeys(chat.tree, body.send_keys),
-        parts: await chatOpenParts(request, { avatar, at: messages.at(-1)?.node_id ?? null, chatId, card: wholeCard }, body.parts),
+        parts: await chatOpenParts(request, { avatar, groupId: body.group_id ? String(body.group_id) : null, at: messages.at(-1)?.node_id ?? null, chatId, metadata, card: wholeCard }, body.parts),
     };
     if (body.group_id) {
         const groupId = String(body.group_id);
@@ -1500,7 +1501,11 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
             const there = await chats.stateAt({ tree: chat.tree, at, session: actor.session });
             return response.status(409).send({ ok: false, reason: merged.reason, state: there && 'state' in there ? there.state : {} });
         }
-        return response.send({ ok: true });
+        const counts = await textCounts(request.user.directories, settingsContextOf({ avatar: body.avatar_url ?? null, groupId: body.group_id ?? null }), chatTexts(set)).catch((error) => {
+            console.error('Could not count the chat\'s texts:', error);
+            return null;
+        });
+        return response.send({ ok: true, ...(counts ? { text_counts: counts } : {}) });
     } catch (error) {
         console.error('Error saving chat metadata:', error);
         return response.status(500).send({ error: true });

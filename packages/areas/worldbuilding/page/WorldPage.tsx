@@ -120,6 +120,7 @@ export function WorldPage(props: {
                     label={t('World description')}
                     placeholder={t('Add a description')}
                     value={props.world.description}
+                    tokens={props.world.descriptionTokens}
                     onSave={(description) =>
                         void wb.act('worldbuilding.setWorldDescription', { book: book(), description })
                     }
