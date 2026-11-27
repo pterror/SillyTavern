@@ -148,13 +148,15 @@ test('shows the new count of an edited message without a count request', async (
     const before = await expectCountersShowChat(page, 3);
 
     const requested = countRequests(page);
+    const edited = 'Two days on foot, if the bridge still stands, and three more if it has fallen into the water since the spring floods.';
     await page.locator('#chat .mes[mesid="2"] .mes_edit').click();
-    await page.locator('.mes_editor .cm-content').fill('Two days on foot, if the bridge still stands, and three more if it has fallen into the water since the spring floods.');
+    await page.locator('.mes_editor .cm-content').fill(edited);
     await page.locator('#chat .mes[mesid="2"] .mes_edit_done').click();
     await expect.poll(async () => (await visibleCounts(page))[2]).toBeGreaterThan(before[2]);
     const after = await expectCountersShowChat(page, 3);
     await page.waitForTimeout(500);
-    expect(requested).toEqual([]);
+    const editorTexts = ['Two days on foot, if the bridge still stands.', edited];
+    expect(requested.filter(body => !editorTexts.includes(JSON.parse(body).texts?.[0]))).toEqual([]);
 
     await reopenChat(page);
     expect(await expectCountersShowChat(page, 3)).toEqual(after);

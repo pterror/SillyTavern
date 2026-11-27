@@ -24,7 +24,6 @@ import { requestStore, storeRoute, userStore } from '../user-stores.js';
 import { listBundles } from '../bundle-store.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
-import { textTokenCounts } from '../text-token-counts.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import { readSettingsFor } from '../settings-reads.js';
 import { wholeCharacter } from './characters.js';
@@ -253,20 +252,19 @@ function checkSettingsConflict(request, directories) {
 }
 
 /**
- * The counts of the texts the page shows a count beside, as the saved settings make them.
+ * The counts of the open card's texts, as the saved settings make them.
  * @param {import('express').Request} request
- * @returns {Promise<{ text_token_counts?: import('../text-token-counts.js').TextTokenCounts, card_token_counts?: object }>}
+ * @returns {Promise<{ card_token_counts?: object }>}
  */
-async function textTokenCountsOf(request) {
+async function cardTokenCountsOf(request) {
     try {
         const context = savedIn(request)?.context ?? {};
-        const counts = await textTokenCounts(request.user.directories, context);
         const { active_character: avatar } = readSettingsFor(request.user.directories, context, ['active_character']);
         const card = typeof avatar === 'string' && avatar ? await wholeCharacter(request, avatar) : null;
         const cardCounts = card ? await cardTokenCounts(request, { avatar, card }) : null;
-        return { ...(counts ? { text_token_counts: counts } : {}), ...(cardCounts ? { card_token_counts: cardCounts } : {}) };
+        return cardCounts ? { card_token_counts: cardCounts } : {};
     } catch (error) {
-        console.error('Could not count the shown texts:', error);
+        console.error('Could not count the open card:', error);
         return {};
     }
 }
@@ -292,7 +290,7 @@ router.post('/save', async function (request, response) {
         const stored = settingsSavedOver(request, directories);
         const keyHashes = {};
         seedKeyHashes(keyHashes, pageSettings(stored));
-        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request) });
+        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await cardTokenCountsOf(request) });
     } catch (err) {
         console.error(err);
         response.send(err);
@@ -306,7 +304,7 @@ router.post('/save', async function (request, response) {
  * @param {unknown} expectedHashes The hashes of the values the page changed, by the same keys.
  * @param {unknown} [shown] The macros the page draws in the open chat's messages, whose values the answer carries as
  *   the changed settings fill them in: `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`.
- * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_token_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
 export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
     const directories = request.user.directories;
@@ -364,7 +362,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
+    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await cardTokenCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
 }
 
 

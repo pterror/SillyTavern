@@ -39,7 +39,7 @@ import {
     SECRET_KEYS,
     secret_state,
 } from './secrets.js';
-import { debounce, getStringHash, isValidUrl } from './utils.js';
+import { debounce, isValidUrl } from './utils.js';
 import { drawerStackChanged } from './drawer-stack.js';
 import { chat_completion_sources, oai_settings, POLLINATIONS_ENDPOINT } from './chat-completion-settings.js';
 import { renderCountBasis } from './tokenizer-notices.js';
@@ -250,6 +250,22 @@ function knownCardCounts() {
     return { tokenizer: part.tokenizer ?? null, counts: new Map(texts.map((text, i) => [text, Number(part.counts[i])])) };
 }
 
+/** The card's counted texts by their form fields, and whether each is sent with every prompt */
+const COUNTED_FIELDS = Object.freeze({
+    character_name_pole: true,
+    description_textarea: true,
+    greeting_field: false,
+    system_prompt_textarea: false,
+    post_history_instructions_textarea: false,
+    personality_textarea: true,
+    scenario_pole: true,
+    depth_prompt_prompt: true,
+    mes_example_textarea: false,
+});
+
+/**
+ * Totals the counts the server gave for the card's texts as the form holds them; a text it gave no count for adds none.
+ */
 export async function RA_CountCharTokens() {
     editorCountPending = false;
     let total_tokens = 0;
@@ -257,56 +273,17 @@ export async function RA_CountCharTokens() {
     const known = knownCardCounts();
     const totalTokenizer = known?.tokenizer ?? null;
 
-    const tokenCounters = document.querySelectorAll('[data-token-counter]');
-
-    const pending = [];
-    for (const tokenCounter of tokenCounters) {
-        const counter = $(tokenCounter);
-        const input = $(document.getElementById(counter.data('token-counter')));
-        const isPermanent = counter.data('token-permanent') === true;
-        const value = String(input.val());
-
-        if (input.length === 0) {
-            counter.text('Invalid input reference');
-            continue;
-        }
-
-        if (!value) {
-            input.data('last-value-hash', '');
-            counter.text(0);
+    for (const [id, isPermanent] of Object.entries(COUNTED_FIELDS)) {
+        const value = String($(document.getElementById(id)).val() ?? '');
+        const tokens = value === '' ? 0 : known?.counts.get(value);
+        if (id === 'character_name_pole' && tokens !== undefined) {
+            const counter = $('[data-token-counter="character_name_pole"]');
+            counter.text(tokens);
             renderCountBasis(counter, totalTokenizer);
-            counter.closest('.inline-drawer').toggleClass('token-count-zero', true);
-            counter.closest('small').toggle(false);
-            continue;
         }
-
-        const valueHash = getStringHash(value);
-
-        if (input.data('last-value-hash') === valueHash) {
-            total_tokens += Number(counter.text());
-            permanent_tokens += isPermanent ? Number(counter.text()) : 0;
-        } else {
-            pending.push({ counter, input, isPermanent, valueHash, value });
-        }
-    }
-
-    /**
-     * @param {typeof pending[number]} p
-     * @param {number} tokens
-     * @param {import('./tokenizers.js').CurrentTokenizer|null} greetingCount
-     */
-    const showCount = (p, tokens, tokenizerDescription) => {
-        p.counter.text(tokens);
-        renderCountBasis(p.counter, tokenizerDescription);
-        p.counter.closest('.inline-drawer').toggleClass('token-count-zero', tokens === 0);
-        p.counter.closest('small').toggle(tokens !== 0);
+        if (tokens === undefined) continue;
         total_tokens += tokens;
-        permanent_tokens += p.isPermanent ? tokens : 0;
-        p.input.data('last-value-hash', p.valueHash);
-    };
-
-    for (const p of pending) {
-        if (known?.counts.has(p.value)) showCount(p, /** @type {number} */ (known.counts.get(p.value)), totalTokenizer);
+        permanent_tokens += isPermanent ? tokens : 0;
     }
 
     const tokenLimit = Math.max(((main_api !== 'openai' ? max_context : oai_settings.openai_max_context) / 2), 1024);
