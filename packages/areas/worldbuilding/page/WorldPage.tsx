@@ -87,7 +87,7 @@ export function WorldPage(props: {
                                     {' · '}
                                     {t('Group by')}{' '}
                                     <select
-                                        class="wb-select"
+                                        class="text_pole wb-select"
                                         aria-label={t('Group by')}
                                         value={groupBy() ?? ''}
                                         onChange={(event) =>

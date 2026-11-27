@@ -1,55 +1,5 @@
 /* The worldbuilding page: a full-width pane under the top bar, in the theme's colours and type. */
 
-:root {
-    --wb-accent-8: color-mix(in srgb, var(--SmartThemeUnderlineColor) 8%, var(--SmartThemeBlurTintColor));
-    --wb-accent-10: color-mix(in srgb, var(--SmartThemeUnderlineColor) 10%, var(--SmartThemeBlurTintColor));
-    --wb-accent-14: color-mix(in srgb, var(--SmartThemeUnderlineColor) 14%, var(--SmartThemeBlurTintColor));
-    --wb-accent-16: color-mix(in srgb, var(--SmartThemeUnderlineColor) 16%, var(--SmartThemeBlurTintColor));
-    --wb-accent-18: color-mix(in srgb, var(--SmartThemeUnderlineColor) 18%, var(--SmartThemeBlurTintColor));
-    --wb-accent-25: color-mix(in srgb, var(--SmartThemeUnderlineColor) 25%, var(--SmartThemeBlurTintColor));
-    --wb-accent-30: color-mix(in srgb, var(--SmartThemeUnderlineColor) 30%, var(--SmartThemeBlurTintColor));
-    --wb-accent-35: color-mix(in srgb, var(--SmartThemeUnderlineColor) 35%, var(--SmartThemeBlurTintColor));
-    --wb-accent-45: color-mix(in srgb, var(--SmartThemeUnderlineColor) 45%, var(--SmartThemeBlurTintColor));
-    --wb-accent-50: color-mix(in srgb, var(--SmartThemeUnderlineColor) 50%, var(--SmartThemeBlurTintColor));
-    --wb-accent-70: color-mix(in srgb, var(--SmartThemeUnderlineColor) 70%, var(--SmartThemeBlurTintColor));
-    --wb-accent-85: color-mix(in srgb, var(--SmartThemeUnderlineColor) 85%, var(--SmartThemeBlurTintColor));
-    --wb-accent-100: var(--SmartThemeUnderlineColor);
-    --wb-accent-veil-8: color-mix(in srgb, var(--SmartThemeUnderlineColor) 8%, transparent);
-    --wb-danger-ink: color-mix(in srgb, var(--fullred) 45%, var(--SmartThemeBodyColor));
-    --wb-danger-line: color-mix(in srgb, var(--fullred) 30%, var(--SmartThemeBlurTintColor));
-    --wb-on-accent: color-mix(in srgb, var(--SmartThemeUnderlineColor) 25%, var(--SmartThemeBodyColor));
-    --wb-shadow: var(--SmartThemeShadowColor);
-    --wb-tone-0: var(--SmartThemeBlurTintColor);
-    --wb-tone-2: color-mix(in srgb, var(--SmartThemeBodyColor) 2%, var(--SmartThemeBlurTintColor));
-    --wb-tone-3: color-mix(in srgb, var(--SmartThemeBodyColor) 3%, var(--SmartThemeBlurTintColor));
-    --wb-tone-4: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, var(--SmartThemeBlurTintColor));
-    --wb-tone-5: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, var(--SmartThemeBlurTintColor));
-    --wb-tone-6: color-mix(in srgb, var(--SmartThemeBodyColor) 6%, var(--SmartThemeBlurTintColor));
-    --wb-tone-7: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, var(--SmartThemeBlurTintColor));
-    --wb-tone-8: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, var(--SmartThemeBlurTintColor));
-    --wb-tone-10: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, var(--SmartThemeBlurTintColor));
-    --wb-tone-12: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, var(--SmartThemeBlurTintColor));
-    --wb-tone-14: color-mix(in srgb, var(--SmartThemeBodyColor) 14%, var(--SmartThemeBlurTintColor));
-    --wb-tone-16: color-mix(in srgb, var(--SmartThemeBodyColor) 16%, var(--SmartThemeBlurTintColor));
-    --wb-tone-18: color-mix(in srgb, var(--SmartThemeBodyColor) 18%, var(--SmartThemeBlurTintColor));
-    --wb-tone-20: color-mix(in srgb, var(--SmartThemeBodyColor) 20%, var(--SmartThemeBlurTintColor));
-    --wb-tone-25: color-mix(in srgb, var(--SmartThemeBodyColor) 25%, var(--SmartThemeBlurTintColor));
-    --wb-tone-30: color-mix(in srgb, var(--SmartThemeBodyColor) 30%, var(--SmartThemeBlurTintColor));
-    --wb-tone-35: color-mix(in srgb, var(--SmartThemeBodyColor) 35%, var(--SmartThemeBlurTintColor));
-    --wb-tone-45: color-mix(in srgb, var(--SmartThemeBodyColor) 45%, var(--SmartThemeBlurTintColor));
-    --wb-tone-55: color-mix(in srgb, var(--SmartThemeBodyColor) 55%, var(--SmartThemeBlurTintColor));
-    --wb-tone-70: color-mix(in srgb, var(--SmartThemeBodyColor) 70%, var(--SmartThemeBlurTintColor));
-    --wb-tone-75: color-mix(in srgb, var(--SmartThemeBodyColor) 75%, var(--SmartThemeBlurTintColor));
-    --wb-tone-80: color-mix(in srgb, var(--SmartThemeBodyColor) 80%, var(--SmartThemeBlurTintColor));
-    --wb-tone-90: color-mix(in srgb, var(--SmartThemeBodyColor) 90%, var(--SmartThemeBlurTintColor));
-    --wb-tone-95: color-mix(in srgb, var(--SmartThemeBodyColor) 95%, var(--SmartThemeBlurTintColor));
-    --wb-tone-100: var(--SmartThemeBodyColor);
-    --wb-in-chat-bg: color-mix(in srgb, var(--active) 15%, var(--SmartThemeBlurTintColor));
-    --wb-in-chat-ink: color-mix(in srgb, var(--active) 35%, var(--SmartThemeBodyColor));
-    --wb-veil-3: color-mix(in srgb, var(--SmartThemeBodyColor) 3%, transparent);
-    --wb-veil-8: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, transparent);
-}
-
 #Worldbuilding.drawer-content {
     position: fixed;
     top: var(--topBarBlockSize);
@@ -63,7 +13,7 @@
     padding: 0;
     border: 0;
     border-radius: 0;
-    background: var(--wb-tone-0);
+    background: var(--SmartThemeBlurTintColor);
     backdrop-filter: blur(var(--SmartThemeBlurStrength));
     -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength));
     overflow: hidden;
@@ -74,25 +24,12 @@
 }
 
 .wb {
-    --wb-bg: var(--wb-tone-0);
-    --wb-ink: var(--wb-tone-100);
-    --wb-ink-soft: var(--wb-tone-90);
-    --wb-ink-mid: var(--wb-tone-70);
-    --wb-ink-dim: var(--wb-tone-55);
-    --wb-ink-faint: var(--wb-tone-45);
-    --wb-line: var(--wb-tone-12);
-    --wb-line-soft: var(--wb-tone-10);
-    --wb-line-strong: var(--wb-tone-20);
-    --wb-raised: var(--wb-tone-6);
-    --wb-card: var(--wb-tone-3);
-    --wb-name: var(--wb-accent-100);
-
     position: relative;
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--wb-bg);
-    color: var(--wb-ink);
+    background: var(--SmartThemeBlurTintColor);
+    color: var(--SmartThemeBodyColor);
     font-family: var(--mainFontFamily);
     font-size: var(--mainFontSize);
     line-height: 1.6;
@@ -139,12 +76,12 @@
 
 :where(.wb) hr {
     border: 0;
-    border-top: 1px solid var(--wb-tone-14);
+    border-top: 1px solid var(--SmartThemeBorderColor);
     margin: 4px 0;
 }
 
 .wb :where(.named-name) {
-    color: var(--wb-name);
+    color: var(--SmartThemeUnderlineColor);
 }
 
 .wb .named {
@@ -163,7 +100,7 @@
     font-size: 0.6em;
     line-height: 1;
     white-space: nowrap;
-    color: var(--wb-tone-80);
+    color: var(--SmartThemeBodyColor);
     font-weight: 400;
     letter-spacing: 0.02em;
     font-style: normal;
@@ -199,7 +136,7 @@
 }
 
 .wb-ghost {
-    color: var(--wb-ink-faint);
+    color: var(--SmartThemeEmColor);
     font-weight: 400;
 }
 
@@ -208,7 +145,7 @@
 }
 
 .wb-quiet {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.9333);
 }
 
@@ -223,8 +160,8 @@
     align-items: center;
     gap: 12px;
     padding: 0 16px;
-    border-bottom: 1px solid var(--wb-line-soft);
-    background: var(--wb-tone-2);
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+    background: var(--black30a);
 }
 
 .wb-switch-at {
@@ -254,7 +191,7 @@
     height: 28px;
     border-radius: 7px;
     flex: none;
-    background: var(--wb-tone-10) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-search {
@@ -273,11 +210,11 @@
     border: 0;
     outline: none;
     padding: 0;
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-search input::placeholder {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     opacity: 1;
 }
 
@@ -293,7 +230,7 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    color: var(--wb-accent-100);
+    color: var(--SmartThemeUnderlineColor);
     text-align: center;
 }
 
@@ -317,17 +254,17 @@
 
 .wb .wb-menu > hr {
     border: 0;
-    border-top: 1px solid var(--wb-tone-14);
+    border-top: 1px solid var(--SmartThemeBorderColor);
     margin: 4px 0;
 }
 
 .wb .wb-menu .wb-danger {
-    color: var(--wb-danger-ink);
+    color: var(--danger-color);
 }
 
 .wb-menu-head {
     padding: 4px 10px 6px;
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.8667);
 }
 
@@ -378,7 +315,7 @@
 }
 
 .wb-world-row-count {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.8333);
 }
 
@@ -427,14 +364,14 @@
     font-size: calc(var(--mainFontSize) * 2.1333);
     line-height: 1.2;
     font-weight: 700;
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
     cursor: text;
 }
 
 .wb input.wb-landing-name {
     background: transparent;
     border: 0;
-    outline: 1px solid var(--wb-tone-14);
+    outline: 1px solid var(--SmartThemeBorderColor);
     outline-offset: 6px;
     border-radius: 8px;
     padding: 0;
@@ -447,7 +384,7 @@
     align-items: center;
     margin-top: 8px;
     font-size: calc(var(--mainFontSize) * 0.8667);
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb .wb-select {
@@ -456,11 +393,7 @@
     height: auto;
     margin: 0;
     padding: 0 20px 0 8px;
-    border: 1px solid var(--wb-tone-16);
-    border-radius: 7px;
-    background-color: var(--wb-tone-4);
     background-position: right 7px center;
-    color: var(--wb-ink);
     font-size: calc(var(--mainFontSize) * 0.8667);
     line-height: 1.6;
     width: auto;
@@ -474,8 +407,8 @@
     align-items: center;
     padding: 3px 10px;
     border-radius: 999px;
-    background: var(--wb-in-chat-bg);
-    color: var(--wb-in-chat-ink);
+    background: var(--black30a);
+    color: var(--active);
     font-size: calc(var(--mainFontSize) * 0.8333);
 }
 
@@ -486,8 +419,8 @@
 }
 
 .wb-name-suggestion {
-    border: 1px solid var(--wb-accent-25);
-    background: var(--wb-accent-8);
+    border: 1px solid var(--SmartThemeBorderColor);
+    background: var(--black30a);
     border-radius: 14px;
     padding: 14px 16px;
     display: flex;
@@ -538,14 +471,14 @@
 
 .wb-card {
     position: relative;
-    border: 1px solid var(--wb-line);
+    border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 14px;
-    background: var(--wb-card);
+    background: var(--black30a);
     overflow: hidden;
 }
 
 .wb-card:hover {
-    border-color: var(--wb-tone-18);
+    border-color: var(--interactable-outline-color-faint);
 }
 
 .wb .wb-card-open {
@@ -561,7 +494,7 @@
     height: 64px;
     border-radius: 10px;
     flex: none;
-    background: var(--wb-raised) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-card-body {
@@ -579,7 +512,7 @@
 }
 
 .wb-card-name .wb-excerpt {
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -589,7 +522,7 @@
 .wb-card-text {
     font-size: calc(var(--mainFontSize) * 0.9);
     line-height: 1.5;
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -605,8 +538,8 @@
     grid-column: 1 / -1;
     border-radius: 20px;
     padding: 16px;
-    background: var(--wb-veil-3);
-    border: 1px solid var(--wb-tone-12);
+    background: var(--black30a);
+    border: 1px solid var(--SmartThemeBorderColor);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -624,7 +557,7 @@
     height: 84px;
     border-radius: 14px;
     flex: none;
-    background: var(--wb-raised) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-region-name {
@@ -636,7 +569,7 @@
 .wb-region-text {
     font-size: calc(var(--mainFontSize) * 0.9667);
     line-height: 1.55;
-    color: var(--wb-tone-75);
+    color: var(--SmartThemeEmColor);
     max-width: 44em;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -655,10 +588,10 @@
 }
 
 .wb .wb-more {
-    border: 1px dashed var(--wb-tone-20);
+    border: 1px dashed var(--SmartThemeBorderColor);
     border-radius: 14px;
     background: transparent;
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
     font-size: var(--mainFontSize);
     min-height: 90px;
     display: grid;
@@ -667,8 +600,8 @@
 }
 
 .wb .wb-more:hover {
-    border-color: var(--wb-tone-35);
-    color: var(--wb-tone-100);
+    border-color: var(--interactable-outline-color-faint);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-results-end {
@@ -682,17 +615,17 @@
     align-items: center;
     gap: 6px 14px;
     font-size: calc(var(--mainFontSize) * 0.9);
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     margin-bottom: 14px;
 }
 
 .wb .wb-rels-world {
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb .wb-rels-world:hover,
 .wb .wb-rel-target:hover {
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-rel {
@@ -701,7 +634,7 @@
 }
 
 .wb .wb-rel-target {
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-relpop {
@@ -783,7 +716,7 @@
     font-weight: 600;
     background: transparent;
     border: 0;
-    outline: 1px solid var(--wb-tone-14);
+    outline: 1px solid var(--SmartThemeBorderColor);
     outline-offset: 6px;
     border-radius: 8px;
     padding: 0;
@@ -821,7 +754,7 @@
 }
 
 .wb-keys-label {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     margin-right: 2px;
 }
 
@@ -834,15 +767,15 @@
 
 .wb .wb-key:hover,
 .wb .wb-key.wb-open {
-    border-color: var(--wb-tone-30);
+    border-color: var(--interactable-outline-color-faint);
 }
 
 .wb-key-trigger {
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-key-more {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.8);
 }
 
@@ -894,8 +827,8 @@
     gap: 6px;
     border-radius: 999px;
     padding: 2px 11px;
-    background: var(--wb-accent-16);
-    color: var(--wb-on-accent);
+    background: var(--cobalt30a);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-pop {
@@ -908,7 +841,7 @@
 
 .wb-pop-head {
     padding: 4px 8px 6px;
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.8667);
 }
 
@@ -925,17 +858,17 @@
 .wb-pop-shared {
     padding: 6px 10px;
     font-size: calc(var(--mainFontSize) * 0.8333);
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb .wb-pop-shared button {
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
     text-decoration: underline;
     text-underline-offset: 2px;
 }
 
 .wb .wb-pop-remove {
-    color: var(--wb-danger-ink);
+    color: var(--danger-color);
     font-size: calc(var(--mainFontSize) * 0.9);
 }
 
@@ -960,12 +893,12 @@
 .wb-settings-head span {
     margin-left: auto;
     font-size: calc(var(--mainFontSize) * 0.8333);
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb-settings-body {
     padding: 6px 8px 4px;
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
     line-height: 2;
 }
 
@@ -1001,7 +934,7 @@
 
 .wb .wb-status-control:hover,
 .wb .wb-status-control[aria-expanded="true"] {
-    background: var(--wb-accent-14);
+    background: var(--hover-background);
 }
 
 .wb-status-picker {
@@ -1021,12 +954,12 @@
 
 .wb .wb-status-option:hover,
 .wb .wb-status-option[aria-pressed="true"] {
-    background: var(--wb-accent-14);
+    background: var(--cobalt30a);
 }
 
 .wb-status-option small {
     display: block;
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.8);
 }
 
@@ -1045,7 +978,7 @@
 }
 
 .wb-status-never {
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     background: linear-gradient(45deg, transparent 38%, currentColor 39% 61%, transparent 62%);
 }
 
@@ -1082,7 +1015,7 @@
 }
 
 .wb-settings-advanced {
-    border-top: 1px solid var(--wb-accent-14);
+    border-top: 1px solid var(--SmartThemeBorderColor);
     margin-top: 18px;
     padding-top: 12px;
 }
@@ -1099,11 +1032,11 @@
     height: 32px;
     border-radius: 6px;
     font-size: 24px;
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb .wb-settings-close:hover {
-    background: var(--wb-accent-14);
+    background: var(--hover-background);
 }
 
 .wb-settings .wb-choices {
@@ -1114,14 +1047,14 @@
 }
 
 .wb .wb-tok {
-    border-bottom: 1px solid var(--wb-accent-70);
-    color: var(--wb-ink);
+    border-bottom: 1px solid var(--SmartThemeUnderlineColor);
+    color: var(--SmartThemeBodyColor);
     padding: 0 2px;
     border-radius: 3px;
 }
 
 .wb .wb-tok:hover {
-    background: var(--wb-accent-14);
+    background: var(--hover-background);
 }
 
 .wb .wb-tok-field {
@@ -1157,12 +1090,12 @@
 }
 
 .wb .wb-filter-remove {
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     padding: 0 2px;
 }
 
 .wb .wb-filter-remove:hover {
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-filter-pick {
@@ -1203,7 +1136,7 @@
     margin: 0 0 8px;
     font-size: calc(var(--mainFontSize) * 0.8333);
     font-weight: 600;
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb .wb-new-under {
@@ -1212,7 +1145,7 @@
 }
 
 .wb-new-under-rel {
-    color: var(--wb-ink-faint);
+    color: var(--SmartThemeEmColor);
     margin-left: 6px;
 }
 
@@ -1225,7 +1158,7 @@
 }
 
 .wb-mention:hover {
-    background: var(--wb-tone-5);
+    background: var(--hover-background);
 }
 
 .wb-mention-pic {
@@ -1233,7 +1166,7 @@
     height: 40px;
     border-radius: 9px;
     flex: none;
-    background: var(--wb-tone-5) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-mention-body {
@@ -1242,14 +1175,14 @@
 
 .wb-mention-from {
     font-size: calc(var(--mainFontSize) * 0.8667);
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     margin-bottom: 2px;
 }
 
 .wb-mention-sentence {
     font-size: calc(var(--mainFontSize) * 0.9333);
     line-height: 1.55;
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-hover-at {
@@ -1276,7 +1209,6 @@
 
 .wb .wb-hover {
     width: 100%;
-    max-height: var(--wb-preview-height, 480px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 20px;
@@ -1325,7 +1257,7 @@
     overflow-wrap: anywhere;
 }
 
-.wb-entry-summary dt { color: var(--wb-ink-dim); }
+.wb-entry-summary dt { color: var(--SmartThemeEmColor); }
 .wb-entry-summary dd { margin: 0; }
 
 .wb-entry {
@@ -1356,13 +1288,13 @@
 
 .wb-hover-path {
     font-size: calc(var(--mainFontSize) * 0.8);
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb-hover-text {
     font-size: calc(var(--mainFontSize) * 0.9);
     line-height: 1.5;
-    color: var(--wb-ink-soft);
+    color: var(--SmartThemeBodyColor);
     display: -webkit-box;
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
@@ -1383,7 +1315,7 @@
 
 .wb-hover-reason {
     font-size: calc(var(--mainFontSize) * 0.8);
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     margin-top: 4px;
 }
 
@@ -1399,14 +1331,7 @@
 }
 
 .wb-chat-card {
-    --wb-ink: var(--wb-tone-100);
-    --wb-ink-soft: var(--wb-tone-90);
-    --wb-ink-mid: var(--wb-tone-70);
-    --wb-ink-dim: var(--wb-tone-55);
-    --wb-name: var(--wb-accent-100);
-
     width: min(640px, calc(100vw - 32px));
-    max-height: var(--wb-preview-height, 480px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 20px;
@@ -1416,12 +1341,12 @@
     font-family: var(--mainFontFamily);
     font-size: var(--mainFontSize);
     line-height: 1.6;
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
     cursor: pointer;
 }
 
 .wb-chat-card:hover {
-    border-color: var(--wb-tone-25);
+    border-color: var(--interactable-outline-color-faint);
 }
 
 .wb-chat-card .wb-chat-card-item {
@@ -1440,7 +1365,7 @@
 
 .wb-chat-card-sep {
     height: 1px;
-    background: var(--wb-tone-14);
+    background: var(--SmartThemeBorderColor);
 }
 
 .wb-chat-card .wb-excerpt {
@@ -1448,7 +1373,7 @@
 }
 
 :where(.wb-chat-card .named-name, .mes_text .chat-name > .named-name) {
-    color: var(--wb-name);
+    color: var(--SmartThemeUnderlineColor);
 }
 
 /* Arranging: a card's menu, the target search, dragging, and what selected words become. */
@@ -1481,7 +1406,7 @@
 .wb-card.wb-card-menu-open {
     overflow: visible;
     z-index: 6;
-    border-color: var(--wb-tone-25);
+    border-color: var(--interactable-outline-color-faint);
 }
 
 .wb-region.wb-card-menu-open {
@@ -1531,7 +1456,7 @@
 
 .wb-pick-head {
     font-size: calc(var(--mainFontSize) * 0.8667);
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     padding: 2px 6px;
 }
 
@@ -1564,7 +1489,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-pick-pic {
@@ -1572,7 +1497,7 @@
     height: 26px;
     border-radius: 6px;
     flex: none;
-    background: var(--wb-raised) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-pick-name {
@@ -1586,7 +1511,7 @@
     margin-left: auto;
     flex: none;
     font-size: calc(var(--mainFontSize) * 0.8);
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     white-space: nowrap;
 }
 
@@ -1595,8 +1520,8 @@
 }
 
 .wb .wb-drop {
-    box-shadow: inset 0 0 0 2px var(--wb-accent-85);
-    background: var(--wb-accent-veil-8);
+    box-shadow: inset 0 0 0 2px var(--SmartThemeBorderColor);
+    background: var(--hover-background);
 }
 
 .wb-dragged {
@@ -1613,10 +1538,10 @@
 
 .wb-dragged-card > * {
     position: relative;
-    border: 1px solid var(--wb-line);
+    border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 14px;
-    background: var(--wb-tone-7);
-    box-shadow: 0 14px 30px var(--wb-shadow);
+    background: var(--SmartThemeBlurTintColor);
+    box-shadow: 0 14px 30px var(--SmartThemeShadowColor);
     overflow: hidden;
     opacity: 1;
 }
@@ -1631,20 +1556,20 @@
     flex-direction: column;
     padding: 6px 10px;
     border-radius: 9px;
-    background: var(--wb-accent-30);
-    color: var(--wb-on-accent);
+    background: var(--cobalt30a);
+    color: var(--SmartThemeBodyColor);
     font-size: calc(var(--mainFontSize) * 0.9);
     width: max-content;
 }
 
 .wb-intent span {
     font-size: calc(var(--mainFontSize) * 0.8333);
-    color: var(--wb-on-accent);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-intent .wb-intent-kind {
     font-size: calc(var(--mainFontSize) * 0.8);
-    color: var(--wb-accent-100);
+    color: var(--SmartThemeUnderlineColor);
 }
 
 .wb .wb-selmenu-items {
@@ -1652,7 +1577,7 @@
 }
 
 .wb .wb-selmenu-items > .wb-prim {
-    background: var(--wb-tone-10);
+    background: var(--black30a);
 }
 
 .wb-selmenu .wb-pick {
@@ -1661,7 +1586,7 @@
 
 .wb .wb-section.wb-drop {
     background: none;
-    box-shadow: 0 0 0 2px var(--wb-accent-85);
+    box-shadow: 0 0 0 2px var(--SmartThemeBorderColor);
     border-radius: 10px;
 }
 
@@ -1675,8 +1600,8 @@
     flex: none;
     display: flex;
     padding: 8px 16px;
-    border-bottom: 1px solid var(--wb-line-soft);
-    background: var(--wb-bg);
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+    background: var(--SmartThemeBlurTintColor);
 }
 
 .wb-vt-body {
@@ -1696,7 +1621,7 @@
 }
 
 .wb-vt-menu {
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
     left: 0;
     top: calc(100% + 6px);
     width: 180px;
@@ -1716,9 +1641,9 @@
     align-items: center;
     gap: 10px;
     padding: 8px 16px;
-    border-bottom: 1px solid var(--wb-line-soft);
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
     font-size: calc(var(--mainFontSize) * 0.9);
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb .wb-vctl {
@@ -1756,12 +1681,12 @@
     gap: 8px;
     padding: 6px 10px;
     border-radius: 8px;
-    color: var(--wb-ink);
+    color: var(--SmartThemeBodyColor);
     cursor: pointer;
 }
 
 .wb .wb-check:hover {
-    background: var(--wb-tone-10);
+    background: var(--hover-background);
 }
 
 /* Rows (the Table board): a column per field the view picked. */
@@ -1781,7 +1706,7 @@
     align-items: center;
     height: 40px;
     padding: 0 16px;
-    border-bottom: 1px solid var(--wb-tone-8);
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
     white-space: nowrap;
     font-size: var(--mainFontSize);
 }
@@ -1798,14 +1723,14 @@
     top: 0;
     z-index: 2;
     height: 34px;
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     font-size: calc(var(--mainFontSize) * 0.8333);
-    background: var(--wb-tone-2);
+    background: var(--black30a);
 }
 
 .wb-tr.wb-tr-sel,
 .wb-tr.wb-run {
-    background: var(--wb-accent-10);
+    background: var(--cobalt30a);
 }
 
 .wb-tr.wb-loadrow {
@@ -1839,11 +1764,11 @@
     height: 24px;
     border-radius: 6px;
     flex: none;
-    background: var(--wb-raised) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-dim {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb .wb-num,
@@ -1904,7 +1829,7 @@
 }
 
 .wb .wb-bulk-clear {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 /* Boards and grids: a view with columns, rows or both. */
@@ -1929,8 +1854,8 @@
     gap: 8px;
     min-width: 0;
     border-radius: 14px;
-    background: var(--wb-veil-3);
-    border: 1px solid var(--wb-tone-12);
+    background: var(--black30a);
+    border: 1px solid var(--SmartThemeBorderColor);
     padding: 10px;
 }
 
@@ -1940,8 +1865,8 @@
 
 .wb .wb-bcol.wb-drop,
 .wb .wb-gcell.wb-drop {
-    box-shadow: inset 0 0 0 2px var(--wb-accent-85);
-    background: var(--wb-veil-3);
+    box-shadow: inset 0 0 0 2px var(--SmartThemeBorderColor);
+    background: var(--hover-background);
 }
 
 .wb-bh {
@@ -1963,11 +1888,11 @@
 .wb-bct {
     font-weight: 400;
     font-size: calc(var(--mainFontSize) * 0.8333);
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb-ax-kind {
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     font-weight: 400;
 }
 
@@ -1983,9 +1908,9 @@
 
 .wb-ec {
     position: relative;
-    border: 1px solid var(--wb-line);
+    border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 12px;
-    background: var(--wb-card);
+    background: var(--black30a);
 }
 
 .wb .wb-ec-open {
@@ -2002,7 +1927,7 @@
     height: 56px;
     border-radius: 10px;
     flex: none;
-    background: var(--wb-tone-6) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-ec-body {
@@ -2020,7 +1945,7 @@
 .wb-ec-text {
     font-size: calc(var(--mainFontSize) * 0.8667);
     line-height: 1.45;
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -2030,8 +1955,8 @@
 .wb-rg {
     border-radius: 14px;
     padding: 10px;
-    background: var(--wb-veil-3);
-    border: 1px solid var(--wb-tone-12);
+    background: var(--black30a);
+    border: 1px solid var(--SmartThemeBorderColor);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -2049,7 +1974,7 @@
     height: 40px;
     border-radius: 8px;
     flex: none;
-    background: var(--wb-tone-6) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb .wb-cell-more {
@@ -2134,19 +2059,17 @@
     font-family: var(--mainFontFamily);
     font-size: var(--mainFontSize);
     line-height: 1.6;
-    color: var(--wb-tone-100);
+    color: var(--SmartThemeBodyColor);
     text-align: left;
 }
 
 .wb-chat-scrim {
     position: absolute;
     inset: 0;
-    background: var(--wb-shadow);
+    background: var(--SmartThemeShadowColor);
 }
 
 .wb-chat-sheet {
-    --wb-name: var(--wb-accent-100);
-
     position: absolute;
     left: 0;
     right: 0;
@@ -2172,7 +2095,7 @@
     width: 40px;
     height: 4px;
     border-radius: 2px;
-    background: var(--wb-tone-30);
+    background: var(--SmartThemeEmColor);
     align-self: center;
     flex: none;
 }
@@ -2187,7 +2110,7 @@
     height: 76px;
     border-radius: 12px;
     flex: none;
-    background: var(--wb-tone-10) center / cover no-repeat;
+    background: var(--black30a) center / cover no-repeat;
 }
 
 .wb-chat-sheet-body {
@@ -2205,27 +2128,27 @@
 
 .wb-chat-sheet-path {
     font-size: calc(var(--mainFontSize) * 0.8333);
-    color: var(--wb-tone-55);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb-chat-sheet-text {
     font-size: calc(var(--mainFontSize) * 0.9667);
     line-height: 1.55;
-    color: var(--wb-tone-90);
+    color: var(--SmartThemeBodyColor);
 }
 
 .wb-chat-sheet-reason {
     font-size: calc(var(--mainFontSize) * 0.8333);
-    color: var(--wb-tone-70);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb-chat-sheet .wb-chat-sheet-open {
     height: 46px;
     margin: 0;
     border-radius: 12px;
-    border: 1px solid var(--wb-tone-20);
-    background: var(--wb-tone-10);
-    color: var(--wb-tone-100);
+    border: 1px solid var(--SmartThemeBorderColor);
+    background: var(--black30a);
+    color: var(--SmartThemeBodyColor);
     font: inherit;
     font-weight: 600;
     cursor: pointer;
@@ -2236,11 +2159,11 @@
 }
 
 :where(.wb-chat-sheet .named-name) {
-    color: var(--wb-name);
+    color: var(--SmartThemeUnderlineColor);
 }
 
 .mes_text .wb-tapped {
-    background: var(--wb-veil-8);
+    background: var(--hover-background);
     border-radius: 4px;
 }
 
@@ -2299,7 +2222,7 @@
         border-color: transparent;
         background: none;
         border-radius: 10px;
-        color: var(--wb-ink-soft);
+        color: var(--SmartThemeBodyColor);
         cursor: pointer;
     }
 
@@ -2341,7 +2264,7 @@
         border: 0;
         background: none;
         border-radius: 10px;
-        color: var(--wb-ink-soft);
+        color: var(--SmartThemeBodyColor);
     }
 
     .wb .wb-btn.wb-new-entry .wb-ic {
@@ -2456,8 +2379,8 @@
         gap: 4px;
         margin: 0 -16px 16px;
         padding: 4px;
-        border-bottom: 1px solid var(--wb-line-soft);
-        background: var(--wb-bg);
+        border-bottom: 1px solid var(--SmartThemeBorderColor);
+        background: var(--SmartThemeBlurTintColor);
     }
 
     .wb .wb-phone-bar .wb-icon-button {
@@ -2474,7 +2397,7 @@
         flex: 1;
         min-width: 0;
         font-size: calc(var(--mainFontSize) * 0.8667);
-        color: var(--wb-ink-mid);
+        color: var(--SmartThemeEmColor);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2569,7 +2492,7 @@
     gap: 8px;
     padding: 0 12px 10px;
     font-size: calc(var(--mainFontSize) * 0.85);
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
     min-width: 0;
 }
 
@@ -2605,12 +2528,12 @@
 .wb .wb-toggle {
     flex: none;
     font-size: calc(var(--mainFontSize) * 1.2);
-    color: var(--wb-accent-100);
+    color: var(--SmartThemeUnderlineColor);
     cursor: pointer;
 }
 
 .wb .wb-toggle.wb-toggle-off {
-    color: var(--wb-ink-mid);
+    color: var(--SmartThemeEmColor);
 }
 
 .wb-card-disabled .wb-card-open,
@@ -2635,7 +2558,7 @@
     padding: 4px 0;
     border: 0;
     background: none;
-    color: var(--wb-ink-dim);
+    color: var(--SmartThemeEmColor);
     cursor: grab;
 }
 
@@ -2719,13 +2642,13 @@
 
 .wb-card.wb-sel,
 .wb-card.wb-run {
-    border-color: var(--wb-accent-35);
-    background: var(--wb-accent-10);
+    border-color: var(--cobalt30a);
+    background: var(--cobalt30a);
 }
 
 .wb-region.wb-sel,
 .wb-region.wb-run {
-    border-color: var(--wb-accent-35);
+    border-color: var(--cobalt30a);
 }
 
 .wb .wb-select-mode {
@@ -2733,5 +2656,5 @@
 }
 
 .wb .wb-select-mode.wb-on {
-    background-color: var(--wb-accent-25);
+    background-color: var(--cobalt30a);
 }
