@@ -205,7 +205,7 @@ import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { frameImage, displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, takeViews, chatClosed, newUi, newUiStarted } from './scripts/new-ui.js';
-import { attachActions, registerCommands } from './scripts/new-ui-page.js';
+import { SERVER_OWNED, attachActions, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
@@ -1118,8 +1118,11 @@ let this_edit_mes_id = undefined;
 
 //settings
 let settings;
-/** @type {number|null} */
-let lastSavedSettingsHash = null;
+/**
+ * The settings as the page last loaded or fully saved them, in the form a full save writes (`savedForm`).
+ * @type {Record<string, any>|null}
+ */
+let lastSavedSettings = null;
 /** @type {number|null} */
 let knownServerSettingsHash = null;
 const pendingSettingsKeys = new Set();
@@ -1143,6 +1146,7 @@ function seedSettingsHashes(value, key = '') {
  */
 export function settingsValueStored(key, value) {
     seedSettingsHashes(value, key);
+    holdSavedValues({ [key]: value });
 }
 
 /**
@@ -6303,28 +6307,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
     }
 
     if (!onboarded) {
-        const bootPayload = JSON.stringify({
-            firstRun: firstRun,
-            currentVersion: currentVersion,
-            username: name1,
-            active_character: active_character,
-            active_group: active_group,
-            user_avatar: user_avatar,
-            amount_gen: amount_gen,
-            max_context: max_context,
-            main_api: main_api,
-            textgenerationwebui_settings: textgen_settings,
-            swipes: swipes,
-            horde_settings: horde_settings,
-            power_user: power_user,
-            extension_settings: extension_settings,
-            nai_settings: nai_settings,
-            kai_settings: kai_settings,
-            oai_settings: oai_settings,
-            proxies: proxies,
-            selected_proxy: selected_proxy,
-        });
-        lastSavedSettingsHash = getStringHash(bootPayload);
+        lastSavedSettings = savedForm(settingsPayload());
     }
 
     settingsReady = true;
@@ -6398,6 +6381,71 @@ function settingsPayload() {
 }
 
 /**
+ * The settings as a full save writes them. The server keeps its own settings (`SERVER_OWNED`) whatever a save sends,
+ * and the page reads them from the server as they change, so they aren't part of it.
+ * @param {Record<string, any>} payload
+ * @returns {Record<string, any>}
+ */
+function savedForm(payload) {
+    const saved = JSON.parse(JSON.stringify(payload));
+    for (const path of SERVER_OWNED) {
+        const dot = path.lastIndexOf('.');
+        const parent = getAtPath(saved, path.slice(0, dot));
+        if (parent !== null && typeof parent === 'object') delete parent[path.slice(dot + 1)];
+    }
+    return saved;
+}
+
+/**
+ * Whether a full save of `form` changes nothing: it is the settings as the page last loaded, saved or took them from
+ * the server.
+ * @param {Record<string, any>} form
+ * @returns {boolean}
+ */
+function savesNothing(form) {
+    return lastSavedSettings !== null && JSON.stringify(sortedKeys(form)) === JSON.stringify(sortedKeys(lastSavedSettings));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function sortedKeys(value) {
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(sortedKeys);
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortedKeys(value[key])]));
+}
+
+/**
+ * Holds values as the server's in the settings a full save compares with.
+ * @param {Record<string, any>} values The values, by settings key or dotted path.
+ */
+function holdSavedValues(values) {
+    if (lastSavedSettings === null) return;
+    for (const [path, value] of Object.entries(values)) {
+        const held = {};
+        setAtPath(held, path, value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+        const kept = getAtPath(savedForm(held), path);
+        if (kept !== undefined) {
+            setAtPath(lastSavedSettings, path, kept);
+            continue;
+        }
+        const dot = path.lastIndexOf('.');
+        const parent = dot === -1 ? lastSavedSettings : getAtPath(lastSavedSettings, path.slice(0, dot));
+        if (parent !== null && typeof parent === 'object') delete parent[path.slice(dot + 1)];
+    }
+}
+
+/**
+ * The page's values at these settings paths are the server's: it has just taken them from the server's view.
+ * @param {string[]} paths
+ */
+export function settingsTaken(paths) {
+    const payload = settingsPayload();
+    holdSavedValues(Object.fromEntries(paths.map(path => [path, getAtPath(payload, path)])));
+}
+
+/**
  * The changed settings as a partial save sends them, with the hashes of the values they change.
  * @param {Record<string, any>} payload
  * @param {string[]} dirtyKeys
@@ -6462,6 +6510,7 @@ export function returnPendingSettingsChanges(changes) {
  * @param {Record<string, any>} sent The changes as they were sent, by key.
  */
 export async function noteSettingsChangesSaved(saveReceipt, sent) {
+    holdSavedValues(sent);
     if ('macro_values' in saveReceipt) replaceMacroValues(saveReceipt.macro_values);
     if (!takeServerKeyHashes(saveReceipt.keyHashes, Object.keys(sent).map(key => key.split('.')[0]))) {
         for (const [key, value] of Object.entries(sent)) {
@@ -6498,7 +6547,6 @@ async function performSave({ full }) {
 
     const payload = settingsPayload();
     const payloadString = JSON.stringify(payload);
-    const payloadHash = getStringHash(payloadString);
 
     if (dirtyKeys) {
         const changes = partialChangesOf(payload, dirtyKeys);
@@ -6531,7 +6579,8 @@ async function performSave({ full }) {
             toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Settings could not be saved`);
         }
     } else {
-        if (payloadHash === lastSavedSettingsHash) {
+        const form = savedForm(JSON.parse(payloadString));
+        if (savesNothing(form)) {
             return;
         }
         try {
@@ -6558,7 +6607,7 @@ async function performSave({ full }) {
                 throw new Error(`Failed to save settings: ${result.statusText}`);
             }
 
-            lastSavedSettingsHash = payloadHash;
+            lastSavedSettings = form;
             const saveResponse = await result.json().catch(() => ({}));
             if (!takeServerKeyHashes(saveResponse.keyHashes, null)) seedSettingsHashes(payload);
             if (saveResponse.settingsHash != null) {

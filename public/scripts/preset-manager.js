@@ -13,6 +13,7 @@ import {
     saveSettings,
     saveSettingsDebounced,
     settingsHashesStored,
+    settingsTaken,
 } from '../script.js';
 import { amount_gen, main_api, max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -918,9 +919,11 @@ export function presetUi() {
     const old = {
         async sync(view, reload) {
             oai_settings.bind_preset_to_connection = view.bindConnection;
+            const taken = ['power_user.preset_order', 'oai_settings.bind_preset_to_connection'];
             if (first || promptEnabled !== view.sysprompt.enabled) {
                 settingsHashesStored(view.settingsHashes, ['power_user.sysprompt.enabled']);
                 syncSystemPromptEnabled(view.sysprompt.enabled);
+                taken.push('power_user.sysprompt.enabled');
             }
             promptEnabled = view.sysprompt.enabled;
             for (const [family, config] of Object.entries(solidPresetContainers)) {
@@ -944,13 +947,19 @@ export function presetUi() {
                 power_user.preset_order ??= {};
                 power_user.preset_order[family] = catalog.presets.map(preset => preset.name);
                 if (apply && (current || incoming || family === 'kobold' && catalog.selected === 'gui')) {
-                    settingsHashesStored(view.settingsHashes, [config.object, ...(family === 'context' ? CONTEXT_TEMPLATE_POWER_USER_KEYS.map(key => `power_user.${key}`) : [])]);
+                    const paths = [config.object, ...(family === 'context' ? CONTEXT_TEMPLATE_POWER_USER_KEYS.map(key => `power_user.${key}`) : [])];
+                    settingsHashesStored(view.settingsHashes, paths);
                     await config.apply(catalog.selected, current);
                     if (current) appliedSettings.set(family, serialized);
-                } else settings[config.selection] = catalog.selected;
+                    taken.push(...paths);
+                } else {
+                    settings[config.selection] = catalog.selected;
+                    taken.push(`${config.object}.${config.selection}`);
+                }
             }
             updateBindModelTemplatesState();
             settingsHashesStored(view.settingsHashes, ['power_user.preset_order', 'oai_settings.bind_preset_to_connection']);
+            settingsTaken(taken);
             first = false;
         },
         async prepareImport(family, data, name) {
