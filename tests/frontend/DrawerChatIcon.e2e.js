@@ -100,14 +100,14 @@ test.describe('Chat icon in the drawer bar', () => {
         await expect.poll(() => chatHitAtCenter(page)).toBe(true);
     });
 
-    for (const position of ['top', 'bottom', 'left', 'right']) {
-        test(`appears in the bar at the ${position}`, async ({ page }) => {
-            await setStackedDrawers(page, true);
+    test('appears in the bar at every position', async ({ page }) => {
+        await setStackedDrawers(page, true);
+        for (const position of ['top', 'bottom', 'left', 'right']) {
             await setDrawerBarPosition(page, position);
             await expect(chatIcon(page)).toBeVisible();
             await expect.poll(() => chatIconClickable(page)).toBe(true);
-        });
-    }
+        }
+    });
 });
 
 test.describe('Chat icon in the drawer bar, mobile', () => {
@@ -124,12 +124,12 @@ test.describe('Chat icon in the drawer bar, mobile', () => {
         await setDrawerBarMobilePosition(page, 'top');
     });
 
-    for (const position of ['top', 'bottom']) {
-        test(`appears in the bar at the ${position}`, async ({ page }) => {
-            await setStackedDrawers(page, true);
+    test('appears in the bar at the top and the bottom', async ({ page }) => {
+        await setStackedDrawers(page, true);
+        for (const position of ['top', 'bottom']) {
             await setDrawerBarMobilePosition(page, position);
             await expect(chatIcon(page)).toBeVisible();
             await expect.poll(() => chatIconClickable(page)).toBe(true);
-        });
-    }
+        }
+    });
 });

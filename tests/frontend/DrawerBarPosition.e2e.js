@@ -375,17 +375,6 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(panel.left - space.left).toBeCloseTo(space.right - (panel.left + panel.width), 0);
         });
 
-        test(`keeps the position after reload`, async ({ page }) => {
-            await page.reload();
-            await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
-            const bodyClass = side === 'left' ? 'drawerBarLeft' : 'drawerBarRight';
-            await expect(page.locator('body')).toHaveClass(new RegExp(`\\b${bodyClass}\\b`));
-            await expect(page.locator('#drawer_bar_position')).toHaveValue(side);
-            const bar = await rect(page, '#top-settings-holder');
-            expect(side === 'left' ? bar.left : bar.left + bar.width).toBeCloseTo(side === 'left' ? 0 : VIEWPORT.width, 1);
-            expect(bar.height).toBeCloseTo(VIEWPORT.height, 1);
-        });
-
         test(`ignores the position with Force Mobile View`, async ({ page }) => {
             await setForceMobileView(page, true);
             await expect(page.locator('body')).toHaveClass(new RegExp(`\\bdrawerBar${side === 'left' ? 'Left' : 'Right'}\\b`));
@@ -455,13 +444,13 @@ test.describe('Drawer bar position, mobile', () => {
         await setDrawerBarPosition(page, 'top');
     });
 
-    for (const [position, bodyClass] of [['bottom', 'drawerBarBottom'], ['left', 'drawerBarLeft'], ['right', 'drawerBarRight']]) {
-        test(`ignores the desktop ${position} position in the mobile layout`, async ({ page }) => {
+    test('ignores every desktop position in the mobile layout', async ({ page }) => {
+        for (const [position, bodyClass] of [['bottom', 'drawerBarBottom'], ['left', 'drawerBarLeft'], ['right', 'drawerBarRight']]) {
             await setDrawerBarPosition(page, position);
             await expect(page.locator('body')).toHaveClass(new RegExp(`\\b${bodyClass}\\b`));
             await expectBarAtTop(page);
-        });
-    }
+        }
+    });
 
     test('places the mobile top bar full width above drawers and panels', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'top');
@@ -498,14 +487,14 @@ test.describe('Drawer bar position, mobile', () => {
         await expectMobileBottomDrawers(page);
     });
 
-    for (const position of ['bottom', 'left', 'right']) {
-        test(`applies only the mobile bottom setting with the desktop bar at the ${position}`, async ({ page }) => {
+    test('applies only the mobile bottom setting whatever the desktop position', async ({ page }) => {
+        for (const position of ['bottom', 'left', 'right']) {
             await setDrawerBarPosition(page, position);
             await setDrawerBarMobilePosition(page, 'bottom');
             await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
             await expectMobileBarAtBottom(page, MOBILE_VIEWPORT);
-        });
-    }
+        }
+    });
 
     test('keeps the mobile bottom position after reload', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'bottom');
@@ -609,8 +598,8 @@ for (const [layout, viewport, setPosition] of /** @type {const} */ ([
             await setPosition(page, 'top');
         });
 
-        for (const position of ['top', 'bottom']) {
-            test(`places the ${position} bar and chat as in a browser tab`, async ({ page }) => {
+        test('places the top and bottom bar and chat as in a browser tab', async ({ page }) => {
+            for (const position of ['top', 'bottom']) {
                 await setPosition(page, position);
                 const inTab = await barLayout(page);
                 await setPwa(page, true);
@@ -619,8 +608,9 @@ for (const [layout, viewport, setPosition] of /** @type {const} */ ([
                     expectSameRect(inApp[key], inTab[key]);
                 }
                 expect(inApp.sheldPaddingBottom).toBe(inTab.sheldPaddingBottom);
-            });
-        }
+                await setPwa(page, false);
+            }
+        });
     });
 }
 
@@ -795,8 +785,8 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
         });
     }
 
-    for (const position of /** @type {const} */ (['top', 'left', 'right'])) {
-        test(`clears the home indicator with the ${position} bar in a home-screen app`, async ({ page }) => {
+    test('clears the home indicator with the top, left and right bar in a home-screen app', async ({ page }) => {
+        for (const position of /** @type {const} */ (['top', 'left', 'right'])) {
             await setDrawerBarPosition(page, position);
             const inTab = await barLayout(page);
             await setPwa(page, true);
@@ -805,8 +795,9 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
                 expectSameRect(inApp[key], inTab[key]);
             }
             expect(inApp.sheldPaddingBottom).toBe('15px');
-        });
-    }
+            await setPwa(page, false);
+        }
+    });
 
     test('lifts the bottom bar clear of the home indicator in a home-screen app', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');

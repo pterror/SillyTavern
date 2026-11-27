@@ -32,8 +32,8 @@ test.describe('sidebar drawer height', () => {
         await setDrawerBarPosition(page, 'top');
     });
 
-    for (const position of ['top', 'bottom', 'left', 'right']) {
-        test(`fills the height with the drawer bar at the ${position}`, async ({ page }) => {
+    test('fills the height with the drawer bar at every position', async ({ page }) => {
+        for (const position of ['top', 'bottom', 'left', 'right']) {
             await setDrawerBarPosition(page, position);
             await page.evaluate(() => document.getElementById('right-nav-panel').classList.remove('galleryFullscreen'));
             for (const [icon, id] of [['#leftNavDrawerIcon', 'left-nav-panel'], ['#charInfoDrawerIcon', 'char-info-panel'], ['#rightNavDrawerIcon', 'right-nav-panel']]) {
@@ -43,6 +43,6 @@ test.describe('sidebar drawer height', () => {
                 await page.locator(icon).click();
                 await expect(page.locator(`#${id}`)).toHaveClass(/closedDrawer/);
             }
-        });
-    }
+        }
+    });
 });
