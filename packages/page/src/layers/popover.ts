@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onSettled } from 'solid-js';
+import { createEffect, createSignal, onSettled } from 'solid-js';
 import { dismiss } from '@pterror/interact-list/dismiss';
 import { popover } from '@pterror/interact-list/popover';
 import { useUi } from '../context.ts';
@@ -108,23 +108,24 @@ export function float(element: () => HTMLElement | undefined, options: FloatOpti
 export { hostPopoversInModals } from './modal-host.ts';
 
 // A ref that shows its element as a manual popover, in the top layer, while it is mounted: opened from `source()` when
-// it gives one, and opened again from each one it gives after. Placing and closing it are the caller's. It is hidden
-// before it goes, so a modal it was shown in gives it back to its place first (`hostPopoversInModals`).
+// it gives one, and opened again from each one it gives after. The ref may be given a new element, as when a `Show`
+// mounts it again, and each is shown as it is mounted, whenever that is. Placing and closing it are the caller's. It is
+// hidden before it goes, so a modal it was shown in gives it back to its place first (`hostPopoversInModals`).
 export function inTopLayer(source?: () => HTMLElement | undefined) {
-    let element: HTMLElement | undefined;
-    onCleanup(() => {
-        if (element?.matches(':popover-open') === true) element.hidePopover();
-    });
+    const [element, setElement] = createSignal<HTMLElement | undefined>(undefined);
     createEffect(
-        () => source?.(),
-        (from) => {
+        () => ({ element: element(), from: source?.() }),
+        ({ element, from }) => {
             if (element?.isConnected !== true) return;
             if (element.matches(':popover-open')) element.hidePopover();
             (element as AnchoredPopover).showPopover(from ? { source: from } : {});
+            return () => {
+                if (element.matches(':popover-open')) element.hidePopover();
+            };
         },
     );
     return (el: HTMLElement) => {
-        element = el;
-        element.popover = 'manual';
+        el.popover = 'manual';
+        setElement(el);
     };
 }
