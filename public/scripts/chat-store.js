@@ -587,18 +587,20 @@ function _firstMessageSaved(mesId, came) {
 }
 
 /**
- * Shows what the server answered once an edit of message `mesId` went to the alternative with its text, and says so
+ * Shows what the server answered once an edit of message `mesId` went to the alternative with its text, and says so.
+ * For a first message, the openings are the answer's or, when the page already took newer ones, those.
  * @param {number} mesId
  * @param {any} sameSwipe the answer's `sameSwipe`: the messages from `mesId` down, and for a first message its openings
  */
 export async function followSameSwipe(mesId, sameSwipe) {
     const owner = _currentOwner();
+    const openings = mesId === 0 && olderThanShown(owner, sameSwipe.first_message_revision) ? /** @type {any} */ (shownFirstMessageRevision).state : sameSwipe;
     forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
     chat.splice(mesId, chat.length - mesId, ...(Array.isArray(sameSwipe.messages) ? sameSwipe.messages : []));
     for (const message of chat.slice(mesId)) {
         if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
     }
-    if (owner) await takeFirstMessageSwipes(owner, sameSwipe, { render: false });
+    if (owner) await takeFirstMessageSwipes(owner, openings, { render: false });
     if (owner) takeMacroValues(owner, sameSwipe.macro_values);
     takeChatLinks(sameSwipe.links);
     if (sameSwipe.chat_metadata) (await import('./metadata-store.js')).takeServerState(sameSwipe.chat_metadata);
@@ -663,6 +665,21 @@ export function firstMessageOwnerOf(named) {
 
 /** @type {any[] | null} */
 let currentFirstMessageLayout = null;
+
+/** @type {{ owner: string, run: string, at: number, state: object } | null} the openings the page shows, at their revision */
+let shownFirstMessageRevision = null;
+
+/**
+ * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner
+ * @param {unknown} revision a first-message state's `first_message_revision`
+ * @returns {boolean} whether the openings at `revision` are older than those the page shows of `owner`
+ */
+function olderThanShown(owner, revision) {
+    const r = /** @type {{ run?: unknown, at?: unknown } | null | undefined} */ (revision);
+    if (typeof r?.run !== 'string' || typeof r.at !== 'number') return false;
+    const shown = shownFirstMessageRevision;
+    return shown !== null && shown.owner === JSON.stringify(owner) && shown.run === r.run && r.at < shown.at;
+}
 const greetingFirstMessageRevisions = new Map();
 
 /** @param {any} edit */
@@ -692,10 +709,12 @@ export async function takeGreetingFirstMessageEdit(edit) {
  */
 export async function takeFirstMessageSwipes(owner, firstMessageState, { render = true } = {}) {
     if (firstMessageState && typeof firstMessageState === 'object' && 'first_message_edit' in firstMessageState && sameOwner(owner, _currentOwner())) {
+        const edit = /** @type {any} */ (firstMessageState.first_message_edit);
+        if (olderThanShown(owner, edit?.revision)) return;
         const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-        const delta = firstMessageStoredEdit(currentFirstMessageLayout, _chatAt(0), firstMessageState.first_message_edit,
+        const delta = firstMessageStoredEdit(currentFirstMessageLayout, _chatAt(0), edit,
             swipe => unstoredGreetingNodeId(swipe, avatar));
-        if (delta) firstMessageState = delta;
+        if (delta) firstMessageState = { ...delta, first_message_revision: edit?.revision };
         else {
             const response = await fetch('/api/chats/first-message/state', {
                 method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(owner),
@@ -707,6 +726,9 @@ export async function takeFirstMessageSwipes(owner, firstMessageState, { render 
     if (!firstMessageState || typeof firstMessageState !== 'object' || !('first_message_swipes' in firstMessageState)) return;
     if (owner) takeMacroValues(owner, /** @type {{ first_message_macros?: unknown }} */ (firstMessageState).first_message_macros);
     if (!sameOwner(owner, _currentOwner())) return;
+    const revision = /** @type {{ first_message_revision?: any }} */ (firstMessageState).first_message_revision;
+    if (olderThanShown(owner, revision)) return;
+    if (typeof revision?.run === 'string' && typeof revision.at === 'number') shownFirstMessageRevision = { owner: JSON.stringify(owner), run: revision.run, at: revision.at, state: firstMessageState };
     const layout = /** @type {{ first_message_layout?: any[] }} */ (firstMessageState).first_message_layout;
     currentFirstMessageLayout = Array.isArray(layout) ? layout : null;
     const character = 'avatar_url' in /** @type {object} */ (owner) ? getCurrentCharacter() : null;

@@ -82,9 +82,11 @@ the merged messages go: the state changes they make are the survivor's too, and 
 session shows the swipe, with the conversation it showed after the edited message. A card greeting that isn't stored is
 stored as the opening that holds it (its greeting id, its exact text, so it is offered once) when there is something to
 move under it; with nothing, the session just shows the card greeting and nothing is stored. The page shows the edit at
-once, then what the answer says, with a notice naming the swipe. A save while typing is refused with the swipe it
-matches and the editor keeps its text unsaved, so typing through another swipe's text never moves the editor; so is Done
-while a reply is being generated, until the reply is in.
+once, then what the answer says, with a notice naming the swipe. Every answer and push of a chat's openings carries the
+store's revision taken before it was read, and the page takes none older than the openings it shows, so the page ends on
+the server's latest openings whatever order they arrive in. A save while typing is refused with the swipe it matches and
+the editor keeps its text unsaved, so typing through another swipe's text never moves the editor; so is Done while a
+reply is being generated, until the reply is in.
 
 ## A group chat's first message
 

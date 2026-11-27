@@ -51,10 +51,12 @@ export async function cardGreetingsOf(store, avatar) {
 }
 
 /**
- * A tree's openings for the page: around the one the session shows, and every card greeting no stored opening holds
+ * A tree's openings for the page: around the one the session shows, and every card greeting no stored opening holds,
+ * with the store's revision taken before they are read
  * @param {{ store: import('./user-stores.js').UserStore, tree: bigint, actor: import('./chat-engine.js').Actor }} p
  */
 export async function firstMessageState({ store, tree, actor }) {
+    const first_message_revision = store.chats.revision();
     const card = await store.chats.cardGreetings(tree);
     const segments = await store.chats.firstMessageSegments(tree, card);
     const read = (/** @type {{ offset?: number, limit?: number, unstored?: boolean }} */ range) => store.chats.firstMessageSwipes({ tree, actor, range, card, segments });
@@ -62,7 +64,7 @@ export async function firstMessageState({ store, tree, actor }) {
     const unstoredGreetings = first_message_swipes.total > first_message_swipes.stored ? await read({ unstored: true }) : null;
     const first_message_layout = segments.map(seg => ({ group: String(seg.group), count: seg.count, greetingStored: seg.greetingStored,
         greeting: seg.card === null ? null : { id: card.ids[seg.card], avatar: card.avatars[seg.card], hash: hashGreetingText(card.greetings[seg.card].mes) } }));
-    return { first_message_swipes, unstored_greetings: unstoredGreetings, first_message_layout };
+    return { first_message_swipes, unstored_greetings: unstoredGreetings, first_message_layout, first_message_revision };
 }
 
 /**
