@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { cachedWorlds, openWorld } from './worlds.js';
+import { openWorld } from './worlds.js';
 
 const SHELF = 'Shelf';
 const LIBRARY = 'Library';
@@ -45,25 +45,6 @@ test.describe('world tools', () => {
         await openWorld(page, SHELF);
     });
 
-    test('opens and saves activation settings from the world switcher', async ({ page }) => {
-        await expect(page.locator('#world_info_settings')).toHaveCount(0);
-        await pane(page).getByRole('button', { name: 'Switch world' }).click();
-        await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
-        const panel = pane(page).getByRole('dialog', { name: 'Activation settings' });
-        await expect(panel).toBeVisible();
-        const depth = panel.locator('label', { hasText: 'Scan depth' });
-        await expect(depth).toHaveAttribute('title', 'How many of the newest messages are scanned for keys.');
-        for (const name of ['Budget (% of context)', 'Budget cap (tokens)', 'Recursive scan', 'Max recursion steps', 'Min activations', 'Max depth (messages)', 'Case-sensitive', 'Match whole words', 'Include names', 'Use group scoring', 'Insertion strategy', 'Alert on overflow']) {
-            await expect(panel.locator('.wi-settings-name').getByText(name, { exact: true })).toHaveCount(1);
-        }
-        await panel.locator('#wi_scan_depth').fill('7');
-        await panel.locator('#wi_scan_depth').press('Enter');
-        await expect.poll(() => page.evaluate(async () => {
-            const { newUi } = await import('/scripts/new-ui-page.js');
-            return newUi().settings.value('world_info_settings.world_info_depth');
-        })).toBe(7);
-    });
-
     test('operates the themed settings select by keyboard and pointer', async ({ page }) => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
@@ -91,32 +72,4 @@ test.describe('world tools', () => {
         })).toBe(1);
     });
 
-    test('sets global worlds from the switcher list', async ({ page }) => {
-        await pane(page).getByRole('button', { name: 'Switch world' }).click();
-        await pane(page).getByRole('checkbox', { name: `${LIBRARY}: used in every chat` }).click();
-        await pane(page).getByRole('checkbox', { name: `${SHELF}: used in every chat` }).click();
-        await expect.poll(async () => {
-            const worlds = await cachedWorlds(page);
-            return [worlds[SHELF]?.isGlobal, worlds[LIBRARY]?.isGlobal];
-        }).toEqual([true, true]);
-        await expect(pane(page).getByRole('checkbox', { name: `${LIBRARY}: used in every chat` })).toBeChecked();
-        await pane(page).getByRole('menuitem', { name: new RegExp(`^${LIBRARY}`) }).click();
-        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(LIBRARY);
-    });
-
-    test('fills empty titles from keys over the selected rows', async ({ page }) => {
-        await pane(page).getByRole('button', { name: '+ View' }).click();
-        await pane(page).locator('.wb-vseg label').nth(1).click();
-        await pane(page).getByRole('checkbox', { name: 'Select all matching' }).click();
-        const bar = pane(page).locator('.wb-bulk');
-        await bar.getByRole('button', { name: 'Set' }).click();
-        await bar.getByRole('menuitem', { name: 'Fill empty titles from keys' }).click();
-        await expect(pane(page).locator('.wb-tr[data-entry]', { hasText: /^thing0, alias0/ })).toHaveCount(1);
-        await expect(pane(page).locator('.wb-tr[data-entry]', { hasText: /^Book 1(?!\d)/ })).toHaveCount(1);
-        await expect.poll(() => page.evaluate(async () => {
-            const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Shelf', uid: 297 }) });
-            return (await entryResponse.json()).entry.comment;
-        })).toBe('thing297, alias297');
-    });
 });

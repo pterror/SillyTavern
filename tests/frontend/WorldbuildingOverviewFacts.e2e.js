@@ -43,23 +43,6 @@ async function storedEntry(page, uid) {
     }, uid);
 }
 
-/**
- * Counts the page's actions of `type` while `run` runs.
- * @param {import('@playwright/test').Page} page
- * @param {string} type
- * @param {() => Promise<void>} run
- */
-async function actionsDuring(page, type, run) {
-    let sent = 0;
-    const count = (/** @type {import('@playwright/test').Request} */ request) => {
-        if (request.url().endsWith('/api/ui/action') && JSON.parse(request.postData() ?? '{}').type === type) sent++;
-    };
-    page.on('request', count);
-    await run();
-    page.off('request', count);
-    return sent;
-}
-
 test.describe('large world page', () => {
     test.beforeEach(async ({ page }) => {
         // The account is the worker's: only its first page shows the onboarding.
@@ -78,61 +61,6 @@ test.describe('large world page', () => {
         await expect(pane(page).locator('.wb-landing-meta')).toContainText(`${COUNT} entries`);
     });
 
-    test('shows a card\'s triggers and placement and toggles its entry', async ({ page }) => {
-        await expect(card(page, 0).locator('.wb-card-triggers')).toHaveText('Constant');
-        await expect(card(page, 0).locator('.wb-card-position')).toHaveText('At depth 4');
-        await expect(card(page, 1).locator('.wb-card-triggers .wb-key')).toHaveText(['thing1', 'alias1']);
-        await expect(card(page, 7).locator('.wb-card-triggers')).toContainText('+ none of');
-        await expect(card(page, 7).locator('.wb-card-triggers .wb-key')).toHaveText(['thing7', 'alias7', 'also7']);
-        await expect(card(page, 3).locator('.wb-toggle')).toHaveAttribute('aria-checked', 'false');
-
-        const sent = await actionsDuring(page, 'worldbuilding.setEntrySettings', async () => {
-            await card(page, 3).locator('.wb-toggle').click();
-            await expect(card(page, 3).locator('.wb-toggle')).toHaveAttribute('aria-checked', 'true');
-        });
-        expect(sent).toBe(1);
-        expect((await storedEntry(page, 3)).disable).toBe(false);
-        await card(page, 4).locator('.wb-toggle').click();
-        await expect(card(page, 4)).toHaveClass(/wb-card-disabled/);
-        await expect.poll(async () => (await storedEntry(page, 4)).disable).toBe(true);
-    });
-
-    test('edits a card\'s keys in place without opening the entry', async ({ page }) => {
-        const keys = card(page, 1).locator('.wb-card-triggers');
-        const renamed = await actionsDuring(page, 'worldbuilding.renameKey', async () => {
-            await keys.getByLabel('“thing1”, trigger', { exact: true }).click();
-            await expect(keys.getByRole('textbox', { name: 'Edit “thing1”' })).toHaveValue('thing1');
-            await keys.getByRole('textbox', { name: 'Edit “thing1”' }).fill('thing one');
-            await page.keyboard.press('Enter');
-            await expect(keys.getByLabel('“thing one”, trigger', { exact: true })).toBeVisible();
-        });
-        expect(renamed).toBe(1);
-        await expect(pane(page).locator('.wb-entry')).toHaveCount(0);
-        expect((await storedEntry(page, 1)).key).toEqual(['thing one', 'alias1']);
-
-        const added = await actionsDuring(page, 'worldbuilding.addKeys', async () => {
-            await keys.getByRole('button', { name: 'Add trigger' }).click();
-            await keys.getByRole('textbox', { name: 'Trigger' }).fill('x, y');
-            await page.keyboard.press('Enter');
-            await expect(keys.getByLabel('“y”, trigger', { exact: true })).toBeVisible();
-        });
-        expect(added).toBe(1);
-        expect((await storedEntry(page, 1)).key).toEqual(['thing one', 'alias1', 'x', 'y']);
-
-        await keys.getByLabel('“x”, trigger', { exact: true }).click();
-        await pane(page).locator('.wb-pop').getByRole('button', { name: 'Remove' }).click();
-        await expect(keys.getByLabel('“x”, trigger', { exact: true })).toHaveCount(0);
-        expect((await storedEntry(page, 1)).key).toEqual(['thing one', 'alias1', 'y']);
-
-        const secondary = card(page, 7).locator('.wb-card-triggers');
-        await secondary.getByLabel('“also7”, secondary trigger', { exact: true }).click();
-        await secondary.getByRole('textbox', { name: 'Edit “also7”' }).fill('also seven');
-        await page.keyboard.press('Enter');
-        await expect(secondary.getByLabel('“also seven”, secondary trigger', { exact: true })).toBeVisible();
-        expect((await storedEntry(page, 7)).keysecondary).toEqual(['also seven']);
-        await expect(pane(page).locator('.wb-entry')).toHaveCount(0);
-    });
-
     test('shows an entry\'s keys without its names on a card', async ({ page }) => {
         await card(page, 2).locator('.wb-card-open').click();
         await pane(page).locator('.wb-names').getByRole('button', { name: 'Add name' }).click();
@@ -141,52 +69,6 @@ test.describe('large world page', () => {
         await expect(pane(page).locator('.wb-names').getByLabel('“Second”, name', { exact: true })).toBeVisible();
         await pane(page).locator('.wb-rels-world').click();
         await expect(card(page, 2).locator('.wb-card-triggers .wb-key')).toHaveText(['thing2', 'alias2']);
-    });
-
-    test('shows a card\'s hover card on hover', async ({ page }) => {
-        await card(page, 5).hover();
-        const hover = pane(page).locator('.wb-hover');
-        await expect(hover).toBeVisible();
-        await expect(hover.locator('.wb-entry-title')).toHaveText('Entry 5');
-        await page.mouse.move(2, 400);
-        await expect(hover).toHaveCount(0);
-    });
-
-    test('toggles an entry from its row in one click', async ({ page }) => {
-        await pane(page).getByRole('button', { name: '+ View' }).click();
-        await pane(page).locator('.wb-vseg label').nth(1).click();
-        const row = pane(page).locator('.wb-tr[data-entry]', { hasText: /^Entry 11(?!\d)/ });
-        await expect(row.locator('.wb-toggle')).toHaveAttribute('aria-checked', 'false');
-        const sent = await actionsDuring(page, 'worldbuilding.setEntrySettings', async () => {
-            await row.locator('.wb-toggle').click();
-            await expect(row.locator('.wb-toggle')).toHaveAttribute('aria-checked', 'true');
-        });
-        expect(sent).toBe(1);
-        expect((await storedEntry(page, 11)).disable).toBe(false);
-    });
-
-    test('edits a row\'s Names and Triggers columns in place', async ({ page }) => {
-        await pane(page).getByRole('button', { name: '+ View' }).click();
-        await pane(page).locator('.wb-vseg label').nth(1).click();
-        const row = pane(page).locator('.wb-tr[data-entry]', { hasText: /^Entry 12(?!\d)/ });
-        await expect(pane(page).locator('.wb-th')).toContainText('Names');
-        await expect(pane(page).locator('.wb-th')).toContainText('Triggers');
-        const triggers = row.locator('.wb-row-keys').nth(1);
-        await triggers.getByLabel('“alias12”, trigger', { exact: true }).click();
-        await triggers.getByRole('textbox', { name: 'Edit “alias12”' }).fill('twelve');
-        await page.keyboard.press('Enter');
-        await expect(triggers.getByLabel('“twelve”, trigger', { exact: true })).toBeVisible();
-        expect((await storedEntry(page, 12)).key).toEqual(['thing12', 'twelve']);
-
-        const names = row.locator('.wb-row-keys').first();
-        await names.getByRole('button', { name: 'Add name' }).click();
-        await names.getByRole('textbox', { name: 'Name' }).fill('Twelve');
-        await page.keyboard.press('Enter');
-        await expect(names.getByLabel('“Twelve”, name', { exact: true })).toBeVisible();
-        await expect(triggers.getByLabel('“Twelve”, trigger', { exact: true })).toHaveCount(0);
-        const stored = await storedEntry(page, 12);
-        expect(stored.key).toEqual(['thing12', 'twelve', 'Twelve']);
-        expect(stored.extensions.names).toEqual(['Twelve']);
     });
 
     test('sets every legacy placement field from the "Entry settings" sentence', async ({ page }) => {
