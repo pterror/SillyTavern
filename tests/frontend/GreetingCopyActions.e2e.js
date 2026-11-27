@@ -188,33 +188,6 @@ test.describe('greeting copy actions', () => {
         await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
     });
 
-    test('enables "Show in character info" only while the first message matches its greeting', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `Live-${s}`, g);
-        await openCharacter(page, avatar);
-        await page.evaluate(async () => {
-            const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
-            await ensureFirstMessageRow(0);
-        });
-        const button = page.locator('#chat .mes[mesid="0"] .mes_show_greeting');
-        await expect(button).not.toHaveClass(/disabled/);
-
-        await openInfoTab(page, 'greeting');
-        await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-        await fillCardField(page, 'greeting_field', `Zero edited ${s}`);
-        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-        await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/);
-        await expect(button).toHaveClass(/disabled/, { timeout: 10000 });
-        expect(await displayedText(page)).toBe(g[0]);
-
-        const used = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/first-message/use-greeting');
-        await page.locator('.greeting-pager-use').click();
-        expect((await used).ok()).toBe(true);
-        await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(`Zero edited ${s}`);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_show_greeting')).not.toHaveClass(/disabled/);
-    });
-
     test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];

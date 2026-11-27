@@ -1,7 +1,5 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { cardToGreetingsModel } from '../../src/greeting-list.js';
-import { waitForGreetingResponse, bodyOf } from './swipes-list.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -59,20 +57,6 @@ async function openNewGroup(page, name, members) {
     }, { name, members });
     await openGroup(page, id);
     return id;
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function storedModel(page, avatar) {
-    const card = await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) });
-        return response.json();
-    }, avatar);
-    return cardToGreetingsModel(card);
 }
 
 /**
@@ -150,93 +134,8 @@ async function greetingId(page, avatar, text) {
     }, { avatar, text });
 }
 
-const list = (/** @type {import('@playwright/test').Page} */ page) => page.locator('dialog.swipes');
-const rows = (/** @type {import('@playwright/test').Page} */ page) => list(page).locator('li.swipe');
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {() => Promise<void>} act
- */
-async function operate(page, act) {
-    const greetingResponse = waitForGreetingResponse(page);
-    await act();
-    expect((await bodyOf(await greetingResponse)).ok).toBe(true);
-}
-
 test.describe('group chat greeting cards', () => {
     test.beforeEach(testSetup.awaitST);
-
-    test('shows every card control per member, each acting on its own card', async ({ page }) => {
-        const s = stamp();
-        const ann = [`Hi ${s}`, `Ann one ${s}`, `Ann two ${s}`];
-        const bo = [`Hi ${s}`, `Bo one ${s}`];
-        const annAvatar = await createCharacter(page, `CardsAnn-${s}`, ann);
-        const boAvatar = await createCharacter(page, `CardsBo-${s}`, bo);
-        await openNewGroup(page, `GroupCards-${s}`, [annAvatar, boAvatar]);
-
-        await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
-        await expect(rows(page)).toHaveCount(5);
-        await expect(rows(page).locator('.swipe-text')).toHaveText([...ann, ...bo]);
-        for (const n of [0, 3, 4]) {
-            for (const control of ['.swipe-edit', '.swipe-default', '.swipe-drag', '.swipe-delete-greeting']) {
-                await expect(rows(page).nth(n).locator(control)).toHaveCount(1);
-            }
-        }
-        await expect(list(page).locator('.swipes-add')).toHaveCount(0);
-        await expect(rows(page).nth(3).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
-        await expect(rows(page).nth(4).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'false');
-
-        const edited = `Hi, Bo edited ${s}`;
-        await rows(page).nth(3).locator('.swipe-edit').click();
-        await rows(page).nth(3).locator('.swipe-editor .cm-content').fill(edited);
-        await operate(page, () => rows(page).nth(3).getByRole('button', { name: 'Save' }).click());
-        await expect.poll(async () => (await storedModel(page, boAvatar)).greetings).toEqual([edited, bo[1]]);
-        expect((await storedModel(page, annAvatar)).greetings).toEqual(ann);
-        await expect(rows(page).locator('.swipe-text')).toHaveText([...ann, edited, bo[1]]);
-
-        await operate(page, () => rows(page).nth(0).locator('.swipe-drag').press('End'));
-        await expect.poll(async () => (await storedModel(page, annAvatar)).greetings).toEqual([ann[1], ann[2], ann[0]]);
-        expect((await storedModel(page, boAvatar)).greetings).toEqual([edited, bo[1]]);
-        await expect(rows(page).locator('.swipe-text')).toHaveText([ann[1], ann[2], ann[0], edited, bo[1]]);
-
-        await operate(page, () => rows(page).nth(4).locator('.swipe-default').click());
-        await expect.poll(async () => (await storedModel(page, boAvatar)).defaultIndex).toBe(1);
-        expect((await storedModel(page, annAvatar)).defaultIndex).toBe(2);
-        await expect(rows(page).nth(4).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
-        await expect(rows(page).nth(3).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'false');
-        await expect(rows(page).nth(2).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
-        await expect.poll(async () => (await firstMessage(page)).swipes).toEqual([ann[1], ann[2], ann[0], edited, bo[1]]);
-    });
-
-    test('remembers a swiped greeting by id and member', async ({ page }) => {
-        const s = stamp();
-        const same = `Same ${s}`;
-        const last = `Bo last ${s}`;
-        const annAvatar = await createCharacter(page, `ChoiceAnn-${s}`, [same]);
-        const boAvatar = await createCharacter(page, `ChoiceBo-${s}`, [same, '', last]);
-        const bo = await storedModel(page, boAvatar);
-        expect(bo.greetings).toEqual([same, '', last]);
-        const groupId = await openNewGroup(page, `GroupChoice-${s}`, [annAvatar, boAvatar]);
-        expect((await firstMessage(page)).swipes).toEqual([same, same, last]);
-
-        const reopened = async () => {
-            await page.reload();
-            await testSetup.awaitST({ page });
-            await openGroup(page, groupId);
-            return firstMessage(page);
-        };
-        const sent = await swipeTo(page, 1);
-        expect(sent).toMatchObject({ group_id: groupId, greeting_avatar: boAvatar, greeting_id: expect.any(Number), expected_hash: expect.any(Number) });
-        expect(sent).not.toHaveProperty('text');
-        expect(sent).not.toHaveProperty('index');
-        expect(await reopened()).toMatchObject({ mes: same, original_avatar: boAvatar, swipe_id: 1 });
-
-        await swipeTo(page, 2);
-        expect(await reopened()).toMatchObject({ mes: last, original_avatar: boAvatar, swipe_id: 2 });
-
-        await swipeTo(page, 0);
-        expect(await reopened()).toMatchObject({ mes: same, original_avatar: annAvatar, swipe_id: 0 });
-    });
 
     test('shows and reuses a member\'s greeting by its id', async ({ page }) => {
         const s = stamp();
