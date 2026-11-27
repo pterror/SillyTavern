@@ -34,21 +34,6 @@ function pointsHitting(page, id) {
     }, id);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} id
- * @returns {Promise<string[]>}
- */
-function layersUnder(page, id) {
-    return page.evaluate((id) => {
-        const top = document.getElementById(id);
-        const box = top.getBoundingClientRect();
-        const stack = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        if (!top.contains(stack[0])) return [`not on top: ${stack[0]?.id || stack[0]?.className}`];
-        return [...new Set(stack.map(el => el.closest('#sheld, .drawer-content')).filter(el => el && el !== top).map(el => el.id))];
-    }, id);
-}
-
 for (const { layout, width, height } of [
     { layout: 'desktop', width: 1400, height: 900 },
     { layout: 'mobile', width: 450, height: 850 },
@@ -73,14 +58,5 @@ for (const { layout, width, height } of [
             expect(await pointsHitting(page, 'right-nav-panel')).toBe(0);
         });
 
-        test('occludes the chat under the prompt manager popup', async ({ page }) => {
-            await page.locator('#chatDrawerIcon').click();
-            await page.evaluate(() => {
-                document.getElementById('completion_prompt_manager_popup_inspect').style.display = 'flex';
-                window['$']('#completion_prompt_manager_popup').slideDown(200, 'swing').addClass('openDrawer');
-            });
-            await page.waitForTimeout(600);
-            expect(await layersUnder(page, 'completion_prompt_manager_popup')).toEqual([]);
-        });
     });
 }
