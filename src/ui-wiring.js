@@ -716,11 +716,12 @@ resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf
 /**
  * @param {import('@st/server-ui').User} user
  * @param {string[]} texts
- * @returns {Promise<number[] | null>}
+ * @returns {Promise<{ counts: number[], key: string } | null>} `key`: the tokenizer that counted them
  */
 async function countWorldTexts(user, texts) {
     try {
-        return (await countWithConnection(directoriesOf(user), {}, texts))?.counts ?? null;
+        const counted = await countWithConnection(directoriesOf(user), {}, texts);
+        return counted ? { counts: counted.counts, key: counted.key } : null;
     } catch (error) {
         console.error('Could not count a world\'s texts:', error);
         return null;

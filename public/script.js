@@ -2827,8 +2827,8 @@ function drawCounter(counter, mes) {
  * @param {string} text
  */
 async function countDraft(text) {
-    const { counts: [count], tokenizer } = await countWithConnection([text]);
-    return { count, tokenizer };
+    const { counts: [count], tokenizer, key } = await countWithConnection([text]);
+    return { count, tokenizer, key };
 }
 
 /** @type {WeakMap<HTMLElement, ReturnType<typeof tokenCount>>} each message counter's count */

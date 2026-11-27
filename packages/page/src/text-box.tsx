@@ -2,10 +2,13 @@ import { Show, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from './element.ts';
 import { useUi } from './context.ts';
 
+// A view's count of the text it holds, and the tokenizer that counted it, as the page's other counts name theirs.
+export type Counted = { text: string; count: number | null; key: string | null };
+
 // The count of a shown text: `show` takes the text shown now and, from a view that carries one, the count of the text
 // it holds.
 export type TextCount = {
-    show(text: string, counted?: { text: string; count: number | null }): void;
+    show(text: string, counted?: Counted): void;
     stop(): void;
 };
 
@@ -28,8 +31,6 @@ export type TextBoxPorts = {
     // `draft`: a text no request saves, counted on its own.
     count(this: void, host: HTMLElement, options?: { draft?: boolean }): TextCount;
 };
-
-type Counted = { text: string; count: number | null };
 
 // Where a text's count is drawn, the same while the text is read and while it is edited. `counted`: the count a view
 // carries of the text it holds.

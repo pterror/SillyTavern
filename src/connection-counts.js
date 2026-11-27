@@ -42,6 +42,16 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
 }
 
 /**
+ * What tells one tokenizer's counts from another's: the tokenizer's identity, the model file and build for llama.cpp
+ * @param {import('./tokenizer-resolve.js').TokenizerState} state
+ * @param {{ resolved: import('./tokenizer-resolve.js').ResolvedTokenizer, outcome: import('./tokenizer-resolve.js').TokenizerOutcome, identity: () => Promise<string | null> }} opened
+ * @returns {Promise<string>}
+ */
+export async function countingKey(state, opened) {
+    return (await opened.identity()) ?? describeTokenizer(state, opened.resolved, opened.outcome).key;
+}
+
+/**
  * Texts counted as a connection counts them: a chat completion's as one message each, another's as text.
  * @param {import('./token-count-store.js').StoredCounter} counter
  * @param {import('./tokenizer-resolve.js').TokenizerState} state
@@ -59,7 +69,8 @@ export function countTextsWith(counter, state, texts) {
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  * @param {string[]} texts
- * @returns {Promise<{ counts: number[], tokenizer: object|null, warnings?: object[] }|null>} Null when no connection is chosen.
+ * @returns {Promise<{ counts: number[], tokenizer: object|null, key: string, warnings?: object[] }|null>} Null when no
+ *   connection is chosen; `key`: the `countingKey` of the tokenizer that counted them.
  */
 export async function countWithConnection(directories, settingsContext, texts) {
     let state;
@@ -74,5 +85,8 @@ export async function countWithConnection(directories, settingsContext, texts) {
     const counts = await countTextsWith(await tokenizer.storedCounter(), state, texts);
     tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
     const warnings = tokenizerResponseWarnings(state, tokenizer.resolved, tokenizer.outcome);
-    return { counts, tokenizer: describeTokenizer(state, tokenizer.resolved, tokenizer.outcome), ...(warnings.length > 0 ? { warnings } : {}) };
+    return {
+        counts, tokenizer: describeTokenizer(state, tokenizer.resolved, tokenizer.outcome), key: await countingKey(state, tokenizer),
+        ...(warnings.length > 0 ? { warnings } : {}),
+    };
 }

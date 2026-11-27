@@ -35,6 +35,7 @@ const ENTRY: OpenEntryView = {
     } as unknown as OpenEntryView['settings'],
     settingsDifferFromDefaults: false,
     tokens: 96,
+    tokensKey: null,
     characterFilter: { exclude: false, characters: [], tags: [], more: 0 },
     mentionedIn: { pages: [] },
 };

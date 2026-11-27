@@ -7,6 +7,7 @@ import { textCountKey } from '../public/scripts/text-count-key.js';
  * @typedef {object} TextCounts
  * @property {Record<string, number>} counts
  * @property {object|null} tokenizer
+ * @property {string} key the `countingKey` of the tokenizer that counted them
  * @property {object[]} [warnings]
  */
 
@@ -92,6 +93,7 @@ export async function textCounts(directories, settingsContext, texts) {
     return {
         counts: Object.fromEntries(counted.map((text, i) => [textCountKey(text), answer.counts[i]])),
         tokenizer: answer.tokenizer,
+        key: answer.key,
         ...(answer.warnings ? { warnings: answer.warnings } : {}),
     };
 }

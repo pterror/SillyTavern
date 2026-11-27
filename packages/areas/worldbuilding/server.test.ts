@@ -456,6 +456,7 @@ function world(
             settings: PLACEMENT,
             settingsDifferFromDefaults: false,
             tokens: found.text.length,
+            tokensKey: null,
             characterFilter: NO_FILTER,
             mentionedIn: {
                 pages: Array.from({ length: pages }, (_, at) => at + (from === null ? 0 : Number(from.slice(1))))
@@ -533,6 +534,7 @@ function world(
                 nameSuggestion: suggestions.get(book) ?? null,
                 description: descriptions.get(book) ?? '',
                 descriptionTokens: null,
+                descriptionTokensKey: null,
                 cameWith: book === cardBook.id ? named('42', 'Rhea') : null,
             };
         },
@@ -1076,6 +1078,7 @@ test('opens a world with its overview, kinds and last change', async () => {
         },
         description: '',
         descriptionTokens: null,
+        descriptionTokensKey: null,
         inCurrentChat: false,
         cameWith: null,
     });
@@ -1264,6 +1267,7 @@ test('creates and opens a named world and rejects a taken name', async () => {
         nameSuggestion: null,
         description: '',
         descriptionTokens: null,
+        descriptionTokensKey: null,
         inCurrentChat: false,
         cameWith: null,
     });

@@ -43,7 +43,7 @@ import { tabToken } from './tab-session.js';
  * @property {string} label
  * @property {Parameters<typeof import('./chat-text/suggest.js').slashSuggestions>[0]} slashParser
  * @property {(text: string) => boolean} slashSuggestionsEnabled
- * @property {(text: string) => Promise<{ count: number, tokenizer: unknown }>} countTokens the server's count of the
+ * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens the server's count of the
  *   unsent text, which no request carries; never rejects
  * @property {import('./macro-pill.js').Translate} t
  */

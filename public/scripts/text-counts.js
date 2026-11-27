@@ -5,13 +5,20 @@ import { textCountKey } from './text-count-key.js';
  * @typedef {{ count: number, tokenizer: unknown }} Counted
  */
 
-/** @type {Map<string, Counted>} the latest count the server answered for each text, by its `textCountKey` */
+/**
+ * The counts the server answered for each text, by its `textCountKey`, then by the tokenizer that counted it: its
+ * `countingKey`, which every answer's counts carry
+ * @type {Map<string, Map<string | null, Counted>>}
+ */
 const known = new Map();
 
 /** @type {Set<() => void>} */
 const listeners = new Set();
 
-/** Counted again from nothing each time the tokenizer changes: a count taken before is of another tokenizer */
+/** @type {string | null} the tokenizer the settings choose now, as the answer to asking for it named it; null until one has */
+let current = null;
+
+/** Changes each time the tokenizer does: a count shown before is of another tokenizer */
 let generation = 0;
 
 /** @type {Map<object, () => string | null>} the texts shown now, by what shows each, that a change of tokenizer recounts */
@@ -22,45 +29,64 @@ const changed = () => {
 };
 
 /**
- * Takes the counts an answer carried, as the server's `TextCounts`: counts by text key, and their tokenizer
- * @param {{ counts?: Record<string, unknown>, tokenizer?: unknown } | null | undefined} answer
+ * @param {string} key a text's `textCountKey`
+ * @param {string | null} tokenizerKey
+ * @param {Counted} counted
+ * @returns {boolean} whether it is another count than the one known
+ */
+function keep(key, tokenizerKey, counted) {
+    const counts = known.get(key) ?? new Map();
+    const was = counts.get(tokenizerKey);
+    if (was?.count === counted.count && was.tokenizer === counted.tokenizer) return false;
+    counts.delete(tokenizerKey);
+    counts.set(tokenizerKey, counted);
+    known.set(key, counts);
+    return true;
+}
+
+/**
+ * Takes the counts an answer carried, as the server's `TextCounts`: counts by text key, their tokenizer's description
+ * and its `countingKey`
+ * @param {{ counts?: Record<string, unknown>, tokenizer?: unknown, key?: unknown } | null | undefined} answer
  */
 export function takeTextCounts(answer) {
     if (!answer || typeof answer.counts !== 'object' || answer.counts === null) return;
+    const tokenizerKey = typeof answer.key === 'string' ? answer.key : null;
+    let took = false;
     for (const [key, count] of Object.entries(answer.counts)) {
-        if (typeof count === 'number' && Number.isFinite(count)) known.set(key, { count, tokenizer: answer.tokenizer ?? null });
+        if (typeof count === 'number' && Number.isFinite(count)) took = keep(key, tokenizerKey, { count, tokenizer: answer.tokenizer ?? null }) || took;
     }
-    changed();
+    if (took) changed();
 }
 
 /**
  * Takes the counts of texts an answer carried by their texts
  * @param {Iterable<readonly [string, number]>} counts
- * @param {unknown} tokenizer
+ * @param {unknown} tokenizer its description
+ * @param {string | null} tokenizerKey its `countingKey`
  */
-export function takeCountsOf(counts, tokenizer) {
+export function takeCountsOf(counts, tokenizer, tokenizerKey) {
     let took = false;
     for (const [text, count] of counts) {
-        if (!Number.isFinite(count)) continue;
-        const key = textCountKey(text);
-        const was = known.get(key);
-        if (was?.count === count && was.tokenizer === tokenizer) continue;
-        known.set(key, { count, tokenizer });
-        took = true;
+        if (Number.isFinite(count)) took = keep(textCountKey(text), tokenizerKey, { count, tokenizer }) || took;
     }
     if (took) changed();
 }
 
 /**
  * @param {string} text
- * @returns {Counted | undefined} the text's count, when an answer carried it; an empty text's is 0
+ * @returns {Counted | undefined} the text's count under the tokenizer the settings choose now, when an answer carried it;
+ *   before any answer named that tokenizer, the latest count; an empty text's is 0
  */
 export function countOf(text) {
-    return text === '' ? { count: 0, tokenizer: null } : known.get(textCountKey(text));
+    if (text === '') return { count: 0, tokenizer: null };
+    const counts = known.get(textCountKey(text));
+    if (!counts) return undefined;
+    return current === null ? [...counts.values()].at(-1) : counts.get(current);
 }
 
 /**
- * Hears each change of the known counts
+ * Hears each change of the known counts or of the tokenizer they are shown under
  * @param {() => void} listener
  * @returns {() => void} stops hearing them
  */
@@ -71,17 +97,19 @@ export function watchTextCounts(listener) {
     };
 }
 
-/** @returns {number} which tokenizer the known counts are of, as `forgetTextCounts` changes it */
+/** @returns {number} which tokenizer counts are shown under, as `countUnder` changes it */
 export function textCountsGeneration() {
     return generation;
 }
 
 /**
- * Forgets every known count, as of a tokenizer no longer counting: none is shown until an answer carries the text's
- * count again
+ * Shows only the counts of the tokenizer the settings choose now, as the answer to asking for it names it: a count of
+ * any other, whenever its answer comes, isn't shown
+ * @param {string} tokenizerKey its `countingKey`
  */
-export function forgetTextCounts() {
-    known.clear();
+export function countUnder(tokenizerKey) {
+    if (tokenizerKey === current) return;
+    current = tokenizerKey;
     generation += 1;
     changed();
 }

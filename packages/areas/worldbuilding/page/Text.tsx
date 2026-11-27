@@ -142,8 +142,9 @@ export function ReadText(props: { text: string; class: string; label: string }) 
 
 export function EntryText(props: {
     text: string;
-    // The count of `text`, as the entry's view carries it.
+    // The count of `text` and the tokenizer that counted it, as the entry's view carries them.
     tokens: number | null;
+    tokensKey: string | null;
     version: EntryVersion;
     copyOf: CopyOf;
     links: TextLink[];
@@ -189,7 +190,7 @@ export function EntryText(props: {
                 class="wb-text-count"
                 count={ports.count}
                 text={() => (editing() !== null ? (typed() ?? props.text) : props.text)}
-                counted={() => ({ text: props.text, count: props.tokens })}
+                counted={() => ({ text: props.text, count: props.tokens, key: props.tokensKey })}
             />
             <Show
                 when={editing() !== null}
@@ -388,10 +389,11 @@ function Editor(props: {
 
 // A text a person wrote, read in the app's reader and edited in place in its editor: leaving the editor keeps what was
 // typed, Escape doesn't.
-// `tokens`: the count of `value`, as its view carries it.
+// `tokens`: the count of `value`, and `tokensKey` the tokenizer that counted it, as its view carries them.
 export function EditableText(props: {
     value: string;
     tokens: number | null;
+    tokensKey: string | null;
     label: string;
     placeholder: string;
     class: string;
@@ -413,7 +415,7 @@ export function EditableText(props: {
                 class="wb-text-count"
                 count={ports.count}
                 text={() => (editing() !== null ? (typed() ?? props.value) : props.value)}
-                counted={() => ({ text: props.value, count: props.tokens })}
+                counted={() => ({ text: props.value, count: props.tokens, key: props.tokensKey })}
             />
             <Show
                 when={editing() !== null}

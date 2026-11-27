@@ -375,7 +375,7 @@ describe('countWithConnection', () => {
     test('returns the server counts and tokenizer', async () => {
         const counted = await tokenizersModule.countWithConnection(['abc', 'hello']);
         expect(requests).toEqual([expect.objectContaining({ url: '/api/tokenizers/count', body: { texts: ['abc', 'hello'] } })]);
-        expect(counted).toEqual({ counts: [3, 5], tokenizer: tokenizerDescription() });
+        expect(counted).toEqual({ counts: [3, 5], tokenizer: tokenizerDescription(), key: null });
     });
 
     test('falls back to estimates on failure', async () => {

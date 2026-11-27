@@ -288,7 +288,7 @@ function characterLabel(entity) {
  * @typedef {object} EntryPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
  * @property {(user: import('@st/server-ui').User) => Promise<import('./references.js').References>} referencesOf
- * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<number[] | null>} countTokens
+ * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<{ counts: number[], key: string } | null>} countTokens
  */
 
 /**
@@ -400,7 +400,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const versions = await lib.store.worldQuery('lastChanges', { entities: entries.map(BigInt) });
             const stored = await Promise.all(entries.map(entry => lib.books.entryIn(b, BigInt(entry))));
             const worlds = stored.map(one => (one && form ? entryAsWorld(one, form.form) : null));
-            const counts = tokens ? await countTokens(user, worlds.flatMap(world => (world ? [String(world.content ?? '')] : []))) : null;
+            const counts = tokens ? (await countTokens(user, worlds.flatMap(world => (world ? [String(world.content ?? '')] : []))))?.counts ?? null : null;
             let counted = 0;
             return worlds.map((world, at) => {
                 if (!world) return null;
@@ -428,7 +428,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const [stored, form] = await Promise.all([lib.books.entryIn(b, e), lib.books.bookForm(b)]);
             const asWorld = stored && form ? entryAsWorld(stored, form.form) : {};
             const { settings, differs } = entrySettingsOf(asWorld);
-            const counts = await countTokens(user, [entryContent.text]);
+            const counted = await countTokens(user, [entryContent.text]);
             const found = (await (await referencesOf(user)).links(b, e, entryContent.text, { maxReads: textLinkReads })) ?? { links: [], complete: true };
             const linked = [...new Set(found.links.map(link => link.entry))];
             const linkedPictures = new Map((await picturesOf(lib, b, linked)).map((picture, i) => [linked[i], picture]));
@@ -440,7 +440,8 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 linksComplete: found.complete,
                 settings: /** @type {import('@st/worldbuilding/protocol').EntrySettings} */ (settings),
                 settingsDifferFromDefaults: differs,
-                tokens: counts?.[0] ?? null,
+                tokens: counted?.counts[0] ?? null,
+                tokensKey: counted?.key ?? null,
                 characterFilter: await characterFilterView(lib, asWorld),
                 mentionedIn: await mentionsOf(user, b, e, mentions, mentionChecks),
             };

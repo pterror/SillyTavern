@@ -21,7 +21,7 @@ import { textCount } from './text-count.js';
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {{ click_to_edit: boolean }} power_user
  * @property {import('./macro-pill.js').Translate} t
- * @property {(text: string) => Promise<{ count: number, tokenizer: unknown }>} countTokens the server's count of a text no
+ * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens the server's count of a text no
  *   request saves; never rejects
  */
 
