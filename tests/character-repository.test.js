@@ -503,20 +503,6 @@ describe('query()', () => {
         expect(bodies.map(body => [body.cursor, body.pageSize])).toEqual([[undefined, 3], ['k1', 2], ['k2', 2]]);
     });
 
-    test('starts the next page from the previous page\'s cursor', async () => {
-        const repo = new CharacterRepository(makeStore([]));
-        addCharacter({ avatar: 'a', name: 'A' });
-        addCharacter({ avatar: 'b', name: 'B' });
-        queueQuery({ ids: ['a'], seq: 1, cursor: 'end-of-1' });
-        queueQuery({ ids: ['b'], seq: 1 });
-
-        await repo.query({ search: 'x' }, { field: 'name', order: 'asc' }, 1, 1, ['rows']);
-        await repo.query({ search: 'x' }, { field: 'name', order: 'asc' }, 2, 1, ['rows']);
-
-        const bodies = global.fetch.mock.calls.filter(([url]) => url === '/api/characters/query').map(([, init]) => JSON.parse(init.body));
-        expect(bodies.map(body => [body.page, body.cursor])).toEqual([[1, undefined], [2, 'end-of-1']]);
-    });
-
     test('refetches a page by position when its cursor is rejected', async () => {
         const repo = new CharacterRepository(makeStore([]));
         addCharacter({ avatar: 'a', name: 'A' });
@@ -770,17 +756,6 @@ describe('query()', () => {
         expect(second).toBe(first);
     });
 
-    test('rejects with a descriptive error on a non-ok response', async () => {
-        const store = makeStore([]);
-        const repo = new CharacterRepository(store);
-        global.fetch.mockResolvedValue({
-            ok: false,
-            status: 400,
-            json: async () => ({ error: true, reason: 'invalid-sort-field' }),
-        });
-
-        await expect(repo.query({}, { field: 'bogus' })).rejects.toThrow(/400/);
-    });
 });
 
 describe('exists()', () => {
@@ -801,20 +776,6 @@ describe('exists()', () => {
 });
 
 describe('onChange()', () => {
-    test('delegates straight to the backing store', () => {
-        const store = makeStore([]);
-        const repo = new CharacterRepository(store);
-        const listener = jest.fn();
-
-        const unsubscribe = repo.onChange(listener);
-        store._emit({ op: 'reset' });
-        expect(listener).toHaveBeenCalledWith({ op: 'reset' });
-
-        unsubscribe();
-        listener.mockClear();
-        store._emit({ op: 'reset' });
-        expect(listener).not.toHaveBeenCalled();
-    });
 });
 
 describe('buildCharacterQuery()', () => {

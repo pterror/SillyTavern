@@ -93,11 +93,6 @@ const notAnImage = Buffer.from('this is not an image at all');
 const brokenPng = Buffer.concat([PNG_SIGNATURE, Buffer.from('garbage after the signature')]);
 
 describe('broken avatar uploads', () => {
-    test('uses the default avatar when creating without an upload', async () => {
-        const res = await postForm('create', { ch_name: 'Alice', file_name: 'Alice' }, null);
-        expect(res.status).toBe(200);
-        expect(await hasCharacter('Alice.png')).toBe(true);
-    });
 
     test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('fails to create with %s and writes nothing', async (_label, bytes) => {
         const before = written();

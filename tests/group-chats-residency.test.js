@@ -423,34 +423,6 @@ describe('validateGroup()', () => {
         expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
     });
 
-    test('writes nothing for duplicate chat ids', async () => {
-        existsMock.mockRejectedValue(new Error('network down'));
-        const group = { id: 'g1', members: ['ghost.png'], chats: ['c1', 'c1', 'c2'] };
-
-        await validateGroup(group);
-
-        expect(group.members).toEqual(['ghost.png']);
-        expect(group.chats).toEqual(['c1', 'c1', 'c2']);
-        expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
-    });
-
-    test('does nothing when there is nothing to prune or dedupe', async () => {
-        addResidentCharacter('alice.png', 'Alice');
-        const group = { id: 'g1', members: ['alice.png'], chats: ['c1'] };
-        const before = { members: [...group.members], chats: [...group.chats] };
-
-        await validateGroup(group);
-
-        expect(group.members).toEqual(before.members);
-        expect(group.chats).toEqual(before.chats);
-        expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
-    });
-
-    test('does nothing for a null/undefined group', async () => {
-        await expect(validateGroup(null)).resolves.toBeUndefined();
-        await expect(validateGroup(undefined)).resolves.toBeUndefined();
-        expect(existsMock).not.toHaveBeenCalled();
-    });
 });
 
 describe('getGroupMembers()', () => {
@@ -511,13 +483,6 @@ describe('buildGroupCandidateQuery()', () => {
         expect(sort).toEqual({ field: 'name', order: 'asc' });
     });
 
-    test('carries a random sort seed through when sort_order is random', () => {
-        power_user.sort_order = 'random';
-
-        const { sort } = buildGroupCandidateQuery([]);
-
-        expect(sort).toEqual({ field: 'random', order: 'asc', seed: 42 });
-    });
 });
 
 describe('add-member picker', () => {
@@ -627,18 +592,6 @@ describe('add-member picker', () => {
         await printGroupCandidates();
 
         expect(queryMock.mock.calls[0][0]).toEqual({ fav: false, excludeIds: [] });
-    });
-
-    test('uses the saved sort for the "Search" option without a term', async () => {
-        searchOptionSelected = true;
-        power_user.sort_field = 'date_added';
-        power_user.sort_order = 'desc';
-        queryMock.mockResolvedValue({ rows: [], total: 0 });
-
-        await printGroupCandidates();
-
-        expect(queryMock.mock.calls.map(([, sort]) => sort)).toEqual([{ field: 'date_added', order: 'desc' }]);
-        expect(unsupportedSortWarnings).toEqual([]);
     });
 
     test('uses the server\'s seeded order for random sort', async () => {

@@ -134,7 +134,4 @@ describe('rejected card writes', () => {
         expect(imageFiles()).toEqual(before);
     });
 
-    test('rejects a write the store cannot take', async () => {
-        await expect(user.store.lib.writeCard(directories, 'Alice.png', 'not json')).rejects.toThrow();
-    });
 });

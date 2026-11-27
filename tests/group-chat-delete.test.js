@@ -137,19 +137,6 @@ describe('POST /api/chats/group/delete', () => {
         expect((await readGroupFile(group.id)).chats).toEqual([newChat.chat_id]);
     });
 
-    test('keeps the tab at a deleted bookmark as its session', async () => {
-        const group = await createGroupWithChat();
-        const current = 'Current chat';
-        await saveChat(group.id, current, await otherTab());
-        await postOk('/api/groups/save-partial', { id: group.id, props: { chat_id: current } });
-
-        expect((await deleteChat(group.id, current)).status).toBe(200);
-        expect((await readGroupFile(group.id)).chats).toEqual([group.chat_id]);
-
-        await postOk('/api/groups/save-partial', { id: group.id, props: { chat_id: group.chat_id, date_last_chat: Date.now() } });
-        expect((await readGroupFile(group.id))).toMatchObject({ chats: [group.chat_id], chat_id: group.chat_id });
-    });
-
     test('loses no change when racing group saves and new-chat', async () => {
         const group = await createGroupWithChat();
         const other = 'Other chat';

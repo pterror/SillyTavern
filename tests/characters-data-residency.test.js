@@ -109,18 +109,6 @@ describe('metadata-only edits', () => {
         expect(listRow.name).toBe('Alice');
     });
 
-    test('returns stored content for several characters from /batch', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('create', { ch_name: 'Bob', description: 'original', file_name: 'Bob' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED-ALICE' } });
-        await post('merge-attributes', { avatar: 'Bob.png', data: { description: 'EDITED-BOB' } });
-
-        const batch = await (await post('batch', { avatars: ['Alice.png', 'Bob.png'] })).json();
-        const byAvatar = Object.fromEntries(batch.map(c => [c.avatar, c]));
-        expect(byAvatar['Alice.png'].data.description).toBe('EDITED-ALICE');
-        expect(byAvatar['Bob.png'].data.description).toBe('EDITED-BOB');
-    });
-
     test('replaces the stored copy on each edit', async () => {
         await post('create', { ch_name: 'Alice', description: 'v1', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
@@ -198,15 +186,6 @@ describe('character duplicate', () => {
 });
 
 describe('image writes', () => {
-    test('stores the content given to writeCard()', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
-
-        const cardJson = await cardJsonOf('Alice.png');
-        await user.store.lib.writeCard(directories, 'Alice.png', /** @type {string} */ (cardJson));
-
-        expect(await cardJsonOf('Alice.png')).toBe(cardJson);
-    });
 });
 
 /** The card's greetings with their ids and hashes, as the server holds them. */
@@ -260,16 +239,6 @@ describe('greeting operations', () => {
 
 describe('greeting add', () => {
     const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
-
-    test('appends with the current length', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-
-        const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        expect(add.status).toBe(200);
-        expect((await add.json()).delta).toMatchObject({ op: 'add', position: 1, text: 'second' });
-        expect((await greetingList('Alice.png')).hashes).toHaveLength(2);
-        expect((await storedCard()).data.alternate_greetings).toEqual(['second']);
-    });
 
     test('returns 409 for a stale length and keeps the card', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });

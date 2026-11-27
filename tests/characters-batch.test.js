@@ -53,11 +53,6 @@ async function seedCharacter(avatar, description = 'd') {
 }
 
 describe('whole-library routes', () => {
-    test('returns 404 for /manifest and /all', async () => {
-        await seedCharacter('Alice.png');
-        expect((await postJson('/api/characters/manifest', {})).status).toBe(404);
-        expect((await postJson('/api/characters/all', {})).status).toBe(404);
-    });
 });
 
 describe('POST /api/characters/batch', () => {

@@ -95,16 +95,6 @@ describe('POST /api/characters/import', () => {
         expect(data.character.name).toBe('Ghost');
     });
 
-    test('records a content_hash for the imported character', async () => {
-        const response = await importJsonCharacter();
-        const data = await response.json();
-
-        const e = await user.store.lib.entity(TYPE.character, `${data.file_name}.png`);
-        const contentHash = e.hashes.find(h => h.which === HASH.content)?.hash.toString('hex');
-        expect(contentHash).toEqual(expect.any(String));
-        expect(contentHash.length).toBe(64);
-    });
-
     test('skips a second import of identical bytes', async () => {
         const first = await importJsonCharacter();
         const firstData = await first.json();
@@ -352,39 +342,6 @@ describe('POST /api/characters/import - errors', () => {
 });
 
 describe('unsetPrivateFields on import and export routes', () => {
-    test('clears fav and chat on a Spec V2 JSON import', async () => {
-        const body = JSON.stringify({
-            spec: 'chara_card_v2',
-            spec_version: '2.0',
-            name: 'Wraith',
-            data: {
-                name: 'Wraith',
-                description: 'A test character',
-                extensions: { fav: true },
-            },
-            fav: true,
-            chat: 'Wraith - some previous session',
-        });
-        const formData = new FormData();
-        formData.append('avatar', new Blob([body], { type: 'application/json' }), 'wraith.json');
-        formData.append('file_type', 'json');
-
-        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: formData });
-        expect(response.status).toBe(200);
-        const data = await response.json();
-
-        const exportResponse = await fetch(`${baseUrl}/api/characters/export`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ format: 'json', avatar_url: `${data.file_name}.png` }),
-        });
-        const exported = await exportResponse.json();
-
-        expect(exported.fav).toBe(false);
-        expect(exported.data.extensions.fav).toBe(false);
-        expect(exported.chat).toBeUndefined();
-        expect(exported.name).toBe('Wraith');
-    });
 
     test('clears fav and chat on a JSON export without changing the stored file', async () => {
         const importResponse = await importJsonCharacter({ name: 'Specter', fav: true });

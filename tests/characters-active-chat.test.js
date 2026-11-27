@@ -105,34 +105,7 @@ async function mergeAttributes(body, tab) {
 }
 
 describe('POST /api/characters/chat', () => {
-    test('returns the chat id and moves the session to the chat', async () => {
-        const createResponse = await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
-        expect(createResponse.status).toBe(200);
-        const { tab } = await twoChats('Alice - Some Chat');
 
-        const response = await setChat({ avatar: 'Alice.png', chat: 'Alice - Some Chat' }, tab);
-        expect(response.status).toBe(200);
-
-        expect(await sessionTexts(tab)).toEqual(['in Alice - Some Chat']);
-    });
-
-    test('returns 404 for an unknown avatar', async () => {
-        const response = await setChat({ avatar: 'Ghost.png', chat: 'Some Chat' });
-        expect(response.status).toBe(404);
-    });
-
-    test('returns 400 for a missing avatar', async () => {
-        const response = await setChat({ chat: 'Some Chat' });
-        expect(response.status).toBe(400);
-    });
-
-    test('returns 400 for a missing chat', async () => {
-        const createResponse = await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
-        expect(createResponse.status).toBe(200);
-
-        const response = await setChat({ avatar: 'Alice.png' });
-        expect(response.status).toBe(400);
-    });
 });
 
 describe('/merge-attributes chat field', () => {

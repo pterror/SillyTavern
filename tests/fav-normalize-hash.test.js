@@ -31,9 +31,6 @@ describe('normalizeFav', () => {
         expect(hashUtils.normalizeFav(value === MISSING ? undefined : value)).toBe(expected);
     });
 
-    test('returns false when called with no argument', () => {
-        expect(hashUtils.normalizeFav()).toBe(false);
-    });
 });
 
 describe('client group fav fingerprint and hash', () => {

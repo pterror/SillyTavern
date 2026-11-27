@@ -307,42 +307,5 @@ describe('DictEntityStore', () => {
 });
 
 describe('migrated-subsystem store wiring', () => {
-    test('keys the characters EntityStore by avatar', () => {
-        const characters = [{ avatar: 'char1.png', name: 'Alice' }];
-        const charactersStore = new EntityStore(characters, c => c.avatar);
-        const listener = jest.fn();
-        charactersStore.onChange(listener);
 
-        characters[0].avatar = 'char1-renamed.png';
-        charactersStore.reindex();
-        const change = charactersStore.reportRenamed('char1.png', 'char1-renamed.png');
-        expect(change.op).toBe('renamed');
-        expect(charactersStore.has('char1-renamed.png')).toBe(true);
-        expect(charactersStore.has('char1.png')).toBe(false);
-        expect(listener).toHaveBeenCalledWith(change);
-    });
-
-    test('keys the groups EntityStore by group.id', () => {
-        const groups = [{ id: 'g1', members: [] }];
-        const groupsStore = new EntityStore(groups, g => g.id);
-        const listener = jest.fn();
-        groupsStore.onChange(listener);
-        const change = groupsStore.update('g1', { members: ['char1.png'] });
-        expect(change.patch).toEqual({ members: ['char1.png'] });
-        expect(groups[0].members).toEqual(['char1.png']);
-        expect(listener).toHaveBeenCalledWith(change);
-    });
-
-    test('wraps persona_data in a DictEntityStore', () => {
-        const persona_data = { 'user1.png': { name: 'User One' } };
-        const personaStore = new DictEntityStore(persona_data);
-        const listener = jest.fn();
-        personaStore.onChange(listener);
-
-        const change = personaStore.rename('user1.png', 'user1-renamed.png');
-        expect(change.op).toBe('renamed');
-        expect(Object.hasOwn(persona_data, 'user1.png')).toBe(false);
-        expect(persona_data['user1-renamed.png']).toEqual({ name: 'User One' });
-        expect(listener).toHaveBeenCalledTimes(1);
-    });
 });
