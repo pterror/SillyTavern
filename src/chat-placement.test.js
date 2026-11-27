@@ -4,7 +4,6 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
-import { speakerIdOf } from './chat-codec.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
@@ -62,13 +61,10 @@ async function fresh(engine) {
         while (parents.length) {
             const parent = /** @type {bigint | null} */ (parents.pop());
             const ids = await chats.children(t, parent);
-            const stored = await chats.stored(ids);
-            const decoded = await chats.decoded(ids.map(x => stored.get(x)));
             const seen = new Set();
-            for (const [i, m] of decoded.entries()) {
-                const key = `${m.is_user ? `u${m.persona ?? ''}` : `c${speakerIdOf(stored.get(ids[i])) ?? ''}`}\u0000${m.mes}`;
-                if (seen.has(key)) found.push(`${m.mes} under ${parent}`);
-                seen.add(key);
+            for (const identity of await chats.identities(ids)) {
+                if (seen.has(identity)) found.push(`${identity} under ${parent}`);
+                seen.add(identity);
             }
             parents.push(...ids);
         }
@@ -158,6 +154,22 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
+    test(`${kind}: a move keeps messages with other state changes apart and merges those with the same`, async () => {
+        const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
+        await send(null, ['g', 'ux']);
+        const gold = (/** @type {number} */ value) => [[{ key: 'gold', variable: true, value }]];
+        const append = async (/** @type {string} */ after, /** @type {number} */ value) => (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id[after], contents: [said('c1')], changes: gold(value), actor: a })).node_ids[0];
+        const theirs = await append('g', 1);
+        const other = await append('ux', 2);
+        const same = await append('ux', 1);
+        await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: same, contents: [said('u2')], actor: a });
+        assert.equal((await chats.cutEverywhere({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
+        assert.deepEqual(await chats.externalIds(await chats.children(t, (await chats.messageIds([id.g]))[0])), [other, theirs]);
+        assert.deepEqual(await textsUnder(theirs), ['u2']);
+        assert.deepEqual(await duplicates(), []);
+        await store.close();
+    });
+
     test(`${kind}: no sequence of operations leaves two messages under one parent the same message`, async () => {
         let seed = 0x5eed;
         const random = () => {
@@ -168,6 +180,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         };
         const pick = (/** @type {any[]} */ xs) => xs[Math.floor(random() * xs.length)];
         const texts = ['ua', 'ub', 'ca', 'cb', 'Greeting 1'];
+        const content = () => (random() < 0.15
+            ? { name: 'System', is_user: false, is_system: true, mes: 'Tool calls: roll', extra: { tool_invocations: [{ id: pick(['t1', 't2']), name: 'roll', parameters: '{}', result: null }] } }
+            : said(pick(texts)));
+        const changes = () => pick([null, null, [{ key: 'gold', variable: true, value: 1 }], [{ key: 'gold', variable: true, value: 2 }]]);
         for (let run = 0; run < 12; run++) {
             const { store, chats, t, visibleIds, duplicates } = await fresh(engine);
             /** @returns {Promise<{ id: string, parent: string | null }[]>} */
@@ -191,10 +207,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
                 const node = pick(nodes);
                 const op = pick(['append', 'swipe', 'edit', 'edit', 'select', 'cutEverywhere', 'cutFromPath', 'graft', 'chain']);
                 done.push(op);
-                if (op === 'append') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [said(pick(texts))], actor: a });
-                else if (op === 'chain') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [said(pick(texts)), said(pick(texts))], actor: a });
-                else if (op === 'swipe' && node) await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node.parent, contents: [said(pick(texts))], actor: a });
-                else if (op === 'edit' && node) await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node.id, patch: { mes: pick(texts), is_user: random() < 0.5 }, finished: random() < 0.8 }], actor: a });
+                if (op === 'append') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content()], changes: [changes()], actor: a });
+                else if (op === 'chain') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content(), content()], changes: [changes(), changes()], actor: a });
+                else if (op === 'swipe' && node) await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node.parent, contents: [content()], changes: [changes()], actor: a });
+                else if (op === 'edit' && node) await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node.id, patch: { mes: pick(texts), is_user: random() < 0.5 }, changes: changes(), finished: random() < 0.8 }], actor: a });
                 else if (op === 'select' && node) await chats.select({ tree: t, node_id: node.id, actor: a });
                 else if ((op === 'cutEverywhere' || op === 'cutFromPath')) {
                     const shown = await visibleIds();

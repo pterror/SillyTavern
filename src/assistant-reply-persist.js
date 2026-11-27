@@ -359,8 +359,8 @@ async function storeReply(pending, generatedText) {
         after = replaced.parent === null ? null : (await store.chats.externalIds([replaced.parent]))[0];
     }
     const appended = after === null
-        ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], regenerated: isSwipe, writer })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], regenerated: isSwipe, actor: session.actor(), writer });
+        ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer })
+        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor: session.actor(), writer });
     if (!appended.ok || !appended.node_ids.length) {
         console.error('Failed to persist assistant reply:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };

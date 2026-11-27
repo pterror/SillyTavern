@@ -46,18 +46,17 @@ function metadataOps(metadata, state) {
  * @param {Record<string, any>[]} p.contents
  * @param {(string | null)[]} [p.sendKeys]
  * @param {(import('./chat-engine.js').StateOp[] | null | undefined)[]} [p.changes]
- * @param {boolean} [p.regenerated]
  * @param {Record<string, any> | null} [p.firstMessage] the opening's content in place of the one sent
  * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the contents' texts are by; the
  *   opening's are a person's, and what a replaced opening adds to the one sent is this writer's
  * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[] }>} the ids of the contents, the opening's left out
  */
-export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], regenerated = false, firstMessage: replaced = null, writer = null }) {
+export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], firstMessage: replaced = null, writer = null }) {
     const { store, tree, treeSpeaker, session } = chat;
     const pending = chat.pendingFirstMessage;
     const draftSent = chat.draftSent ?? null;
     if (!pending) {
-        return store.chats.appendMessages({ tree, treeSpeaker, after: null, contents, sendKeys, changes, regenerated, actor: session.actor(), draftSent, writer });
+        return store.chats.appendMessages({ tree, treeSpeaker, after: null, contents, sendKeys, changes, actor: session.actor(), draftSent, writer });
     }
     const person = chat.writer?.() ?? null;
     const continued = replaced
@@ -71,7 +70,6 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
         contents: [...firstMessageContents, ...contents],
         sendKeys: [...firstMessageContents.map(() => null), ...contents.map((_, i) => sendKeys[i] ?? null)],
         changes: [...firstMessageChanges, ...contents.map((_, i) => changes[i] ?? null)],
-        regenerated,
         actor: session.actor(),
         draftSent,
         writers: [...firstMessageContents.map((_, i) => (continued && i === firstMessageContents.length - 1 ? AS_AUTHORED : person)), ...contents.map(() => writer)],
