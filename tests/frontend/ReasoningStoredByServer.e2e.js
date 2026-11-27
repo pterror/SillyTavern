@@ -28,17 +28,24 @@ function startLlamaCpp(reply) {
                 return json({ tokens: content.split(/(?=\s)/).filter(Boolean).map((_, i) => 100 + i) });
             }
             if (path === '/completion') {
-                const text = reply();
+                const count = Math.max(1, Number(JSON.parse(body || '{}').n) || 1);
+                const texts = Array.from({ length: count }, (_, index) => (index === 0 ? reply() : `${reply()} (choice ${index + 1})`));
                 if (JSON.parse(body || '{}').stream === false) {
-                    return json({ content: text, stop: true, model: MODEL, tokens_predicted: 6, tokens_evaluated: 10 });
+                    const results = texts.map((content, index) => ({ index, content, stop: true, model: MODEL, tokens_predicted: 6, tokens_evaluated: 10 }));
+                    return json(count === 1 ? results[0] : results);
                 }
                 res.writeHead(200, { 'Content-Type': 'text/event-stream' });
                 (async () => {
-                    for (let i = 0; i < text.length; i += 5) {
-                        res.write(`data: ${JSON.stringify({ content: text.slice(i, i + 5), stop: false })}\n\n`);
+                    const longest = Math.max(...texts.map(text => text.length));
+                    for (let i = 0; i < longest; i += 5) {
+                        for (const [index, text] of texts.entries()) {
+                            if (i >= text.length) continue;
+                            res.write(`data: ${JSON.stringify({ index, content: text.slice(i, i + 5), stop: false })}\n\n`);
+                            if (i + 5 >= text.length) res.write(`data: ${JSON.stringify({ index, content: '', stop: true })}\n\n`);
+                        }
                         await new Promise(resolve => setTimeout(resolve, 5));
                     }
-                    res.end(`data: ${JSON.stringify({ content: '', stop: true })}\n\n`);
+                    res.end();
                 })();
                 return;
             }
@@ -231,6 +238,52 @@ for (const streaming of [true, false]) {
             await page.evaluate(() => stTest.context().executeSlashCommandsWithOptions('/impersonate'));
             await expect.poll(() => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText()), { timeout: 30000 }).toBe(`I wave back ${stamp}.`);
             await expect(page.locator('#chat .mes')).toHaveCount(1);
+        } finally {
+            await mock.close();
+        }
+    });
+}
+
+for (const streaming of [true, false]) {
+    test(`shows each generated choice as a stored swipe with its reasoning split off (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+        const mock = await startLlamaCpp(() => `<think>\nWeighing ${stamp}.\n</think>\n\nTwo days ${stamp}.`);
+        try {
+            await testSetup.awaitST({ page });
+            const avatar = await createCharacter(page, `Chooser-${stamp}`);
+            await openCharacter(page, avatar);
+            await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+            await connectLlamaCpp(page, mock.url);
+            await setReasoningFormat(page, { prefix: '<think>', suffix: '</think>' });
+            await page.evaluate(async (streaming) => {
+                // @ts-ignore
+                const settings = stTest.context().textCompletionSettings;
+                settings.streaming = streaming;
+                settings.n = 3;
+                await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
+            }, streaming);
+            await page.waitForTimeout(2500);
+
+            await chatBox(page).fill(`How far is it ${stamp}?`);
+            await page.locator('#send_but').click();
+            await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
+            await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
+            const shown = () => page.evaluate(() => {
+                // @ts-ignore
+                const chat = stTest.context().chat;
+                const m = chat[chat.length - 1];
+                return {
+                    mes: m.mes, swipe_id: m.swipe_id, swipes: m.swipes,
+                    reasonings: (m.swipe_info ?? []).map(info => info?.extra?.reasoning),
+                    stored: (m.swipe_info ?? []).every(info => typeof info?.node_id === 'string'),
+                };
+            });
+            await expect.poll(shown, { timeout: 10000 }).toEqual({
+                mes: `Two days ${stamp}.`, swipe_id: 0,
+                swipes: [`Two days ${stamp}.`, `Two days ${stamp}. (choice 2)`, `Two days ${stamp}. (choice 3)`],
+                reasonings: [`Weighing ${stamp}.`, `Weighing ${stamp}.`, `Weighing ${stamp}.`],
+                stored: true,
+            });
         } finally {
             await mock.close();
         }

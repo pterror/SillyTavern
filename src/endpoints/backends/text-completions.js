@@ -31,7 +31,7 @@ import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
 import { attachStoredReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
-import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings } from '../../reply-reasoning.js';
+import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
@@ -169,7 +169,7 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
     response.setHeader('X-Generation-Id', generationId);
 
     let sseBuffer = '';
-    let text = '';
+    const choices = new StreamedChoices(persist);
     let lastIndex = 0;
 
     const generationRecord = createGenerationRecord(generationId);
@@ -228,9 +228,10 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
             safeWrite(encodeIndexFrame(index));
         }
 
+        const choice = typeof index === 'number' ? index : 0;
         const reasoning = json?.choices?.[0]?.reasoning ?? json?.choices?.[0]?.thinking;
         if (reasoning) {
-            noteReplyReasoning(persist, reasoning);
+            choices.addReasoning(choice, reasoning);
             flushPendingContent();
             safeWrite(encodeReasoningFrame(reasoning));
         }
@@ -243,8 +244,7 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
 
         const chunkText = extractText(json) ?? '';
         if (chunkText) {
-            text += chunkText;
-            if (persist) noteReplyText(persist, text);
+            if (persist) choices.addText(choice, chunkText);
             emitContent(chunkText);
         }
     };
@@ -280,8 +280,8 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
 
     flushPendingContent();
 
-    if (persist && text) {
-        const persisted = await persistAssistantReply(persist, text);
+    if (persist && choices.text) {
+        const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
         const frame = encodeStoredReplyFrame(persisted, persist);
         if (frame) safeWrite(frame);
     }
@@ -783,7 +783,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
             const completionsStream = await fetchOutgoing(url, args);
             storeTokenCountRows();
             if (request.body.api_type === TEXTGEN_TYPES.LLAMACPP) {
-                await pipeLlamaCppCompactStream(completionsStream, response, pendingAssistantPersist, warnings);
+                await pipeLlamaCppCompactStream(completionsStream, response, pendingAssistantPersist, warnings, Math.max(1, Number(request.body.n) || 1));
             } else if (request.body.api_type === TEXTGEN_TYPES.OPENROUTER) {
                 await forwardAndPersistCompactStream(completionsStream, response, pendingAssistantPersist, json => json?.choices?.[0]?.delta?.content, null, warnings);
             } else {
@@ -795,7 +795,11 @@ export const generateTextCompletion = withGenerationStop(async function (request
 
             if (completionsReply.ok) {
                 /** @type {any} */
-                const data = await completionsReply.json();
+                const answered = await completionsReply.json();
+                // llama.cpp answers several choices as an array of results, which can't carry what the server stored: the
+                // page is answered with the first, the others being stored as its alternatives
+                /** @type {any} */
+                const data = pendingAssistantPersist && Array.isArray(answered) ? { ...answered[0] } : answered;
 
                 // Map InfermaticAI response to OAI completions format
                 if (apiType === TEXTGEN_TYPES.INFERMATICAI) {
@@ -807,7 +811,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                     if (generatedText === null && !isUnstoredReply(pendingAssistantPersist)) {
                         warnings.push(unreadableReplyWarning(data, `textgenerationwebui|${apiType}`));
                     }
-                    const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data });
+                    const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data: answered });
                     attachStoredReply(data, persisted);
                 }
 

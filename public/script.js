@@ -314,7 +314,7 @@ export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
     streamingProcessor, abortController, setAbortController, kobold_horde_model, generation_started,
-    _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, applyStoredReply,
+    _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, applyStoredReply, showStoredAlternatives,
     stampReplyNode, beginSwipeReply, isReplyGenerating, discardStreamedReply,
 } from './scripts/generation.js';
 import { takeStoredReply } from './scripts/llamacpp-compact-stream.js';
@@ -3679,7 +3679,8 @@ export class StreamingProcessor {
         await this.reasoningHandler.finish(messageId);
         if (this.isMessageGone) return;
 
-        if (Array.isArray(this.swipes) && this.swipes.length > 0) {
+        const storedReply = this.type !== 'impersonate' ? takeStoredReply(this.assistantNodeId) : null;
+        if (!storedReply && Array.isArray(this.swipes) && this.swipes.length > 0) {
             const swipeInfoExtra = structuredClone(message.extra ?? {});
             delete swipeInfoExtra.token_count;
             delete swipeInfoExtra.reasoning;
@@ -3719,7 +3720,7 @@ export class StreamingProcessor {
         }
 
         if (this.type !== 'impersonate') {
-            const storedMessage = applyStoredReply(messageId, takeStoredReply(this.assistantNodeId), { received: true });
+            const storedMessage = applyStoredReply(messageId, storedReply, { received: true }) ? showStoredAlternatives(messageId, storedReply?.alternatives) : null;
             if (storedMessage) {
                 message = storedMessage;
                 updateMessageBlock(messageId, storedMessage);
@@ -4965,7 +4966,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         item = chat[itemId];
     }
 
-    if (Array.isArray(swipes) && swipes.length > 0) {
+    if (storedReply) {
+        showStoredAlternatives(itemId, storedReply.alternatives);
+    } else if (Array.isArray(swipes) && swipes.length > 0) {
         const swipeInfoExtra = structuredClone(item.extra ?? {});
         delete swipeInfoExtra.token_count;
         delete swipeInfoExtra.reasoning;

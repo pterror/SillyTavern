@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 
 import { forEachBodyText, forwardFetchResponse } from '../../util.js';
 import { persistAssistantReply, takeItemizationNotSaved, takeReplyNotSaved } from '../../assistant-reply-persist.js';
-import { noteReplyText } from '../../reply-reasoning.js';
+import { StreamedChoices } from '../../reply-reasoning.js';
 import { storedMessagesOf } from '../../stored-messages.js';
 import { generationIdFor, isGenerationStopped } from '../../generation-stop.js';
 
@@ -97,7 +97,7 @@ export function encodeControlFrame(data) {
 }
 
 /**
- * @param {{node_id: string, mes?: string, extra?: object, links?: object}|{mes: string, extra: object}|null} persisted
+ * @param {{node_id: string, mes?: string, extra?: object, alternatives?: object[], links?: object}|{mes: string, extra: object}|null} persisted
  *   without `node_id`, a reply that isn't stored, sent as `finished_reply`
  * @param {object|null|undefined} persist
  * @returns {Buffer|null}
@@ -110,7 +110,7 @@ export function encodeStoredReplyFrame(persisted, persist) {
         const itemizationWarning = takeItemizationNotSaved(persist);
         const frames = [];
         if (typeof persisted.mes === 'string') {
-            frames.push(encodeControlFrame({ stored_reply: { node_id: persisted.node_id, mes: persisted.mes, extra: persisted.extra ?? {}, ...(persisted.links ? { links: persisted.links } : {}), ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) } }));
+            frames.push(encodeControlFrame({ stored_reply: { node_id: persisted.node_id, mes: persisted.mes, extra: persisted.extra ?? {}, ...(persisted.alternatives?.length ? { alternatives: persisted.alternatives } : {}), ...(persisted.links ? { links: persisted.links } : {}), ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) } }));
         }
         frames.push(encodeAssistantNodeIdFrame(persisted.node_id));
         if (itemizationWarning) frames.push(encodeControlFrame({ warnings: [itemizationWarning] }));
@@ -432,8 +432,10 @@ export function createBackpressureWriter(res) {
  * @param {import('express').Response} response
  * @param {object} [persist]
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
+ * @param {number} [choiceCount] how many choices the request asked for (`n`): each streams under its own index, and
+ *   the stream is done once each has stopped
  */
-export async function pipeLlamaCppCompactStream(upstreamResponse, response, persist, warnings = null) {
+export async function pipeLlamaCppCompactStream(upstreamResponse, response, persist, warnings = null, choiceCount = 1) {
     if (!upstreamResponse.ok || !upstreamResponse.body) {
         return forwardFetchResponse(upstreamResponse, response);
     }
@@ -453,14 +455,16 @@ export async function pipeLlamaCppCompactStream(upstreamResponse, response, pers
         let sseBuffer = '';
         let lastIndex = 0;
         let settled = false;
-        let accumulatedText = '';
+        const choices = new StreamedChoices(persist);
+        /** @type {Set<number>} */
+        const stopped = new Set();
 
         function finish() {
             if (settled) return;
             settled = true;
 
-            if (persist && accumulatedText) {
-                persistAssistantReply(persist, accumulatedText)
+            if (persist && choices.text) {
+                persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() })
                     .then(persisted => {
                         const frame = encodeStoredReplyFrame(persisted, persist);
                         if (frame) writer.write(frame);
@@ -479,17 +483,14 @@ export async function pipeLlamaCppCompactStream(upstreamResponse, response, pers
         function handleEvent(/** @type {any} */ data) {
             if (!data || isGenerationStopped(response)) return;
 
-            if (persist && typeof data.content === 'string') {
-                accumulatedText += data.content;
-                noteReplyText(persist, accumulatedText);
-            }
-
             const { bytes, index } = encodeEvent(data, lastIndex);
+            if (persist && typeof data.content === 'string') choices.addText(index, data.content);
             lastIndex = index;
             writer.write(bytes);
 
             if (data.stop) {
-                finish();
+                stopped.add(index);
+                if (stopped.size >= choiceCount) finish();
             }
         }
 

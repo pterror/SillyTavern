@@ -72,7 +72,7 @@ import { generateTurnOf } from '../../page-writes.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
 import { attachStoredReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
-import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings } from '../../reply-reasoning.js';
+import { readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
 import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
@@ -2694,7 +2694,7 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
         writer.write(encodeControlFrame({ warnings }));
     }
     let sseBuffer = '';
-    let accumulatedText = '';
+    const choices = new StreamedChoices(persist);
     let lastIndex = 0;
 
     let contentBuffer = '';
@@ -2728,8 +2728,7 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
 
     function addContent(text) {
         if (!text) return;
-        accumulatedText += text;
-        if (persist) noteReplyText(persist, accumulatedText);
+        if (persist) choices.addText(lastIndex, text);
         if (!firstContentSent) {
             firstContentSent = true;
             writer.write(encodeContent(text));
@@ -2751,10 +2750,10 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
             lastIndex = index;
         }
 
-        noteReplyImages(persist, json);
+        if (index === 0) noteReplyImages(persist, json);
         const reasoningText = extractReasoning ? extractReasoning(json) : undefined;
         if (reasoningText) {
-            noteReplyReasoning(persist, reasoningText);
+            choices.addReasoning(lastIndex, reasoningText);
             flushContentBuffer();
             writer.write(encodeReasoningFrame(reasoningText));
         }
@@ -2792,8 +2791,8 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
 
     flushContentBuffer();
 
-    if (persist && accumulatedText) {
-        const persisted = await persistAssistantReply(persist, accumulatedText);
+    if (persist && choices.text) {
+        const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
         const frame = encodeStoredReplyFrame(persisted, persist);
         if (frame) writer.write(frame);
     }
@@ -2868,7 +2867,8 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
     }
 
     let buffer = '';
-    let text = '';
+    const choices = new StreamedChoices(persist);
+    let lastIndex = 0;
     /** @type {any[]} */
     const toolCallsByIndex = [];
 
@@ -2891,16 +2891,20 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
                 continue;
             }
 
-            noteReplyImages(persist, json);
+            const index = typeof json?.choices?.[0]?.index === 'number' ? json.choices[0].index : 0;
+            if (index !== lastIndex) {
+                writer.write(encodeIndexFrame(index));
+                lastIndex = index;
+            }
+            if (index === 0) noteReplyImages(persist, json);
             const delta = json?.choices?.[0]?.delta;
             const contentDelta = delta?.content;
             if (typeof contentDelta === 'string' && contentDelta) {
-                text += contentDelta;
-                noteReplyText(persist, text);
+                choices.addText(index, contentDelta);
                 writer.write(encodeContent(contentDelta));
             }
 
-            const toolCallDeltas = delta?.tool_calls;
+            const toolCallDeltas = index === 0 ? delta?.tool_calls : undefined;
             if (Array.isArray(toolCallDeltas)) {
                 for (const toolCallDelta of toolCallDeltas) {
                     const toolCallIndex = typeof toolCallDelta?.index === 'number' ? toolCallDelta.index : toolCallDeltas.indexOf(toolCallDelta);
@@ -2917,8 +2921,8 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
 
     const toolCalls = toolCallsByIndex.filter(Boolean);
     if (toolCalls.length === 0 || isGenerationStopped(response)) {
-        if (text) {
-            const persisted = await persistAssistantReply(persist, text);
+        if (choices.text) {
+            const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
             const frame = encodeStoredReplyFrame(persisted, persist);
             if (frame) writer.write(frame);
         }

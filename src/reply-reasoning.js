@@ -227,6 +227,62 @@ export function noteReplyText(pending, text) {
     if (trimIf(target.slice(end + suffix.length), settings.trimSpaces)) stream.reasoningEndedAt = Date.now();
 }
 
+/**
+ * A streamed reply's choices, each its own text and reasoning: the first is the reply, noted on its pending as it
+ * comes; the others are its alternatives.
+ */
+export class StreamedChoices {
+    /** @type {string[]} */
+    #texts = [''];
+    /** @type {string[]} */
+    #reasonings = [''];
+
+    /**
+     * @param {object|null|undefined} pending
+     */
+    constructor(pending) {
+        this.pending = pending;
+    }
+
+    /**
+     * @param {number} index the choice's
+     * @param {string|undefined} text
+     */
+    addText(index, text) {
+        if (!text) return;
+        this.#texts[index] = (this.#texts[index] ?? '') + text;
+        if (index === 0) noteReplyText(this.pending, this.#texts[0]);
+    }
+
+    /**
+     * @param {number} index the choice's
+     * @param {string|undefined} text
+     */
+    addReasoning(index, text) {
+        if (!text) return;
+        if (index === 0) {
+            noteReplyReasoning(this.pending, text);
+            return;
+        }
+        const settings = this.pending?.finish;
+        if (settings?.mainApi === 'openai' && !settings.showThoughts) return;
+        this.#reasonings[index] = (this.#reasonings[index] ?? '') + text;
+    }
+
+    /** The first choice's text: the reply's */
+    get text() {
+        return this.#texts[0];
+    }
+
+    /** @returns {{text: string, reasoning: string}[]} the other choices, in order */
+    alternatives() {
+        return Array.from({ length: Math.max(this.#texts.length, this.#reasonings.length) - 1 }, (_, i) => ({
+            text: this.#texts[i + 1] ?? '',
+            reasoning: this.#reasonings[i + 1] ?? '',
+        }));
+    }
+}
+
 /** @returns {ReplyStream} */
 function replyStreamOf(pending) {
     pending.replyStream ??= { reasoning: '', reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 };
@@ -347,7 +403,9 @@ export function finishUnstoredReply(pending, generatedText) {
 }
 
 /**
- * @typedef {{autoParse: boolean, prefix: string, suffix: string, trimSpaces: boolean}} ReasoningFormat
+ * @typedef {{autoParse: boolean, prefix: string, suffix: string, trimSpaces: boolean}} ReasoningFormat autoParse: whether a
+ *   model's replies have their reasoning block split off; a card's greetings and the messages a person writes or sends
+ *   with /sendas never do
  */
 
 /**
