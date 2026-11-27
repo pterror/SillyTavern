@@ -16,6 +16,7 @@ import { humanizedDateTime, humanizedTail } from '../public/scripts/humanized-da
 import { hashGreetingText } from './greeting-ops.js';
 import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { authoredContent } from './message-authorship.js';
+import { countCommits } from './store-revision.js';
 
 export { SPACE };
 
@@ -749,7 +750,14 @@ export class ChatEngine {
      * @param {import('./actor-ids.js').NextIds} [next]
      */
     static async open(store, people, next) {
-        return new ChatEngine(store, people, next ?? await store.chatQuery('nextIds', {}));
+        return new ChatEngine(countCommits(store), people, next ?? await store.chatQuery('nextIds', {}));
+    }
+
+    /**
+     * @returns {import('./store-revision.js').StoreRevision} the store's revision now: take it before a read's queries
+     */
+    revision() {
+        return /** @type {any} */ (this.store).revision();
     }
 
     /**
@@ -2185,10 +2193,11 @@ export class ChatEngine {
             if (records.length) await this.store.commit(records);
             let first_message_edit;
             if (card) {
+                const revision = this.revision();
                 const ranksAfter = await this.store.chatQuery('ranks', { ids: rootIds });
                 const after = await this.stored(rootIds);
                 const messages = await this.decoded(rootIds.map(id => after.get(id)));
-                first_message_edit = { before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
+                first_message_edit = { revision, before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
                     groups: await this.editedFirstMessageGroups(tree, groups, card),
                     moves: rootIds.map((id, i) => ({ node: this.externalId(after.get(id)),
                         from_group: String(ranksBefore[i].group), from_rank: Number(ranksBefore[i].rank),

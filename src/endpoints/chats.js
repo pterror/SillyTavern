@@ -861,6 +861,7 @@ async function loadSameSwipe(request, response, chat, parent, same) {
     const { chats } = chat.store;
     const actor = chat.session.actor();
     chat.session.setHeaders(response, { moved: true });
+    const firstMessage = parent === null ? await firstMessageStateForPage(request, chat) : {};
     const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
     const path = loaded?.messages ?? [];
     const from = parent === null ? 0 : path.findIndex(m => m.node_id === parent) + 1;
@@ -873,7 +874,7 @@ async function loadSameSwipe(request, response, chat, parent, same) {
         chat_metadata: loaded?.metadata,
         links: await chatLinks(request.user.directories, chat, messages, { metadata: loaded?.metadata }),
         ...await chatEndFields(response, chat),
-        ...(parent === null ? await firstMessageStateForPage(request, chat) : {}),
+        ...firstMessage,
     };
 }
 

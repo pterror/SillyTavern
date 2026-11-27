@@ -180,6 +180,49 @@ async function expectNoWarnings(page) {
  */
 const responseTo = (page, path) => page.waitForResponse(r => new URL(r.url()).pathname === path, { timeout: 10000 });
 
+/**
+ * The openings the server has now, as a push of them carries them
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ */
+function openingsNow(page, avatar) {
+    return page.evaluate(async (avatar) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const response = await fetch('/api/chats/first-message/state', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) });
+        if (!response.ok) throw new Error(`state failed: ${response.status}`);
+        return { type: 'first-message-state', avatar, ...(await response.json()) };
+    }, avatar);
+}
+
+/**
+ * Delivers `pushed` as the change stream delivers a push of the openings
+ * @param {import('@playwright/test').Page} page
+ * @param {any} pushed
+ */
+async function deliverPush(page, pushed) {
+    await page.evaluate(async (pushed) => {
+        const { takeFirstMessageSwipes, firstMessageOwnerOf } = await import('/scripts/chat-store.js');
+        await takeFirstMessageSwipes(firstMessageOwnerOf(pushed), pushed);
+    }, pushed);
+}
+
+/**
+ * Adds a stored opening, as another tab would
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ * @param {string} text
+ */
+async function addOpening(page, avatar, text) {
+    await page.evaluate(async ({ avatar, text }) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const body = { avatar_url: avatar, first_message: true, contents: [{ name: 'Bot', is_user: false, mes: text, send_date: new Date().toISOString(), extra: {} }] };
+        const response = await fetch('/api/chats/message/swipe', { method: 'POST', headers, body: JSON.stringify(body) });
+        if (!response.ok) throw new Error(`opening failed: ${response.status}`);
+    }, { avatar, text });
+}
+
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
 test.describe('edit matching another swipe', () => {
@@ -198,13 +241,14 @@ test.describe('edit matching another swipe', () => {
 
         await startEdit(page, 0, edited);
         await done(page, 0);
-        await expect.poll(() => firstMessageSwipes(page, avatar), { timeout: 10000 }).toEqual([{ stored: false, mes: greeting }, { stored: true, mes: edited }]);
-        expect((await message(page, 0)).swipes).toEqual([greeting, edited]);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, edited]);
+        expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }, { stored: true, mes: edited }]);
 
         await startEdit(page, 0, greeting);
         await done(page, 0);
-        await expect.poll(() => firstMessageSwipes(page, avatar), { timeout: 10000 }).toEqual([{ stored: false, mes: greeting }]);
-        await expect.poll(() => message(page, 0), { timeout: 10000 }).toMatchObject({ mes: greeting, swipes: [greeting] });
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
+        expect(await message(page, 0)).toMatchObject({ mes: greeting, swipes: [greeting] });
+        expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }]);
         await expectNoWarnings(page);
 
         await page.reload();
@@ -471,5 +515,63 @@ test.describe('edit matching another swipe', () => {
         expect((await message(page, 0)).swipes).toEqual([g[0], `${g[0]} `, g[1]]);
         expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
+    });
+});
+
+test.describe('the openings an edit answers and a push carries', () => {
+    test.setTimeout(120000);
+    test.beforeEach(testSetup.awaitST);
+
+    test('keep the newer when an older push arrives after the edit\'s answer', async ({ page }) => {
+        const s = stamp();
+        const greeting = `Hello ${s}`;
+        const avatar = await createCharacter(page, `PushAfter-${s}`, [greeting]);
+        await openCharacter(page, avatar);
+        await startEdit(page, 0, `Edited ${s}`);
+        await done(page, 0);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, `Edited ${s}`]);
+        const older = await openingsNow(page, avatar);
+
+        await startEdit(page, 0, greeting);
+        await done(page, 0);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting]);
+        await deliverPush(page, older);
+        expect(await message(page, 0)).toMatchObject({ mes: greeting, swipes: [greeting] });
+        expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }]);
+    });
+
+    test('keep a newer push when the edit\'s answer arrives after it', async ({ page }) => {
+        const s = stamp();
+        const greeting = `Hello ${s}`;
+        const added = `Added ${s}`;
+        const avatar = await createCharacter(page, `AnswerAfter-${s}`, [greeting]);
+        await openCharacter(page, avatar);
+        await startEdit(page, 0, `Edited ${s}`);
+        await done(page, 0);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, `Edited ${s}`]);
+
+        /** @type {() => void} */
+        let release = () => {};
+        const released = new Promise(resolve => { release = () => resolve(undefined); });
+        /** @type {() => void} */
+        let answered = () => {};
+        const answeredOnServer = new Promise(resolve => { answered = () => resolve(undefined); });
+        await page.route('**/api/chats/message/edit', async route => {
+            const response = await route.fetch();
+            answered();
+            await released;
+            await route.fulfill({ response });
+        });
+        await startEdit(page, 0, greeting);
+        await done(page, 0);
+        await answeredOnServer;
+        await addOpening(page, avatar, added);
+        await deliverPush(page, await openingsNow(page, avatar));
+
+        release();
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe');
+        expect((await message(page, 0)).swipes).toEqual([greeting, added]);
+        expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }, { stored: true, mes: added }]);
+        await page.unroute('**/api/chats/message/edit');
     });
 });

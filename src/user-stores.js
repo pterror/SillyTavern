@@ -7,6 +7,7 @@ import { ChatEngine } from './chat-engine.js';
 import { libraryPeople } from './chat-people.js';
 import { TokenCache } from './token-cache-engine.js';
 import { markUpstreamImportPending } from './upstream-import.js';
+import { countCommits } from './store-revision.js';
 
 export const STORE_DIR = 'store';
 export const GREETINGS_BY_ID = 'greetings-by-id';
@@ -172,6 +173,7 @@ async function openStore(root, handle) {
         }
         const events = new EventEmitter();
         events.setMaxListeners(0);
+        countCommits(lib.store);
         const commit = lib.store.commit.bind(lib.store);
         lib.store.commit = async (/** @type {object[]} */ records) => {
             const done = await commit(records);
