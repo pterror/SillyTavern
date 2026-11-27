@@ -1359,7 +1359,7 @@ router.post('/message/swipe', validateAvatarUrlMiddleware, async function (reque
         }
         try {
             if (firstMessage || s?.parent === null) {
-                const added = await chats.addFirstMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: chat.writer?.() ?? null });
+                const added = await chats.addFirstMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: chat.writer?.() ?? null, keep: chat.session.actor().session ?? undefined });
                 return response.send({ ...added, ...await firstMessageStateForPage(request, chat) });
             }
             const [parent] = await chats.externalIds([(s?.parent)]);

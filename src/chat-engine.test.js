@@ -415,6 +415,24 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
+    test(`${kind}: keeps what a session with no place in the tree shows through an opening it adds`, async () => {
+        const store = await engine.Store.open(path.join(root, `engine-keep-shown-${kind}`));
+        const chats = await ChatEngine.open(store, ivyPeople);
+        const t = ivy.id;
+        const card = { greetings: [{ name: 'Ivy', is_user: false, is_system: false, mes: 'Greeting 1', extra: {} }], ids: [0], cards: [t], avatars: [ivy.avatar], epochs: [0], defaultAt: 0 };
+        const shown = async (/** @type {any} */ who) => {
+            const o = await chats.firstMessageSwipes({ tree: t, actor: who, card });
+            return o.swipes[o.default_index - o.offset]?.mes ?? null;
+        };
+        const other = { user: 'someone else', session: newSessionKey() };
+        assert.equal(await shown(actor), 'Greeting 1');
+        const opening = { name: 'Ivy', is_user: false, is_system: false, mes: 'Another greeting.', extra: { greeting_id: 0 } };
+        await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [opening], actor: { user: actor.user }, keep: actor.session });
+        assert.equal(await shown(actor), 'Greeting 1');
+        assert.equal(await shown(other), 'Another greeting.', 'a session with no place shows the tree\'s last opening');
+        await store.close();
+    });
+
     test(`${kind}: groups linked greetings under their card greeting at cutover`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-grouping-${kind}`));
         const greetings = [{ id: 5, text: 'Greeting 1' }];
