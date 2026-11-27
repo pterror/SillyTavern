@@ -182,9 +182,10 @@ export function lastPromptLineParts({
         parts.push({ text: name1 + ':', breakBefore: true });
     }
 
+    // A continued message is in the history with its own name already
     const isContinuingOnFirstMessage = chat.length === 1 && isContinue;
     if (!isInstruct && force_name2 && !isContinuingOnFirstMessage) {
-        parts.push({ text: (!isContinue || !(chat[chat.length - 1]?.is_user)) ? `${name2}:` : '', breakBefore: true });
+        parts.push({ text: isContinue ? '' : `${name2}:`, breakBefore: true });
     }
 
     return parts;
