@@ -103,7 +103,7 @@ function groupValue({ name1 = '', name2 = '', group, groupMembers, groupDisabled
  * @param {SubstituteParamsContext} context
  * @returns {import('../public/scripts/macros/engine/MacroEnv.types.js').MacroEnv}
  */
-function buildEnv(content, context) {
+export function buildEnv(content, context) {
     const { name1 = '', name2 = '', original, model = '', replaceCharacterCard = true, characterCard = {}, dynamicMacros, postProcessFn } = context;
     const chatMetadata = /** @type {Record<string, any> | undefined} */ (context.chatMetadata);
     const localVariables = chatMetadata ?? {};
