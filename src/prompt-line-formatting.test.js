@@ -189,6 +189,17 @@ assert.equal(
 assert.equal(
     modifyLastPromptLine('base', baseParams({
         isInstruct: false,
+        force_name2: true,
+        isContinue: true,
+        chat: [{ is_user: true }, { is_user: false }],
+    })),
+    'base\n',
+    'a continued character message has its name in the history already',
+);
+
+assert.equal(
+    modifyLastPromptLine('base', baseParams({
+        isInstruct: false,
         isImpersonate: false,
         force_name2: false,
         isContinue: false,
