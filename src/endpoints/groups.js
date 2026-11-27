@@ -16,6 +16,8 @@ import { requestStore, userStore } from '../user-stores.js';
 import { TYPE } from '../library-engine.js';
 import { requestSession, requireSessionHeader } from '../request-session.js';
 import { droppedOf, moveToChatNamed } from '../chat-request.js';
+import { groupTexts, textCounts } from '../text-token-counts.js';
+import { settingsContextOf } from '../settings-reads.js';
 
 export const router = express.Router();
 router.use(requireSessionHeader);
@@ -415,7 +417,11 @@ router.post('/save-partial', validateGroupIdBody, async (request, response) => {
     } catch (error) {
         return sendGroupSaveFailed(response, id, error);
     }
-    return response.send({ ok: true });
+    const counts = await textCounts(request.user.directories, settingsContextOf({ groupId: id }), groupTexts(safeProps)).catch((error) => {
+        console.error('Could not count the group\'s texts:', error);
+        return null;
+    });
+    return response.send({ ok: true, ...(counts ? { text_counts: counts } : {}) });
 });
 
 router.post('/members', validateGroupIdBody, async (request, response) => {

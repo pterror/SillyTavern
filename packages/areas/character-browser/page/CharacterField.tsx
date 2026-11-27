@@ -1,5 +1,7 @@
 import { For, Show, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from '@st/page/element';
+import { CountSlot } from '@st/page/text-box';
+import type { TextCount } from '@st/page/text-box';
 import { useUi } from '@st/page/context';
 import { Portal } from '@solidjs/web';
 
@@ -39,6 +41,7 @@ export type FieldPorts = {
     image(this: void, event: MouseEvent, element: HTMLElement): boolean;
     reader(this: void, host: HTMLElement, id: string): { show(text: string): void; stop(): void };
     editor(this: void, host: HTMLElement, id: string, text: string, at: number): FieldWidget;
+    count(this: void, host: HTMLElement, id: string): TextCount;
 };
 
 export function createCharacterField() {
@@ -79,6 +82,11 @@ export function CharacterFieldControls(props: Props) {
     );
     return (
         <>
+            <CountSlot
+                class="character_field_count"
+                count={(host) => props.old.count(host, props.config.id)}
+                text={() => view().body}
+            />
             <Show when={props.config.original}>
                 <Portal mount={props.config.originalHost ?? props.config.controls}>
                     <label

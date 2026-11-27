@@ -2,6 +2,13 @@ import { Show, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from './element.ts';
 import { useUi } from './context.ts';
 
+// The count of a shown text: `show` takes the text shown now and, from a view that carries one, the count of the text
+// it holds.
+export type TextCount = {
+    show(text: string, counted?: { text: string; count: number | null }): void;
+    stop(): void;
+};
+
 export type TextBoxPorts = {
     changed(this: void, text: string): void;
     editAt(this: void, event: MouseEvent, element: HTMLElement): number | null;
@@ -18,7 +25,41 @@ export type TextBoxPorts = {
         update(text: string): void;
         stop(): void;
     };
+    count(this: void, host: HTMLElement): TextCount;
 };
+
+type Counted = { text: string; count: number | null };
+
+// Where a text's count is drawn, the same while the text is read and while it is edited. `counted`: the count a view
+// carries of the text it holds.
+export function CountSlot(props: {
+    class: string;
+    count: (host: HTMLElement) => TextCount;
+    text: () => string;
+    counted?: () => Counted;
+}) {
+    let count: TextCount | undefined;
+    createEffect(
+        () => [props.text(), props.counted?.()] as const,
+        ([text, counted]) => {
+            count?.show(text, counted);
+        },
+    );
+    return (
+        <span
+            class={props.class}
+            ref={elementSetup<HTMLSpanElement>((host) => {
+                const made = props.count(host);
+                count = made;
+                made.show(props.text(), props.counted?.());
+                return () => {
+                    count = undefined;
+                    made.stop();
+                };
+            })}
+        />
+    );
+}
 
 export function createTextBox(initial: string) {
     const [text, setText] = createSignal(initial);
@@ -69,6 +110,7 @@ export function TextBox(props: Props) {
     return (
         <>
             <div class="text_box_bar">
+                <CountSlot class="text_box_count" count={props.old.count} text={props.state.text} />
                 <Show
                     when={editing() === null}
                     fallback={

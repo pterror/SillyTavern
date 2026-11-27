@@ -8,9 +8,13 @@ const { router: groupsRouter } = await import('./groups.js');
 
 const { convertedUser } = await import('../../tests/converted-user.fixture.js');
 
+const { writeAllSettings } = await import('../settings-store.js');
+const { textCountKey } = await import('../../public/scripts/text-count-key.js');
+
 const user = await convertedUser('st-groups-save-partial-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
+writeAllSettings(directories, { main_api: 'textgenerationwebui', power_user: { tokenizer: 1 }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
 
 function buildTestApp() {
     const app = express();
@@ -108,8 +112,9 @@ test('saves only auto_mode_delay', async () => {
 test('saves both generation mode template fields in one call', async () => {
     const id = 'group-templates';
     const fixture = await writeGroupFixture(id);
-    const { status: s1 } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode_join_prefix: '<PREFIX>' } });
+    const { status: s1, data: d1 } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode_join_prefix: '<PREFIX>' } });
     assert.equal(s1, 200);
+    assert.deepEqual(Object.keys(d1.text_counts.counts), [textCountKey('<PREFIX>')], 'the save answers with the count of the text it saved');
     const { status: s2 } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode_join_suffix: '<SUFFIX>' } });
     assert.equal(s2, 200);
     const onDisk = await readGroupFromDisk(id);

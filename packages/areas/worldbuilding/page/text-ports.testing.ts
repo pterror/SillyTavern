@@ -26,4 +26,5 @@ export const testTextPorts: TextPorts = (): TextBoxPorts => ({
             stop: () => field.remove(),
         };
     },
+    count: () => ({ show: () => {}, stop: () => {} }),
 });

@@ -16,6 +16,7 @@ const TOKEN_COUNTED_FIELDS = {
     '#system_prompt_textarea': character => String(character.data?.system_prompt || ''),
     '#post_history_instructions_textarea': character => String(character.data?.post_history_instructions || ''),
     '#depth_prompt_prompt': character => String(character.data?.extensions?.depth_prompt?.prompt ?? ''),
+    '#creator_notes_textarea': character => String(character.data?.creator_notes || character.creatorcomment || ''),
 };
 
 /**

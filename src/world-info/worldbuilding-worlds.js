@@ -42,6 +42,7 @@ const takenError = (/** @type {string} */ name) => `A world named "${name}" alre
  * @typedef {object} WorldPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
  * @property {BooksChanged} booksChanged
+ * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<number[] | null>} countTokens
  */
 
 /**
@@ -198,7 +199,7 @@ async function withFonts(lib, book, fonts) {
  * @param {WorldPortsWiring} wiring
  * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
  */
-export function worldbuildingWorldPorts({ libOf, booksChanged }) {
+export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
 
     /**
@@ -241,7 +242,8 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             const id = BigInt(book);
             const [entity] = await lib.entities([id]);
             const card = await cardBookOf(lib, entity);
-            const details = { picture: pictureOf(entity), description: descriptionOf(entity) };
+            const description = descriptionOf(entity);
+            const details = { picture: pictureOf(entity), description, descriptionTokens: description === '' ? 0 : (await countTokens(user, [description]))?.[0] ?? null };
             if (card !== null) {
                 const cameWith = { thing: String(card.character), text: card.characterName, labelKind: /** @type {const} */ ('name') };
                 return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), isGlobal: false, nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)), ...details, cameWith };

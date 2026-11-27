@@ -1,4 +1,5 @@
 import { boxText } from './chat-box-text.js';
+import { textCount } from './text-count.js';
 import { chatBoxLocalDrafts, guardedStorage } from './chat-box-local-drafts.js';
 import { sameOwner } from './chat-box-draft-owner.js';
 import { loadChatEditor } from './chat-text/editors.js';
@@ -42,7 +43,13 @@ import { tabToken } from './tab-session.js';
  * @property {string} label
  * @property {Parameters<typeof import('./chat-text/suggest.js').slashSuggestions>[0]} slashParser
  * @property {(text: string) => boolean} slashSuggestionsEnabled
+ * @property {(text: string) => Promise<{ count: number, tokenizer: unknown }>} countTokens the server's count of the
+ *   unsent text, which no request carries; never rejects
+ * @property {import('./macro-pill.js').Translate} t
  */
+
+/** How long typing pauses before the unsent text is counted, in milliseconds */
+const COUNT_AFTER_MS = 400;
 
 const localDrafts = chatBoxLocalDrafts(guardedStorage(() => globalThis.localStorage));
 
@@ -204,6 +211,9 @@ export async function initChatBox(dependencies) {
     window.addEventListener('pagehide', () => keepLeft());
     await loadChatEditor();
     const { chatBoxEditor } = await import('./chat-text/chat-box-editor.js');
+    const countHost = document.createElement('span');
+    countHost.className = 'chat_box_count';
+    const count = textCount(countHost, { t: dependencies.t, draft: { count: dependencies.countTokens, after: COUNT_AFTER_MS } });
     editor = chatBoxEditor({
         parent: page.element,
         text,
@@ -214,9 +224,12 @@ export async function initChatBox(dependencies) {
         slashParser: page.slashParser,
         slashSuggestionsEnabled: page.slashSuggestionsEnabled,
         maxHeight: '50dvh',
+        beside: countHost,
+        changed: count.show,
     });
     const view = editor.view;
     text.bind(() => view.state.doc.toString());
+    count.show(view.state.doc.toString());
     if (displayedPlaceholder) editor.placeholder(displayedPlaceholder);
 }
 

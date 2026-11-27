@@ -532,6 +532,7 @@ function world(
                 ...found,
                 nameSuggestion: suggestions.get(book) ?? null,
                 description: descriptions.get(book) ?? '',
+                descriptionTokens: null,
                 cameWith: book === cardBook.id ? named('42', 'Rhea') : null,
             };
         },
@@ -1074,6 +1075,7 @@ test('opens a world with its overview, kinds and last change', async () => {
             marked: 0,
         },
         description: '',
+        descriptionTokens: null,
         inCurrentChat: false,
         cameWith: null,
     });
@@ -1261,6 +1263,7 @@ test('creates and opens a named world and rejects a taken name', async () => {
         picture: null,
         nameSuggestion: null,
         description: '',
+        descriptionTokens: null,
         inCurrentChat: false,
         cameWith: null,
     });

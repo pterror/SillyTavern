@@ -52,6 +52,7 @@ function mount() {
                             editAt: () => 0,
                             reader: () => ({ show() {}, stop() {} }),
                             editor: () => ({ update() {}, stop }),
+                            count: () => ({ show() {}, stop() {} }),
                         },
                     }}
                 />

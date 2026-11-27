@@ -5664,29 +5664,31 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0.45;
 }
 
-/* The count keeps its size whatever it shows, so the toolbar beside it is laid out the same whatever the count is. */
+/* The chat box's count keeps its size whatever it shows, so the toolbar beside it is laid out the same whatever the count
+ * is. */
 .chat-editor-bar {
     display: flex;
     align-items: flex-start;
     gap: 2px;
 }
 
-.chat-editor-toolbar {
+.chat-editor-bar > .chat-editor-toolbar {
     flex: 1 1 0;
     min-width: 0;
+}
+
+.chat-editor-toolbar {
     display: flex;
     flex-wrap: wrap;
     gap: 2px;
     min-height: calc(var(--mainFontSize) * 2);
 }
 
-.chat-editor-count {
-    flex: none;
+/* A text's count keeps one size whatever it shows, so nothing beside it moves as it changes. */
+.token-count {
+    display: inline-block;
     box-sizing: border-box;
-    inline-size: 9em;
-    block-size: calc(var(--mainFontSize) * 2);
-    line-height: calc(var(--mainFontSize) * 2);
-    padding-inline-end: 0.3em;
+    inline-size: 7ch;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -5694,10 +5696,38 @@ input[type="range"]::-webkit-slider-thumb {
     font-size: calc(var(--mainFontSize) * 0.8);
     font-variant-numeric: tabular-nums;
     opacity: 0.7;
+    vertical-align: baseline;
 }
 
-.chat-editor-count[aria-busy="true"] {
+.token-count[aria-busy] {
     opacity: 0.4;
+}
+
+.mes .tokenCounterDisplay .token-count {
+    inline-size: 100%;
+    text-align: center;
+    font-size: inherit;
+    opacity: 1;
+}
+
+.mes .tokenCounterDisplay .token-count[aria-busy] {
+    opacity: 0.6;
+}
+
+.chat_box_count {
+    flex: none;
+    line-height: calc(var(--mainFontSize) * 2);
+    padding-inline-end: 0.3em;
+}
+
+.text_box_count,
+.expanded_text_count {
+    margin-inline-end: auto;
+}
+
+.wb-text-count {
+    display: block;
+    text-align: end;
 }
 
 .chat-editor-toolbar button {
