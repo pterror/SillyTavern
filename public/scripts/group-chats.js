@@ -65,13 +65,13 @@ import {
     createLazyFields,
     animation_duration,
     shouldAutoContinue,
-    chatElement,
     ensureMessageMediaIsArray,
     requestChatOpen,
     takeOpenedChat,
     chatOpenAsk,
     chatOpenRejected,
     _snapshotMessages,
+    removeMessageElements,
 } from '../script.js';
 import { getCharacters, printCharactersDebounced, queryWithSortFallback } from './character-list.js';
 import { chat, chat_metadata } from './chat-state.js';
@@ -487,7 +487,7 @@ async function openGroupConversation(groupId, { chat: requested = null, makeCurr
 
     chat.splice(0, chat.length, ...data);
     chat.forEach(ensureMessageMediaIsArray);
-    chatElement.find('.mes').remove();
+    removeMessageElements();
     await takeFirstMessageSwipes({ group_id: groupId }, openedChat, { render: false });
     await printMessages();
     if (!data.length && chat.length === 1) {
