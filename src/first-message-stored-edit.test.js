@@ -27,17 +27,19 @@ test('matches fresh projections with stored edit deltas', async () => {
         const view = firstMessageView(state, page);
         assert.equal(view.kind, 'show');
         let first = view.message;
+        let edited = sent.node_ids[0];
         for (const text of ['Changed', 'Other', 'Again', 'Hello', 'Hello']) {
             const swipes = chats.firstMessageSwipes;
             chats.firstMessageSwipes = () => { throw Error('full opening projection during edit'); };
             let result;
             try {
                 result = await chats.editMessages({ tree, treeSpeaker: speaker, actor,
-                    edits: [{ node_id: sent.node_ids[0], patch: { mes: text }, finished: true }] });
+                    edits: [{ node_id: edited, patch: { mes: text }, finished: true }] });
             } finally { chats.firstMessageSwipes = swipes; }
             assert.equal(result.rejected.length, 0);
             if (result.sameTextSwipes.length) {
                 assert.equal(result.first_message_edit, undefined);
+                edited = result.sameTextSwipes[0].same.node_id;
                 state = await firstMessageState({ store: user.store, tree, actor });
                 const reshown = firstMessageView(state, page);
                 assert.equal(reshown.kind, 'show');
@@ -67,7 +69,7 @@ test('matches fresh projections with stored edit deltas', async () => {
         assert.equal(nextView.kind, 'show');
         first = nextView.message;
         const batch = await chats.editMessages({ tree, treeSpeaker: speaker, actor, edits: [
-            { node_id: sent.node_ids[0], patch: { mes: 'Batch one' }, finished: true },
+            { node_id: edited, patch: { mes: 'Batch one' }, finished: true },
             { node_id: more.node_ids[0], patch: { mes: 'Batch two' }, finished: true },
         ] });
         assert.equal(batch.first_message_edit.moves.length, 2);
@@ -78,7 +80,7 @@ test('matches fresh projections with stored edit deltas', async () => {
         assert.deepEqual(firstMessageView(projected, { ...page, first }), firstMessageView(refreshed, { ...page, first }));
         // Missing pages remain holes; the edited roots supply their own content.
         const sparse = structuredClone(first);
-        const hidden = sparse.swipe_info.findIndex(info => info?.node_id === sent.node_ids[0]);
+        const hidden = sparse.swipe_info.findIndex(info => info?.node_id === edited);
         sparse.swipes[hidden] = null;
         sparse.swipe_info[hidden] = null;
         assert.deepEqual(firstMessageStoredEdit(state.first_message_layout, sparse, batch.first_message_edit, nodeId), projected);

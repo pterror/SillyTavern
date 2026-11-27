@@ -403,3 +403,31 @@ test('returns affected greeting groups for stored message edits', async () => {
     assert.ok(Array.isArray(refresh.first_message_layout));
     assert.ok(refresh.first_message_swipes);
 });
+
+test('refuses an edit to another swipe\'s text while a reply is pending, and merges it once finished', async () => {
+    const avatar = 'PendingMerge.png';
+    await writeCharacter(avatar, 'PendingMerge', 'Hello');
+    const tab = await saveWholeChat({ avatar }, 'pending-merge', [
+        { chat_metadata: {} }, message('Hello'), { ...message('Question'), is_user: true }, message('A'),
+    ]);
+    const opened = await open({ avatar_url: avatar, chat: 'pending-merge' }, tab);
+    assert.equal(opened.status, 200);
+    const [, , reply] = opened.body.messages;
+    const post = async (/** @type {string} */ route, /** @type {object} */ body) => {
+        const response = await fetch(`${base}/api/chats/${route}`, { method: 'POST',
+            headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab },
+            body: JSON.stringify({ avatar_url: avatar, ...body }) });
+        return { status: response.status, body: await response.json() };
+    };
+    const [made] = (await post('message/swipe', { sibling_node_id: reply.node_id, contents: [message('B')] })).body.node_ids;
+    const swipes = async () => (await post('swipes', { node_id: reply.node_id })).body.swipes.map((/** @type {any} */ s) => s.mes);
+    assert.deepEqual(await swipes(), ['A', 'B']);
+
+    const pending = await post('message/edit', { node_id: made, patch: { mes: 'A' }, reply_pending: true });
+    assert.deepEqual([pending.status, pending.body.same], [409, { node_id: reply.node_id }]);
+    assert.deepEqual(await swipes(), ['A', 'B']);
+
+    const finished = await post('message/edit', { node_id: made, patch: { mes: 'A' } });
+    assert.deepEqual([finished.status, finished.body.sameSwipe.same], [200, { node_id: reply.node_id }]);
+    assert.deepEqual(await swipes(), ['A']);
+});

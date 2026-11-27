@@ -304,7 +304,7 @@ test.describe('first message edited to a card greeting', () => {
         ]);
     });
 
-    test('moves a stored first message to the matching greeting', async ({ page }) => {
+    test('merges a stored first message into the matching greeting', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupeStored-${s}`, g);
@@ -314,11 +314,10 @@ test.describe('first message edited to a card greeting', () => {
         await editFirstMessage(page, g[1]);
         await expect.poll(async () => (await firstMessage(page)).node_id.startsWith('card:'), { timeout: 10000 }).toBe(true);
         expect((await firstMessage(page)).mes).toBe(g[1]);
-        expect((await firstMessage(page)).swipes).toEqual([g[0], `Own ${s}`, g[1], g[2]]);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 3');
+        expect((await firstMessage(page)).swipes).toEqual(g);
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedFirstMessages(page, avatar)).toEqual([
             { stored: false, mes: g[0] },
-            { stored: true, mes: `Own ${s}` },
             { stored: false, mes: g[1] },
             { stored: false, mes: g[2] },
         ]);
@@ -355,11 +354,10 @@ test.describe('first message edited to a card greeting', () => {
         const held = (await firstMessage(page)).node_id;
         expect(held.startsWith('card:')).toBe(false);
         await expect.poll(texts, { timeout: 10000 }).toEqual([g[1], ...conversation]);
-        expect((await firstMessage(page)).swipes).toEqual([g[0], own, g[1], g[2]]);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 3');
+        expect((await firstMessage(page)).swipes).toEqual(g);
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedFirstMessages(page, avatar)).toEqual([
             { stored: false, mes: g[0] },
-            { stored: true, mes: own },
             { stored: true, mes: g[1] },
             { stored: false, mes: g[2] },
         ]);
