@@ -286,7 +286,8 @@ test.describe('character list becoming visible', () => {
         await awaitAppReady(page);
         await openCharacterManagementDrawer(page);
         await expect.poll(() => listShowing(page)).toBe(true);
-        await waitForQuiet(log);
+        // The mocked stream ends after its session frame, so the page reconnects once and syncs after the debounce
+        await waitForQuiet(log, CHANGE_DEBOUNCE_TIMEOUT_MS);
     });
 
     async function coverList(page) {
