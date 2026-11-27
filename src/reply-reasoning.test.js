@@ -3,8 +3,8 @@ import { describe, test } from 'node:test';
 
 
 const { cleanUpReply, trimToEndSentence } = await import('./reply-cleanup.js');
-const { finishReply, splitReasoningBlock, noteReplyReasoning, noteReplyText, extractReasoningFromData, extractReasoningSignatureFromData } = await import('./reply-reasoning.js');
-const { reasoningOf } = await import('../public/scripts/reasoning-block.js');
+const { finishReply, finishUnstoredReply, splitImportedReasoning, noteReplyReasoning, noteReplyText, extractReasoningFromData, extractReasoningSignatureFromData } = await import('./reply-reasoning.js');
+const { reasoningOf, splitReasoningBlock } = await import('../public/scripts/reasoning-block.js');
 
 /** @returns {import('./reply-reasoning.js').ReplyFinishSettings} */
 function settings(overrides = {}) {
@@ -32,14 +32,14 @@ describe('splitReasoningBlock', () => {
     const s = { prefix: '<think>', suffix: '</think>', trimSpaces: true };
 
     test('splits a block at the start after whitespace', () => {
-        assert.deepEqual(splitReasoningBlock('\n<think>\nplan\n</think>\n\nHello', s, false), { reasoning: 'plan', content: 'Hello' });
+        assert.deepEqual(splitReasoningBlock('\n<think>\nplan\n</think>\n\nHello', s), { reasoning: 'plan', content: 'Hello' });
     });
 
     test('splits mixed-case tags complete or streamed', () => {
         for (const streamed of [false, true]) {
-            assert.deepEqual(splitReasoningBlock('<THINK>Plan</ThInK>Answer', s, streamed), { reasoning: 'Plan', content: 'Answer' });
+            assert.deepEqual(splitReasoningBlock('<THINK>Plan</ThInK>Answer', s, { streamed }), { reasoning: 'Plan', content: 'Answer' });
         }
-        assert.deepEqual(splitReasoningBlock('<ThInK>Plan', s, true), { reasoning: 'Plan', content: '' });
+        assert.deepEqual(splitReasoningBlock('<ThInK>Plan', s, { streamed: true }), { reasoning: 'Plan', content: '' });
         const p = pending();
         noteReplyText(p, '<THINK>Plan</Th');
         noteReplyText(p, '<THINK>Plan</ThInK>Answer');
@@ -50,22 +50,26 @@ describe('splitReasoningBlock', () => {
     });
 
     test('does not split a block that is not at the start', () => {
-        assert.equal(splitReasoningBlock('Hi <think>x</think> there', s, false), null);
+        assert.equal(splitReasoningBlock('Hi <think>x</think> there', s), null);
+    });
+
+    test('splits the first block anywhere when not strict', () => {
+        assert.deepEqual(splitReasoningBlock('Hi <think>x</think> there', s, { strict: false }), { reasoning: 'x', content: 'Hi  there' });
     });
 
     test('treats an unclosed block as reasoning only when streamed', () => {
-        assert.equal(splitReasoningBlock('<think>still thinking', s, false), null);
-        assert.deepEqual(splitReasoningBlock('<think>still thinking', s, true), { reasoning: 'still thinking', content: '' });
+        assert.equal(splitReasoningBlock('<think>still thinking', s), null);
+        assert.deepEqual(splitReasoningBlock('<think>still thinking', s, { streamed: true }), { reasoning: 'still thinking', content: '' });
     });
 
     test('matches a custom prefix and suffix literally', () => {
         const custom = { prefix: '<|channel>thought', suffix: '<channel|>', trimSpaces: true };
-        assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom, false), { reasoning: 'weighing it', content: 'Answer.' });
-        assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom, true), { reasoning: 'weighing it', content: 'Answer.' });
+        assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom), { reasoning: 'weighing it', content: 'Answer.' });
+        assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom, { streamed: true }), { reasoning: 'weighing it', content: 'Answer.' });
     });
 
     test('keeps spaces with trim_spaces off', () => {
-        assert.deepEqual(splitReasoningBlock('<think> a </think> b ', { ...s, trimSpaces: false }, false), { reasoning: ' a ', content: ' b ' });
+        assert.deepEqual(splitReasoningBlock('<think> a </think> b ', { ...s, trimSpaces: false }), { reasoning: ' a ', content: ' b ' });
     });
 });
 
@@ -184,6 +188,61 @@ describe('finishReply', () => {
     test('stores the text as generated without settings', () => {
         const finished = finishReply({ isContinue: false }, ' <think>x</think>y ');
         assert.equal(finished.mes, ' <think>x</think>y ');
+    });
+});
+
+describe('finishUnstoredReply', () => {
+    test('splits the block off with auto-parse on', () => {
+        const finished = finishUnstoredReply({ finish: { autoParse: true, prefix: '<think>', suffix: '</think>', trimSpaces: true } }, '<think>plan</think> Go north.');
+        assert.deepEqual(finished, { mes: 'Go north.', extra: { reasoning: 'plan', reasoning_type: 'parsed' } });
+    });
+
+    test('leaves the text as generated with auto-parse off', () => {
+        const finished = finishUnstoredReply({ finish: { autoParse: false, prefix: '<think>', suffix: '</think>', trimSpaces: true } }, '<think>plan</think> Go north.');
+        assert.deepEqual(finished, { mes: '<think>plan</think> Go north.', extra: {} });
+    });
+
+    test('leaves an unclosed block in the text, streamed too', () => {
+        const pending = { finish: { autoParse: true, prefix: '<think>', suffix: '</think>', trimSpaces: true } };
+        noteReplyText(pending, '<think>still');
+        assert.deepEqual(finishUnstoredReply(pending, '<think>still'), { mes: '<think>still', extra: {} });
+    });
+});
+
+describe('splitImportedReasoning', () => {
+    const format = { autoParse: true, prefix: '<think>', suffix: '</think>', trimSpaces: true };
+
+    test('splits character messages, not user messages or those holding reasoning', () => {
+        const messages = [
+            { name: 'User', is_user: true, mes: '<think>mine</think>Hi.', extra: {} },
+            { name: 'Bot', is_user: false, mes: '<think>plan</think>Hello.', extra: { api: 'x' } },
+            { name: 'Bot', is_user: false, mes: '<think>kept</think>Inline.', extra: { reasoning: 'own', reasoning_type: 'parsed' } },
+        ];
+        const split = splitImportedReasoning(messages, format);
+        assert.equal(split[0], messages[0]);
+        assert.deepEqual(split[1], { name: 'Bot', is_user: false, mes: 'Hello.', extra: { api: 'x', reasoning: 'plan', reasoning_type: 'parsed' } });
+        assert.equal(split[2], messages[2]);
+    });
+
+    test('splits each swipe into its own swipe_info extra', () => {
+        const message = {
+            name: 'Bot', is_user: false, mes: '<think>b</think>Second.', swipe_id: 1, extra: {},
+            swipes: ['<think>a</think>First.', '<think>b</think>Second.', 'Third.'],
+            swipe_info: [{ send_date: 1, extra: {} }, { send_date: 2, extra: {} }],
+        };
+        const [split] = splitImportedReasoning([message], format);
+        assert.equal(split.mes, 'Second.');
+        assert.deepEqual(split.swipes, ['First.', 'Second.', 'Third.']);
+        assert.deepEqual(split.swipe_info, [
+            { send_date: 1, extra: { reasoning: 'a', reasoning_type: 'parsed' } },
+            { send_date: 2, extra: { reasoning: 'b', reasoning_type: 'parsed' } },
+        ]);
+        assert.deepEqual(split.extra, {}, 'the message\'s own extra, which every swipe without its own entry is read with, is left alone');
+    });
+
+    test('leaves the messages as they are with auto-parse off', () => {
+        const messages = [{ name: 'Bot', is_user: false, mes: '<think>plan</think>Hello.', extra: {} }];
+        assert.equal(splitImportedReasoning(messages, { ...format, autoParse: false }), messages);
     });
 });
 

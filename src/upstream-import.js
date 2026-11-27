@@ -5,6 +5,7 @@ import writeFileAtomic from 'write-file-atomic';
 
 import { parseChatFile } from './chat-header.js';
 import { newSessionKey } from './chat-engine.js';
+import { readReasoningFormat, splitImportedReasoning } from './reply-reasoning.js';
 import { normalizeGroupRecord, storedGroup } from './group-id.js';
 import { TYPE } from './library-engine.js';
 import { importImageFiles } from './image-entities.js';
@@ -164,8 +165,9 @@ async function runImport(store, directories) {
      * @param {import('./chat-codec.js').Speaker | null} treeSpeaker
      * @param {string} name
      * @param {'chats' | 'groupChats'} kind
+     * @param {{avatar?: string, groupId?: string}} owner
      */
-    const importChatFile = async (file, tree, treeSpeaker, name, kind) => {
+    const importChatFile = async (file, tree, treeSpeaker, name, kind, owner) => {
         const where = rel(file);
         if (map.chats[where]) {
             report.present.push({ file: where, why: `imported before, as ${map.chats[where]}` });
@@ -182,8 +184,9 @@ async function runImport(store, directories) {
             return;
         }
         const header = /** @type {Record<string, any> | null} */ (parsed.header);
+        const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), readReasoningFormat(directories, owner));
         const imported = await store.chats.importChat({
-            tree, treeSpeaker, name, messages: /** @type {Record<string, any>[]} */ (parsed.messages), metadata: header?.chat_metadata, actor,
+            tree, treeSpeaker, name, messages, metadata: header?.chat_metadata, actor,
         });
         if (!imported.ok) {
             report.notImported.push({ file: where, why: `the chat couldn't be stored (${imported.reason})` });
@@ -207,7 +210,7 @@ async function runImport(store, directories) {
         const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
         for (const file of files) {
             try {
-                await importChatFile(file, tree, treeSpeaker, path.parse(file).name, 'chats');
+                await importChatFile(file, tree, treeSpeaker, path.parse(file).name, 'chats', { avatar });
             } catch (err) {
                 report.notImported.push({ file: rel(file), why: messageOf(err) });
             }
@@ -227,7 +230,7 @@ async function runImport(store, directories) {
                 report.notImported.push({ file: rel(file), why: group === undefined ? 'no group lists this chat' : `group ${group} isn't in the store` });
                 continue;
             }
-            await importChatFile(file, tree, null, id, 'groupChats');
+            await importChatFile(file, tree, null, id, 'groupChats', { groupId: group });
         } catch (err) {
             report.notImported.push({ file: rel(file), why: messageOf(err) });
         }

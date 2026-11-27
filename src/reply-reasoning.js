@@ -2,7 +2,7 @@ import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
 import { substituteParams } from './macro-substitution.js';
 import { cleanUpReply } from './reply-cleanup.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { ReasoningType, reasoningOf, withReasoning } from '../public/scripts/reasoning-block.js';
+import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from '../public/scripts/reasoning-block.js';
 import { continuedText } from '../public/scripts/continued-text.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 
@@ -46,7 +46,6 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
     /** @type {any} */
     const settings = readSettingsFor(directories, settingsContextOf({ avatar, groupId }), paths);
     const powerUser = settings.power_user ?? {};
-    const reasoning = powerUser.reasoning ?? {};
     const macroContext = { name1, name2 };
 
     /** @type {string[]} */
@@ -68,18 +67,15 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
     }
     const context = powerUser.context ?? {};
 
-    const prefix = typeof reasoning.prefix === 'string' ? reasoning.prefix : '<think>';
+    const format = reasoningFormatOf(powerUser);
     const userPromptBias = typeof powerUser.user_prompt_bias === 'string' ? powerUser.user_prompt_bias : '';
     return {
         mainApi,
         source,
         showThoughts: settings['oai_settings.show_thoughts'] !== false,
         hiddenReasoningModel: mainApi === 'openai' && typeof model === 'string' && HIDDEN_REASONING_MODELS.some(name => model.startsWith(name)),
-        autoParse: Boolean(reasoning.auto_parse),
-        prefix,
-        suffix: typeof reasoning.suffix === 'string' ? reasoning.suffix : '</think>',
-        promptPrefix: substituteParams(prefix, macroContext),
-        trimSpaces: powerUser.trim_spaces !== false,
+        ...format,
+        promptPrefix: substituteParams(format.prefix, macroContext),
         replyBias: userPromptBias.length ? substituteParams(userPromptBias, macroContext) : '',
         continuePostfix: mainApi === 'openai' ? String(chatCompletionSettingsWithDefaults({ continue_postfix: settings['oai_settings.continue_postfix'] }).continue_postfix ?? '') : '',
         macroContext,
@@ -173,41 +169,12 @@ export function extractReasoningSignatureFromData(data, { mainApi, source }) {
     return null;
 }
 
-/** @param {string} string */
-function escapeRegex(string) {
-    return string.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
-}
-
 /**
  * @param {string} text
  * @param {boolean} trimSpaces
  */
 function trimIf(text, trimSpaces) {
     return trimSpaces ? text.trim() : text;
-}
-
-/**
- * @param {string} text
- * @param {{prefix: string, suffix: string, trimSpaces: boolean}} settings
- * @param {boolean} streamed
- * @returns {{reasoning: string, content: string}|null}
- */
-export function splitReasoningBlock(text, { prefix, suffix, trimSpaces }, streamed) {
-    if (!prefix || !suffix || typeof text !== 'string') return null;
-    if (streamed && text.toLowerCase().startsWith(prefix.toLowerCase()) && text.length > prefix.length) {
-        const rest = text.slice(prefix.length);
-        const end = rest.toLowerCase().indexOf(suffix.toLowerCase());
-        if (end < 0) return { reasoning: trimIf(rest, trimSpaces), content: '' };
-        return { reasoning: trimIf(rest.slice(0, end), trimSpaces), content: trimIf(rest.slice(end + suffix.length), trimSpaces) };
-    }
-    const regex = new RegExp(`^\\s*?${escapeRegex(prefix)}(.*?)${escapeRegex(suffix)}`, 'si');
-    let reasoning = null;
-    const content = text.replace(regex, (_match, captured) => {
-        reasoning = captured;
-        return '';
-    });
-    if (reasoning === null) return null;
-    return { reasoning: trimIf(reasoning, trimSpaces), content: trimIf(content, trimSpaces) };
 }
 
 /**
@@ -345,7 +312,7 @@ export function finishReply(pending, generatedText, completion = {}) {
         }
         if (pending.isContinue && continuedPrefix) mes = mes.slice(continuedPrefix.length);
     } else if (settings.autoParse && (anchorReasoning === null || continuedPrefix)) {
-        const block = splitReasoningBlock(mes, settings, streamed || Boolean(continuedPrefix));
+        const block = splitReasoningBlock(mes, settings, { streamed: streamed || Boolean(continuedPrefix) });
         if (block) {
             mes = block.content;
             extra = withReasoning(extra, block.reasoning, ReasoningType.Parsed);
@@ -363,4 +330,109 @@ export function finishReply(pending, generatedText, completion = {}) {
     }
 
     return { mes, extra };
+}
+
+/**
+ * A reply that isn't stored (an impersonation, a quiet or a raw generation), its reasoning block split off its text
+ * with auto-parse on; an unclosed block is left in the text, streamed or not.
+ * @param {{finish?: ReasoningFormat}} pending
+ * @param {string} generatedText
+ * @returns {{mes: string, extra: {reasoning?: string, reasoning_type?: string}}}
+ */
+export function finishUnstoredReply(pending, generatedText) {
+    const settings = pending.finish;
+    const block = settings?.autoParse ? splitReasoningBlock(generatedText, settings) : null;
+    if (!block) return { mes: generatedText, extra: {} };
+    return { mes: block.content, extra: withReasoning({}, block.reasoning, ReasoningType.Parsed) };
+}
+
+/**
+ * @typedef {{autoParse: boolean, prefix: string, suffix: string, trimSpaces: boolean}} ReasoningFormat
+ */
+
+/**
+ * The reasoning format the owner's settings split stored text with.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {{avatar?: string|null, groupId?: string|null}} owner
+ * @returns {ReasoningFormat}
+ */
+export function readReasoningFormat(directories, { avatar = null, groupId = null }) {
+    /** @type {any} */
+    const settings = readSettingsFor(directories, settingsContextOf({ avatar, groupId }), ['power_user']);
+    return reasoningFormatOf(settings.power_user ?? {});
+}
+
+/**
+ * @param {any} powerUser
+ * @returns {ReasoningFormat}
+ */
+function reasoningFormatOf(powerUser) {
+    const reasoning = powerUser.reasoning ?? {};
+    return {
+        autoParse: Boolean(reasoning.auto_parse),
+        prefix: typeof reasoning.prefix === 'string' ? reasoning.prefix : '<think>',
+        suffix: typeof reasoning.suffix === 'string' ? reasoning.suffix : '</think>',
+        trimSpaces: powerUser.trim_spaces !== false,
+    };
+}
+
+/**
+ * Messages of a chat being imported, each character message's and swipe's reasoning block split off its text into
+ * its `extra` with auto-parse on. A text whose `extra` holds reasoning already is left as it is.
+ * @template {Record<string, any>} T
+ * @param {T[]} messages upstream's chat format
+ * @param {ReasoningFormat} format
+ * @returns {T[]}
+ */
+export function splitImportedReasoning(messages, format) {
+    if (!format.autoParse) return messages;
+    return messages.map(message => splitMessageReasoning(message, format));
+}
+
+/**
+ * @param {unknown} extra
+ * @returns {Record<string, any>}
+ */
+function extraOf(extra) {
+    return extra && typeof extra === 'object' ? /** @type {Record<string, any>} */ (extra) : {};
+}
+
+/**
+ * A message's texts as the store reads them: the message's own, or each swipe's, whose `extra` is the message's with
+ * its swipe_info entry's over it.
+ * @template {Record<string, any>} T
+ * @param {T} message
+ * @param {ReasoningFormat} format
+ * @returns {T}
+ */
+function splitMessageReasoning(message, format) {
+    if (!message || typeof message !== 'object') return message;
+    const swipes = Array.isArray(message.swipes) && message.swipes.length ? message.swipes : null;
+    if (!swipes) {
+        if (message.is_user || typeof message.mes !== 'string' || reasoningOf(message.extra) !== null) return message;
+        const block = splitReasoningBlock(message.mes, format);
+        return block ? /** @type {T} */ ({ ...message, mes: block.content, extra: withReasoning(extraOf(message.extra), block.reasoning, ReasoningType.Parsed) }) : message;
+    }
+    const selected = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    const info = Array.isArray(message.swipe_info) ? message.swipe_info : [];
+    const defaultIsUser = message.swipe_speaker_default ? Boolean(message.swipe_speaker_default.is_user) : Boolean(message.is_user);
+    /** @type {any[] | null} */
+    let nextSwipes = null;
+    /** @type {any[] | null} */
+    let nextInfo = null;
+    let mes = message.mes;
+    for (let i = 0; i < swipes.length; i++) {
+        const entry = info[i] && typeof info[i] === 'object' ? info[i] : null;
+        const isUser = entry && entry.is_user !== undefined ? Boolean(entry.is_user) : defaultIsUser;
+        const text = i === selected && typeof message.mes === 'string' ? message.mes : swipes[i];
+        if (isUser || typeof text !== 'string' || reasoningOf({ ...extraOf(message.extra), ...extraOf(entry?.extra) }) !== null) continue;
+        const block = splitReasoningBlock(text, format);
+        if (!block) continue;
+        nextSwipes ??= [...swipes];
+        nextInfo ??= [...info];
+        nextSwipes[i] = block.content;
+        nextInfo[i] = { ...(entry ?? {}), extra: withReasoning(extraOf(entry?.extra), block.reasoning, ReasoningType.Parsed) };
+        if (i === selected) mes = block.content;
+    }
+    return nextSwipes ? /** @type {T} */ ({ ...message, mes, swipes: nextSwipes, swipe_info: nextInfo }) : message;
 }

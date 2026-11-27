@@ -14,8 +14,8 @@ import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
 import { storeUserMessage, withStoredMessages } from '../stored-messages.js';
 import { readCardContent } from './characters.js';
 import { getGroupsByIds } from './groups.js';
-import { attachStoredReply, persistAssistantReply } from '../assistant-reply-persist.js';
-import { readReplyFinishSettings } from '../reply-reasoning.js';
+import { attachStoredReply, persistAssistantReply, unstoredReply } from '../assistant-reply-persist.js';
+import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
@@ -311,7 +311,7 @@ export async function novelRawRequest(directories, { request, settingsContext, p
 export const generateNovel = withGenerationStop(async function (req, res) {
     if (!req.body) return res.sendStatus(400);
 
-    let pendingAssistantPersist = null;
+    let pendingAssistantPersist = res.locals.unstoredReply ?? null;
     /** @type {Array<{kind: string, key: string, message: string, entries?: string[]}>} */
     const warnings = [];
     /** @type {import('../token-count-store.js').PendingTokenRows | null} */
@@ -376,6 +376,8 @@ export const generateNovel = withGenerationStop(async function (req, res) {
                 }),
             };
             chat.session.actor();
+        } else {
+            pendingAssistantPersist = unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
         }
 
         req.body = built.params;

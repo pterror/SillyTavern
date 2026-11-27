@@ -1,7 +1,8 @@
 import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
 import { generationEntryOf, handleGenerationDiscard, handleGenerationStop, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
-import { retryPersistReply, storedReplyRemover } from '../assistant-reply-persist.js';
+import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
+import { readReasoningFormat } from '../reply-reasoning.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { buildRawActionChatCompletionRequest, chatCompletionParameters, generateChatCompletion } from './backends/chat-completions.js';
 import { buildRawActionTextCompletionRequest, generateTextCompletion, textgenRawRequest } from './backends/text-completions.js';
@@ -189,6 +190,7 @@ router.post('/raw', applyCarriedSettings, async function (request, response) {
         const made = await RAW_REQUESTS[api](directories, { request, settingsContext, prompt, macroContext, responseLength, jsonSchema: body.json_schema ?? null });
         writeBack(directories, made.tokenCountRows).catch(error => console.error('Failed to store token counts:', error));
         request.body = made.body;
+        response.locals.unstoredReply = unstoredReply(readReasoningFormat(directories, { avatar, groupId }));
         return GENERATORS[api](request, response);
     } catch (error) {
         console.error('Could not make the raw generation:', error);

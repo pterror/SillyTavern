@@ -5,8 +5,8 @@ import { readSecret, SECRET_KEYS } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
 import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
 import { storeUserMessage } from '../stored-messages.js';
-import { persistAssistantReply } from '../assistant-reply-persist.js';
-import { readReplyFinishSettings } from '../reply-reasoning.js';
+import { persistAssistantReply, unstoredReply } from '../assistant-reply-persist.js';
+import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
 import { startItemizing } from '../prompt-itemization.js';
 import { setSessionHeaders, chatContext } from '../chat-request.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
@@ -260,7 +260,7 @@ async function buildRawActionHordePayload(request, response) {
             countText: built.countText,
             finish: await readReplyFinishSettings(directories, { mainApi: 'koboldhorde', avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2 }),
         }
-        : null;
+        : unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
 
     const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, settingsContextOf({ avatar: characterAvatar, groupId, chat, nodeId }), ['horde_settings']);
     return { body: hordeJobOf(built.params.prompt, built.params, hordeSettings), rawActionPersist };
@@ -406,7 +406,7 @@ async function streamHordeGeneration({ response, jobId, agent, rawActionPersist,
  * An AI Horde generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
  */
 export const generateHorde = withGenerationStop(async (request, response) => {
-    let rawActionPersist = null;
+    let rawActionPersist = response.locals.unstoredReply ?? null;
     /** @type {Array<{kind: string, key: string, message: string, entries?: string[]}>} */
     const warnings = [];
     if (request.body.owner_id && (request.body.character_avatar || request.body.group_id)) {

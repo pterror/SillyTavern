@@ -71,8 +71,8 @@ import { buildChatCompletionPrompt } from '../../prompt/chat-prompt.js';
 import { generateTurnOf } from '../../page-writes.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
-import { attachStoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
-import { noteReplyReasoning, noteReplyText, readReplyFinishSettings } from '../../reply-reasoning.js';
+import { attachStoredReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
+import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
 import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
@@ -255,7 +255,7 @@ async function sendClaudeRequest(request, response, persist, warnings = null, on
         const controller = stoppableController(response);
         request.socket.removeAllListeners('close');
         request.socket.on('close', function () {
-            if (persist) return;
+            if (isStoredReply(persist)) return;
             controller.abort();
         });
         const additionalHeaders = {};
@@ -704,7 +704,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
         const controller = stoppableController(response);
         request.socket.removeAllListeners('close');
         request.socket.on('close', function () {
-            if (persist) return;
+            if (isStoredReply(persist)) return;
             controller.abort();
         });
 
@@ -862,7 +862,7 @@ async function sendAI21Request(request, response, persist, warnings = null, onDi
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
     // Hack to support JSON schema
@@ -963,7 +963,7 @@ async function sendMistralAIRequest(request, response, persist, warnings = null,
         const controller = stoppableController(response);
         request.socket.removeAllListeners('close');
         request.socket.on('close', function () {
-            if (persist) return;
+            if (isStoredReply(persist)) return;
             controller.abort();
         });
 
@@ -1070,7 +1070,7 @@ async function sendCohereRequest(request, response, persist, warnings = null, on
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1207,7 +1207,7 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1341,7 +1341,7 @@ async function sendXaiRequest(request, response, persist, warnings = null, onDis
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1468,7 +1468,7 @@ async function sendAimlapiRequest(request, response, persist, warnings = null, o
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1594,7 +1594,7 @@ async function sendElectronHubRequest(request, response, persist, warnings = nul
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1729,7 +1729,7 @@ async function sendChutesRequest(request, response, persist, warnings = null, on
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1855,7 +1855,7 @@ async function sendMinimaxRequest(request, response, persist, warnings = null, o
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
-        if (persist) return;
+        if (isStoredReply(persist)) return;
         controller.abort();
     });
 
@@ -1996,7 +1996,7 @@ async function sendAzureOpenAIRequest(request, response, persist, warnings = nul
 
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
-    request.socket.on('close', () => { if (!persist) controller.abort(); });
+    request.socket.on('close', () => { if (!isStoredReply(persist)) controller.abort(); });
 
     const config = {
         method: 'POST',
@@ -3094,7 +3094,7 @@ async function resolvePendingToolResults(chat, nodeId, toolResults) {
  * A chat completion generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
  */
 export const generateChatCompletion = withGenerationStop(async function (request, response) {
-    let pendingAssistantPersist = null;
+    let pendingAssistantPersist = response.locals.unstoredReply ?? null;
 
     /** @type {ToolCallHandOff | null} */
     let toolHandOff = null;
@@ -3208,6 +3208,8 @@ export const generateChatCompletion = withGenerationStop(async function (request
                         stealthToolNames: built.enabledStealthClientToolNames,
                     };
                 }
+            } else {
+                pendingAssistantPersist = unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
             }
 
             request.body = { ...built.params, stream: !isToolResult && Boolean(built.params.stream), chat_completion_source: built.settings.chat_completion_source };
@@ -3609,7 +3611,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
         const controller = stoppableController(response);
         request.socket.removeAllListeners('close');
         request.socket.on('close', function () {
-            if (pendingAssistantPersist) return;
+            if (isStoredReply(pendingAssistantPersist)) return;
             controller.abort();
         });
 
@@ -3702,7 +3704,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
 
             if (pendingAssistantPersist) {
                 const generatedText = replyTextAsPageShows(json, 'openai');
-                if (generatedText === null) {
+                if (generatedText === null && !isUnstoredReply(pendingAssistantPersist)) {
                     warnings.push(unreadableReplyWarning(json, `openai|${request.body.chat_completion_source}`));
                 }
                 const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data: json });

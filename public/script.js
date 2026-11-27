@@ -239,7 +239,7 @@ import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
-import { initReasoning, parseReasoningInSwipes, PromptReasoning, ReasoningHandler, removeReasoningFromString, updateReasoningUI } from './scripts/reasoning.js';
+import { initReasoning, PromptReasoning, ReasoningHandler, updateReasoningUI } from './scripts/reasoning.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
@@ -3172,10 +3172,10 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
         force_avatar: forceAvatar,
         jsonSchema: jsonSchema ?? null,
         responseLength: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
+        removeReasoning,
     };
     let result = await Generate('quiet', generateOptions);
     result = trimToSentence ? trimToEndSentence(result) : result;
-    result = removeReasoning ? removeReasoningFromString(result) : result;
     return result;
 }
 
@@ -3478,6 +3478,8 @@ export class StreamingProcessor {
         this.toolCallAborted = false;
         /** @type {string?} */
         this.assistantNodeId = null;
+        /** @type {import('./scripts/generation-request.js').FinishedReply?} the reply as the server finished it, when it isn't stored */
+        this.finishedReply = null;
         /** @type {unknown} */
         this.adoptedStored = null;
         // Initialize reasoning in its own handler
@@ -3689,7 +3691,6 @@ export class StreamingProcessor {
                 extra: swipeInfoExtra,
             };
             const swipeInfoArray = Array(this.swipes.length).fill().map(() => structuredClone(swipeInfo));
-            parseReasoningInSwipes(this.swipes, swipeInfoArray, message.extra?.reasoning_duration);
             updateMessage(messageId, {
                 swipes: [...(message.swipes || []), ...this.swipes],
                 swipe_info: [...(message.swipe_info || []), ...swipeInfoArray],
@@ -3730,6 +3731,16 @@ export class StreamingProcessor {
             await eventSource.emit(event_types.MESSAGE_RECEIVED, this.messageId, this.type);
             await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
         } else {
+            if (this.finishedReply) {
+                writeChatBox(cleanUpMessage({
+                    getMessage: this.finishedReply.mes,
+                    isImpersonate: true,
+                    isContinue: false,
+                    displayIncompleteSentences: false,
+                    stoppingStrings: this.stoppingStrings,
+                    api: this.api,
+                }));
+            }
             await eventSource.emit(event_types.IMPERSONATE_READY, text);
         }
 
@@ -3845,6 +3856,7 @@ export class StreamingProcessor {
                 this.toolCallHandoff = state?.toolCallHandoff ?? this.toolCallHandoff;
                 this.toolCallAborted = state?.toolCallAborted ?? this.toolCallAborted;
                 this.assistantNodeId = state?.assistantNodeId ?? this.assistantNodeId;
+                this.finishedReply = state?.finished ?? this.finishedReply;
                 if (state?.stored && state.stored !== this.adoptedStored) {
                     this.adoptedStored = state.stored;
                     adoptStored(state.stored);
@@ -3982,6 +3994,7 @@ export function removeLastMessage() {
  * @property {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
  * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
+ * @property {boolean} [removeReasoning] A quiet generation gives its text as the server finished it, its reasoning block split off.
  */
 
 /**
@@ -4512,7 +4525,7 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
                     result = data?.content?.find(x => x.type === 'tool_use')?.input;
                     break;
                 case chat_completion_sources.PERPLEXITY:
-                    result = tryParse(removeReasoningFromString(text));
+                    result = tryParse(typeof data?.assistant_message?.mes === 'string' ? data.assistant_message.mes : text);
                     if (!result && returnInvalidJson) {
                         return text;
                     }
@@ -4962,7 +4975,6 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
             gen_finished: item.gen_finished, extra: swipeInfoExtra,
         };
         const swipeInfoArray = Array(swipes.length).fill().map(() => structuredClone(swipeInfo));
-        parseReasoningInSwipes(swipes, swipeInfoArray, item.extra?.reasoning_duration);
         updateMessage(itemId, {
             swipes: [...(item.swipes || []), ...swipes],
             swipe_info: [...(item.swipe_info || []), ...swipeInfoArray],

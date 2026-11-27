@@ -23,6 +23,48 @@ export function reasoningOf(extra) {
     return typeof type === 'string' && BLOCK_TYPES.has(type) ? '' : null;
 }
 
+/** @param {string} string */
+function escapeRegex(string) {
+    return string.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
+}
+
+/**
+ * @param {string} text
+ * @param {boolean} trimSpaces
+ */
+function trimIf(text, trimSpaces) {
+    return trimSpaces ? text.trim() : text;
+}
+
+/**
+ * The reasoning block a reply's text carries, split off its text.
+ * @param {string} text
+ * @param {{prefix: string, suffix: string, trimSpaces: boolean}} format prefix and suffix are matched literally, case
+ *   insensitively
+ * @param {{streamed?: boolean, strict?: boolean}} [options] streamed: the text came as a stream, so a block it starts
+ *   with is reasoning up to its suffix, or all of it when the suffix hasn't come; strict: the block is only taken at
+ *   the text's start (whitespace before it aside), else the first one anywhere
+ * @returns {{reasoning: string, content: string}|null} null when the text has no block
+ */
+export function splitReasoningBlock(text, { prefix, suffix, trimSpaces }, { streamed = false, strict = true } = {}) {
+    if (!prefix || !suffix || typeof text !== 'string') return null;
+    if (streamed && text.toLowerCase().startsWith(prefix.toLowerCase()) && text.length > prefix.length) {
+        const rest = text.slice(prefix.length);
+        const end = rest.toLowerCase().indexOf(suffix.toLowerCase());
+        if (end < 0) return { reasoning: trimIf(rest, trimSpaces), content: '' };
+        return { reasoning: trimIf(rest.slice(0, end), trimSpaces), content: trimIf(rest.slice(end + suffix.length), trimSpaces) };
+    }
+    const regex = new RegExp(`${strict ? '^\\s*?' : ''}${escapeRegex(prefix)}(.*?)${escapeRegex(suffix)}`, 'si');
+    /** @type {string|null} */
+    let reasoning = null;
+    const content = text.replace(regex, (_match, captured) => {
+        reasoning = captured;
+        return '';
+    });
+    if (reasoning === null) return null;
+    return { reasoning: trimIf(reasoning, trimSpaces), content: trimIf(content, trimSpaces) };
+}
+
 /**
  * @template {Record<string, any>} T
  * @param {T | null | undefined} extra

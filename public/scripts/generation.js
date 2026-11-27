@@ -24,7 +24,7 @@ import { generateGroupWrapper, is_group_generating, selected_group } from './gro
 import { t } from './i18n.js';
 import { user_avatar } from './personas.js';
 import { generatedTextFiltered, playMessageSound, power_user } from './power-user.js';
-import { extractReasoningFromData, extractReasoningSignatureFromData, markServerFinishedReply, PromptReasoning } from './reasoning.js';
+import { extractReasoningFromData, extractReasoningSignatureFromData, PromptReasoning } from './reasoning.js';
 import { reasoningOf } from './reasoning-block.js';
 import { continuedText as joinedOnto } from './continued-text.js';
 import { oai_settings } from './chat-completion-settings.js';
@@ -277,7 +277,6 @@ export function applyStoredReply(mesId, stored, { received = false } = {}) {
     const owner = currentChatOwner();
     if (owner) takeMacroValues(owner, stored.macro_values);
     const updated = updateMessage(mesId, updates);
-    if (received) markServerFinishedReply(mesId);
     const activations = storedExtra.activations;
     if (received && newUi().settings.value('world_info_settings.world_info_overflow_alert') === true && activations?.cut?.some(c => c.reason === 'budget')) {
         toastr.warning(t`World info budget reached after ${activations.entries?.length ?? 0} entries.`, t`World Info`);
@@ -339,6 +338,8 @@ export async function finishStreamedReplyPersistence({ assistantNodeId, shown = 
  * @property {string} [quietName]
  * @property {number} [depth]
  * @property {JsonSchema|null} [jsonSchema]
+ * @property {boolean} [removeReasoning] a quiet generation gives its text as the server finished it, its reasoning
+ *   block split off, instead of as generated
  * @property {ChatBoxSend} [typed] what the person sent from the chat box: its text, and the draft it was
  */
 
@@ -639,7 +640,7 @@ function giveBack(typed) {
  * @returns {Promise<any>}
  */
 async function generateOnce(type, options = {}, pendingSends = []) {
-    const { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_avatar, signal, quietImage, quietName, jsonSchema = null, responseLength, depth = 0, typed } = options;
+    const { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_avatar, signal, quietImage, quietName, jsonSchema = null, responseLength, depth = 0, typed, removeReasoning = false } = options;
     const metadataAtStart = changedMetadata();
     setGenerationProgress(0);
     generation_started = new Date();
@@ -887,6 +888,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         }
 
         let getMessage = extractMessageFromData(data, connection);
+        const finishedText = !isStoredNodeId(data.assistant_node_id) && typeof data.assistant_message?.mes === 'string' ? data.assistant_message.mes : null;
         const title = extractTitleFromData(data, connection);
         let reasoning = extractReasoningFromData(data, { mainApi: connection });
         const reasoningSignature = extractReasoningSignatureFromData(data, { mainApi: connection });
@@ -907,8 +909,9 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         }
 
         const displayIncomplete = type === 'quiet' && quietToLoud !== true;
+        const finishedInstead = finishedText !== null && (isImpersonate || (type === 'quiet' && removeReasoning));
         getMessage = cleanUpMessage({
-            getMessage: continuedText + getMessage,
+            getMessage: continuedText + (finishedInstead ? finishedText : getMessage),
             isImpersonate: isImpersonate,
             isContinue: isContinue,
             displayIncompleteSentences: displayIncomplete,

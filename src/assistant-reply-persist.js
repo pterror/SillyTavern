@@ -2,7 +2,7 @@ import { storedForm } from './chat-engine.js';
 import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
-import { finishReply } from './reply-reasoning.js';
+import { finishReply, finishUnstoredReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
@@ -52,6 +52,36 @@ export function unreadableReplyWarning(data, key) {
 }
 
 /**
+ * The pending of a reply that isn't stored (an impersonation, a quiet or a raw generation): it is finished, its
+ * reasoning split off with the format, and not stored.
+ * @param {import('./reply-reasoning.js').ReasoningFormat} finish
+ * @returns {UnstoredReplyPending}
+ */
+export function unstoredReply(finish) {
+    return { store: false, finish };
+}
+
+/** @typedef {{store: false, finish: import('./reply-reasoning.js').ReasoningFormat, replyStream?: object}} UnstoredReplyPending */
+/** @typedef {{mes: string, extra: Record<string, any>}} UnstoredReply */
+
+/**
+ * @param {unknown} pending
+ * @returns {pending is UnstoredReplyPending}
+ */
+export function isUnstoredReply(pending) {
+    return Boolean(pending) && /** @type {any} */ (pending).store === false;
+}
+
+/**
+ * Whether the pending is of a reply the server stores, whose generation goes on when the page leaves.
+ * @param {unknown} pending
+ * @returns {boolean}
+ */
+export function isStoredReply(pending) {
+    return Boolean(pending) && !isUnstoredReply(pending);
+}
+
+/**
  * @param {object} pending
  * @param {import('./chat-request.js').ChatContext} pending.chat
  * @param {string | null} pending.anchorNodeId
@@ -62,9 +92,10 @@ export function unreadableReplyWarning(data, key) {
  * @param {import('./generation-stop.js').StopEntry} [pending.generationStop]
  * @param {string} generatedText
  * @param {{data?: any}} [completion]
- * @returns {Promise<StoredReply|null>}
+ * @returns {Promise<StoredReply|UnstoredReply|null>}
  */
 export function persistAssistantReply(pending, generatedText, completion = {}) {
+    if (isUnstoredReply(pending)) return Promise.resolve(finishUnstoredReply(pending, generatedText));
     return trackGenerationPersist(pending?.generationStop, () => persistUnlessDiscarded(pending, generatedText, completion));
 }
 
@@ -128,10 +159,14 @@ async function removeStoredReply(pending, stored) {
 
 /**
  * @param {object} body
- * @param {StoredReply|null} persisted
+ * @param {StoredReply|UnstoredReply|null} persisted
  */
 export function attachStoredReply(body, persisted) {
     if (!persisted || !body || typeof body !== 'object') return;
+    if (!('node_id' in persisted)) {
+        body.assistant_message = { mes: persisted.mes, extra: persisted.extra };
+        return;
+    }
     body.assistant_node_id = persisted.node_id;
     body.assistant_message = { mes: persisted.mes, extra: persisted.extra, ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) };
     if (persisted.links) body.assistant_links = persisted.links;

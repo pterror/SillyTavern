@@ -6,7 +6,7 @@ import { drawerStackChanged } from './drawer-stack.js';
 import {
     moment,
 } from '../lib.js';
-import { chatOpEdit, closeMessageEditor, DEFAULT_SAVE_EDIT_TIMEOUT, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessage, updateMessageBlock } from '../script.js';
+import { chatOpEdit, closeMessageEditor, DEFAULT_SAVE_EDIT_TIMEOUT, saveSettingsDebounced, substituteParams, updateMessage, updateMessageBlock } from '../script.js';
 import { main_api } from './generation-params.js';
 import { chat } from './chat-state.js';
 import { event_types, eventSource } from './events.js';
@@ -23,9 +23,8 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
 import { showReasoningText } from './message-text.js';
-import { cancelDebounce, copyText, debounce, escapeRegex, isFalseBoolean, isTrueBoolean, setDatasetProperty, stringToRange, trimSpaces } from './utils.js';
-import { ReasoningType, reasoningOf, withReasoning } from './reasoning-block.js';
-import { chatBoxText, writeChatBox } from './chat-box.js';
+import { cancelDebounce, copyText, debounce, isFalseBoolean, isTrueBoolean, setDatasetProperty, stringToRange, trimSpaces } from './utils.js';
+import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from './reasoning-block.js';
 
 export { ReasoningType };
 
@@ -285,10 +284,8 @@ export const ReasoningState = {
 export class ReasoningHandler {
     /** @type {boolean} True if the model supports reasoning, but hides the reasoning output */
     #isHiddenReasoningModel;
-    /** @type {boolean} True if the handler is currently handling a manual parse of reasoning blocks */
-    #isParsingReasoning = false;
-    /** @type {number?} When reasoning is being parsed manually, and the reasoning has ended, this will be the index at which the actual messages starts */
-    #parsingReasoningMesStartIndex = null;
+    /** @type {boolean} True once the streaming message's text started with a reasoning block, which is shown apart from it */
+    #parsingReasoning = false;
 
     /**
      * @param {Date?} [timeStarted=null] - When the generation started
@@ -431,7 +428,7 @@ export class ReasoningHandler {
         const reasoningChanged = extra.reasoning !== reasoning;
         this.reasoning = reasoning ?? '';
 
-        this.type = (this.#isParsingReasoning || this.#parsingReasoningMesStartIndex) ? ReasoningType.Parsed : ReasoningType.Model;
+        this.type = this.#parsingReasoning ? ReasoningType.Parsed : ReasoningType.Model;
 
         if (persist) {
             updateMessage(messageId, {
@@ -439,7 +436,7 @@ export class ReasoningHandler {
                     ...chat[messageId].extra,
                     reasoning: this.reasoning,
                     reasoning_duration: this.getDuration(),
-                    reasoning_type: (this.#isParsingReasoning || this.#parsingReasoningMesStartIndex) ? ReasoningType.Parsed : ReasoningType.Model,
+                    reasoning_type: this.#parsingReasoning ? ReasoningType.Parsed : ReasoningType.Model,
                 },
             });
         }
@@ -477,7 +474,7 @@ export class ReasoningHandler {
     }
 
     /**
-     * Parse reasoning from a message during streaming.
+     * Shows a streaming message's reasoning block apart from its text.
      * @param {number} messageId Message ID
      * @param {boolean} mesChanged Whether the message has changed before reasoning parsing
      * @param {PromptReasoning} promptReasoning Prompt reasoning object
@@ -494,45 +491,20 @@ export class ReasoningHandler {
         if (!message) return mesChanged;
 
         const parseTarget = promptReasoning?.prefixIncomplete ? (promptReasoning.prefixReasoningFormatted + message.mes) : message.mes;
-        const { prefix, suffix } = power_user.reasoning;
+        const format = { prefix: power_user.reasoning.prefix, suffix: power_user.reasoning.suffix, trimSpaces: Boolean(power_user.trim_spaces) };
+        if (!this.#parsingReasoning && (this.state !== ReasoningState.None && !this.#isHiddenReasoningModel)) return mesChanged;
+        const block = splitReasoningBlock(parseTarget, format, { streamed: true });
+        if (!block) return mesChanged;
 
-        // If we are done with reasoning parse, we just split the message correctly so the reasoning doesn't show up inside of it.
-        if (this.#parsingReasoningMesStartIndex) {
-            updateMessage(messageId, { mes: trimSpaces(parseTarget.slice(this.#parsingReasoningMesStartIndex)) });
-            return mesChanged;
+        if (!this.#parsingReasoning) {
+            this.#parsingReasoning = true;
+            this.state = ReasoningState.Thinking;
+            this.startTime = this.startTime ?? this.initialTime;
+            this.endTime = null;
         }
-
-        if (this.state === ReasoningState.None || this.#isHiddenReasoningModel) {
-            // If streamed message starts with the opening, cut it out and put all inside reasoning
-            if (parseTarget.toLowerCase().startsWith(prefix.toLowerCase()) && parseTarget.length > prefix.length) {
-                this.#isParsingReasoning = true;
-
-                // Manually set starting state here, as we might already have received the ending suffix
-                this.state = ReasoningState.Thinking;
-                this.startTime = this.startTime ?? this.initialTime;
-                this.endTime = null;
-            }
-        }
-
-        if (!this.#isParsingReasoning)
-            return mesChanged;
-
-        // If we are in manual parsing mode, all currently streaming mes tokens will go to the reasoning block
-        this.reasoning = parseTarget.slice(prefix.length);
-        updateMessage(messageId, { mes: '' });
+        this.reasoning = block.reasoning;
+        updateMessage(messageId, { mes: block.content });
         message = chat[messageId];
-
-        // If the reasoning contains the ending suffix, we cut that off and continue as message streaming
-        const suffixIndex = this.reasoning.toLowerCase().indexOf(suffix.toLowerCase());
-        if (suffixIndex !== -1) {
-            this.reasoning = this.reasoning.slice(0, suffixIndex);
-            this.#parsingReasoningMesStartIndex = prefix.length + suffixIndex + suffix.length;
-            updateMessage(messageId, { mes: trimSpaces(parseTarget.slice(this.#parsingReasoningMesStartIndex)) });
-            message = chat[messageId];
-            this.#isParsingReasoning = false;
-        }
-
-        // Only return the original mesChanged value if we haven't cut off the complete message
         return message.mes.length ? mesChanged : false;
     }
 
@@ -1425,20 +1397,6 @@ function setReasoningEventHandlers() {
 const reasoningEditors = new WeakMap();
 
 /**
- * Removes reasoning from a string if auto-parsing is enabled.
- * @param {string} str Input string
- * @returns {string} Output string
- */
-export function removeReasoningFromString(str) {
-    if (!power_user.reasoning.auto_parse) {
-        return str;
-    }
-
-    const parsedReasoning = parseReasoningFromString(str);
-    return parsedReasoning?.content ?? str;
-}
-
-/**
  * Returns the reasoning template object from its name
  * @param {string} name of the template
  * @returns {ReasoningTemplate} the reasoning template object
@@ -1463,30 +1421,7 @@ export function getReasoningTemplateByName(name) {
  */
 export function parseReasoningFromString(str, { strict = true } = {}, template = null) {
     template = template ?? power_user.reasoning;
-
-    // Both prefix and suffix must be defined
-    if (!template.prefix || !template.suffix) {
-        return null;
-    }
-
-    try {
-        const regex = new RegExp(`${(strict ? '^\\s*?' : '')}${escapeRegex(template.prefix)}(.*?)${escapeRegex(template.suffix)}`, 'si');
-
-        let reasoning = null;
-        const content = String(str).replace(regex, (_match, captureGroup) => {
-            reasoning = captureGroup;
-            return '';
-        });
-
-        if (reasoning === null) {
-            return null;
-        }
-
-        return { reasoning: trimSpaces(reasoning), content: trimSpaces(content) };
-    } catch (error) {
-        console.error('[Reasoning] Error parsing reasoning block', error);
-        return null;
-    }
+    return splitReasoningBlock(String(str), { prefix: template.prefix, suffix: template.suffix, trimSpaces: Boolean(power_user.trim_spaces) }, { strict });
 }
 
 /**
@@ -1517,115 +1452,17 @@ export function formatReasoning(reasoning, content, template = null) {
 }
 
 /**
- * Parse reasoning in an array of swipe strings if auto-parsing is enabled.
- * @param {string[]} swipes Array of swipe strings
- * @param {{extra: Partial<ReasoningMessageExtra>}[]} swipeInfoArray Array of swipe info objects
- * @param {number?} duration Duration of the reasoning
  * @typedef {object} ReasoningMessageExtra Extra reasoning data
  * @property {string} reasoning Reasoning block
  * @property {number} reasoning_duration Duration of the reasoning block
  * @property {string} reasoning_type Type of reasoning block
  * @property {string?} reasoning_signature Encrypted signature of the reasoning text
  */
-export function parseReasoningInSwipes(swipes, swipeInfoArray, duration) {
-    if (!power_user.reasoning.auto_parse) {
-        return;
-    }
-
-    if (!Array.isArray(swipes) || !Array.isArray(swipeInfoArray) || swipes.length !== swipeInfoArray.length) {
-        return;
-    }
-
-    for (let index = 0; index < swipes.length; index++) {
-        if (typeof swipes[index] !== 'string' || !swipeInfoArray[index]) {
-            continue;
-        }
-        const parsedReasoning = parseReasoningFromString(swipes[index]);
-        if (parsedReasoning) {
-            swipes[index] = parsedReasoning.content;
-            swipeInfoArray[index].extra.reasoning = parsedReasoning.reasoning;
-            swipeInfoArray[index].extra.reasoning_duration = duration;
-            swipeInfoArray[index].extra.reasoning_type = ReasoningType.Parsed;
-        }
-    }
-}
-
-/** @type {Set<number>} */
-const serverFinishedReplies = new Set();
-
-/**
- * @param {number} messageId
- */
-export function markServerFinishedReply(messageId) {
-    serverFinishedReplies.add(messageId);
-}
 
 function registerReasoningAppEvents() {
-    const splitArrivedReply = (/** @type {number} */ idx) => {
-        if (serverFinishedReplies.delete(idx)) {
-            console.debug('[Reasoning] The server already split the reasoning off message', idx);
-            return;
-        }
-        if (!power_user.reasoning.auto_parse) {
-            return;
-        }
-
-        console.debug('[Reasoning] Auto-parsing reasoning block for message', idx);
-        const prefix = PromptReasoning.getLatestPrefix();
-        let message = chat[idx];
-
-        if (!message) {
-            console.warn('[Reasoning] Message not found', idx);
-            return null;
-        }
-
-        if (!message.mes || message.mes === '...') {
-            console.debug('[Reasoning] Message content is empty or a placeholder', idx);
-            return null;
-        }
-
-        if (reasoningOf(message.extra) !== null && !prefix) {
-            console.debug('[Reasoning] Message already has reasoning', idx);
-            return null;
-        }
-
-        const parsedReasoning = parseReasoningFromString(prefix + message.mes);
-
-        if (!parsedReasoning) {
-            return;
-        }
-
-        const existingExtra = (message.extra && typeof message.extra === 'object') ? message.extra : {};
-        const reasoning = parsedReasoning.reasoning;
-        updateMessage(idx, { mes: parsedReasoning.content, extra: withReasoning(existingExtra, reasoning, ReasoningType.Parsed) });
-        message = chat[idx];
-
-        syncMesToSwipe();
-        chatOpEdit(idx).catch(error => console.error('[Reasoning] Could not save the parsed reasoning', error));
-
-        const messageRendered = document.querySelector(`.mes[mesid="${idx}"]`) !== null;
-        if (messageRendered) {
-            console.debug('[Reasoning] Updating message block', idx);
-            updateMessageBlock(idx, message);
-        }
-    };
-
-    eventSource.on(event_types.MESSAGE_RECEIVED, splitArrivedReply);
-
     for (const event of [event_types.GENERATION_STOPPED, event_types.GENERATION_ENDED, event_types.CHAT_CHANGED]) {
         eventSource.on(event, () => PromptReasoning.clearLatest());
     }
-
-    eventSource.makeFirst(event_types.IMPERSONATE_READY, async () => {
-        if (!power_user.reasoning.auto_parse) {
-            return;
-        }
-
-        const written = chatBoxText();
-        if (!written) return;
-        const parsed = removeReasoningFromString(written);
-        if (parsed !== written) writeChatBox(parsed);
-    });
 }
 
 /**

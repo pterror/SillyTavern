@@ -39,6 +39,7 @@ import { ChatEngine, PlaceError, insertPositionOf, storedForm } from '../chat-en
 import { TYPE } from '../library-engine.js';
 import { draftOwnerOf, endDraft, opensChat } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
+import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 
 /**
  * @param {unknown} error
@@ -1554,16 +1555,18 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
 });
 
 /**
+ * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string} chatText
  * @param {string} name
  * @returns {Promise<string | null>}
  */
-async function importChatText(chat, chatText, name) {
+async function importChatText(request, chat, chatText, name) {
     const lines = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
     const header = lines.length && !('mes' in lines[0]) ? lines.shift() : null;
+    const messages = splitImportedReasoning(lines, readReasoningFormat(request.user.directories, { avatar: chat.avatar, groupId: chat.groupId }));
     const imported = await chat.store.chats.importChat({
-        tree: chat.tree, treeSpeaker: chat.treeSpeaker, name, messages: lines, metadata: header?.chat_metadata, actor: chat.session.actor(),
+        tree: chat.tree, treeSpeaker: chat.treeSpeaker, name, messages, metadata: header?.chat_metadata, actor: chat.session.actor(),
     });
     return imported.ok ? chat.store.chats.bookmarkChatId(chat.tree, /** @type {bigint} */ (imported.bookmark)) : null;
 }
@@ -1578,7 +1581,7 @@ router.post('/group/import', async function (request, response) {
             console.error('Group chat import failed: no group was named (group_id).');
             return response.send({ error: true });
         }
-        const name = await importChatText(chat, fs.readFileSync(pathToUpload, 'utf8'), humanizedDateTime());
+        const name = await importChatText(request, chat, fs.readFileSync(pathToUpload, 'utf8'), humanizedDateTime());
         if (name === null) {
             console.error('Group chat import failed: the chat could not be stored.');
             return response.send({ error: true });
@@ -1611,7 +1614,7 @@ router.post('/import', validateAvatarUrlMiddleware, async function (request, res
         const data = fs.readFileSync(pathToUpload, 'utf8');
         const store = async (/** @type {string} */ chatText) => {
             const fileName = `${characterName} - ${humanizedDateTime()} imported`;
-            const name = await importChatText(chat, chatText, fileName);
+            const name = await importChatText(request, chat, chatText, fileName);
             if (name === null) notSaved.push(`${fileName}.jsonl`);
             else fileNames.push(`${name}.jsonl`);
         };

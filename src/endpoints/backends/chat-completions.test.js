@@ -1115,7 +1115,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         const { prompt_summary: promptSummary, ...body } = data;
-        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'I think you should go north.' } }] }, 'the generated text still reaches the client unmodified');
+        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'I think you should go north.' } }], assistant_message: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
         assert.equal(typeof promptSummary?.itemization?.total, 'number', 'the counts of the prompt sent come with it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
@@ -1145,7 +1145,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         const { prompt_summary: promptSummary, ...body } = data;
-        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'Meta/background result.' } }] }, 'the generated text still reaches the client unmodified');
+        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'Meta/background result.' } }], assistant_message: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
         assert.equal(typeof promptSummary?.itemization?.total, 'number', 'the counts of the prompt sent come with it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
