@@ -32,7 +32,7 @@ import { takeStoredReply } from './llamacpp-compact-stream.js';
 import { ToolManager } from './tool-calling.js';
 import { REPLY_NOT_SAVED_EVENT, REPLY_STORED_EVENT } from './tokenizer-notices.js';
 import { uuidv4 } from './utils.js';
-import { stopServerGenerations, takeStreamStopResult } from './generation-stop.js';
+import { discardServerGeneration, stopServerGenerations, takeStreamStopResult } from './generation-stop.js';
 import { sendGeneration, settingsSavedOf, wholeReplyOf } from './generation-request.js';
 import { getRequestHeaders } from './request-headers.js';
 import { newUi } from './new-ui-page.js';
@@ -296,9 +296,13 @@ function _showStoredReplyText({ mes, extra }) {
     if (updated) updateMessageBlock(mesId, updated);
 }
 
-/** @param {{assistantNodeId?: string|null}} params */
-export async function finishStreamedReplyPersistence({ assistantNodeId }) {
+/**
+ * @param {{assistantNodeId?: string|null, shown?: () => boolean}} params shown: whether the reply's message is still
+ *   shown, so the stored reply is its
+ */
+export async function finishStreamedReplyPersistence({ assistantNodeId, shown = () => true }) {
     const stop = await takeStreamStopResult();
+    if (!shown()) return;
     if (isStoredNodeId(assistantNodeId)) {
         _stampAssistantNodeId(assistantNodeId);
     } else if (stop !== undefined) {
@@ -786,6 +790,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
                 streamingProcessor.firstMessageText = '';
             }
             streamingProcessor.generator = generation.stream;
+            streamingProcessor.generationId = generation.generationId;
 
             hideSwipeButtons();
             const streamed = await streamingProcessor.generate();
@@ -802,13 +807,14 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             if (isStreamFinished && streamingProcessor.toolCallHandoff) {
                 const lastMessage = chat[chat.length - 1];
                 const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(lastMessage.mes ?? '') && (lastMessage.extra?.reasoning ?? '') === '' && ['', '...'].includes(streamingProcessor.result);
+                const handoff = streamingProcessor.toolCallHandoff;
                 if (shouldDeleteMessage) {
+                    streamingProcessor = null;
                     await dropLastMessage();
                 } else {
                     await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
+                    streamingProcessor = null;
                 }
-                const handoff = streamingProcessor.toolCallHandoff;
-                streamingProcessor = null;
                 /** @type {any} */
                 const resolved = await resolveClientToolHandoffLoop({ pending_tool_calls: handoff.pending_tool_calls }, owner);
                 if (resolved && resolved.aborted) {
@@ -819,15 +825,17 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             }
 
             if (isStreamFinished && streamingProcessor.toolCallAborted) {
-                await dropLastMessage();
                 streamingProcessor = null;
+                await dropLastMessage();
                 unblockGeneration(type);
                 return;
             }
 
             if (isStreamFinished) {
-                await streamingProcessor.onFinishStreaming(streamingProcessor.messageId, getMessage);
+                const processor = streamingProcessor;
+                await processor.onFinishStreaming(processor.messageId, getMessage);
                 streamingProcessor = null;
+                if (processor.isMessageGone) return;
                 triggerAutoContinue(messageChunk, isImpersonate, connection);
                 return Object.defineProperties(new String(getMessage), {
                     'messageChunk': { value: messageChunk },
@@ -969,6 +977,18 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         streamingProcessor = null;
         throw exception;
     }
+}
+
+/**
+ * Ends the streamed reply whose message was deleted: its generation is cancelled and nothing of it is stored.
+ */
+export function discardStreamedReply() {
+    const generationId = streamingProcessor?.generationId;
+    if (typeof generationId === 'string' && generationId !== '') void discardServerGeneration(generationId);
+    streamingProcessor?.onStopStreaming();
+    abortController.abort('The message being streamed was deleted');
+    hideStopButton();
+    eventSource.emit(event_types.GENERATION_STOPPED);
 }
 
 export function stopGeneration() {

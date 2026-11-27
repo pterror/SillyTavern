@@ -1,7 +1,7 @@
 import { storedForm } from './chat-engine.js';
 import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
-import { recordGenerationPersisted } from './generation-stop.js';
+import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
 import { finishReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
@@ -64,7 +64,20 @@ export function unreadableReplyWarning(data, key) {
  * @param {{data?: any}} [completion]
  * @returns {Promise<StoredReply|null>}
  */
-export async function persistAssistantReply(pending, generatedText, completion = {}) {
+export function persistAssistantReply(pending, generatedText, completion = {}) {
+    return trackGenerationPersist(pending?.generationStop, () => persistUnlessDiscarded(pending, generatedText, completion));
+}
+
+/**
+ * Stores the reply, unless its generation is discarded: a reply stored while it was discarded is removed again.
+ * @param {any} pending
+ * @param {string} generatedText
+ * @param {{data?: any}} completion
+ * @returns {Promise<StoredReply|null>}
+ */
+async function persistUnlessDiscarded(pending, generatedText, completion) {
+    const entry = pending?.generationStop;
+    if (isGenerationDiscarded(entry)) return null;
     if (pending) pending.completion = completion;
     /** @type {StoredReply|{error: string}|null} */
     let result;
@@ -75,11 +88,40 @@ export async function persistAssistantReply(pending, generatedText, completion =
         result = { error: String(error?.message ?? error) };
     }
     if (result && 'error' in result) {
-        recordReplyNotSaved(pending, generatedText, result.error);
+        if (!isGenerationDiscarded(entry)) recordReplyNotSaved(pending, generatedText, result.error);
         return null;
     }
-    recordGenerationPersisted(pending.generationStop, result);
-    return result;
+    if (!result) return null;
+    const stored = result;
+    const remove = storedReplyRemover(pending, stored);
+    if (isGenerationDiscarded(entry)) {
+        await remove();
+        return null;
+    }
+    recordGenerationPersisted(entry, stored, remove);
+    return stored;
+}
+
+/**
+ * @param {any} pending
+ * @param {StoredReply} stored
+ * @returns {() => Promise<void>} what removes the reply stored, for a discard of its generation
+ */
+export function storedReplyRemover(pending, stored) {
+    return () => removeStoredReply(pending, stored);
+}
+
+/**
+ * Removes the message a reply stored as new, with what was stored below it. A continuation was stored into the message
+ * it continued, which isn't the reply's to remove.
+ * @param {any} pending
+ * @param {StoredReply} stored
+ */
+async function removeStoredReply(pending, stored) {
+    if (pending.isContinue) return;
+    const { store, tree, session } = pending.chat;
+    const removed = await store.chats.deleteSubtree({ tree, node_id: stored.node_id, actor: session.actor(), confirm: 'any' });
+    if (!removed.ok && removed.reason !== 'unknown node') throw new Error(`the reply could not be removed: ${removed.reason}`);
 }
 
 /** @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[]}} StoredReply */
