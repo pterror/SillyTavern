@@ -11,6 +11,12 @@ const known = new Map();
 /** @type {Set<() => void>} */
 const listeners = new Set();
 
+/** Counted again from nothing each time the tokenizer changes: a count taken before is of another tokenizer */
+let generation = 0;
+
+/** @type {Map<object, () => string | null>} the texts shown now, by what shows each, that a change of tokenizer recounts */
+const shown = new Map();
+
 const changed = () => {
     for (const listener of [...listeners]) listener();
 };
@@ -63,4 +69,54 @@ export function watchTextCounts(listener) {
     return () => {
         listeners.delete(listener);
     };
+}
+
+/** @returns {number} which tokenizer the known counts are of, as `forgetTextCounts` changes it */
+export function textCountsGeneration() {
+    return generation;
+}
+
+/**
+ * Forgets every known count, as of a tokenizer no longer counting: none is shown until an answer carries the text's
+ * count again
+ */
+export function forgetTextCounts() {
+    known.clear();
+    generation += 1;
+    changed();
+}
+
+/**
+ * Lets a change of tokenizer recount a shown text, until the returned function is called
+ * @param {object} owner what shows it
+ * @param {() => string | null} text the text it shows now; null for none
+ * @returns {() => void}
+ */
+export function showsText(owner, text) {
+    shown.set(owner, text);
+    return () => {
+        shown.delete(owner);
+    };
+}
+
+/** @returns {string[]} the distinct texts shown now, which a change of tokenizer recounts */
+export function shownTexts() {
+    return [...new Set([...shown.values()].map(text => text()).filter(text => typeof text === 'string' && text !== ''))];
+}
+
+/** @type {{ avatar: () => string | null, take: (counts: unknown) => void } | null} */
+let card = null;
+
+/**
+ * Has a change of tokenizer recount the card the character editor shows, by its fields as the card's counts count them
+ * @param {{ avatar: () => string | null, take: (counts: unknown) => void }} shown `avatar`: the card shown now, if any;
+ *   `take`: takes its counts
+ */
+export function recountShownCard(shown) {
+    card = shown;
+}
+
+/** @returns {{ avatar: () => string | null, take: (counts: unknown) => void } | null} what shows the card a change of tokenizer recounts */
+export function shownCard() {
+    return card;
 }

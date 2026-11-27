@@ -2,6 +2,7 @@ import { For, Show, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { render } from '@solidjs/web';
 import { elementSetup } from '../element.ts';
+import { CountSlot } from '../text-box.tsx';
 import type { TextBoxPorts } from '../text-box.tsx';
 
 /** A composed native dialog; the caller owns its state and resolves its result when onAnswer runs. */
@@ -199,13 +200,20 @@ function dialog(
                 </Show>
                 <Show when={editor}>
                     {(ports) => (
-                        <div
-                            class="popup-input"
-                            ref={elementSetup<HTMLDivElement>((host) => {
-                                const opened = ports().editor(host, text(), 0, setText, () => onAnswer(null));
-                                return () => opened.stop();
-                            })}
-                        />
+                        <>
+                            <CountSlot
+                                class="popup_input_count"
+                                count={(host) => ports().count(host, { draft: true })}
+                                text={text}
+                            />
+                            <div
+                                class="popup-input"
+                                ref={elementSetup<HTMLDivElement>((host) => {
+                                    const opened = ports().editor(host, text(), 0, setText, () => onAnswer(null));
+                                    return () => opened.stop();
+                                })}
+                            />
+                        </>
                     )}
                 </Show>
                 <Show when={numberFields}>

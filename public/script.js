@@ -1348,6 +1348,7 @@ async function firstLoadInit() {
         macroPerson: macroName => macroPerson(macroName, {}),
         power_user,
         t,
+        countTokens: countDraft,
     });
     initMacroColorsEditor({
         getColors: () => macroColorsOf(power_user.macro_colors),
@@ -1457,10 +1458,7 @@ async function firstLoadInit() {
         label: t`Message`,
         slashParser: chatBoxSlashParser,
         slashSuggestionsEnabled: slashSuggestionsEnabled,
-        countTokens: async (text) => {
-            const { counts: [count], tokenizer } = await countWithConnection([text]);
-            return { count, tokenizer };
-        },
+        countTokens: countDraft,
         t,
     }).catch(error => console.error('The chat box could not be made:', error));
     initMacroAutoComplete();
@@ -2822,6 +2820,15 @@ function drawCounter(counter, mes) {
         piece.show(counted ? { count: mes.extra?.token_count } : null, !waiting);
     }
     return counted ? mes.extra?.token_count : undefined;
+}
+
+/**
+ * The server's count of a text no request saves, as the chosen connection counts it
+ * @param {string} text
+ */
+async function countDraft(text) {
+    const { counts: [count], tokenizer } = await countWithConnection([text]);
+    return { count, tokenizer };
 }
 
 /** @type {WeakMap<HTMLElement, ReturnType<typeof tokenCount>>} each message counter's count */

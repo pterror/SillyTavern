@@ -25,7 +25,8 @@ export type TextBoxPorts = {
         update(text: string): void;
         stop(): void;
     };
-    count(this: void, host: HTMLElement): TextCount;
+    // `draft`: a text no request saves, counted on its own.
+    count(this: void, host: HTMLElement, options?: { draft?: boolean }): TextCount;
 };
 
 type Counted = { text: string; count: number | null };

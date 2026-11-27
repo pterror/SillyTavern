@@ -8,7 +8,8 @@
  * A count that isn't of the text as it is now stays shown, marked `aria-busy`, until the text's own comes; with none
  * shown yet, `…` is. A text with nothing to count (`current` and no count) shows none.
  * @param {import('./macro-pill.js').Translate} t
- * @returns {{ element: HTMLElement, show: (counted: ShownCount | null | undefined, current: boolean) => void }}
+ * @returns {{ element: HTMLElement, show: (counted: ShownCount | null | undefined, current: boolean) => void, forget: () => void }}
+ *   `forget` stops showing the count shown, as one of a tokenizer no longer counting
  */
 export function tokenCount(t) {
     const element = document.createElement('span');
@@ -20,16 +21,20 @@ export function tokenCount(t) {
     const basis = document.createElement('span');
     basis.className = 'token_count_basis';
     element.append(approx, value, basis);
+    const clear = () => {
+        approx.textContent = '';
+        value.textContent = '';
+        basis.replaceChildren();
+        element.removeAttribute('title');
+    };
     return {
         element,
+        forget: clear,
         show(counted, current) {
             element.toggleAttribute('aria-busy', !current);
             if (!counted) {
                 if (current) {
-                    approx.textContent = '';
-                    value.textContent = '';
-                    basis.replaceChildren();
-                    element.removeAttribute('title');
+                    clear();
                 } else if (value.textContent === '') {
                     value.textContent = '…';
                 }

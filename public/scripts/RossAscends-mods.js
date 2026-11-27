@@ -1,7 +1,7 @@
 import { currentPageMacroContext } from './macro-values.js';
 import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
 import { cardTokenTexts } from './card-token-texts.js';
-import { takeCountsOf } from './text-counts.js';
+import { recountShownCard, takeCountsOf } from './text-counts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
 import { t } from './i18n.js';
 import { DOMPurify, Bowser } from '../lib.js';
@@ -221,6 +221,11 @@ askOnChatOpen('card_token_counts', owner => (owner.type === 'character' ? { page
 /** @type {{ avatar: string, counts: number[], tokenizer: any } | null} */
 let savedCardCounts = null;
 let editedCardCounts = null;
+
+recountShownCard({
+    avatar: () => (menu_type === 'create' ? null : String($('#avatar_url_pole').val() ?? '') || null),
+    take: counts => takeCardCounts(/** @type {any} */ (counts)),
+});
 
 /**
  * Takes the counts of a card's texts the server answered a save of it with.

@@ -9,7 +9,8 @@ import { localResolution } from '../tokenizer-map-resolution.js';
 import { readTokenizerState } from '../connection-state-header.js';
 import { createLlamaCppPropsCheck } from '../llamacpp-props.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
-import { countWithConnection } from '../connection-counts.js';
+import { countTextsWith, countWithConnection } from '../connection-counts.js';
+import { textCountKey } from '../../public/scripts/text-count-key.js';
 import { chatContext } from '../chat-request.js';
 import { firstMessageState } from '../first-message-state.js';
 import { firstMessageSwipes } from '../message-counts.js';
@@ -262,14 +263,31 @@ async function displayedChatCounts(request, displayedChat, counting) {
     return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: firstMessageSwipes(chatFirstMessageState), avatar: chat.avatar });
 }
 
+// The tokenizer the settings choose. When it counts otherwise than with `counts_key`, what the page shows is counted again
+// with it: the displayed chat's messages, the displayed card's texts, and each of `shown_texts`, as `text_counts`.
 router.post('/current/tokenizer', currentTokenizerRoute(
-    body => ({ displayedChat: body.displayed_chat && typeof body.displayed_chat === 'object' ? body.displayed_chat : null }),
-    async ({ displayedChat }, _resolved, _options, storedCounter, { request, state, opened }) => {
-        if (!displayedChat) return {};
+    body => ({
+        displayedChat: body.displayed_chat && typeof body.displayed_chat === 'object' ? body.displayed_chat : null,
+        displayedCard: typeof body.displayed_card === 'string' && body.displayed_card ? body.displayed_card : null,
+        shownTexts: Array.isArray(body.shown_texts) ? [...new Set(body.shown_texts.filter(text => typeof text === 'string' && text !== ''))] : [],
+    }),
+    async ({ displayedChat, displayedCard, shownTexts }, _resolved, _options, storedCounter, { request, state, opened }) => {
+        if (!displayedChat && !displayedCard && shownTexts.length === 0) return {};
         const { countingKey, countingWith } = await import('../message-count-service.js');
         const key = await countingKey(state, opened);
         if (key === request.body.counts_key) return { counts_key: key };
-        const counts = await displayedChatCounts(request, displayedChat, countingWith(await storedCounter(), state.api, key, opened.writeTokenCounts));
-        return counts ? { counts_key: key, message_counts: counts } : { counts_key: key };
+        const counter = await storedCounter();
+        const messageCounts = displayedChat ? await displayedChatCounts(request, displayedChat, countingWith(counter, state.api, key, opened.writeTokenCounts)) : null;
+        const textCounts = await countTextsWith(counter, state, shownTexts);
+        const { wholeCharacter } = await import('./characters.js');
+        const { cardTokenCounts } = await import('../card-token-counts.js');
+        const card = displayedCard ? await wholeCharacter(request, displayedCard) : null;
+        const cardCounts = card ? await cardTokenCounts(request, { avatar: displayedCard, card }, async texts => ({ counts: await countTextsWith(counter, state, texts), tokenizer: null })) : null;
+        return {
+            counts_key: key,
+            ...(messageCounts ? { message_counts: messageCounts } : {}),
+            ...(shownTexts.length > 0 ? { text_counts: { counts: Object.fromEntries(shownTexts.map((text, i) => [textCountKey(text), textCounts[i]])) } } : {}),
+            ...(cardCounts ? { card_token_counts: cardCounts } : {}),
+        };
     },
 ));
