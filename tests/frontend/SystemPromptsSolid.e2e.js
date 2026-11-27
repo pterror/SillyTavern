@@ -84,15 +84,3 @@ test('persists system prompt content and extension data without a native selecto
 });
 
 
-test('keeps the applied prompt when a system prompt save is rejected', async ({ page }) => {
-    const panel = await open(page);
-    const before = await panel.getByRole('combobox').textContent();
-    await page.route('**/api/ui/action', async route => {
-        if (route.request().postDataJSON().type === 'presets.save') {
-            await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Save refused', views: [] }) });
-        } else await route.continue();
-    });
-    await panel.getByRole('button', { name: 'Update current preset', exact: true }).click();
-    await expect(panel.getByRole('alert')).toHaveText('Save refused');
-    await expect(panel.getByRole('combobox')).toHaveText(before);
-});

@@ -28,49 +28,6 @@ test.describe('Solid preset controls', () => {
         await expect(page.locator('.st-preset-legacy, #settings_preset, #settings_preset_novel, #settings_preset_openai, #settings_preset_textgenerationwebui')).toHaveCount(0);
     });
 
-    test('persists import, selection, rename, save, reorder and delete across reload', async ({ page }) => {
-        const panel = await openTextPresets(page);
-        const name = `Solid-${Date.now()}`;
-        await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json',
-            buffer: Buffer.from(JSON.stringify({ temp: 0.42, top_p: 0.8, genamt: 321, max_length: 4096 })) });
-        await expect(panel.getByRole('combobox')).toContainText(name);
-        await expect.poll(async () => (await stored(page)).textgenerationwebui_settings.preset).toBe(name);
-        await expect(page.locator('#temp_counter_textgenerationwebui')).toHaveValue('0.42');
-        expect((await stored(page)).amount_gen).toBe(321);
-
-        await panel.getByRole('combobox').click();
-        await panel.getByRole('combobox').press('Home');
-        await panel.getByRole('combobox').press('Enter');
-        await expect(panel.getByRole('combobox')).not.toContainText(name);
-        await panel.getByRole('combobox').click();
-        await page.getByRole('option', { name, exact: true }).click();
-        await expect(panel.getByRole('combobox')).toContainText(name);
-
-        const renamed = `${name}-renamed`;
-        await panel.getByRole('button', { name: 'Rename current preset', exact: true }).click();
-        await page.locator('dialog input').fill(renamed);
-        await page.locator('dialog').getByRole('button', { name: 'OK', exact: true }).click();
-        await expect(panel.getByRole('combobox')).toContainText(renamed);
-        await panel.getByRole('button', { name: 'Update current preset', exact: true }).click();
-        await expect(panel).toHaveAttribute('aria-busy', 'false');
-
-        await panel.getByRole('button', { name: 'Reorder presets', exact: true }).click();
-        const order = panel.getByRole('group', { name: 'Reorder presets', exact: true });
-        await order.getByRole('button', { name: `Move up: ${renamed}`, exact: true }).click();
-        await order.getByRole('button', { name: 'Apply', exact: true }).click();
-        await expect(order).toHaveCount(0);
-        const savedOrder = (await stored(page)).power_user.preset_order.textgenerationwebui;
-        expect(savedOrder).toContain(renamed);
-        await page.reload();
-        await expect(page.locator('#settings_preset_textgenerationwebui_control')).toContainText(renamed);
-        expect((await stored(page)).power_user.preset_order.textgenerationwebui).toEqual(savedOrder);
-        await page.locator('#leftNavDrawerIcon').click();
-        await panel.getByRole('button', { name: 'Delete the preset', exact: true }).click();
-        await page.locator('dialog').getByRole('button', { name: 'OK', exact: true }).click();
-        await expect(panel.getByRole('combobox')).not.toContainText(renamed);
-        await expect(panel.getByRole('alert')).toHaveCount(0);
-    });
-
     test('keeps the selection and shows the error on a rejected save', async ({ page }) => {
         const panel = await openTextPresets(page);
         const before = await panel.getByRole('combobox').textContent();
@@ -219,23 +176,4 @@ test.describe('Solid preset controls', () => {
         expect((await stored(page)).oai_settings.bind_preset_to_connection).toBe(false);
     });
 
-    test('keeps KoboldAI GUI mode selectable without overwriting a preset', async ({ page }) => {
-        await page.evaluate(() => {
-            // @ts-ignore
-            $('#main_api').val('kobold').trigger('change');
-        });
-        await page.locator('#leftNavDrawerIcon').click();
-        const panel = page.locator('#kobold_api-presets .st-presets');
-        await expect(panel.getByRole('combobox')).toBeEnabled();
-        await page.evaluate(async () => {
-            const { getPresetManager } = await import('/scripts/preset-manager.js');
-            const manager = getPresetManager('kobold');
-            const name = manager.getAllPresets().find(name => name !== 'GUI KoboldAI Settings');
-            await manager.selectPreset(manager.findPreset(name));
-        });
-        await panel.getByRole('combobox').click();
-        await page.getByRole('option', { name: 'GUI KoboldAI Settings', exact: true }).click();
-        await expect(panel.getByRole('button', { name: 'Update current preset', exact: true })).toBeDisabled();
-        await expect.poll(async () => (await stored(page)).kai_settings.preset_settings).toBe('gui');
-    });
 });

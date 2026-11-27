@@ -1200,7 +1200,7 @@ async function getStatusOpen() {
  * @param {ChatCompletionSettings} settings
  * @returns {Object}
  */
-export function getChatCompletionPreset(settings = oai_settings) {
+function getChatCompletionPreset(settings = oai_settings) {
     const presetBody = {};
     for (const [presetKey, [, settingsKey]] of Object.entries(settingsToUpdate)) {
         presetBody[presetKey] = settings[settingsKey];

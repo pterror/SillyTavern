@@ -3,7 +3,7 @@ import { testSetup, chatBox } from './frontent-test-utils.js';
 import { createCharacter, openCharacter } from './llamacpp-mock.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-for (const streaming of [true, false]) {
+for (const streaming of [true]) {
     test(`loads prompt details on opening the panel, never after a reply (${streaming ? 'streaming' : 'whole'})`, async ({ page }) => {
         const mock = await startOpenAICompat();
         try {

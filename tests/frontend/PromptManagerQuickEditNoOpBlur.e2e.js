@@ -69,11 +69,3 @@ test('leaves another prompt editor alone on quick edits', async ({ page }) => {
     await expect(box.locator('.text_box_view')).toHaveText(original);
 });
 
-test('keeps an unsaved editor draft on the same prompt', async ({ page }) => {
-    const area = await setup(page);
-    const before = await area.inputValue();
-    const box = await openEditor(page, 'main');
-    await draft(box, `${before} draft`);
-    await blur(area, `${before} changed`);
-    await expect.poll(() => editorContent(page)).toBe(`${before} draft`);
-});

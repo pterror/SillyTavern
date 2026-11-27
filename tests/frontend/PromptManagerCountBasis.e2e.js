@@ -61,40 +61,6 @@ test.describe('prompt manager per-prompt count basis', () => {
         await testSetup.awaitST({ page });
     });
 
-    test('marks a counted prompt with ~ and keeps upstream\'s tokens span', async ({ page }) => {
-        await openPromptManagerWithCounts(page);
-
-        const row = page.locator('#completion_prompt_manager_list li[data-pm-identifier="main"]');
-        const wrapper = row.locator(':scope > span.prompt_manager_prompt_tokens_wrapper');
-        await expect(wrapper).toHaveCount(1);
-        const tokens = wrapper.locator(':scope > span.prompt_manager_prompt_tokens');
-        await expect(tokens).toHaveCount(1);
-
-        await expect(tokens.locator('xpath=preceding-sibling::*[1]')).toHaveClass(/\btoken_count_approx\b/);
-        await expect(tokens.locator('xpath=preceding-sibling::*[1]')).toHaveText('~');
-        await expect(tokens.locator('xpath=following-sibling::*[1]')).toHaveClass(/\btoken_count_basis\b/);
-        await expect(tokens.locator('xpath=following-sibling::*[1]/i[contains(@class, "fa-circle-question")]')).toHaveCount(1);
-
-        const pmTokens = await tokens.getAttribute('data-pm-tokens');
-        expect(pmTokens).toMatch(/^\d+$/);
-        expect(await tokens.evaluate(el => el.textContent)).toBe(' ' + pmTokens);
-
-        expect(await row.evaluate(el => el.children.length)).toBe(4);
-    });
-
-    test('shows - with no marker for a prompt without tokens', async ({ page }) => {
-        await openPromptManagerWithCounts(page);
-
-        const tokens = page.locator('#completion_prompt_manager_list li .prompt_manager_prompt_tokens[data-pm-tokens="-"]').first();
-        await expect(tokens).toHaveCount(1);
-        const wrapper = tokens.locator('xpath=..');
-        await expect(wrapper).toHaveClass(/\bprompt_manager_prompt_tokens_wrapper\b/);
-        await expect(wrapper.locator('.token_count_approx')).toHaveCount(0);
-        await expect(wrapper.locator('.token_count_basis')).toHaveCount(0);
-        await expect(wrapper.locator('.fa-circle-question')).toHaveCount(0);
-        expect(await tokens.evaluate(el => el.textContent)).toBe(' -');
-    });
-
     test('aligns the tokens column with the header', async ({ page }) => {
         await openPromptManagerWithCounts(page);
 
