@@ -28,7 +28,7 @@ import { contentHashOf } from './hash-utils.js';
 import { refreshUnderlayClips, registerUnderlayClip, scrollContainerOf, underlayClip } from './util/underlay-clip.js';
 import { dropOldTagsCache } from './tags-cache.js';
 import { mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from './tag-merges.js';
-import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
+import { beginLocalTagChange, heldTagIdsRead, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
 import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { addNameStyles } from './names.js';
@@ -1382,6 +1382,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
                     for (const tagId of [...rowIds, ...serverIds]) changedTagIds.add(tagId);
                     continue;
                 }
+                heldTagIdsRead(key, fetchStamp);
                 if (ids.length === serverIds.length && ids.every((tagId, i) => tagId === serverIds[i])) continue;
 
                 const serverSet = new Set(serverIds);

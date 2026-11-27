@@ -19,7 +19,7 @@ import {
     saveUserImage,
     getBase64Async,
 } from './utils.js';
-import { isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
+import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer, bringChatForward } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
@@ -1416,7 +1416,10 @@ function groupRow(character) {
     const resident = charactersStore.get(character.avatar);
     const current = isFetchedTagIdsCurrent(character.avatar, character.tagFetchStamp);
     const ids = current && Array.isArray(character.tag_ids) ? character.tag_ids : resident?.tag_ids ?? [];
-    if (current && resident && (resident.tag_ids?.length !== ids.length || ids.some(id => !resident.tag_ids?.includes(id)))) charactersStore.update(character.avatar, { tag_ids: ids });
+    if (current && resident && (resident.tag_ids?.length !== ids.length || ids.some(id => !resident.tag_ids?.includes(id)))) {
+        charactersStore.update(character.avatar, { tag_ids: ids });
+        heldTagIdsRead(character.avatar, character.tagFetchStamp);
+    }
     return {
         id: `character:${character.avatar}`, entity: character.avatar, type: 'character', name: character.name,
         thing: String(character.thing ?? ''), image: characterThumbnail(character), favorite: normalizeFav(character.fav),
