@@ -259,10 +259,10 @@ const READS_REQUESTED: Costs = {
     // The first chunk walks in the engine's own share (WALK_STEPS_PER_REQUEST) before its loop check.
     startBulk: (_w, _s, _a, limit) => WALK_STEPS_PER_REQUEST + loopCheck(limit),
     changeRelations: (_w, _b, _c, limit) => loopCheck(limit),
-    // Each entry the text names costs at least two of its reads, and its look one more.
+    // Each entry the text names costs at least two of its reads, and its look and picture one more each.
     readEntry: (_u, _b, _e, entryRequest) =>
         entryRequest.textLinkReads +
-        Math.ceil(entryRequest.textLinkReads / 2) * READS_PER_NAME_STYLE +
+        Math.ceil(entryRequest.textLinkReads / 2) * (READS_PER_NAME_STYLE + READS_PER_PICTURE) +
         entryRequest.mentionChecks * READS_PER_MENTION_CHECK +
         2 * FILTER_ITEMS_LIMIT,
     readKeyEntries: (_u, q) => q.limit * READS_PER_LABEL,
