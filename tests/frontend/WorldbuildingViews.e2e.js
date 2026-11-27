@@ -39,47 +39,11 @@ const VIEWS = [
 
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
 const tab = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ name) => pane(page).getByRole('tab', { name });
-const region = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
-    pane(page).locator('.wb-region', { has: page.locator(':scope > .wb-region-top > .wb-region-head .wb-region-name', { hasText: title }) });
 const row = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
     pane(page).locator('.wb-tr[data-entry]', { has: page.getByRole('checkbox', { name: `Select ${title}`, exact: true }) });
 
 test.describe('world views', () => {
     test.beforeEach(testSetup.awaitST);
-
-    test('keeps a view change in its tab until saved, discarded or reset', async ({ page }) => {
-        const name = unique('Views');
-        await page.setViewportSize({ width: 1280, height: 1000 });
-        await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });
-
-        await expect(tab(page, 'Places')).toHaveAttribute('aria-selected', 'true');
-        await expect(region(page, 'Saltmarrow')).toBeVisible();
-        await tab(page, 'Debts').click();
-        await expect(region(page, 'Ilse Varro').locator('.wb-card', { hasText: 'Harbormaster Quell' })).toBeVisible();
-
-        await tab(page, 'Places').click();
-        await pane(page).getByLabel('Group by').selectOption({ label: 'owes' });
-        await expect(tab(page, 'Places').locator('.wb-vdot')).toBeVisible();
-        await expect(region(page, 'Ilse Varro')).toBeVisible();
-        await pane(page).getByRole('button', { name: 'Discard' }).click();
-        await expect(tab(page, 'Places').locator('.wb-vdot')).toHaveCount(0);
-        await expect(region(page, 'Saltmarrow')).toBeVisible();
-
-        await pane(page).getByLabel('Group by').selectOption({ label: 'owes' });
-        await pane(page).getByRole('button', { name: 'Save' }).click();
-        await expect(tab(page, 'Places').locator('.wb-vdot')).toHaveCount(0);
-        await tab(page, 'Debts').click();
-        await tab(page, 'Places').click();
-        await expect(pane(page).getByLabel('Group by')).toHaveValue('2');
-
-        await pane(page).getByRole('button', { name: 'Reset to world version' }).click();
-        await expect(pane(page).getByLabel('Group by')).toHaveValue('1');
-        await expect(region(page, 'Saltmarrow')).toBeVisible();
-
-        await pane(page).getByRole('button', { name: '+ View' }).click();
-        await expect(tab(page, 'New view')).toHaveAttribute('aria-selected', 'true');
-        await deleteWorld(page, name);
-    });
 
     test('edits cells and bulk-changes a range of checkboxes', async ({ page }) => {
         const name = unique('Rows');

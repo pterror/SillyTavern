@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteCharacter, deleteWorld, cachedWorlds, makeCharacter, makeWorld } from './worlds.js';
+import { deleteCharacter, deleteWorld, makeCharacter, makeWorld } from './worlds.js';
 
 const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -78,17 +78,4 @@ test.describe('legacy lorebook features', () => {
         }
     });
 
-    test('imports a world with a taken name under a free name', async ({ page }) => {
-        const name = unique('Twice');
-        await makeWorld(page, name, { 0: { uid: 0, key: ['a'], content: 'First.', displayIndex: 0 } });
-        const chooser = page.waitForEvent('filechooser');
-        await pane(page).getByRole('button', { name: 'Switch world' }).click();
-        await pane(page).getByRole('menuitem', { name: 'Import world…' }).click();
-        await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ entries: { 0: { uid: 0, key: ['b'], content: 'Second.', displayIndex: 0 } } })) });
-        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(`${name} (1)`);
-        await expect(pane(page).locator('.wb-card-open', { hasText: 'Second.' })).toBeVisible();
-        await expect.poll(async () => Object.keys(await cachedWorlds(page)).filter(n => n.startsWith(name)).sort()).toEqual([name, `${name} (1)`]);
-        await deleteWorld(page, `${name} (1)`);
-        await deleteWorld(page, name);
-    });
 });

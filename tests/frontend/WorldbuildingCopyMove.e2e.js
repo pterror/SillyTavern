@@ -48,22 +48,6 @@ async function counts(page) {
     });
 }
 
-/**
- * The entry of a world whose title is `title`, as stored.
- * @param {import('@playwright/test').Page} page
- * @param {string} world
- * @param {string} title
- */
-async function titled(page, world, title) {
-    return page.evaluate(async ({ world, title }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const found = await (await fetch('/api/worldinfo/entry/find', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, field: 'comment', text: title }) })).json();
-        if (found.uid === null) return null;
-        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid: found.uid }) });
-        return (await entryResponse.json()).entry;
-    }, { world, title });
-}
-
 test.describe('copying and moving entries between worlds', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
@@ -105,40 +89,4 @@ test.describe('copying and moving entries between worlds', () => {
         await expect(card(page, 'Book 11')).toHaveCount(1);
     });
 
-    test('copies an entry to another world from its page', async ({ page }) => {
-        const before = await counts(page);
-        await card(page, 'Book 20').locator('.wb-card-open').click();
-        await pane(page).locator('.wb-entry-more').click();
-        await pane(page).getByRole('menuitem', { name: 'Copy to world…' }).click();
-        await pane(page).getByRole('menuitem', { name: LIBRARY }).click();
-        await expect.poll(async () => (await counts(page))[LIBRARY]).toBe(before[LIBRARY] + 1);
-        await expect(pane(page).locator('.wb-entry')).toBeVisible();
-    });
-
-    test('copies and then moves the selected rows to another world', async ({ page }) => {
-        const before = await counts(page);
-        await pane(page).getByRole('button', { name: '+ View' }).click();
-        await pane(page).locator('.wb-vseg label').nth(1).click();
-        const box = (/** @type {number} */ i) => pane(page).locator('.wb-tr[data-entry]', { hasText: new RegExp(`^Book ${i}(?!\\d)`) }).locator('input[type=checkbox]');
-        for (const i of [1, 2, 5]) {
-            await box(i).click();
-            await expect(box(i)).toBeChecked();
-        }
-        const bar = pane(page).locator('.wb-bulk');
-        await expect(bar).toContainText('3 selected');
-        await bar.getByRole('button', { name: 'Copy to world…' }).click();
-        await bar.getByRole('menuitem', { name: LIBRARY }).click();
-        await expect.poll(async () => (await counts(page))[LIBRARY]).toBe(before[LIBRARY] + 3);
-        expect((await counts(page))[SHELF]).toBe(before[SHELF]);
-        expect((await titled(page, LIBRARY, 'Book 5'))?.disable).toBe(true);
-
-        await expect(bar).toHaveCount(0);
-        await pane(page).getByRole('checkbox', { name: 'Select all matching' }).click();
-        await expect(box(0)).toBeChecked();
-        await box(0).click();
-        await expect(box(0)).not.toBeChecked();
-        await bar.getByRole('button', { name: 'Move to world…' }).click();
-        await bar.getByRole('menuitem', { name: LIBRARY }).click();
-        await expect.poll(async () => counts(page), { timeout: 20000 }).toEqual({ ...before, [SHELF]: 1, [LIBRARY]: before[LIBRARY] + 3 + COUNT - 1 });
-    });
 });

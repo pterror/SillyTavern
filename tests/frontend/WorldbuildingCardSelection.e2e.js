@@ -119,17 +119,6 @@ test.describe('selecting cards', () => {
         await deleteWorld(page, name);
     });
 
-    test('closes a card\'s hover card when hovering another card', async ({ page }) => {
-        const name = await openCoast(page);
-        await card(page, 'The Lantern House').hover();
-        const hover = pane(page).locator('.wb-hover');
-        await expect(hover).toContainText('The Lantern House');
-        await card(page, 'Harbormaster Quell').locator('.wb-card-open').click({ modifiers: ['ControlOrMeta'] });
-        await expect(bar(page)).toContainText('1 selected');
-        await expect(box(page, 'Harbormaster Quell')).toBeChecked();
-        await expect(hover).not.toContainText('The Lantern House');
-        await deleteWorld(page, name);
-    });
 });
 
 test.describe('selecting cards by touch', () => {

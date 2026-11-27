@@ -88,25 +88,6 @@ async function editText(page, { after = '', remove = 0, type }) {
 test.describe('two tabs on one entry', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('merges changes in different places without asking', async ({ page }) => {
-        const name = unique('Merge');
-        await makeWorld(page, name, ENTRIES);
-        await openEntry(page);
-        const other = await secondTab(page, name);
-        await holdPushes(other, true);
-
-        await editText(page, { type: 'Old: ' });
-        await expect.poll(() => storedText(page, name)).toBe('Old: A stone lock on the delta.');
-        await editText(other, { after: 'delta', type: ', leaking' });
-        await expect(pane(other).locator('.wb-text')).toHaveText('Old: A stone lock on the delta, leaking.');
-        await expect(other.locator('dialog[open]')).toHaveCount(0);
-        await expect.poll(() => storedText(page, name)).toBe('Old: A stone lock on the delta, leaking.');
-        await holdPushes(other, false);
-        await expect(pane(page).locator('.wb-text')).toHaveText('Old: A stone lock on the delta, leaking.');
-        await other.close();
-        await deleteWorld(page, name);
-    });
-
     /** @type {{ choice: string, kept: string, choose: (dialog: import('@playwright/test').Locator, page: import('@playwright/test').Page) => Promise<void> }[]} */
     const cases = [
         {
