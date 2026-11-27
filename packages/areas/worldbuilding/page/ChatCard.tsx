@@ -95,11 +95,10 @@ export function chatCards(client: Client, text: TextPorts, open: (at: EntryAt) =
                                 style={{
                                     left: `${both().at.left}px`,
                                     top: `${both().at.top}px`,
-                                    '--wb-preview-height': `${both().at.height}px`,
                                 }}
                                 onMouseLeave={(event) => unpeek(event.relatedTarget)}
                             >
-                                <div class="st-floating wb-chat-card">
+                                <div class="st-floating wb-chat-card" style={{ 'max-height': `${both().at.height}px` }}>
                                     <For each={both().cards}>
                                         {(card, at) => (
                                             <>

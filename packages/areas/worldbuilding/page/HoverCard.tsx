@@ -155,13 +155,13 @@ export function hoverCards() {
                         left: `${both().at.left}px`,
                         top: `${both().at.top}px`,
                         width: `${both().at.width}px`,
-                        '--wb-preview-height': `${both().at.height}px`,
                     }}
                     onMouseLeave={leave}
                 >
                     <button
                         type="button"
                         class="st-floating wb-hover"
+                        style={{ 'max-height': `${both().at.height}px` }}
                         onClick={() => {
                             setHovered(null);
                             wb.open(both().card.entry);
