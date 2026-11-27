@@ -65,8 +65,9 @@ export function macroSuggestions(valueOf, t) {
 }
 
 /**
- * @typedef {{ name: string, start: number, optionList: any[], getSecondaryNameAt?: (text: string, index: number, isSelect: boolean) => any }} NameResult
- *   a name the slash command parser found at a position, and what it could be
+ * @typedef {{ name: string, start: number, optionList: any[], getSecondaryNameAt?: (text: string, index: number, isSelect: boolean) => any, loadOptions?: ((typed: string) => Promise<any[]>) | null }} NameResult
+ *   a name the slash command parser found at a position, and what it could be: `optionList` and, for values the page
+ *   doesn't hold, those `loadOptions` finds for the name as typed
  */
 
 /**
@@ -88,8 +89,20 @@ export function slashSuggestions(parser, showsSuggestions) {
         const name = result.name ?? '';
         const from = result.start;
         const to = Math.max(pos, from + name.length);
+        const listed = [...result.optionList];
+        if (typeof result.loadOptions === 'function') {
+            let loaded = [];
+            try {
+                loaded = await result.loadOptions(name);
+            } catch (error) {
+                console.warn('Slash command suggestions could not be loaded:', error);
+            }
+            for (const option of loaded) {
+                if (!listed.some(it => it.value == option.value)) listed.push(option);
+            }
+        }
         /** @type {Option[]} */
-        const options = result.optionList.filter(option => option.isSelectable !== false).map(option => ({
+        const options = listed.filter(option => option.isSelectable !== false).map(option => ({
             label: option.name,
             ...(option.type ? { detail: String(option.type) } : {}),
             info: () => {
