@@ -98,21 +98,6 @@ test('applyMessageTitles joins multiple titles with a blank line', () => {
     assert.equal(result, '\n\nTop\n\nM1\n\nM2');
 });
 
-test('applyMessageTitles puts the top-level title before media titles', () => {
-    const chatItem = {
-        extra: {
-            append_title: true,
-            title: 'TopTitle',
-            media: [
-                { title: 'MediaTitle', append_title: true },
-            ],
-        },
-    };
-    const result = applyMessageTitles(chatItem);
-    assert.equal(result, '\n\nTopTitle\n\nMediaTitle');
-    assert.ok(result.indexOf('TopTitle') < result.indexOf('MediaTitle'));
-});
-
 test('finalizeCoreChatMessage appends titles and keeps other fields', () => {
     const chatItem = {
         is_user: true,

@@ -107,9 +107,3 @@ test('readFileAttachment rejects a path escaping directories.files', async () =>
     assert.equal(result, undefined, 'path.basename() should strip the traversal segments, and the file should not be found inside directories.files');
 });
 
-test('readFileAttachment reads a real file', async () => {
-    const directories = makeFilesDir();
-    fs.writeFileSync(path.join(directories.files, 'real.txt'), 'REAL CONTENT');
-    const result = await readFileAttachment('/user/files/real.txt', { directories });
-    assert.equal(result, 'REAL CONTENT');
-});

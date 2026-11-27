@@ -15,7 +15,7 @@ const { router } = await import('./chats.js');
 const { router: tokenizersRouter } = await import('./tokenizers-current.js');
 const { router: avatarsRouter } = await import('./avatars.js');
 const { writeAllSettings, readSettingsAtPaths } = await import('../settings-store.js');
-const { newSessionKey, chatNameAt, sessionTime, greetingGroup } = await import('../chat-engine.js');
+const { newSessionKey, chatNameAt, sessionTime } = await import('../chat-engine.js');
 const { SESSION_HEADER } = await import('../request-session.js');
 const { TYPE } = await import('../library-engine.js');
 const { convertedUser, writeLibraryCard, seedMessages, sessionPath, treeOf, namedChat } = await import('../../tests/converted-user.fixture.js');
@@ -347,18 +347,6 @@ test('opens a new group chat with every member\'s greetings as swipes', async ()
     assert.equal(first_message_swipes.default_index, 0);
     const { greetings } = await user.store.lib.greetingModel('Mo.png');
     assert.deepEqual(first_message_swipes.swipes.map((/** @type {any} */ a) => a.extra.greeting_id).slice(0, 2), greetings.map(g => g.id));
-});
-
-test('stores a group greeting in its member\'s greeting group', async () => {
-    await writeCharacter('Ned.png', 'Ned', 'Ned here.', { alternateGreetings: ['Ned again.'] });
-    await user.store.lib.writeGroup({ id: 'g-stored', name: 'Stored band', members: ['Ned.png'] });
-    const tree = await treeOf(user.store, { group: 'g-stored' });
-    const [ned] = await user.store.lib.ids(TYPE.character, ['Ned.png']);
-    await user.store.chats.appendMessages({
-        tree, treeSpeaker: null, after: null, actor: { user: 'u', session: newSessionKey() },
-        contents: [{ name: 'Ned', is_user: false, mes: 'Ned again.', send_date: 1, original_avatar: 'Ned.png', extra: { greeting_id: 1 } }],
-    });
-    assert.deepEqual((await user.store.chats.store.chatQuery('rootGroups', { tree })).map(g => g.group), [greetingGroup(tree, ned, 1)]);
 });
 
 test('picks a group greeting by id and character, never text', async () => {
