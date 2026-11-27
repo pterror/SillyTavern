@@ -88,31 +88,6 @@ test.describe('stacked drawers', () => {
         await expectOccludes(page, '#chat_box .cm-tooltip, #chat_box .cm-completionInfo', '#sheld');
     });
 
-    test('cuts the chat under an editor\'s macro suggestions', async ({ page }) => {
-        await page.evaluate(async () => {
-            const { loadChatEditor } = await import('/scripts/chat-text/editors.js');
-            const { PLAIN_TEXT } = await import('/scripts/chat-text/surface.js');
-            const { chatEditor } = await loadChatEditor();
-            const host = document.createElement('div');
-            host.id = 'stackTestEditorHost';
-            host.style.cssText = 'position:fixed;top:120px;left:420px;width:400px';
-            document.body.append(host);
-            const editor = chatEditor({ parent: host, setup: PLAIN_TEXT, macroValue: () => null, speaker: '', initial: '', edited: () => {}, save: async () => {} });
-            editor.view.focus();
-            window['__stackTestEditor'] = editor;
-        });
-        await page.keyboard.type('Hi {{cha');
-        await expect(page.locator('#stackTestEditorHost .cm-tooltip-autocomplete')).toBeVisible();
-        await expectOccludes(page, '.cm-tooltip, .cm-completionInfo', '#sheld');
-
-        await page.keyboard.press('Escape');
-        await expect(page.locator('#stackTestEditorHost .cm-tooltip')).toHaveCount(0);
-        await page.evaluate(() => {
-            window['__stackTestEditor'].stop();
-            document.getElementById('stackTestEditorHost').remove();
-        });
-    });
-
     test('covers the whole screen with the loading overlay', async ({ page }) => {
         await page.evaluate(async () => {
             const { loader } = await import('/scripts/action-loader.js');

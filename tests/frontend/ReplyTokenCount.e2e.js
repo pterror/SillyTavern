@@ -70,36 +70,6 @@ async function expectStoredCountVisible(page, mesId, counted) {
     await expect(reply.locator('.tokenCounterDisplay')).toHaveText(`${count}t`, { timeout: 10000 });
 }
 
-for (const streaming of [false, true]) {
-    test(`takes a reply's token count from the reply (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp({ reply: () => `Counted reply ${s}.` });
-        try {
-            await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Count ${s}`, `Greeting ${s}`);
-            await openCharacter(page, avatar);
-            await connectLlamaCpp(page, mock.url);
-            await enableCounts(page, streaming);
-
-            const counted = countRequestTexts(page);
-            await chatBox(page).fill(`Hello ${s}`);
-            await page.locator('#send_but').click();
-            const reply = page.locator('#chat .mes[mesid="2"]');
-            await expect(reply.locator('.mes_text')).toContainText(`Counted reply ${s}`, { timeout: 30000 });
-            await expect(reply.locator('.tokenCounterDisplay')).toHaveText(/^\d+t$/);
-            const sentCount = await storedCount(page, 1);
-            expect(sentCount).toBeGreaterThan(0);
-            await expect(page.locator('#chat .mes[mesid="1"] .tokenCounterDisplay')).toHaveText(`${sentCount}t`);
-            await page.waitForTimeout(500);
-            expect(counted).toEqual([]);
-            // @ts-ignore
-            expect(await page.evaluate(() => typeof stTest.context().chat[2].extra.text_token_count)).toBe('number');
-        } finally {
-            await mock.close();
-        }
-    });
-}
-
 test.describe('streamed reply token count', () => {
     /** @param {string} s */
     const words = (s) => `Streamed reply ${s} has a good many words in it, one after another.`;

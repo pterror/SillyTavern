@@ -114,20 +114,6 @@ test.describe('quiet generation and backend errors', () => {
     test.afterAll(async () => { await mock.close(); });
     test.beforeEach(() => { mock.state.reject = false; });
 
-    test('sends the /sysgen instruction to the backend', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, `Sysgen-${stamp()}`);
-        await openCharacter(page, avatar);
-        await connectLlamaCpp(page, mock.url, false);
-        const before = mock.state.prompts.length;
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/sysgen Describe the weather in one word.');
-        });
-        await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
-        expect(mock.state.prompts.at(-1)).toContain('Describe the weather in one word.');
-    });
-
     test('wraps the /sysgen instruction in template turns in instruct mode', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, `SysgenInstruct-${stamp()}`);

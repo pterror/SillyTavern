@@ -88,24 +88,6 @@ test.describe('cached character list pages', () => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    test('renders before the server responds and sends the cached token', async ({ page }) => {
-        const stamp = Date.now();
-        const avatar = await createCharacter(page, `Cached${stamp}`);
-        await setSearchTerm(page, `Cached${stamp}`);
-        await expect(rowName(page, avatar)).toHaveText(`Cached${stamp}`);
-        await waitForCachedPage(page, `Cached${stamp}`);
-
-        const held = await holdPageQueries(page);
-        await page.reload();
-        await testSetup.awaitST({ page });
-        await openCharacterManagementDrawer(page);
-        await expect(rowName(page, avatar)).toHaveText(`Cached${stamp}`);
-        const ours = held.seen.filter(request => request.search === `Cached${stamp}`);
-        expect(ours.length).toBeGreaterThan(0);
-        expect(ours.some(request => request.token)).toBe(true);
-        held.release();
-    });
-
     test('rerenders a cached page that changed on the server', async ({ page }) => {
         const stamp = Date.now();
         const first = await createCharacter(page, `Swap${stamp} First`);

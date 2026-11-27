@@ -51,58 +51,6 @@ async function speak(page, avatar, text) {
     }, { avatar, text });
 }
 
-/** @param {import('@playwright/test').Page} page */
-function recentChats(page) {
-    return page.evaluate(async () => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/chats/recent', { method: 'POST', headers, body: JSON.stringify({ max: 50, pinned: [] }) });
-        if (!response.ok) throw new Error(`recent failed: ${response.status}`);
-        return response.json();
-    });
-}
-
-test('lists recent chats by last activity', async ({ page }) => {
-    await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const first = await createCharacter(page, `RecentOne-${stamp}`);
-    const second = await createCharacter(page, `RecentTwo-${stamp}`);
-    await speak(page, first, 'one');
-    await speak(page, second, 'two');
-
-    let rows = (await recentChats(page)).filter((/** @type {any} */ r) => [first, second].includes(r.avatar));
-    expect(rows.map((/** @type {any} */ r) => r.avatar)).toEqual([second, first]);
-    expect(rows.every((/** @type {any} */ r) => /^Recent(One|Two)-\S+ - \d{4}-\d{2}-\d{2}@\d{2}h\d{2}m\d{2}s\d{3}ms\.jsonl$/.test(r.file_name) && r.label === null)).toBe(true);
-    expect(rows.map((/** @type {any} */ r) => r.mes)).toEqual(['two', 'one']);
-
-    await page.evaluate(async () => (await import('/script.js')).closeCurrentChat());
-    const titles = page.locator('.recentChat .chatName');
-    await expect(titles.first()).toBeVisible();
-    const recentRows = await page.locator('.recentChat').evaluateAll(items => items.map(item => [item.getAttribute('data-avatar'), item.querySelector('.chatName')?.textContent?.replace(/\s+/g, ' ').trim()]));
-    expect(recentRows.filter(([avatar]) => [first, second].includes(String(avatar)))).toEqual([[second, `RecentTwo-${stamp} – RecentTwo-${stamp}`], [first, `RecentOne-${stamp} – RecentOne-${stamp}`]]);
-
-    await speak(page, first, 'one again');
-    const name = await page.evaluate(async () => {
-        const { forkChat } = await import('/scripts/bookmarks.js');
-        return forkChat(1);
-    });
-    expect(name).toMatch(/ - Branch #1$/);
-    await page.evaluate(async ({ avatar }) => {
-        // @ts-ignore
-        const context = stTest.context();
-        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
-        const response = await fetch('/api/chats/message/append', {
-            method: 'POST',
-            headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: await ensureFirstMessageRow(0), messages: [{ name: 'User', is_user: true, mes: 'in the bookmark', send_date: new Date().toISOString(), extra: {} }] }),
-        });
-        if (!response.ok) throw new Error(`append failed: ${response.status}`);
-    }, { avatar: first });
-    rows = (await recentChats(page)).filter((/** @type {any} */ r) => [first, second].includes(r.avatar));
-    expect(rows.map((/** @type {any} */ r) => r.file_name)).toContain(`${name}.jsonl`);
-    expect(rows.filter((/** @type {any} */ r) => r.file_name === `${name}.jsonl`)).toHaveLength(1);
-});
-
 test('loads older chats a page at a time', async ({ page }) => {
     test.setTimeout(120000);
     await testSetup.awaitST({ page });

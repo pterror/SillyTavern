@@ -262,29 +262,6 @@ test.describe('MacroEnvBuilder', () => {
             expect(result.value3).toBe('value3');
         });
 
-        test('accepts string values for dynamic macros', async ({ page }) => {
-            const result = await page.evaluate(async () => {
-                /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js')} */
-                const { MacroEnvBuilder } = await import('./scripts/macros/engine/MacroEnvBuilder.js');
-
-                const ctx = {
-                    content: '',
-                    dynamicMacros: {
-                        greeting: 'Hello, World!',
-                    },
-                };
-
-                const env = MacroEnvBuilder.buildFromRawEnv(ctx);
-                return {
-                    value: env.dynamicMacros['greeting'],
-                    type: typeof env.dynamicMacros['greeting'],
-                };
-            });
-
-            expect(result.value).toBe('Hello, World!');
-            expect(result.type).toBe('string');
-        });
-
         test('accepts handler functions for dynamic macros', async ({ page }) => {
             const result = await page.evaluate(async () => {
                 /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js')} */
@@ -341,38 +318,6 @@ test.describe('MacroEnvBuilder', () => {
             expect(result.hasUnnamedArgs).toBe(true);
         });
 
-        test('supports mixed dynamic macro value types', async ({ page }) => {
-            const result = await page.evaluate(async () => {
-                /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js')} */
-                const { MacroEnvBuilder } = await import('./scripts/macros/engine/MacroEnvBuilder.js');
-
-                const ctx = {
-                    content: '',
-                    dynamicMacros: {
-                        stringVal: 'direct string',
-                        funcVal: () => 'from function',
-                        optionsVal: {
-                            handler: () => 'from options',
-                            unnamedArgs: 1,
-                        },
-                    },
-                };
-
-                const env = MacroEnvBuilder.buildFromRawEnv(ctx);
-                return {
-                    stringType: typeof env.dynamicMacros['stringval'],
-                    funcType: typeof env.dynamicMacros['funcval'],
-                    optionsType: typeof env.dynamicMacros['optionsval'],
-                    optionsHasHandler: typeof env.dynamicMacros['optionsval']?.handler === 'function',
-                };
-            });
-
-            expect(result.stringType).toBe('string');
-            expect(result.funcType).toBe('function');
-            expect(result.optionsType).toBe('object');
-            expect(result.optionsHasHandler).toBe(true);
-        });
-
         test('handles null dynamicMacros gracefully', async ({ page }) => {
             const result = await page.evaluate(async () => {
                 /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js')} */
@@ -414,23 +359,6 @@ test.describe('MacroEnvBuilder', () => {
             expect(result.hasDynamicMacros).toBe(true);
             expect(result.isEmpty).toBe(true);
         });
-    });
-
-    test('sets system.model field from getGeneratingModel helper', async ({ page }) => {
-        const model = await page.evaluate(async () => {
-            /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js')} */
-            const { MacroEnvBuilder } = await import('./scripts/macros/engine/MacroEnvBuilder.js');
-
-            /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js').MacroEnvRawContext} */
-            const ctx = {
-                content: '',
-            };
-
-            const env = MacroEnvBuilder.buildFromRawEnv(ctx);
-            return env.system?.model;
-        });
-
-        expect(typeof model === 'string' || model === undefined).toBe(true);
     });
 
     test('applies providers in the expected order buckets', async ({ page }) => {

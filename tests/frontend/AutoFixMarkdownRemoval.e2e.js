@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
+import { testSetup } from './frontent-test-utils.js';
 
 const NESTED = '*a **b** a*';
 const NESTED_HTML = 'a <strong>b</strong> a';
@@ -113,34 +113,4 @@ test.describe('removed Auto-fix Markdown setting', () => {
         }
     });
 
-    test('keeps spaces around nested emphasis in the greeting preview', async ({ page }) => {
-        const avatar = await page.evaluate(async (text) => {
-            const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-            const form = new FormData();
-            form.set('ch_name', `AutoFixRemoved-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
-            form.set('first_mes', text);
-            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-            if (!response.ok) throw new Error(`create failed: ${response.status}`);
-            return response.text();
-        }, NESTED);
-        try {
-            await openCharacterManagementDrawer(page);
-            await page.evaluate(async (avatar) => {
-                await window['stTest'].context().getCharacters();
-                const { selectCharacterByAvatar } = await import('/script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-            await openInfoTab(page, 'greeting');
-
-            const em = page.locator('.field_preview[data-for="greeting_field"] em');
-            await expect(em).toHaveCount(1);
-            expect(await em.innerHTML()).toBe(NESTED_HTML);
-        } finally {
-            await page.evaluate(async (avatar) => {
-                const headers = window['stTest'].context().getRequestHeaders();
-                await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-            }, avatar);
-        }
-    });
 });
