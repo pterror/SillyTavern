@@ -8,7 +8,7 @@ import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { filterByTagState, printTagFilters, inlineTagView, tag_filter_type, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, searchTagsByName, readTagsForIds, registerFolderCaseHandlers, tagQuerySortField, characterTagFilterUi } from './tags.js';
-import { tagFetchStamp, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
+import { tagFetchStamp, isFetchedTagIdsCurrent, heldTagIdsRead } from './tag-fetch-stamps.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './filters.js';
 import { characterRepository, buildCharacterQuery, isInvalidSortFieldError, normalizeQueryRow } from './character-repository.js';
 import { cleanRanges, parseSearchText, sameView, serializeSearchText, viewToQueryState, canonicalSearchField, SEARCH_FIELDS, RANGE_FIELDS } from './character-view.js';
@@ -366,7 +366,10 @@ function browserRow(entity, index) {
     const resident = group ? groupsStore.get(String(entity.id)) : charactersStore.get(String(entity.id));
     const current = group || isFetchedTagIdsCurrent(String(entity.id), item.tagFetchStamp);
     const ids = current && Array.isArray(item.tag_ids) ? item.tag_ids : resident?.tag_ids ?? [];
-    if (!folder && !group && current && resident && !arraysHaveSameMembers(resident.tag_ids, ids)) charactersStore.update(String(entity.id), { tag_ids: ids });
+    if (!folder && !group && current && resident && !arraysHaveSameMembers(resident.tag_ids, ids)) {
+        charactersStore.update(String(entity.id), { tag_ids: ids });
+        heldTagIdsRead(String(entity.id), item.tagFetchStamp);
+    }
     return {
         id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
         name, thing: String(item.thing ?? ''), image: folder || group ? '' : characterThumbnail(item),
@@ -851,6 +854,7 @@ export async function getOneCharacter(avatarUrl) {
 
         if (charactersStore.has(avatarUrl)) {
             charactersStore.update(avatarUrl, getData);
+            if ('tag_ids' in getData) heldTagIdsRead(avatarUrl, fetchStamp);
             return true;
         }
     }
