@@ -57,6 +57,7 @@ import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/na
 
 import { groupDigests, groupObjects } from './groups.js';
 import { FOLDER_ORDERS, listLead } from '../list-folders.js';
+import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 
 const DRAWING_LISTS = new Set([LIST_NAME_STYLES, CANDIDATE_NAME_STYLES]);
 
@@ -593,7 +594,8 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
             for (const scenario of byafData.scenarios) {
                 const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, { replacement: sanitizeSafeCharacterReplacements });
                 const chatText = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);
-                const [header, ...messages] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
+                const [header, ...lines] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
+                const messages = splitImportedReasoning(lines, readReasoningFormat(request.user.directories, { avatar }));
                 const saved = await store.chats.importChat({
                     tree: /** @type {bigint} */ (tree), treeSpeaker, name: chatName, messages, metadata: header?.chat_metadata, actor,
                 });

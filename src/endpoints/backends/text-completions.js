@@ -30,8 +30,8 @@ import { generateTurnOf, textCompletionQuietInput } from '../../page-writes.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
-import { attachStoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
-import { noteReplyReasoning, noteReplyText, readReplyFinishSettings } from '../../reply-reasoning.js';
+import { attachStoredReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
+import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings } from '../../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
@@ -553,7 +553,7 @@ export async function textgenRawRequest(directories, { request, settingsContext,
 export const generateTextCompletion = withGenerationStop(async function (request, response) {
     if (!request.body) return response.sendStatus(400);
 
-    let pendingAssistantPersist = null;
+    let pendingAssistantPersist = response.locals.unstoredReply ?? null;
 
     /** @type {Array<{kind: string, key: string, message: string, entries?: string[]}>} */
     const warnings = [];
@@ -631,6 +631,8 @@ export const generateTextCompletion = withGenerationStop(async function (request
                     }),
                 };
                 chat.session.actor();
+            } else {
+                pendingAssistantPersist = unstoredReply(readReasoningFormat(request.user.directories, { avatar: characterAvatar, groupId }));
             }
 
             request.body = { ...built.params, stream: built.stream, api_type: built.backend.type, api_server: built.backend.serverUrl };
@@ -658,7 +660,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
         }
         request.socket.removeAllListeners('close');
         request.socket.on('close', async function () {
-            if (pendingAssistantPersist) return;
+            if (isStoredReply(pendingAssistantPersist)) return;
 
             if (request.body.api_type === TEXTGEN_TYPES.KOBOLDCPP && !response.writableEnded) {
                 await abortKoboldCppRequest(request, trimV1(baseUrl));
@@ -802,7 +804,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
 
                 if (pendingAssistantPersist) {
                     const generatedText = replyTextAsPageShows(data, 'textgenerationwebui');
-                    if (generatedText === null) {
+                    if (generatedText === null && !isUnstoredReply(pendingAssistantPersist)) {
                         warnings.push(unreadableReplyWarning(data, `textgenerationwebui|${apiType}`));
                     }
                     const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data });

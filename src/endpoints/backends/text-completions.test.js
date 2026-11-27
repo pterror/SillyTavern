@@ -813,7 +813,7 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }] }, 'the generated text still reaches the client unmodified');
+        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], assistant_message: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for is_impersonate: true');
@@ -841,7 +841,7 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }] }, 'the generated text still reaches the client unmodified');
+        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], assistant_message: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for type: \'quiet\'');

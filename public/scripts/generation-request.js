@@ -18,7 +18,13 @@ const GENERATE_URL = '/api/generation/generate';
  * @property {string[]} swipes
  * @property {import('./logprobs.js').TokenLogprobs|null} logprobs
  * @property {any[]} toolCalls
- * @property {{ reasoning: string, assistantNodeId?: string, stored?: unknown, toolCallHandoff: any, toolCallAborted: boolean, workerName?: string }} state
+ * @property {{ reasoning: string, assistantNodeId?: string, stored?: unknown, finished?: FinishedReply, toolCallHandoff: any, toolCallAborted: boolean, workerName?: string }} state
+ *   finished: the reply as the server finished it, when it isn't stored
+ */
+
+/**
+ * @typedef {{ mes: string, extra: Record<string, any> }} FinishedReply A reply the server doesn't store (an
+ *   impersonation, a quiet or a raw generation), its reasoning split off its text by the server
  */
 
 /**
@@ -121,6 +127,8 @@ function streamOf(response, connection) {
                     if (control?.stored) {
                         state.stored = control.stored;
                         reportStored(control.stored);
+                    } else if (control?.finished_reply && typeof control.finished_reply.mes === 'string') {
+                        state.finished = control.finished_reply;
                     } else if (control?.tool_call_handoff) {
                         state.toolCallHandoff = control.tool_call_handoff;
                     } else if (control?.tool_call_aborted) {
@@ -206,7 +214,7 @@ function takeInStoppedReply(generationId) {
 /**
  * The whole of a streamed reply, for a turn that isn't shown as it comes.
  * @param {() => AsyncGenerator<StreamedReply, void, void>} stream
- * @returns {Promise<{ text: string, swipes: string[], reasoning: string, workerName?: string, assistant_node_id?: string }>}
+ * @returns {Promise<{ text: string, swipes: string[], reasoning: string, workerName?: string, assistant_node_id?: string, assistant_message?: FinishedReply }>}
  */
 export async function wholeReplyOf(stream) {
     /** @type {StreamedReply|null} */
@@ -218,5 +226,6 @@ export async function wholeReplyOf(stream) {
         reasoning: last?.state.reasoning ?? '',
         ...(last?.state.workerName ? { workerName: last.state.workerName } : {}),
         ...(last?.state.assistantNodeId ? { assistant_node_id: last.state.assistantNodeId } : {}),
+        ...(last?.state.finished ? { assistant_message: last.state.finished } : {}),
     };
 }

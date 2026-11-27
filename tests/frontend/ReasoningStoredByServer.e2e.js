@@ -174,6 +174,11 @@ for (const streaming of [true, false]) {
                 await page.evaluate(async (streaming) => { stTest.context().textCompletionSettings.streaming = streaming; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); }, streaming);
                 await page.waitForTimeout(2500);
 
+                /** @type {string[]} */
+                const edits = [];
+                page.on('request', request => {
+                    if (/\/api\/chats\/message\/edit/.test(request.url())) edits.push(request.url());
+                });
                 await chatBox(page).fill(`How far is it ${stamp}?`);
                 await page.locator('#send_but').click();
                 await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
@@ -193,6 +198,7 @@ for (const streaming of [true, false]) {
                     stored: { mes: reply, reasoning, type: 'parsed' },
                 };
                 await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
+                expect(edits, 'receiving the reply saves no edit of it').toEqual([]);
 
                 const other = await createCharacter(page, `Other-${stamp}`);
                 await openCharacter(page, other);
@@ -204,4 +210,29 @@ for (const streaming of [true, false]) {
             }
         });
     }
+}
+
+for (const streaming of [true, false]) {
+    test(`an impersonation is written to the chat box as the server split it (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+        const mock = await startLlamaCpp(() => `<think>\nWhat would I say ${stamp}?\n</think>\n\nI wave back ${stamp}.`);
+        try {
+            await testSetup.awaitST({ page });
+            const avatar = await createCharacter(page, `Waver-${stamp}`);
+            await openCharacter(page, avatar);
+            await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+            await connectLlamaCpp(page, mock.url);
+            await setReasoningFormat(page, { prefix: '<think>', suffix: '</think>' });
+            // @ts-ignore
+            await page.evaluate(async (streaming) => { stTest.context().textCompletionSettings.streaming = streaming; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); }, streaming);
+            await page.waitForTimeout(2500);
+
+            // @ts-ignore
+            await page.evaluate(() => stTest.context().executeSlashCommandsWithOptions('/impersonate'));
+            await expect.poll(() => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText()), { timeout: 30000 }).toBe(`I wave back ${stamp}.`);
+            await expect(page.locator('#chat .mes')).toHaveCount(1);
+        } finally {
+            await mock.close();
+        }
+    });
 }

@@ -97,11 +97,15 @@ export function encodeControlFrame(data) {
 }
 
 /**
- * @param {{node_id: string, mes?: string, extra?: object, links?: object}|null} persisted
+ * @param {{node_id: string, mes?: string, extra?: object, links?: object}|{mes: string, extra: object}|null} persisted
+ *   without `node_id`, a reply that isn't stored, sent as `finished_reply`
  * @param {object|null|undefined} persist
  * @returns {Buffer|null}
  */
 export function encodeStoredReplyFrame(persisted, persist) {
+    if (persisted && !('node_id' in persisted)) {
+        return encodeControlFrame({ finished_reply: { mes: persisted.mes, extra: persisted.extra } });
+    }
     if (persisted) {
         const itemizationWarning = takeItemizationNotSaved(persist);
         const frames = [];
