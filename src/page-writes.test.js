@@ -383,6 +383,32 @@ test('stores an unanswered greeting with the sent user message', async (t) => {
     assert.equal(firstMessageState.first_message_state.first_message_swipes.swipes[0].node_id, reply.stored.find(s => s.ref === 'o').node_id);
 });
 
+test('a greeting and user message the generation stored are not stored again when sent again', async (t) => {
+    const avatar = `pw-resend-${randomUUID()}.png`;
+    await writeCharacter(avatar, 'Rex');
+    const generate = await generateServer(t, 'At dawn.');
+    const session = newSessionKey();
+    const firstMessage = { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] };
+    const userMessage = { name: 'Tester', is_user: true, mes: 'When?', extra: {} };
+    const generateResponse = await generate.post({
+        owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null, first_message: firstMessage,
+        page_metadata: { ref: 'm', set: { note_prompt: 'Be brief.' }, unset: [] },
+        user_message: userMessage, user_message_ref: 'u',
+    }, { [SESSION_HEADER]: session });
+    const reply = await generateResponse.json();
+    assert.equal(generateResponse.status, 200, JSON.stringify(reply));
+    const storedOf = (/** @type {any[]} */ stored, /** @type {string} */ ref) => stored.find(s => s.ref === ref).node_id;
+
+    const response = fakeResponse();
+    const written = await applyPageWrites(response, await chatContext(fakeRequest(session), { avatar }), {
+        node_id: null, first_message: firstMessage, page_messages: { refs: ['u'], messages: [userMessage] },
+    });
+
+    assert.deepEqual(written.pushedIds, [storedOf(reply.stored, 'u')]);
+    assert.equal(storedOf(response.locals.storedMessages, 'o'), storedOf(reply.stored, 'o'));
+    assert.equal((await user.store.chats.firstMessages(await treeOf(user.store, { avatar }))).length, 1);
+});
+
 test('stores an unanswered greeting on an empty send but not on a quiet one', async (t) => {
     const avatar = `pw-reply-write-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
