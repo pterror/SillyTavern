@@ -1929,12 +1929,30 @@ input[type="range"].macro-colors-hue {
 }
 
 .char_info_tab_panel .field_edit_textarea,
-.char_info_tab_panel:not(.field_editing) .field_edit_done,
-.char_info_tab_panel:not(.field_editing) .field_edit_cancel,
-.char_info_tab_panel.field_editing .field_preview,
-.char_info_tab_panel.field_editing .field_edit_toggle,
-.char_info_tab_panel.field_editing .field_edit_nav {
+.char_info_tab_panel.field_editing .field_preview {
     display: none !important;
+}
+
+/* A field's header keeps the room of what it shows while it is read and while it is edited, so starting or ending an
+ * edit moves nothing in it: the edit button and the confirm and cancel buttons take one place, and what an edit hides
+ * keeps its room. */
+.field_edit_states {
+    display: inline-grid;
+}
+
+.field_edit_state {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.field_edit_state[inert],
+.field_edit_state[inert] > *,
+.char_info_tab_panel.field_editing .field_edit_nav,
+.char_info_tab_panel.field_editing .field_edit_nav * {
+    visibility: hidden;
+    transition: none;
 }
 
 .field_draft_notice {
@@ -5725,7 +5743,8 @@ input[type="range"]::-webkit-slider-thumb {
     margin-inline-end: auto;
 }
 
-.wb-text-count {
+.wb-text-count,
+.popup_input_count {
     display: block;
     text-align: end;
 }

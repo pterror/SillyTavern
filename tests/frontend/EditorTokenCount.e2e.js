@@ -87,19 +87,30 @@ async function movedBoxes(root) {
         const kept = window['keptBoxes'];
         const name = (/** @type {Element} */ each) => `${each.tagName.toLowerCase()}${each.id ? `#${each.id}` : ''}${typeof each.className === 'string' && each.className.trim() ? `.${each.className.trim().split(/\s+/).join('.')}` : ''}`;
         const moved = [];
+        /** @type {string[]} */
+        const came = [];
+        /** @type {string[]} */
+        const went = [];
         const now = [...element.querySelectorAll('*')].filter(each => !each.matches(inside));
         for (const each of now) {
             const box = each.getBoundingClientRect();
             const at = [box.x, box.y, box.width, box.height];
             const was = kept.get(each);
             if (!was) {
-                if (box.width || box.height) moved.push(`${name(each)} came at ${at.map(Math.round)}`);
+                if (box.width || box.height) came.push(`${name(each)} at ${at.map(Math.round)}`);
             } else if (at.some((value, i) => Math.abs(value - was[i]) > 0.5)) {
                 moved.push(`${name(each)} ${was.map(Math.round)} -> ${at.map(Math.round)}`);
             }
         }
         const present = new Set(now);
-        for (const [each, was] of kept) if (!present.has(each) && (was[2] || was[3])) moved.push(`${name(each)} went from ${was.map(Math.round)}`);
+        for (const [each, was] of kept) if (!present.has(each) && (was[2] || was[3])) went.push(`${name(each)} at ${was.map(Math.round)}`);
+        // An element drawn again in its place, as a framework redraws it, takes the box the one before had.
+        for (const box of came) {
+            const same = went.indexOf(box);
+            if (same === -1) moved.push(`${box} came`);
+            else went.splice(same, 1);
+        }
+        for (const box of went) moved.push(`${box} went`);
         return moved;
     }, DRAWN_INSIDE);
 }
@@ -197,6 +208,23 @@ test.describe('an editor keeps its layout', () => {
         await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
         await cardFieldEditor(page, 'description_textarea').focus();
         await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), page.locator('#charInfoTab_description .chat-editor-toolbar'));
+    });
+
+    test('while an edit of a character field starts and ends', async ({ page }) => {
+        await setAutoSave(page, false);
+        await createCharacter(page);
+        for (const [tab, id] of [['description', 'description_textarea'], ['greeting', 'greeting_field']]) {
+            await openInfoTab(page, tab);
+            const header = page.locator(`#${id}_controls`).locator('xpath=..');
+            await expect(page.locator(`.field_edit_toggle[data-for="${id}"]`)).toBeVisible();
+            await keepSettledBoxes(header);
+            await page.locator(`.field_edit_toggle[data-for="${id}"]`).click();
+            await expect(cardFieldEditor(page, id)).toBeVisible();
+            expect(await movedBoxes(header)).toEqual([]);
+            await page.locator(`.field_edit_cancel[data-for="${id}"]`).click();
+            await expect(cardFieldEditor(page, id)).toHaveCount(0);
+            expect(await movedBoxes(header)).toEqual([]);
+        }
     });
 
     test('while the count of a character field changes', async ({ page }) => {

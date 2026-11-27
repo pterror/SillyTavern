@@ -107,6 +107,37 @@ describe('the count of a saved text', () => {
     });
 });
 
+describe('a change of tokenizer', () => {
+    test('shows no count of the tokenizer before, a view\'s nor an answer\'s, until its own come', () => {
+        const answered = mount();
+        const viewed = mount();
+        counts.takeTextCounts(answer({ 'Counted before.': 7 }));
+        answered.count.show('Counted before.');
+        viewed.count.show('An entry.', { text: 'An entry.', count: 3 });
+        counts.forgetTextCounts();
+        expect([answered.shown(), answered.busy()]).toEqual(['…', true]);
+        viewed.count.show('An entry. Typed.', { text: 'An entry.', count: 3 });
+        expect([viewed.shown(), viewed.busy()]).toEqual(['…', true]);
+        counts.takeTextCounts(answer({ 'Counted before.': 9, 'An entry. Typed.': 5 }, { id: 2 }));
+        expect([answered.shown(), answered.busy()]).toEqual(['9t', false]);
+        expect([viewed.shown(), viewed.busy()]).toEqual(['5t', false]);
+    });
+
+    test('recounts the texts shown now, drafts among them, but not one another answer counts then', () => {
+        const draft = mount({ after: 400, count: async () => ({ count: 1, tokenizer: null }) });
+        const saved = mount();
+        const card = counting.textCount(/** @type {any} */ (document.createElement('div')), { t, recounted: false });
+        stops.push(card.stop);
+        draft.count.show('Typed, not sent.');
+        saved.count.show('A persona.');
+        card.show('A card field.');
+        expect(counts.shownTexts()).toEqual(expect.arrayContaining(['Typed, not sent.', 'A persona.']));
+        expect(counts.shownTexts()).not.toContain('A card field.');
+        saved.count.stop();
+        expect(counts.shownTexts()).not.toContain('A persona.');
+    });
+});
+
 describe('the count of a draft no request saves', () => {
     test('asks the server once typing pauses, for the text as typed then', async () => {
         jest.useFakeTimers();

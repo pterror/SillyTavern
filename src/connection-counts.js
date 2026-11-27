@@ -42,6 +42,19 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
 }
 
 /**
+ * Texts counted as a connection counts them: a chat completion's as one message each, another's as text.
+ * @param {import('./token-count-store.js').StoredCounter} counter
+ * @param {import('./tokenizer-resolve.js').TokenizerState} state
+ * @param {string[]} texts
+ * @returns {Promise<number[]>}
+ */
+export function countTextsWith(counter, state, texts) {
+    return Promise.all(texts.map(text => (typeof text !== 'string' || text.length === 0
+        ? 0
+        : state.api === 'openai' ? counter.countChatMessage([{ content: text }]) : counter.countText(text))));
+}
+
+/**
  * Texts counted as the chosen connection counts them: a chat completion's as one message each, another's as text.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
@@ -58,10 +71,7 @@ export async function countWithConnection(directories, settingsContext, texts) {
     }
     if (!state) return null;
     const tokenizer = await openTokenizer(state, directories);
-    const counter = await tokenizer.storedCounter();
-    const counts = await Promise.all(texts.map(text => (typeof text !== 'string' || text.length === 0
-        ? 0
-        : state.api === 'openai' ? counter.countChatMessage([{ content: text }]) : counter.countText(text))));
+    const counts = await countTextsWith(await tokenizer.storedCounter(), state, texts);
     tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
     const warnings = tokenizerResponseWarnings(state, tokenizer.resolved, tokenizer.outcome);
     return { counts, tokenizer: describeTokenizer(state, tokenizer.resolved, tokenizer.outcome), ...(warnings.length > 0 ? { warnings } : {}) };

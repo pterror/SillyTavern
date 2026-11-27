@@ -197,7 +197,7 @@ describe('tokenizer shims', () => {
     test('fetches the response in the background at boot', async () => {
         await tokenizersModule.initTokenizers();
         await new Promise(resolve => setTimeout(resolve, 0));
-        expect(requests).toEqual([{ url: '/api/tokenizers/current/tokenizer', async: true, body: { state: textgenState } }]);
+        expect(requests).toEqual([{ url: '/api/tokenizers/current/tokenizer', async: true, headers: {}, body: { state: textgenState, shown_texts: [], counts_key: null } }]);
         expect(storeItems.has('tokenCache')).toBe(false);
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.GEMMA);
         expect(requests.length).toBe(1);

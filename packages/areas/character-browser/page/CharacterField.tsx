@@ -117,11 +117,15 @@ export function CharacterFieldControls(props: Props) {
                     </label>
                 </Portal>
             </Show>
-            <Show when={!view().editing}>{button('edit', 'field_edit_toggle', 'Edit', 'fa-pencil')}</Show>
-            <Show when={view().editing}>
-                {button('confirm', 'field_edit_done', 'Confirm', 'fa-check')}
-                {button('cancel', 'field_edit_cancel', 'Cancel', 'fa-xmark')}
-            </Show>
+            <span class="field_edit_states">
+                <span class="field_edit_state" inert={view().editing}>
+                    {button('edit', 'field_edit_toggle', 'Edit', 'fa-pencil')}
+                </span>
+                <span class="field_edit_state" inert={!view().editing}>
+                    {button('confirm', 'field_edit_done', 'Confirm', 'fa-check')}
+                    {button('cancel', 'field_edit_cancel', 'Cancel', 'fa-xmark')}
+                </span>
+            </span>
             {button(
                 'expand',
                 'field_maximize',

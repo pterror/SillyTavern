@@ -265,6 +265,31 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
     writeAllSettings(directories, { username: 'Tester' });
 });
 
+test('a change of tokenizer answers with the counts of every text shown and of the shown card, by the new tokenizer', async () => {
+    const { textCountKey } = await import('../../public/scripts/text-count-key.js');
+    await writeCharacter('Shown card.png', 'Shown card', 'Hello.', { description: 'Tall and quiet.' });
+    const state = (/** @type {number} */ tokenizerSetting) => ({ api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting });
+    const shown = ['A draft no request saved.', 'A worldbuilding entry\'s text.'];
+    const refresh = (/** @type {number} */ tokenizerSetting, /** @type {string | null} */ countsKey) => postJson('/api/tokenizers/current/tokenizer', 'POST', {
+        state: state(tokenizerSetting), shown_texts: shown, displayed_card: 'Shown card.png', counts_key: countsKey,
+    });
+
+    const first = await refresh(1, null);
+    const counted = await postJson('/api/tokenizers/current/count', 'POST', { state: state(1), texts: shown, padding: 0 });
+    assert.deepEqual(first.text_counts.counts, Object.fromEntries(shown.map((text, i) => [textCountKey(text), counted.counts[i]])));
+    assert.equal(first.card_token_counts.avatar, 'Shown card.png');
+    assert.ok(first.card_token_counts.counts[1] > 0, 'the description is counted');
+
+    const same = await refresh(1, first.counts_key);
+    assert.deepEqual(Object.keys(same), ['counts_key', 'tokenizer'], 'the same tokenizer counts nothing again');
+
+    const changed = await refresh(0, first.counts_key);
+    assert.notEqual(changed.counts_key, first.counts_key);
+    const recounted = await postJson('/api/tokenizers/current/count', 'POST', { state: state(0), texts: shown, padding: 0 });
+    assert.deepEqual(changed.text_counts.counts, Object.fromEntries(shown.map((text, i) => [textCountKey(text), recounted.counts[i]])));
+    assert.equal(changed.card_token_counts.counts.length, first.card_token_counts.counts.length);
+});
+
 test('opens with the tab\'s current greeting, tracked by id', async () => {
     await writeCharacter('Shown.png', 'Shown', 'First', { alternateGreetings: ['Second', 'Third'] });
     const tab = newSessionKey();

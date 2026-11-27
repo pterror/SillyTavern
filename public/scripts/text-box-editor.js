@@ -21,7 +21,12 @@ import { textCount } from './text-count.js';
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {{ click_to_edit: boolean }} power_user
  * @property {import('./macro-pill.js').Translate} t
+ * @property {(text: string) => Promise<{ count: number, tokenizer: unknown }>} countTokens the server's count of a text no
+ *   request saves; never rejects
  */
+
+/** How long typing pauses before a text no request saves is counted, in milliseconds */
+const DRAFT_COUNT_AFTER_MS = 400;
 
 /** @type {TextBoxDeps} */
 let deps;
@@ -123,7 +128,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
     };
     return {
         changed() {},
-        count: host => textCount(host, { t: deps.t }),
+        count: (host, { draft = false } = {}) => textCount(host, { t: deps.t, ...(draft ? { draft: { count: deps.countTokens, after: DRAFT_COUNT_AFTER_MS } } : {}) }),
         editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
         image: handleLightboxImage,
         reader(element) {

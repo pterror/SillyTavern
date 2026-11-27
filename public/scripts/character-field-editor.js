@@ -772,7 +772,7 @@ export function characterFieldsUi() {
             },
             editor: mountFieldEditor,
             count(host, id) {
-                const counter = textCount(host, { t: deps.t });
+                const counter = textCount(host, { t: deps.t, recounted: false });
                 return { show: body => counter.show(originalValue(id, body)), stop: counter.stop };
             },
         },
