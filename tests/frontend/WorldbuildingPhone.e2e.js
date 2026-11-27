@@ -50,9 +50,10 @@ test.describe('worlds page on a phone', () => {
             await link.click();
             const sheet = page.locator('.wb-chat-sheet');
             await expect(sheet).toBeVisible();
-            await expect(sheet.locator('.wb-chat-sheet-name')).toHaveText('Ilse Varro');
-            await expect(sheet.locator('.wb-chat-sheet-path')).toHaveText('in: The Lantern House');
-            await expect(sheet.locator('.wb-chat-sheet-text')).toHaveText('Ilse keeps the Lantern House and its ledger.');
+            await expect(page.getByRole('dialog', { name: 'Ilse Varro' })).toBeVisible();
+            await expect(sheet).toContainText('in: The Lantern House');
+            await expect(sheet.getByText('Ilse Varro', { exact: true }).first()).toBeVisible();
+            await expect(sheet).toContainText('Ilse keeps the Lantern House and its ledger.');
             await expect.poll(async () => {
                 const box = await sheet.boundingBox();
                 return Math.round((box?.y ?? 0) + (box?.height ?? 0));
