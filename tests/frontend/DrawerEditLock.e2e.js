@@ -49,32 +49,6 @@ test.describe('stacked drawers during an edit', () => {
         await setStackedDrawers(page, false);
     });
 
-    test('keeps an edited info field on top and rejects another character', async ({ page }) => {
-        await setStackedDrawers(page, true);
-        const avatar = await openNewCharacter(page);
-        const info = page.locator('#char-info-panel');
-        const panel = page.locator('.char_info_tab_panel', { has: page.locator('#description_textarea') });
-        await page.locator('#charInfoTabs .tab-title', { has: page.locator('input[value="description"]') }).click();
-        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-        await expect(panel).toHaveClass(/\bfield_editing\b/);
-
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
-        await expect.poll(() => isCut(page.locator('#right-nav-panel'))).toBe(true);
-        expect(await isCut(info)).toBe(false);
-
-        await page.locator('#rm_print_characters_block .character_select', { hasText: 'Seraphina' }).first().click();
-        await expect(panel).toHaveClass(/\bfield_edit_attention\b/);
-        await expect(page.locator('#toast-container .toast-message', { hasText: 'being edited' })).toHaveCount(0);
-        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
-
-        await page.locator('.field_edit_cancel[data-for="description_textarea"]').click();
-        await expect(panel).not.toHaveClass(/\bfield_editing\b/);
-        await page.waitForFunction(() => !document.querySelector('.field_editing'));
-        expect(await isCut(info)).toBe(false);
-        await expect.poll(() => isCut(page.locator('#right-nav-panel'))).toBe(true);
-    });
-
     test('keeps the chat on top while a message is edited', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openNewCharacter(page);

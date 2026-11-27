@@ -14,7 +14,6 @@ export { suggestions } from '@pterror/interact-editor/suggestions';
 export { toolbar } from '@pterror/interact-editor/toolbar';
 export * as markdownFormat from '@pterror/interact-markdown/format';
 export { markdownPaste } from '@pterror/interact-markdown/paste';
-export { keybinds } from '@pterror/interact-keybinds/keybinds';
 export { modifierHeld } from '@pterror/interact-keybinds/modifier-held';
 export { formatKey } from '@pterror/interact-keybinds/format-key';
 export { formatSteps } from '@pterror/interact-keybinds/format-steps';
