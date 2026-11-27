@@ -2985,19 +2985,11 @@ export function getCustomStoppingStrings(limit = undefined) {
     return strings;
 }
 
-function clearCharacterEditorCountHashes() {
-    $('[data-token-counter]').each(function () {
-        $(document.getElementById($(this).data('token-counter'))).data('last-value-hash', '');
-    });
-}
-
 export function forceCharacterEditorTokenize() {
-    clearCharacterEditorCountHashes();
     $('#rm_ch_create_block').trigger('input');
 }
 
 export function markCharacterEditorCountsStale() {
-    clearCharacterEditorCountHashes();
     countCharTokensWhenVisible();
 }
 

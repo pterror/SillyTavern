@@ -183,7 +183,8 @@ import {
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
-import { initTokenizers } from './scripts/tokenizers.js';
+import { countWithConnection, initTokenizers } from './scripts/tokenizers.js';
+import { renderCountBasis } from './scripts/tokenizer-notices.js';
 import {
     user_avatar,
     getUserAvatars,
@@ -318,7 +319,6 @@ import {
     stampReplyNode, beginSwipeReply, isReplyGenerating, discardStreamedReply,
 } from './scripts/generation.js';
 import { takeStoredReply } from './scripts/llamacpp-compact-stream.js';
-import { takeTextTokenCounts } from './scripts/text-token-counts.js';
 export {
     Generate,
     stopGeneration,
@@ -1340,6 +1340,11 @@ async function firstLoadInit() {
         toolbarChoice: () => (Array.isArray(power_user.editor_toolbar) ? power_user.editor_toolbar : []),
         uploadImage: uploadEditorImage,
         person: (macroName, speaker) => macroPerson(macroName, { name: speaker }),
+        countTokens: async (text) => {
+            const { counts: [count], tokenizer } = await countWithConnection([text]);
+            return { count, tokenizer };
+        },
+        countBasis: (element, tokenizer) => renderCountBasis(element, /** @type {any} */ (tokenizer)),
         t,
     });
     initTextBoxes({
@@ -6437,7 +6442,7 @@ export function returnPendingSettingsChanges(changes) {
 
 /**
  * Takes the server's answer to settings changes it applied, as a save's or an action's that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_token_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, card_token_counts?: any, macro_values?: any }} saveReceipt
  * @param {Record<string, any>} sent The changes as they were sent, by key.
  */
 export async function noteSettingsChangesSaved(saveReceipt, sent) {
@@ -6450,7 +6455,6 @@ export async function noteSettingsChangesSaved(saveReceipt, sent) {
     if (saveReceipt.settingsHash != null) {
         knownServerSettingsHash = saveReceipt.settingsHash;
     }
-    takeTextTokenCounts(saveReceipt.text_token_counts);
     takeCardCounts(saveReceipt.card_token_counts);
     await eventSource.emit(event_types.SETTINGS_UPDATED);
 }
@@ -6543,7 +6547,6 @@ async function performSave({ full }) {
             if (saveResponse.settingsHash != null) {
                 knownServerSettingsHash = saveResponse.settingsHash;
             }
-            takeTextTokenCounts(saveResponse.text_token_counts);
             takeCardCounts(saveResponse.card_token_counts);
             await eventSource.emit(event_types.SETTINGS_UPDATED);
         } catch (error) {

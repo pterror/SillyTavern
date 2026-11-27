@@ -4249,12 +4249,7 @@
                                 </h4>
                                 <textarea id="persona_description" data-text-box="notes" name="persona_description" data-macros data-i18n="[placeholder]Example: [{{user}} is a 28-year-old Romanian cat girl.]" placeholder="Example:&#10;[{{user}} is a 28-year-old Romanian cat girl.]" class="text_pole textarea_compact" value="" autocomplete="off" rows="8"></textarea>
 
-                                <div class="flex-container justifySpaceBetween">
-                                    <h4 data-i18n="Position">Position</h4>
-                                    <div class="extension_token_counter widthFitContent">
-                                        <span data-i18n="Tokens persona description">Tokens</span>: <span id="persona_description_token_count">0</span>
-                                    </div>
-                                </div>
+                                <h4 data-i18n="Position">Position</h4>
 
                                 <div class="persona_management_description_position_container">
                                     <select id="persona_description_position">
@@ -4609,7 +4604,6 @@
                                                 <span class="fa-solid fa-circle-question note-link-span"></span>
                                             </a>
                                             <span class="mdhotkey_location" style="display: none;"></span>
-                                            <small>(<span data-token-counter="description_textarea" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </div>
                                         <textarea id="description_textarea" class="field_edit_textarea mdHotkeys autoSetHeight" rows="6" data-macros data-i18n="[placeholder]Describe your character's physical and mental traits here." placeholder="Describe your character's physical and mental traits here." name="description" placeholder=""></textarea>
                                         <div id="description_textarea_surface" data-preview-id="description_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
@@ -4630,7 +4624,6 @@
                                                 <span class="fa-solid fa-circle-question note-link-span"></span>
                                             </a>
                                             <span class="mdhotkey_location" style="display: none;"></span>
-                                            <small>(<span data-token-counter="greeting_field">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                             <div class="greeting-pager field_edit_nav">
                                                 <div class="greeting-pager-btn greeting-pager-prev" title="Previous greeting" data-i18n="[title]Previous greeting">
                                                     <i class="fa-solid fa-chevron-left"></i>
@@ -4673,7 +4666,6 @@
                                             <span id="system_prompt_textarea_controls" class="character-field-controls" style="display: contents"></span>
 
 
-                                            <small>(<span data-token-counter="system_prompt_textarea">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
 
                                         <div id="system_prompt_textarea_original"></div>
@@ -4693,7 +4685,6 @@
                                             <span id="post_history_instructions_textarea_controls" class="character-field-controls" style="display: contents"></span>
 
 
-                                            <small>(<span data-token-counter="post_history_instructions_textarea">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
 
                                         <div id="post_history_instructions_textarea_original"></div>
@@ -4713,7 +4704,6 @@
 
 
                                             <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#personality-summary" class="notes-link field_edit_nav" target="_blank"><span class="fa-solid fa-circle-question note-link-span"></span></a>
-                                            <small>(<span data-token-counter="personality_textarea" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
                                         <textarea id="personality_textarea" name="personality" data-macros data-i18n="[placeholder](A brief description of the personality)" placeholder="(A brief description of the personality)" form="form_create" class="field_edit_textarea text_pole autoSetHeight" autocomplete="off" rows="4"></textarea>
                                         <div id="personality_textarea_surface" data-preview-id="personality_textarea_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
@@ -4733,7 +4723,6 @@
                                             <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#scenario" class="notes-link field_edit_nav" target="_blank">
                                                 <span class="fa-solid fa-circle-question note-link-span"></span>
                                             </a>
-                                            <small>(<span data-token-counter="scenario_pole" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
                                         <textarea id="scenario_pole" name="scenario" data-macros data-i18n="[placeholder](Circumstances and context of the interaction)" placeholder="(Circumstances and context of the interaction)" class="field_edit_textarea text_pole autoSetHeight" value="" autocomplete="off" form="form_create" rows="4"></textarea>
                                         <div id="scenario_pole_surface" data-preview-id="scenario_pole_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
@@ -4765,7 +4754,6 @@
                                                 <span id="depth_prompt_prompt_controls" class="character-field-controls" style="display: contents"></span>
 
 
-                                                <small>(<span data-token-counter="depth_prompt_prompt" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                             </h4>
                                             <textarea id="depth_prompt_prompt" name="depth_prompt_prompt" data-macros class="field_edit_textarea text_pole autoSetHeight" rows="5" autocomplete="off" form="form_create" data-i18n="[placeholder](Text to be inserted in-chat @ designated depth and role)" placeholder="(Text to be inserted in-chat @ designated depth and role)"></textarea>
                                             <div id="depth_prompt_prompt_surface" data-preview-id="depth_prompt_prompt_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
@@ -4784,7 +4772,6 @@
                                                 <span id="mes_example_textarea_controls" class="character-field-controls" style="display: contents"></span>
 
 
-                                                <small>(<span data-token-counter="mes_example_textarea">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                             </h4>
                                             <h5>
                                                 <span data-i18n="Important to set the character's writing style.">Important to set the character's writing style.</span>
@@ -5334,9 +5321,6 @@
                             <span data-i18n="Bookmarks inherit the Note from their parent, and can be changed individually after that.">Bookmarks inherit the Note from their parent, and can be changed individually after that.</span><br>
                         </small>
                         <textarea id="extension_floating_prompt" data-text-box="literal" data-macros class="text_pole textarea_compact" rows="8"></textarea>
-                        <div class="extension_token_counter">
-                            <span data-i18n="extension_token_counter">Tokens:</span> <span id="extension_floating_prompt_token_counter">0</span>
-                        </div>
                         <label class="checkbox_label" for="extension_floating_allow_wi_scan">
                             <input id="extension_floating_allow_wi_scan" type="checkbox" />
                             <span data-i18n="Include in World Info Scanning">Include in World Info Scanning</span>
@@ -5391,9 +5375,6 @@
                         <small data-i18n="Will be automatically added as the author's note for this character. Will be used in groups, but can't be modified when a group chat is open.">Will be automatically added as the author's note for this character. Will be used in groups, but
                             can't be modified when a group chat is open.</small>
                         <textarea id="extension_floating_chara" data-text-box="literal" data-macros class="text_pole textarea_compact" rows="8" placeholder="Example:&#10;[Scenario: wacky adventures; Genre: romantic comedy; Style: verbose, creative]"></textarea>
-                        <div class="extension_token_counter">
-                            <span data-i18n="extension_token_counter">Tokens:</span> <span id="extension_floating_chara_token_counter">0</span>
-                        </div>
                         <label class="checkbox_label" for="extension_use_floating_chara">
                             <input id="extension_use_floating_chara" type="checkbox" />
                             <span data-i18n="Use character author's note">Use character author's note</span>
@@ -5423,9 +5404,6 @@
                     <div class="inline-drawer-content">
                         <small data-i18n="Will be automatically added as the Author's Note for all new chats.">Will be automatically added as the Author's Note for all new chats.</small>
                         <textarea id="extension_floating_default" data-text-box="literal" data-macros class="text_pole textarea_compact" rows="8" placeholder="Example:&#10;[Scenario: wacky adventures; Genre: romantic comedy; Style: verbose, creative]"></textarea>
-                        <div class="extension_token_counter">
-                            <span data-i18n="extension_token_counter">Tokens:</span> <span id="extension_floating_default_token_counter">0</span>
-                        </div>
                         <div class="floating_prompt_radio_group">
                             <label class="checkbox_label" for="extension_default_position_before">
                                 <input type="radio" id="extension_default_position_before" name="extension_default_position" value="2" />

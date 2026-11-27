@@ -38,7 +38,6 @@ test.describe('character editor counts', () => {
         await page.locator('.field_edit_done[data-for="description_textarea"]').click();
         const cardSave = await (await saved).json();
         expect(Array.isArray(cardSave.card_token_counts?.counts)).toBe(true);
-        await expect(page.locator('[data-token-counter="description_textarea"]')).toHaveText(/^[1-9]\d*$/);
         await expect(page.locator('#result_info_total_tokens')).toHaveText(/^[1-9]\d*$/);
         expect(counted.filter(line => line.includes(marker))).toEqual([]);
     });

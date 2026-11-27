@@ -11,7 +11,7 @@ import {
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
 import { displayedKeysOf } from './key-names.js';
-import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, toolbarFor } from './editor.js';
+import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, editorBar } from './editor.js';
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
 import { macroSuggestions, mentionSuggestions, slashSuggestions } from './suggest.js';
@@ -106,7 +106,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     };
     const byId = new Map([...formatTools(), macroTool(toggleMacros, () => rawMacros), findTool(), ...editTools()].map(tool => [tool.id, tool]));
     const stopKeys = commandKeys(view, byId);
-    const bar = toolbarFor(view, visibleTools(byId));
+    const bar = editorBar(view, visibleTools(byId));
     parent.prepend(bar.element);
     return {
         view,
