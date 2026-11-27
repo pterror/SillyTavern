@@ -6,6 +6,8 @@ import { CARD_ENTRIES_AT_MOST, CARD_VIEW } from '../protocol.ts';
 import type { CardRequest, CardView, EntryAt, HoverCard } from '../protocol.ts';
 import { CARD_WIDTH, HoverItem, cardsFor } from './HoverCard.tsx';
 import { loadedView } from './views.ts';
+import { TextPortsProvider } from './Text.tsx';
+import type { TextPorts } from './Text.tsx';
 
 const CARD_HEIGHT_GUESS = 480;
 const EDGE = 16;
@@ -30,7 +32,7 @@ const TAPPED_CLASS = 'wb-tapped';
 // The card of what a word in the chat names or brought up. Pointed at, it shows while the word or the card is; tapped
 // on a phone, it comes up from the bottom with Open. Each word asks for its card in one action; the pointed card's box
 // reaches the word, so moving between them keeps it.
-export function chatCards(client: Client, open: (at: EntryAt) => void) {
+export function chatCards(client: Client, text: TextPorts, open: (at: EntryAt) => void) {
     const view = loadedView<CardView>(client, CARD_VIEW);
     const [activeCard, setActiveCard] = createSignal<ActiveCard | null>(null);
     let box: HTMLElement | undefined;
@@ -78,55 +80,60 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
     const fromWord = inTopLayer(() => activeCard()?.word);
 
     const Card = () => (
-        <Show when={pointedCards()}>
-            {(both) => (
-                <Show
-                    when={both().at.sheet}
-                    fallback={
-                        <div
-                            ref={(element) => {
-                                box = element;
-                                fromWord(element);
-                            }}
-                            class={['wb-chat-card-at', { 'wb-hover-above': both().at.above }]}
-                            style={{
-                                left: `${both().at.left}px`,
-                                top: `${both().at.top}px`,
-                                '--wb-preview-height': `${both().at.height}px`,
-                            }}
-                            onMouseLeave={(event) => unpeek(event.relatedTarget)}
-                        >
-                            <div class="st-floating wb-chat-card">
-                                <For each={both().cards}>
-                                    {(card, at) => (
-                                        <>
-                                            <Show when={at() > 0}>
-                                                <div class="wb-chat-card-sep" />
-                                            </Show>
-                                            <button
-                                                type="button"
-                                                class="wb-chat-card-item"
-                                                onClick={() => opened(card)}
-                                            >
-                                                <HoverItem card={card} reply={both().at.latest ? 'latest' : 'other'} />
-                                            </button>
-                                        </>
-                                    )}
-                                </For>
+        <TextPortsProvider value={text}>
+            <Show when={pointedCards()}>
+                {(both) => (
+                    <Show
+                        when={both().at.sheet}
+                        fallback={
+                            <div
+                                ref={(element) => {
+                                    box = element;
+                                    fromWord(element);
+                                }}
+                                class={['wb-chat-card-at', { 'wb-hover-above': both().at.above }]}
+                                style={{
+                                    left: `${both().at.left}px`,
+                                    top: `${both().at.top}px`,
+                                    '--wb-preview-height': `${both().at.height}px`,
+                                }}
+                                onMouseLeave={(event) => unpeek(event.relatedTarget)}
+                            >
+                                <div class="st-floating wb-chat-card">
+                                    <For each={both().cards}>
+                                        {(card, at) => (
+                                            <>
+                                                <Show when={at() > 0}>
+                                                    <div class="wb-chat-card-sep" />
+                                                </Show>
+                                                <button
+                                                    type="button"
+                                                    class="wb-chat-card-item"
+                                                    onClick={() => opened(card)}
+                                                >
+                                                    <HoverItem
+                                                        card={card}
+                                                        reply={both().at.latest ? 'latest' : 'other'}
+                                                    />
+                                                </button>
+                                            </>
+                                        )}
+                                    </For>
+                                </div>
                             </div>
-                        </div>
-                    }
-                >
-                    <Sheet
-                        ref={fromWord}
-                        cards={both().cards}
-                        reply={both().at.latest ? 'latest' : 'other'}
-                        onOpen={opened}
-                        onClose={() => activate(null)}
-                    />
-                </Show>
-            )}
-        </Show>
+                        }
+                    >
+                        <Sheet
+                            ref={fromWord}
+                            cards={both().cards}
+                            reply={both().at.latest ? 'latest' : 'other'}
+                            onOpen={opened}
+                            onClose={() => activate(null)}
+                        />
+                    </Show>
+                )}
+            </Show>
+        </TextPortsProvider>
     );
     return { peek, tap, unpeek, Card };
 }

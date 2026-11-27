@@ -3,14 +3,16 @@ import type { ActionResult, Client } from '@st/page/client';
 import { WORLDS_VIEW } from '../protocol.ts';
 import type { NavigationTarget, World, WorldsView } from '../protocol.ts';
 import { chatCards } from './ChatCard.tsx';
+import type { TextPorts } from './Text.tsx';
 
 // What the old page asks the worldbuilding page to show. `character` is the character's entity id.
 export type Target = NavigationTarget | { import: File };
 
-// `notify`: the app's toast; with `action`, a button on it that runs `run`.
+// `notify`: the app's toast; with `action`, a button on it that runs `run`. `text`: the app's reader and editor.
 export type OldPage = {
     showPane(): void;
     notify(notice: string, action?: { label: string; run: () => void }): void;
+    text: TextPorts;
 };
 
 export function worldbuildingCompat(client: Client, old: OldPage) {
@@ -23,7 +25,7 @@ export function worldbuildingCompat(client: Client, old: OldPage) {
         setTarget(next);
         setStarted(true);
     };
-    const cards = chatCards(client, (at) => go({ kind: 'at', ...at }));
+    const cards = chatCards(client, old.text, (at) => go({ kind: 'at', ...at }));
     return {
         visible,
         started,

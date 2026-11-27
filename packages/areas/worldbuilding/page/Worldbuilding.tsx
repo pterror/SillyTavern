@@ -50,17 +50,21 @@ import { ViewBar, ViewTabs, viewActions as viewActionsOf, viewsOf } from './View
 import { BulkBar, hasSelection } from './Rows.tsx';
 import { picking } from './select.ts';
 import type { RowsContext } from './Rows.tsx';
+import { TextPortsProvider } from './Text.tsx';
+import type { TextPorts } from './Text.tsx';
 
 const BACKLINKS_VISIBLE = 12;
 
 // `notify`: the app's toast, for what the server refused; with `action`, a button on it.
 // `activationSettings`: how lorebook entries are brought into replies, for every world; another area draws it.
+// `text`: the app's reader and editor, for every text field.
 type Props = {
     visible: boolean;
     target: Target | null;
     onTargetOpened: (target: Target, result: ActionResult) => void;
     notify: (notice: string, action?: { label: string; run: () => void }) => void;
     activationSettings: () => JSX.Element;
+    text: TextPorts;
 };
 
 // Mount on first use, including a destination requested while the drawer is still closed.
@@ -73,6 +77,7 @@ export function Worldbuilding(props: Props & { started: boolean }) {
                 onTargetOpened={props.onTargetOpened}
                 notify={props.notify}
                 activationSettings={props.activationSettings}
+                text={props.text}
             />
         </Show>
     );
@@ -134,7 +139,7 @@ function Page(props: Props) {
         if (!done.ok && !isConflict(done.outcome)) say(done.error);
         return done;
     };
-    const edit: Wb['edit'] = (type, payload, text) => editEntry({ act }, t, type, payload, text);
+    const edit: Wb['edit'] = (type, payload, text) => editEntry({ act, text: props.text }, t, type, payload, text);
     const overviewWindow = () => ({
         layout: layout().overview,
         ahead: aheadIn(height() > 0 ? height() : 820, layout().columns),
@@ -287,135 +292,137 @@ function Page(props: Props) {
 
     return (
         <WbProvider value={wb}>
-            <div class={['wb', { 'wb-entry-open': Boolean(currentEntry()) }]} ref={setRoot}>
-                <div class="wb-head">
-                    <Switcher
-                        world={
-                            currentWorld()
-                                ? {
-                                      id: currentWorld()?.id ?? '',
-                                      name: currentWorld()?.name ?? '',
-                                      picture: currentWorld()?.picture ?? null,
-                                      isGlobal: currentWorld()?.isGlobal ?? false,
-                                      ownBookOf: currentWorld()?.cameWith?.text ?? null,
-                                  }
-                                : null
-                        }
-                        onOpen={(book) => void openWorld(book)}
-                        activationSettings={props.activationSettings}
-                    />
-                    <SearchBox typed={typed()} onType={type} />
-                    <span class="wb-fill" />
-                    <button
-                        type="button"
-                        class="menu_button menu_button_icon margin0 whitespacenowrap wb-btn wb-new-entry"
-                        aria-label={t('New entry')}
-                        disabled={!currentWorld()}
-                        onClick={() => {
-                            const book = currentWorld()?.id;
-                            if (book === undefined) return;
-                            void act('worldbuilding.createEntry', {
-                                book,
-                                after: null,
-                                name: null,
-                                relation: null,
-                                open: { backlinks: backlinksViewport() },
-                                loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE,
-                            });
-                        }}
-                    >
-                        <Icon name="plus" />
-                        <span class="wb-wide-only">{t('New entry')}</span>
-                    </button>
-                </div>
-                <Show when={!currentEntry() && currentViews()}>
-                    {(worldViews) => (
-                        <>
-                            <ViewTabs
-                                views={worldViews()}
-                                onShow={viewActions.show}
-                                onAdd={viewActions.add}
-                                onRename={viewActions.rename}
-                                onDelete={viewActions.delete}
-                                selectable={!currentAxes()}
-                                selecting={pick.selecting()}
-                                onSelecting={(on) => pick.setSelecting(on)}
-                            />
-                            <ViewBar
-                                views={worldViews()}
-                                kinds={currentKinds()}
-                                axes={currentAxes()}
-                                onChange={viewActions.change}
-                                onApplySort={viewActions.applySort}
-                                onSave={viewActions.save}
-                                onDiscard={viewActions.discard}
-                                onReset={viewActions.reset}
-                            />
-                        </>
-                    )}
-                </Show>
-                <main class="wb-pane" ref={setPane}>
-                    <Show
-                        when={pane() && currentWorld()}
-                        fallback={<NoWorld visible={client.version(WORLD_VIEW) > 0} />}
-                    >
-                        {(selectedWorld) => (
-                            <Show
-                                when={currentEntry()}
-                                fallback={
-                                    <WorldPage
-                                        world={selectedWorld()}
-                                        overview={currentOverview()}
-                                        results={filterResults()}
-                                        kinds={currentKinds()}
-                                        lastChange={lastChange() ?? null}
-                                        pane={pane() as HTMLElement}
-                                        resultsPageSize={resultsPageSize()}
-                                        actions={{ ...actions, pick }}
-                                        onGroupBy={(groupBy) => void openWorld(selectedWorld().id, groupBy)}
-                                        viewed={(currentViews()?.tabs.length ?? 0) > 0}
-                                        rows={rows()}
-                                        axes={currentAxes()}
-                                        onAxes={viewActions.change}
-                                        onMore={(to) =>
-                                            void act('worldbuilding.setViewport', {
-                                                layout: layout().overview,
-                                                ahead: to,
-                                            })
-                                        }
-                                        onMoreResults={(pages) =>
-                                            void act('worldbuilding.showResults', {
-                                                from: filterResults()?.pages[0]?.cursor ?? null,
-                                                pages,
-                                            })
-                                        }
-                                    />
-                                }
-                            >
-                                {(entry) => (
-                                    <EntryPage
-                                        entry={entry()}
-                                        backlinks={visibleBacklinks()}
-                                        kinds={currentKinds()}
-                                        worldName={selectedWorld().name}
-                                        groupBy={currentOverview()?.groupBy ?? null}
-                                        actions={actions}
-                                        onWorld={() => void navigate({ kind: 'back' })}
-                                    />
-                                )}
-                            </Show>
+            <TextPortsProvider value={props.text}>
+                <div class={['wb', { 'wb-entry-open': Boolean(currentEntry()) }]} ref={setRoot}>
+                    <div class="wb-head">
+                        <Switcher
+                            world={
+                                currentWorld()
+                                    ? {
+                                          id: currentWorld()?.id ?? '',
+                                          name: currentWorld()?.name ?? '',
+                                          picture: currentWorld()?.picture ?? null,
+                                          isGlobal: currentWorld()?.isGlobal ?? false,
+                                          ownBookOf: currentWorld()?.cameWith?.text ?? null,
+                                      }
+                                    : null
+                            }
+                            onOpen={(book) => void openWorld(book)}
+                            activationSettings={props.activationSettings}
+                        />
+                        <SearchBox typed={typed()} onType={type} />
+                        <span class="wb-fill" />
+                        <button
+                            type="button"
+                            class="menu_button menu_button_icon margin0 whitespacenowrap wb-btn wb-new-entry"
+                            aria-label={t('New entry')}
+                            disabled={!currentWorld()}
+                            onClick={() => {
+                                const book = currentWorld()?.id;
+                                if (book === undefined) return;
+                                void act('worldbuilding.createEntry', {
+                                    book,
+                                    after: null,
+                                    name: null,
+                                    relation: null,
+                                    open: { backlinks: backlinksViewport() },
+                                    loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE,
+                                });
+                            }}
+                        >
+                            <Icon name="plus" />
+                            <span class="wb-wide-only">{t('New entry')}</span>
+                        </button>
+                    </div>
+                    <Show when={!currentEntry() && currentViews()}>
+                        {(worldViews) => (
+                            <>
+                                <ViewTabs
+                                    views={worldViews()}
+                                    onShow={viewActions.show}
+                                    onAdd={viewActions.add}
+                                    onRename={viewActions.rename}
+                                    onDelete={viewActions.delete}
+                                    selectable={!currentAxes()}
+                                    selecting={pick.selecting()}
+                                    onSelecting={(on) => pick.setSelecting(on)}
+                                />
+                                <ViewBar
+                                    views={worldViews()}
+                                    kinds={currentKinds()}
+                                    axes={currentAxes()}
+                                    onChange={viewActions.change}
+                                    onApplySort={viewActions.applySort}
+                                    onSave={viewActions.save}
+                                    onDiscard={viewActions.discard}
+                                    onReset={viewActions.reset}
+                                />
+                            </>
                         )}
                     </Show>
-                </main>
-                <DragLayer control={drag} />
-                <Show when={listed() && hasSelection(currentSelection())}>
-                    <BulkBar
-                        selection={currentSelection() as NonNullable<ReturnType<typeof currentSelection>>}
-                        kinds={currentKinds()}
-                        groupBy={currentOverview()?.groupBy ?? null}
-                    />
-                </Show>
-            </div>
+                    <main class="wb-pane" ref={setPane}>
+                        <Show
+                            when={pane() && currentWorld()}
+                            fallback={<NoWorld visible={client.version(WORLD_VIEW) > 0} />}
+                        >
+                            {(selectedWorld) => (
+                                <Show
+                                    when={currentEntry()}
+                                    fallback={
+                                        <WorldPage
+                                            world={selectedWorld()}
+                                            overview={currentOverview()}
+                                            results={filterResults()}
+                                            kinds={currentKinds()}
+                                            lastChange={lastChange() ?? null}
+                                            pane={pane() as HTMLElement}
+                                            resultsPageSize={resultsPageSize()}
+                                            actions={{ ...actions, pick }}
+                                            onGroupBy={(groupBy) => void openWorld(selectedWorld().id, groupBy)}
+                                            viewed={(currentViews()?.tabs.length ?? 0) > 0}
+                                            rows={rows()}
+                                            axes={currentAxes()}
+                                            onAxes={viewActions.change}
+                                            onMore={(to) =>
+                                                void act('worldbuilding.setViewport', {
+                                                    layout: layout().overview,
+                                                    ahead: to,
+                                                })
+                                            }
+                                            onMoreResults={(pages) =>
+                                                void act('worldbuilding.showResults', {
+                                                    from: filterResults()?.pages[0]?.cursor ?? null,
+                                                    pages,
+                                                })
+                                            }
+                                        />
+                                    }
+                                >
+                                    {(entry) => (
+                                        <EntryPage
+                                            entry={entry()}
+                                            backlinks={visibleBacklinks()}
+                                            kinds={currentKinds()}
+                                            worldName={selectedWorld().name}
+                                            groupBy={currentOverview()?.groupBy ?? null}
+                                            actions={actions}
+                                            onWorld={() => void navigate({ kind: 'back' })}
+                                        />
+                                    )}
+                                </Show>
+                            )}
+                        </Show>
+                    </main>
+                    <DragLayer control={drag} />
+                    <Show when={listed() && hasSelection(currentSelection())}>
+                        <BulkBar
+                            selection={currentSelection() as NonNullable<ReturnType<typeof currentSelection>>}
+                            kinds={currentKinds()}
+                            groupBy={currentOverview()?.groupBy ?? null}
+                        />
+                    </Show>
+                </div>
+            </TextPortsProvider>
         </WbProvider>
     );
 }

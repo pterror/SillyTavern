@@ -3,10 +3,9 @@ import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import { elementSetup } from '@st/page/element';
 
-// Text drawn as it reads, edited in place when clicked: Enter (a line) or leaving the field keeps it, Escape doesn't.
+// A line drawn as it reads, edited in place when clicked: Enter or leaving the field keeps it, Escape doesn't.
 export function Editable(props: {
     value: string;
-    multiline?: boolean;
     label: string;
     class: string;
     onSave: (value: string) => void;
@@ -36,58 +35,30 @@ export function Editable(props: {
                 </div>
             }
         >
-            <Field
-                value={props.value}
-                multiline={props.multiline === true}
-                label={props.label}
-                class={props.class}
-                onDone={done}
-            />
+            <Field value={props.value} label={props.label} class={props.class} onDone={done} />
         </Show>
     );
 }
 
-function Field(props: {
-    value: string;
-    multiline: boolean;
-    label: string;
-    class: string;
-    onDone: (value: string | null) => void;
-}) {
+function Field(props: { value: string; label: string; class: string; onDone: (value: string | null) => void }) {
     const { focusActions } = useUi();
-    let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+    let field: HTMLInputElement | undefined;
     let finished = false;
     const finish = (value: string | null) => {
         if (finished) return;
         finished = true;
         props.onDone(value);
     };
-    const fit = () => {
-        if (field instanceof HTMLTextAreaElement) {
-            field.style.height = 'auto';
-            field.style.height = `${field.scrollHeight}px`;
-        }
-    };
     onSettled(() => {
-        fit();
         if (!field) return;
         const input = field;
         input.focus();
         return focusActions.attach(input, {
             cancel: () => finish(null),
-            ...(props.multiline ? {} : { confirm: () => finish(input.value) }),
+            confirm: () => finish(input.value),
         });
     });
-    return props.multiline ? (
-        <textarea
-            ref={(element) => (field = element)}
-            class={`${props.class} wb-editing`}
-            aria-label={props.label}
-            value={props.value}
-            onInput={fit}
-            onBlur={(event) => finish(event.currentTarget.value)}
-        />
-    ) : (
+    return (
         <input
             ref={(element) => (field = element)}
             class={`${props.class} wb-editing`}

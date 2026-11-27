@@ -109,11 +109,17 @@ export function textBox(textarea) {
 
 /**
  * Widget ports shared by composed prompt and override surfaces; they never discover values through DOM.
- * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string}} [options]
- *   `scope`: the scope the text's macros are filled in from as it is now; the open chat's by default
+ * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string, label?: string, overlays?: readonly import('@pterror/interact-editor/reader').Overlay[]}} [options]
+ *   `scope`: the scope the text's macros are filled in from as it is now; the open chat's by default. `overlays`: drawn
+ *   over the text, read or edited
  * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}
  */
-export function promptTextPorts({ kind = 'literal', placeholder = '', scope = () => deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text' } = {}) {
+export function promptTextPorts({ kind = 'literal', placeholder = '', scope = () => deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text', label, overlays = [] } = {}) {
+    /** @type {(setup: import('./chat-text/surface.js').TextSetup) => import('./chat-text/surface.js').TextSetup} */
+    const withOverlays = setup => {
+        const now = setup.now;
+        return { ...setup, overlays: () => [...overlays], ...(now ? { now: () => withOverlays(now()) } : {}) };
+    };
     return {
         changed() {},
         editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
@@ -126,9 +132,9 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                     const current = ++round;
                     element.textContent = text;
                     void values.requestMacrosIn(text).then(() => {
-                        if (!stopped && current === round) showText(element, text, cardTextSetup(kind, {
+                        if (!stopped && current === round) showText(element, text, withOverlays(cardTextSetup(kind, {
                             values, person: name => deps.macroPerson(name),
-                        }));
+                        })));
                     });
                 },
                 stop() { stopped = true; round++; stopText(element); },
@@ -146,7 +152,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                     macroValue: values.valueOf, macroValues: values, speaker: '',
                     person: name => withFilledAbout(deps.macroPerson(name), name, values.valueOf),
                     initial: desired, edited: changed, save: async () => {},
-                    className: editorClass, placeholder, extensions: tab ? tabKeys() : [],
+                    className: editorClass, label, placeholder, overlays, extensions: tab ? tabKeys() : [],
                 });
                 editor.place(Math.min(at, desired.length));
                 editor.view.focus();
@@ -160,8 +166,9 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
             return {
                 update(next) {
                     desired = next;
-                    if (editor && editor.view.state.doc.toString() !== next) {
-                        editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: next } });
+                    if (editor) {
+                        const change = changeBetween(editor.view.state.doc.toString(), next);
+                        if (change) editor.view.dispatch({ changes: change });
                     }
                 },
                 stop() {
@@ -174,6 +181,22 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
             };
         },
     };
+}
+
+/**
+ * The change from one text to another as one replacement, from where they first differ to where they last do, so what
+ * is selected outside it stays where it is
+ * @param {string} from
+ * @param {string} to
+ * @returns {{ from: number, to: number, insert: string } | null} none when they are the same
+ */
+function changeBetween(from, to) {
+    if (from === to) return null;
+    let start = 0;
+    while (start < from.length && start < to.length && from[start] === to[start]) start++;
+    let end = 0;
+    while (end < from.length - start && end < to.length - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++;
+    return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
 }
 
 /**

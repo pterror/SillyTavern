@@ -6,6 +6,7 @@ import {
     lookDecorations,
     markdownFormat,
     modifierHeld,
+    overlays as drawnOverlays,
     overtype,
     search as cmSearch,
     state as cmState,
@@ -410,6 +411,8 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {string} [placeholder]
  * @property {() => import('./search.js').PresetContext} [presetContext]
  * @property {import('@codemirror/state').Extension} [extensions] more of the editor
+ * @property {readonly import('@pterror/interact-editor/reader').Overlay[]} [overlays] drawn over the text, as a reader
+ *   draws them
  */
 
 /**
@@ -430,7 +433,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @param {ChatEditorOptions} options
  * @returns {ChatEditor}
  */
-export function chatEditor({ parent, setup, macroValue, macroValues, speaker, person = name => page.person(name, speaker), initial, edited, save, className, label, placeholder, presetContext, extensions = [] }) {
+export function chatEditor({ parent, setup, macroValue, macroValues, speaker, person = name => page.person(name, speaker), initial, edited, save, className, label, placeholder, presetContext, extensions = [], overlays = [] }) {
     const asOpened = editorText(initial);
     let current = asOpened;
     let changed = false;
@@ -497,6 +500,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             suggestions([macroSuggestions(macroValue, page.t), mentionSuggestions(person)]),
             EditorView.contentAttributes.of({ ...BROWSER_TEXT_AIDS, 'aria-multiline': 'true', ...(label ? { 'aria-label': label } : {}) }),
             ...(placeholder ? [placeholderText(placeholder)] : []),
+            drawnOverlays(overlays),
             extensions,
         ],
     });

@@ -1,12 +1,9 @@
-import { elementSetup } from '@st/page/element';
-import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { Annotation, ChangeSet, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
-import type { Extension, Range } from '@codemirror/state';
-import { Decoration, EditorView, keymap } from '@codemirror/view';
-import type { DecorationSet } from '@codemirror/view';
+import { Show, createContext, createEffect, createSignal, onCleanup, onSettled, useContext } from 'solid-js';
+import { ChangeSet, Text } from '@codemirror/state';
 import { useUi } from '@st/page/context';
-import { Name, nameClass } from '@st/page/name';
+import { elementSetup } from '@st/page/element';
+import { inlineName } from '@st/page/name';
+import type { TextBoxPorts } from '@st/page/text-box';
 import type { EntryVersion, TextLink } from '../protocol.ts';
 import type { Edited } from './conflict.tsx';
 import { localDrafts } from './local-drafts.ts';
@@ -14,80 +11,133 @@ import type { CopyOf } from './local-drafts.ts';
 import { collapseWhitespace } from './Selection.tsx';
 import type { Selected } from './Selection.tsx';
 
-export type Piece = { text: string; link: null } | { text: string; link: string; picture: string | null };
+// A range of a text drawn with a class and attributes, in the text's positions.
+export type TextRange = { from: number; to: number; class: string; attributes?: Record<string, string> };
 
-// The text as paragraphs (split at blank lines), each a run of plain pieces and linked names.
-export function paragraphsOf(text: string, links: TextLink[]): Piece[][] {
-    const sorted = [...links].sort((a, b) => a.from - b.from);
-    const paragraphs: Piece[][] = [];
-    const breaks = /\n[ \t]*\n\s*/gu;
-    let start = 0;
-    const cut = (from: number, to: number) => {
-        const pieces: Piece[] = [];
-        let at = from;
-        for (const link of sorted) {
-            if (link.to <= from || link.from >= to) continue;
-            const linkFrom = Math.max(link.from, from);
-            const linkTo = Math.min(link.to, to);
-            if (linkFrom > at) pieces.push({ text: text.slice(at, linkFrom), link: null });
-            pieces.push({ text: text.slice(linkFrom, linkTo), link: link.entry, picture: link.picture });
-            at = linkTo;
-        }
-        if (at < to) pieces.push({ text: text.slice(at, to), link: null });
-        if (pieces.length > 0) paragraphs.push(pieces);
-    };
-    for (const found of text.matchAll(breaks)) {
-        cut(start, found.index);
-        start = found.index + found[0].length;
-    }
-    cut(start, text.length);
-    return paragraphs;
-}
-
-const linksSet = StateEffect.define<TextLink[]>();
-
-const linkMarks = (links: TextLink[], length: number): DecorationSet => {
-    const marks: Range<Decoration>[] = [];
-    for (const link of [...links].sort((a, b) => a.from - b.from)) {
-        if (link.to > length || link.from >= link.to) continue;
-        marks.push(
-            Decoration.mark({ class: nameClass({ thing: link.entry, labelKind: 'name' }) }).range(link.from, link.to),
-        );
-    }
-    return Decoration.set(marks, true);
+// Ranges drawn over a text without changing it, as the app's reader and editor draw them: `ranges` answers for the part
+// of the text from `from` to `to`; `watch` hears that the ranges changed.
+export type TextOverlay = {
+    ranges(from: number, to: number, text: { read(from: number, to: number): string }): readonly TextRange[];
+    watch(listener: () => void): () => void;
 };
 
-// The names stay drawn while the text around them is typed: they move with the edits until the server's links for the
-// saved text replace them.
-const linked = StateField.define<DecorationSet>({
-    create: () => Decoration.none,
-    update(marks, transaction) {
-        let next = marks.map(transaction.changes);
-        for (const effect of transaction.effects)
-            if (effect.is(linksSet)) next = linkMarks(effect.value, transaction.newDoc.length);
-        return next;
-    },
-    provide: (field) => EditorView.decorations.from(field),
-});
+// The app's reader and editor for a text a person wrote, as a field named `label`, with `overlays` drawn over it.
+export type TextPorts = (overlays: TextOverlay[], label: string) => TextBoxPorts;
 
-const gapLine = Decoration.line({ class: 'wb-text-gap' });
+const TextPortsContext = createContext<TextPorts>();
 
-const gaps = EditorView.decorations.compute(['doc'], (state) => {
-    const builder = new RangeSetBuilder<Decoration>();
-    for (let n = 1; n <= state.doc.lines; n++) {
-        const line = state.doc.line(n);
-        if (line.text.trim() === '' && n > 1 && n < state.doc.lines) builder.add(line.from, line.from, gapLine);
-    }
-    return builder.finish();
-});
+export const TextPortsProvider = TextPortsContext;
 
-const editorTheme: Extension = EditorView.theme({
-    '&': { fontSize: 'inherit' },
-    '&.cm-focused': { outline: 'none' },
-    '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit', overflow: 'visible' },
-    '.cm-content': { padding: '0', caretColor: 'currentColor' },
-    '.cm-line': { padding: '0' },
-});
+export function useTextPorts(): TextPorts {
+    return useContext(TextPortsContext);
+}
+
+const LINK_CLASS = 'wb-link';
+const LINK_ENTRY = 'data-entry';
+
+// The change from one text to another as one replacement, from where they first differ to where they last do.
+function oneChange(from: string, to: string): { from: number; to: number; insert: string } | null {
+    if (from === to) return null;
+    let start = 0;
+    while (start < from.length && start < to.length && from[start] === to[start]) start++;
+    let end = 0;
+    while (end < from.length - start && end < to.length - start && from.at(-1 - end) === to.at(-1 - end)) end++;
+    return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
+}
+
+// The names linked in a text, each drawn in its entry's look. `links` are positions in `linked`; drawn over another
+// text (the text as typed since), each moves with the change from `linked` to it, and one the change reaches isn't
+// drawn, until the links of the text as it is now replace them.
+export function linkOverlay() {
+    let linked = '';
+    let links: TextLink[] = [];
+    let drawn = '';
+    const listeners = new Set<() => void>();
+    const changed = () => {
+        for (const listener of [...listeners]) listener();
+    };
+    const overlay: TextOverlay = {
+        ranges(from, to) {
+            const change = oneChange(linked, drawn);
+            return links.flatMap((link): TextRange[] => {
+                let at = { from: link.from, to: link.to };
+                if (change && link.to > change.from) {
+                    if (link.from < change.to) return [];
+                    const by = change.insert.length - (change.to - change.from);
+                    at = { from: link.from + by, to: link.to + by };
+                }
+                if (at.from >= at.to || at.to > drawn.length || at.to <= from || at.from >= to) return [];
+                const [box, name] = inlineName(link.entry, link.picture);
+                return [
+                    {
+                        ...at,
+                        class: `${box.class} ${LINK_CLASS}`,
+                        attributes: { ...box.attributes, [LINK_ENTRY]: link.entry, role: 'link', tabindex: '0' },
+                    },
+                    { ...at, class: name.class, attributes: name.attributes },
+                ];
+            });
+        },
+        watch(listener) {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
+        },
+    };
+    return {
+        overlay,
+        // The links of `text`, as the server found them.
+        set(text: string, next: TextLink[]) {
+            linked = text;
+            links = next;
+            changed();
+        },
+        // The text the links are drawn over now.
+        drawing(text: string) {
+            if (text === drawn) return;
+            drawn = text;
+            changed();
+        },
+    };
+}
+
+type Links = ReturnType<typeof linkOverlay>;
+
+// The words selected in `within`, where they are on the screen; null when none are.
+function selectedIn(within: HTMLElement): Selected | null {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    if (!within.contains(range.commonAncestorContainer)) return null;
+    const keyText = collapseWhitespace(selection.toString());
+    if (keyText === '') return null;
+    const rect = range.getBoundingClientRect();
+    return { keyText, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+}
+
+const linkAt = (target: EventTarget | null): HTMLElement | null =>
+    target instanceof Element ? target.closest<HTMLElement>(`.${LINK_CLASS}[${LINK_ENTRY}]`) : null;
+
+// `text` drawn by the app's reader.
+function Reader(props: { text: string; ports: TextBoxPorts; class?: string }) {
+    const host = (<div class={props.class} />) as HTMLDivElement;
+    const reader = props.ports.reader(host);
+    createEffect(
+        () => props.text,
+        (text) => {
+            reader.show(text);
+        },
+    );
+    onCleanup(() => reader.stop());
+    return host;
+}
+
+// A text read in the app's reader, with no names linked: a preview of an entry's text.
+export function ReadText(props: { text: string; class: string; label: string }) {
+    const ports = useTextPorts()([], props.label);
+    return <Reader text={props.text} ports={ports} class={props.class} />;
+}
 
 export function EntryText(props: {
     text: string;
@@ -101,76 +151,60 @@ export function EntryText(props: {
     onSelect: (selected: Selected) => void;
 }) {
     const { focusActions, t } = useUi();
-    const [editing, setEditing] = createSignal(false);
-    const readSelection = (within: HTMLElement): boolean => {
-        const selection = window.getSelection();
-        if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
-        const range = selection.getRangeAt(0);
-        if (!within.contains(range.commonAncestorContainer)) return false;
-        const keyText = collapseWhitespace(selection.toString());
-        if (keyText === '') return false;
-        const rect = range.getBoundingClientRect();
-        props.onSelect({ keyText, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
-        return true;
+    const links = linkOverlay();
+    const ports = useTextPorts()([links.overlay], t('Content'));
+    // Where in the text the edit starts; null while it is read.
+    const [editing, setEditing] = createSignal<number | null>(null);
+    const edit = (event: MouseEvent) => {
+        const text = event.currentTarget as HTMLElement;
+        const link = linkAt(event.target);
+        if (link) {
+            event.preventDefault();
+            if (event.type === 'click') props.onOpen(link.getAttribute(LINK_ENTRY) ?? '');
+            return;
+        }
+        if (ports.image(event, text)) return;
+        const at = ports.editAt(event, text);
+        if (at !== null) setEditing(at);
+    };
+    const select = (within: HTMLElement) => {
+        const selected = selectedIn(within);
+        if (selected) props.onSelect(selected);
     };
     return (
         <Show
-            when={editing()}
+            when={editing() !== null}
             fallback={
                 <div
                     class="wb-text"
                     role="textbox"
                     tabindex={0}
                     aria-label={t('Content')}
-                    onMouseUp={(event) => readSelection(event.currentTarget)}
-                    onClick={(event) => {
-                        const selection = window.getSelection();
-                        if (selection && !selection.isCollapsed) return;
-                        if (!(event.target as Element).closest('.wb-link')) setEditing(true);
+                    onMouseUp={(event) => {
+                        // A double click is the gesture that edits, not a selection of words.
+                        if (event.detail < 2) select(event.currentTarget);
+                    }}
+                    onClick={edit}
+                    onDblClick={edit}
+                    onMouseOver={(event) => {
+                        const link = linkAt(event.target);
+                        if (link && !(event.relatedTarget instanceof Node && link.contains(event.relatedTarget)))
+                            props.onEnter(link.getAttribute(LINK_ENTRY) ?? '', link);
+                    }}
+                    onMouseOut={(event) => {
+                        const link = linkAt(event.target);
+                        if (link && !(event.relatedTarget instanceof Node && link.contains(event.relatedTarget)))
+                            props.onLeave(event);
                     }}
                     ref={elementSetup<HTMLDivElement>((element) =>
                         focusActions.attach(element, {
                             when: () => document.activeElement === element,
-                            activate: () => void setEditing(true),
+                            activate: () => void setEditing(0),
                         }),
                     )}
                 >
                     <Show when={props.text.trim() !== ''} fallback={<p class="wb-ghost">{t('Content')}</p>}>
-                        <For each={paragraphsOf(props.text, props.links)}>
-                            {(pieces) => (
-                                <p>
-                                    <For each={pieces}>
-                                        {(piece) =>
-                                            piece.link === null ? (
-                                                piece.text
-                                            ) : (
-                                                <a
-                                                    class="wb-link"
-                                                    href="#"
-                                                    onMouseEnter={(event) =>
-                                                        props.onEnter(piece.link, event.currentTarget)
-                                                    }
-                                                    onMouseLeave={(event) => props.onLeave(event)}
-                                                    onClick={(event) => {
-                                                        event.preventDefault();
-                                                        props.onOpen(piece.link);
-                                                    }}
-                                                >
-                                                    <Name
-                                                        named={{
-                                                            thing: piece.link,
-                                                            text: piece.text,
-                                                            labelKind: 'name',
-                                                        }}
-                                                        picture={piece.picture}
-                                                    />
-                                                </a>
-                                            )
-                                        }
-                                    </For>
-                                </p>
-                            )}
-                        </For>
+                        <EntryReader text={props.text} links={props.links} overlay={links} ports={ports} />
                     </Show>
                 </div>
             }
@@ -180,57 +214,71 @@ export function EntryText(props: {
                 version={props.version}
                 copyOf={props.copyOf}
                 links={props.links}
-                label={t('Content')}
+                overlay={links}
+                ports={ports}
+                at={editing() ?? 0}
                 onSave={props.onSave}
-                onSelect={props.onSelect}
-                onDone={() => setEditing(false)}
+                onSelect={select}
+                onDone={() => setEditing(null)}
             />
         </Show>
     );
 }
 
-// The change from one text to another as one replacement, from where they first differ to where they last do.
-function oneChange(from: string, to: string): { from: number; to: number; insert: string } | null {
-    if (from === to) return null;
-    let start = 0;
-    while (start < from.length && start < to.length && from[start] === to[start]) start++;
-    let end = 0;
-    while (end < from.length - start && end < to.length - start && from.at(-1 - end) === to.at(-1 - end)) end++;
-    return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
+function EntryReader(props: { text: string; links: TextLink[]; overlay: Links; ports: TextBoxPorts }) {
+    createEffect(
+        () => [props.text, props.links] as const,
+        ([text, links]) => {
+            props.overlay.drawing(text);
+            props.overlay.set(text, links);
+        },
+    );
+    return <Reader text={props.text} ports={props.ports} />;
 }
-
-const fromServer = Annotation.define<boolean>();
 
 function Editor(props: {
     text: string;
     version: EntryVersion;
     copyOf: CopyOf;
     links: TextLink[];
-    label: string;
+    overlay: Links;
+    ports: TextBoxPorts;
+    at: number;
     onSave: (text: string, version: EntryVersion) => Promise<Edited>;
-    onSelect: (selected: Selected) => void;
+    onSelect: (within: HTMLElement) => void;
     onDone: () => void;
 }) {
-    const { focusActions } = useUi();
-    let host: HTMLDivElement | undefined;
-    let view: EditorView | undefined;
+    let editor: { update(text: string): void; stop(): void } | undefined;
     // The text as the server has it at `base.version`, which what is typed is written over. Saves go one at a time:
     // `sent` is the one on its way, `typedSince` what was typed after it.
     let base = { text: props.text, version: props.version };
     let sent: string | null = null;
     let typedSince: ChangeSet | null = null;
     let flight: Promise<void> = Promise.resolve();
-    const doc = () => view?.state.doc.toString() ?? '';
+    // The editor's text as it last said it; `taking` while the server's change is put into it.
+    let shown = '';
+    let taking = false;
+    const show = (text: string) => {
+        shown = text;
+        props.overlay.drawing(text);
+    };
     // Takes what the server changed, from `from` to `to`, into the text, past what was typed since `from`.
     const take = (from: string, to: string, past: ChangeSet | null) => {
         const change = oneChange(from, to);
-        if (!view || !change) return;
+        if (!editor || !change) return;
         const changes = ChangeSet.of(change, from.length);
-        view.dispatch({ changes: past ? changes.map(past) : changes, annotations: fromServer.of(true) });
+        const next = (past ? changes.map(past) : changes).apply(Text.of(shown.split('\n'))).toString();
+        taking = true;
+        try {
+            editor.update(next);
+        } finally {
+            taking = false;
+        }
+        show(next);
     };
     const send = () => {
-        if (sent !== null || !view) return;
-        const text = doc();
+        if (sent !== null || !editor) return;
+        const text = shown;
         if (text === base.text) {
             localDrafts.confirm(props.copyOf, text);
             return;
@@ -263,78 +311,142 @@ function Editor(props: {
             await waited;
         }
     };
-    const selected = () => {
-        if (!view) return;
-        const { from, to, empty } = view.state.selection.main;
-        if (empty) return;
-        const keyText = collapseWhitespace(view.state.sliceDoc(from, to));
-        const start = view.coordsAtPos(from);
-        const end = view.coordsAtPos(to, -1);
-        if (keyText === '' || !start || !end) return;
-        props.onSelect({
-            keyText,
-            left: Math.min(start.left, end.left),
-            right: Math.max(start.right, end.right),
-            top: Math.min(start.top, end.top),
-            bottom: Math.max(start.bottom, end.bottom),
-        });
+    const done = () => void settled().then(() => props.onDone());
+    const typed = (text: string) => {
+        if (taking) return;
+        const change = oneChange(shown, text);
+        if (typedSince && change) typedSince = typedSince.compose(ChangeSet.of(change, shown.length));
+        show(text);
+        localDrafts.keep(props.copyOf, { text, version: base.version });
+        send();
     };
+    let host: HTMLDivElement | undefined;
     onSettled(() => {
         if (!host) return;
-        view = new EditorView({
-            parent: host,
-            state: EditorState.create({
-                doc: props.text,
-                extensions: [
-                    history(),
-                    keymap.of([...defaultKeymap, ...historyKeymap]),
-                    EditorView.lineWrapping,
-                    EditorView.contentAttributes.of({ 'aria-label': props.label }),
-                    linked,
-                    gaps,
-                    editorTheme,
-                    EditorView.updateListener.of((update) => {
-                        if (!update.docChanged || update.transactions.some((tr) => tr.annotation(fromServer) === true))
-                            return;
-                        if (typedSince) typedSince = typedSince.compose(update.changes);
-                        localDrafts.keep(props.copyOf, { text: doc(), version: base.version });
-                        send();
-                    }),
-                    EditorView.domEventHandlers({
-                        blur: () => {
-                            void settled().then(() => props.onDone());
-                        },
-                        mouseup: () => {
-                            requestAnimationFrame(selected);
-                            return false;
-                        },
-                        keyup: (event) => {
-                            if (event.shiftKey) selected();
-                            return false;
-                        },
-                    }),
-                ],
-            }),
-        });
-        view.dispatch({ effects: linksSet.of(props.links) });
-        const editor = view;
-        const detach = focusActions.attach(editor.dom, { cancel: () => editor.contentDOM.blur() });
-        view.focus();
-        return detach;
+        props.overlay.set(props.text, props.links);
+        show(props.text);
+        editor = props.ports.editor(host, props.text, props.at, typed, done);
+        return () => editor?.stop();
     });
     createEffect(
         () => [props.text, props.version, props.links] as const,
         ([text, version, links]) => {
             if (sent === null && version !== base.version) {
-                if (doc() === base.text) {
+                if (shown === base.text) {
                     take(base.text, text, null);
                     base = { text, version };
                 } else send();
             }
-            if (view && doc() === text) view.dispatch({ effects: linksSet.of(links) });
+            if (shown === text) props.overlay.set(text, links);
         },
         { defer: true },
     );
-    onCleanup(() => view?.destroy());
-    return <div class="wb-text wb-text-editing" ref={(element) => (host = element)} />;
+    return (
+        <div
+            class="wb-text"
+            ref={(element) => (host = element)}
+            onFocusOut={(event) => {
+                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) done();
+            }}
+            onMouseUp={(event) => {
+                const within = event.currentTarget;
+                requestAnimationFrame(() => props.onSelect(within));
+            }}
+            onKeyUp={(event) => {
+                if (event.shiftKey) props.onSelect(event.currentTarget);
+            }}
+        />
+    );
+}
+
+// A text a person wrote, read in the app's reader and edited in place in its editor: leaving the editor keeps what was
+// typed, Escape doesn't.
+export function EditableText(props: {
+    value: string;
+    label: string;
+    placeholder: string;
+    class: string;
+    onSave: (value: string) => void;
+}) {
+    const { focusActions } = useUi();
+    const ports = useTextPorts()([], props.label);
+    const [editing, setEditing] = createSignal<number | null>(null);
+    const edit = (event: MouseEvent) => {
+        const text = event.currentTarget as HTMLElement;
+        if (ports.image(event, text)) return;
+        const at = ports.editAt(event, text);
+        if (at !== null) setEditing(at);
+    };
+    return (
+        <Show
+            when={editing() !== null}
+            fallback={
+                <div
+                    class={props.class}
+                    role="textbox"
+                    tabindex={0}
+                    aria-label={props.label}
+                    onClick={edit}
+                    onDblClick={edit}
+                    ref={elementSetup<HTMLDivElement>((element) =>
+                        focusActions.attach(element, {
+                            when: () => document.activeElement === element,
+                            activate: () => void setEditing(0),
+                        }),
+                    )}
+                >
+                    <Show when={props.value.trim() !== ''} fallback={<span class="wb-ghost">{props.placeholder}</span>}>
+                        <Reader text={props.value} ports={ports} />
+                    </Show>
+                </div>
+            }
+        >
+            <TextEditing
+                value={props.value}
+                class={props.class}
+                ports={ports}
+                at={editing() ?? 0}
+                onDone={(value) => {
+                    setEditing(null);
+                    if (value !== null && value !== props.value) props.onSave(value);
+                }}
+            />
+        </Show>
+    );
+}
+
+// `onDone`: the text as typed, or null when the edit is cancelled.
+function TextEditing(props: {
+    value: string;
+    class: string;
+    ports: TextBoxPorts;
+    at: number;
+    onDone: (value: string | null) => void;
+}) {
+    let typed: string | null = null;
+    let finished = false;
+    const finish = (keep: boolean) => {
+        if (finished) return;
+        finished = true;
+        props.onDone(keep ? (typed ?? props.value) : null);
+    };
+    return (
+        <div
+            class={props.class}
+            ref={elementSetup<HTMLDivElement>((host) => {
+                const editor = props.ports.editor(
+                    host,
+                    props.value,
+                    props.at,
+                    (text) => (typed = text),
+                    () => finish(false),
+                );
+                return () => editor.stop();
+            })}
+            onFocusOut={(event) => {
+                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+                    finish(true);
+            }}
+        />
+    );
 }

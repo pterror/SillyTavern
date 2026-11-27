@@ -5,6 +5,8 @@ import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { HoverCard } from '../protocol.ts';
 import { EntryContent } from './EntryContent.tsx';
+import { TextPortsProvider } from './Text.tsx';
+import { testTextPorts } from './text-ports.testing.ts';
 
 const client: Client = {
     send: async () => ({ ok: true }),
@@ -38,7 +40,9 @@ test('includes aliases, keys, title and full body in previews', () => {
     const dispose = render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <EntryContent entry={entry} />
+                <TextPortsProvider value={testTextPorts}>
+                    <EntryContent entry={entry} />
+                </TextPortsProvider>
             </UiProvider>
         ),
         host,

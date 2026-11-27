@@ -74,7 +74,7 @@ async function holdPushes(page, held) {
  * @param {{ after?: string, remove?: number, type: string }} edit
  */
 async function editText(page, { after = '', remove = 0, type }) {
-    await pane(page).getByRole('textbox', { name: 'Content' }).click();
+    await pane(page).getByRole('textbox', { name: 'Content' }).dblclick();
     const editor = pane(page).locator('.cm-content');
     await editor.click();
     await page.keyboard.press('Control+Home');
@@ -127,9 +127,11 @@ test.describe('two tabs on one entry', () => {
             kept: 'A brass lock on the delta.',
             choose: async (dialog, page) => {
                 await dialog.getByRole('button', { name: 'Edit merged…' }).click();
-                const field = page.locator('dialog[open] textarea');
-                await expect(field).toHaveValue('A brickiron lock on the delta.');
-                await field.fill('A brass lock on the delta.');
+                const field = page.locator('dialog[open] .popup-input .cm-content');
+                await expect(field).toHaveText('A brickiron lock on the delta.');
+                await field.click();
+                await page.keyboard.press('ControlOrMeta+a');
+                await page.keyboard.insertText('A brass lock on the delta.');
                 await page.locator('dialog[open] .popup-button-ok').click();
             },
         },

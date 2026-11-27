@@ -8,6 +8,7 @@ import { testCommands } from '@st/page/focus-actions';
 import { WORLD_VIEW, OVERVIEW_VIEW } from '../protocol.ts';
 import { Worldbuilding } from './Worldbuilding.tsx';
 import { worldbuildingCompat } from './compat.ts';
+import { testTextPorts } from './text-ports.testing.ts';
 
 test.each([true, false])('loads embedded lore before revealing the drawer (success: %s)', async (ok) => {
     const sent: string[] = [];
@@ -29,7 +30,11 @@ test.each([true, false])('loads embedded lore before revealing the drawer (succe
     let dispose = () => {};
     let compat!: ReturnType<typeof worldbuildingCompat>;
     const stop = createRoot((cleanup) => {
-        compat = worldbuildingCompat(client, { showPane: () => compat.setPaneVisible(true), notify: () => {} });
+        compat = worldbuildingCompat(client, {
+            showPane: () => compat.setPaneVisible(true),
+            notify: () => {},
+            text: testTextPorts,
+        });
         dispose = render(
             () => (
                 <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
@@ -40,6 +45,7 @@ test.each([true, false])('loads embedded lore before revealing the drawer (succe
                         onTargetOpened={compat.targetOpened}
                         notify={() => {}}
                         activationSettings={() => null}
+                        text={testTextPorts}
                     />
                 </UiProvider>
             ),
@@ -116,7 +122,11 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
     let dispose = () => {};
     let compat!: ReturnType<typeof worldbuildingCompat>;
     const stop = createRoot((cleanup) => {
-        compat = worldbuildingCompat(client, { showPane: () => compat.setPaneVisible(true), notify: () => {} });
+        compat = worldbuildingCompat(client, {
+            showPane: () => compat.setPaneVisible(true),
+            notify: () => {},
+            text: testTextPorts,
+        });
         dispose = render(
             () => (
                 <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
@@ -127,6 +137,7 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
                         onTargetOpened={compat.targetOpened}
                         notify={() => {}}
                         activationSettings={() => null}
+                        text={testTextPorts}
                     />
                 </UiProvider>
             ),

@@ -1389,7 +1389,11 @@ async function firstLoadInit() {
         },
         swipes: swipesOldPage,
         activations: activationsOldPage,
-        worldbuilding: { showPane: () => ensureDrawerOpen('WI-SP-button'), notify: worldbuildingNotice },
+        worldbuilding: {
+            showPane: () => ensureDrawerOpen('WI-SP-button'),
+            notify: worldbuildingNotice,
+            text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
+        },
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
         holdShowsKeys: () => power_user.hotkey_overlay !== false,
     });

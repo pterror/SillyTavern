@@ -1,6 +1,8 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { render } from '@solidjs/web';
+import { elementSetup } from '../element.ts';
+import type { TextBoxPorts } from '../text-box.tsx';
 
 /** A composed native dialog; the caller owns its state and resolves its result when onAnswer runs. */
 export function DialogSurface(props: {
@@ -73,9 +75,10 @@ export function DialogSurface(props: {
     );
 }
 
+// `input`: a line, or with `editor` a text edited in the editor those ports give, answered as written.
 // `pick`: one of `options`, as buttons, under what `body` draws; the answer is the option's id.
 export type Question =
-    | { kind: 'input'; message: string; value: string; multiline?: boolean }
+    | { kind: 'input'; message: string; value: string; editor?: TextBoxPorts }
     | {
           kind: 'pick';
           message: string;
@@ -137,7 +140,7 @@ function dialog(
     );
     const answer = () => {
         if (question.kind === 'input') {
-            if (question.multiline === true) return text();
+            if (question.editor !== undefined) return text();
             return text().trim() === '' ? null : text().trim();
         }
         if (question.kind === 'confirm') return { checked: checked(), numbers: numbers() };
@@ -153,7 +156,7 @@ function dialog(
     const detail = question.kind === 'confirm' || question.kind === 'pick' ? question.detail : undefined;
     const body = question.kind === 'pick' || question.kind === 'confirm' ? question.body : undefined;
     const picks = question.kind === 'pick' ? question.options : undefined;
-    const multiline = question.kind === 'input' && question.multiline === true;
+    const editor = question.kind === 'input' ? question.editor : undefined;
     const checkbox = question.kind === 'confirm' ? question.checkbox : undefined;
     const numberFields = question.kind === 'confirm' ? question.numbers : undefined;
     const options = question.kind === 'choose' ? question.options : undefined;
@@ -184,7 +187,7 @@ function dialog(
                     <Show when={detail}>{(detailText) => <p>{detailText()}</p>}</Show>
                     <Show when={body}>{(draw) => draw()()}</Show>
                 </div>
-                <Show when={isInput && !multiline}>
+                <Show when={isInput && editor === undefined}>
                     {
                         <input
                             class="popup-input text_pole"
@@ -194,14 +197,16 @@ function dialog(
                         />
                     }
                 </Show>
-                <Show when={multiline}>
-                    <textarea
-                        class="popup-input text_pole"
-                        autofocus
-                        rows={10}
-                        value={text()}
-                        onInput={(event) => setText(event.currentTarget.value)}
-                    />
+                <Show when={editor}>
+                    {(ports) => (
+                        <div
+                            class="popup-input"
+                            ref={elementSetup<HTMLDivElement>((host) => {
+                                const opened = ports().editor(host, text(), 0, setText, () => onAnswer(null));
+                                return () => opened.stop();
+                            })}
+                        />
+                    )}
                 </Show>
                 <Show when={numberFields}>
                     {(fields) => (

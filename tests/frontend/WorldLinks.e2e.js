@@ -99,7 +99,7 @@ test.describe('world links', () => {
             const pane = page.locator('#Worldbuilding');
             await expect(pane.locator('h1.wb-landing-name')).toHaveText('Keeper book');
             await pane.locator('.wb-card-open', { hasText: 'The keeper is Ida.' }).click();
-            await pane.getByRole('textbox', { name: 'Content' }).click();
+            await pane.getByRole('textbox', { name: 'Content' }).dblclick();
             await pane.locator('.cm-content').click();
             await page.keyboard.press('Control+End');
             await page.keyboard.type(' She trims the wick.');
