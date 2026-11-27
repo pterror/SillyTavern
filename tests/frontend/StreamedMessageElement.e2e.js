@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox } from './frontent-test-utils.js';
+import { testSetup, chatBox, awaitLoaderGone } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -160,6 +160,63 @@ test.describe('the streamed message\'s element', () => {
             expect(counts.lookups).toBe(0);
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
             await expect(replyText(page)).toHaveText(replyOf(WORDS));
+        } finally {
+            await mock.close();
+        }
+    });
+});
+
+test.describe('stream diagnostics', () => {
+    test('report how much stack a draw that ran out of it began with, with its text and the error', async ({ page, context }) => {
+        const WORDS = 60;
+        const mock = await startLlamaCpp({ reply: () => replyOf(WORDS), pieceDelayMs: 40 });
+        try {
+            await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+            await testSetup.awaitST({ page });
+            await page.goto('/?streamDiagnostics');
+            await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
+            await awaitLoaderGone(page);
+            await page.waitForFunction(() => window['stTest']?.ready(), null, { timeout: 0 });
+            await openStreamingChat(page, mock.url, 'Diagnostics');
+
+            const probe = await page.evaluate(async () => {
+                const { stackFramesFree, PROBE_FRAMES } = await import('/scripts/stream-diagnostics.js');
+                /** @type {(depth: number) => number} */
+                const deep = depth => (depth > 0 ? deep(depth - 1) + 0 : stackFramesFree(Number.MAX_SAFE_INTEGER));
+                const top = stackFramesFree(Number.MAX_SAFE_INTEGER);
+                return { atTop: stackFramesFree(), limit: PROBE_FRAMES, top, deep: deep(Math.floor(top / 2)) };
+            });
+            expect(probe.atTop).toBe(probe.limit);
+            expect(probe.deep).toBeLessThan(probe.top * 0.75);
+
+            await page.evaluate(async () => {
+                const { StreamingProcessor } = await import('/script.js');
+                const draw = StreamingProcessor.prototype.onProgressStreaming;
+                StreamingProcessor.prototype.onProgressStreaming = function (messageId, text, isFinal) {
+                    if (String(text).includes('word20')) {
+                        const recurse = () => recurse();
+                        recurse();
+                    }
+                    return draw.call(this, messageId, text, isFinal);
+                };
+            });
+
+            await send(page, 'Say sixty words.');
+            const toast = page.locator('.toast-error').filter({ hasText: 'SillyTavern stream draw ran out of stack' });
+            await expect(toast).toBeVisible({ timeout: 30000 });
+            await expect(toast.locator('.toast-title')).toHaveText('Stream ran out of stack (report copied)');
+            const report = JSON.parse(await toast.locator('.toast-message').innerText());
+            await test.info().attach('report', { body: JSON.stringify(report, null, 2), contentType: 'application/json' });
+            expect(report.draw.messageId).toBe(2);
+            expect(report.draw.stackFramesFree).toBe(report.draw.probeFrames);
+            expect(report.draw.textLength).toBeGreaterThan('word0 word20'.length);
+            expect(report.draw.textOpening).toMatch(/^word0 word1 /);
+            expect(report.error.name).toBe('RangeError');
+            expect(report.error.message).toMatch(/call stack/i);
+            expect(report.error.stack).toContain('recurse');
+            const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+            expect(copied).toEqual(report);
+            await expect(page.locator('#send_but')).toBeVisible({ timeout: 10000 });
         } finally {
             await mock.close();
         }

@@ -240,6 +240,7 @@ import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
 import { initReasoning, parseReasoningInSwipes, PromptReasoning, ReasoningHandler, removeReasoningFromString, updateReasoningUI } from './scripts/reasoning.js';
+import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
@@ -3556,6 +3557,22 @@ export class StreamingProcessor {
         return messageId;
     }
 
+    /**
+     * @param {number} messageId
+     * @param {string} text
+     * @param {boolean} isFinal
+     */
+    async #draw(messageId, text, isFinal) {
+        if (streamDiagnostics === null) return this.onProgressStreaming(messageId, text, isFinal);
+        const record = streamDiagnostics.drawBegins(messageId, text);
+        try {
+            return await this.onProgressStreaming(messageId, text, isFinal);
+        } catch (error) {
+            streamDiagnostics.drawFailed(record, error);
+            throw error;
+        }
+    }
+
     async onProgressStreaming(messageId, text, isFinal) {
         const isImpersonate = this.type == 'impersonate';
         const isContinue = this.type == 'continue';
@@ -3645,7 +3662,7 @@ export class StreamingProcessor {
      * @param {boolean} options.unlockUI - Whether to unlock the generation UI.
      */
     async finalizeIntermediaryMessage(messageId, text, { unlockUI = true }) {
-        await this.onProgressStreaming(messageId, text, true);
+        await this.#draw(messageId, text, true);
         const messageElement = $(this.messageDom);
         let message = chat[messageId];
         addCopyToCodeBlocks(messageElement);
@@ -3788,7 +3805,7 @@ export class StreamingProcessor {
                 trailingDraw = null;
             }
             lastDraw = Date.now();
-            drawing = drawing.then(() => this.onProgressStreaming(this.messageId, this.continueMessage + this.result, false));
+            drawing = drawing.then(() => this.#draw(this.messageId, this.continueMessage + this.result, false));
             return drawing;
         };
         const requestDraw = async () => {
