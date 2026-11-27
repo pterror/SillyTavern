@@ -94,12 +94,13 @@ export function bucketActivatedEntries(activatedEntries) {
                 ANBottomEntries.unshift(content);
                 break;
             case world_info_position.atDepth: {
-                const existingDepthIndex = WIDepthEntries.findIndex((e) => e.depth === (entry.depth ?? DEFAULT_DEPTH) && e.role === (entry.role ?? extension_prompt_roles.SYSTEM));
+                const depth = entry.depth ?? DEFAULT_DEPTH;
+                const existingDepthIndex = WIDepthEntries.findIndex((e) => e.depth === depth && e.role === (entry.role ?? extension_prompt_roles.SYSTEM));
                 if (existingDepthIndex !== -1) {
                     WIDepthEntries[existingDepthIndex].entries.unshift(content);
                 } else {
                     WIDepthEntries.push({
-                        depth: entry.depth,
+                        depth,
                         entries: [content],
                         role: entry.role ?? extension_prompt_roles.SYSTEM,
                     });
