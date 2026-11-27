@@ -10911,7 +10911,6 @@ jQuery(async function () {
             if (!response.ok) throw new Error(String(response.status));
             character.fav = newState;
             if (character.data?.extensions) character.data.extensions.fav = newState;
-            await getOneCharacter(character.avatar);
             await characterSaved(character);
         } catch (error) {
             console.error('Failed to update favorite status', error);
