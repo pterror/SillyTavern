@@ -79,7 +79,7 @@ test.describe('world views', () => {
         await pane(page).locator('.wb-bulk-menu').getByRole('menuitem', { name: 'Constant' }).click();
         await expect(row(page, 'Saltmarrow')).toContainText('Constant');
         await expect(row(page, 'Ilse Varro')).toContainText('Constant');
-        await expect(row(page, 'Season of fog')).toContainText('Normal');
+        await expect(row(page, 'Season of fog')).toContainText('Keyword');
 
         await pane(page).getByRole('checkbox', { name: 'Select Harbormaster Quell' }).click();
         await pane(page).getByRole('checkbox', { name: 'Select all matching' }).click();

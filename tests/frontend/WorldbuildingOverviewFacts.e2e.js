@@ -80,15 +80,13 @@ test.describe('large world page', () => {
         await pane(page).getByRole('button', { name: 'Entry settings' }).click();
         const sentence = pane(page).getByRole('dialog', { name: 'Entry settings' });
         const more = async (/** @type {string} */ offer) => {
-            await sentence.getByRole('button', { name: '+ More' }).click();
+            await sentence.getByRole('button', { name: 'Add setting' }).click();
             await expect(sentence.locator('.wb-choice', { hasText: 'Secondary' })).toHaveCount(0);
             await sentence.locator('.wb-choice', { hasText: offer }).click();
         };
 
-        await sentence.getByRole('button', { name: 'Before character' }).click();
-        await sentence.getByRole('option', { name: 'At depth' }).click();
-        await sentence.getByRole('button', { name: 'System' }).click();
-        await sentence.getByRole('option', { name: 'Assistant' }).click();
+        await sentence.getByLabel('Position').selectOption({ label: 'At depth' });
+        await sentence.getByLabel('Role').selectOption({ label: 'Assistant' });
         await expect.poll(async () => (await storedEntry(page, 7))).toMatchObject({ position: 4, role: 2 });
 
         await more('Non-recursable');

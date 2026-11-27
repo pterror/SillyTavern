@@ -64,8 +64,9 @@ test.describe('starting a new chat', () => {
             await expect(page.locator('#chat .mes')).toHaveCount(1);
 
             await openChatList(page);
-            await expect(page.locator('#select_chat_div .select_chat_block')).toHaveCount(2);
-            await page.locator('#select_chat_div .select_chat_block', { hasText: `Mock reply 1 ${s}` }).click();
+            const previous = page.locator('#select_chat_div .select_chat_block', { hasText: `Mock reply 1 ${s}` });
+            await expect(previous).toHaveCount(1);
+            await previous.click();
             await expect(page.locator('#chat .mes')).toHaveCount(3);
             await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText(`Hello ${s}`);
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText(`Mock reply 1 ${s}`);

@@ -48,7 +48,7 @@ test.describe('upstream itemized-prompts import', () => {
         expect(left.chat).toEqual([{ mesId: 7, rawPrompt: 'past the end' }]);
         expect(left.orphan).toEqual([{ mesId: 0, rawPrompt: 'orphan' }]);
 
-        const warning = page.locator('#toast-container .toast-warning');
+        const warning = page.locator('#toast-container .toast-warning', { hasText: 'itemized' });
         await expect(warning).toContainText('No such chat', { timeout: 10000 });
         await expect(warning).toContainText(`${CHAT}, message 7`);
 
