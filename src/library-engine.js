@@ -19,6 +19,7 @@ import { avatarRefString } from './avatar-refs.js';
 import { bookKey } from './world-info-keys.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
 import { SLOT, WorldInfoEngine, isEntryList } from './world-info-engine.js';
+import { reading, wrote } from '../engine/reads.js';
 import { groupDigestContentHash, groupDigestFavHash, groupDigestTagIdsHash, normalizeFav, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
 
 export { FIELD, HASH, TAG_KEY_PREFIX, TYPE, textEdit, wtf8Length, itemField, valueRecords };
@@ -306,10 +307,10 @@ class GroupedCommits {
      * @returns {Promise<void>}
      */
     commit(records) {
-        return new Promise((resolve, reject) => {
+        return new Promise((/** @type {(value?: void) => void} */ resolve, reject) => {
             this.waiting.push({ records, resolve, reject });
             this.next();
-        });
+        }).finally(() => wrote(this.store));
     }
 
     next() {
@@ -436,7 +437,7 @@ export class LibraryEngine {
     serialized(type, key, write) {
         const id = `${type}:${key}`;
         const before = this.writing.get(id) ?? Promise.resolve();
-        const run = before.then(write, write);
+        const run = before.then(() => reading(write), () => reading(write));
         const settled = run.then(() => {}, () => {});
         this.writing.set(id, settled);
         settled.then(() => {

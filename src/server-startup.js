@@ -40,6 +40,7 @@ import { router as textCompletionsRouter } from './endpoints/backends/text-compl
 import { router as generationRouter } from './endpoints/generation.js';
 import { router as dataMaidRouter } from './endpoints/data-maid.js';
 import { router as backupsRouter } from './endpoints/backups.js';
+import { readingPerRequest } from './user-stores.js';
 
 /**
  * @typedef {object} ServerStartupResult
@@ -56,6 +57,7 @@ import { router as backupsRouter } from './endpoints/backups.js';
  * @param {import('express').Express} app The Express app to use
  */
 export function setupPrivateEndpoints(app) {
+    app.use(readingPerRequest);
     app.use('/api', settingsDocumentMiddleware);
     app.use('/', userDataRouter);
     app.use('/api/users', usersPrivateRouter);

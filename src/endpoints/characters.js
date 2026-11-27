@@ -42,7 +42,8 @@ import { countedFirstMessageState, countSent, MESSAGE_COUNTS_EVENT } from '../me
 import { CHAT_LINKS_EVENT } from '../chat-links.js';
 import { showGreeting } from '../tab-views.js';
 import { withSearchTiming } from '../search-timing.js';
-import { requestStore, userStore } from '../user-stores.js';
+import { endRequestReading, requestStore, userStore } from '../user-stores.js';
+import { reading } from '../../engine/reads.js';
 import { FIELD, HASH, TYPE } from '../library-engine.js';
 import { convertedFileKey } from '../library-codes.js';
 import { avatarFile, avatarImage, avatarPathOf, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
@@ -2318,7 +2319,7 @@ router.get('/changes/stream', async function (request, response) {
     let entityEnd = await lib.changesEnd();
     let assignmentEnd = (await lib.tags.entityChangesEnd()).seq;
     let tagEnd = await lib.tags.changesSeq();
-    const onCommit = async (/** @type {object[]} */ records) => {
+    const onCommit = (/** @type {object[]} */ records) => reading(async () => {
         try {
             const nextEntity = await lib.changesEnd();
             const nextAssignment = (await lib.tags.entityChangesEnd()).seq;
@@ -2339,10 +2340,10 @@ router.get('/changes/stream', async function (request, response) {
         } catch (err) {
             console.error('[characters/changes/stream] A change could not be told:', err);
         }
-    };
+    });
     let greetingPushChain = Promise.resolve();
     const onGreetingEdited = (event) => {
-        greetingPushChain = greetingPushChain.then(async () => {
+        greetingPushChain = greetingPushChain.then(() => reading(async () => {
             try {
                 let firstMessage;
                 if (tab) {
@@ -2353,7 +2354,7 @@ router.get('/changes/stream', async function (request, response) {
                 }
                 send({ type: 'greeting-edit', avatar: event.avatar, edit: event.edit, base_revision: event.base_revision, revision: event.revision, greeting_edit: firstMessage });
             } catch (error) { console.error('Could not push the greeting edit:', error); }
-        });
+        }));
     };
     const onTagChanges = () => writeTagsChanged();
     const onMessageCounts = (/** @type {object[]} */ counts) => send({ type: 'message-counts', counts });
@@ -2378,6 +2379,7 @@ router.get('/changes/stream', async function (request, response) {
     lib.tags.on('tag-order-settled', onTagOrderSettled);
     lib.tags.on('tag-move-failed', onTagMoveFailed);
     savedViewsEvents.on('changed', onViewsChanged);
+    endRequestReading(request);
 
     request.on('close', () => {
         store.events.off('commit', onCommit);

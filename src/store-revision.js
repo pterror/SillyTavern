@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
+import { asOfSnapshot, rememberAtSnapshots } from '../engine/reads.js';
+
 const COUNTED = Symbol('commits counted');
 
 /** @typedef {{ run: string, at: number }} StoreRevision how many commits of a store had resolved; `run` names one opening of the store, and `at` counts from 0 in each */
 
 /**
- * Counts a store's commits, so that a read can say how new it is: a revision taken before a read's first query is at
- * most what the read shows, and a read begun after a commit resolved shows it.
+ * Counts a store's commits, so that a read can say how new it is: within a reading (`engine/reads.js`) the revision is
+ * the one when its snapshot was taken, so it is at most what the reading's reads show, and a reading whose snapshot was
+ * taken after a commit resolved shows it.
  * @template {{ commit: (records: object[]) => Promise<any> }} S
  * @param {S} store
  * @returns {S & { revision: () => StoreRevision }}
@@ -22,7 +25,8 @@ export function countCommits(store) {
         at++;
         return done;
     };
-    counted.revision = () => ({ run, at });
+    rememberAtSnapshots(counted, COUNTED, () => at);
+    counted.revision = () => ({ run, at: /** @type {number} */ (asOfSnapshot(counted, COUNTED)) });
     counted[COUNTED] = true;
     return counted;
 }

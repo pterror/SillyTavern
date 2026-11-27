@@ -256,7 +256,7 @@ pub fn build_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, Stor
 mod tests {
     use super::*;
     use crate::log::format::{Record, Value, kind_by_name};
-    use crate::store::{Store, StoreConfig};
+    use crate::store::{Reads, Store, StoreConfig};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn record(kind: &str, values: Vec<Value>) -> Record {

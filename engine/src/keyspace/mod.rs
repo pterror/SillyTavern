@@ -87,10 +87,28 @@ pub struct Version {
     pub runs: Vec<Arc<Run>>,
 }
 
+/// The keyspace as it was at one published sequence: reads through it see every entry published up to then and
+/// nothing after, however long it is held.
 pub struct Snapshot<'a> {
-    ks: &'a Keyspace,
+    ks: SnapshotOf<'a>,
     version: Arc<Version>,
     seq: u64,
+}
+
+enum SnapshotOf<'a> {
+    Borrowed(&'a Keyspace),
+    Shared(Arc<Keyspace>),
+}
+
+impl std::ops::Deref for SnapshotOf<'_> {
+    type Target = Keyspace;
+
+    fn deref(&self) -> &Keyspace {
+        match self {
+            SnapshotOf::Borrowed(ks) => ks,
+            SnapshotOf::Shared(ks) => ks,
+        }
+    }
 }
 
 impl Drop for Snapshot<'_> {
@@ -717,16 +735,41 @@ impl Keyspace {
     }
 
     pub fn snapshot(&self) -> Snapshot<'_> {
+        let (version, seq) = self.pin();
+        Snapshot {
+            ks: SnapshotOf::Borrowed(self),
+            version,
+            seq,
+        }
+    }
+
+    /// A snapshot that owns its hold on the keyspace, so it can outlive the borrow it was taken from.
+    pub fn snapshot_shared(self: &Arc<Self>) -> Snapshot<'static> {
+        let (version, seq) = self.pin();
+        Snapshot {
+            ks: SnapshotOf::Shared(self.clone()),
+            version,
+            seq,
+        }
+    }
+
+    fn pin(&self) -> (Arc<Version>, u64) {
         let mut seqs = self.seqs.lock().unwrap();
         let seq = seqs.published;
         *seqs.readers.entry(seq).or_default() += 1;
         let version = self.version();
         drop(seqs);
-        Snapshot {
-            ks: self,
-            version,
-            seq,
-        }
+        (version, seq)
+    }
+
+    /// The sequence the newest published entries carry: a snapshot taken from now on sees them.
+    pub fn published(&self) -> u64 {
+        self.seqs.lock().unwrap().published
+    }
+
+    /// The sequence the oldest snapshot still held was taken at, if any is held.
+    pub fn oldest_snapshot(&self) -> Option<u64> {
+        self.seqs.lock().unwrap().readers.keys().next().copied()
     }
 
     pub fn insert<I: IntoIterator<Item = (Vec<u8>, Val)>>(

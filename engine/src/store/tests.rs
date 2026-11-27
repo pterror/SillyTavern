@@ -95,7 +95,7 @@ struct Model {
 }
 
 impl Model {
-    fn check(&self, s: &Store) {
+    fn check(&self, s: &impl Reads) {
         for (e, f) in &self.favs {
             assert_eq!(s.fav(*e).unwrap(), Some(*f), "fav of {e}");
         }
@@ -109,7 +109,8 @@ impl Model {
         for (id, key) in &self.sets {
             let k = key::id(key::TEST_SET, *id);
             let loc = kinds::parse_loc(&s.get(&k).unwrap().unwrap()).unwrap();
-            assert_eq!(s.read(loc.pos).unwrap().values[1], Value::UInt(*key));
+            let (rec, _) = s.derived(|v| v.record(loc.pos)).unwrap();
+            assert_eq!(rec.values[1], Value::UInt(*key));
         }
         let order = key::of(key::TEST_ORDER);
         let all = s
@@ -373,6 +374,41 @@ fn cleaning_drops_replaced_records() {
     drop(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     model.check(&s);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_snapshot_reads_one_state_across_commits_and_cleaning() {
+    let dir = temp_dir("snapshot");
+    let mut model = Model::default();
+    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    workload(&s, &mut model, 0, 600);
+    let then = model.clone();
+    let snap = s.snapshot().unwrap();
+    workload(&s, &mut model, 600, 6000);
+    let settle = || {
+        for _ in 0..20 {
+            s.inner.ks.freeze_at(s.durable_end());
+            s.inner.ks.wait_flushed().unwrap();
+            s.wake_cleaner();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    settle();
+    assert!(s.stats().cleaned_files > 5, "{:?}", s.stats());
+    then.check(&snap);
+    model.check(&s);
+    let kept = log_files(&dir);
+    drop(snap);
+    settle();
+    let files = log_files(&dir);
+    assert!(
+        files[0] > kept[0],
+        "the files only the snapshot read stayed: {kept:?}, then {files:?}"
+    );
+    model.check(&s);
+    s.close();
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

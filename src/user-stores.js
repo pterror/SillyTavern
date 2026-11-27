@@ -8,6 +8,7 @@ import { libraryPeople } from './chat-people.js';
 import { TokenCache } from './token-cache-engine.js';
 import { markUpstreamImportPending } from './upstream-import.js';
 import { countCommits } from './store-revision.js';
+import { openReading } from '../engine/reads.js';
 
 export const STORE_DIR = 'store';
 export const GREETINGS_BY_ID = 'greetings-by-id';
@@ -256,6 +257,31 @@ export async function closeUserStores() {
  */
 export function requestStore(request) {
     return userStore(request.user.directories, request.user.profile.handle);
+}
+
+/** @type {WeakMap<object, () => void>} */
+const requestReadings = new WeakMap();
+
+/**
+ * Makes each request's reads one reading (`engine/reads.js`), which ends when its response closes.
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('express').NextFunction} next
+ */
+export function readingPerRequest(request, response, next) {
+    const r = openReading();
+    requestReadings.set(request, r.end);
+    response.once('close', r.end);
+    r.run(next);
+}
+
+/**
+ * Ends a request's reading before its response closes, for a request that stays open after its own reads, as a stream
+ * of pushes does: reads it makes later each see the state when they run.
+ * @param {import('express').Request} request
+ */
+export function endRequestReading(request) {
+    requestReadings.get(request)?.();
 }
 
 /**
