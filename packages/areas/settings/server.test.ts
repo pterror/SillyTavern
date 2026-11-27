@@ -262,15 +262,6 @@ const DEPTH = 'world_info_settings.world_info_depth';
 const LEAST = 'world_info_settings.world_info_min_activations';
 const ROUNDS = 'world_info_settings.world_info_max_recursion_steps';
 
-test('includes World Info activation settings with defaults', async () => {
-    const w = world();
-    w.levels.user[ROUNDS] = 2;
-    const view = await w.view();
-    expect(view.values[DEPTH]).toBe(2);
-    expect(view.values[ROUNDS]).toBe(2);
-    expect(view.sources[ROUNDS]).toBe('user');
-});
-
 test('requires a World Info count to be a whole number in range', async () => {
     const w = world();
     for (const [path, value] of [

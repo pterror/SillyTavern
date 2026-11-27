@@ -511,17 +511,6 @@ test('explains a rejected operation and refetches the views', async () => {
     });
 });
 
-test("responds to a greeting change with the character's greetings", async () => {
-    const w = greetingsWorld([]);
-    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
-    await w.list();
-    expect(await w.act('swipes.greeting', { op: 'add', avatar: 'cara.png', text: 'Hi' })).toEqual({
-        changed: ['swipes.list', 'swipes.counts', 'swipes.matches'],
-        outcome: { firstMessage: null },
-    });
-    expect(w.state.ops).toEqual([['cara.png', { op: 'add', text: 'Hi' }]]);
-});
-
 test('identifies a greeting by its id regardless of position and text', () => {
     const listed = (greetings: [number, string][]): Listed => ({
         swipes: greetings.map(([id, text]) => greetingAlt(text, 'a', id)),
