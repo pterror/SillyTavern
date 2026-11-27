@@ -278,10 +278,30 @@ function Dialog(props: {
         const item = itemAt(index);
         return item ? rows.get(item.id) : undefined;
     };
+    // Rows still at their content-visibility size estimate would take their real sizes after a scroll and move its
+    // target out of view.
+    const layAround = (at: number) => {
+        const view = scroller?.clientHeight ?? 0;
+        const lay = (row: RowState) => {
+            paint(row);
+            row.li.classList.add('laid');
+            return row.li.offsetHeight;
+        };
+        for (let i = at, below = 0; below < view; i++) {
+            const row = rowOf(i);
+            if (!row) break;
+            below += lay(row);
+        }
+        for (let i = at - 1, above = 0; above < view; i--) {
+            const row = rowOf(i);
+            if (!row) break;
+            above += lay(row);
+        }
+    };
     const scrollTo = (index: number, focus: boolean) => {
         const row = rowOf(index);
         if (!row) return;
-        paint(row);
+        layAround(index);
         if (scroller) {
             const bounds = scroller.getBoundingClientRect();
             const item = row.li.getBoundingClientRect();
@@ -311,22 +331,6 @@ function Dialog(props: {
         ([count, at]) => {
             if (placed || count === 0) return;
             placed = true;
-            const view = scroller?.clientHeight ?? 0;
-            const lay = (row: RowState) => {
-                paint(row);
-                row.li.classList.add('laid');
-                return row.li.offsetHeight;
-            };
-            for (let i = at, below = 0; below < view; i++) {
-                const row = rowOf(i);
-                if (!row) break;
-                below += lay(row);
-            }
-            for (let i = at - 1, above = 0; above < view; i--) {
-                const row = rowOf(i);
-                if (!row) break;
-                above += lay(row);
-            }
             scrollTo(at, false);
             // Finish positioning after the owning render has committed all row contents, before its first frame.
             queueMicrotask(() => {
