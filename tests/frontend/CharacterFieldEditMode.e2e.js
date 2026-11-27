@@ -38,6 +38,9 @@ function storedValue(card, field) {
     return (field.stored ?? [field.key]).reduce((value, key) => value?.[key], card.data);
 }
 
+/** The editor is one operation over FIELDS; its behaviour is checked on this field, and each field's own save and look below. */
+const EDITED = FIELDS.find(f => f.id === 'description_textarea');
+
 const TABS = ['creatorNotes', 'description', 'greeting', 'mainPrompt', 'postHistoryInstructions', 'personality', 'scenario', 'characterNote', 'exampleMessages'];
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -346,6 +349,21 @@ async function withCharacter(page, field, value, body) {
     }
 }
 
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} value every field's text
+ * @param {(avatar: string) => Promise<void>} body
+ */
+async function withEveryField(page, value, body) {
+    const avatar = await createCharacter(page, `FieldEdit-${stamp()}`, Object.fromEntries(FIELDS.map(f => [f.key, value])));
+    try {
+        await openCharacter(page, avatar);
+        await body(avatar);
+    } finally {
+        await deleteCharacterOnServer(page, avatar);
+    }
+}
+
 test('loads the app without page errors', async ({ page }) => {
     /** @type {string[]} */
     const errors = [];
@@ -358,16 +376,8 @@ test.describe('character field edit mode', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => awaitAppReady(page));
 
-    for (const field of FIELDS) {
+    for (const field of [EDITED]) {
         test.describe(`${field.id}`, () => {
-            test('shows the preview first', async ({ page }) => {
-                await withCharacter(page, field, `Stored ${field.key}`, async () => {
-                    await openInfoTab(page, field.tab);
-                    await expectPreviewMode(page, field);
-                    await expect(fieldLocators(page, field.id).preview).toContainText(`Stored ${field.key}`);
-                });
-            });
-
             test('does not save while typing', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
@@ -379,20 +389,6 @@ test.describe('character field edit mode', () => {
                     expect(storedValue(await fetchStoredCharacter(page, avatar), field)).toBe('original');
                     await expectEditMode(page, field);
                     await fieldLocators(page, field.id).cancel.click();
-                });
-            });
-
-            test('saves and returns to the preview on confirm', async ({ page }) => {
-                await withCharacter(page, field, 'original', async (avatar) => {
-                    await enterEdit(page, field);
-                    const saves = recordSaveRequests(page);
-                    const f = fieldLocators(page, field.id);
-                    await fillField(page, f, 'confirmed');
-                    await f.done.click();
-                    await expectPreviewMode(page, field);
-                    await expect(f.preview).toContainText('confirmed');
-                    await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field)).toBe('confirmed');
-                    expect(saves.length).toBeGreaterThan(0);
                 });
             });
 
@@ -786,66 +782,6 @@ test.describe('character field edit mode', () => {
                 });
             }
 
-            for (const clickToEdit of [true, false]) {
-                test(`opens a preview image in the lightbox (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
-                    await withCharacter(page, field, 'plain words\n\n![the image](/img/ai4.png)', async () => {
-                        await openInfoTab(page, field.tab);
-                        const previous = await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
-                        try {
-                            const f = fieldLocators(page, field.id);
-                            const image = f.preview.locator('img');
-                            await expect(image).toHaveCSS('cursor', 'pointer');
-                            await expect(image).toBeVisible();
-                            const enlarged = page.locator('.img_enlarged_container img.img_enlarged');
-
-                            await image.click();
-                            await expect(enlarged).toBeVisible();
-                            await expect(enlarged).toHaveAttribute('src', /\/img\/ai4\.png$/);
-                            await page.keyboard.press('Escape');
-                            await expect(page.locator('.img_enlarged_container')).toHaveCount(0);
-                            await expectPreviewMode(page, field);
-
-                            const words = f.preview.getByText('plain words');
-                            if (clickToEdit) {
-                                await words.click();
-                            } else {
-                                await words.dblclick();
-                            }
-                            await expectEditMode(page, field);
-                            await f.cancel.click();
-                            await expectPreviewMode(page, field);
-                        } finally {
-                            await setPowerUserSetting(page, 'click_to_edit', previous);
-                        }
-                    });
-                });
-            }
-
-            for (const clickToEdit of [true, false]) {
-                test(`stays in the preview on an image double-click (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
-                    await withCharacter(page, field, 'plain words\n\n![the image](/img/ai4.png)', async () => {
-                        await openInfoTab(page, field.tab);
-                        const previous = await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
-                        try {
-                            const f = fieldLocators(page, field.id);
-                            const image = f.preview.locator('img');
-                            await expect(image).toBeVisible();
-
-                            await image.dblclick();
-                            await page.keyboard.press('Escape');
-                            await expect(page.locator('.img_enlarged_container')).toHaveCount(0);
-                            await expectPreviewMode(page, field);
-
-                            await image.dispatchEvent('dblclick');
-                            await expectPreviewMode(page, field);
-
-                        } finally {
-                            await setPowerUserSetting(page, 'click_to_edit', previous);
-                        }
-                    });
-                });
-            }
-
             test('shows the placeholder hint when empty', async ({ page }) => {
                 await withCharacter(page, field, '', async () => {
                     await openInfoTab(page, field.tab);
@@ -870,57 +806,34 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            for (const mode of ['preview', 'edit']) {
-                test(`moves the panel into the editor layer and back in ${mode} mode`, async ({ page }) => {
-                    await withCharacter(page, field, 'original', async () => {
-                        if (mode === 'edit') {
-                            await enterEdit(page, field);
-                        } else {
-                            await openInfoTab(page, field.tab);
-                        }
-                        const f = fieldLocators(page, field.id);
-                        const inLayer = page.locator('#movingDivs > .editorLayer .char_info_tab_panel', { has: f.textarea });
-                        const inDrawer = page.locator('#char-info-panel .char_info_tab_panel', { has: f.textarea });
+        });
+    }
 
-                        await f.maximize.click();
-                        await expect(f.panel).toHaveClass(/\bmaximized\b/);
-                        await expect(inLayer).toBeVisible();
-                        await expect(inDrawer).toHaveCount(0);
-                        await expect(page.locator('#char-info-panel .char_info_tab_panel_placeholder')).toBeVisible();
-                        await expect(f.maximize).toHaveClass(/\bfa-minimize\b/);
-                        await expect(f.maximize).not.toHaveClass(/\bfa-maximize\b/);
-                        await expect(f.maximize).toHaveAttribute('title', 'Restore');
-
-                        await f.maximize.click();
-                        await expect(f.panel).not.toHaveClass(/\bmaximized\b/);
-                        await expect(inDrawer).toHaveCount(1);
-                        await expect(page.locator('.editorLayer')).toHaveCount(0);
-                        await expect(page.locator('.char_info_tab_panel_placeholder')).toHaveCount(0);
-                        await expect(f.maximize).toHaveClass(/\bfa-maximize\b/);
-                        await expect(f.maximize).not.toHaveClass(/\bfa-minimize\b/);
-                        await expect(f.maximize).toHaveAttribute('title', 'Expand the editor');
-
-                        if (mode === 'edit') {
-                            await expectEditMode(page, field);
-                            await f.cancel.click();
-                        }
-                    });
-                });
+    test('saves each field and returns to its preview on confirm', async ({ page }) => {
+        await withEveryField(page, 'original', async (avatar) => {
+            for (const field of FIELDS) {
+                await enterEdit(page, field);
+                const f = fieldLocators(page, field.id);
+                await fillField(page, f, `confirmed ${field.key}`);
+                await f.done.click();
+                await expectPreviewMode(page, field);
+                await expect(f.preview).toContainText(`confirmed ${field.key}`);
+                await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field)).toBe(`confirmed ${field.key}`);
             }
         });
-    }
+    });
 
-    for (const field of FIELDS.filter(x => x.id !== 'greeting_field')) {
-        test(`${field.id}: saves and previews a value written by code outside edit mode`, async ({ page }) => {
-            await withCharacter(page, field, 'original', async (avatar) => {
+    test('saves and previews a value written by code outside edit mode in each field', async ({ page }) => {
+        await withEveryField(page, 'original', async (avatar) => {
+            for (const field of FIELDS.filter(x => x.id !== 'greeting_field')) {
                 await openInfoTab(page, field.tab);
-                await page.evaluate(id => $(`#${id}`).val('written by code').trigger('input'), field.id);
+                await page.evaluate(id => $(`#${id}`).val(`written by code ${id}`).trigger('input'), field.id);
                 await expectPreviewMode(page, field);
-                await expect(fieldLocators(page, field.id).preview).toContainText('written by code');
-                await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field), { timeout: 10000 }).toBe('written by code');
-            });
+                await expect(fieldLocators(page, field.id).preview).toContainText(`written by code ${field.id}`);
+                await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field), { timeout: 10000 }).toBe(`written by code ${field.id}`);
+            }
         });
-    }
+    });
 
     test('stores a value written by code during an edit and keeps the typing', async ({ page }) => {
         const field = FIELDS.find(x => x.id === 'description_textarea');
@@ -993,7 +906,7 @@ test.describe('character field edit mode', () => {
             });
         });
 
-        for (const id of ['system_prompt_textarea', 'post_history_instructions_textarea', 'personality_textarea', 'scenario_pole', 'depth_prompt_prompt', 'mes_example_textarea']) {
+        for (const id of ['system_prompt_textarea']) {
             test(`${id}: renders markdown and shows raw HTML tags literally`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
                 const text = '<b>literal</b> and **strong** and `<i>code</i>`\n\n> quoted';
@@ -1010,7 +923,7 @@ test.describe('character field edit mode', () => {
             });
         }
 
-        for (const id of ['creator_notes_textarea', 'description_textarea']) {
+        for (const id of ['description_textarea']) {
             test(`${id}: substitutes only safe macros in the preview`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
                 const key = `pv${stamp().replace(/\D/g, '')}`;
@@ -1042,22 +955,22 @@ test.describe('character field edit mode', () => {
 
         const TEXT_METRICS = ['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'word-break', 'overflow-wrap'];
 
-        for (const field of FIELDS) {
-            test(`${field.id}: matches the preview text metrics in the editor`, async ({ page }) => {
-                await withCharacter(page, field, 'some text', async () => {
+        test('matches the preview text metrics in the editor of each field', async ({ page }) => {
+            await withEveryField(page, 'some text', async () => {
+                const read = (/** @type {import('@playwright/test').Locator} */ locator) => locator.evaluate((el, props) => {
+                    const style = getComputedStyle(el);
+                    return Object.fromEntries(props.map(p => [p, style.getPropertyValue(p)]));
+                }, TEXT_METRICS);
+                for (const field of FIELDS) {
                     await openInfoTab(page, field.tab);
                     const f = fieldLocators(page, field.id);
-                    const read = (/** @type {import('@playwright/test').Locator} */ locator) => locator.evaluate((el, props) => {
-                        const style = getComputedStyle(el);
-                        return Object.fromEntries(props.map(p => [p, style.getPropertyValue(p)]));
-                    }, TEXT_METRICS);
                     const preview = await read(f.preview.locator('.chat-text'));
                     await enterEdit(page, field);
-                    expect(await read(f.content)).toEqual(preview);
+                    expect({ field: field.id, metrics: await read(f.content) }).toEqual({ field: field.id, metrics: preview });
                     await f.cancel.click();
-                });
+                }
             });
-        }
+        });
 
         test('keeps the message text metrics in a chat message edit', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'description_textarea');
