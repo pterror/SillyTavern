@@ -65,7 +65,11 @@ A new swipe goes last; an edit saved as a new swipe goes directly after the one 
 "An edit that becomes identical to an existing greeting or swipe goes to that one, with no duplicate", for every
 message. Identical is the exact text, whitespace included, by the same author (owner, 2026-11-16): a user message's
 persona by its avatar key, any other's character by its id. Names never count: two personas or two characters with one
-name are two authors. The same rule decides when a message written to the tree is one already stored beside it.
+name are two authors. No two messages under one parent are the same message: every write that puts a message under a
+parent (a message sent or generated, a new swipe, an added greeting, an import, an edit, a cut, a graft) goes through
+one placement step, which takes a new message that is one already there as that one, and merges a moved or edited
+message into the one already there as below. A tool turn is never the same as another message, and a regenerated reply
+whose state changes differ from the stored one's is another message.
 
 The server decides, in the request that saves the edit, and the edit is all or none. When the text is another
 swipe's, a finished edit merges the edited message into that swipe, so no duplicate is ever stored: everything under
