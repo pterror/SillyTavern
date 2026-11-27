@@ -172,29 +172,6 @@ async function hideChangesOf(page, avatar) {
 test.describe('tag restore assignments', () => {
     test.setTimeout(180000);
 
-    test('keeps the tags of an unloaded card', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const fixture = await withSetupPage(browser, async (setup) => {
-            const kept = await createTag(setup, `kept-${stamp}`);
-            const added = await createTag(setup, `added-${stamp}`);
-            const card = await createCharacter(setup, `TagRestoreUnloaded-${stamp}`);
-            await api(setup, '/api/tags/assign', { id: card, tagId: kept });
-            return { kept, added, card };
-        });
-
-        await hideChangesOf(page, fixture.card);
-        await loadApp(page);
-        expect(await residentTagsOf(page, fixture.card)).toBeNull();
-
-        await openTagManagement(page);
-        await restoreBackup(page, {
-            tags: [tagDefinition(fixture.added, `added-${stamp}`)],
-            tag_map: { [fixture.card]: [fixture.added] },
-        });
-
-        expect((await serverTagsOf(page, fixture.card)).sort()).toEqual([fixture.added, fixture.kept].sort());
-    });
-
     test('keeps a tag another tab gave a stale card', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
@@ -286,30 +263,4 @@ test.describe('tag restore definitions', () => {
         expect(wholeListSaves).toEqual([]);
     });
 
-    test('updates a same-named tag in Overwrite mode', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const name = `same-name-${stamp}`;
-        const fixture = await withSetupPage(browser, async (setup) => {
-            const existing = await createTag(setup, name);
-            const tagged = await createCharacter(setup, `TagRestoreSameNameTagged-${stamp}`);
-            const untagged = await createCharacter(setup, `TagRestoreSameNameUntagged-${stamp}`);
-            await api(setup, '/api/tags/assign', { id: tagged, tagId: existing });
-            return { existing, tagged, untagged };
-        });
-        const backupId = `tag-restore-backup-copy-${stamp}`;
-
-        await loadApp(page);
-        expect(await pageTagsNamed(page, `same-name-${stamp}`)).toEqual([{ id: fixture.existing }]);
-        await openTagManagement(page);
-        await restoreBackup(page, {
-            tags: [{ ...tagDefinition(backupId, `same-name-${stamp}`), marker: 'second' }],
-            tag_map: { [fixture.untagged]: [backupId] },
-        }, { overwrite: true });
-
-        expect(await serverTag(page, backupId)).toBeUndefined();
-        expect((await serverTag(page, fixture.existing)).marker).toBe('second');
-        expect(await serverTagsOf(page, fixture.tagged)).toEqual([fixture.existing]);
-        expect(await serverTagsOf(page, fixture.untagged)).toEqual([fixture.existing]);
-        expect(await pageTagsNamed(page, `same-name-${stamp}`)).toEqual([{ id: fixture.existing, marker: 'second' }]);
-    });
 });

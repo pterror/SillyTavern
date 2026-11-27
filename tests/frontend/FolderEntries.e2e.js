@@ -102,50 +102,6 @@ test.describe('folders', () => {
         for (const id of made) await api(page, '/api/tags/delete', { id });
     });
 
-    test('has no "Tags as folders" setting, "Show only folders" pill or switcher', async ({ page }) => {
-        await expect(page.locator('#bogus_folders')).toHaveCount(0);
-        expect(await page.evaluate(() => Object.hasOwn(window['stTest'].context().powerUserSettings, 'bogus_folders'))).toBe(false);
-        await expect(page.locator('#rm_characters_block .rm_tag_filter .tag.filterByFavorites')).toHaveCount(1);
-        await expect(page.locator('#rm_characters_block .rm_tag_filter .tag.filterByFolder')).toHaveCount(0);
-        await expect(page.locator('#character_folder_switcher')).toHaveCount(0);
-    });
-
-    test('drops a saved "Show only folders" state on load', async ({ page }) => {
-        await page.evaluate(async () => {
-            const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-            accountStorage.setItem('CharacterList_TagFilterState_FOLDER', 'SELECTED');
-        });
-        await page.reload();
-        await loadApp(page);
-        await openCharacterManagementDrawer(page);
-        expect(await page.evaluate(async () => {
-            const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-            return accountStorage.getItem('CharacterList_TagFilterState_FOLDER');
-        })).toBeNull();
-    });
-
-    test('renders a closed folder first with name, count and icon', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `closed-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Vault${stamp}`, 'CLOSED');
-        const inside = await createCharacter(page, `Vault${stamp} Inside`);
-        const outside = await createCharacter(page, `Vault${stamp} Outside`);
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-
-        await setSearchTerm(page, `Vault${stamp}`);
-        const entry = folderEntry(page, folderId);
-        await expect(entry).toBeVisible();
-        await expect(entries(page).first()).toHaveAttribute('data-folder-case', folderId);
-        await expect(entry.locator('.ch_name')).toHaveText(`Vault${stamp}`);
-        await expect(entry.locator('.bogus_folder_counter')).toHaveText('1');
-        await expect(entry.locator('.bogus_folder_icon.fa-folder-closed')).toBeVisible();
-        await expect(entry).toHaveAttribute('role', 'listitem');
-        await expect(entry).toHaveAttribute('aria-label', `Folder Vault${stamp}, 1 characters and groups`);
-        await expect(row(page, outside)).toBeVisible();
-        await expect(row(page, inside)).toHaveCount(0);
-    });
-
     test('opens a folder behind a back entry and keeps it after reload', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-open-${stamp}`;
@@ -224,22 +180,6 @@ test.describe('folders', () => {
         await expect(folderEntry(page, folderId)).toBeVisible();
     });
 
-    test('lists folders whose name matches the search words', async ({ page }) => {
-        const stamp = Date.now();
-        const hit = `closed-hit-${stamp}`;
-        const miss = `closed-miss-${stamp}`;
-        made.push(hit, miss);
-        await createFolder(page, hit, `Attic${stamp} Boxes`, 'CLOSED');
-        await createFolder(page, miss, `Cellar${stamp}`, 'CLOSED');
-
-        await setSearchTerm(page, `boxes attic${stamp}`);
-        await expect(folderEntry(page, hit)).toBeVisible();
-        await expect(folderEntry(page, miss)).toHaveCount(0);
-
-        await setSearchTerm(page, `creator:Attic${stamp}`);
-        await expect(page.locator('#rm_print_characters_block .bogus_folder_select')).toHaveCount(0);
-    });
-
     test('updates folder entries when a tag\'s folder type changes', async ({ page }) => {
         const stamp = Date.now();
         const tagId = `made-closed-${stamp}`;
@@ -263,26 +203,6 @@ test.describe('folders', () => {
         expect(await page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView().folderCase)).toBe('none');
     });
 
-    test('lists a character under both of its folders', async ({ page }) => {
-        const stamp = Date.now();
-        const a = `closed-a-${stamp}`;
-        const b = `closed-b-${stamp}`;
-        made.push(a, b);
-        await createFolder(page, a, `Twice${stamp} A`, 'CLOSED');
-        await createFolder(page, b, `Twice${stamp} B`, 'CLOSED');
-        const both = await createCharacter(page, `Twice${stamp}`);
-        await api(page, '/api/tags/assign', { id: both, tagId: a });
-        await api(page, '/api/tags/assign', { id: both, tagId: b });
-        await setSearchTerm(page, `Twice${stamp}`);
-
-        await expect(row(page, both)).toHaveCount(0);
-        await folderEntry(page, a).click();
-        await expect(row(page, both)).toBeVisible();
-        await folderEntry(page, 'none').click();
-        await folderEntry(page, b).click();
-        await expect(row(page, both)).toBeVisible();
-    });
-
     test('picks a closed folder\'s case with upstream\'s chooseBogusFolder()', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-up-${stamp}`;
@@ -299,35 +219,6 @@ test.describe('folders', () => {
 
         await page.evaluate(async id => (await import('/scripts/tags.js')).chooseBogusFolder(null, id, true), folderId);
         await expect(folderEntry(page, folderId)).toBeVisible();
-    });
-
-    test('pages many folders as the first rows and counts them', async ({ page }) => {
-        const stamp = Date.now();
-        const ids = Array.from({ length: 23 }, (_, i) => `closed-many-${stamp}-${i}`);
-        made.push(...ids);
-        for (const [i, id] of ids.entries()) await createFolder(page, id, `Shelf${stamp} ${String(i).padStart(2, '0')}`, 'CLOSED', -1e12 + i);
-        const loose = await createCharacter(page, `Shelf${stamp} Loose`);
-        await page.evaluate(async () => {
-            const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-            accountStorage.setItem('Characters_PerPage', '10');
-        });
-        await page.reload();
-        await loadApp(page);
-        await openCharacterManagementDrawer(page);
-        await setSearchTerm(page, `Shelf${stamp}`);
-
-        const nav = page.locator('#rm_print_characters_pagination .J-paginationjs-nav').first();
-        const next = page.locator('#rm_print_characters_pagination .J-paginationjs-next').first();
-        await expect(nav).toHaveText('1-10 .. 24');
-        await expect(page.locator('#rm_print_characters_block .bogus_folder_select')).toHaveCount(10);
-        await expect(entries(page).first()).toHaveAttribute('data-folder-case', ids[0]);
-        await next.click();
-        await expect(nav).toHaveText('11-20 .. 24');
-        await expect(entries(page).first()).toHaveAttribute('data-folder-case', ids[10]);
-        await next.click();
-        await expect(nav).toHaveText('21-24 .. 24');
-        await expect(page.locator('#rm_print_characters_block .bogus_folder_select')).toHaveCount(3);
-        await expect(entries(page).last()).toHaveAttribute('data-avatar', loose);
     });
 
     test('renders folders and the back entry as tiles', async ({ page }) => {

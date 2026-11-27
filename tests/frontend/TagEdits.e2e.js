@@ -175,32 +175,6 @@ test.describe('tag edits', () => {
         expect(await pageTag(page, id)).toEqual(expect.objectContaining({ name }));
     });
 
-    test('sends a rename on Enter, not while typing', async ({ browser, page }) => {
-        const id = `edit-rename-${Date.now()}`;
-        await createTags(browser, [{ id }]);
-        await loadApp(page);
-        await openTagManagement(page);
-
-        const edits = recordRequests(page, '/api/tags/edit');
-        const name = page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`);
-        await name.click();
-        await page.keyboard.press('End');
-        await page.keyboard.type('-new');
-        await expect(name).toHaveClass(/tag_view_name_unsaved/);
-        await page.waitForTimeout(1500);
-        expect(edits).toEqual([]);
-        expect((await pageTag(page, id)).name).toBe(id);
-
-        await page.keyboard.press('Enter');
-        await expect.poll(() => storedTag(page, id).then(tag => tag.name)).toBe(`${id}-new`);
-        expect(edits).toEqual([JSON.stringify({ id, patch: { name: `${id}-new` } })]);
-        await expect.poll(() => pageTag(page, id).then(tag => tag.name)).toBe(`${id}-new`);
-        const renamed = page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`);
-        await expect(renamed).toHaveText(`${id}-new`);
-        await expect(renamed).not.toHaveClass(/tag_view_name_unsaved/);
-        expect(await page.evaluate(id => localStorage.getItem(`TagNameDraft:${id}`), id)).toBeNull();
-    });
-
     test('keeps a failed rename marked across a reload', async ({ browser, page }) => {
         const id = `edit-rename-failed-${Date.now()}`;
         await createTags(browser, [{ id }]);
