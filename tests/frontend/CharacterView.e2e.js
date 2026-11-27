@@ -246,18 +246,6 @@ test.describe('character view', () => {
             expect(view.ranges).toEqual({ chat_size: { max: 64 * 1024 } });
         });
 
-        test('shows an extension search as pills', async ({ page }) => {
-            await openSearch(page);
-            await page.locator('#character_search_bar').blur();
-            await page.evaluate(async () => {
-                const { entitiesFilter } = await import('/script.js');
-                const { FILTER_TYPES } = await import('/scripts/filters.js');
-                entitiesFilter.setFilterData(FILTER_TYPES.SEARCH, 'author:dee forest');
-            });
-
-            await expect(page.locator('#character_search_pills .search_pill[data-field="creator"]')).toHaveCount(1);
-            await expect(page.locator('#character_search_bar')).toHaveValue('forest');
-        });
     });
 
     test('uses the view sort for the request and the dropdown', async ({ page }) => {

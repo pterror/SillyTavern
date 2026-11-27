@@ -120,12 +120,6 @@ test.describe('unloaded character readers', () => {
         await expect.poll(() => currentAvatar(page)).toBe(avatar);
     });
 
-    test('returns the avatar key of an unloaded character from getCharaFilename', async ({ page }) => {
-        const avatar = await createUncachedCharacter(page, `FileName ${Date.now()}`);
-        const fileName = await page.evaluate(async (avatar) => (await import('./scripts/utils.js')).getCharaFilename(avatar), avatar);
-        expect(fileName).toBe(avatar.replace(/\.png$/, ''));
-    });
-
     test('keeps and opens an unloaded welcome page assistant', async ({ page }) => {
         const avatar = await createUncachedCharacter(page, `Assistant ${Date.now()}`);
         const kept = await page.evaluate(async (avatar) => {

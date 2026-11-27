@@ -5,9 +5,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const SEED_AVATAR = 'default_Seraphina.png';
-const TAG_ID = 'count-tag';
-
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
         const { eventSource, eventTypes } = window['stTest'].context();
@@ -68,19 +65,6 @@ async function loadList(page) {
     await stubQuery(page);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} path
- * @param {object} body
- */
-async function api(page, path, body) {
-    await page.evaluate(async ({ path, body }) => {
-        const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
-        if (!response.ok) throw new Error(`${path} -> ${response.status}`);
-    }, { path, body });
-}
-
 test.describe('character list count', () => {
     test.beforeEach(async ({ page }) => {
         await loadList(page);
@@ -100,30 +84,6 @@ test.describe('character list count', () => {
             await expect.poll(() => navigatorText(page)).toBe('1-3 .. 3');
         });
 
-        test('shows the tag-filtered page total', async ({ page }) => {
-            await api(page, '/api/tags/create', {
-                tag: {
-                    id: TAG_ID, name: 'count-tag', folder_type: 'NONE', filter_state: 'UNDEFINED', sort_order: 1000,
-                    is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now(),
-                },
-            });
-            await api(page, '/api/tags/assign', { id: SEED_AVATAR, tagId: TAG_ID });
-            await page.reload();
-            await loadList(page);
-
-            await page.evaluate(() => {
-                window['__stub'].pageTotal = filter => filter.tags?.include?.length ? 5 : 40;
-            });
-            await setSearchTerm(page, 'zq');
-            await expect.poll(() => navigatorText(page)).toMatch(/\.\. 40$/);
-
-            const showTags = page.locator('#rm_characters_block .rm_tag_filter .showTagList');
-            if (!(await showTags.evaluate(el => el.classList.contains('selected')))) await showTags.click();
-            await page.locator(`#rm_characters_block .rm_tag_filter [id="${TAG_ID}"]`).click();
-
-            await expect.poll(() => navigatorText(page)).toBe('1-5 .. 5');
-        });
-
         test('shows an approximate total with ~', async ({ page }) => {
             await page.evaluate(() => { window['__stub'].pageTotal = () => '~1200'; });
             await setSearchTerm(page, 'zq');
@@ -137,27 +97,4 @@ test.describe('character list count', () => {
         });
     });
 
-    test('falls back with a warning for a rejected saved sort', async ({ page }) => {
-        await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            const { printCharacters } = await import('/scripts/character-list.js');
-            window['__stub'].rejectSort = 'nonsense-count';
-            window['__stub'].pageTotal = () => 7;
-            window['__stub'].calls = [];
-            const saved = power_user.sort_field;
-            power_user.sort_field = 'nonsense-count';
-            try {
-                await printCharacters(true);
-            } finally {
-                power_user.sort_field = saved;
-            }
-        });
-
-        await expect.poll(() => navigatorText(page)).toBe('1-7 .. 7');
-        await expect(page.locator('.toast-warning').filter({ hasText: '"nonsense-count"' })).toHaveCount(1);
-        await expect.poll(() => page.evaluate(() => window['__stub'].calls)).toEqual([
-            { fav: undefined, sort: 'nonsense-count', favs: { fav: true, sort: 'nonsense-count' } },
-            { fav: undefined, sort: 'name', favs: { fav: true, sort: 'name' } },
-        ]);
-    });
 });

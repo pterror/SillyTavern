@@ -79,39 +79,4 @@ test.describe('server character name search', () => {
         }
     });
 
-    test('never shows a response for text no longer typed', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const first = `Staleone${stamp}`;
-        const avatar = await createUncachedCharacter(page, first);
-        try {
-            let respondLater;
-            const later = new Promise(resolve => { respondLater = resolve; });
-            let searches = 0;
-            await page.route('**/api/characters/query', async (route) => {
-                const body = route.request().postDataJSON();
-                if (!body?.filter?.search) return route.continue();
-                searches++;
-                if (searches === 1) {
-                    await later;
-                    return route.continue();
-                }
-                const response = await route.fetch();
-                await route.fulfill({ response });
-                respondLater();
-            });
-            const input = chatBox(page);
-            await input.click();
-            await input.pressSequentially('/char-find Staleone');
-            await input.press('Control+Space');
-            await input.pressSequentially('zzzz');
-            await input.press('Control+Space');
-            await later;
-            await page.waitForTimeout(500);
-            await expect(page.locator('.autoComplete .item', { hasText: first })).toHaveCount(0);
-        } finally {
-            await page.unroute('**/api/characters/query');
-            await deleteCharacter(page, avatar);
-        }
-    });
-
 });

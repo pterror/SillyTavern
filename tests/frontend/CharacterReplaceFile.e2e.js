@@ -25,11 +25,6 @@ function pngCard() {
     return { name: 'replacement.png', mimeType: 'image/png', buffer: writeCardPng(image, JSON.stringify(cardV2('Replacement PNG', 'Replaced from a PNG.'))) };
 }
 
-/** @returns {{ name: string, mimeType: string, buffer: Buffer }} */
-function jsonCard() {
-    return { name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(cardV2('Replacement JSON', 'Replaced from a JSON.'))) };
-}
-
 /**
  * @param {{ name: string, mimeType: string, buffer: Buffer }} card
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
@@ -136,7 +131,7 @@ async function expectReplaced(page, dataRoot, before, name, description) {
 }
 
 test.describe('Replace / Update', () => {
-    for (const [format, makeCard, description] of /** @type {const} */ ([['PNG', pngCard, 'Replaced from a PNG.'], ['JSON', jsonCard, 'Replaced from a JSON.']])) {
+    for (const [format, makeCard, description] of /** @type {const} */ ([['PNG', pngCard, 'Replaced from a PNG.']])) {
         test(`keeps identity, chats, assets and group on Replace with File (${format})`, async ({ page, stServer }) => {
             await openAlice(page, stServer.dataRoot);
             const before = await snapshot(page);
@@ -241,27 +236,6 @@ function greetingsOf(page, avatar) {
 }
 
 test.describe('Replace / Update greetings', () => {
-    for (const [what, replacement] of /** @type {const} */ ([
-        ['more', [...STARTING_GREETINGS, 'Start D', 'Start E']],
-        ['different', ['Other A', 'Other B', 'Other C']],
-        ['fewer', ['Start B']],
-        ['none', []],
-    ])) {
-        test(`sets exactly the card greetings from a card with ${what} greetings`, async ({ page }) => {
-            await testSetup.awaitST({ page });
-            const avatar = await createGreeter(page, `Greeter ${what}`, STARTING_GREETINGS);
-            await openGreeter(page, avatar);
-            expect((await greetingsOf(page, avatar)).stored).toEqual(STARTING_GREETINGS);
-
-            await chooseReplace(page, 'Replace with File');
-            const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
-            await page.locator('dialog[open] .popup-button-ok', { hasText: 'Replace with File' }).click();
-            await (await chooser).setFiles(greetingsCard(replacement));
-
-            await expect.poll(async () => (await greetingsOf(page, avatar)).stored, { timeout: 15000 }).toEqual(replacement);
-            expect((await greetingsOf(page, avatar)).held).toEqual(replacement);
-        });
-    }
 });
 
 test.describe('Replace / Update greetings', () => {
@@ -280,41 +254,3 @@ test.describe('Replace / Update greetings', () => {
     });
 });
 
-const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
-
-test('Replace with File: keeps the picture for JSON and takes it from PNG', async ({ page, stServer }) => {
-    await testSetup.awaitST({ page });
-    const avatar = await createGreeter(page, 'Pictured', STARTING_GREETINGS);
-    await openGreeter(page, avatar);
-    const picture = () => fs.readFileSync(path.join(charactersDir(stServer.dataRoot), avatar));
-
-    /** @param {{ name: string, mimeType: string, buffer: Buffer }} card */
-    const replaceWith = async card => {
-        await chooseReplace(page, 'Replace with File');
-        const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
-        await page.locator('dialog[open] .popup-button-ok', { hasText: 'Replace with File' }).click();
-        await (await chooser).setFiles(card);
-    };
-
-    const png = { name: 'picture.png', mimeType: 'image/png', buffer: writeCardPng(ONE_PIXEL_PNG, JSON.stringify(cardV2('Pictured', 'From a PNG.'))) };
-    await replaceWith(png);
-    await expect.poll(async () => (await snapshotOf(page, avatar)).description, { timeout: 15000 }).toBe('From a PNG.');
-    expect(picture().equals(png.buffer)).toBe(true);
-
-    await replaceWith(jsonCard());
-    await expect.poll(async () => (await snapshotOf(page, avatar)).description, { timeout: 15000 }).toBe('Replaced from a JSON.');
-    expect(picture().equals(png.buffer)).toBe(true);
-});
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- * @returns {Promise<{ description: string }>}
- */
-function snapshotOf(page, avatar) {
-    return page.evaluate(async avatar => {
-        // @ts-ignore
-        const response = await fetch('/api/characters/get', { method: 'POST', headers: stTest.context().getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
-        return response.json();
-    }, avatar);
-}

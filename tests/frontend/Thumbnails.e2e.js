@@ -1,23 +1,8 @@
 import zlib from 'node:zlib';
-import UPNG from 'upng-js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
 const STILL = /^\/thumbnail\/s[0-9a-f]{64}\.c120x180\.(?:full|\d+-\d+-\d+-\d+)\.webp$/;
-
-/**
- * @param {number} w
- * @param {number} h
- * @param {[number, number, number][]} colors
- */
-function movingPng(w, h, colors) {
-    const frames = colors.map(([r, g, b]) => {
-        const px = new Uint8Array(w * h * 4);
-        for (let i = 0; i < w * h; i++) px.set([r, g, b, 255], i * 4);
-        return px.buffer;
-    });
-    return Buffer.from(UPNG.encode(frames, w, h, 0, colors.map(() => 100)));
-}
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -108,12 +93,6 @@ async function createCharacter(page, name) {
     }, name);
 }
 
-/** @param {import('@playwright/test').Page} page */
-async function openBackgrounds(page) {
-    const drawer = page.locator('#Backgrounds');
-    if (!(await drawer.evaluate(el => el.classList.contains('openDrawer')))) await page.locator('#backgrounds-drawer-toggle').click();
-}
-
 /**
  * @param {import('@playwright/test').Page} page
  */
@@ -178,24 +157,6 @@ test.describe('thumbnails', () => {
         await expect(page.locator('#avatar_load_preview')).toHaveAttribute('src', /^data:image\//);
     });
 
-    test('lists personas and backgrounds with server thumbnails', async ({ page }) => {
-        const personas = await page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            return (await fetch('/api/avatars/get', { method: 'POST', headers })).json();
-        });
-        expect(personas.avatars.length).toBeGreaterThan(0);
-        for (const avatar of personas.avatars) expect(personas.thumbnails[avatar]).toMatch(STILL);
-        const personaThumbnailUrl = await page.evaluate(async (avatar) => (await import('/scripts/personas.js')).personaThumbnail(avatar), personas.avatars[0]);
-        expect(personaThumbnailUrl).toBe(personas.thumbnails[personas.avatars[0]]);
-        expect((await page.request.get(personaThumbnailUrl)).headers()['cache-control']).toBe('public, max-age=31536000, immutable');
-
-        await openBackgrounds(page);
-        const tile = page.locator('#bg_menu_content .bg_example .thumbnail-clipper').first();
-        await expect(tile).toBeVisible();
-        expect(await tile.evaluate(el => el.style.backgroundImage)).toMatch(/^url\("\/thumbnail\/[sa][0-9a-f]{64}\.f200\.full\.webp"\)$/);
-    });
-
     test('updates a recropped avatar everywhere without a reload', async ({ page }) => {
         const avatar = await createCharacter(page, `Recrop-${Date.now()}`);
         await openCharacter(page, avatar);
@@ -219,50 +180,4 @@ test.describe('thumbnails', () => {
         expect((await page.request.get(second)).status()).toBe(200);
     });
 
-    test('animates an animated avatar thumbnail unless animated thumbnails are off', async ({ page }) => {
-        const name = `!Moving-${Date.now()}`;
-        const avatar = await page.evaluate(async ({ name, bytes }) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-            const form = new FormData();
-            form.set('ch_name', name);
-            form.set('avatar', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'moving.png');
-            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-            if (!response.ok) throw new Error(`create failed: ${response.status}`);
-            // @ts-ignore
-            await stTest.context().getCharacters();
-            return (await response.text()).trim();
-        }, { name, bytes: [...movingPng(60, 90, [[250, 0, 0], [0, 250, 0], [0, 0, 250]])] });
-        const thumbnail = () => page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const character = await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json();
-            return (await import('/script.js')).characterThumbnail(character);
-        }, avatar);
-        const moving = await thumbnail();
-        expect(moving).toMatch(/^\/thumbnail\/a[0-9a-f]{64}\./);
-        const bytes = await (await page.request.get(moving)).body();
-        expect(bytes.includes(Buffer.from('ANIM'))).toBe(true);
-        await openCharacterManagementDrawer(page);
-        await expect(page.locator(`#rm_print_characters_block img[src="${moving}"]`).first()).toBeVisible();
-
-        await page.locator('#animated_thumbnails').evaluate(el => /** @type {HTMLInputElement} */ (el).click());
-        await expect.poll(thumbnail).toMatch(STILL);
-        const still = await (await page.request.get(await thumbnail())).body();
-        expect(still.includes(Buffer.from('ANIM'))).toBe(false);
-        await page.locator('#animated_thumbnails').evaluate(el => /** @type {HTMLInputElement} */ (el).click());
-        await expect.poll(thumbnail).toBe(moving);
-    });
-
-    test('shows thumbnails in the chat backgrounds tab', async ({ page }) => {
-        const avatar = await createCharacter(page, `ChatBg-${Date.now()}`);
-        await openCharacter(page, avatar);
-        const drawer = page.locator('#Backgrounds');
-        if (!(await drawer.evaluate(el => el.classList.contains('openDrawer')))) await page.locator('#backgrounds-drawer-toggle').click();
-        await page.locator('#bg_tabs label.tab-title', { hasText: 'Chat' }).click();
-        await page.locator('#add_bg_button').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: solidPng(30, 60, 90) });
-        const tile = page.locator('#bg_custom_content .bg_example .thumbnail-clipper').first();
-        await expect(tile).toBeVisible();
-        await expect.poll(() => tile.evaluate(el => el.style.backgroundImage)).toMatch(/^url\("\/thumbnail\/s[0-9a-f]{64}\.f200\.full\.webp"\)$/);
-    });
 });

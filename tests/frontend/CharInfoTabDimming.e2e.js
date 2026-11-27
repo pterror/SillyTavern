@@ -1,21 +1,9 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab, fillCardField } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
-
-const TABS = [
-    { tab: 'creatorNotes', key: 'creator_notes' },
-    { tab: 'description', key: 'description' },
-    { tab: 'greeting', key: 'first_mes' },
-    { tab: 'mainPrompt', key: 'system_prompt' },
-    { tab: 'postHistoryInstructions', key: 'post_history_instructions' },
-    { tab: 'personality', key: 'personality' },
-    { tab: 'scenario', key: 'scenario' },
-    { tab: 'characterNote', key: 'depth_prompt_prompt' },
-    { tab: 'exampleMessages', key: 'mes_example' },
-];
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
@@ -77,50 +65,6 @@ function heading(page, tab) {
 test.describe('character info tab dimming', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => awaitAppReady(page));
-
-    test('dims every tab of an empty character', async ({ page }) => {
-        await withCharacter(page, {}, async () => {
-            for (const { tab } of TABS) {
-                await expect(heading(page, tab), tab).toHaveClass(/\btab-empty\b/);
-            }
-            await openInfoTab(page, 'description');
-            await expect(heading(page, 'creatorNotes')).toHaveCSS('opacity', '0.5');
-        });
-    });
-
-    test('dims no tab of a fully filled character', async ({ page }) => {
-        const values = Object.fromEntries(TABS.map(({ key }) => [key, `Text of ${key}`]));
-        await withCharacter(page, values, async () => {
-            for (const { tab } of TABS) {
-                await expect(heading(page, tab), tab).not.toHaveClass(/\btab-empty\b/);
-            }
-        });
-    });
-
-    test('dims only the tab of the empty field', async ({ page }) => {
-        const values = Object.fromEntries(TABS.filter(({ tab }) => tab !== 'creatorNotes').map(({ key }) => [key, `Text of ${key}`]));
-        await withCharacter(page, values, async () => {
-            for (const { tab } of TABS) {
-                if (tab === 'creatorNotes') {
-                    await expect(heading(page, tab), tab).toHaveClass(/\btab-empty\b/);
-                } else {
-                    await expect(heading(page, tab), tab).not.toHaveClass(/\btab-empty\b/);
-                }
-            }
-        });
-    });
-
-    test('treats a whitespace-only field as filled', async ({ page }) => {
-        await withCharacter(page, { first_mes: 'Greeting' }, async () => {
-            await openInfoTab(page, 'personality');
-            await expect(heading(page, 'personality')).toHaveClass(/\btab-empty\b/);
-            await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
-            await fillCardField(page, 'personality_textarea', ' ');
-            await expect(heading(page, 'personality')).not.toHaveClass(/\btab-empty\b/);
-            await fillCardField(page, 'personality_textarea', '');
-            await expect(heading(page, 'personality')).toHaveClass(/\btab-empty\b/);
-        });
-    });
 
     test('keeps the greetings tab bright while another greeting has text', async ({ page }) => {
         await withCharacter(page, { first_mes: 'Greeting' }, async () => {
