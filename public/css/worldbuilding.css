@@ -1196,9 +1196,18 @@
     overflow: visible;
 }
 
-.wb-hover-at.wb-hover-visible-only,
-.wb-hover-at.wb-hover-visible-only * {
+/* Until the pointer moves into it, the card lets the pointer through to what is under it. */
+.wb-hover-at:not(.wb-hover-entered),
+.wb-hover-at:not(.wb-hover-entered) * {
     pointer-events: none;
+}
+
+.wb-hover-right {
+    padding: 0 0 0 8px;
+}
+
+.wb-hover-left {
+    padding: 0 8px 0 0;
 }
 
 .wb-hover-above {

@@ -1,3 +1,4 @@
+import { elementSetup } from '@st/page/element';
 import { For, Match, Show, Switch, createEffect, createSignal, onSettled } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
@@ -213,8 +214,12 @@ export function EntryPage(props: {
                         onSave={(text, version) =>
                             wb.edit('worldbuilding.setEntryText', { ...at(), version, text }, 'text')
                         }
-                        onEnter={(entry, element) => hover.enter(props.entry.book, entry, element)}
-                        onLeave={hover.leave}
+                        onHover={(element, linkAt) =>
+                            hover.watch(element, (target) => {
+                                const link = linkAt(target);
+                                return link ? { book: props.entry.book, ...link, from: 'word' } : null;
+                            })
+                        }
                         onOpen={(entry) => wb.open(entry)}
                         onSelect={setSelected}
                     />
@@ -239,8 +244,13 @@ export function EntryPage(props: {
                         actions={{
                             ...props.actions,
                             hover: {
-                                enter: (entry, element) => hover.enter(props.entry.book, entry, element, 'card'),
-                                leave: hover.leave,
+                                watch: (element, entry) =>
+                                    hover.watch(element, () => {
+                                        const at = entry();
+                                        return at === null
+                                            ? null
+                                            : { book: props.entry.book, entry: at, element, from: 'card' };
+                                    }),
                                 hide: hover.hide,
                             },
                         }}
@@ -271,7 +281,7 @@ export function EntryPage(props: {
                     )}
                 </Show>
             </button>
-            <Mentions entry={props.entry} onEnter={hover.enter} onLeave={hover.leave} />
+            <Mentions entry={props.entry} watch={hover.watch} />
             <hover.Card />
         </article>
     );
@@ -351,11 +361,7 @@ function Backlinks(props: { section: BacklinksSection; entry: OpenEntryView; act
     );
 }
 
-function Mentions(props: {
-    entry: OpenEntryView;
-    onEnter: (book: string, entry: string, at: HTMLElement) => void;
-    onLeave: (event: MouseEvent) => void;
-}) {
+function Mentions(props: { entry: OpenEntryView; watch: ReturnType<typeof hoverCards>['watch'] }) {
     const { t } = useUi();
     const wb = useWb();
     let end: HTMLDivElement | undefined;
@@ -395,10 +401,14 @@ function Mentions(props: {
                                     <a
                                         class="wb-link"
                                         href="#"
-                                        onMouseEnter={(event) =>
-                                            props.onEnter(props.entry.book, props.entry.entry, event.currentTarget)
-                                        }
-                                        onMouseLeave={(event) => props.onLeave(event)}
+                                        ref={elementSetup<HTMLAnchorElement>((element) =>
+                                            props.watch(element, () => ({
+                                                book: props.entry.book,
+                                                entry: props.entry.entry,
+                                                element,
+                                                from: 'word',
+                                            })),
+                                        )}
                                         onClick={(event) => event.preventDefault()}
                                     >
                                         <Name

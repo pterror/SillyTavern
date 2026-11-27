@@ -48,8 +48,11 @@ export function WorldPage(props: {
     const actions: CardActions = {
         ...props.actions,
         hover: {
-            enter: (entry, element) => hover.enter(book(), entry, element, 'card'),
-            leave: hover.leave,
+            watch: (element, entry) =>
+                hover.watch(element, () => {
+                    const at = entry();
+                    return at === null ? null : { book: book(), entry: at, element, from: 'card' };
+                }),
             hide: hover.hide,
         },
     };

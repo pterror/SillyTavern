@@ -744,6 +744,9 @@ importers:
       '@codemirror/state':
         specifier: 6.7.6
         version: 6.7.6
+      '@pterror/interact-list':
+        specifier: github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/list
+        version: https://codeload.github.com/pterror/interact/tar.gz/0a80cd6be37ad69eb06150b90ee237bcb40231fe#path:/packages/list
       '@solidjs/web':
         specifier: 2.0.0
         version: 2.0.0(solid-js@2.0.0)

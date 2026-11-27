@@ -1,3 +1,4 @@
+import { elementSetup } from '@st/page/element';
 import { StatusControl } from './Status.tsx';
 import { For, Show, createSignal } from 'solid-js';
 import { useUi } from '@st/page/context';
@@ -54,6 +55,9 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
     const { t } = useUi();
     const wb = useWb();
     let root: HTMLDivElement | undefined;
+    const watchHover = elementSetup<HTMLDivElement>((element) =>
+        props.at.hover?.watch(element, () => props.card.entry),
+    );
     const gist = () =>
         props.card.label.labelKind === 'excerpt'
             ? ''
@@ -62,9 +66,10 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
         <div
             class={['wb-ec', { 'wb-card-disabled': props.card.cardSettings?.status === 'never' }]}
             data-entry={props.card.entry}
-            ref={(element) => (root = element)}
-            onMouseEnter={(event) => props.at.hover?.enter(props.card.entry, event.currentTarget)}
-            onMouseLeave={(event) => props.at.hover?.leave(event)}
+            ref={(element) => {
+                root = element;
+                watchHover(element);
+            }}
         >
             <button
                 type="button"
