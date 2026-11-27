@@ -741,15 +741,9 @@ importers:
 
   packages/areas/worldbuilding:
     dependencies:
-      '@codemirror/commands':
-        specifier: 6.11.1
-        version: 6.11.1
       '@codemirror/state':
         specifier: 6.7.6
         version: 6.7.6
-      '@codemirror/view':
-        specifier: 6.43.13
-        version: 6.43.13
       '@solidjs/web':
         specifier: 2.0.0
         version: 2.0.0(solid-js@2.0.0)

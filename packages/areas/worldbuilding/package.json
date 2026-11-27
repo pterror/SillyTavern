@@ -8,9 +8,7 @@
         "./page": "./page/index.ts"
     },
     "dependencies": {
-        "@codemirror/commands": "6.11.1",
         "@codemirror/state": "6.7.6",
-        "@codemirror/view": "6.43.13",
         "@solidjs/web": "2.0.0",
         "@st/name-styles": "workspace:*",
         "@st/page": "workspace:*",
