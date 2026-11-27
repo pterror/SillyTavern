@@ -60,6 +60,23 @@ export function stopServerGenerations() {
 }
 
 /**
+ * Cancels the generation on the server and has nothing of its reply stored, whether a stop was asked for it already or
+ * not.
+ * @param {string} id
+ * @returns {Promise<{ state: string } | null>} the server's answer; null when there was none
+ */
+export function discardServerGeneration(id) {
+    active.delete(id);
+    stops.delete(id);
+    if (streamId === id) streamId = null;
+    return fetch(`/api/generation/generate/discard/${encodeURIComponent(id)}`, {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        keepalive: true,
+    }).then(response => response.json()).catch(() => null);
+}
+
+/**
  * @param {string} id
  * @returns {Promise<StopResult|null>|undefined}
  */

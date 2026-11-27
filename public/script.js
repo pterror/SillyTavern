@@ -315,7 +315,7 @@ import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
     streamingProcessor, abortController, setAbortController, kobold_horde_model, generation_started,
     _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, applyStoredReply,
-    stampReplyNode, beginSwipeReply, isReplyGenerating,
+    stampReplyNode, beginSwipeReply, isReplyGenerating, discardStreamedReply,
 } from './scripts/generation.js';
 import { takeStoredReply } from './scripts/llamacpp-compact-stream.js';
 import { takeTextTokenCounts } from './scripts/text-token-counts.js';
@@ -1841,14 +1841,16 @@ function scrollOnMediaLoad() {
 
 /**
  * The renderer owns which element shows a message: each change that replaces, removes or renumbers message elements
- * tells the streamed reply where its message is shown after it. A reply whose message is no longer shown stops.
+ * tells the streamed reply where its message is shown after it. A reply whose message is no longer shown stops as a
+ * stop stops it; one whose message was deleted is discarded, so nothing of it is stored.
  * @param {(messageId: number, element: HTMLElement) => { messageId: number, element: HTMLElement } | null} shownAfter
  *   the place and element showing, after the change, the message shown at `messageId` by `element` before it; null
  *   when it is not shown anymore
+ * @param {{ deleting?: boolean }} [options] deleting: the change deletes the messages it no longer shows
  */
-function streamedMessageMoved(shownAfter) {
+function streamedMessageMoved(shownAfter, { deleting = false } = {}) {
     const processor = streamingProcessor;
-    if (!processor || processor.isStopped || processor.messageId < 0 || !processor.messageDom) return;
+    if (!processor || processor.isStopped || processor.isMessageGone || processor.messageId < 0 || !processor.messageDom) return;
     const shown = shownAfter(processor.messageId, processor.messageDom);
     if (shown) {
         processor.showIn(shown.element, shown.messageId);
@@ -1856,7 +1858,8 @@ function streamedMessageMoved(shownAfter) {
     }
     const streaming = !processor.isFinished;
     processor.messageGone();
-    if (streaming) stopGeneration();
+    if (deleting) discardStreamedReply();
+    else if (streaming) stopGeneration();
 }
 
 /**
@@ -1903,7 +1906,7 @@ async function deleteLastMessage() {
     }
     chat.length = chat.length - 1;
     chatElement.children('.mes').last().remove();
-    streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null));
+    streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null), { deleting: true });
     await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
 }
 
@@ -1999,7 +2002,7 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
         chat.splice(messageId, 1);
         chatElement.find(`.mes[mesid="${messageId}"]`).remove();
     }
-    streamedMessageMoved((messageId, element) => (messageIds.includes(messageId) ? null : { messageId, element }));
+    streamedMessageMoved((messageId, element) => (messageIds.includes(messageId) ? null : { messageId, element }), { deleting: true });
 
     chat_metadata.tainted = true;
 
@@ -3454,7 +3457,11 @@ export class StreamingProcessor {
         this.force_name2 = forceName2;
         this.isStopped = false;
         this.isFinished = false;
+        /** whether the message the reply streams into is no longer shown, so nothing is drawn or finished for it */
+        this.isMessageGone = false;
         this.generator = this.nullStreamingGeneration;
+        /** @type {string?} the server's id of the generation streamed */
+        this.generationId = null;
         this.abortController = new AbortController();
         this.firstMessageText = '...';
         this.timeStarted = timeStarted;
@@ -3481,8 +3488,6 @@ export class StreamingProcessor {
         this.reasoningSignature = null;
     }
 
-    /** whether the message the reply streams into is no longer shown, so nothing is drawn for it anymore */
-    #messageGone = false;
 
     /**
      * Draws the reply from now on into the element the renderer shows its message with.
@@ -3499,18 +3504,19 @@ export class StreamingProcessor {
     }
 
     /**
-     * The renderer no longer shows the reply's message: a reply still streaming stops without finishing it.
+     * The renderer no longer shows the reply's message: the reply stops, and what is left of finishing it is not done.
      */
     messageGone() {
-        this.#messageGone = true;
+        this.isMessageGone = true;
         this.messageDom = null;
         this.messageTextDom = null;
         this.messageTimerDom = null;
         this.messageCounterDom = null;
-        if (this.isFinished) return;
-        this.isStopped = true;
-        this.isFinished = true;
-        this.abortController.abort();
+        if (!this.isFinished) {
+            this.isStopped = true;
+            this.isFinished = true;
+            this.abortController.abort();
+        }
         this.markUIGenStopped();
     }
 
@@ -3602,7 +3608,7 @@ export class StreamingProcessor {
         if (isImpersonate) {
             writeChatBox(processedText);
         } else {
-            if (this.#messageGone) return;
+            if (this.isMessageGone) return;
             const mesChanged = chat[messageId].mes !== processedText;
             this.reasoningHandler.updateDom(messageId);
             this.#updateMessageBlockVisibility();
@@ -3616,7 +3622,7 @@ export class StreamingProcessor {
             });
 
             await this.reasoningHandler.process(messageId, mesChanged, this.promptReasoning);
-            if (this.#messageGone) return;
+            if (this.isMessageGone) return;
             messageId = this.messageId;
             processedText = chat[messageId].mes;
 
@@ -3663,11 +3669,13 @@ export class StreamingProcessor {
      */
     async finalizeIntermediaryMessage(messageId, text, { unlockUI = true }) {
         await this.#draw(messageId, text, true);
+        if (this.isMessageGone) return;
         const messageElement = $(this.messageDom);
         let message = chat[messageId];
         addCopyToCodeBlocks(messageElement);
 
         await this.reasoningHandler.finish(messageId);
+        if (this.isMessageGone) return;
 
         if (Array.isArray(this.swipes) && this.swipes.length > 0) {
             const swipeInfoExtra = structuredClone(message.extra ?? {});
@@ -3730,12 +3738,13 @@ export class StreamingProcessor {
 
     async onFinishStreaming(messageId, text) {
         await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: true });
+        if (this.isMessageGone) return;
 
         const isAborted = this.abortController.signal.aborted;
         if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
-        await finishStreamedReplyPersistence({ assistantNodeId: this.assistantNodeId });
+        await finishStreamedReplyPersistence({ assistantNodeId: this.assistantNodeId, shown: () => !this.isMessageGone });
 
         playMessageSound();
     }
@@ -11147,7 +11156,7 @@ jQuery(async function () {
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').remove();
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).remove();
             chat.length = this_del_mes;
-            streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null));
+            streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null), { deleting: true });
             chat_metadata.tainted = true;
             chatElement.scrollTop(chatElement[0].scrollHeight);
             await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);

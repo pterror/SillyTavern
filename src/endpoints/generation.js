@@ -1,7 +1,7 @@
 import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
-import { generationEntryOf, handleGenerationStop } from '../generation-stop.js';
-import { retryPersistReply } from '../assistant-reply-persist.js';
+import { generationEntryOf, handleGenerationDiscard, handleGenerationStop, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
+import { retryPersistReply, storedReplyRemover } from '../assistant-reply-persist.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { buildRawActionChatCompletionRequest, chatCompletionParameters, generateChatCompletion } from './backends/chat-completions.js';
 import { buildRawActionTextCompletionRequest, generateTextCompletion, textgenRawRequest } from './backends/text-completions.js';
@@ -42,23 +42,29 @@ const GENERATORS = Object.freeze({
  */
 export async function retryGenerationStore(id, handle) {
     const entry = generationEntryOf(id, handle);
-    if (!entry) {
+    if (!entry || entry.discarded) {
         return { state: 'unknown' };
     }
     if (entry.persisted) {
         return { state: 'saved', node_id: entry.persisted.node_id, mes: entry.persisted.mes, extra: entry.persisted.extra };
     }
-    if (!entry.unsaved) {
+    const unsaved = entry.unsaved;
+    if (!unsaved) {
         return { state: 'unknown' };
     }
-    const result = await retryPersistReply(entry.unsaved.pending, entry.unsaved.text);
+    const result = await trackGenerationPersist(entry, () => retryPersistReply(unsaved.pending, unsaved.text));
     if (result && 'node_id' in result) {
-        entry.persisted = result;
+        const remove = storedReplyRemover(unsaved.pending, result);
+        if (entry.discarded) {
+            await remove();
+            return { state: 'unknown' };
+        }
+        recordGenerationPersisted(entry, result, remove);
         entry.unsaved = null;
         return { state: 'saved', node_id: result.node_id, mes: result.mes, extra: result.extra };
     }
     const reason = result?.error ?? 'nothing to store';
-    entry.unsaved.reason = reason;
+    unsaved.reason = reason;
     return { state: 'failed', reason };
 }
 
@@ -129,6 +135,7 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
 });
 
 router.post('/generate/stop/:id', handleGenerationStop);
+router.post('/generate/discard/:id', handleGenerationDiscard);
 router.get('/generate/resume/:id', handleGenerationResume);
 
 router.post('/store/:id', async function (request, response) {
