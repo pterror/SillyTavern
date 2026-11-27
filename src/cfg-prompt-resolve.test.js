@@ -30,6 +30,11 @@ test('getGuidanceScale ignores charaCfg in a group without override', () => {
     assert.deepStrictEqual(result, { type: cfgType.global, value: 7 });
 });
 
+test('getGuidanceScale goes to the global level for a group member with no character settings', () => {
+    const result = getGuidanceScale({ isGroup: true, groupchatIndividualChars: true, globalCfg: { guidance_scale: 7 } });
+    assert.deepStrictEqual(result, { type: cfgType.global, value: 7 });
+});
+
 test('getGuidanceScale returns the global level when active', () => {
     const result = getGuidanceScale({ globalCfg: { guidance_scale: 5 } });
     assert.deepStrictEqual(result, { type: cfgType.global, value: 5 });

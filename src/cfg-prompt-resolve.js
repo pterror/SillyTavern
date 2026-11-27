@@ -43,7 +43,7 @@ export function getGuidanceScale({
         return { type: cfgType.chat, value: chatGuidanceScale };
     }
 
-    if ((!isGroup && charaCfg || groupchatIndividualChars) && charaCfg?.guidance_scale !== 1) {
+    if (charaCfg && (!isGroup || groupchatIndividualChars) && charaCfg.guidance_scale !== 1) {
         return { type: cfgType.chara, value: charaCfg.guidance_scale };
     }
 
