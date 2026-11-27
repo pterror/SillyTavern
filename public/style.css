@@ -7893,7 +7893,7 @@ button.search_pill_remove { padding: 0; }
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    height: 18em;
+    max-height: 18em;
     min-width: 12em;
     max-width: min(36em, calc(100vw - 16px));
 }
