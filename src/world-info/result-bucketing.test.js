@@ -90,11 +90,9 @@ import { bucketActivatedEntries, world_info_position, wi_anchor_position, extens
         { uid: 'd2', position: world_info_position.atDepth, order: 1, depth: DEFAULT_DEPTH, role: extension_prompt_roles.SYSTEM, content: 'explicit-default-depth-content' },
     ];
     const result = bucketActivatedEntries(entries);
-    assert.equal(result.worldInfoDepth.length, 2, 'the raw-undefined stored depth never matches an explicit DEFAULT_DEPTH lookup, so no merge happens');
-    const undefinedDepthEntry = result.worldInfoDepth.find((e) => e.entries.includes('undefined-depth-content'));
-    assert.equal(undefinedDepthEntry.depth, undefined, 'stored .depth is the RAW depth (undefined) of the entry that created the bucket, not DEFAULT_DEPTH');
-    const explicitDepthEntry = result.worldInfoDepth.find((e) => e.entries.includes('explicit-default-depth-content'));
-    assert.equal(explicitDepthEntry.depth, DEFAULT_DEPTH);
+    assert.equal(result.worldInfoDepth.length, 1, 'an entry with no depth is at the default depth, with the entries there');
+    assert.equal(result.worldInfoDepth[0].depth, DEFAULT_DEPTH);
+    assert.deepEqual([...result.worldInfoDepth[0].entries].sort(), ['explicit-default-depth-content', 'undefined-depth-content']);
 }
 
 {
