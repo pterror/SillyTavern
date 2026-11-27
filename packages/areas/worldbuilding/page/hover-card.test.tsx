@@ -1,6 +1,6 @@
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
@@ -27,8 +27,15 @@ const cardOf = (label: HoverCard['label']): HoverCard => ({
     triggeredBy: null,
 });
 
-// A client whose card view arrives only after the action that asks for it has been answered, as a server's does.
+const point = (target: Element) => {
+    target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 0, clientY: 0 }));
+    flush();
+};
+
+// Points at a card and rests, with a client whose card view arrives only after the action that asks for it has been
+// answered, as a server's does. Two cards are watched; `other` is the second, and `button` is something to click.
 function hovered(label: HoverCard['label']) {
+    vi.useFakeTimers();
     const [version, setVersion] = createSignal(0);
     const [cardView, setCardView] = createSignal<CardView | undefined>(undefined);
     const client: Client = {
@@ -39,10 +46,10 @@ function hovered(label: HoverCard['label']) {
         reread: async () => {},
         version: (key) => (key === CARD_VIEW ? version() : 0),
     };
-    let asked: CardRequest | null = null;
+    const asked: CardRequest[] = [];
     const wb = {
         act: async (type: string, payload: unknown) => {
-            if (type === 'worldbuilding.showCard') asked = payload as CardRequest;
+            if (type === 'worldbuilding.showCard') asked.push(payload as CardRequest);
             return { ok: true };
         },
         drag: { activeDrag: () => null },
@@ -50,12 +57,20 @@ function hovered(label: HoverCard['label']) {
     const host = document.createElement('div');
     document.body.append(host);
     let cards!: ReturnType<typeof hoverCards>;
-    let word!: HTMLElement;
+    let card!: HTMLElement;
+    let other!: HTMLElement;
+    let button!: HTMLElement;
+    let blank!: HTMLElement;
     const Probe = () => {
         cards = hoverCards();
         return (
             <>
-                <span ref={(element) => (word = element)}>Ilse</span>
+                <div ref={(element) => (card = element)}>Ilse</div>
+                <div ref={(element) => (other = element)}>Saltmarrow</div>
+                <button type="button" ref={(element) => (button = element)}>
+                    Rows
+                </button>
+                <div ref={(element) => (blank = element)} />
                 <cards.Card />
             </>
         );
@@ -73,29 +88,69 @@ function hovered(label: HoverCard['label']) {
         host,
     );
     flush();
-    cards.enter('1', '7', word, 'card');
+    cards.watch(card, () => ({ book: '1', entry: '7', element: card, from: 'card' }));
+    cards.watch(other, () => ({ book: '1', entry: '9', element: other, from: 'card' }));
+    point(card);
+    const beforeRest = asked.length;
+    vi.runOnlyPendingTimers();
     flush();
-    expect(asked).not.toBeNull();
-    setCardView({ cardRequest: asked, cards: [cardOf(label)] });
+    expect(asked).toHaveLength(beforeRest + 1);
+    setCardView({ cardRequest: asked.at(-1) ?? null, cards: [cardOf(label)] });
     setVersion(1);
     flush();
     return {
         host,
+        asked,
+        beforeRest,
+        other,
+        button,
+        blank,
         done: () => {
             dispose();
             host.remove();
+            vi.useRealTimers();
         },
     };
 }
 
-test('the first hover shows the card', () => {
-    const { host, done } = hovered({ thing: '7', text: 'Ilse', labelKind: 'name' });
+test('the first hover shows the card, once the pointer rests', () => {
+    const { host, asked, beforeRest, done } = hovered({ thing: '7', text: 'Ilse', labelKind: 'name' });
     try {
+        expect(beforeRest).toBe(0);
         const at = host.querySelector<HTMLElement>('.wb-hover-at');
         expect(at).not.toBeNull();
         expect(at?.matches(':popover-open')).toBe(true);
+        expect(asked).toEqual([{ entries: [{ book: '1', entry: '7' }], reply: null }]);
     } finally {
         done();
+    }
+});
+
+test('a card lets the pointer through until it is moved into, and closes on another card or a button', () => {
+    const first = hovered({ thing: '7', text: 'Ilse', labelKind: 'name' });
+    try {
+        const at = () => first.host.querySelector<HTMLElement>('.wb-hover-at');
+        expect(at()?.classList.contains('wb-hover-entered')).toBe(false);
+        point(first.other);
+        expect(at()).toBeNull();
+        vi.runOnlyPendingTimers();
+        expect(first.asked.at(-1)).toEqual({ entries: [{ book: '1', entry: '9' }], reply: null });
+    } finally {
+        first.done();
+    }
+    const second = hovered({ thing: '7', text: 'Ilse', labelKind: 'name' });
+    try {
+        point(second.button);
+        expect(second.host.querySelector('.wb-hover-at')).toBeNull();
+    } finally {
+        second.done();
+    }
+    const third = hovered({ thing: '7', text: 'Ilse', labelKind: 'name' });
+    try {
+        point(third.blank);
+        expect(third.host.querySelector('.wb-hover-at')?.classList.contains('wb-hover-entered')).toBe(true);
+    } finally {
+        third.done();
     }
 });
 

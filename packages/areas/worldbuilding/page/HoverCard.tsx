@@ -1,6 +1,7 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { inTopLayer } from '@st/page/popover';
+import { hoverIntent } from '@pterror/interact-list/hover-intent';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardRequest, CardView, EntryAt, HoverCard } from '../protocol.ts';
 import { EntryContent } from './EntryContent.tsx';
@@ -85,21 +86,52 @@ export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' })
     );
 }
 
-// `card`: pointed at from an entry's card, whose own click opens the entry.
+// What a pointed-at element shows the card of: an entry's `card`, or a `word` naming it in a text.
+export type Pointed = { book: string; entry: string; element: HTMLElement; from: 'word' | 'card' };
+
+// `side`: where the card is from the element it is of: beside a card, under or over a word.
 type Hovered = {
+    pointed: Pointed;
     cardRequest: CardRequest;
-    word: HTMLElement;
-    card: boolean;
+    side: 'right' | 'left' | 'below' | 'above';
     left: number;
     top: number;
-    above: boolean;
     width: number;
     height: number;
 };
 
-// The card of a linked name, shown while the name or the card is pointed at; each name pointed at asks for its card.
-// The card's box reaches the name, so moving the pointer from one to the other never leaves both. The card of an entry's
-// card also stays open while the pointer moves into the preview to scroll it.
+// The gap the card's box bridges between the element and the card, so the pointer can move from one to the other.
+const BRIDGE = 8;
+const EDGE = 16;
+
+// What the pointer can do something with, so it doesn't count as moving into a card over it.
+const ACTIONABLE =
+    'a[href], button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="checkbox"], [contenteditable], [tabindex]:not([tabindex="-1"])';
+
+function placed(pointed: Pointed): Omit<Hovered, 'pointed' | 'cardRequest'> {
+    const at = pointed.element.getBoundingClientRect();
+    const width = Math.min(CARD_WIDTH, window.innerWidth - 2 * EDGE) + BRIDGE;
+    if (pointed.from === 'card') {
+        const side = window.innerWidth - EDGE - at.right >= width ? 'right' : at.left - EDGE >= width ? 'left' : null;
+        if (side !== null) {
+            const top = Math.max(EDGE, Math.min(at.top, window.innerHeight - EDGE - CARD_HEIGHT_GUESS));
+            const height = Math.min(CARD_HEIGHT_GUESS, window.innerHeight - EDGE - top);
+            return { side, left: side === 'right' ? at.right : at.left - width, top, width, height };
+        }
+    }
+    const left = Math.max(EDGE, Math.min(at.left - 12, window.innerWidth - width - EDGE));
+    const below = window.innerHeight - at.bottom;
+    const over = at.top;
+    const side = below < CARD_HEIGHT_GUESS && over > below ? 'above' : 'below';
+    const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (side === 'above' ? over : below) - EDGE));
+    return { side, left, top: side === 'above' ? at.top : at.bottom, width, height };
+}
+
+// The card of what the pointer rests on: an entry's card or a name in a text, each watched element saying what it is
+// of. It opens once the pointer rests (the app's hover intent), beside a card or under a word, never over it. Until
+// the pointer moves into it from what it is of, it lets the pointer through: moving onto another card or anything
+// actionable closes it (and that one's own wait starts), and a click goes to what is under it. Moved into, it stays
+// open while the pointer is in it, so its preview can be scrolled, and closes as the pointer leaves it.
 // Pointing shows no card on a phone, where a tap opens instead, nor while a card is dragged, where it would cover what
 // the drag points at; a card pointed at before either goes with the change.
 export function hoverCards() {
@@ -107,36 +139,76 @@ export function hoverCards() {
     const wb = useWb();
     const view = loadedView<CardView>(client, CARD_VIEW);
     const [hovered, setHovered] = createSignal<Hovered | null>(null);
+    const [entered, setEntered] = createSignal(false);
     const phone = window.matchMedia(PHONE);
     const [onPhone, setOnPhone] = createSignal(phone.matches);
+    const close = () => {
+        setHovered(null);
+        setEntered(false);
+    };
     const layoutChanged = () => {
         setOnPhone(phone.matches);
-        if (phone.matches) setHovered(null);
+        if (phone.matches) close();
     };
     phone.addEventListener('change', layoutChanged);
     onCleanup(() => phone.removeEventListener('change', layoutChanged));
     let box: HTMLElement | undefined;
-    const fromWord = inTopLayer(() => hovered()?.word);
-    const enter = (book: string, entry: string, word: HTMLElement, from: 'word' | 'card' = 'word') => {
-        if (onPhone() || wb.drag.activeDrag() !== null || hovered()?.word === word) return;
-        const at = word.getBoundingClientRect();
-        const width = Math.min(CARD_WIDTH, window.innerWidth - 32);
-        const left = Math.max(16, Math.min(at.left - 12, window.innerWidth - width - 16));
-        const below = window.innerHeight - at.bottom;
-        const over = at.top;
-        const above = below < CARD_HEIGHT_GUESS && over > below;
-        const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? over : below) - 16));
-        const top = above ? at.top : at.bottom;
-        const cardRequest: CardRequest = { entries: [{ book, entry } satisfies EntryAt], reply: null };
-        setHovered({ cardRequest, word, card: from === 'card', left, top, above, width, height });
+    const fromElement = inTopLayer(() => hovered()?.pointed.element);
+    const watched = new Map<Element, (target: Element) => Pointed | null>();
+    const pointedAt = (target: EventTarget | null): Pointed | null => {
+        if (!(target instanceof Element) || box?.contains(target) === true) return null;
+        for (let at: Element | null = target; at; at = at.parentElement) {
+            const find = watched.get(at);
+            if (find) return find(target);
+        }
+        return null;
+    };
+    const show = (pointed: Pointed) => {
+        if (onPhone() || wb.drag.activeDrag() !== null || hovered()?.pointed.element === pointed.element) return;
+        const cardRequest: CardRequest = {
+            entries: [{ book: pointed.book, entry: pointed.entry } satisfies EntryAt],
+            reply: null,
+        };
+        setEntered(false);
+        setHovered({ pointed, cardRequest, ...placed(pointed) });
         void wb.act('worldbuilding.showCard', cardRequest);
     };
-    const leave = (event: MouseEvent) => {
-        const to = event.relatedTarget;
+    const stopIntent = hoverIntent({
+        element: document,
+        itemOf: (target) => {
+            const pointed = pointedAt(target);
+            return pointed ? { key: pointed } : undefined;
+        },
+        to: show,
+    });
+    const moved = (event: PointerEvent) => {
         const at = hovered();
-        if (to instanceof Node && (box?.contains(to) === true || at?.word.contains(to) === true)) return;
-        setHovered(null);
+        const target = event.target;
+        if (!at || !(target instanceof Element)) return;
+        if (box?.contains(target) === true || at.pointed.element.contains(target)) return;
+        const rect = box?.getBoundingClientRect();
+        const inBox =
+            rect !== undefined &&
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom;
+        if (inBox && !entered() && pointedAt(target) === null && target.closest(ACTIONABLE) === null) {
+            setEntered(true);
+            return;
+        }
+        close();
     };
+    const left = (event: PointerEvent) => {
+        if (event.relatedTarget === null) close();
+    };
+    document.addEventListener('pointermove', moved, true);
+    document.addEventListener('pointerout', left, true);
+    onCleanup(() => {
+        stopIntent();
+        document.removeEventListener('pointermove', moved, true);
+        document.removeEventListener('pointerout', left, true);
+    });
     const pointedCard = () => {
         const at = onPhone() || wb.drag.activeDrag() !== null ? null : hovered();
         const card = at ? cardsFor(view(), at.cardRequest)?.[0] : undefined;
@@ -148,22 +220,21 @@ export function hoverCards() {
                 <div
                     ref={(element) => {
                         box = element;
-                        fromWord(element);
+                        fromElement(element);
                     }}
-                    class={['wb-hover-at', { 'wb-hover-above': both().at.above }]}
+                    class={['wb-hover-at', `wb-hover-${both().at.side}`, { 'wb-hover-entered': entered() }]}
                     style={{
                         left: `${both().at.left}px`,
                         top: `${both().at.top}px`,
                         width: `${both().at.width}px`,
                     }}
-                    onMouseLeave={leave}
                 >
                     <button
                         type="button"
                         class="st-floating wb-hover"
                         style={{ 'max-height': `${both().at.height}px` }}
                         onClick={() => {
-                            setHovered(null);
+                            close();
                             wb.open(both().card.entry);
                         }}
                     >
@@ -173,5 +244,17 @@ export function hoverCards() {
             )}
         </Show>
     );
-    return { enter, leave, hide: () => setHovered(null), Card };
+    return {
+        // Shows the card of what `find` says the pointer rests on in `element`, until the returned stop.
+        watch: (element: HTMLElement, find: (target: Element) => Pointed | null): (() => void) => {
+            watched.set(element, find);
+            return () => {
+                watched.delete(element);
+                const at = hovered();
+                if (at && element.contains(at.pointed.element)) close();
+            };
+        },
+        hide: close,
+        Card,
+    };
 }

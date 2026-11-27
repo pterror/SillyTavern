@@ -28,8 +28,9 @@ export type CardActions = {
     book(): string | null;
     // The list is drawn in the world's own order: a top-level card can be dragged to another place in it.
     worldOrder?(): boolean;
-    // Pointing at a card shows its hover card.
-    hover?: { enter(entry: string, element: HTMLElement): void; leave(event: MouseEvent): void; hide(): void };
+    // Resting the pointer on a card shows its hover card: `watch` follows a card's element, which shows the card of
+    // the entry `entry` gives, none while it gives null, until the returned stop.
+    hover?: { watch(element: HTMLElement, entry: () => string | null): () => void; hide(): void };
     // The cards can be selected, as the world's rows are.
     pick?: SelectionModel;
 };
@@ -119,10 +120,6 @@ function arranging(props: { entry: string; label: Named; region: Membership; act
         if (wb.drag.clickIsDrop() || props.actions.pick?.click(props.entry, event) === true) return;
         props.actions.open(props.entry);
     };
-    const enter = (event: MouseEvent) => {
-        if (!menu()) props.actions.hover?.enter(props.entry, event.currentTarget as HTMLElement);
-    };
-    const leave = (event: MouseEvent) => props.actions.hover?.leave(event);
     const Menu = () => (
         <Show when={props.actions.book()}>
             {(book) => (
@@ -141,7 +138,20 @@ function arranging(props: { entry: string; label: Named; region: Membership; act
             )}
         </Show>
     );
-    return { menu, Menu, press, keyed, open, enter, leave, ref: (element: HTMLElement) => (root = element) };
+    const watchHover = elementSetup<HTMLElement>((element) =>
+        props.actions.hover?.watch(element, () => (menu() ? null : props.entry)),
+    );
+    return {
+        menu,
+        Menu,
+        press,
+        keyed,
+        open,
+        ref: (element: HTMLElement) => {
+            root = element;
+            watchHover(element);
+        },
+    };
 }
 
 // A card's checkbox, shown while it is pointed at or anything is selected.
@@ -194,8 +204,6 @@ export function Card(props: { cell: EntryCell; region: Membership; actions: Card
             data-entry={props.cell.entry}
             data-pick={props.actions.pick ? props.cell.entry : undefined}
             ref={arrange.ref}
-            onMouseEnter={arrange.enter}
-            onMouseLeave={arrange.leave}
             onPointerEnter={() => props.actions.pick?.enter(props.cell.entry)}
         >
             <button
@@ -315,12 +323,7 @@ export function Region(props: { cell: EntryCell; region: Membership; actions: Ca
             {...REGION_ATTRIBUTES(props.cell.entry, label(), props.actions.grouping()?.kind ?? null)}
             ref={arrange.ref}
         >
-            <div
-                class="wb-region-top"
-                onMouseEnter={arrange.enter}
-                onMouseLeave={arrange.leave}
-                onPointerEnter={() => props.actions.pick?.enter(props.cell.entry)}
-            >
+            <div class="wb-region-top" onPointerEnter={() => props.actions.pick?.enter(props.cell.entry)}>
                 <Show when={props.actions.pick}>
                     {(pick) => <PickBox entry={props.cell.entry} label={props.cell.label} pick={pick()} />}
                 </Show>

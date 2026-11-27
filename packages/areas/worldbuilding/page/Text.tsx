@@ -145,8 +145,11 @@ export function EntryText(props: {
     copyOf: CopyOf;
     links: TextLink[];
     onSave: (text: string, version: EntryVersion) => Promise<Edited>;
-    onEnter: (entry: string, at: HTMLElement) => void;
-    onLeave: (event: MouseEvent) => void;
+    // Has the names linked in `element` show their cards: `linkAt` is the link a target is in, until the returned stop.
+    onHover: (
+        element: HTMLElement,
+        linkAt: (target: Element) => { entry: string; element: HTMLElement } | null,
+    ) => () => void;
     onOpen: (entry: string) => void;
     onSelect: (selected: Selected) => void;
 }) {
@@ -167,6 +170,10 @@ export function EntryText(props: {
         const at = ports.editAt(event, text);
         if (at !== null) setEditing(at);
     };
+    const linkOf = (target: Element) => {
+        const link = linkAt(target);
+        return link ? { entry: link.getAttribute(LINK_ENTRY) ?? '', element: link } : null;
+    };
     const select = (within: HTMLElement) => {
         const selected = selectedIn(within);
         if (selected) props.onSelect(selected);
@@ -186,22 +193,17 @@ export function EntryText(props: {
                     }}
                     onClick={edit}
                     onDblClick={edit}
-                    onMouseOver={(event) => {
-                        const link = linkAt(event.target);
-                        if (link && !(event.relatedTarget instanceof Node && link.contains(event.relatedTarget)))
-                            props.onEnter(link.getAttribute(LINK_ENTRY) ?? '', link);
-                    }}
-                    onMouseOut={(event) => {
-                        const link = linkAt(event.target);
-                        if (link && !(event.relatedTarget instanceof Node && link.contains(event.relatedTarget)))
-                            props.onLeave(event);
-                    }}
-                    ref={elementSetup<HTMLDivElement>((element) =>
-                        focusActions.attach(element, {
+                    ref={elementSetup<HTMLDivElement>((element) => {
+                        const detach = focusActions.attach(element, {
                             when: () => document.activeElement === element,
                             activate: () => void setEditing(0),
-                        }),
-                    )}
+                        });
+                        const unwatch = props.onHover(element, linkOf);
+                        return () => {
+                            unwatch();
+                            detach();
+                        };
+                    })}
                 >
                     <Show when={props.text.trim() !== ''} fallback={<p class="wb-ghost">{t('Content')}</p>}>
                         <EntryReader text={props.text} links={props.links} overlay={links} ports={ports} />
@@ -219,6 +221,7 @@ export function EntryText(props: {
                 at={editing() ?? 0}
                 onSave={props.onSave}
                 onSelect={select}
+                onHover={(element) => props.onHover(element, linkOf)}
                 onDone={() => setEditing(null)}
             />
         </Show>
@@ -246,6 +249,7 @@ function Editor(props: {
     at: number;
     onSave: (text: string, version: EntryVersion) => Promise<Edited>;
     onSelect: (within: HTMLElement) => void;
+    onHover: (element: HTMLElement) => () => void;
     onDone: () => void;
 }) {
     let editor: { update(text: string): void; stop(): void } | undefined;
@@ -326,7 +330,11 @@ function Editor(props: {
         props.overlay.set(props.text, props.links);
         show(props.text);
         editor = props.ports.editor(host, props.text, props.at, typed, done);
-        return () => editor?.stop();
+        const unwatch = props.onHover(host);
+        return () => {
+            unwatch();
+            editor?.stop();
+        };
     });
     createEffect(
         () => [props.text, props.version, props.links] as const,
