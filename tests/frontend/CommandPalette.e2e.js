@@ -128,7 +128,18 @@ test.describe('commands', () => {
         const cheatsheet = page.locator('.commandCheatsheet:popover-open');
         await page.locator('#user-settings-button .drawer-icon').click();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
-        const row = page.locator('.keyBindings [role=group] > div', { has: page.locator('xpath=span[1][normalize-space()="Keyboard shortcuts"]') });
+        const keySettings = page.locator('dialog:modal:has(#key_settings)');
+        const openKeySettings = async () => {
+            await page.locator('#open_key_settings').click();
+            await expect(keySettings).toBeVisible();
+        };
+        // Keys bound on the page don't run while the key settings dialog is open over it
+        const closeKeySettings = async () => {
+            await page.keyboard.press('Escape');
+            await expect(keySettings).toHaveCount(0);
+        };
+        await openKeySettings();
+        const row = keySettings.locator('.keyBindings [role=group] > div', { has: page.locator('xpath=span[1][normalize-space()="Keyboard shortcuts"]') });
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(1);
 
         await row.locator('[data-keybinds=add]', { hasText: 'Key' }).click();
@@ -138,10 +149,12 @@ test.describe('commands', () => {
         await expect(row).toHaveAttribute('data-changed', '');
         expect(await kept()).toEqual({ 'keys.show': { keys: ['shift+slash', '$mod+shift+y'] } });
 
+        await closeKeySettings();
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(cheatsheet).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(cheatsheet).toHaveCount(0);
+        await openKeySettings();
 
         // A key another command has is asked about, and doesn't run that command while it is recorded
         await row.locator('[data-keybinds=keys]').last().click();
@@ -155,6 +168,7 @@ test.describe('commands', () => {
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(1);
         await expect(row).not.toHaveAttribute('data-changed', '');
         expect(await kept()).toEqual({});
+        await closeKeySettings();
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(cheatsheet).toHaveCount(0);
     });
