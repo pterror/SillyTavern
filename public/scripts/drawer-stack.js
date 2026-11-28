@@ -1,5 +1,5 @@
 import { setHoles, uncoveredPieces, unionArea } from './util/underlay-clip.js';
-import { accountStorage } from './util/AccountStorage.js';
+import { viewStorage } from './view-state.js';
 
 const STACK_DRAWER_SELECTOR = '#top-settings-holder > .drawer > .drawer-content';
 const DRAWER_SELECTOR = '.drawer-content';
@@ -144,13 +144,13 @@ export function raiseDrawer(el) {
 
 function saveOrder() {
     const order = orderedLayers().filter(el => el.id && drawerOrder(el) > 0).sort(compareOrder).map(el => el.id);
-    accountStorage.setItem(SAVED_ORDER_KEY, JSON.stringify(order));
+    viewStorage.setItem(SAVED_ORDER_KEY, JSON.stringify(order));
 }
 
 export function restoreLayerOrder() {
     let saved = [];
     try {
-        saved = JSON.parse(accountStorage.getItem(SAVED_ORDER_KEY) ?? '[]');
+        saved = JSON.parse(viewStorage.getItem(SAVED_ORDER_KEY) ?? '[]');
     } catch {
         saved = [];
     }

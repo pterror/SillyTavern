@@ -316,6 +316,17 @@ const settingsPorts = {
     },
     models: (user, source) => modelListOf(user.directories, source),
     defaults: () => ({ oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }),
+    async viewState(user, session, name) {
+        const document = settingsDocumentOf(user.directories);
+        if (!document) return undefined;
+        return document.resolve(await document.placesOf({ session }), [name])[name]?.value;
+    },
+    async setViewState(user, session, name, value) {
+        const document = settingsDocumentOf(user.directories);
+        if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
+        const places = await document.placesOf({ session });
+        await document.state(places, name, value, { session, device: null, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
+    },
 };
 
 export const SWIPES_VIEWS = ['swipes.list', 'swipes.counts', 'swipes.matches'];
@@ -855,7 +866,7 @@ const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW] });
 const presetScopeOf = async context => ({
     user: context.user,
     owner: context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null,
-    range: settings.tabRange(context.session),
+    range: await settings.tabRange(context.user, context.session),
 });
 
 /**

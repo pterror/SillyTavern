@@ -8,7 +8,7 @@ import { textgenerationwebui_settings as textgen_settings, textgen_types } from 
 import { renderTemplateAsync } from './templates.js';
 import { POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
-import { accountStorage } from './util/AccountStorage.js';
+import { viewStorage } from './view-state.js';
 import { localizePagination, PAGINATION_TEMPLATE, textValueMatcher } from './utils.js';
 
 let mancerModels = [];
@@ -807,7 +807,7 @@ export async function loadFeatherlessModels(data) {
     populateClassSelection(data);
 
     // Retrieve the stored number of items per page or default to 10
-    const perPage = Number(accountStorage.getItem(storageKey)) || 10;
+    const perPage = Number(viewStorage.getItem(storageKey)) || 10;
 
     // Initialize pagination
     applyFiltersAndSort();
@@ -882,7 +882,7 @@ export async function loadFeatherlessModels(data) {
             },
             afterSizeSelectorChange: function (e) {
                 const newPerPage = e.target.value;
-                accountStorage.setItem(storageKey, newPerPage);
+                viewStorage.setItem(storageKey, newPerPage);
                 setupPagination(models, Number(newPerPage), featherlessCurrentPage); // Use the stored current page number
             },
         });
@@ -980,7 +980,7 @@ export async function loadFeatherlessModels(data) {
         const currentModelIndex = filteredModels.findIndex(x => x.id === textgen_settings.featherless_model);
         featherlessCurrentPage = currentModelIndex >= 0 ? (currentModelIndex / perPage) + 1 : 1;
 
-        setupPagination(filteredModels, Number(accountStorage.getItem(storageKey)) || perPage, featherlessCurrentPage);
+        setupPagination(filteredModels, Number(viewStorage.getItem(storageKey)) || perPage, featherlessCurrentPage);
     }
 
     // Required to keep the /model command function

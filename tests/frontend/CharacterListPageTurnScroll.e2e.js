@@ -21,8 +21,8 @@ async function showOwnCharacters(page, n, perPage) {
             const avatar = (await (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text()).trim();
             await post('/api/tags/assign', { id: avatar, tagId });
         }
-        const { accountStorage } = await import('./scripts/util/AccountStorage.js');
-        accountStorage.setItem('Characters_PerPage', String(perPage));
+        const { viewStorage } = await import('./scripts/view-state.js');
+        viewStorage.setItem('Characters_PerPage', String(perPage));
         const { entitiesFilter } = await import('./scripts/character-list.js');
         const { FILTER_TYPES } = await import('./scripts/filters.js');
         entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected: [tagId], excluded: [] });
@@ -44,8 +44,8 @@ test('requests the new page size and keeps the saved preference', async ({ page 
     await expect(page.locator('#rm_print_characters_block .character_select')).toHaveCount(12);
     await expect(page.locator('#character-page-size')).toContainText('25');
     expect(await page.evaluate(async () => {
-        const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-        return accountStorage.getItem('Characters_PerPage');
+        const { viewStorage } = await import('/scripts/view-state.js');
+        return viewStorage.getItem('Characters_PerPage');
     })).toBe('25');
 });
 

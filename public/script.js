@@ -212,6 +212,7 @@ import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
 import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
 import { beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor, characterFieldsUi, isFieldBeingEdited, setFieldValue } from './scripts/character-field-editor.js';
 import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/char-info-tab-dimming.js';
+import { initCharInfoTab, showCharInfoTab } from './scripts/char-info-tab.js';
 import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
 import { initPresetManager, presetUi } from './scripts/preset-manager.js';
 import { getLastMessageId, initMacros } from './scripts/macros.js';
@@ -236,6 +237,7 @@ import { initSettingsSearch } from './scripts/setting-search.js';
 import { initReasoning, PromptReasoning, ReasoningHandler, updateReasoningUI } from './scripts/reasoning.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
+import { refreshViewState, setViewState, takeViewState, viewState, viewStorage } from './scripts/view-state.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
 import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
@@ -1380,6 +1382,7 @@ async function firstLoadInit() {
         t,
         showPopup: content => callGenericPopup(content, POPUP_TYPE.TEXT, '', { wide: true, allowVerticalScrolling: true }),
     }, document.getElementById('macro_colors_button'));
+    initCharInfoTab();
     initCharInfoTabDimming(() => greetingPagerState.greetings.some((greeting, i) => i !== greetingPagerState.index && greeting !== ''));
     initDefaultSlashCommands();
     initTextGenModels();
@@ -5515,6 +5518,8 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         }
 
         accountStorage.init(settings?.accountStorage);
+        takeViewState(data.view);
+        showCharInfoTab();
         await setUserControls(data.enable_accounts);
         setRequestCompressionConfig(data.request_compression);
 
@@ -6620,10 +6625,10 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
 }
 
 
-const PANEL_OPEN_STATE_KEYS = {
-    'right-nav-panel': 'NavOpened',
-    'char-info-panel': 'CharInfoNavOpened',
-    'left-nav-panel': 'LNavOpened',
+const PANEL_OPEN_STATES = {
+    'right-nav-panel': 'view/panel/right/open',
+    'char-info-panel': 'view/panel/charInfo/open',
+    'left-nav-panel': 'view/panel/left/open',
 };
 let panelOpenStatesRead = false;
 
@@ -6631,7 +6636,7 @@ let panelOpenStatesRead = false;
  * @returns {Record<string, boolean>}
  */
 export function readSavedPanelOpenStates() {
-    const states = Object.fromEntries(Object.entries(PANEL_OPEN_STATE_KEYS).map(([id, key]) => [id, accountStorage.getItem(key) === 'true']));
+    const states = Object.fromEntries(Object.entries(PANEL_OPEN_STATES).map(([id, name]) => [id, viewState(name, false) === true]));
     panelOpenStatesRead = true;
     return states;
 }
@@ -6639,8 +6644,8 @@ export function readSavedPanelOpenStates() {
 function onDrawersChanged() {
     drawerStackChanged();
     if (panelOpenStatesRead) {
-        for (const [id, key] of Object.entries(PANEL_OPEN_STATE_KEYS)) {
-            accountStorage.setItem(key, String(Boolean(document.getElementById(id)?.classList.contains('openDrawer'))));
+        for (const [id, name] of Object.entries(PANEL_OPEN_STATES)) {
+            setViewState(name, Boolean(document.getElementById(id)?.classList.contains('openDrawer')));
         }
     }
     onDrawerVisibilityChanged();
@@ -6815,7 +6820,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
         if (type === 'char_import' || type === 'char_create' || type === 'char_import_no_toast') {
             // Find the page at which the character is located
             const avatarFileName = charId;
-            const perPage = Number(accountStorage.getItem('Characters_PerPage')) || per_page_default;
+            const perPage = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
             const page = await findCharacterListPage((x) => x?.item?.avatar?.startsWith(avatarFileName), perPage);
 
             if (page === -1) {
@@ -6845,7 +6850,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
         }
 
         if (type === 'group_create') {
-            const perPage = Number(accountStorage.getItem('Characters_PerPage')) || per_page_default;
+            const perPage = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
             const page = await findCharacterListPage((x) => x?.type === 'group' && String(x?.item?.id) === String(charId), perPage);
 
             if (page === -1) {
@@ -9920,6 +9925,7 @@ jQuery(async function () {
     });
 
     eventSource.on(event_types.CHAT_CHANGED, refreshUseInChat);
+    eventSource.on(event_types.CHAT_CHANGED, () => refreshViewState().then(showCharInfoTab, error => console.error('Could not read the view state again:', error)));
     eventSource.on(event_types.CHAT_CHANGED, macroScopesChanged);
 
 

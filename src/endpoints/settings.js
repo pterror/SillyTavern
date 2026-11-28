@@ -30,6 +30,7 @@ import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { deviceHeaderOf, sessionHeaderOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { deviceSeen } from '../settings-places.js';
+import { VIEW_PREFIX } from '../settings-schemas.js';
 import { wholeCharacter } from './characters.js';
 
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
@@ -467,6 +468,8 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     const device = deviceHeaderOf(request);
     if (device) deviceSeen(lib, device, request.get('User-Agent') ?? '').catch(error => console.error('Could not mark the device seen:', error));
     const filled = JSON.stringify(await withCharLore(lib, JSON.parse(settings)), null, 4);
+    const document = settingsDocumentOf(directories);
+    const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [], [VIEW_PREFIX]) : {};
     const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings))).catch((error) => {
         console.error('Could not count the shown texts:', error);
         return null;
@@ -474,6 +477,7 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
 
     response.send({
         settings: filled,
+        view,
         settingsHash: pageSettingsHash(JSON.parse(settings)),
         keyHashes,
         libraryChangesSeq: await lib.changesEnd(),

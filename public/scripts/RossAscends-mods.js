@@ -47,7 +47,7 @@ import { textgen_types, textgenerationwebui_settings as textgen_settings, getTex
 import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 
 import { Popup } from './popup.js';
-import { accountStorage } from './util/AccountStorage.js';
+import { setViewState, viewState } from './view-state.js';
 import { kai_settings } from './kai-settings.js';
 
 var RPanelPin = document.getElementById('rm_button_panel_pin');
@@ -495,10 +495,12 @@ export function dragElement($elmnt) {
 
 const chatBlock = document.getElementById('chat');
 
+const PINNED = Object.freeze({ right: 'view/panel/right/pinned', charInfo: 'view/panel/charInfo/pinned', left: 'view/panel/left/pinned' });
+
 // ---------------------------------------------------
 
 function applyRightNavPin() {
-    accountStorage.setItem('NavLockOn', $(RPanelPin).prop('checked'));
+    setViewState(PINNED.right, $(RPanelPin).prop('checked') === true);
     if ($(RPanelPin).prop('checked') == true) {
         $(RightNavPanel).addClass('pinnedOpen');
         $(RightNavDrawerIcon).addClass('drawerPinnedOpen');
@@ -514,7 +516,7 @@ function applyRightNavPin() {
 }
 
 function applyCharInfoPin() {
-    accountStorage.setItem('CharInfoNavLockOn', $(CharInfoPanelPin).prop('checked'));
+    setViewState(PINNED.charInfo, $(CharInfoPanelPin).prop('checked') === true);
     if ($(CharInfoPanelPin).prop('checked') == true) {
         $(CharInfoPanel).addClass('pinnedOpen');
         $(CharInfoDrawerIcon).addClass('drawerPinnedOpen');
@@ -566,7 +568,7 @@ export function initRossMods() {
         }
     });
     $(LPanelPin).on('click', function () {
-        accountStorage.setItem('LNavLockOn', $(LPanelPin).prop('checked'));
+        setViewState(PINNED.left, $(LPanelPin).prop('checked') === true);
         if ($(LPanelPin).prop('checked') == true) {
             //console.log('adding pin class to Left nav');
             $(LeftNavPanel).addClass('pinnedOpen');
@@ -594,16 +596,16 @@ export function initRossMods() {
     const wasOpen = readSavedPanelOpenStates();
     if (!isMobile()) {
         const pinnable = [
-            { panel: RightNavPanel, icon: RightNavDrawerIcon, pin: RPanelPin, lockKey: 'NavLockOn' },
-            { panel: CharInfoPanel, icon: CharInfoDrawerIcon, pin: CharInfoPanelPin, lockKey: 'CharInfoNavLockOn' },
-            { panel: LeftNavPanel, icon: LeftNavDrawerIcon, pin: LPanelPin, lockKey: 'LNavLockOn' },
+            { panel: RightNavPanel, icon: RightNavDrawerIcon, pin: RPanelPin, name: PINNED.right },
+            { panel: CharInfoPanel, icon: CharInfoDrawerIcon, pin: CharInfoPanelPin, name: PINNED.charInfo },
+            { panel: LeftNavPanel, icon: LeftNavDrawerIcon, pin: LPanelPin, name: PINNED.left },
         ];
-        const rightPanelPinned = ['NavLockOn', 'CharInfoNavLockOn'].some(key => accountStorage.getItem(key) === 'true');
-        for (const { panel, icon, pin, lockKey } of pinnable) {
+        const rightPanelPinned = [PINNED.right, PINNED.charInfo].some(name => viewState(name, false) === true);
+        for (const { panel, icon, pin, name } of pinnable) {
             const linked = !power_user.stacked_drawers && panel.classList.contains('fillRight');
-            const pinned = linked ? rightPanelPinned : accountStorage.getItem(lockKey) === 'true';
+            const pinned = linked ? rightPanelPinned : viewState(name, false) === true;
             $(pin).prop('checked', pinned);
-            if (linked) accountStorage.setItem(lockKey, pinned);
+            if (linked) setViewState(name, pinned);
             if (!pinned) continue;
             $(panel).addClass('pinnedOpen');
             $(icon).addClass('drawerPinnedOpen');
@@ -615,8 +617,6 @@ export function initRossMods() {
     }
     restoreDrawerOrder();
     keepOneRightPanelOpen();
-
-    $(SelectedCharacterTab).on('click', function () { accountStorage.setItem('SelectedNavTab', 'rm_button_selected_ch'); });
 
     $(document).on('click', '.character_select', function () {
         const characterId = $(this).attr('data-avatar');

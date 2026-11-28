@@ -35,7 +35,18 @@ export type Ports = {
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
+    // A tab's view state: settings under `view/`, stated at the tab's place unless their order says otherwise.
+    viewState(user: User, session: string, name: string): Promise<unknown>;
+    setViewState(user: User, session: string, name: string, value: unknown): Promise<void>;
 };
+
+const RANGE_STATE = 'view/settings/range';
+
+const isRange = (value: unknown): value is LevelRange =>
+    typeof value === 'object' &&
+    value !== null &&
+    (LEVELS as readonly unknown[]).includes((value as LevelRange).from) &&
+    (LEVELS as readonly unknown[]).includes((value as LevelRange).to);
 
 const valueAt = (settings: Record<string, unknown>, path: string): unknown =>
     path
@@ -147,15 +158,18 @@ function samplerSelectsOf(settings: Record<string, unknown>): Record<string, Sam
 const isLevel = (value: string): value is Exclude<Level, 'default'> =>
     (LEVELS as readonly string[]).includes(value) && value !== 'default';
 
-// `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes.
+// `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes. The
+// range is the tab's view state.
 export function settingsArea(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
-    const ranges = new Map<string, LevelRange>();
-    const rangeOfTab = (session: string) => ranges.get(session) ?? DEFAULT_RANGE;
+    const tabRange = async (user: User, session: string): Promise<LevelRange> => {
+        const stated = await ports.viewState(user, session, RANGE_STATE);
+        return isRange(stated) ? stated : DEFAULT_RANGE;
+    };
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
-        const range = rangeOfTab(context.session);
+        const range = await tabRange(context.user, context.session);
         const [settingsView, whole] = await Promise.all([
             ports.view(context.user, owner, range),
             ports.view(context.user, owner, FULL),
@@ -201,7 +215,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const field = fieldAt(path);
                 if (!field) return { rejected: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
-                const range = rangeOfTab(context.session);
+                const range = await tabRange(context.user, context.session);
                 const settingsView = await ports.view(context.user, owner, range);
                 const ranges = rangesFor(settingsView.settings, (source) => ports.models(context.user, source));
                 const error = errorOf(
@@ -223,7 +237,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             },
             'settings.unset': async (context, { path }) => {
                 if (!fieldAt(path)) return { rejected: `Unknown setting: ${path}` };
-                const range = rangeOfTab(context.session);
+                const range = await tabRange(context.user, context.session);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be removed.' };
                 await ports.write(context.user, await ownerOf(context), range, [[path, undefined]]);
                 return changed;
@@ -232,7 +246,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const field = fieldAt(path);
                 if (!field) return { rejected: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
-                const range = rangeOfTab(context.session);
+                const range = await tabRange(context.user, context.session);
                 if (range.to === 'default') return { rejected: 'Already at the default.' };
                 await ports.write(context.user, owner, range, [
                     [path, structuredClone(valueAt(ports.defaults(), path))],
@@ -241,7 +255,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             },
             'settings.fitContext': async (context, { size }) => {
                 const owner = await ownerOf(context);
-                const range = rangeOfTab(context.session);
+                const range = await tabRange(context.user, context.session);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 if (size > LIMITS.context.unlocked.max)
                     return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
@@ -252,7 +266,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             },
             'settings.neutralize': async (context) => {
                 const owner = await ownerOf(context);
-                const range = rangeOfTab(context.session);
+                const range = await tabRange(context.user, context.session);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 const settingsView = await ports.view(context.user, owner, range);
                 const neutral = neutralOf(textAt(settingsView.settings, 'textgenerationwebui_settings.type'));
@@ -297,11 +311,11 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             'settings.range': async (context, range) => {
                 if (LEVELS.indexOf(range.from) > LEVELS.indexOf(range.to))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
-                ranges.set(context.session, range);
+                await ports.setViewState(context.user, context.session, RANGE_STATE, range);
                 return { changed: [VIEW, ...followRange] };
             },
         },
     });
     // The range of levels the tab reads and writes settings in, as its level picker states it.
-    return Object.assign(area, { tabRange: rangeOfTab });
+    return Object.assign(area, { tabRange });
 }
