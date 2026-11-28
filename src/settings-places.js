@@ -1,6 +1,7 @@
-import { CHAT_BUNDLE, CHAT_SETTING, STATEMENT_PREFIX, TYPE } from './library-codes.js';
+import { CHAT_BUNDLE, CHAT_SETTING, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
 import { historyWrites } from './entity-values.js';
 import { MODE } from './chat-engine.js';
+import { GROUP_LIST, groupObject } from './library-engine.js';
 
 /** On a tab's view, a device and a world's book: the statements made there, `{ bundles?, overrides? }`. */
 export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
@@ -11,11 +12,12 @@ export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'device:mobile', seen: 'device:seen' });
 
 const WORLD_INFO = 'world_info';
+const GROUP_PLACE = 'group:';
 const LINK = '\u0001';
 
 /**
  * Where a request reads its settings: its tab, its device, its tab's line (the tree and the message it is at), the
- * speaking character and the group of the chat.
+ * speaking character and, in a group, the group of the chat.
  * @typedef {object} PlaceContext
  * @property {string | null} [session]
  * @property {string | null} [device]
@@ -78,8 +80,8 @@ function chatWorld(state) {
 
 /**
  * Every place but the user's, closest first within each level. A constant number of store reads: the tab's view, the
- * device, the line's chat state, its tree's bookmark settings and the bookmarks they name with the line's path, and
- * the world's book (after the character's card when the chat links no world).
+ * device, the line's chat state, its tree's bookmark settings and the bookmarks they name with the line's path, the
+ * character's card, the groups that state settings, and the world's book.
  * @param {Stores} stores
  * @param {{ statements: Record<string, any> }} model the user's settings model, holding the characters' and groups' statements
  * @param {PlaceContext} context
@@ -99,20 +101,46 @@ export async function readPlaces({ lib, chats }, model, context) {
     if (line) places.push({ level: 'chat', id: String(line.tree), ...chatStatements(state) });
     if (line && marks) places.push(...await pinnedAbove(chats, line, marks));
     const levels = model.statements.levels ?? {};
-    for (const id of [avatar ? `character:${avatar}` : null, groupId ? `group:${groupId}` : null]) {
-        if (id && levels[id]) places.push({ level: 'character', id, ...levels[id] });
+    const card = avatar ? await lib.entity(TYPE.character, avatar) : null;
+    const characterId = avatar ? `character:${avatar}` : null;
+    if (characterId && levels[characterId]) places.push({ level: 'character', id: characterId, ...levels[characterId] });
+    if (groupId) {
+        for (const id of await groupsOf(lib, levels, groupId, avatar, card)) places.push({ level: 'character', id, ...levels[id] });
     }
     let world = chatWorld(state);
-    if (world === null && avatar) {
-        const card = await lib.entity(TYPE.character, avatar);
-        world = card?.link?.book ? card.link.book : null;
-    }
+    if (world === null && card?.link?.book) world = card.link.book;
     if (world !== null) {
         const [book] = await lib.entities([world]);
         if (book) places.push({ level: 'world', id: `book:${world}`, ...statementsOf(jsonOf(book, PLACE_FIELD)) });
     }
     if (deviceEntity) places.push({ level: 'device', id: device ?? undefined, ...statementsOf(jsonOf(deviceEntity, PLACE_FIELD)) });
     return places;
+}
+
+/**
+ * In a group, the groups after the speaker on the character level, of those that state settings: the chat's group,
+ * then every other group the speaker is a member of (by avatar, or by the exact name upstream's older groups stored),
+ * in key order. One read of the stating groups' member lists.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {Record<string, any>} levels
+ * @param {string} groupId the chat's group
+ * @param {string | null} avatar the speaker
+ * @param {import('./entity-values.js').StoredEntity | null} card the speaker's card
+ * @returns {Promise<string[]>}
+ */
+async function groupsOf(lib, levels, groupId, avatar, card) {
+    const chatGroup = `${GROUP_PLACE}${groupId}`;
+    const others = Object.keys(levels).filter(id => id.startsWith(GROUP_PLACE) && id !== chatGroup).sort();
+    const stated = levels[chatGroup] ? [chatGroup] : [];
+    if (!avatar || others.length === 0) return stated;
+    const name = card?.values.find(v => v.field === FIELD.name)?.text;
+    const keys = others.map(id => id.slice(GROUP_PLACE.length));
+    const groups = await lib.entities(await lib.ids(TYPE.group, keys), { fields: [], lists: [GROUP_LIST.members, GROUP_LIST.disabled_members] });
+    const isMember = (/** @type {unknown} */ m) => m === avatar || (name !== undefined && m === name);
+    return [...stated, ...others.filter((_, i) => {
+        const group = groups[i] ? groupObject(groups[i]) : null;
+        return group !== null && [group.members, group.disabled_members].some(list => Array.isArray(list) && list.some(isMember));
+    })];
 }
 
 /**

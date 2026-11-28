@@ -109,3 +109,16 @@ test('a device’s record is made with its first statement, and every level is r
     const later = resolveField([...places, { level: 'user', overrides: { 'order/look': ['device'] } }], 'look', catalog);
     assert.deepEqual([later.value, later.level], ['device', 'device']);
 });
+
+test('in a group, the character level is the speaker, the chat’s group, then every other group the speaker is a member of', async () => {
+    await store.lib.writeGroup({ id: 'chat-group', name: 'Chat', members: [avatar] });
+    await store.lib.writeGroup({ id: 'by-name', name: 'Old', members: ['Aria'] });
+    await store.lib.writeGroup({ id: 'without', name: 'Other', members: ['someone.png'] });
+    const statements = Object.fromEntries(['chat-group', 'by-name', 'without'].map(id => [`group:${id}`, { overrides: { mood: id } }]));
+    const levels = { statements: { levels: { [`character:${avatar}`]: { overrides: { voice: 'speaker' } }, ...statements } } };
+    const places = await readPlaces(store, levels, { avatar, groupId: 'chat-group' });
+    assert.deepEqual(places.map(p => p.id), [`character:${avatar}`, 'group:chat-group', 'group:by-name']);
+    assert.equal(resolveField(places, 'voice', catalog).value, 'speaker');
+    assert.equal(resolveField(places, 'mood', catalog).value, 'chat-group');
+    assert.deepEqual((await readPlaces(store, levels, { avatar })).map(p => p.id), [`character:${avatar}`]);
+});
