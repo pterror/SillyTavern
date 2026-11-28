@@ -18,13 +18,23 @@ const GENERATE_URL = '/api/generation/generate';
  * @property {string[]} swipes
  * @property {import('./logprobs.js').TokenLogprobs|null} logprobs
  * @property {any[]} toolCalls
- * @property {{ reasoning: string, assistantNodeId?: string, stored?: unknown, finished?: FinishedReply, toolCallHandoff: any, toolCallAborted: boolean, workerName?: string }} state
- *   finished: the reply as the server finished it, when it isn't stored
+ * @property {{ reasoning: string, reply?: ReplyAnswer, stored?: unknown, toolCallHandoff: any, toolCallAborted: boolean, workerName?: string }} state
  */
 
 /**
- * @typedef {{ mes: string, extra: Record<string, any> }} FinishedReply A reply the server doesn't store (an
- *   impersonation, a quiet or a raw generation), its reasoning split off its text by the server
+ * @typedef {object} ReplyAnswer what the server answers about a generation's reply, the same on each path: a whole
+ *   answer's `reply`, a stream's `reply` control frame, a stop's and a store again's `reply`
+ * @property {string} [node_id] the stored reply's; none for a reply the server doesn't store (an impersonation, a quiet
+ *   or a raw generation), which is as the server finished it, its reasoning split off its text
+ * @property {string} mes
+ * @property {Record<string, any>} extra
+ * @property {import('./llamacpp-compact-stream.js').StoredAlternative[]} [alternatives] its other generated choices,
+ *   stored as its alternatives
+ * @property {import('./macro-values.js').ScopeValues[]} [macro_values] those of the messages it carries and the message
+ *   sent
+ * @property {import('./chat-links.js').ChatLinks} [links] those of the messages it carries and the message sent
+ * @property {{ below: string | null, messages: Record<string, any>[] }} [shown] the line the tab shows below the
+ *   reply's parent, as `takeShownLine` takes it
  */
 
 /**
@@ -117,18 +127,15 @@ function streamOf(response, connection) {
                     probabilities = null;
                 } else if ('reasoning' in event) {
                     state.reasoning += event.reasoning;
-                } else if ('assistantNodeId' in event) {
-                    state.assistantNodeId = event.assistantNodeId;
                 } else if ('control' in event) {
                     const control = event.control;
+                    if (typeof control?.reply?.mes === 'string') state.reply = control.reply;
                     if (control?.prompt_summary) {
                         await eventSource.emit(event_types.GENERATION_PROMPT, control.prompt_summary);
                     }
                     if (control?.stored) {
                         state.stored = control.stored;
                         reportStored(control.stored);
-                    } else if (control?.finished_reply && typeof control.finished_reply.mes === 'string') {
-                        state.finished = control.finished_reply;
                     } else if (control?.tool_call_handoff) {
                         state.toolCallHandoff = control.tool_call_handoff;
                     } else if (control?.tool_call_aborted) {
@@ -214,7 +221,7 @@ function takeInStoppedReply(generationId) {
 /**
  * The whole of a streamed reply, for a turn that isn't shown as it comes.
  * @param {() => AsyncGenerator<StreamedReply, void, void>} stream
- * @returns {Promise<{ text: string, reasoning: string, workerName?: string, assistant_node_id?: string, assistant_message?: FinishedReply }>}
+ * @returns {Promise<{ text: string, reasoning: string, workerName?: string, reply?: ReplyAnswer }>}
  */
 export async function wholeReplyOf(stream) {
     /** @type {StreamedReply|null} */
@@ -224,7 +231,6 @@ export async function wholeReplyOf(stream) {
         text: last?.text ?? '',
         reasoning: last?.state.reasoning ?? '',
         ...(last?.state.workerName ? { workerName: last.state.workerName } : {}),
-        ...(last?.state.assistantNodeId ? { assistant_node_id: last.state.assistantNodeId } : {}),
-        ...(last?.state.finished ? { assistant_message: last.state.finished } : {}),
+        ...(last?.state.reply ? { reply: last.state.reply } : {}),
     };
 }

@@ -16,7 +16,8 @@ test.describe('sending a message', () => {
             const requests = [];
             const record = (/** @type {import('@playwright/test').Request} */ request) => {
                 const url = new URL(request.url());
-                if (url.pathname !== '/api/ui/events') requests.push(`${request.method()} ${url.pathname}`);
+                // The siblings a shown message has are read for the moves to them, apart from what a send asks
+                if (url.pathname !== '/api/ui/events' && url.pathname !== '/api/chats/near-siblings') requests.push(`${request.method()} ${url.pathname}`);
             };
             page.on('request', record);
             await chatBox(page).fill('Hello');

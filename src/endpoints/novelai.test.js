@@ -190,8 +190,8 @@ function decodeCompactStream(bytes) {
     for (const event of events) {
         if ('content' in event) {
             text += event.content;
-        } else if ('assistantNodeId' in event) {
-            assistantNodeId = event.assistantNodeId;
+        } else if (typeof event.control?.reply?.node_id === 'string') {
+            assistantNodeId = event.control.reply.node_id;
         } else if ('probabilities' in event) {
             probabilities.push(event.probabilities);
         }
@@ -445,7 +445,7 @@ async function run() {
 
         assert.equal(status, 200);
         assert.equal(data.output, 'Rex says hello back.', 'the real NovelAI response body reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');

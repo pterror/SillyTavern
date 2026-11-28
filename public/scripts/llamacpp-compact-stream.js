@@ -2,7 +2,6 @@ const FRAME_SENTINEL = 0xFF;
 const FRAME_TYPE_INDEX = 0x01;
 const FRAME_TYPE_PROBABILITIES = 0x02;
 const FRAME_TYPE_REASONING = 0x03;
-const FRAME_TYPE_ASSISTANT_NODE_ID = 0x04;
 const FRAME_TYPE_TOOL_CALL_DELTA = 0x05;
 const FRAME_TYPE_IMAGE = 0x06;
 const FRAME_TYPE_THOUGHT_SIGNATURE = 0x07;
@@ -14,41 +13,8 @@ const SERVER_KEEPALIVE_INTERVAL_MS = 12 * 1000;
 const STREAM_STALL_TIMEOUT_MS = 3 * SERVER_KEEPALIVE_INTERVAL_MS;
 
 /** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
-/** @typedef {{mes: string, extra: Record<string, any>, alternatives?: StoredAlternative[], macros?: Record<string, Record<string, string | null>>, links?: import('./chat-links.js').ChatLinks}} StoredReply alternatives: the reply's other generated choices, stored as its alternatives; macros: the values of the sent message's macros, by its node; links: where it and the sent message write names of entries */
 
-/** @type {Map<string, StoredReply>} */
-const storedReplies = new Map();
-const STORED_REPLIES_MAX = 16;
-
-/** @param {{node_id: string, mes: string, extra?: Record<string, any>, alternatives?: StoredAlternative[], macros?: Record<string, Record<string, string | null>>, links?: import('./chat-links.js').ChatLinks}} reply */
-function rememberStoredReply(reply) {
-    if (typeof reply.mes !== 'string') return;
-    storedReplies.delete(reply.node_id);
-    storedReplies.set(reply.node_id, {
-        mes: reply.mes,
-        extra: reply.extra && typeof reply.extra === 'object' ? reply.extra : {},
-        ...(reply.macros && typeof reply.macros === 'object' ? { macros: reply.macros } : {}),
-        ...(reply.links && typeof reply.links === 'object' ? { links: reply.links } : {}),
-        ...(Array.isArray(reply.alternatives) ? { alternatives: reply.alternatives } : {}),
-    });
-    for (const oldest of storedReplies.keys()) {
-        if (storedReplies.size <= STORED_REPLIES_MAX) break;
-        storedReplies.delete(oldest);
-    }
-}
-
-/**
- * @param {string|null|undefined} nodeId
- * @returns {StoredReply|null}
- */
-export function takeStoredReply(nodeId) {
-    if (typeof nodeId !== 'string') return null;
-    const reply = storedReplies.get(nodeId) ?? null;
-    storedReplies.delete(nodeId);
-    return reply;
-}
-
-/** @typedef {{content: string} | {index: number} | {probabilities: any} | {reasoning: string} | {assistantNodeId: string} | {toolCallDelta: any} | {image: {mimeType: string, data: string}} | {thoughtSignature: string} | {control: any}} CompactStreamEvent */
+/** @typedef {{content: string} | {index: number} | {probabilities: any} | {reasoning: string} | {toolCallDelta: any} | {image: {mimeType: string, data: string}} | {thoughtSignature: string} | {control: any}} CompactStreamEvent */
 
 export class CompactStreamDecoder {
     constructor() {
@@ -162,7 +128,7 @@ export class CompactStreamDecoder {
                 continue;
             }
 
-            if (type === FRAME_TYPE_REASONING || type === FRAME_TYPE_ASSISTANT_NODE_ID || type === FRAME_TYPE_THOUGHT_SIGNATURE) {
+            if (type === FRAME_TYPE_REASONING || type === FRAME_TYPE_THOUGHT_SIGNATURE) {
                 if (i + 6 > buf.length) {
                     flushContent();
                     this.pending = buf.subarray(i);
@@ -180,8 +146,6 @@ export class CompactStreamDecoder {
                 const text = new TextDecoder('utf-8').decode(textBytes);
                 if (type === FRAME_TYPE_REASONING) {
                     events.push({ reasoning: text });
-                } else if (type === FRAME_TYPE_ASSISTANT_NODE_ID) {
-                    events.push({ assistantNodeId: text });
                 } else {
                     events.push({ thoughtSignature: text });
                 }
@@ -210,8 +174,6 @@ export class CompactStreamDecoder {
                         events.push({ toolCallDelta: parsed });
                     } else if (type === FRAME_TYPE_IMAGE) {
                         events.push({ image: parsed });
-                    } else if (parsed?.stored_reply && typeof parsed.stored_reply.node_id === 'string') {
-                        rememberStoredReply(parsed.stored_reply);
                     } else {
                         events.push({ control: parsed });
                     }

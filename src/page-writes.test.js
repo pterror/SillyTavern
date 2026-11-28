@@ -264,9 +264,9 @@ test('returns counts with a stored reply and pushes the rest after the response'
     const reply = await generateResponse.json();
 
     assert.equal(generateResponse.status, 200, JSON.stringify(reply));
-    const { extra } = reply.assistant_message;
+    const { extra } = reply.reply;
     assert.ok(Number.isInteger(extra.token_count) && extra.token_count > 0, JSON.stringify(extra));
-    assert.equal(extra.token_count_hash, tokenCountTextHash(extra, reply.assistant_message.mes), 'the count names the text it counts');
+    assert.equal(extra.token_count_hash, tokenCountTextHash(extra, reply.reply.mes), 'the count names the text it counts');
     assert.ok(Number.isInteger(extra.text_token_count) && extra.text_token_count > 0, JSON.stringify(extra));
     const storedIds = Object.fromEntries(reply.stored.map((/** @type {any} */ s) => [s.ref, s.node_id]));
     const pushedNodes = () => [...new Set(pushed.map(p => p.node_id))].sort();
@@ -274,7 +274,7 @@ test('returns counts with a stored reply and pushes the rest after the response'
     assert.deepEqual(pushedNodes(), [storedIds.o, storedIds.u].sort(), JSON.stringify(pushed));
     assert.deepEqual(pushed.find(p => p.node_id === storedIds.u).hash, tokenCountTextHash({}, 'When?'));
     for (const p of pushed) assert.ok(Number.isInteger(p.count) && p.count > 0 && typeof p.key === 'string', JSON.stringify(p));
-    const stored = (await pathTo({ avatar }, reply.assistant_node_id)).messages.at(-1);
+    const stored = (await pathTo({ avatar }, reply.reply?.node_id)).messages.at(-1);
     assert.equal(stored.extra.token_count, undefined, 'the counts aren\'t stored with the message');
 });
 
@@ -309,14 +309,14 @@ test('stores the user message as sent and the prompt with page additions', async
     const made = generateResponse.headers.get('X-ST-Session-Moved');
     assert.ok(made, 'a tab with no session is handed the one its writes were made through');
     const userNode = data.stored.find(s => s.ref === 'u').node_id;
-    const reloaded = (await pathTo({ avatar }, data.assistant_node_id)).messages;
+    const reloaded = (await pathTo({ avatar }, data.reply?.node_id)).messages;
     assert.deepEqual(reloaded.map(m => m.mes), ['Hi.', 'Thunder rolls.', sent.mes, 'At dawn.']);
     const storedUser = reloaded.find(m => m.node_id === userNode);
     for (const key of ['name', 'mes', 'persona', 'force_avatar', 'send_date']) {
         assert.equal(storedUser[key], sent[key], `the stored user message keeps ${key} as sent`);
     }
     assert.equal(storedUser.extra.bias, 'Calmly');
-    assert.equal((await user.store.chats.pointer(made)).at, data.assistant_node_id, 'the session is at the reply');
+    assert.equal((await user.store.chats.pointer(made)).at, data.reply?.node_id, 'the session is at the reply');
 });
 
 test('starts a new chat without a greeting with the user message', async (t) => {
@@ -329,7 +329,7 @@ test('starts a new chat without a greeting with the user message', async (t) => 
     }, { [SESSION_HEADER]: newSessionKey() });
     const data = await generateResponse.json();
     assert.equal(generateResponse.status, 200);
-    assert.deepEqual((await pathTo({ avatar }, data.assistant_node_id)).messages.map(m => m.mes), ['Anyone here?', 'Hello.']);
+    assert.deepEqual((await pathTo({ avatar }, data.reply?.node_id)).messages.map(m => m.mes), ['Anyone here?', 'Hello.']);
 });
 
 test('rejects a missing node_id unless at the start of a new chat', async (t) => {
@@ -349,7 +349,7 @@ test('rejects a missing node_id unless at the start of a new chat', async (t) =>
     const atStart = await generate.post(body, { [SESSION_HEADER]: fresh });
     assert.equal(atStart.status, 200);
     const data = await atStart.json();
-    assert.deepEqual((await pathTo({ avatar }, data.assistant_node_id)).messages.map(m => m.mes), ['Hi?', 'Again.']);
+    assert.deepEqual((await pathTo({ avatar }, data.reply?.node_id)).messages.map(m => m.mes), ['Hi?', 'Again.']);
 });
 
 /**
@@ -430,7 +430,7 @@ test('stores an unanswered greeting on an empty send but not on a quiet one', as
     const reply = await generateResponse.json();
     assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     assert.deepEqual(watch.appends(), [2], 'the greeting and the reply in one write');
-    assert.deepEqual((await pathTo({ avatar }, reply.assistant_node_id)).messages.map(m => m.mes), ['Hi.', 'I speak first.']);
+    assert.deepEqual((await pathTo({ avatar }, reply.reply?.node_id)).messages.map(m => m.mes), ['Hi.', 'I speak first.']);
     assert.ok(reply.stored.some(s => s.ref === 'first-message-state'));
 
     const other = `pw-quiet-vars-${randomUUID()}.png`;

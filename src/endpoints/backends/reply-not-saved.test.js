@@ -182,7 +182,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const take = (events) => {
                 for (const event of events) {
                     if ('content' in event) text += event.content;
-                    else if ('assistantNodeId' in event) nodeId = event.assistantNodeId;
+                    else if (typeof event.control?.reply?.node_id === 'string') nodeId = event.control.reply.node_id;
                     else if ('control' in event && Array.isArray(event.control?.warnings)) warnings.push(...event.control.warnings);
                 }
             };
@@ -196,7 +196,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
         } else {
             const data = await res.json();
             text = String(data?.choices?.[0]?.text ?? data?.choices?.[0]?.message?.content ?? '');
-            nodeId = data.assistant_node_id ?? null;
+            nodeId = data.reply?.node_id ?? null;
             warnings.push(...(data.warnings ?? []));
         }
         return { branch, id, text, nodeId, warnings };
@@ -246,13 +246,13 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const stored = await retry.json();
             assert.equal(stored.state, 'saved', `${label}: the retry stored it`);
             const again = await (await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST' })).json();
-            assert.equal(again.node_id, stored.node_id, `${label}: a second retry answers the same node, nothing new`);
+            assert.equal(again.reply.node_id, stored.reply.node_id, `${label}: a second retry answers the same node, nothing new`);
 
             const final = await sessionMessages(result.branch);
             assert.equal(final.length, result.branch.messages.length + 2, `${label}: the reply is stored exactly once`);
             const last = final[final.length - 1];
             assert.equal(last.mes, reply);
-            assert.equal(last.node_id, stored.node_id);
+            assert.equal(last.node_id, stored.reply.node_id);
             assertGenerationTimes(last, before, generatedBy);
         }
 

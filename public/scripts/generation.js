@@ -14,7 +14,7 @@ import { changeOps, changesSince } from './state-sync.js';
 import { composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
 import { writeChatBox } from './chat-box.js';
 import { isFailedSend, keepFailedSend, wasSendStored } from './failed-sends.js';
-import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner, siblingsOf, placeAmongSiblings, showChanged } from './chat-store.js';
+import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner, siblingsOf, placeAmongSiblings, showChanged, takeShownLine } from './chat-store.js';
 import { takeMacroValues } from './macro-values.js';
 import { takeChatLinks } from './chat-links.js';
 import { hasPendingFileAttachment } from './chats.js';
@@ -28,7 +28,6 @@ import { extractReasoningFromData, extractReasoningSignatureFromData, PromptReas
 import { reasoningOf } from './reasoning-block.js';
 import { continuedText as joinedOnto } from './continued-text.js';
 import { oai_settings } from './chat-completion-settings.js';
-import { takeStoredReply } from './llamacpp-compact-stream.js';
 import { ToolManager } from './tool-calling.js';
 import { REPLY_NOT_SAVED_EVENT, REPLY_STORED_EVENT } from './tokenizer-notices.js';
 import { uuidv4 } from './utils.js';
@@ -158,7 +157,7 @@ export function beginSwipeReply(mesId, nodeId) {
  * @param {number} mesId
  * @param {string} nodeId
  */
-export function stampReplyNode(mesId, nodeId) {
+function stampReplyNode(mesId, nodeId) {
     if (!nodeId) return;
     replyInFlight = null;
     swipeAnchor = null;
@@ -215,23 +214,71 @@ function _markReplyNotSaved() {
 }
 
 window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
-    const { generationId, node_id: nodeId, mes } = event.detail ?? {};
+    const { generationId, reply } = event.detail ?? {};
     const mesId = chat.findIndex(m => m.extra?.reply_not_saved === generationId);
-    if (mesId < 0 || !isStoredNodeId(nodeId)) return;
+    if (mesId < 0 || !isStoredNodeId(reply?.node_id)) return;
     const changes = replyChangesNotSaved.get(generationId);
     replyChangesNotSaved.delete(generationId);
     _noteReplyChangesStored(changes);
     const msg = /** @type {ChatMessage} */ (chat[mesId]);
     const extra = { ...msg.extra };
     delete extra.reply_not_saved;
-    const updated = updateMessage(mesId, { node_id: nodeId, extra });
-    const applied = typeof mes === 'string' ? applyStoredReply(mesId, { mes, extra: event.detail?.extra ?? {} }) : updated;
-    const storedReply = applied ? showStoredAlternatives(mesId, event.detail?.alternatives) : applied;
-    if (storedReply) {
-        markStoredAs(nodeId, storedReply);
-        updateMessageBlock(mesId, storedReply);
+    updateMessage(mesId, { extra });
+    const stored = takeReply(mesId, reply);
+    if (stored) {
+        updateMessageBlock(mesId, stored);
+        void showReplyLine(mesId, reply);
     }
 });
+
+/**
+ * Takes a generation's answer about its reply into message `mesId`, which shows the reply: the values and links of the
+ * messages it carries, the reply's stored text and node id, and its alternatives among its siblings
+ * @param {number} mesId
+ * @param {import('./generation-request.js').ReplyAnswer | null | undefined} reply
+ * @param {{ received?: boolean, stamp?: boolean }} [options] stamp: false for a message the generation goes on from
+ *   (a tool call's), which keeps the node id it has
+ * @returns {ChatMessage | null} the message as now shown; null when the answer is of no stored reply
+ */
+export function takeReply(mesId, reply, { received = false, stamp = true } = {}) {
+    if (!reply || typeof reply.mes !== 'string' || !isStoredNodeId(reply.node_id)) return null;
+    takeChatLinks(reply.links, { replace: reply.shown?.below === null });
+    if (stamp) stampReplyNode(mesId, reply.node_id);
+    const shown = applyStoredReply(mesId, reply, { received }) ? showStoredAlternatives(mesId, reply.alternatives) : null;
+    if (shown && shown.node_id === reply.node_id) markStoredAs(reply.node_id, shown);
+    return shown;
+}
+
+/**
+ * Shows a reply the server stored for a generation stopped before it answered, which the page has no message for: the
+ * line the tab shows below its parent, with the values and links of what the answer carries
+ * @param {import('./generation-request.js').ReplyAnswer} reply
+ * @returns {Promise<boolean>} false when the page can't show it there (it shows no such line, or the answer has none)
+ */
+export async function showStoppedReply(reply) {
+    const owner = currentChatOwner();
+    if (!owner || !reply.shown) return false;
+    takeMacroValues(owner, reply.macro_values);
+    takeChatLinks(reply.links, { replace: reply.shown.below === null });
+    return takeShownLine(owner, reply.shown);
+}
+
+/**
+ * The page shows the line the tab shows below the reply's parent (`ReplyAnswer.shown`) in place of its own from there
+ * down, the messages it shows as they are where the line has them where they are
+ * @param {number} mesId the message that shows the reply
+ * @param {import('./generation-request.js').ReplyAnswer | null | undefined} reply
+ * @returns {Promise<void>}
+ */
+async function showReplyLine(mesId, reply) {
+    const shown = reply?.shown;
+    const owner = currentChatOwner();
+    if (!shown || !Array.isArray(shown.messages) || !owner || chat[mesId]?.node_id !== reply.node_id) return;
+    const at = shown.below === null ? -1 : chat.findIndex(m => m.node_id === shown.below);
+    const messages = shown.messages.map((m, i) => (chat[at + 1 + i]?.node_id === m.node_id ? chat[at + 1 + i] : m));
+    if (at + 1 + messages.length === chat.length && messages.every((m, i) => m === chat[at + 1 + i])) return;
+    await takeShownLine(owner, { ...shown, messages });
+}
 
 /**
  * Counts a stored reply's alternatives (its other generated choices, stored after it) among its message's siblings.
@@ -239,7 +286,7 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
  * @param {import('./llamacpp-compact-stream.js').StoredAlternative[]|undefined} alternatives
  * @returns {ChatMessage|null} the message as now shown
  */
-export function showStoredAlternatives(mesId, alternatives) {
+function showStoredAlternatives(mesId, alternatives) {
     const msg = /** @type {ChatMessage | undefined} */ (chat[mesId]);
     if (msg == null) return null;
     const stored = Array.isArray(alternatives) ? alternatives.filter(alternative => isStoredNodeId(alternative.node_id)).length : 0;
@@ -256,7 +303,7 @@ export function showStoredAlternatives(mesId, alternatives) {
  * @param {{received?: boolean}} [options]
  * @returns {ChatMessage|null}
  */
-export function applyStoredReply(mesId, stored, { received = false } = {}) {
+function applyStoredReply(mesId, stored, { received = false } = {}) {
     if (!stored || typeof stored.mes !== 'string') return null;
     const msg = /** @type {ChatMessage | undefined} */ (chat[mesId]);
     if (msg == null || msg.is_user === true) return null;
@@ -275,28 +322,22 @@ export function applyStoredReply(mesId, stored, { received = false } = {}) {
 }
 
 /**
- * @param {import('./generation-stop.js').StopResult} stop
+ * @param {{reply?: import('./generation-request.js').ReplyAnswer|null, shown?: () => boolean}} params reply: the
+ *   stream's; shown: whether the reply's message is still shown, so the stored reply is its
  */
-function _showStoredReplyText({ mes, extra, alternatives }) {
-    if (typeof mes !== 'string') return;
-    const mesId = chat.length - 1;
-    const updated = applyStoredReply(mesId, { mes, extra: extra ?? {} }) ? showStoredAlternatives(mesId, alternatives) : null;
-    if (updated) updateMessageBlock(mesId, updated);
-}
-
-/**
- * @param {{assistantNodeId?: string|null, shown?: () => boolean}} params shown: whether the reply's message is still
- *   shown, so the stored reply is its
- */
-export async function finishStreamedReplyPersistence({ assistantNodeId, shown = () => true }) {
+export async function finishStreamedReplyPersistence({ reply, shown = () => true }) {
     const stop = await takeStreamStopResult();
     if (!shown()) return;
-    if (isStoredNodeId(assistantNodeId)) {
-        _stampAssistantNodeId(assistantNodeId);
+    const mesId = chat.length - 1;
+    if (isStoredNodeId(reply?.node_id)) {
+        _stampAssistantNodeId(reply.node_id);
+        await showReplyLine(mesId, reply);
     } else if (stop !== undefined) {
-        if (stop && isStoredNodeId(stop.node_id)) {
-            _showStoredReplyText(stop);
-            _stampAssistantNodeId(stop.node_id);
+        if (stop && isStoredNodeId(stop.reply?.node_id)) {
+            const updated = takeReply(mesId, stop.reply);
+            if (updated) updateMessageBlock(mesId, updated);
+            _stampAssistantNodeId(stop.reply.node_id);
+            await showReplyLine(mesId, stop.reply);
         } else {
             if (!stop || stop.state === 'stopping') {
                 console.warn('[stop] The server did not confirm the stop; the saved reply may differ until the chat is reloaded.', stop);
@@ -887,7 +928,9 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         }
 
         let getMessage = extractMessageFromData(data, connection);
-        const finishedText = !isStoredNodeId(data.assistant_node_id) && typeof data.assistant_message?.mes === 'string' ? data.assistant_message.mes : null;
+        /** @type {import('./generation-request.js').ReplyAnswer | undefined} */
+        const reply = data.reply;
+        const finishedText = !isStoredNodeId(reply?.node_id) && typeof reply?.mes === 'string' ? reply.mes : null;
         const title = extractTitleFromData(data, connection);
         let reasoning = extractReasoningFromData(data, { mainApi: connection });
         const reasoningSignature = extractReasoningSignatureFromData(data, { mainApi: connection });
@@ -922,18 +965,13 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             unblockGeneration(type);
             return getMessage;
         } else {
-            const storedReply = data.assistant_message ?? takeStoredReply(data.assistant_node_id);
-            const storedNodeId = isStoredNodeId(data.assistant_node_id) ? data.assistant_node_id : null;
-            if (type !== 'continue') {
-                ({ type, getMessage } = await saveReply({ type, getMessage, title, reasoning, reasoningSignature, storedReply, storedNodeId }));
-            } else {
-                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, reasoning, reasoningSignature, storedReply, storedNodeId }));
-            }
-            takeChatLinks(data.assistant_links ?? storedReply?.links);
+            const stored = isStoredNodeId(reply?.node_id) ? reply : null;
+            ({ type, getMessage } = await saveReply({ type: type === 'continue' ? 'appendFinal' : type, getMessage, title, reasoning, reasoningSignature, reply: stored }));
 
             parseAndSaveLogprobs(data, continuedText, connection);
-            if (isStoredNodeId(data.assistant_node_id)) {
-                _stampAssistantNodeId(data.assistant_node_id);
+            if (stored) {
+                _stampAssistantNodeId(stored.node_id);
+                await showReplyLine(chat.length - 1, stored);
             } else {
                 _markReplyNotSaved();
             }

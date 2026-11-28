@@ -250,7 +250,7 @@ for (const backend of BACKENDS) {
                 );
                 assert.equal(swipes.swipes[swipes.selected].node_id, reply.node_id);
                 if (!stream) {
-                    assert.deepEqual(json.assistant_message.alternatives.map(split), Array.from({ length: CHOICES - 1 }, (_, i) => choiceSplit(i + 1)), 'the answer names the stored alternatives');
+                    assert.deepEqual(json.reply.alternatives.map(split), Array.from({ length: CHOICES - 1 }, (_, i) => choiceSplit(i + 1)), 'the answer names the stored alternatives');
                 }
             } finally {
                 redirected.clear();

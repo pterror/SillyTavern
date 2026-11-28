@@ -1349,6 +1349,24 @@ export class ChatEngine {
     }
 
     /**
+     * The line the actor lands on in the tree below one of its messages, as the page is sent it (`sent`)
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {string | null} p.below a message of the line; null for the whole line
+     * @param {Actor} p.actor
+     * @returns {Promise<{ below: string | null, messages: Record<string, any>[] }>} `below` null, with the whole line,
+     *   when the line has no message `below`
+     */
+    async lineBelow({ tree, below, actor }) {
+        const { user, session } = await this.knownActorIds(actor);
+        const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const ids = lands === null ? [] : /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: lands }));
+        const [belowId] = below === null ? [null] : await this.messageIds([below]);
+        const from = belowId === null ? -1 : ids.indexOf(belowId);
+        return { below: from < 0 ? null : below, messages: (await this.sent(tree, ids.slice(from + 1))).messages };
+    }
+
+    /**
      * @param {bigint} tree
      * @param {bigint} user
      * @param {bigint} session

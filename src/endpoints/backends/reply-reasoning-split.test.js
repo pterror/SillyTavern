@@ -240,7 +240,7 @@ for (const stream of [false, true]) {
                 owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id, type: 'impersonate', stream,
             });
             assert.equal(status, 200);
-            const finished = stream ? events.find(e => e.control?.finished_reply)?.control.finished_reply : json.assistant_message;
+            const finished = stream ? events.find(e => e.control?.reply)?.control.reply : json.reply;
             assert.deepEqual(finished, { mes: 'I wave back.', extra: { reasoning: 'What would I say?', reasoning_type: 'parsed' } });
             const after = await loadBranch(user.store, OWNER, name);
             assert.deepEqual(after.messages.map(m => m.mes), before.messages.map(m => m.mes), 'nothing is stored');
@@ -259,8 +259,8 @@ test('a quiet prompt is answered split by the server and nothing is stored', asy
             owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id, type: 'quiet', quiet_prompt: 'Summarize.', stream: false,
         });
         assert.equal(status, 200);
-        assert.deepEqual(json.assistant_message, { mes: 'They talked.', extra: { reasoning: 'Summing up.', reasoning_type: 'parsed' } });
-        assert.equal(json.assistant_node_id, undefined);
+        assert.deepEqual(json.reply, { mes: 'They talked.', extra: { reasoning: 'Summing up.', reasoning_type: 'parsed' } });
+        assert.equal(json.reply?.node_id, undefined);
         const after = await loadBranch(user.store, OWNER, 'quiet');
         assert.equal(after.messages.length, before.messages.length, 'nothing is stored');
     } finally {
@@ -274,7 +274,7 @@ test('a raw generation is answered split by the server', async () => {
     try {
         const { status, json } = await post('/api/generation/raw', { character_avatar: AVATAR, prompt: 'Answer in JSON.' });
         assert.equal(status, 200);
-        assert.deepEqual(json.assistant_message, { mes: '{"ok":true}', extra: { reasoning: 'Checking.', reasoning_type: 'parsed' } });
+        assert.deepEqual(json.reply, { mes: '{"ok":true}', extra: { reasoning: 'Checking.', reasoning_type: 'parsed' } });
     } finally {
         await backend.close();
     }
