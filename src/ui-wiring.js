@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import sanitize from 'sanitize-filename';
+import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { backgroundsArea } from '@st/backgrounds/server';
@@ -103,7 +104,7 @@ async function putBackground(user, file, source) {
     const directories = directoriesOf(user);
     const image = await fs.promises.readFile(source);
     await fs.promises.mkdir(directories.backgrounds, { recursive: true });
-    await fs.promises.writeFile(path.join(directories.backgrounds, file), image);
+    await writeFileAtomic(path.join(directories.backgrounds, file), image);
     await writeBackground(await libOf(user), file, image);
 }
 
@@ -224,7 +225,7 @@ const backgroundPorts = {
             const target = path.join(directories.userImages, folder, sanitize(`${folder}_${humanizedDateTime()}${extension}`));
             await fs.promises.mkdir(path.dirname(target), { recursive: true });
             const image = await fs.promises.readFile(upload.path);
-            await fs.promises.writeFile(target, image);
+            await writeFileAtomic(target, image);
             const relative = clientRelativePath(directories.root, target);
             await writeUserImage(chat.store.lib, relative, image);
             return userImageUrl(relative);

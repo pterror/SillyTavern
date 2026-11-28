@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
+import writeFileAtomic from 'write-file-atomic';
 
 import { clientRelativePath, removeFileExtension } from '../util.js';
 import { MEDIA_EXTENSIONS } from '../constants.js';
@@ -42,7 +43,7 @@ export async function saveUserImageFile(directories, lib, { buffer, format, subF
         ? path.join(directories.userImages, sanitize(subFolder), sanitize(name))
         : path.join(directories.userImages, sanitize(name));
     ensureDirectoryExistence(pathToNewFile);
-    await fs.promises.writeFile(pathToNewFile, new Uint8Array(buffer));
+    await writeFileAtomic(pathToNewFile, new Uint8Array(buffer));
     const relative = clientRelativePath(directories.root, pathToNewFile);
     if (!IMAGE_FORMATS.has(String(format).toLowerCase())) return { path: userImageUrl(relative), metadata: null };
     return { path: userImageUrl(relative), metadata: await writeUserImage(lib, relative, buffer, crop) };
