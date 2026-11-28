@@ -796,8 +796,34 @@ export class LibraryEngine {
         const present = /** @type {StoredEntity[]} */ (entities.filter(e => e !== null));
         const tagKeys = new Map((await this.tagKeys(present)).map((t, i) => [present[i].id, t]));
         const groups = entities.map(e => (e ? { ...groupObject(e), id: e.key, thing: String(e.id), fav: e.fav, tag_ids: tagKeys.get(e.id) ?? [] } : null));
+        await this.withMembersByAvatar(/** @type {Record<string, any>[]} */ (groups.filter(Boolean)));
         await this.withMemberThumbnails(/** @type {Record<string, any>[]} */ (groups.filter(Boolean)));
         return groups;
+    }
+
+    /**
+     * Upstream's older groups stored a member by the character's name. As read, such a member is the character of
+     * that exact name; the stored group is not rewritten.
+     * @param {Record<string, any>[]} groups
+     */
+    async withMembersByAvatar(groups) {
+        const listed = (/** @type {unknown} */ m) => (Array.isArray(m) ? m.filter(x => typeof x === 'string') : []);
+        const entries = [...new Set(groups.flatMap(g => [...listed(g.members), ...listed(g.disabled_members)]))];
+        if (!entries.length) return;
+        const ids = await this.ids(TYPE.character, entries);
+        /** @type {Map<string, string>} */
+        const byName = new Map();
+        for (const [i, entry] of entries.entries()) {
+            if (ids[i] !== null) continue;
+            const [avatar] = (await this.findCharacters({ name: entry, allowAvatar: false, insensitive: false })).ids;
+            if (avatar !== undefined) byName.set(entry, avatar);
+        }
+        if (!byName.size) return;
+        const resolve = (/** @type {unknown} */ m) => (Array.isArray(m) ? m.map(x => (typeof x === 'string' ? byName.get(x) ?? x : x)) : m);
+        for (const g of groups) {
+            g.members = resolve(g.members);
+            if ('disabled_members' in g) g.disabled_members = resolve(g.disabled_members);
+        }
     }
 
     /**
