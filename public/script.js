@@ -224,7 +224,7 @@ import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs,
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
 import { renderTemplateAsync } from './scripts/templates.js';
-import { assetUrl } from './scripts/asset-url.js';
+import { assetUrl, fetchAsset } from './scripts/asset-url.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
@@ -2273,7 +2273,7 @@ const modelIconSvgs = new Map();
 function modelIconSvg(apiName) {
     let svg = modelIconSvgs.get(apiName);
     if (!svg) {
-        svg = fetch(`/img/${apiName}.svg`)
+        svg = fetchAsset(`/img/${apiName}.svg`)
             .then(response => (response.ok ? response.text() : null))
             .then(text => {
                 const root = text ? new DOMParser().parseFromString(text, 'image/svg+xml').documentElement : null;
