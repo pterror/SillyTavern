@@ -1,4 +1,5 @@
 import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
+import { deviceId } from './device-id.js';
 
 const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
@@ -314,7 +315,7 @@ function deliver(kind, message) {
 }
 
 function streamUrl() {
-    const p = new URLSearchParams({ token: tabToken() });
+    const p = new URLSearchParams({ token: tabToken(), device: deviceId() });
     const session = tabSession();
     if (session !== null) p.set('session', session);
     else if (!ready || streamMissing) p.set('claim', '1');

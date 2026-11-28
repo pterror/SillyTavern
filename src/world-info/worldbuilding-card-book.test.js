@@ -17,6 +17,7 @@ const user = await emptyUser('st-worldbuilding-card-book-test-');
 after(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
+const tab = { user: uiUser, session: 's', device: null, chat: null };
 const who = { user: uiUser, session: 's' };
 /**
  * An edit made against the entry as it is now
@@ -54,7 +55,7 @@ const plain = String((await lib.books.find('Plain'))?.id);
 
 const stored = async () => /** @type {any} */ ((await lib.cards(['nia']))[0]).data.character_book;
 const entryIds = async (/** @type {string} */ b) => (await lib.books.storedEntries(BigInt(b))).map(({ entity }) => String(entity.id));
-const read = async (/** @type {string} */ b, /** @type {string} */ e) => /** @type {any} */ (await ports.readEntry(uiUser, b, e, { mentions: { from: null, pages: 1 }, mentionChecks: 100, textLinkReads: 100 }));
+const read = async (/** @type {string} */ b, /** @type {string} */ e) => /** @type {any} */ (await ports.readEntry(tab, b, e, { mentions: { from: null, pages: 1 }, mentionChecks: 100, textLinkReads: 100 }));
 
 test('reads a card book entry as upstream does', () => {
     const [inn, river] = book.entries;

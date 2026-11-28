@@ -210,7 +210,7 @@ async function linksFor(directories, store, chat, texts, { adding, handle }) {
     const before = trackedBySession.get(chat.session);
     const kept = adding && before?.tree === chat.tree ? before.nodeIds.filter(id => !foundIds.includes(id)) : [];
     track(chat.session, { directories, handle, tree: chat.tree, nodeIds: [...foundIds, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
-    const nameStyles = await nameStylesOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_NAME_STYLES, found.things, { adding });
+    const nameStyles = await nameStylesOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, device: null, chat: null }, CHAT_LINKS_NAME_STYLES, found.things, { adding });
     return { messages: found.messages, entries: await linkedEntries(store, found.things), nameStyles: nameStyles };
 }
 

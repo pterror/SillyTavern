@@ -4,15 +4,15 @@ import type { ChatOwner } from '@st/protocol';
 import { actions, FAMILIES, VIEW } from './protocol.ts';
 import type { Catalog, Family, Preset, PresetsView } from './protocol.ts';
 
-// Where a tab reads and writes its selections: the owner of its chat and its range of settings levels, as the settings
-// area resolves them, so a selection is shown and written at the level the tab's settings are.
-export type Scope = { user: User; owner: ChatOwner | null; range: { from: string; to: string } };
+// Where a tab reads and writes its selections: the tab, the owner of its chat and its range of settings levels, as the
+// settings area resolves them, so a selection is shown and written at the level the tab's settings are.
+export type Scope = ViewContext & { owner: ChatOwner | null; range: { from: string; to: string } };
 
 export type Ports = {
     scopeOf(context: ViewContext): Promise<Scope>;
-    binding(user: User): Promise<boolean>;
+    binding(scope: Scope): Promise<boolean>;
     bind(user: User, enabled: boolean): Promise<void>;
-    settingsHashes(user: User): Promise<Record<string, number>>;
+    settingsHashes(scope: Scope): Promise<Record<string, number>>;
     list(scope: Scope, family: Family): Promise<Catalog>;
     select(scope: Scope, family: Family, name: string): Promise<void>;
     current(scope: Scope, family: Family): Promise<Record<string, unknown>>;
@@ -20,7 +20,7 @@ export type Ports = {
     rename(user: User, family: Family, name: string, to: string): Promise<string | null>;
     remove(user: User, family: Family, name: string): Promise<boolean>;
     defaults(user: User, family: Family, name: string): Promise<Record<string, unknown> | null>;
-    order(user: User, family: Family, names: string[]): Promise<void>;
+    order(scope: Scope, family: Family, names: string[]): Promise<void>;
 };
 
 export function presetsArea(ports: Ports) {
@@ -50,8 +50,8 @@ export function presetsArea(ports: Ports) {
                         await Promise.all(FAMILIES.map(async (family) => [family, await ports.list(scope, family)])),
                     ),
                     {
-                        settingsHashes: await ports.settingsHashes(context.user),
-                        bindConnection: await ports.binding(context.user),
+                        settingsHashes: await ports.settingsHashes(scope),
+                        bindConnection: await ports.binding(scope),
                     },
                 ) as PresetsView;
             },
@@ -123,7 +123,7 @@ export function presetsArea(ports: Ports) {
                     names.some((name) => !available.has(name))
                 )
                     return { rejected: 'The preset list changed. Open the order editor again.' };
-                await ports.order(scope.user, family, names);
+                await ports.order(scope, family, names);
                 return changed;
             },
         },

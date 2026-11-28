@@ -50,7 +50,8 @@ import { avatarFile, avatarImage, avatarPathOf, inAvatarLane, linkWithAvatar, wr
 import { writeUserImage } from '../image-entities.js';
 import { droppedOf } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
-import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { deviceIdOf, requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { settingsContextOf } from '../settings-reads.js';
 import { SWIPES_VIEWS, pageNameStyles, ui, uiUser } from '../ui-wiring.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
@@ -2260,7 +2261,7 @@ router.get('/changes/stream', async function (request, response) {
 
     const send = (/** @type {object} */ frame) => response.write(`data: ${JSON.stringify(frame)}\n\n`);
     const tab = await tabStreamSession(request, store, send);
-    const detachUi = tab ? ui.attach(uiUser(request), tab.session, send) : null;
+    const detachUi = tab ? ui.attach(uiUser(request), tab.session, deviceIdOf(request.query.device), send) : null;
 
     const presenceInterval = setInterval(() => {
         response.write(':ping\n\n');
@@ -2680,7 +2681,7 @@ router.post('/import', requireSessionHeader, async function (request, response) 
         }
 
         const [character] = await characterObjects(request, [`${fileName}.png`], { shallow: false });
-        const extraBooks = await importChubRelatedLorebooks(request.user.directories, `${fileName}.png`, character);
+        const extraBooks = await importChubRelatedLorebooks(request.user.directories, await settingsContextOf(request.user.directories, { request }), `${fileName}.png`, character);
 
         response.send({ file_name: fileName, character, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
     } catch (err) {

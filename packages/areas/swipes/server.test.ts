@@ -88,7 +88,7 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         },
     };
     const area = swipesArea(ports);
-    const context: ActionContext = { user, session: 's', chat: { tree: '1' }, upload: null };
+    const context: ActionContext = { user, session: 's', device: null, chat: { tree: '1' }, upload: null };
     const act = (type: string, payload: unknown): Promise<ActionResult> => area.actions[type]!(context, payload);
     const listParts = async () => {
         const parts: ListView[] = [];

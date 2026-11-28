@@ -904,7 +904,7 @@ function world(
     };
     const reads = { count: 0 };
     const area = worldbuildingArea(countingReads(ports, reads));
-    const context: ActionContext = { user, session: 's', chat: null, upload: null };
+    const context: ActionContext = { user, session: 's', device: null, chat: null, upload: null };
     const withoutNameStyles = async <T>(viewValue: unknown): Promise<T> => {
         const { nameStyles: _, ...value } = (await settled(viewValue)) as { nameStyles: unknown };
         return value as T;

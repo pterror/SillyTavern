@@ -36,6 +36,7 @@ function stand() {
     const context = (session: string): ActionContext => ({
         user,
         session,
+        device: null,
         chat: null,
         upload: null,
     });

@@ -10,6 +10,7 @@ import { contextControls, instructControls, migrateInstructModeSettings } from '
 import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { pageSettings } from './settings-hash.js';
+import { settingsContextOf } from './settings-reads.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 
 const fields = {
@@ -117,8 +118,17 @@ const contextOf = ({ owner }) => ({
     groupId: owner && 'group' in owner ? owner.group : null,
 });
 
-/** @param {import('@st/presets/server').Scope} scope */
-const settingsIn = scope => documentOf(scope.user).view(contextOf(scope), scope.range).settings;
+/**
+ * The settings as they resolve for the scope's tab, within its range.
+ * @param {import('@st/presets/server').Scope} scope
+ */
+const settingsIn = async scope => documentOf(scope.user).view(await settingsContextOf(/** @type {any} */ (scope.user.directories), { ...contextOf(scope), tab: scope }), scope.range).settings;
+
+/**
+ * The settings as they resolve for the scope's tab, over every level.
+ * @param {import('@st/presets/server').Scope} scope
+ */
+const resolvedIn = async scope => documentOf(scope.user).settingsFor(await settingsContextOf(/** @type {any} */ (scope.user.directories), { ...contextOf(scope), tab: scope }));
 
 /** @param {import('@st/server-ui').User} user */
 function documentOf(user) {
@@ -129,14 +139,15 @@ function documentOf(user) {
 
 /** @type {Omit<import('@st/presets/server').Ports, 'scopeOf'>} */
 export const presetPorts = {
-    async binding(user) {
-        return Boolean(documentOf(user).settingsFor({}).oai_settings?.bind_preset_to_connection);
+    async binding(scope) {
+        return Boolean((await resolvedIn(scope)).oai_settings?.bind_preset_to_connection);
     },
     async bind(user, enabled) {
         await documentOf(user).writeAt({}, { from: 'default', to: 'user' }, 'oai_settings.bind_preset_to_connection', enabled);
     },
-    async settingsHashes(user) {
-        const settings = /** @type {Record<string, any>} */ (pageSettings(documentOf(user).settingsFor({})));
+    // The key hashes of the settings the page holds (`/api/settings/get`), which are the user's.
+    async settingsHashes(scope) {
+        const settings = /** @type {Record<string, any>} */ (pageSettings(documentOf(scope.user).settingsFor({})));
         /** @type {Record<string, number>} */
         const hashes = {};
         for (const [object] of Object.values(fields)) seedKeyHashes(hashes, getAtPath(settings, object), object);
@@ -147,7 +158,7 @@ export const presetPorts = {
     async list(scope, family) {
         const [object, key] = fields[family];
         const { user } = scope;
-        const settings = settingsIn(scope);
+        const settings = await settingsIn(scope);
         const order = settings.power_user?.preset_order?.[family] ?? [];
         const rows = await listBundles(/** @type {any} */ (user.directories), bundleGroup(family), { order: 'locale' });
         const rank = new Map(order.map((/** @type {string} */ name, /** @type {number} */ index) => [name, index]));
@@ -169,7 +180,7 @@ export const presetPorts = {
         const preset = await named(family);
         const partner = family === 'context' ? 'instruct' : family === 'instruct' ? 'context' : null;
         const linked = preset && partner ? await named(partner) : undefined;
-        const settings = settingsIn(scope);
+        const settings = await settingsIn(scope);
         /** @type {[string, unknown][]} */
         let writes;
         if (isTemplate(family)) {
@@ -182,7 +193,7 @@ export const presetPorts = {
         await documentOf(scope.user).writeAll(context, scope.range, landed(context, scope.range, writes));
     },
     async current(scope, family) {
-        const settings = settingsIn(scope);
+        const settings = await settingsIn(scope);
         const [object] = fields[family];
         if (family === 'openai') {
             return Object.fromEntries(Object.entries(settingsToUpdate).map(([key, [, setting]]) => [key, structuredClone(settings[object]?.[setting])]));
@@ -218,9 +229,9 @@ export const presetPorts = {
         const preset = getDefaultPresets(directories).find(preset => preset.folder === folder && preset.name === name);
         return preset ? getDefaultPresetFile(preset.filename) ?? null : null;
     },
-    async order(user, family, names) {
-        const document = documentOf(user);
-        const order = document.settingsFor({}).power_user?.preset_order ?? {};
+    async order(scope, family, names) {
+        const document = documentOf(scope.user);
+        const order = (await resolvedIn(scope)).power_user?.preset_order ?? {};
         await document.writeAt({}, { from: 'default', to: 'user' }, 'power_user.preset_order', { ...order, [family]: names });
     },
 };

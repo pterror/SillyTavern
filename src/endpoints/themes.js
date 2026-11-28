@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { readUserSettings } from '../settings-reads.js';
+import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { deleteBundle, writeBundle } from '../bundle-store.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 
@@ -21,7 +21,7 @@ router.post('/save-from-settings', async (request, response) => {
     }
 
     const dottedPaths = THEME_FIELDS.map(field => `power_user.${field}`);
-    const values = readUserSettings(request.user.directories, dottedPaths);
+    const values = readSettingsFor(request.user.directories, await settingsContextOf(request.user.directories, { request }), dottedPaths);
 
     const theme = { name };
     for (const field of THEME_FIELDS) {

@@ -25,7 +25,7 @@ function world() {
     const scopes: Scope[] = [];
     const ports: Ports = {
         scopeOf: async (context) => ({
-            user: context.user,
+            ...context,
             owner: context.chat ? { avatar: 'Cara.png' } : null,
             range,
         }),
@@ -60,7 +60,7 @@ function world() {
             return true;
         },
         defaults: async (_user, _family, name) => (name === 'A' ? { temperature: 1 } : null),
-        order: async (_user, family, names) => {
+        order: async (_scope, family, names) => {
             const catalog: Catalog = catalogs[family];
             catalog.presets = names.map((name) => catalog.presets.find((preset) => preset.name === name)!);
         },
@@ -69,6 +69,7 @@ function world() {
     const context: ActionContext = {
         user: { handle: 'u', directories: { root: '/u' } },
         session: 's',
+        device: null,
         chat: null,
         upload: null,
     };
@@ -176,6 +177,6 @@ test("scopes a selection to the tab's chat and range", async () => {
     rangeTo('character');
     await area.actions['presets.select']!({ ...context, chat: { tree: '1' } }, { family: 'openai', name: 'B' });
     expect(scopes).toEqual([
-        { user: context.user, owner: { avatar: 'Cara.png' }, range: { from: 'default', to: 'character' } },
+        { ...context, chat: { tree: '1' }, owner: { avatar: 'Cara.png' }, range: { from: 'default', to: 'character' } },
     ]);
 });

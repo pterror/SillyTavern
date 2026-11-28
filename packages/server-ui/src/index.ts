@@ -9,7 +9,8 @@ export type User = { handle: string; directories: { root: string } & Record<stri
 
 export type ChatRef = { tree: string };
 
-export type ViewContext = { user: User; session: string; chat: ChatRef | null };
+// `device`: the browser the tab is in (`X-ST-Device`), as its latest request named it; null until one does.
+export type ViewContext = { user: User; session: string; device: string | null; chat: ChatRef | null };
 
 export type Upload = { path: string; name: string; type: string; size: number };
 
@@ -78,6 +79,7 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
 type Tab = {
     user: User;
     session: string;
+    device: string | null;
     chat: ChatRef | null;
     open: Set<string>;
     streams: Set<(push: ViewPush) => void>;
@@ -86,6 +88,7 @@ type Tab = {
 type MulterFile = { path: string; originalname: string; mimetype: string; size: number };
 
 const SESSION_HEADER = 'X-ST-Session';
+const DEVICE_HEADER = 'X-ST-Device';
 const PARTS = 1_000_000;
 
 class Patch {
@@ -112,8 +115,8 @@ export type Ui = {
     router: Router;
     // `POST` a `{ type, payload }` to read what an area answers for a caller that isn't a tab.
     queryRouter: Router;
-    attach(user: User, session: string, push: (push: ViewPush) => void): () => void;
-    showChat(user: User, session: string, chat: ChatRef | null): Promise<ViewFrame[]>;
+    attach(user: User, session: string, device: string | null, push: (push: ViewPush) => void): () => void;
+    showChat(user: User, session: string, device: string | null, chat: ChatRef | null): Promise<ViewFrame[]>;
     chatMoved(user: User, session: string): Promise<void>;
     changed(user: User, keys: string[]): Promise<void>;
     changedFor(user: User, session: string, keys: string[]): Promise<void>;
@@ -151,13 +154,14 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     let lastVersion = 0;
     const nextVersion = () => (lastVersion = Math.max(lastVersion + 1, Date.now() * 1000));
 
-    const tabOf = (user: User, session: string): Tab => {
+    const tabOf = (user: User, session: string, device: string | null): Tab => {
         let tab = tabs.get(session);
         if (!tab || tab.user.directories.root !== user.directories.root) {
             if (tab) for (const area of areas) area.sessionClosed(session);
-            tab = { user, session, chat: null, open: new Set(openFromStart), streams: new Set() };
+            tab = { user, session, device, chat: null, open: new Set(openFromStart), streams: new Set() };
             tabs.set(session, tab);
         }
+        if (device !== null) tab.device = device;
         return tab;
     };
 
@@ -168,7 +172,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
         if (!read) throw new Error(`No view ${key}`);
         const version = nextVersion();
         lastVersion += PARTS;
-        const value = read({ user: tab.user, session: tab.session, chat: tab.chat });
+        const value = read({ user: tab.user, session: tab.session, device: tab.device, chat: tab.chat });
         if (!isParts(value)) return { frames: [{ key, version, value: await value }], later: [] };
         const parts = value[Symbol.asyncIterator]();
         const first = await parts.next();
@@ -296,7 +300,8 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 await respond({ ok: false, error: 'no session', views: [] }, 400);
                 return;
             }
-            tab = tabOf(user, session);
+            const device = request.get(DEVICE_HEADER);
+            tab = tabOf(user, session, device !== undefined && SESSION.test(device) ? device : null);
             let payload: unknown = body?.payload;
             if (typeof payload === 'string') {
                 try {
@@ -345,7 +350,10 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 return;
             }
             mayHaveChanged = action.views;
-            const result = await action.run({ user, session, chat: tab.chat, upload }, parsed.output);
+            const result = await action.run(
+                { user, session, device: tab.device, chat: tab.chat, upload },
+                parsed.output,
+            );
             const opensViews = 'opensViews' in result ? (result.opensViews ?? []) : [];
             for (const key of opensViews) {
                 if (!views.has(key)) throw new Error(`The action ${type} opens no view ${key}`);
@@ -428,8 +436,8 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 for (const area of areas) area.sessionClosed(session);
             }
         },
-        attach(user, session, push) {
-            const tab = tabOf(user, session);
+        attach(user, session, device, push) {
+            const tab = tabOf(user, session, device);
             tab.streams.add(push);
             return () => {
                 tab.streams.delete(push);
@@ -439,8 +447,8 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 }
             };
         },
-        async showChat(user, session, chat) {
-            const tab = tabOf(user, session);
+        async showChat(user, session, device, chat) {
+            const tab = tabOf(user, session, device);
             if (tab.chat?.tree === chat?.tree) return [];
             tab.chat = chat;
             const viewFrames = await framesOf(tab, followChat);

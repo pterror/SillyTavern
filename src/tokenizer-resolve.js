@@ -332,7 +332,7 @@ function resolveExplicitSetting(id, registry) {
 
 /**
  * @param {TokenizerState} state
- * @param {{ directories?: import('./users.js').UserDirectoryList, customIncludeHeaders?: string, llamaCppProps?: import('./llamacpp-props.js').LlamaCppPropsCheck } & import('./tokenizer-map-resolution.js').MapDeps} [deps]
+ * @param {{ directories?: import('./users.js').UserDirectoryList, customIncludeHeaders?: string, settingsContext?: import('./settings-reads.js').SettingsContext, llamaCppProps?: import('./llamacpp-props.js').LlamaCppPropsCheck } & import('./tokenizer-map-resolution.js').MapDeps} [deps]
  * @returns {Promise<ResolvedTokenizer>}
  */
 export async function resolveTokenizer(state, deps = {}) {

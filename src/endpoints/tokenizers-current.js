@@ -14,6 +14,7 @@ import { textCountKey } from '../../public/scripts/text-count-key.js';
 import { chatContext } from '../chat-request.js';
 import { firstMessageState } from '../first-message-state.js';
 import { shownFirstMessages } from '../message-counts.js';
+import { settingsContextOf } from '../settings-reads.js';
 
 export const router = express.Router();
 
@@ -66,11 +67,12 @@ async function trimToTokenLimit(resolved, text, limit, direction, options) {
 /**
  * @param {import('../tokenizer-resolve.js').TokenizerState & { explicitTokenizer?: any }} state
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {{ recount?: boolean }} [options]
+ * @param {{ settingsContext: import('../settings-reads.js').SettingsContext, recount?: boolean }} options
+ *   settingsContext: what settings the tokenizer reads (a custom endpoint's headers) resolve in
  */
-export async function openTokenizer(state, directories, { recount = false } = {}) {
+export async function openTokenizer(state, directories, { settingsContext, recount = false }) {
     const llamaCppProps = createLlamaCppPropsCheck({ reuse: true });
-    const resolved = await resolveTokenizer(state, { directories, llamaCppProps });
+    const resolved = await resolveTokenizer(state, { directories, settingsContext, llamaCppProps });
     const outcome = createTokenizerOutcome();
     /** @type {import('../tokenizer-resolve.js').EncodeWithTokenizerTypeOptions} */
     const options = {
@@ -120,7 +122,7 @@ function currentTokenizerRoute(parse, handle) {
             return response.sendStatus(400);
         }
         try {
-            const opened = await openTokenizer({ ...state, explicitTokenizer }, request.user?.directories, { recount: request.body?.recount === true });
+            const opened = await openTokenizer({ ...state, explicitTokenizer }, request.user?.directories, { settingsContext: request.user ? await settingsContextOf(request.user.directories, { request }) : {}, recount: request.body?.recount === true });
             const { resolved, options, outcome, storedCounter, writeTokenCounts } = opened;
             const result = await handle(input, resolved, options, storedCounter, { request, state, opened });
             const warnings = tokenizerResponseWarnings(state, resolved, outcome);

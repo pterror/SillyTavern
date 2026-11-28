@@ -353,7 +353,7 @@ test('imports a newer bundle file on open', async () => {
 
 test('keeps a character preset and override in its own context', async () => {
     const { userStore } = await import('./user-stores.js');
-    const { readSettingsFor, readUserSettings } = await import('./settings-reads.js');
+    const { readSettingsFor } = await import('./settings-reads.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('levels');
     await openSettingsDocument(directories, 'levels');
@@ -368,7 +368,7 @@ test('keeps a character preset and override in its own context', async () => {
     const read = context => readSettingsFor(directories, context, ['oai_settings.temp_openai', 'oai_settings.top_p_openai', 'oai_settings.preset_settings_openai']);
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6, 'Hot']);
     assert.notEqual(read({ avatar: 'Other.png' })['oai_settings.temp_openai'], 1.9);
-    assert.notEqual(readUserSettings(directories, ['oai_settings.temp_openai'])['oai_settings.temp_openai'], 1.9);
+    assert.notEqual(readSettingsFor(directories, {}, ['oai_settings.temp_openai'])['oai_settings.temp_openai'], 1.9);
 
     await settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true });
     assert.equal(read({ avatar: 'Cara.png' })['oai_settings.temp_openai'], 1.9);
@@ -418,7 +418,7 @@ test('saves to the top level of the context range', async () => {
 
 test('clamps a value to the model limit on read', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
-    const { readSettingsFor, readUserSettings } = await import('./settings-reads.js');
+    const { readSettingsFor } = await import('./settings-reads.js');
     const { rememberModelList } = await import('./model-lists.js');
     const directories = seedUser('limits');
     await openSettingsDocument(directories, 'limits');
@@ -433,7 +433,7 @@ test('clamps a value to the model limit on read', async () => {
     assert.deepEqual(readSettingsFor(directories, {}, paths), { 'oai_settings.openai_max_context': 30000, 'oai_settings.temp_openai': 1.5 });
     assert.equal(document.settings.oai_settings.temp_openai, 1.8);
     assert.equal(await rememberModelList(directories, 'mistralai', [{ id: 'm', max_context_length: 20000, description: 'x' }]), true);
-    assert.equal(readUserSettings(directories, paths)['oai_settings.openai_max_context'], 20000);
+    assert.equal(readSettingsFor(directories, {}, paths)['oai_settings.openai_max_context'], 20000);
     assert.equal(await rememberModelList(directories, 'mistralai', [{ id: 'm', max_context_length: 20000, description: 'y' }]), false);
     assert.equal(document.view({}, { from: 'default', to: 'user' }).settings.oai_settings.openai_max_context, 20000);
     assert.equal(document.settings.oai_settings.openai_max_context, 30000);

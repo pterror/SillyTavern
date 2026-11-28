@@ -24,7 +24,7 @@ import { recentHistoryArea } from '@st/recent-history/server';
 import { VIEW as RECENT_HISTORY_VIEW } from '@st/recent-history/protocol';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
-import { sessionHeaderOf } from './request-session.js';
+import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
 import { References } from './world-info/references.js';
 import { entrySettingsOf, worldbuildingEntryPorts } from './world-info/worldbuilding-entries.js';
 import { entryAsWorld } from './world-info-engine.js';
@@ -39,7 +39,7 @@ import { countWithConnection } from './connection-counts.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
-import { readUserSettings } from './settings-reads.js';
+import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { TYPE } from './library-engine.js';
@@ -298,12 +298,12 @@ export function rememberModelLists(request, response, next) {
 
 /** @type {import('@st/settings/server').Ports} */
 const settingsPorts = {
-    async view(user, owner, range) {
-        const document = settingsDocumentOf(user.directories);
-        if (!document) return { settings: readAllSettings(directoriesOf(user)), sources: {} };
-        return document.view(contextOf(owner), range);
+    async view(context, owner, range) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) return { settings: readAllSettings(directoriesOf(context.user)), sources: {} };
+        return document.view(await settingsContextOf(directoriesOf(context.user), { ...contextOf(owner), tab: context }), range);
     },
-    async write(user, owner, range, entries) {
+    async write({ user }, owner, range, entries) {
         const document = settingsDocumentOf(user.directories);
         if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
         await document.writeAll(contextOf(owner), range, entries);
@@ -316,16 +316,16 @@ const settingsPorts = {
     },
     models: (user, source) => modelListOf(user.directories, source),
     defaults: () => ({ oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }),
-    async viewState(user, session, name) {
+    async viewState({ user, session, device }, name) {
         const document = settingsDocumentOf(user.directories);
         if (!document) return undefined;
-        return document.resolve(await document.placesOf({ session }), [name])[name]?.value;
+        return document.resolve(await document.placesOf({ session, device }), [name])[name]?.value;
     },
-    async setViewState(user, session, name, value) {
+    async setViewState({ user, session, device }, name, value) {
         const document = settingsDocumentOf(user.directories);
         if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
-        const places = await document.placesOf({ session });
-        await document.state(places, name, value, { session, device: null, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
+        const places = await document.placesOf({ session, device });
+        await document.state(places, name, value, { session, device, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
     },
 };
 
@@ -392,12 +392,14 @@ function greetingOf(greeting) {
 const listedCard = (avatar, card) => ({ avatar, ids: card.ids, greetings: card.texts, defaultPosition: card.defaultIndex });
 
 /**
- * @param {User} user
+ * @param {import('@st/server-ui').ViewContext} context
  * @param {import('@st/swipes/protocol').TokenizerState} tokenizer
  */
-async function tokenizerOf(user, tokenizer) {
+async function tokenizerOf(context, tokenizer) {
     const state = readTokenizerState(tokenizer);
-    return state ? openTokenizer(state, directoriesOf(user)) : null;
+    if (!state) return null;
+    const directories = directoriesOf(context.user);
+    return openTokenizer(state, directories, { settingsContext: await settingsContextOf(directories, { tab: context }) });
 }
 
 /**
@@ -476,16 +478,16 @@ const swipesPorts = {
     },
     hash: text => hashGreetingText(text),
     counts: {
-        async stored(user, tokenizer, texts) {
-            const opened = await tokenizerOf(user, tokenizer);
+        async stored(context, tokenizer, texts) {
+            const opened = await tokenizerOf(context, tokenizer);
             const identity = opened ? await opened.identity() : null;
             if (identity === null) return texts.map(() => null);
             return Promise.all(texts.map(text => text === ''
                 ? 0
-                : readCount(directoriesOf(user), identity, tokenKeyHash(TOKEN_KEY_KINDS.TEXT, text)).catch(() => null)));
+                : readCount(directoriesOf(context.user), identity, tokenKeyHash(TOKEN_KEY_KINDS.TEXT, text)).catch(() => null)));
         },
-        async count(user, tokenizer, texts, each) {
-            const opened = await tokenizerOf(user, tokenizer);
+        async count(context, tokenizer, texts, each) {
+            const opened = await tokenizerOf(context, tokenizer);
             if (!opened) {
                 texts.forEach((_, i) => each(i, null));
                 return;
@@ -588,11 +590,14 @@ const activationsPorts = {
 };
 
 /**
- * @param {import('@st/server-ui').User} user
+ * @param {import('@st/server-ui').ViewContext} context
+ * @param {bigint} book
  */
-const referencesOf = async user => new References((await userStore(directoriesOf(user), user.handle)).lib, {
-    defaults: matchDefaultsOf(worldInfoGlobalsOf(readUserSettings(directoriesOf(user), ['world_info_settings']).world_info_settings)),
-});
+const referencesOf = async (context, book) => {
+    const directories = directoriesOf(context.user);
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { tab: context, world: book }), ['world_info_settings']);
+    return new References((await userStore(directories, context.user.handle)).lib, { defaults: matchDefaultsOf(worldInfoGlobalsOf(settings.world_info_settings)) });
+};
 
 /** @param {import('@st/worldbuilding/protocol').OverviewLayout} layout */
 const regionLayout = layout => ({
@@ -865,8 +870,11 @@ const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW] });
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({
     user: context.user,
+    session: context.session,
+    device: context.device,
+    chat: context.chat,
     owner: context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null,
-    range: await settings.tabRange(context.user, context.session),
+    range: await settings.tabRange(context),
 });
 
 /**
@@ -931,7 +939,7 @@ export async function pageNameStyles(request, scope, things, { adding = false } 
     const session = sessionHeaderOf(request);
     const thingIds = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
     if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return nameStyles.nameStylesOf({ user: uiUser(request), session, chat: null }, scope, thingIds, { adding });
+    return nameStyles.nameStylesOf({ user: uiUser(request), session, device: deviceHeaderOf(request), chat: null }, scope, thingIds, { adding });
 }
 
 /**

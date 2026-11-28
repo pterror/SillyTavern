@@ -81,7 +81,7 @@ export async function countWithConnection(directories, settingsContext, texts) {
         return null;
     }
     if (!state) return null;
-    const tokenizer = await openTokenizer(state, directories);
+    const tokenizer = await openTokenizer(state, directories, { settingsContext });
     const counts = await countTextsWith(await tokenizer.storedCounter(), state, texts);
     tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
     const warnings = tokenizerResponseWarnings(state, tokenizer.resolved, tokenizer.outcome);

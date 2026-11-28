@@ -8,8 +8,8 @@ import sanitize from 'sanitize-filename';
 import validateAvatarUrlMiddleware, { forbiddenRegExp } from '../middleware/validateFileName.js';
 import { tryParse } from '../util.js';
 import { triggerAutoSave } from './settings.js';
-import { readAllSettings, writeSettingsKeys } from '../settings-store.js';
-import { readUserSettings, settingsContextOf } from '../settings-reads.js';
+import { readAllSettings } from '../settings-store.js';
+import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
 import { chatTexts, textCounts } from '../text-token-counts.js';
 import { selectedGreeting } from '../tab-views.js';
 import { hashGreetingText } from '../greeting-ops.js';
@@ -25,7 +25,7 @@ import { chatOpenParts } from '../chat-open-parts.js';
 import { countedFirstMessageState, countSent, storedMessageCounts } from '../message-count-service.js';
 import { chatMacroOwner, draftWithMacros, scopeMacroValues, sentMacroValues, storedMessageMacros } from '../message-macros.js';
 import { storedAuthorship } from '../message-authorship.js';
-import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { deviceHeaderOf, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { pageNameStyles, ui, uiUser } from '../ui-wiring.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES, RECENT_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
@@ -375,12 +375,11 @@ function chatOf(request, body = request.body ?? {}) {
  */
 async function recordLastOpened(request, opened) {
     const directories = request.user.directories;
-    const current = readUserSettings(directories, ['active_character', 'active_group']);
     const stored = { active_character: opened.character, active_group: opened.group };
-    if ((current.active_character ?? null) === stored.active_character && (current.active_group ?? null) === stored.active_group) {
-        return stored;
-    }
-    await writeSettingsKeys(directories, stored);
+    const context = await settingsContextOf(directories, { request });
+    const current = readSettingsFor(directories, context, Object.keys(stored));
+    if (Object.entries(stored).every(([name, value]) => (current[name] ?? null) === value)) return stored;
+    for (const [name, value] of Object.entries(stored)) await stateSettingFor(request, name, value);
     triggerAutoSave(request.user.profile.handle, request.user.directories);
     return { ...stored, settings_hash: pageSettingsHash(readAllSettings(directories)) };
 }
@@ -526,7 +525,7 @@ async function openedChatOf(request, response, body) {
     const loaded = at === null ? null : await chats.load({ tree: chat.tree, at, session: chat.session.reader().session });
     const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, chat.session.reader().session);
     const tab = chat.session.reader().session ?? sessionHeaderOf(request);
-    const ui_views = typeof tab === 'string' && tab !== '' ? await ui.showChat(uiUser(request), tab, { tree: String(chat.tree) }) : [];
+    const ui_views = typeof tab === 'string' && tab !== '' ? await ui.showChat(uiUser(request), tab, deviceHeaderOf(request), { tree: String(chat.tree) }) : [];
     const messages = loaded?.messages ?? [];
     const avatar = body.group_id ? null : String(body.avatar_url);
     const shaped = await withPersonMacros(request, chat, messages, body.macro_sources, await shapeSent(request, chat, { messages }));
