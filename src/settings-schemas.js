@@ -1,11 +1,19 @@
 /** The prefix of the settings that say how the page is shown: which tab, drawer or panel is open, a list's filters. */
 export const VIEW_PREFIX = 'view/';
 
-/** @type {Readonly<Record<string, import('./settings-cascade.js').Schema>>} by name prefix, the longest that matches */
+/**
+ * By name: a key ending in `/` is the schema of every name under it, the longest that matches, else a key is one
+ * setting's.
+ * @type {Readonly<Record<string, import('./settings-cascade.js').Schema>>}
+ */
 const SCHEMAS = Object.freeze({
     [VIEW_PREFIX]: Object.freeze({ editsAt: 'first' }),
     'power_user.play_message_sound': Object.freeze({ default: false }),
     'power_user.play_sound_unfocused': Object.freeze({ default: true }),
+    'power_user.auto_swipe': Object.freeze({ default: false }),
+    'power_user.auto_swipe_minimum_length': Object.freeze({ default: 0 }),
+    'power_user.auto_swipe_blacklist': Object.freeze({ default: Object.freeze([]) }),
+    'power_user.auto_swipe_blacklist_threshold': Object.freeze({ default: 2 }),
 });
 
 /**
@@ -13,9 +21,11 @@ const SCHEMAS = Object.freeze({
  * @returns {import('./settings-cascade.js').Schema | undefined}
  */
 export function schemaOf(name) {
-    let found;
-    for (const [prefix, schema] of Object.entries(SCHEMAS)) {
-        if (name.startsWith(prefix) && (found === undefined || prefix.length > found[0].length)) found = [prefix, schema];
+    if (Object.hasOwn(SCHEMAS, name)) return SCHEMAS[name];
+    for (let end = name.lastIndexOf('/'); end !== -1; end = name.lastIndexOf('/', end - 1)) {
+        const prefix = name.slice(0, end + 1);
+        if (Object.hasOwn(SCHEMAS, prefix)) return SCHEMAS[prefix];
+        if (end === 0) break;
     }
-    return found?.[1];
+    return undefined;
 }

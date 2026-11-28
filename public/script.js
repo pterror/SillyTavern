@@ -77,7 +77,7 @@ import {
     resetMovableStyles,
     markCharacterEditorCountsStale,
     applyPowerUserSettings,
-    generatedTextFiltered,
+    autoSwipes,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -3805,7 +3805,7 @@ export class StreamingProcessor {
         if (this.isMessageGone) return;
 
         const isAborted = this.abortController.signal.aborted;
-        if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
+        if (!isAborted && autoSwipes(text)) {
             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
         await finishStreamedReplyPersistence({ reply: this.reply, shown: () => !this.isMessageGone });
