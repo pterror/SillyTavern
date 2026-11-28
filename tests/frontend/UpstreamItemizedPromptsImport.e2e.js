@@ -35,14 +35,16 @@ test.describe('upstream itemized-prompts import', () => {
         const left = await page.evaluate(async ({ chatId }) => {
             const { localforage } = await import('/lib.js');
             const storage = localforage.createInstance({ name: 'SillyTavern_Prompts' });
+            const { importUpstreamItemizedPrompts } = await import('/scripts/itemized-prompts.js');
             await storage.setItem(chatId, [
                 { mesId: 0, rawPrompt: 'prompt for the greeting' },
                 { mesId: 2, rawPrompt: 'prompt for the reply' },
                 { mesId: 7, rawPrompt: 'past the end' },
             ]);
+            // The page's own import, which starts once it is ready, may come between the writes
+            const onReady = importUpstreamItemizedPrompts();
             await storage.setItem('No such chat', [{ mesId: 0, rawPrompt: 'orphan' }]);
-            const { importUpstreamItemizedPrompts } = await import('/scripts/itemized-prompts.js');
-            await importUpstreamItemizedPrompts();
+            await Promise.all([onReady, importUpstreamItemizedPrompts()]);
             return { chat: await storage.getItem(chatId), orphan: await storage.getItem('No such chat') };
         }, { chatId: CHAT });
         expect(left.chat).toEqual([{ mesId: 7, rawPrompt: 'past the end' }]);
@@ -51,6 +53,7 @@ test.describe('upstream itemized-prompts import', () => {
         const warning = page.locator('#toast-container .toast-warning', { hasText: 'itemized' });
         await expect(warning).toContainText('No such chat', { timeout: 10000 });
         await expect(warning).toContainText(`${CHAT}, message 7`);
+        await expect(warning).toHaveCount(1);
 
         const stored = await page.evaluate(async ({ avatar, chat }) => {
             // @ts-ignore

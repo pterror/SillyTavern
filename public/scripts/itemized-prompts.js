@@ -275,7 +275,23 @@ const UPSTREAM_BATCH_CHATS = 200;
 const UPSTREAM_BATCH_BYTES = 4 * 1024 * 1024;
 const UPSTREAM_WARNED_KEY = 'itemized_prompts_upstream_left_out';
 
-export async function importUpstreamItemizedPrompts() {
+/** @type {Promise<void>} the import running, which the next waits for */
+let importingUpstream = Promise.resolve();
+
+/** @type {JQuery<HTMLElement> | null} the warning of what the last import left out, while it shows */
+let leftOutWarning = null;
+
+/**
+ * Imports upstream's itemized prompts this browser holds, once any import already running is done, and warns about
+ * what is left out: the warning shown is the last import's.
+ * @returns {Promise<void>}
+ */
+export function importUpstreamItemizedPrompts() {
+    importingUpstream = importingUpstream.then(importUpstreamNow, importUpstreamNow);
+    return importingUpstream;
+}
+
+async function importUpstreamNow() {
     const storage = localforage.createInstance({ name: UPSTREAM_STORE });
     /** @type {{ chat_id: string, entries: object[] }[]} */
     const chats = [];
@@ -330,13 +346,20 @@ export async function importUpstreamItemizedPrompts() {
     await send();
     if (!leftOut.length) {
         localStorage.removeItem(UPSTREAM_WARNED_KEY);
+        if (leftOutWarning) toastr.clear(leftOutWarning);
+        leftOutWarning = null;
         return;
     }
     const text = leftOut.join('\n');
     console.warn(`[itemized-prompts] upstream itemized prompts not imported:\n${text}`);
     if (localStorage.getItem(UPSTREAM_WARNED_KEY) === text) return;
     localStorage.setItem(UPSTREAM_WARNED_KEY, text);
-    toastr.warning(leftOut.map(line => escapeHtml(line)).join('<br>'), t`Some of upstream's itemized prompts weren't imported`, {
+    const lines = leftOut.map(line => escapeHtml(line)).join('<br>');
+    if (leftOutWarning?.[0]?.isConnected) {
+        leftOutWarning.find('.toast-message').html(lines);
+        return;
+    }
+    leftOutWarning = toastr.warning(lines, t`Some of upstream's itemized prompts weren't imported`, {
         escapeHtml: false, timeOut: 0, extendedTimeOut: 0, closeButton: true,
     });
 }

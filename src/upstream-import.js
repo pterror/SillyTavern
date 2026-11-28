@@ -418,3 +418,25 @@ function messageOf(err) {
 export async function upstreamImportSettled(directories) {
     await running.get(path.resolve(directories.root))?.catch(() => {});
 }
+
+/** @type {Map<string, Promise<void>>} by account folder, the import of its upstream data the server is to make */
+const expected = new Map();
+
+/**
+ * The server is to import the upstream data of the account at `root` (`resumeUpstreamImport`), which is done, or
+ * found not needed or failed, once `done` settles.
+ * @param {string} root
+ * @param {Promise<unknown>} done
+ */
+export function expectUpstreamImport(root, done) {
+    expected.set(path.resolve(root), done.then(() => {}, () => {}));
+}
+
+/**
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @returns {Promise<void>} once the account's upstream data the server is to import is imported, so what refers to it
+ *   (upstream's itemized prompts) finds it
+ */
+export async function upstreamDataImported(directories) {
+    await expected.get(path.resolve(directories.root));
+}

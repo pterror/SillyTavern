@@ -4,6 +4,7 @@ import { readTokenizerState } from '../connection-state-header.js';
 import { describeTokenizer } from '../tokenizer-resolve.js';
 import { openTokenizer } from './tokenizers-current.js';
 import { importUpstreamItemizations } from '../upstream-itemizations.js';
+import { upstreamDataImported } from '../upstream-import.js';
 import { requestStore } from '../user-stores.js';
 
 export const router = express.Router();
@@ -39,6 +40,7 @@ router.post('/import-upstream', async function (request, response) {
         for (const c of chats) {
             if (!isPlainObject(c) || typeof c.chat_id !== 'string' || c.chat_id === '' || !Array.isArray(c.entries)) return response.sendStatus(400);
         }
+        await upstreamDataImported(request.user.directories);
         const tokenizer = await openTokenizer(state, request.user.directories);
         const counter = await tokenizer.storedCounter();
         const results = await importUpstreamItemizations(await requestStore(request), request.user.directories.root, chats, {
