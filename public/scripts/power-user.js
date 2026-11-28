@@ -101,7 +101,6 @@ const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
 const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
 const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
 const HOLD_SHOWS_KEYS = 'power_user.hotkey_overlay';
-const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
 const AUX_FIELD = 'power_user.aux_field';
 const SHOW_AVATAR_FILENAMES = 'power_user.show_card_avatar_urls';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
@@ -275,6 +274,7 @@ export const power_user = {
     prefer_character_jailbreak: true,
     trim_spaces: true,
     world_import_dialog: true,
+    editor_toolbar: [],
     /** The person's own bindings of the page's commands, by command id */
     keybindings: {},
     tag_import_setting: tag_import_setting.ASK,
@@ -2920,12 +2920,6 @@ export function auxiliaryField() {
 /** @returns {boolean} whether the character list shows each card's file name */
 export function showsAvatarFilenames() {
     return pageBoolean(SHOW_AVATAR_FILENAMES, false);
-}
-
-/** @returns {string[]} the commands put on a text editor's toolbar, in order; with none it holds every formatting command */
-export function editorToolbar() {
-    const buttons = viewState(EDITOR_TOOLBAR, []);
-    return Array.isArray(buttons) ? buttons.map(String) : [];
 }
 
 /** @returns {boolean} whether the keys inserting Markdown formatting are on */
