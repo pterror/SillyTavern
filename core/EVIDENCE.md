@@ -22,6 +22,33 @@ sessions; `cx-…` are Codex sessions.
 
 ## 1. Requirements
 
+### 1.0 The roots
+
+What everything below must follow from. The owner's words, 2026-09-30 (`2206`):
+
+- **A. Meaning, not words.** "crescent v2's purely semantic architecture"; "words are an intent bottleneck by merit of
+  being ambiguous". What is stored and composed is meaning, with identity by id, never by name or text.
+- **B. Zero core; everything is composable**, with the open-sets rule ("missing the open sets rule no?"): nothing is
+  privileged, every part replaceable, no set closed. "App nodes zero core" (`6a1b` 11-14).
+- **C. No free decisions**: "semantic edits are O(1) decisions", "O(1) in the number of 'decisions'". Every choice the
+  system makes for the person is either derived or the person's, and one intended change is one edit.
+- **D. A surface with infinite bandwidth for intent, which each user builds**: "each user building their own makes the
+  theoretical ceiling arbitrarily high". The aim is "to allow users to build any app trivially".
+
+And the bar the result is judged by: R1.
+
+The numbered items below are not independent axioms ("many axioms = wrong"). Each either follows from the roots and
+the bar, or is a standing decision of the owner's that the roots don't settle:
+
+| Follows from | Items |
+|---|---|
+| A (meaning, identity by id) | R4, R8, R19–R24, R28, R45, R51, R52 |
+| B (zero core, composable, open sets) | R6, R12, R13, R14, R16, R17, R30, R43, R46, R50, R53, R54 |
+| C (no free decisions) | R33, R35 |
+| D (intent bandwidth) | R42 |
+| R1's bar (modular, DIP, general, no debt, extensible) | R3, R5, R7, R11, R25, R26, R27, R31, R37 |
+| Standing decisions (process, platform, product) | R2, R9, R10, R15, R18, R29, R32, R34, R36, R38–R41, R44, R47, R48, R49 |
+
 These are what the core must satisfy. They are derived from the owner's statements; where the docs say something
 different, the owner's answer or the plan's derivation is in §3.
 
