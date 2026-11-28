@@ -16,6 +16,19 @@ Composing costs nothing: parts placed in the same runner call each other directl
 where the composition puts one, and values cross without encoding wherever both sides can share them. Nothing costs per
 item, per row or per boot; memory is bounded independent of corpus size; nothing runs at idle.
 
+## Code, libraries, the API
+
+- Everything is code, and every part is a library: it stands alone, is general, and is useful to any program that
+  needs what it does. No library is designed for the app or named for one of its features, and none needs another
+  library to be useful; a feature of the app is a use of general libraries.
+- Everything is hackable: any piece of any program can be replaced, wrapped or read by the person running it.
+- A library's API is its code: its exports, their names and their types. The API is the mental model: what a person
+  thinks in is what the API offers. Anything else that presents the API (a command line, HTTP, a UI) is derived from
+  that code, never a second declaration of it.
+- The UI is a projection of the API: layouts its author builds from interact's widgets, bound to the API's values and
+  operations, with no logic or state of the UI's own.
+- The libraries together are a headless engine usable by any program, a game included, and scale to 10¹⁰–10¹³ items.
+
 ## Terms
 
 - **Part**: code that runs holding a set of references and exports functions. A **package** is one or more parts plus
@@ -24,13 +37,13 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
 - **Reference**: an unforgeable handle to an export of a part. Holding one is the only authority there is; there
   is no lookup by name; a narrower reference can be made from a wider one, never the other way; revoking one revokes
   every reference narrowed from it.
-- **Runner**: a part that runs other parts (LuaJIT, wasm, JavaScript, a native process). Which runner runs a part is
-  set by the composition.
+- **Runner**: a part that runs other parts. Which runner runs a part is set by the composition.
 - **Starter**: the part the operating system or the browser runs. It holds what the process was given (files,
   sockets, the clock, processes; in a browser the display, input, audio, the GPU) as references and runs a
   composition. A different starter is a different process model.
-- **Composition**: data saying which parts exist, which runner runs each, what each is handed, and how parts
-  connect. There is no resolver, registry or container: what a part is handed is an edge in the data.
+- **Composition**: code that builds a program from parts: each part is handed what it needs as arguments and returns
+  what it offers. There is no resolver, registry, container or interpreter, and no central list of parts; a
+  composition is built from smaller compositions the same way.
 
 ## How a part runs
 
@@ -43,36 +56,35 @@ tick clock, seeded randomness), so a simulation replays too.
 What a runner guarantees for the parts it runs:
 
 - **Reach**: a part reaches nothing but its references. Its environment is built from an allow-list of names, never by
-  removing names from a full one. In LuaJIT that excludes, among others, `getfenv`, `setfenv`, `load`, `loadstring`,
-  `string.dump`, `newproxy`, `collectgarbage`, `jit`, `ffi`, `debug`, `io`, `os`, `package` and bytecode, and nothing
-  handed to a part carries a metatable (crescent `lib/sandbox/init.lua` closes each). `require` loads code from the
-  part's own package only; that code holds no references.
-- **Budgets**: checks the runner inserts into the code at load; hooks don't fire reliably in LuaJIT's compiled traces.
-  A loop is charged once at its entry from its bounds, a check per pass only for `while` loops and recursion; a
-  built-in whose cost is set by its argument (`string.rep`, `table.concat`, padding, joins) is charged by its size.
-- **Failure and memory**: each install gets its own instance (a Lua state, an isolate, a wasm instance, a process),
-  the unit of memory accounting and of failure.
-- **Speed**: as fast as the runtime allows; Lua on the server is LuaJIT, on the page compiled to JavaScript within 2×
-  of LuaJIT; pure computation libraries are wasm.
+  removing names from a full one; nothing that reaches outside (reflection, code loading from strings or bytecode,
+  native interfaces, the runtime's own internals, I/O) is on it, and nothing handed to a part exposes a way around it.
+  Loading code reads from the part's own package only; that code holds no references.
+- **Budgets**: checks the runner inserts into the code at load, so they hold in compiled code too. A loop is charged
+  once at its entry from its bounds, a check per pass only where its bounds aren't known; a built-in whose cost is set
+  by its argument is charged by its size.
+- **Failure and memory**: each install gets its own instance, the unit of memory accounting and of failure.
+- **Speed**: as fast as the runtime allows.
 - **Threads**: a part can be placed on its own thread or worker; calls between threads pass immutable values by
   sharing and byte buffers by transfer.
 
 Everything runs native first with a wasm fallback, on every platform including mobile.
 
-## The parts the app is composed of
+## Libraries
 
-Parts like any other. The app uses all of them; another program uses what it needs.
+Each is a library like any other, used by whatever program needs it.
 
 ### Grant
 
 Mints narrowed references from the ones it was handed. What an install needs comes from its manifest; each need says
 whether its part runs without it, and why, in its own words, shown apart from grant's text. A refused optional need
-arrives as absent; a refused required one refuses the launch, naming it. The person's review can narrow any need;
-decisions are kept by package hash, so an update asks only about what is new or wider; nothing is granted without the
-person's answer; no preset ships, and presets and first-match rules are written only from grant's own screens. The
-text saying what a grant allows is generated by the part that mints the reference. The review, revoking and secret
-entry are drawn where no other part's display reaches (the page's modal, a terminal for a command-line program). An
-admin's own grant is the ceiling for the users they admin.
+arrives as absent; a refused required one refuses the launch, naming it. An install whose needs the person's rules
+already allow runs without asking. Otherwise grant asks, offering to install, or to install and allow every package
+with these needs from now on; the second shows that rule's conditions, editable. The person can always review and
+approve by hand instead, and narrow any need. Nothing is granted without the person's answer or a rule the person
+made; no preset or rule ships, and rules are written only from grant's own screens. The text saying what a grant
+allows is generated by the part that mints the reference. The review, revoking and secret entry are drawn where no
+other part's display reaches (the page's modal, a terminal for a command-line program). An admin's own grant is the
+ceiling for the users they admin.
 
 ### Engine
 
@@ -80,7 +92,8 @@ Storage in Rust, our own. It appends opaque records to a log in group commits, g
 keeps a sorted keyspace of derived entries whose values can be folded on read (counts, maxima, maps). It checksums
 every record and block and verifies them on read, recovers from crashes and torn writes, cleans the log, scrubs in
 the background, backs up page by page, takes a lock so one process opens a store, encrypts at rest when the user turns
-it on, and keeps memory bounded by constants. One write path serves every batch size.
+it on, and keeps memory bounded by constants. One write path serves every batch size. It is a headless library with a
+C ABI and a wasm build, embeddable by any program.
 
 ### Store
 
@@ -116,9 +129,9 @@ value; a value can expire or be evictable. One on the server, one per page devic
 
 A user is the principal everything is owned by and charged to, with credentials checked by methods handed in. What
 users share is shared by scope; quotas are charged per reference; deleting a user drops what is theirs. Nothing
-assumes a single user or tab: a chat two users' scopes include is multiplayer. A device is a random UUID; a session is
-what one tab shows and states, server state, independent per tab, reused per device, and it follows its tab when
-another tab or device takes it over.
+assumes a single user or tab: what two users' scopes both include, both see live. A device is a random UUID; a
+session is what one tab shows and states, server state, independent per tab, reused per device, and it follows its
+tab when another tab or device takes it over.
 
 ### Net, files, clock and the rest
 
@@ -130,11 +143,11 @@ picked files, notifications. Tools and scripts run on the server; only what need
 
 ### Wire
 
-A part's operations (exports a person's or a program's action invokes) are a resource-oriented HTTP API; a command
-line, a script or another part holding a reference calls the same exports directly.
+A part's operations (exports a person's or a program's action invokes) are a resource-oriented HTTP API derived from
+its code; a command line, a script or another part holding a reference calls the same exports directly.
 
-- **Routes**: declared in the composition, one per operation, never a combined dispatch; two on one path refused; a
-  route the session holds no reference to answers 404.
+- **Routes**: one per operation, never a combined dispatch; two on one path refused; a route the session holds no
+  reference to answers 404.
 - **Requests** carry what the person did and the state it was done on, never state or values the server computes; a
   stale precondition answers 409 or 412, invalid input 422, a creation 201 with `Location`. ETags are content ids or
   positions; `/content/{id}` is immutable. Identity is always an id, never display text.
@@ -150,10 +163,9 @@ line, a script or another part holding a reference calls the same exports direct
 ### Page
 
 - **Runner**: page parts run in a worker inside an opaque-origin frame that can't reach the network, in a realm locked
-  down once (SES's `lockdown()`), so calls between parts are direct calls. Parts are compiled at install: Lua in
-  LuaJIT's dialect without FFI; JavaScript with every free name on the allow-list, receiving its built-ins and
-  references as parameters, computed keys guarded. Wasm runs with fuel. Crescent's `lib/lua2ts` is prior art and test
-  material for the compiler.
+  down once (SES's `lockdown()`), so calls between parts are direct calls. Parts are compiled at install so that every
+  free name is on the allow-list and their built-ins and references arrive as parameters, computed keys guarded. Wasm
+  runs with fuel.
 - **Display**: parts draw through it, never the DOM. interact's widgets are its vocabulary, as they are; a gap is fixed
   in interact. One rich-text constructor takes HTML or markdown and sanitizes it; any other element takes plain text; a
   framed area, in its own opaque origin with no network, holds only what needs a DOM library not adapted to it.
@@ -163,15 +175,11 @@ line, a script or another part holding a reference calls the same exports direct
 - **Offline**: cached views are shown as not current; actions are held and sent in order on reconnect, each with its
   precondition. The page is never an authority.
 
-### The app's composition
+## The app
 
-A part interprets the app's composition: a graph whose nodes are parts, needs, calls, steps, routes, views and every
-element drawn. A card, an extension and the app's own package each contribute a piece of the graph and transforms of
-it (insert, wrap, replace, remove, connect), matched by what nodes are; no predefined slots, no hooks. Order by the
-after/before conditions each declares, the person's rules first; a cycle refuses the composition and names each
-constraint and who made it; a tie goes by name and is listed. Scope is a condition the person can change at any level
-of the settings cascade. Every composition can be explained. A shared card carries the packages it depends on, by
-hash. Every removable feature installs from a catalogue of official packages.
+The app is a composition like any other program, of the same libraries any program can use. A card, an extension or
+the person changes it by replacing or wrapping any piece of it, at any depth. A shared card carries the packages it
+depends on, by hash. Every removable feature installs from a catalogue of packages.
 
 ## Why this meets the criteria
 
@@ -181,29 +189,17 @@ hash. Every removable feature installs from a catalogue of official packages.
   runner, a tick clock, a graphics surface, input and audio, deterministic through what it holds.
 - **Modular, DIP**: each part depends on interfaces it defines; a dependency between parts is a reference.
 - **Zero tech debt**: one write path, one query language, one history mechanism, one sender per session, one way to
-  draw; no existing code carried over unless it meets these rules (EVIDENCE, Existing code).
+  draw; no existing code carried over unless it meets these rules.
 
 ## Build order
 
-Each milestone ends with its tests passing on toy parts, never the app's; logic tested without a browser; suites
-under a minute.
-
-1. References and the LuaJIT runner: each escape above tested; cancellation trees; inserted budgets; replay.
-2. Store model, in memory: the suite every store must pass.
-3. Engine changes: stable positions, checksummed reads, one write path, per-run filters, compression, a space bound,
-   scrubbing, backups, the lock, encryption, a search index layout without its write amplification.
-4. Lua-to-JavaScript compiler: LuaJIT's test suite, within 2× of LuaJIT.
-5. A command-line starter, grant and net: a toy package runs from its manifest, its needs reviewed at a terminal;
-   narrowing can't be escaped; secrets can't be read back.
-6. The app's composition: every transform kind, refusals and explanations.
-7. Store on the engine: the store model's suite under fault injection and simulation. After 2 and 3.
-8. Wire: nothing resent across answers, pushes, reconnects and restarts, under simulated loss and latency. After 2, 6.
-9. Page: toy page parts draw toy views; offline and reconnect. After 4 and 8.
-10. Users: two users in one store see only their scopes; sessions reused. After 5 and 7.
-11. Integration: the app starts with each part removed in turn; then chat rebuilt, its old code deleted.
+Libraries stand alone, so each is built and finished on its own. A library is done when it meets its requirements in
+real use and at the scale above; old code is deleted once nothing uses it.
 
 ## Not settled by the requirements
 
 - How a native part is isolated where the OS offers no sandbox (the review saying it holds what its process holds is
   the fallback).
-- What keeps the store nodes of every tab and device ever seen from piling up (state-model, open).
+- What keeps the store nodes of every tab and device ever seen from piling up.
+- How changes from several cards, extensions and the person's own code to the same piece are ordered, and how the
+  result is shown and explained.

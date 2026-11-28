@@ -27,16 +27,16 @@
 - Shared code lives in the page's folder: `src/` imports `public/scripts/hash-utils.js`. Code both sides use belongs in
   a shared package.
 - The whole codebase: about 260k lines against the 30k goal (not a hard budget), and the issues here share one cause, no coherent architecture under the upstream-derived page. A
-  top-down rewrite: the architecture first (`docs/design/state-model.md`; the page shell on interact), then each area
+  top-down rewrite: the architecture first (`core/PLAN.md`), then each area
   rebuilt into it, its old code deleted in the same change.
 - Solid migration: the prompt manager's list, footer and ordering controls next. Global prompt boxes keep textarea
   reads and writes, and character info keeps hidden textareas, as compatibility boundaries.
-- Overview updates slowing with scroll wait for the state model's store watch.
-- Accounts, redesigned after the state model, not ported (`docs/design/state-model.md`, Accounts).
+- Overview updates slowing with scroll wait for the store watch (`core/PLAN.md`).
+- Accounts, redesigned, not ported (`core/PLAN.md`, Users).
 - Store integrity in the engine: background scrubbing, page-level backup and restore, and repair of a damaged block on
   read are missing; there is no blob store with content hashes, pins and per-account charges.
 - Fold in the SillyTavern-CharacterLibrary extension, without its custom protocol: first an
-  inventory of everything it does, from its code, as input to the state model, then a module on the new core.
+  inventory of everything it does, from its code, as input to the architecture, then built from its libraries.
 
 ## Upstream
 
