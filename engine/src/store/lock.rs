@@ -29,6 +29,14 @@ impl DirLock {
         DirLock::lock(dir)
     }
 
+    /// Locks the store in `dir`, which must be one: creates nothing
+    pub fn take_existing(dir: &Path) -> StoreResult<DirLock> {
+        if !dir.join(LOCK_FILE).exists() {
+            return Err(StoreError::Rejected(format!("{} holds no store", dir.display())));
+        }
+        DirLock::lock(dir)
+    }
+
     #[cfg(not(target_family = "wasm"))]
     fn lock(dir: &Path) -> StoreResult<DirLock> {
         let path = dir.join(LOCK_FILE);

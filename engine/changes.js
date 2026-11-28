@@ -39,6 +39,7 @@ export function withConflicts(binding) {
         ...binding,
         Store: {
             open: async (/** @type {string} */ dir) => throwingConflicts(await binding.Store.open(dir)),
+            openReadOnly: async (/** @type {string} */ dir) => throwingConflicts(await binding.Store.openReadOnly(dir)),
             openSync: (/** @type {string} */ dir) => throwingConflicts(binding.Store.openSync(dir)),
         },
     };
