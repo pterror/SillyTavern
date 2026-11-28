@@ -4,6 +4,8 @@ export const VIEW_PREFIX = 'view/';
 /** @type {Readonly<Record<string, import('./settings-cascade.js').Schema>>} by name prefix, the longest that matches */
 const SCHEMAS = Object.freeze({
     [VIEW_PREFIX]: Object.freeze({ editsAt: 'first' }),
+    'power_user.play_message_sound': Object.freeze({ default: false }),
+    'power_user.play_sound_unfocused': Object.freeze({ default: true }),
 });
 
 /**

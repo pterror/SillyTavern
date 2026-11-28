@@ -77,6 +77,10 @@ import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-c
 import { storyStringWithAnchors } from './story-string-anchors.js';
 import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, attachActions, newUi, newUiStarted } from './new-ui-page.js';
+import { setViewState, viewState, watchViewState } from './view-state.js';
+
+const MESSAGE_SOUND = 'power_user.play_message_sound';
+const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -151,8 +155,6 @@ export const power_user = {
     chat_width: 50,
     chat_width_max: 120,
     show_card_avatar_urls: false,
-    play_message_sound: false,
-    play_sound_unfocused: true,
     auto_save_msg_edits: false,
     media_volume: 50,
     media_autoplay: false,
@@ -521,11 +523,11 @@ const setHotswapsDebounced = debounce(renderHotswap);
  * @returns {void}
  */
 export function playMessageSound({ force } = {}) {
-    if (!power_user.play_message_sound && !force) {
+    if (!viewState(MESSAGE_SOUND, false) && !force) {
         return;
     }
 
-    if (power_user.play_sound_unfocused && browser_has_focus && !force) {
+    if (viewState(MESSAGE_SOUND_UNFOCUSED, true) && browser_has_focus && !force) {
         return;
     }
 
@@ -1817,8 +1819,8 @@ export async function loadPowerUserSettings(settings, data) {
     $('#auto_continue_enabled').prop('checked', power_user.auto_continue.enabled);
     $('#auto_continue_allow_chat_completions').prop('checked', power_user.auto_continue.allow_chat_completions);
     $('#auto_continue_target_length').val(power_user.auto_continue.target_length);
-    $('#play_message_sound').prop('checked', power_user.play_message_sound);
-    $('#play_sound_unfocused').prop('checked', power_user.play_sound_unfocused);
+    $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
+    $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
     $('#show_card_avatar_urls').prop('checked', power_user.show_card_avatar_urls);
     $('#auto_save_msg_edits').prop('checked', power_user.auto_save_msg_edits);
     $('#media_volume').val(power_user.media_volume);
@@ -3308,14 +3310,14 @@ jQuery(() => {
     });
 
     $('#play_message_sound').on('input', function () {
-        power_user.play_message_sound = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.play_message_sound');
+        setViewState(MESSAGE_SOUND, !!$(this).prop('checked'));
     });
+    watchViewState(MESSAGE_SOUND, value => $('#play_message_sound').prop('checked', value === true));
 
     $('#play_sound_unfocused').on('input', function () {
-        power_user.play_sound_unfocused = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.play_sound_unfocused');
+        setViewState(MESSAGE_SOUND_UNFOCUSED, !!$(this).prop('checked'));
     });
+    watchViewState(MESSAGE_SOUND_UNFOCUSED, value => $('#play_sound_unfocused').prop('checked', value !== false));
 
     $('#media_volume').on('input', function () {
         power_user.media_volume = Math.max(0, Math.min(100, Number($(this).val()) || 0));

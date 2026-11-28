@@ -1,11 +1,12 @@
 import { FIELDS, SERVER_FAMILIES } from '@st/settings/protocol';
 import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
+import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVER_FAMILIES.includes(field.family)).map(field => field.path)];
 
 // Settings only the server's own actions change, never a save from the page: the worlds used in every chat.
 const SERVER_WRITTEN_PATHS = ['world_info_settings.world_info'];
-const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS];
+const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS];
 
 /**
  * @param {Record<string, any>} settings

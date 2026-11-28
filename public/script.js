@@ -238,6 +238,7 @@ import { initReasoning, PromptReasoning, ReasoningHandler, updateReasoningUI } f
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { refreshViewState, setViewState, takeViewState, viewState, viewStorage } from './scripts/view-state.js';
+import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
 import { initDevices } from './scripts/devices.js';
@@ -5689,7 +5690,7 @@ function settingsPayload() {
  */
 function savedForm(payload) {
     const saved = JSON.parse(JSON.stringify(payload));
-    for (const path of SERVER_OWNED) {
+    for (const path of [...SERVER_OWNED, ...PAGE_SETTINGS]) {
         const dot = path.lastIndexOf('.');
         const parent = getAtPath(saved, path.slice(0, dot));
         if (parent !== null && typeof parent === 'object') delete parent[path.slice(dot + 1)];
