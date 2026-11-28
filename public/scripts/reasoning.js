@@ -14,7 +14,7 @@ import { getCurrentLocale, t, translate } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
 import { getChatCompletionModel } from './chat-completion-settings.js';
 import { Popup } from './popup.js';
-import { performFuzzySearch, power_user } from './power-user.js';
+import { performFuzzySearch, power_user, streamFadesIn } from './power-user.js';
 import { getPresetManager } from './preset-manager.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
@@ -443,7 +443,7 @@ export class ReasoningHandler {
         const hasReasoningContent = Boolean(reasoning.trim());
         setDatasetProperty(this.messageReasoningDetailsDom, 'hasContent', hasReasoningContent ? 'true' : null);
         showReasoningText(this.messageReasoningContentDom, chat[messageId], reasoning, {
-            fade: Boolean(power_user.stream_fade_in) && this.state === ReasoningState.Thinking,
+            fade: streamFadesIn() && this.state === ReasoningState.Thinking,
         });
 
         /** @type {HTMLElement} */

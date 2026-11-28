@@ -45,7 +45,7 @@ test.describe('streamed reply', () => {
                 // @ts-ignore
                 const context = stTest.context();
                 context.textCompletionSettings.streaming = true;
-                context.powerUserSettings.stream_fade_in = true;
+                (await import('/scripts/view-state.js')).setViewState('power_user.stream_fade_in', true);
                 await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
             });
 

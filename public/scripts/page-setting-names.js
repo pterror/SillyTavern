@@ -17,4 +17,7 @@ const MEDIA = Object.freeze(['power_user.media_volume', 'power_user.media_autopl
 /** Whether media from other sites is shown: everywhere, and for the characters and groups listed. */
 const EXTERNAL_MEDIA = Object.freeze(['power_user.forbid_external_media', 'power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides']);
 
-export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA]);
+/** How a streamed reply is drawn: how often, smoothly, and fading in. */
+const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed', 'power_user.stream_fade_in']);
+
+export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING]);
