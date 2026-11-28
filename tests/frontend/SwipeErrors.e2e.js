@@ -125,6 +125,24 @@ async function swipeTo(page, mesId, swipeId, { responds = true } = {}) {
     return response ? { status: response.status(), body: await response.json().catch(() => null) } : null;
 }
 
+/**
+ * Swipes message `mesId` left or right, and answers the request the move sent and the server's answer to it
+ * @param {import('@playwright/test').Page} page
+ * @param {number} mesId
+ * @param {'before' | 'after'} side
+ */
+async function swipeSide(page, mesId, side) {
+    const switchReply = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/message/select', { timeout: 10000 });
+    await page.evaluate(async ({ mesId, side }) => {
+        const { swipe } = await import('/script.js');
+        const { SWIPE_DIRECTION } = await import('/scripts/constants.js');
+        await swipe(null, side === 'after' ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { forceMesId: mesId });
+    }, { mesId, side });
+    const response = await switchReply;
+    await expect.poll(() => page.evaluate(async () => (await import('/scripts/node-navigation.js')).movesUnconfirmed())).toBe(false);
+    return { sent: response.request().postDataJSON(), status: response.status(), body: await response.json().catch(() => null) };
+}
+
 /** @param {{ status: number, body: unknown }} switchReply */
 const describeReply = switchReply => (switchReply.status === 200 ? '200' : `${switchReply.status} ${JSON.stringify(switchReply.body)}`);
 
@@ -167,7 +185,7 @@ test.describe('swipe switch errors', () => {
         await expect(notSaved(page)).toHaveCount(0);
     });
 
-    test('says a greeting deleted in another tab is no longer there', async ({ page }) => {
+    test('goes to the greeting now beside the one shown after another tab deleted one', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'Gone', g);
         await openCharacter(page, avatar);
@@ -175,10 +193,11 @@ test.describe('swipe switch errors', () => {
         expect(describeReply(await post(other, '/api/characters/greetings/delete', { avatar_url: avatar, greeting_id: 2, expected_hash: hashGreetingText(g[2]) }))).toBe('200');
         await other.close();
 
-        const switchReply = await swipeTo(page, 0, 2);
-        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
-        await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted. The message is back as it was.');
-        expect((await messageAndSwipe(page, 0)).mes).toBe(g[0]);
+        const switchReply = await swipeSide(page, 0, 'before');
+        expect(switchReply.sent.beside).toEqual({ of: { greeting_id: 0, avatar }, side: 'before' });
+        expect(switchReply.status).toBe(200);
+        await expect.poll(() => messageAndSwipe(page, 0)).toEqual({ mes: g[1], swipe_id: 1 });
+        await expect(notSaved(page)).toHaveCount(0);
     });
 
     test('shows a greeting as another tab edited it', async ({ page }) => {
@@ -195,7 +214,7 @@ test.describe('swipe switch errors', () => {
         await expect(notSaved(page)).toHaveCount(0);
     });
 
-    test('says the greeting of a member removed in another tab is no longer there', async ({ page }) => {
+    test('says the greeting of a member removed in another tab is no longer beside the one shown', async ({ page }) => {
         const ann = await createCharacter(page, 'MemberAnn', ['Ann']);
         const bo = await createCharacter(page, 'MemberBo', ['Bo']);
         const groupId = await openNewGroup(page, [ann, bo]);
@@ -203,12 +222,15 @@ test.describe('swipe switch errors', () => {
         expect(describeReply(await post(other, '/api/groups/members', { id: groupId, op: 'remove', avatar: bo }))).toBe('200');
         await other.close();
 
-        const switchReply = await swipeTo(page, 0, 1);
-        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
-        await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted. The message is back as it was.');
+        const switchReply = await swipeSide(page, 0, 'after');
+        expect(switchReply.sent.beside).toEqual({ of: { greeting_id: 0, avatar: ann }, side: 'after' });
+        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'no sibling' } });
+        await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted elsewhere. The chat is shown as it is now.');
+        expect(await messageAndSwipe(page, 0)).toEqual({ mes: 'Ann', swipe_id: 0 });
+        await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toHaveText('1\u200b/\u200b1');
     });
 
-    test('shows the swipe now at a place after another tab deleted the one there', async ({ page }) => {
+    test('says the swipe a move was made from was deleted in another tab, and shows the chat as it is now', async ({ page }) => {
         const avatar = await createCharacter(page, 'ReplyGone', ['Hello']);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
@@ -217,24 +239,23 @@ test.describe('swipe switch errors', () => {
             await run('/send hi');
             await run('/sendas name={{char}} first');
             await run('/addswipe switch=true second');
+            await run('/addswipe switch=true third');
         });
-        await expect.poll(() => messageAndSwipe(page, 2)).toEqual({ mes: 'second', swipe_id: 1 });
-        const first = await page.evaluate(async () => {
-            // @ts-ignore
-            const context = stTest.context();
-            const response = await fetch('/api/chats/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: context.chat[2].node_id }) });
-            return (await response.json()).swipes[0].node_id;
-        });
+        await expect.poll(() => messageAndSwipe(page, 2)).toEqual({ mes: 'third', swipe_id: 2 });
+        const third = await page.evaluate(() => stTest.context().chat[2].node_id);
         const other = await otherTab(page);
-        const deleted = await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, preview: true });
+        const deleted = await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: third, preview: true });
         expect(deleted.status).toBe(200);
-        expect(describeReply(await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, confirm: deleted.body.confirm }))).toBe('200');
+        expect(describeReply(await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: third, confirm: deleted.body.confirm }))).toBe('200');
         await other.close();
 
-        const switchReply = await swipeTo(page, 2, 0);
-        expect(switchReply?.status).toBe(200);
-        await expect.poll(() => messageAndSwipe(page, 2)).toEqual({ mes: 'second', swipe_id: 0 });
-        await expect(notSaved(page)).toHaveCount(0);
+        const switchReply = await swipeSide(page, 2, 'before');
+        expect(switchReply.sent.beside).toEqual({ of: { node_id: third }, side: 'before' });
+        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
+        await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the message it was made from was deleted elsewhere. The chat is shown as it is now.');
+        expect(switchReply.body.shown.messages.map((/** @type {any} */ m) => m.mes)).toEqual(['Hello', 'hi']);
+        await expect(page.locator('#chat .mes .mes_text')).toHaveText(['Hello', 'hi']);
+        expect(await page.evaluate(() => stTest.context().chat.map(m => m.mes))).toEqual(['Hello', 'hi']);
     });
 
     test('explains an unreachable server', async ({ page }) => {

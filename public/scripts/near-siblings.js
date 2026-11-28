@@ -47,7 +47,7 @@ const placeKey = message => {
  * @returns {{ node_id: string } | { greeting_id: number, avatar: string } | null} how the server names it; null for
  *   one it has no name for (a sibling being written, an opening written on the page)
  */
-function nameOf(owner, message) {
+export function nameOf(owner, message) {
     if (isStoredNodeId(message.node_id)) return { node_id: message.node_id };
     const greeting = cardGreetingOf(message, 'avatar_url' in owner ? owner.avatar_url : null);
     return greeting === null ? null : { greeting_id: greeting.greeting, avatar: greeting.avatar };
