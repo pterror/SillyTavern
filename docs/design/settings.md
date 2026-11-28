@@ -110,8 +110,15 @@ Inventory of the four drawers (about 570 controls), as input to the redesign:
 Decided: Lab Mode and Zen Sliders are dropped ("allow values out of range": fields accept any value; sliders cover the
 usual range).
 
+## Presets (decided)
+
+"Preset" is not a level. A preset is a named set of statements; a statement at any level can include one, and the
+preset's values apply at that level, under that level's own statements. So "this character uses preset X" and "this
+device uses preset Y" work without a fixed slot in the order. An answer that says where a value came from names both
+the level and the preset when the value came through one.
+
 ## Open questions
 
-- Whether "preset" is a level. The level slider's levels are default · preset · you · character · chat; the cascade's
-  default order has no preset level and has tab, bookmarks, world and device, which the slider doesn't. Which levels
-  the slider covers, and the colors of the levels the owner's scheme doesn't name, follow from that.
+- Which levels the level slider covers, and the colors of the levels the owner's scheme doesn't name: its positions
+  today are default · preset · you · character · chat, and the cascade has no preset level and has tab, bookmarks,
+  world and device, which the slider doesn't.

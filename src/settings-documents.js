@@ -10,6 +10,11 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string> }} view
  * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
  *   the places a request reads, besides the user's; with no tree, the tab's line is the session's
+ * @property {(places: import('./settings-cascade.js').Place[], names: string[], prefixes?: string[]) => Record<string, Answer>} resolve
+ *   the settings named, and every setting stated under the prefixes, at the places given and the user's
+ * @property {(places: import('./settings-cascade.js').Place[], name: string, value: unknown, options: StateOptions) => Promise<Answer>} state
+ *   states a value (undefined: takes the statement back) at the level and place given, else where the cascade edits it;
+ *   answers the setting as it now resolves
  * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }) => Promise<void>} statePlace
  * @property {(context: { avatar?: string | null, groupId?: string | null }, range: { from: string, to: string }, saved: Record<string, any>) => Promise<void>} saveIn
  * @property {(context: { avatar?: string | null, groupId?: string | null }, range: { from: string, to: string }, path: string, value: unknown) => Promise<void>} writeAt
@@ -20,6 +25,29 @@ import path from 'node:path';
 
 /**
  * @typedef {{ owner: bigint, slot: number, type: number | null, key: string | null }} BookChooser
+ */
+
+/**
+ * @typedef {object} Answer
+ * @property {unknown} value
+ * @property {string} level the level that supplied it, `default`, or `none`
+ * @property {string} [place] which place of the level
+ * @property {'override' | 'bundle' | 'default' | 'none'} from
+ * @property {string} [bundle] the bundle a `bundle` value is read from
+ * @property {string[][]} [cycle] the orders that repeat, when the setting's order is not a fixed point
+ */
+
+/**
+ * @typedef {object} StateOptions
+ * @property {string} [level]
+ * @property {string} [place]
+ * @property {import('./world-info-engine.js').Actor | null} actor
+ * @property {{ tree: bigint, at: string | null } | null} line the tab's line: a chat statement is made at its message
+ * @property {string} [userAgent]
+ * @property {string | null} session
+ * @property {string | null} device
+ * @property {string | null} avatar
+ * @property {string | null} groupId
  */
 
 /** @type {Map<string, OpenSettingsDocument>} */

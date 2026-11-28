@@ -4,6 +4,7 @@ import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { resolveField, statedBundleAlong } from '../settings-cascade.js';
+import { schemaOf } from '../settings-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { bindingFromUpstream, bindingToUpstream, templateFromUpstream, templateKey } from './templates.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
@@ -447,6 +448,23 @@ export function userConnections(model) {
 }
 
 /**
+ * What the cascade reads settings with: the bundle a setting's value can come from, the bundles' fields and the
+ * settings' schemas.
+ * @param {unknown} mainApi the connection's API, whose preset family holds the response and context lengths
+ * @param {BundleFiles} bundles
+ * @returns {import('../settings-cascade.js').Catalog}
+ */
+export function catalogOf(mainApi, bundles) {
+    const family = lengthFamily(mainApi);
+    return {
+        groupOf: field => (field.includes('/') ? field.slice(0, field.indexOf('/')) : Object.values(TEXT_PRESET_LENGTH_KEYS).includes(field) && family ? `preset.${family}` : null),
+        bundle: (ref, group) => bundleFields(bundles, group, ref),
+        profile: () => undefined,
+        schemaOf,
+    };
+}
+
+/**
  * @param {UserModel} model
  * @param {{ bundles: BundleFiles, extrasApiKey?: string, places?: import('../settings-cascade.js').Place[] }} options
  *   places: every place but the user's, at the levels of the cascade
@@ -468,13 +486,7 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     settings.extension_settings = { ...flat.extras };
 
     const { fields, selections } = bundleLayout({});
-    const family = lengthFamily(mainApi);
-    /** @type {import('../settings-cascade.js').Catalog} */
-    const catalog = {
-        groupOf: field => (field.includes('/') ? field.slice(0, field.indexOf('/')) : Object.values(TEXT_PRESET_LENGTH_KEYS).includes(field) && family ? `preset.${family}` : null),
-        bundle: (ref, group) => bundleFields(bundles, group, ref),
-        profile: () => undefined,
-    };
+    const catalog = catalogOf(mainApi, bundles);
     const userPlace = { level: 'user', bundles: user.bundles, overrides: user.overrides };
     const stating = [...closer, userPlace];
     /** @type {Record<string, string>} */

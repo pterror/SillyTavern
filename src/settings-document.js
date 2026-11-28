@@ -7,7 +7,8 @@ import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFilesOf, bundleFolder, listBundleFiles } from './bundle-files.js';
-import { assemble, bundleRef, importUpstream, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
+import { assemble, bundleRef, catalogOf, importUpstream, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
+import { editField, resolveField } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { writeBundle } from './bundle-store.js';
 import { bundleDraftOf, bundleDraftsFromFiles, bundleEntityOf, bundleFileFromStore, statedBundleFiles } from './settings-model/bundle-import.js';
@@ -28,6 +29,22 @@ import { readPlaces, writePlace } from './settings-places.js';
 
 /** @type {Map<string, Promise<void>>} */
 const opening = new Map();
+
+/**
+ * A resolved setting as a reader is told it: its value and where it came from.
+ * @param {import('./settings-cascade.js').Resolution} r
+ * @returns {import('./settings-documents.js').Answer}
+ */
+function answerOf(r) {
+    return {
+        value: r.value,
+        level: r.level,
+        from: r.from,
+        ...(r.place === undefined ? {} : { place: r.place }),
+        ...(r.bundle === undefined ? {} : { bundle: r.bundle }),
+        ...(r.order.cycle ? { cycle: r.order.cycle.map(step => step.order) } : {}),
+    };
+}
 
 /**
  * What a view is read for: the places read for it (`placesOf`), or only its character and group.
@@ -354,6 +371,7 @@ async function open(directories, handle) {
         });
     };
     const VIEWS_KEPT = 64;
+    const userPlace = () => ({ level: 'user', bundles: current.user.bundles, overrides: current.user.overrides });
 
     /**
      * @param {SettingsView} context
@@ -447,6 +465,40 @@ async function open(directories, handle) {
             const places = await readPlaces(store, current, { session: context.session, device: context.device, line, avatar: context.avatar, groupId: context.groupId });
             await loadBundlesOf(levelBundles, places);
             return places;
+        },
+        resolve(places, names, prefixes = []) {
+            const stating = [...places, userPlace()];
+            const catalog = catalogOf(document.settings.main_api, allBundles);
+            const all = new Set(names);
+            for (const prefix of prefixes) {
+                for (const place of stating) for (const name of Object.keys(place.overrides ?? {})) if (name.startsWith(prefix)) all.add(name);
+            }
+            return Object.fromEntries([...all].map(name => [name, answerOf(resolveField(stating, name, catalog))]));
+        },
+        async state(places, name, value, { level, place, actor, line, userAgent, session, device, avatar, groupId }) {
+            const stating = [...places];
+            const has = (/** @type {string} */ l, /** @type {string | undefined} */ id) => stating.some(p => p.level === l && (id === undefined || p.id === id));
+            if (session && session !== 'none' && !has('tab')) stating.push({ level: 'tab', id: session });
+            if (line && !has('chat')) stating.push({ level: 'chat', id: String(line.tree) });
+            for (const id of [avatar ? `character:${avatar}` : null, groupId ? `group:${groupId}` : null]) if (id && !has('character', id)) stating.push({ level: 'character', id });
+            if (device && !has('device')) stating.push({ level: 'device', id: device });
+            if (level && level !== 'user' && place !== undefined && !has(level, place)) stating.push({ level, id: place });
+            stating.push(userPlace());
+            const catalog = catalogOf(document.settings.main_api, allBundles);
+            const at = level === undefined ? undefined : stating.findIndex(p => p.level === level && (place === undefined || p.id === place));
+            if (at === -1) throw new Error(`no ${level} place ${place ?? ''} to state ${name} at`);
+            /** @type {import('./settings-cascade.js').OverrideChange | null} */
+            let change;
+            if (value !== undefined) change = editField(stating, name, value, catalog, at);
+            else {
+                const from = at ?? resolveField(stating, name, catalog).index;
+                change = from !== -1 && Object.hasOwn(stating[from].overrides ?? {}, name) ? { op: 'delete', index: from, field: name } : null;
+            }
+            if (change) {
+                await document.statePlace(stating[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });
+            }
+            const after = await document.placesOf({ session, device, avatar, groupId, ...(line ? { tree: String(line.tree), nodeId: line.at } : {}) });
+            return document.resolve(after, [name])[name];
         },
         async statePlace(place, change, options) {
             if (place.level === 'character') return document.writeLevel(/** @type {string} */ (place.id), change);
