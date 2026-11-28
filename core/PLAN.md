@@ -5,22 +5,28 @@ this core are in `EVIDENCE.md` beside this file.
 
 ## What the core is
 
-The core is what every feature runs on and what no feature can do without: a way to run code that can reach only what
-it was given, a store that keeps everything with its history, and a link between the server and the browser that sends
-each byte once. Everything the app does (chats, characters, worlds, prompts, backends, settings, the screens
-themselves) is built from modules on top of it, and the app's own modules have no power an installed extension
-doesn't. The core knows no word of the app's domain.
+The core runs code that can reach only what it was given, and holds what it can be given: a kernel, grant, and the
+hosts' I/O. Nothing else. Any program runs on it: a chat app, a command-line tool, an HTTP service, a game.
+
+Everything else is a module, including what most programs use: the engine and store, users, the wire, the page host
+and the root. A host ships them as modules reached through references like any other, so a program may use them,
+others of the same kind (a key-value store, SQL, another store, another wire), or none, and several of a kind can
+run side by side. Programs share data through what they're handed, a shared store among them. Everything the app does
+(chats, characters, worlds, prompts, backends, settings, the screens themselves) is modules on top, and the app's own
+modules have no power an installed extension doesn't. The core knows no word of any domain.
 
 ## Terms
 
 - **Module**: code that runs holding a set of references and exports functions, in any language a runtime is installed
   for (Lua, JavaScript and wasm to start).
-  A **package** is a download holding one or more modules.
+  A **package** is one or more modules plus a JSON manifest (its needs, exports and schemas), with a canonical
+  encoding whose hash identifies it. A shared card carries the packages it depends on, by hash, so it works where they
+  aren't installed; blobs by hash keep each copy once.
 - **Reference**: an unforgeable handle to something a module may use: another module's export, or a part of a host.
   Holding a reference is the only authority there is; a narrower reference can be made from a wider one, never the
   other way.
 - **Host**: the program a module runs in. There are two: the **server** and the **page** (one browser tab).
-- **Store**: where all data lives, on the server. It holds **entities**, each with named **components** (values); a
+- **Store**: the server's version store, the host module the app keeps its data in. It holds **entities**, each with named **components** (values); a
   **relation** is a list of entity ids inside a component.
 - **Node**: a point in the store's history graph. A value written at a node holds at that node and under it, on that
   branch only. A node can have several parents (a merge).
@@ -39,14 +45,17 @@ doesn't. The core knows no word of the app's domain.
 ## The parts
 
 ```
-                     modules (all content, including the root and the app's own)
-   ───────────────────────────────── references only ─────────────────────────────────
-   server:  kernel · store · users & grant · I/O · wire         page:  kernel · page host · I/O
-            engine (under the store)                                  interact (under the display)
+          programs and their modules (the app's own included)
+   ─────────────────────────────── references only ───────────────────────────────
+   host modules:  engine · store · users · wire · root      page host · interact
+   ─────────────────────────────── references only ───────────────────────────────
+   core:          kernel · grant · I/O                      (server and page)
 ```
 
-Each part defines the interfaces it needs; the root hands it implementations. No part imports another's
-implementation.
+Each part defines the interfaces it needs and is handed implementations. No part imports another's implementation,
+and no host module is special to the core: each is replaceable, and a program that doesn't use one never loads it.
+
+## The core
 
 ### Kernel
 
@@ -69,7 +78,49 @@ Isolation is authority only: code reaches nothing but its references. Each insta
 Lua state, a V8 isolate, a wasm instance), which is the unit of memory accounting and of failure. CPU and memory are limited where a budget is handed, by whoever installs
 the code. Nothing assumes separate processes.
 
+- A module's environment is built from an allow-list of names, on both hosts; nothing is removed from a full one.
+- Budgets are checks the kernel inserts into the code at load, on both hosts. Hooks don't fire reliably in LuaJIT's
+  compiled traces, so they are not a mechanism. A built-in whose cost is set by its argument (`string.rep`,
+  `table.concat`, padding, joins) is charged by that argument's size.
+- `require` loads code from the module's own package only. That code holds no references and needs no grant;
+  anything from another package is a reference.
+- Revoking a reference revokes every reference narrowed from it.
+
 *Needs:* `Runtime` (load source, run a task, check a budget).
+
+### Grant
+
+Grant mints narrowed references. What an install needs comes from its manifest; the person's review can narrow any
+need; decisions are kept by package hash, so an update asks only about what is new or wider; nothing is granted
+without the person's answer and no preset ships. Each need says whether its module runs without it: a refused
+optional need arrives as absent, and a refused required one refuses the launch, naming it. The text saying what a
+grant allows is generated from the reference it mints, by the host that mints it, with its risk. An admin's own grant
+is the ceiling for the users they admin.
+
+- The review binds a need to what fills it: which key, which provider, which folder. A binding that doesn't fit the
+  need is refused by name, never replaced by a default.
+- The person can keep **presets**: named bindings, chosen for an install by rules they write (by what the package is
+  and what it needs). A preset only fills the review in; the full list of needs is always shown and the person still
+  confirms.
+- Every grant can be listed, with what it was used for, and revoked or narrowed at any time.
+- The review is a trusted path each host provides (the page's modal, a terminal prompt for a command-line program).
+  Nothing a module draws can reach or imitate it. A module may offer grant management in its own screens, but every
+  change goes through that path, so no module can widen another's grants or its own.
+
+*Needs:* `Prompt` (each host's trusted path), `Credentials`.
+
+### I/O
+
+On the server: `net` (narrowed to addresses by a test, pinned against DNS rebinding; cookie jars, redirects, streamed
+bodies; a secret put through it is inserted for its hosts and scrubbed from replies, and can never be read back),
+`clock`, `files`, `proc` (start given programs), `infer` (run a model), `browser` (a headless browser through a given
+net), `serve` (accept HTTP), and a program's own arguments, input and output when it is started from a command line.
+On the page: audio, the microphone, files the person picks, notifications, and messages to a companion program in the
+person's browser. Each mints only narrowed references.
+
+## Host modules
+
+What a host ships beyond the core. The app is built on these; nothing in the core depends on them.
 
 ### Engine
 
@@ -111,7 +162,7 @@ Everything with history, under capability scopes.
 
 *Needs:* `Log` and `Keyspace` (the engine), `Run` (the kernel, for change functions and module-defined operators).
 
-### Users and grant
+### Users
 
 A user has an identity and credentials, checked by methods handed in (password, basic auth, a trusted proxy's SSO
 headers). What users share is shared by scope; bytes two users hold are one blob. Each user has quotas, charged per
@@ -121,20 +172,7 @@ Sessions are reused per device: a new tab takes a session of its device that no 
 sessions is the most tabs ever open at once on a device, whatever the number of tabs ever opened. A session keeps
 what its tab shows and what it states, and follows the tab when another tab or device takes it over.
 
-Grant mints narrowed references. What an install needs comes from the edges the composition gives it; the person's
-review can narrow any need; decisions are kept by package hash, so an update asks only about what is new or wider;
-nothing is granted without the person's answer and no preset ships. The text saying what a grant allows is generated
-from the reference it mints, by the host that mints it. An admin's own grant is the ceiling for the users they admin.
-
-*Needs:* `Prompt` (the page host's modal), `Credentials`.
-
-### I/O
-
-On the server: `net` (narrowed to addresses by a test, pinned against DNS rebinding; cookie jars, redirects, streamed
-bodies; a secret put through it is inserted for its hosts and scrubbed from replies, and can never be read back),
-`clock`, `files`, `proc` (start given programs), `infer` (run a model), `browser` (a headless browser through a given
-net). On the page: audio, the microphone, files the person picks, notifications, and messages to a companion program in
-the person's browser. Each mints only narrowed references.
+*Needs:* `Credentials`, the store.
 
 ### Wire
 
@@ -181,7 +219,8 @@ The server's operations, taken together, are a resource-oriented HTTP API.
 - **Cache**: values by content id in IndexedDB, as much as the browser grants, least recently used evicted and
   reported. A view last seen is shown until the server's answer arrives, never instead of it.
 - **Display**: interact's widgets are the element vocabulary; one rich-text constructor takes HTML or markdown and
-  sanitizes it; any other element takes plain text; a framed area holds what needs its own DOM. The host's own screens
+  sanitizes it; any other element takes plain text; a framed area holds what needs its own DOM, each in its own
+  opaque origin with no network. The host's own screens
   (grants, revoking, secret entry, prompts) are a modal no module's display reaches.
 - **Edits**: a person's own edit shows at once as pending and is confirmed or undone, visibly, by the answer.
 - **Offline**: cached views are shown as not current; actions are held as pending and sent in order on reconnect,
@@ -207,7 +246,7 @@ what is shared.
 
 ## How the parts work together
 
-A person presses send. The page's module calls an operation; the wire maps the request to its route, authenticates the
+In the app, which uses every host module: a person presses send. The page's module calls an operation; the wire maps the request to its route, authenticates the
 user, finds the session, checks the input and calls the operation with references narrowed to that session. The
 operation writes changes to the store at the session's node; the commit gets a position. The store's watches tell the
 wire which tracked reads the commit touched; the wire runs those views again at the new position, encodes their
@@ -217,22 +256,27 @@ received.
 
 ## Why this meets the criteria
 
-- **Modular, DIP**: each part depends on interfaces it defines; modules reach the core only through references; a
-  dependency between modules is an edge in the composition, reviewed by grant.
-- **Fully general, infinitely extensible**: nothing below modules names a component, index, route, view or slot; any
-  node of the composition can be inserted, wrapped, replaced or removed; the root itself is replaceable.
-- **Zero tech debt**: one write path, one query language, one history mechanism, one sender per session, one way to
-  draw; no existing code is carried over unless it meets these rules (`EVIDENCE.md`, Existing code).
-- **The owner's rules**: the server owns logic and data and the page caches and renders; one endpoint per operation;
-  nothing sent twice; anything fetchable by id; holdings tracked; resume from the position; no event bus (writes go to
-  the store, watches report).
+- **Modular, DIP**: each part depends on interfaces it defines; modules reach the core and the host modules only
+  through references; a dependency between modules is a reference, reviewed by grant.
+- **Fully general, infinitely extensible**: the core runs any program and knows no store, wire, route, view or slot;
+  every host module is one choice of its kind, replaceable and optional; within the app, any node of the composition
+  can be inserted, wrapped, replaced or removed, and the root itself is replaceable.
+- **Zero tech debt**: within each host module, one write path, one query language, one history mechanism, one sender
+  per session, one way to draw; no existing code is carried over unless it meets these rules (`EVIDENCE.md`, Existing
+  code).
+- **The owner's rules**, for the app on the host modules: the server owns logic and data and the page caches and
+  renders; one endpoint per operation; nothing sent twice; anything fetchable by id; holdings tracked; resume from the
+  position; no event bus (writes go to the store, watches report).
 
 ## Build order
 
 Each milestone ends with its tests passing on toy modules, never the app's.
 
 1. **Kernel.** Toy modules can't reach what they weren't handed; cancellation trees; budgets; deterministic replay;
-   a seeded scheduler. *Starts now.*
+   a seeded scheduler. *Starts now.* The tests cover each LuaJIT escape crescent's sandbox closes
+   (`~/git/rhizone/crescent` master, `lib/sandbox/init.lua`): `getfenv`, `setfenv`, `load`, `loadstring`,
+   `string.dump`, `newproxy`, `collectgarbage`, `jit`, `ffi`, `debug`, `io`, `os`, `package`; bytecode; metatables on
+   anything handed to a module.
 2. **Store model**, in memory: the test suite every store must pass. *Starts now*, alongside the kernel.
 3. **Engine changes**: stable positions, checksummed reads, one write path, per-run filters, compression, a space
    bound, scrubbing, backups, the lock, encryption, a search index layout without its current write amplification.
