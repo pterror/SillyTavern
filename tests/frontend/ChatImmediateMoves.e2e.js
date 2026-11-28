@@ -86,7 +86,7 @@ test.describe('immediate chat moves', () => {
         expect(await boxText(page)).toBe('typed after');
     });
 
-    test('shows a swipe in the frame of the key press, while its answer is on the way', async ({ page }) => {
+    test('shows a swipe in the frame of the first key press after the chat opens, while its answer is on the way', async ({ page }) => {
         test.setTimeout(90000);
         await page.addInitScript(() => {
             // Before the page's own listeners, which may stop the key there
@@ -95,13 +95,11 @@ test.describe('immediate chat moves', () => {
                 if (event.key === 'ArrowLeft') window.leftPressedAt = performance.now();
             }, { capture: true });
         });
-        const { avatar, first } = await twoSwipes(page, mock.url);
+        const { first } = await twoSwipes(page, mock.url);
         await page.evaluate(async () => (await import('/script.js')).setAnimationDuration(0));
-        await expect.poll(() => page.evaluate(async (avatar) => {
-            const { nearSibling } = await import('/scripts/near-siblings.js');
-            // @ts-ignore
-            return nearSibling({ avatar_url: avatar }, stTest.context().chat.at(-1), 'before')?.line?.[0]?.mes ?? null;
-        }, avatar)).toBe('first reply');
+        const nearReads = await holdResponses(page, '**/api/chats/near-siblings');
+        await page.evaluate(async () => (await import('/script.js')).reloadCurrentChat());
+        await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
         const held = await holdResponses(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.evaluate(() => {
@@ -131,6 +129,7 @@ test.describe('immediate chat moves', () => {
         expect(shown.frames).toBe(1);
 
         held.respond('continue');
+        nearReads.respond('continue');
         await swipeDone(page);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('first reply');
         expect(await page.evaluate(() => stTest.context().chat.at(-1).node_id)).toBe(first);

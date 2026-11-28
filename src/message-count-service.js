@@ -243,6 +243,18 @@ export async function countSent(request, owner, sources) {
 }
 
 /**
+ * Counts what a page is sent, as `countSent` does, in a store
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {Owner} owner
+ * @param {import('./message-counts.js').CountSources} sources
+ * @returns {Promise<Record<string, CountRecord>>}
+ */
+export function countSentIn(directories, store, owner, sources) {
+    return countFor(directories, store, owner, sources);
+}
+
+/**
  * The chat's openings for the page, with their token counts and the values of the macros they draw (`first_message_macros`).
  * The openings are the start of the chat, so their macros read no messages.
  * @param {import('./users.js').UserDirectoryList} directories

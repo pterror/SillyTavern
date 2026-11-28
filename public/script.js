@@ -317,7 +317,7 @@ import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacr
 export { openChatMacroScope };
 export { saveMetadata };
 import { switchToNode, goToSibling, siblingNodeIdAt, movesUnconfirmed, movesAnswered } from './scripts/node-navigation.js';
-import { forgetNearSiblings, heldSibling, holdNearSiblings, lineArriving, nameOf, nearSibling } from './scripts/near-siblings.js';
+import { forgetNearSiblings, heldSibling, holdNearSiblings, lineArriving, nameOf, nearSibling, takeNearSiblings } from './scripts/near-siblings.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -5310,6 +5310,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] The looks of the chat's speakers' names.
  * @property {import('./scripts/chat-links.js').ChatLinks} [links] Where its messages write names of entries.
  * @property {import('./scripts/macro-values.js').ScopeValues[]} [macro_values] The values of the macros its messages draw.
+ * @property {import('./scripts/near-siblings.js').NearAnswer} [beside] What it holds beside its messages.
  */
 
 /**
@@ -5412,6 +5413,7 @@ async function openCharacterConversation({ goTo, fresh = false, opened = null } 
     setChatMetadata(openedChat.chat_metadata ?? {});
     _resetMetadataSaveSnapshot();
     forgetNearSiblings({ avatar_url: getCurrentCharacter().avatar });
+    takeNearSiblings({ avatar_url: getCurrentCharacter().avatar }, openedChat.beside);
     chat.splice(0, chat.length, ...openedChat.messages.map(takeSiblingPlace));
     chat.forEach(ensureMessageMediaIsArray);
     _snapshotMessages();

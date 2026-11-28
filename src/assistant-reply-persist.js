@@ -7,6 +7,7 @@ import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
 import { countMessagesLater, countedFirstMessageState } from './message-count-service.js';
+import { besideLine } from './near-siblings.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 
 /**
@@ -191,6 +192,7 @@ async function removeStoredReply(pending, stored) {
  *   the rest of `countedFirstMessageState`), when the reply is an opening or the line no longer has its parent
  * @property {string | null} below
  * @property {Record<string, any>[]} messages
+ * @property {import('./near-siblings.js').NearAnswer} [beside] what the page holds beside the line (`besideLine`)
  */
 
 /**
@@ -339,10 +341,11 @@ async function shownBelowReply(pending, reply) {
     const line = await chats.lineBelow({ tree: chat.tree, below: parent, actor });
     const messages = line.messages.map(m => (m.node_id === reply.node_id ? { ...m, mes: reply.mes, extra: reply.extra } : m));
     const directories = pending.directories ?? chat.directories;
-    if (line.below !== null || !directories) return { below: line.below, messages };
+    if (!directories) return { below: line.below, messages };
     const owner = chat.groupId ? { groupId: chat.groupId } : { avatar: chat.avatar };
-    const opening = await countedFirstMessageState(directories, { store: chat.store, tree: chat.tree, actor, owner, pageContext: pending.pageContext });
-    return { ...opening, below: null, messages };
+    const opening = line.below === null ? await countedFirstMessageState(directories, { store: chat.store, tree: chat.tree, actor, owner, pageContext: pending.pageContext }) : null;
+    const beside = await besideLine(directories, chat, [...messages, ...(opening?.first_message ? [opening.first_message] : [])], pending.pageContext);
+    return { ...opening, below: line.below, messages, beside };
 }
 
 /**

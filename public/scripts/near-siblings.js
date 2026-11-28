@@ -212,6 +212,37 @@ export function forgetNearSiblings(owner) {
 }
 
 /**
+ * @typedef {object} NearAnswer what the server sends beside messages the page shows: each one's siblings and the lines
+ *   under those beside it (`near`), with the values of the macros they draw and their links; a line's answer carries
+ *   it as `beside`
+ * @property {({ siblings: Record<string, any>[], before: NearLine | null, after: NearLine | null } | null)[]} [near]
+ * @property {import('./macro-values.js').ScopeValues[]} [macro_values]
+ * @property {import('./chat-links.js').ChatLinks} [links]
+ */
+
+/**
+ * Holds what the server sent beside messages the page shows
+ * @param {ChatOwner} owner
+ * @param {NearAnswer | null | undefined} answer
+ */
+export function takeNearSiblings(owner, answer) {
+    if (!answer) return;
+    takeMacroValues(owner, answer.macro_values);
+    takeChatLinks(answer.links);
+    for (const near of Array.isArray(answer.near) ? answer.near : []) {
+        if (!near || !Array.isArray(near.siblings)) continue;
+        for (const sibling of near.siblings) {
+            const id = idOf(owner, sibling);
+            if (id !== null) hold(siblingLists, keyOf(owner, id), near.siblings);
+        }
+        for (const line of [near.before, near.after]) {
+            const id = Array.isArray(line) && line[0] ? idOf(owner, line[0]) : null;
+            if (id !== null) hold(lines, keyOf(owner, id), line);
+        }
+    }
+}
+
+/**
  * Reads, for each shown message that has siblings, the siblings the page doesn't hold at its place, and the lines under
  * those beside it the page doesn't hold, so a left or right move shows at once.
  * @param {ChatOwner | null} owner the chat shown
@@ -264,20 +295,7 @@ function readNear(owner, ofWanted, linesWanted) {
             });
             if (!response.ok) return;
             const answer = await response.json();
-            takeMacroValues(owner, answer.macro_values);
-            takeChatLinks(answer.links);
-            ofWanted.forEach((_, i) => {
-                const near = answer.near?.[i];
-                if (!near || !Array.isArray(near.siblings)) return;
-                for (const sibling of near.siblings) {
-                    const id = idOf(owner, sibling);
-                    if (id !== null) hold(siblingLists, keyOf(owner, id), near.siblings);
-                }
-                for (const line of [near.before, near.after]) {
-                    const id = Array.isArray(line) && line[0] ? idOf(owner, line[0]) : null;
-                    if (id !== null) hold(lines, keyOf(owner, id), line);
-                }
-            });
+            takeNearSiblings(owner, answer);
             linesWanted.forEach(({ key }, i) => {
                 const line = answer.lines?.[i];
                 if (Array.isArray(line) && line.length) hold(lines, key, line);

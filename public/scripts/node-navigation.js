@@ -5,7 +5,7 @@ import { getCurrentCharacter,
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
 import { _setChatIntegrity, asShown, lineSentFrom, showLine, showLineFrom, takeFirstMessage, takeShownLine } from './chat-store.js';
-import { keepNearSibling, nameOf, siblingAt } from './near-siblings.js';
+import { keepNearSibling, nameOf, siblingAt, takeNearSiblings } from './near-siblings.js';
 import { isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
 import { _snapshotMessages } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
@@ -153,6 +153,7 @@ async function answered(owner, move, reply) {
         chatBoxLeft(made.left);
         takeMacroValues(owner, made.macro_values);
         takeChatLinks(made.links, { replace: Array.isArray(made.ancestry) });
+        takeNearSiblings(owner, made.beside);
     } else {
         if ('refusal' in reply && reply.refusal?.shown) move.shown = reply.refusal.shown;
         noticeSwitchNotSaved('chatMove' in reply ? { rejected: 'error' } : reply);
@@ -248,6 +249,7 @@ async function _persistNodeSelection(targetNodeId) {
         chatBoxLeft(selection.left);
         takeMacroValues({ avatar_url: avatar }, selection.macro_values);
         takeChatLinks(selection.links);
+        takeNearSiblings({ avatar_url: avatar }, selection.beside);
         await takeStateFrom(selection);
         move.arrive(selection.draft);
     } catch (error) {
@@ -293,6 +295,7 @@ export async function switchToNode(targetNodeId) {
         below = selection?.messages ?? [];
         takeMacroValues({ avatar_url: avatar }, selection?.macro_values);
         takeChatLinks(selection?.links, { replace: true });
+        takeNearSiblings({ avatar_url: avatar }, selection?.beside);
         _setChatIntegrity(null);
         await takeStateFrom(selection);
         move.arrive(selection?.draft);
