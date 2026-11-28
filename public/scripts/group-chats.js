@@ -23,7 +23,7 @@ import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer, bringChatForward } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
-import { externalMediaForbidden, power_user, showsGroupChatQueue, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
+import { auxiliaryField, externalMediaForbidden, power_user, showsGroupChatQueue, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getRandomSortSeed } from './random-sort.js';
 import { characterRepository, buildCharacterQuery } from './character-repository.js';
@@ -1351,7 +1351,7 @@ function groupRow(character) {
     return {
         id: `character:${character.avatar}`, entity: character.avatar, type: 'character', name: character.name,
         thing: String(character.thing ?? ''), image: characterThumbnail(character), favorite: normalizeFav(character.fav),
-        assistant: false, description: '', auxiliary: String(character.data?.[power_user.aux_field || 'character_version'] ?? ''),
+        assistant: false, description: '', auxiliary: String(character.data?.[auxiliaryField()] ?? ''),
         filename: '', position: 0, count: '', members: [], tags: inlineTagView(ids),
         member: { disabled: isGroupMemberDisabled(character.avatar), queue: groupChatQueueOrder.get(character.avatar) ?? 0, existingGroup: Boolean(openGroupId) },
     };

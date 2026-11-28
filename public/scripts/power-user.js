@@ -102,6 +102,8 @@ const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
 const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
 const HOLD_SHOWS_KEYS = 'power_user.hotkey_overlay';
 const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
+const AUX_FIELD = 'power_user.aux_field';
+const SHOW_AVATAR_FILENAMES = 'power_user.show_card_avatar_urls';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -224,7 +226,6 @@ export const power_user = {
     toastr_position: defaultToastPosition,
     chat_width: 50,
     chat_width_max: 120,
-    show_card_avatar_urls: false,
 
     sort_field: 'name',
     sort_order: 'asc',
@@ -355,7 +356,6 @@ export const power_user = {
     servers: [],
     zoomed_avatar_magnification: false,
     show_tag_filters: false,
-    aux_field: 'character_version',
     stscript: {
         matching: 'fuzzy',
         autocomplete: {
@@ -1847,7 +1847,6 @@ export async function loadPowerUserSettings(settings, data) {
     showAutoContinue();
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
-    $('#show_card_avatar_urls').prop('checked', power_user.show_card_avatar_urls);
     showMedia();
     $('#allow_name1_display').prop('checked', power_user.allow_name1_display);
     $('#allow_name2_display').prop('checked', power_user.allow_name2_display);
@@ -1869,7 +1868,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#chat_width_slider').val(power_user.chat_width);
     $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
-    $('#aux_field').val(power_user.aux_field);
+    $('#aux_field').val(auxiliaryField());
     $('#tag_import_setting').val(power_user.tag_import_setting);
 
     $('#stscript_autocomplete_state').val(power_user.stscript.autocomplete.state).trigger('input');
@@ -2913,6 +2912,16 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {string} the card field the character list shows under each name */
+export function auxiliaryField() {
+    return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
+}
+
+/** @returns {boolean} whether the character list shows each card's file name */
+export function showsAvatarFilenames() {
+    return pageBoolean(SHOW_AVATAR_FILENAMES, false);
+}
+
 /** @returns {string[]} the commands put on a text editor's toolbar, in order; with none it holds every formatting command */
 export function editorToolbar() {
     const buttons = viewState(EDITOR_TOOLBAR, []);
@@ -3456,11 +3465,9 @@ jQuery(() => {
     $('#ui-preset-update-button').on('click', () => updateTheme());
     $('#ui-preset-delete-button').on('click', () => deleteTheme());
 
-    $('#show_card_avatar_urls').on('input', function () {
-        power_user.show_card_avatar_urls = !!$(this).prop('checked');
-        printCharactersDebounced();
-        saveSettingsDebounced('power_user.show_card_avatar_urls');
-    });
+    bindPageControl(SHOW_AVATAR_FILENAMES, '#show_card_avatar_urls', false);
+    $('#show_card_avatar_urls').on('input', () => printCharactersDebounced());
+    watchViewState(SHOW_AVATAR_FILENAMES, () => printCharactersDebounced());
 
     $('#play_message_sound').on('input', function () {
         setViewState(MESSAGE_SOUND, !!$(this).prop('checked'));
@@ -3764,10 +3771,12 @@ jQuery(() => {
     });
 
     $('#aux_field').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.aux_field = String(value);
+        setViewState(AUX_FIELD, String($(this).find(':selected').val()));
         printCharactersDebounced();
-        saveSettingsDebounced('power_user.aux_field');
+    });
+    watchViewState(AUX_FIELD, () => {
+        $('#aux_field').val(auxiliaryField());
+        printCharactersDebounced();
     });
 
     $('#tag_import_setting').on('change', function () {
