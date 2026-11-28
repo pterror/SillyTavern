@@ -3,7 +3,7 @@ import { promises as fsPromises } from 'node:fs';
 import storage from 'node-persist';
 import express from 'express';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
-import { startDroppedWatch, stopDroppedWatch } from './characters.js';
+import { closeAccount, resumeAccounts } from '../user-accounts.js';
 import {
     KEY_PREFIX,
     toKey,
@@ -215,7 +215,7 @@ router.post('/create', requireAdminMiddleware, async (request, response) => {
         await ensurePublicDirectoriesExist();
         const directories = getUserDirectories(newUser.handle);
         await checkForNewContent([directories], [CONTENT_TYPES.SETTINGS]);
-        startDroppedWatch(directories);
+        await resumeAccounts([directories]);
         return response.json({ handle: newUser.handle });
     } catch (error) {
         console.error('User create failed:', error);
@@ -241,7 +241,7 @@ router.post('/delete', requireAdminMiddleware, async (request, response) => {
         }
 
         await storage.removeItem(toKey(request.body.handle));
-        await stopDroppedWatch(getUserDirectories(request.body.handle));
+        await closeAccount(request.body.handle, getUserDirectories(request.body.handle));
 
         if (request.body.purge) {
             const directories = getUserDirectories(request.body.handle);

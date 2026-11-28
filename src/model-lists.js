@@ -67,3 +67,10 @@ export async function rememberModelList(directories, source, records) {
     user.version++;
     return true;
 }
+
+/**
+ * @param {{ root: string }} directories
+ */
+export function forgetModelLists(directories) {
+    users.delete(directories.root);
+}

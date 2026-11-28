@@ -2381,6 +2381,8 @@ router.get('/changes/stream', async function (request, response) {
     lib.tags.on('tag-order-settled', onTagOrderSettled);
     lib.tags.on('tag-move-failed', onTagMoveFailed);
     savedViewsEvents.on('changed', onViewsChanged);
+    const onStoreClosed = () => response.end();
+    store.events.once('close', onStoreClosed);
     endRequestReading(request);
 
     request.on('close', () => {
@@ -2392,6 +2394,7 @@ router.get('/changes/stream', async function (request, response) {
         lib.tags.off('tag-order-settled', onTagOrderSettled);
         lib.tags.off('tag-move-failed', onTagMoveFailed);
         savedViewsEvents.off('changed', onViewsChanged);
+        store.events.off('close', onStoreClosed);
         for (const f of [writeChanged, writeGroupsChanged, writeTagsChanged, writeViewsChanged]) f.cancel();
         clearInterval(presenceInterval);
         detachUi?.();

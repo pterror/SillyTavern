@@ -45,6 +45,16 @@ async function cacheFiles(dir) {
 }
 
 /**
+ * Forgets the cache sizes counted in the folders under `root`, as for an account closed.
+ * @param {string} root
+ */
+export function forgetCacheSizes(root) {
+    for (const dir of [...cacheSizes.keys()]) {
+        if (isPathUnderParent(root, dir)) cacheSizes.delete(dir);
+    }
+}
+
+/**
  * @param {string} dir
  * @param {number} added
  * @param {number} [limit]

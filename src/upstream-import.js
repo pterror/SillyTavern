@@ -410,3 +410,11 @@ function hasContent(metadata) {
 function messageOf(err) {
     return err instanceof Error ? err.message : String(err);
 }
+
+/**
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @returns {Promise<void>} once no import of the user's upstream data is running
+ */
+export async function upstreamImportSettled(directories) {
+    await running.get(path.resolve(directories.root))?.catch(() => {});
+}
