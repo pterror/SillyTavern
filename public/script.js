@@ -317,7 +317,7 @@ import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacr
 export { openChatMacroScope };
 export { saveMetadata };
 import { switchToNode, goToSibling, siblingNodeIdAt, movesUnconfirmed, movesAnswered } from './scripts/node-navigation.js';
-import { forgetNearSiblings, holdNearSiblings, nameOf, nearSibling } from './scripts/near-siblings.js';
+import { forgetNearSiblings, holdNearSiblings, lineArriving, nameOf, nearSibling } from './scripts/near-siblings.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -6429,6 +6429,17 @@ async function leaveDraftSibling(mesId) {
     return goToSibling(mesId, { message: back }, { shown: { line: left } });
 }
 
+/**
+ * @param {import('./scripts/near-siblings.js').ChatOwner} owner
+ * @param {import('./scripts/near-siblings.js').Near | null | undefined} near
+ * @returns {Parameters<typeof goToSibling>[2]} what a move shows at once: the sibling and its line, or the sibling
+ *   alone and its line when it arrives; nothing when the page doesn't hold the sibling
+ */
+function shownNear(owner, near) {
+    if (!near) return {};
+    return { shown: near.line ? { line: near.line } : { line: [near.sibling], rest: lineArriving(owner, near.sibling) } };
+}
+
 /** @type {WeakMap<ChatMessage, import('./scripts/near-siblings.js').NearLine>} each new sibling being written, the line the page showed from its place before */
 const draftedFrom = new WeakMap();
 
@@ -8998,7 +9009,8 @@ export async function swipe(event, direction, { source, repeated, message = chat
         const goTo = (sibling) => slide(() => goToSibling(mesId, sibling));
 
         /**
-         * Goes to the sibling on `side`: at once when the page holds it (`nearSibling`).
+         * Goes to the sibling on `side`: at once when the page holds the message's siblings (`nearSibling`), with the
+         * line under it once the page holds that.
          * @param {import('./scripts/near-siblings.js').Side} side
          */
         const goBeside = (side) => slide(async () => {
@@ -9006,8 +9018,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             if (place.draft) return leaveDraftSibling(mesId);
             const of = owner ? nameOf(owner, chat[mesId]) : null;
             if (!owner || of === null) return false;
-            const line = nearSibling(owner, chat[mesId], side);
-            return goToSibling(mesId, { beside: { of, side } }, line ? { shown: { line, side } } : {});
+            return goToSibling(mesId, { beside: { of, side } }, shownNear(owner, nearSibling(owner, chat[mesId], side)));
         });
 
         /**

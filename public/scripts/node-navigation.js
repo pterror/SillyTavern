@@ -106,8 +106,9 @@ export async function movesAnswered() {
  * else what the page showed before.
  * @param {number} mesId
  * @param {{ index: number } | { node_id: string } | { message: object } | { beside: { of: object, side: import('./near-siblings.js').Side } }} sibling
- * @param {{ shown?: { line: import('./near-siblings.js').NearLine, side?: import('./near-siblings.js').Side } }} [options]
- *   the sibling and its line, as the page holds them, and the side of the message it is on
+ * @param {{ shown?: { line: import('./near-siblings.js').NearLine, rest?: Promise<import('./near-siblings.js').NearLine | null> } }} [options]
+ *   the sibling and its line, as the page holds them; with `rest`, the line holds only the sibling, and the page shows
+ *   the line `rest` brings while the move is the last one made and still to be answered
  * @returns {Promise<boolean>} whether the page shows the sibling, or with `shown` the move pending
  */
 export async function goToSibling(mesId, sibling, { shown } = {}) {
@@ -125,9 +126,13 @@ export async function goToSibling(mesId, sibling, { shown } = {}) {
     const done = reply.then(r => answered(owner, move, r));
     taken = done;
     if (!shown) return done;
-    const left = lineSentFrom(mesId);
+    keepNearSibling(owner, lineSentFrom(mesId));
     showLine([...move.above, ...shown.line.map(m => asShown(owner, m))]);
-    if (shown.side) keepNearSibling(owner, chat[mesId], shown.side, left);
+    const reached = chat[mesId];
+    void shown.rest?.then(line => {
+        if (!line || unconfirmed?.moves.at(-1) !== move || chat[mesId] !== reached) return;
+        showLine([...move.above, reached, ...line.slice(1).map(m => asShown(owner, m))]);
+    });
     return true;
 }
 

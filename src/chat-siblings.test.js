@@ -87,6 +87,33 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
+    test(`${kind}: a message's siblings are all of them, each as a move there shows it, and the line under each is read by name`, async () => {
+        const { store, chats, t, id, send } = await fresh(engine);
+        await send(null, ['Greeting 1', 'u1', 'b1', 'u2', 'b3']);
+        await send('u1', ['b2']);
+        await send('u1', ['b4']);
+        const places = (/** @type {any} */ list) => list?.map((/** @type {any} */ m) => [m.mes, m.sibling_index, m.sibling_count]) ?? null;
+
+        const [replies, openings, gone] = await chats.siblingsOf({ tree: t, of: [{ node_id: id.b2 }, { greeting: { card: t, id: 9 } }, { node_id: '0190a1b2-0000-7000-8000-00000000dead' }], actor: a });
+        assert.deepEqual(places(replies), [['b1', 0, 3], ['b2', 1, 3], ['b4', 2, 3]]);
+        assert.deepEqual(replies?.map((/** @type {any} */ m) => m.node_id), [id.b1, id.b2, id.b4]);
+        assert.deepEqual(places(openings), [['Greeting 1', 0, 3], ['Greeting 2', 1, 3], ['Greeting 3', 2, 3]]);
+        assert.equal(openings?.[0].node_id, id['Greeting 1']);
+        assert.equal(openings?.[1].greeting?.id, 7, 'a card greeting no opening holds is the opening the session would show');
+        assert.equal(gone, null);
+
+        const [near] = await chats.nearSiblings({ tree: t, of: [{ node_id: id.b2 }], actor: a });
+        assert.deepEqual(places(near?.siblings), places(replies));
+        assert.deepEqual(places(near?.before), [['b1', 0, 3], ['u2', 0, 1], ['b3', 0, 1]]);
+        assert.deepEqual(places(near?.after), [['b4', 2, 3]]);
+
+        const [b1, greeting, none] = await chats.linesUnder({ tree: t, of: [{ node_id: id.b1 }, { greeting: { card: t, id: 7 } }, { node_id: '0190a1b2-0000-7000-8000-00000000dead' }], actor: a });
+        assert.deepEqual(places(b1), [['b1', 0, 3], ['u2', 0, 1], ['b3', 0, 1]]);
+        assert.deepEqual(places(greeting), [['Greeting 2', 1, 3]]);
+        assert.equal(none, null);
+        await store.close();
+    });
+
     test(`${kind}: a move beside a message goes to the sibling beside it now, and says when there is none`, async () => {
         const { store, chats, t, id, send, shown } = await fresh(engine);
         await send(null, ['Greeting 1', 'u1', 'b1']);
