@@ -45,13 +45,20 @@ const remove = (key: string): void => {
     }
 };
 
+// `crypto.randomUUID` exists only in secure contexts; a page over plain HTTP on a LAN address lacks it.
+function randomId(): string {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 // A token kept in sessionStorage, so it outlives a reload; a duplicated tab copies it, which only shares copies both
 // would carry anyway.
 function tabToken(): string {
     try {
         const kept = window.sessionStorage.getItem(TAB);
         if (kept !== null) return kept;
-        const made = crypto.randomUUID();
+        const made = randomId();
         window.sessionStorage.setItem(TAB, made);
         return made;
     } catch {
@@ -88,7 +95,7 @@ export const localDrafts = {
         const key = keyOf(of, tabToken());
         const kept = read(key);
         if (kept === null) return;
-        write(keyOf(of, `${tabToken()}/${crypto.randomUUID()}`), kept);
+        write(keyOf(of, `${tabToken()}/${randomId()}`), kept);
         remove(key);
     },
     of(book: string, entry: string): StoredLocalDraft[] {
