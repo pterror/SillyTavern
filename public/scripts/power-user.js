@@ -88,6 +88,10 @@ const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
 const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
 const STREAMING_FPS = 'power_user.streaming_fps';
 const STREAM_FADE_IN = 'power_user.stream_fade_in';
+const SEND_ON_ENTER = 'power_user.send_on_enter';
+const CONTINUE_ON_SEND = 'power_user.continue_on_send';
+const QUICK_CONTINUE = 'power_user.quick_continue';
+const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
 
 /** @type {(() => void)[]} shows each page setting bound to a control in it */
 const pageControls = [];
@@ -242,7 +246,6 @@ export const power_user = {
 
     gestures: true,
     auto_scroll_chat_to_bottom: true,
-    send_on_enter: send_on_enter_options.AUTO,
     request_token_probabilities: false,
     show_group_chat_queue: false,
     allow_name1_display: false,
@@ -261,9 +264,6 @@ export const power_user = {
     advancedMode: false,
     prefer_character_prompt: true,
     prefer_character_jailbreak: true,
-    quick_continue: false,
-    quick_impersonate: false,
-    continue_on_send: false,
     trim_spaces: true,
     relaxed_api_urls: false,
     world_import_dialog: true,
@@ -1818,13 +1818,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#enable_md_hotkeys').prop('checked', power_user.enable_md_hotkeys);
     $('#hotkey_overlay').prop('checked', power_user.hotkey_overlay !== false);
     $('#trim_spaces').prop('checked', power_user.trim_spaces);
-    $('#continue_on_send').prop('checked', power_user.continue_on_send);
-    $('#quick_continue').prop('checked', power_user.quick_continue);
-    $('#quick_impersonate').prop('checked', power_user.quick_impersonate);
-    $('#mes_continue').css('display', power_user.quick_continue ? '' : 'none');
-    $('#option_continue').css('display', power_user.quick_continue ? 'none' : '');
-    $('#mes_impersonate').css('display', power_user.quick_impersonate ? '' : 'none');
-    $('#option_impersonate').css('display', power_user.quick_impersonate ? 'none' : '');
+    showQuickButtons();
     $('#gestures-checkbox').prop('checked', power_user.gestures);
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
@@ -1845,7 +1839,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#auto_scroll_chat_to_bottom').prop('checked', power_user.auto_scroll_chat_to_bottom);
     $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
-    $(`#send_on_enter option[value=${power_user.send_on_enter}]`).prop('selected', true);
+    showSendOnEnter();
     $('#confirm_message_delete').prop('checked', power_user.confirm_message_delete !== undefined ? !!power_user.confirm_message_delete : true);
     $('#spoiler_free_mode').prop('checked', power_user.spoiler_free_mode);
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
@@ -2925,6 +2919,31 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/** @returns {number} one of send_on_enter_options */
+export function sendOnEnter() {
+    return pageNumber(SEND_ON_ENTER, send_on_enter_options.AUTO);
+}
+
+function showSendOnEnter() {
+    $(`#send_on_enter option[value=${sendOnEnter()}]`).prop('selected', true);
+}
+
+/** @returns {boolean} whether sending with an empty box continues the last reply */
+export function continuesOnSend() {
+    return pageBoolean(CONTINUE_ON_SEND, false);
+}
+
+function showQuickButtons() {
+    const quickContinue = pageBoolean(QUICK_CONTINUE, false);
+    const quickImpersonate = pageBoolean(QUICK_IMPERSONATE, false);
+    $('#quick_continue').prop('checked', quickContinue);
+    $('#quick_impersonate').prop('checked', quickImpersonate);
+    $('#mes_continue').css('display', quickContinue ? '' : 'none');
+    $('#option_continue').css('display', quickContinue ? 'none' : '');
+    $('#mes_impersonate').css('display', quickImpersonate ? '' : 'none');
+    $('#option_impersonate').css('display', quickImpersonate ? 'none' : '');
+}
+
 /** @returns {number} how many times a second a streamed reply is drawn */
 export function streamingFps() {
     return pageNumber(STREAMING_FPS, 30);
@@ -3478,10 +3497,9 @@ jQuery(() => {
     });
 
     $('#send_on_enter').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.send_on_enter = Number(value);
-        saveSettingsDebounced('power_user.send_on_enter');
+        setViewState(SEND_ON_ENTER, Number($(this).find(':selected').val()));
     });
+    watchViewState(SEND_ON_ENTER, showSendOnEnter);
 
     $('#confirm_message_delete').on('input', function () {
         power_user.confirm_message_delete = !!$(this).prop('checked');
@@ -3619,27 +3637,14 @@ jQuery(() => {
         saveSettingsDebounced('power_user.prefer_character_jailbreak');
     });
 
-    $('#continue_on_send').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.continue_on_send = value;
-        saveSettingsDebounced('power_user.continue_on_send');
-    });
-
-    $('#quick_continue').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.quick_continue = value;
-        $('#mes_continue').css('display', value ? '' : 'none');
-        $('#option_continue').css('display', value ? 'none' : '');
-        saveSettingsDebounced('power_user.quick_continue');
-    });
-
-    $('#quick_impersonate').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.quick_impersonate = value;
-        $('#mes_impersonate').css('display', value ? '' : 'none');
-        $('#option_impersonate').css('display', value ? 'none' : '');
-        saveSettingsDebounced('power_user.quick_impersonate');
-    });
+    bindPageControl(CONTINUE_ON_SEND, '#continue_on_send', false);
+    for (const [name, selector] of [[QUICK_CONTINUE, '#quick_continue'], [QUICK_IMPERSONATE, '#quick_impersonate']]) {
+        $(selector).on('input', function () {
+            setViewState(name, !!$(this).prop('checked'));
+            showQuickButtons();
+        });
+        watchViewState(name, showQuickButtons);
+    }
 
     $('#trim_spaces').on('input', function () {
         const value = !!$(this).prop('checked');
