@@ -1,6 +1,6 @@
 # The architecture
 
-Where each decision comes from is in `EVIDENCE.md` beside this file; requirements are its R-numbers, and each section names the ones it follows from.
+Where each decision comes from is in `EVIDENCE.md` beside this file: the four roots (A–D, EVIDENCE §1.0) and the bar (R1); the R-numbers each section names are the consequences and standing decisions §1.0 traces to them.
 
 ## Zero core (R1, R12, R13, R14, R16)
 
