@@ -4,7 +4,7 @@ use super::StoreError;
 use super::chat::{self, APPEND_OWNER, message_loc, parent_of, require_message};
 use super::order::{self, List};
 use super::derive::{Layer, Loc, Out, View};
-use super::kinds::{bytes, dead, id, key, loc_bytes, parse_loc, parse_varints, varints};
+use super::kinds::{dead, id, key, parse_varints, varints};
 use super::library::counter;
 use crate::keyspace::val::{Val, get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::Record;
@@ -25,8 +25,6 @@ pub const RECENT: u64 = 132;
 pub const RECENT_AT: u64 = 133;
 pub const TREE_ACTIVITY: u64 = 134;
 pub const TREE_ACTIVITY_AT: u64 = 135;
-pub const CONVO_ORDER: u64 = 198;
-pub const CONVO_AT: u64 = 199;
 pub const FORK_SESSION: u64 = 136;
 pub const FORK_USER: u64 = 137;
 pub const FORK_ANY: u64 = 138;
@@ -44,9 +42,7 @@ pub const SESSION_NAMED: u64 = 147;
 pub const PTR_IN_TREE: u64 = 149;
 pub const REMEMBERED_IN: u64 = 154;
 
-pub const CURRENT_CHAT: u64 = 175;
 
-pub const CONVO_NAME: u64 = 166;
 
 pub const FORK_BASE: u64 = 176;
 pub const FORK_REFS: u64 = 178;
@@ -439,83 +435,6 @@ pub fn recent(
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Convo {
-    Bookmark(u64),
-    Session(u64, u64),
-}
-
-impl Convo {
-    pub(super) fn parts(self) -> (u64, u64, u64) {
-        match self {
-            Convo::Bookmark(b) => (0, b, 0),
-            Convo::Session(s, t) => (1, s, t),
-        }
-    }
-}
-
-fn convo_at_key(c: Convo) -> Vec<u8> {
-    let (w, a, b) = c.parts();
-    let mut k = key::ids(CONVO_AT, w, a);
-    put_u64(&mut k, b);
-    k
-}
-
-fn convo_order_key(pos: u64, c: Convo) -> Vec<u8> {
-    let (w, a, b) = c.parts();
-    let mut k = key::ids(CONVO_ORDER, pos, w);
-    put_u64(&mut k, a);
-    put_u64(&mut k, b);
-    k
-}
-
-pub fn convo_active(view: &View, out: &mut Out, c: Convo, pos: u64) -> Result<(), StoreError> {
-    let at = convo_at_key(c);
-    if let Some([old]) = get_vals::<1>(view, &at)? {
-        out.del(convo_order_key(old, c));
-    }
-    out.put(convo_order_key(pos, c), Vec::new());
-    out.put(at, varints(&[pos]));
-    Ok(())
-}
-
-pub fn convo_deleted(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError> {
-    let at = convo_at_key(c);
-    if let Some([old]) = get_vals::<1>(view, &at)? {
-        out.del(convo_order_key(old, c));
-        out.del(at);
-    }
-    Ok(())
-}
-
-pub fn conversations(
-    view: &View,
-    before: Option<u64>,
-    limit: usize,
-) -> Result<Vec<(u64, Convo)>, StoreError> {
-    let p = key::of(CONVO_ORDER);
-    let end = match before {
-        Some(b) => key::id(CONVO_ORDER, b),
-        None => key::prefix_end(&p),
-    };
-    view.scan_vals_rev(&p, &end, limit)?
-        .into_iter()
-        .map(|(k, _)| {
-            let mut at = p.len();
-            let mut next = || get_u64(&k, &mut at).ok_or_else(|| bad("a conversation key"));
-            let (pos, w, a, b) = (next()?, next()?, next()?, next()?);
-            Ok((
-                pos,
-                if w == 0 {
-                    Convo::Bookmark(a)
-                } else {
-                    Convo::Session(a, b)
-                },
-            ))
-        })
-        .collect()
-}
-
 pub fn in_tree(
     view: &View,
     tree: u64,
@@ -658,32 +577,13 @@ pub(super) fn set_pointer(
 }
 
 pub fn activity(view: &View, out: &mut Out, s: u64, tree: u64, pos: u64) -> Result<(), StoreError> {
-    let there = session_in_tree(view, s, tree)?.is_some();
-    activity_in(view, out, s, tree, pos, there)
-}
-
-fn activity_in(
-    view: &View,
-    out: &mut Out,
-    s: u64,
-    tree: u64,
-    pos: u64,
-    there: bool,
-) -> Result<(), StoreError> {
     let at = key::ids(TREE_ACTIVITY_AT, s, tree);
     if let Some([old]) = get_vals::<1>(view, &at)? {
         out.del(activity_key(tree, old, s));
     }
     out.put(activity_key(tree, pos, s), Vec::new());
     out.put(at, varints(&[pos]));
-    if !there {
-        return Ok(());
-    }
-    let c = match current_chat(view, s, tree)? {
-        Some(b) => Convo::Bookmark(b),
-        None => Convo::Session(s, tree),
-    };
-    convo_active(view, out, c, pos)
+    Ok(())
 }
 
 fn activity_key(tree: u64, pos: u64, s: u64) -> Vec<u8> {
@@ -799,7 +699,7 @@ fn pointer_moved(
     put_u64(&mut su, tree);
     out.put(su, Vec::new());
     if meaningful || !entering {
-        activity_in(view, out, s, tree, at.pos, true)?;
+        activity(view, out, s, tree, at.pos)?;
     }
     Ok(())
 }
@@ -1130,135 +1030,6 @@ pub fn step_repoint(
     Ok(())
 }
 
-pub fn current_chat(view: &View, s: u64, tree: u64) -> Result<Option<u64>, StoreError> {
-    match get_vals::<3>(view, &key::ids(CURRENT_CHAT, s, tree))? {
-        Some([b, _, _]) if chat::bookmark_tree(view, b)? == Some(tree) => Ok(Some(b)),
-        _ => Ok(None),
-    }
-}
-
-pub fn current_chats(
-    view: &View,
-    s: u64,
-    after: Option<u64>,
-    limit: usize,
-) -> Result<Vec<(u64, Option<u64>)>, StoreError> {
-    let p = key::id(CURRENT_CHAT, s);
-    let start = after.map_or_else(|| p.clone(), |t| key::ids(CURRENT_CHAT, s, t + 1));
-    let mut out = Vec::new();
-    for (k, _) in view.scan(&start, &key::prefix_end(&p), limit)? {
-        let mut at = p.len();
-        let tree = get_u64(&k, &mut at).ok_or_else(|| bad("a current chat key"))?;
-        out.push((tree, current_chat(view, s, tree)?));
-    }
-    Ok(out)
-}
-
-pub fn current_chat_set(
-    view: &View,
-    out: &mut Out,
-    s: u64,
-    tree: u64,
-    b: Option<u64>,
-    at: Loc,
-) -> Result<(), StoreError> {
-    let k = key::ids(CURRENT_CHAT, s, tree);
-    if let Some([_, rp, rl]) = get_vals::<3>(view, &k)? {
-        dead(out, Loc { pos: rp, len: rl });
-    }
-    match b {
-        Some(b) => {
-            convo_deleted(view, out, Convo::Session(s, tree))?;
-            convo_name_deleted(view, out, s, tree)?;
-            out.put(k, varints(&[b, at.pos, at.len]));
-        }
-        None => {
-            dead(out, at);
-            out.del(k);
-        }
-    }
-    Ok(())
-}
-
-pub fn current_chat_live(view: &View, s: u64, tree: u64, pos: u64) -> Result<bool, StoreError> {
-    Ok(get_vals::<3>(view, &key::ids(CURRENT_CHAT, s, tree))?.is_some_and(|[_, rp, _]| rp == pos))
-}
-
-pub fn current_chat_repoint(
-    view: &View,
-    out: &mut Out,
-    s: u64,
-    tree: u64,
-    from: u64,
-    to: Loc,
-) -> Result<(), StoreError> {
-    let k = key::ids(CURRENT_CHAT, s, tree);
-    if let Some([b, rp, _]) = get_vals::<3>(view, &k)?
-        && rp == from
-    {
-        out.put(k, varints(&[b, to.pos, to.len]));
-    }
-    Ok(())
-}
-
-pub fn convo_name_key(s: u64, tree: u64) -> Vec<u8> {
-    key::ids(CONVO_NAME, s, tree)
-}
-
-pub fn convo_name(view: &View, s: u64, tree: u64) -> Result<Option<Vec<u8>>, StoreError> {
-    let Some(v) = view.get(&convo_name_key(s, tree))? else {
-        return Ok(None);
-    };
-    let (rec, _) = view.record(parse_loc(&v)?.pos)?;
-    Ok(Some(bytes(&rec, 3).to_vec()))
-}
-
-pub fn convo_name_set(
-    view: &View,
-    out: &mut Out,
-    s: u64,
-    tree: u64,
-    name: &[u8],
-    at: Loc,
-) -> Result<(), StoreError> {
-    let k = convo_name_key(s, tree);
-    if let Some(v) = view.get(&k)? {
-        let old = parse_loc(&v)?;
-        let (rec, _) = view.record(old.pos)?;
-        out.del(chat::chat_named_key(bytes(&rec, 3), tree, 1, s));
-        dead(out, old);
-    }
-    out.put(chat::chat_named_key(name, tree, 1, s), Vec::new());
-    out.put(k, loc_bytes(at));
-    Ok(())
-}
-
-fn convo_name_deleted(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
-    let k = convo_name_key(s, tree);
-    if let Some(v) = view.get(&k)? {
-        let l = parse_loc(&v)?;
-        let (rec, _) = view.record(l.pos)?;
-        out.del(chat::chat_named_key(bytes(&rec, 3), tree, 1, s));
-        dead(out, l);
-        out.del(k);
-    }
-    Ok(())
-}
-
-fn convo_names_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
-    let p = key::id(CONVO_NAME, s);
-    for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let mut at = p.len();
-        let tree = get_u64(&k, &mut at).ok_or_else(|| bad("a conversation name key"))?;
-        let l = parse_loc(&v)?;
-        let (rec, _) = view.record(l.pos)?;
-        out.del(chat::chat_named_key(bytes(&rec, 3), tree, 1, s));
-        dead(out, l);
-        out.del(k);
-    }
-    Ok(())
-}
-
 /// A session's choice of the opening a tree shows: a card greeting of the tree's own character (`card` none), or of
 /// the character `card` (a member of a group's tree). A session has one choice in a tree: each replaces the one before.
 fn greeting_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
@@ -1574,8 +1345,7 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
         );
     }
     out.del(key::id(HISTORY_CUR, s));
-    convo_names_deleted(view, out, s)?;
-    for space in [GREETING_CHOICE, CURRENT_CHAT] {
+    for space in [GREETING_CHOICE] {
         let op = key::id(space, s);
         for (k, v) in view.scan(&op, &key::prefix_end(&op), usize::MAX)? {
             let [_, rp, rl] = parse_varints::<3>(&v)?;
@@ -1595,14 +1365,6 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
             out.del(remembered_key(m, 0, s, t));
             out.del(remembered_in_key(t, 0, s));
         }
-        out.del(k);
-    }
-    let cp = key::ids(CONVO_AT, 1, s);
-    for (k, v) in view.scan(&cp, &key::prefix_end(&cp), usize::MAX)? {
-        let mut at = cp.len();
-        let t = get_u64(&k, &mut at).ok_or_else(|| bad("a conversation key"))?;
-        let [pos] = parse_varints::<1>(&v)?;
-        out.del(convo_order_key(pos, Convo::Session(s, t)));
         out.del(k);
     }
     let ap = key::id(TREE_ACTIVITY_AT, s);

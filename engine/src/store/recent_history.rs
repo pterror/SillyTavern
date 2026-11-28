@@ -751,10 +751,19 @@ pub fn listed(
     Ok(out)
 }
 
+/// The build state: [VERSION] when built, [VERSION, phase, cursor...] while building.
+pub const BUILT: u64 = 271;
+/// What the indexes are built by; a store built by another is built again.
+const VERSION: u8 = 1;
+/// Indexes of an earlier version's chats (a session's current chat, its conversation's name, the conversations'
+/// order and the chats by name), emptied by the build.
+const RETIRED: [u64; 5] = [166, 167, 175, 198, 199];
+
 const CLEAR: u8 = 0;
 const REPLAY: u8 = 1;
 const SETTLE: u8 = 2;
 const MARKS: u8 = 3;
+const RETIRE: u8 = 4;
 
 fn state(phase: u8, k: &[u8]) -> Vec<u8> {
     let mut s = vec![phase];
@@ -769,26 +778,56 @@ fn after(k: &[u8]) -> Vec<u8> {
     a
 }
 
-/// One step of the conversion that builds recent history from the moves tabs kept: it clears it, replays every tab's
-/// moves in their order, puts each tab where it is in each tree, then lists each bookmark at the latest record that
-/// put it where it is; a step does at most `batch` keys, moves or bookmarks. `from`:
-/// the state the step before returned; none to start. Returns the state to go on from, none when done.
-pub fn conversion_step(
+/// One step of building recent history, resumable: run at open until it is built by this version. Writes alongside it
+/// keep it as they go, so it runs before requests.
+pub fn build_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, StoreError> {
+    let k = key::of(BUILT);
+    let from = match view.get(&k)? {
+        Some(v) if v.first() == Some(&VERSION) && v.len() == 1 => return Ok(false),
+        Some(v) if v.first() == Some(&VERSION) => Some(v[1..].to_vec()),
+        _ => None,
+    };
+    let next = build_from(view, out, from.as_deref(), batch)?;
+    let mut state = vec![VERSION];
+    let more = next.is_some();
+    state.extend(next.unwrap_or_default());
+    out.put(k, state);
+    Ok(more)
+}
+
+/// The steps of the build: it empties the retired indexes and its own, replays every tab's moves in their order, puts
+/// each tab where it is in each tree, then lists each bookmark at the latest record that put it where it is; a step
+/// does at most `batch` keys, moves or bookmarks. `from`: the state the step before returned; none to start. Returns
+/// the state to go on from, none when done.
+fn build_from(
     view: &View,
     out: &mut Out,
     from: Option<&[u8]>,
     batch: usize,
 ) -> Result<Option<Vec<u8>>, StoreError> {
     let (phase, cursor) = match from {
-        None => (CLEAR, key::of(*SPACES.start())),
-        Some([p, rest @ ..]) if *p <= MARKS => (*p, rest.to_vec()),
-        Some(_) => {
-            return Err(StoreError::Rejected(
-                "not a recent history conversion state".into(),
-            ));
-        }
+        None => (RETIRE, key::of(RETIRED[0])),
+        Some([p, rest @ ..]) if *p <= RETIRE => (*p, rest.to_vec()),
+        Some(_) => return Err(bad("a recent history build state")),
     };
     match phase {
+        RETIRE => {
+            let mut at = 0;
+            let space = get_u64(&cursor, &mut at).ok_or_else(|| bad("a build state"))?;
+            let found = view.scan(&cursor, &key::prefix_end(&key::of(space)), batch)?;
+            let full = found.len() == batch;
+            let last = found.last().map(|(k, _)| k.clone());
+            for (k, _) in found {
+                out.del(k);
+            }
+            Ok(Some(match (full, last) {
+                (true, Some(k)) => state(RETIRE, &after(&k)),
+                _ => match RETIRED.iter().position(|s| *s == space).and_then(|i| RETIRED.get(i + 1)) {
+                    Some(next) => state(RETIRE, &key::of(*next)),
+                    None => state(CLEAR, &key::of(*SPACES.start())),
+                },
+            }))
+        }
         CLEAR => {
             let end = key::of(SPACES.end() + 1);
             let found = view.scan(&cursor, &end, batch)?;

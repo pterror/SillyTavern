@@ -1526,25 +1526,13 @@ impl Store {
         Ok(promise)
     }
 
-    #[napi(
-        ts_args_type = "from: Buffer | null, batch: number",
-        ts_return_type = "Promise<Buffer | null>"
-    )]
-    pub fn recent_history_conversion_step<'env>(
-        &self,
-        env: &'env Env,
-        from: Option<Buffer>,
-        batch: u32,
-    ) -> Result<Object<'env>> {
+    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
+    pub fn recent_history_build_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
-        self.store.recent_history_conversion_step(
-            from.map(|b| b.to_vec()),
-            batch.max(1) as usize,
-            Box::new(move |r| match r {
-                Ok(next) => deferred.resolve(move |_| Ok(next.map(Buffer::from))),
-                Err(e) => deferred.reject(store_error(e)),
-            }),
-        );
+        self.store.recent_history_build_step(batch.max(1) as usize, Box::new(move |r| match r {
+            Ok(more) => deferred.resolve(move |_| Ok(more)),
+            Err(e) => deferred.reject(store_error(e)),
+        }));
         Ok(promise)
     }
 
@@ -2762,6 +2750,14 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             };
             Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)).map(JsTree))
         }
+        "greetingChoosers" => {
+            let after = match (opt_integer(a, "afterSession")?, opt_integer(a, "afterTree")?) {
+                (Some(s), Some(t)) => Some((s, t)),
+                _ => None,
+            };
+            let limit = limit(a)?;
+            Box::new(move |s| s.chat_query(|v| cr::greeting_choosers(v, after, limit)).map(JsTree))
+        }
         "greetingChoice" => {
             let (ses, tree, card) = (req_integer(a, "session")?, req_integer(a, "tree")?, opt_integer(a, "card")?);
             Box::new(move |s| {
@@ -2776,13 +2772,6 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
         "recent" => {
             let (before, limit) = (opt_integer(a, "before")?, limit(a)?);
             Box::new(move |s| s.chat_query(|v| cr::recent(v, before, limit)).map(JsTree))
-        }
-        "conversations" => {
-            let (before, limit) = (opt_integer(a, "before")?, limit(a)?);
-            Box::new(move |s| {
-                s.chat_query(|v| cr::conversations(v, before, limit))
-                    .map(JsTree)
-            })
         }
         "libraryNamed" => {
             let (kind, limit) = (req_integer(a, "type")?, limit(a)?);

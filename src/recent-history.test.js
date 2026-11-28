@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const { ui } = await import('./ui-wiring.js');
 const stores = await import('./user-stores.js');
@@ -124,14 +120,8 @@ try {
     const before = await store.chats.recentHistory({ tree: null, limit: 100 });
 
     await stores.closeUserStores();
-    fs.rmSync(path.join(root, stores.STORE_DIR, stores.RECENT_HISTORY));
-    assert.match(await stores.oldFormatLine({ root }) ?? '', /convert-recent-history\.mjs/);
-    const run = () => execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' });
-    assert.match(run(), /Users: 1 \(0 already converted\)\. Steps of 2000 moves or bookmarks: 4\./);
-    assert.match(run(), /Users: 1 \(1 already converted\)/);
-    assert.equal(await stores.oldFormatLine({ root }), null);
     store = await stores.userStore(directories, 'default-user');
-    assert.deepEqual(await store.chats.recentHistory({ tree: null, limit: 100 }), before, 'the conversion builds from the moves kept what they built');
+    assert.deepEqual(await store.chats.recentHistory({ tree: null, limit: 100 }), before, 'a store opened again keeps what its writes built');
     console.log('recent history: ok');
 } finally {
     await stores.closeUserStores();

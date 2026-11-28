@@ -542,20 +542,20 @@ fn a_message_the_user_wrote_is_a_tip() {
     c.close();
 }
 
-fn convert(s: &Store, batch: usize) {
-    let mut from: Option<Vec<u8>> = None;
+fn build(s: &Store, batch: usize) -> usize {
+    let mut steps = 0;
     loop {
         let (tx, rx) = std::sync::mpsc::channel();
-        s.recent_history_conversion_step(from.clone(), batch, Box::new(move |r| drop(tx.send(r))));
-        match rx.recv().unwrap().unwrap() {
-            Some(next) => from = Some(next),
-            None => return,
+        s.recent_history_build_step(batch, Box::new(move |r| drop(tx.send(r))));
+        steps += 1;
+        if !rx.recv().unwrap().unwrap() {
+            return steps;
         }
     }
 }
 
 #[test]
-fn conversion_rebuilds_from_moves() {
+fn build_rebuilds_from_moves() {
     let mut c = Chats::open("conversion");
     let g = c.send(1, 1, None);
     let u = c.send(1, 1, Some(g));
@@ -585,10 +585,10 @@ fn conversion_rebuilds_from_moves() {
     };
     let built = read(&c.s);
     assert!(built.0.len() >= 4);
-    convert(&c.s, 3);
+    assert!(build(&c.s, 3) > 1, "a store from before it is built in bounded steps");
+    assert_eq!(read(&c.s), built, "it builds what the writes kept");
+    assert_eq!(build(&c.s, 1000), 1, "a built store is not built again");
     assert_eq!(read(&c.s), built);
-    convert(&c.s, 1000);
-    assert_eq!(read(&c.s), built, "safe to run twice");
     c.close();
 }
 
@@ -624,5 +624,16 @@ fn message_and_reply_in_one_commit_continue() {
         ],
         "at the tree's root the chat shows no message of its own"
     );
+    c.close();
+}
+
+#[test]
+fn a_retired_chat_record_is_refused() {
+    let c = Chats::open("retired");
+    let refused = c.s.commit_wait(vec![rec(
+        "currentChat",
+        vec![Value::Id(1), Value::Id(USER), Value::Id(1), Value::Absent],
+    )]);
+    assert!(refused.is_err());
     c.close();
 }

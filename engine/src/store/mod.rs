@@ -635,20 +635,15 @@ impl Store {
         ));
     }
 
-    pub fn recent_history_conversion_step(
-        &self,
-        from: Option<Vec<u8>>,
-        batch: usize,
-        done: Box<dyn FnOnce(StoreResult<Option<Vec<u8>>>) + Send>,
-    ) {
-        let next = Arc::new(Mutex::new(None));
-        let found = next.clone();
+    pub fn recent_history_build_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
+        let more = Arc::new(AtomicBool::new(false));
+        let found = more.clone();
         self.inner.submit(Job::Derive(
             Box::new(move |view, out| {
-                *found.lock().unwrap() = recent_history::conversion_step(view, out, from.as_deref(), batch)?;
+                found.store(recent_history::build_step(view, out, batch)?, Ordering::Relaxed);
                 Ok(())
             }),
-            Box::new(move |r| done(r.map(|()| next.lock().unwrap().take()))),
+            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
         ));
     }
 
