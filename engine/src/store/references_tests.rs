@@ -433,12 +433,12 @@ fn step(s: &Store, m: &mut Model, rng: &mut Rng, next: &mut u64) {
             }
             _ => return,
         };
-    s.commit_wait(records).unwrap();
+    s.commit_wait_current(records).unwrap();
     apply(entries);
 }
 
 fn setup(s: &Store, m: &mut Model) {
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         create(1, BOOK, "one"),
         set_json(1, books::DEFINED, ""),
         create(3, CHARACTER, "c.png"),
@@ -483,7 +483,7 @@ fn deleted_book_leaves_nothing() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
     setup(&s, &mut m);
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         create(10, ENTRY, "1:10"),
         set_text(10, CONTENT, "the tavern"),
         set_text(10, key_field(0, 0), "/tav/i"),
@@ -492,11 +492,11 @@ fn deleted_book_leaves_nothing() {
     ])
     .unwrap();
     assert_eq!(read(&s, |v| book_stat(v, 1)).entries, 1);
-    s.commit_wait(vec![delete(10)]).unwrap();
+    s.commit_wait_current(vec![delete(10)]).unwrap();
     let left = read(&s, |v| book_stat(v, 1));
     assert_eq!((left.entries, left.bytes), (0, 0));
     assert_eq!(read(&s, |v| entry_stat(v, 10)), Default::default());
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         create(4, BOOK, "four"),
         drop_value(1, books::DEFINED),
         rec("bookForward", vec![Value::Id(1), Value::Id(4)]),
@@ -563,7 +563,7 @@ fn text_finds_named_entries() {
         r.push(set_names(*e, &[n]));
         r.push(set_text(*e, CONTENT, &format!("about {n}, and more about the Vale")));
     }
-    s.commit_wait(r).unwrap();
+    s.commit_wait_current(r).unwrap();
     let has = |t: &str, e: u64| linked(&s, 1, t).contains(&e);
     assert!(has("a CONCATENATED string", 10));
     assert!(has("bobcat", 10));
@@ -584,7 +584,7 @@ fn text_finds_named_entries() {
     assert!(long.contains(&12));
     assert!(!long.contains(&11));
 
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         create(20, ENTRY, "1:20"),
         set_text(20, CONTENT, "hailing from Rowan's lands"),
     ])
@@ -605,7 +605,7 @@ fn field_write_touches_own_totals_only() {
         r.push(set_text(e, key_field(0, 0), &format!("name{e}")));
         r.push(set_text(e, CONTENT, "mentions name11 and name12"));
     }
-    s.commit_wait(r).unwrap();
+    s.commit_wait_current(r).unwrap();
     let before = read(&s, |v| book_stat(v, 1));
     let rename = set_text(11, key_field(0, 0), "renamed");
     let produced = read(&s, |v| {
@@ -631,7 +631,7 @@ fn field_write_touches_own_totals_only() {
         })
         .collect();
     assert!(stat_keys.len() <= 10, "{} stat keys for one field write", stat_keys.len());
-    s.commit_wait(vec![rename]).unwrap();
+    s.commit_wait_current(vec![rename]).unwrap();
     let after = read(&s, |v| book_stat(v, 1));
     assert_eq!(after.entries, before.entries);
     assert_eq!(after.bytes - before.bytes, "renamed".len() as i64 - "name11".len() as i64);
@@ -707,7 +707,7 @@ fn text_finds_folded_names_within_bound() {
     }
     r.push(set_json(12, 131, "true"));
     r.push(set_json(12, 132, "false"));
-    s.commit_wait(r).unwrap();
+    s.commit_wait_current(r).unwrap();
     let entries = |t: &str| linked(&s, 1, t);
     assert_eq!(entries("the οδοσa road"), vec![10, 14, 15], "a sigma in a word is the name's final sigma");
     assert_eq!(entries("to i̇stanbul"), vec![11, 14, 15]);
@@ -729,9 +729,9 @@ fn text_finds_folded_names_within_bound() {
     let own = read(&s, |v| references::link_candidates(v, 1, 12, "Ilse", usize::MAX));
     assert!(!candidates_found(&own).iter().any(|(e, _)| *e == 12), "an entry's own names are left out");
 
-    s.commit_wait(vec![set_names(13, &[])]).unwrap();
+    s.commit_wait_current(vec![set_names(13, &[])]).unwrap();
     assert_eq!(entries("ILSE VARRO"), vec![12, 14, 15]);
-    s.commit_wait(vec![delete(12)]).unwrap();
+    s.commit_wait_current(vec![delete(12)]).unwrap();
     assert_eq!(entries("ILSE VARRO"), vec![14, 15]);
 }
 
@@ -741,7 +741,7 @@ fn nameless_world_costs_one_read() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
     setup(&s, &mut m);
-    s.commit_wait(vec![create(10, ENTRY, "1:10"), set_text(10, key_field(0, 0), "Ilse")]).unwrap();
+    s.commit_wait_current(vec![create(10, ENTRY, "1:10"), set_text(10, key_field(0, 0), "Ilse")]).unwrap();
     let text = "Ilse walks to the harbour and back again. ".repeat(20);
     let page = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
     assert_eq!(field(&page, "complete"), &Js::Bool(true));
@@ -749,7 +749,7 @@ fn nameless_world_costs_one_read() {
     assert!(candidates_found(&page).is_empty());
     assert_eq!(field(&read(&s, |v| references::link_candidates(v, 1, 0, &text, 0)), "complete"), &Js::Bool(false));
 
-    s.commit_wait(vec![set_names(10, &["Ilse"])]).unwrap();
+    s.commit_wait_current(vec![set_names(10, &["Ilse"])]).unwrap();
     let named = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
     let Js::Num(reads) = field(&named, "reads") else { panic!() };
     assert!(*reads > 20.0, "with a name, every start of the text is looked up");
@@ -769,7 +769,7 @@ fn entries_with_key_listed_by_id() {
         r.push(set_text(e, COMMENT, &format!("entry {e}")));
     }
     r.push(set_text(11, key_field(0, 1), "ledger"));
-    s.commit_wait(r).unwrap();
+    s.commit_wait_current(r).unwrap();
     let key_entries = |entry: u64, limit: usize| {
         let page = read(&s, |v| references::entries_with_key(v, 1, entry, b"ledger", limit));
         let Js::Arr(list) = field(&page, "entries") else { panic!() };
@@ -780,9 +780,9 @@ fn entries_with_key_listed_by_id() {
     assert_eq!(key_entries(10, 10), (vec![thing(11), thing(12), thing(13), thing(14)], Js::Bool(false)));
     assert_eq!(key_entries(12, 2), (vec![thing(10), thing(11)], Js::Bool(true)));
     assert_eq!(key_entries(14, 4), (vec![thing(10), thing(11), thing(12), thing(13)], Js::Bool(false)));
-    s.commit_wait(vec![drop_value(11, key_field(0, 0))]).unwrap();
+    s.commit_wait_current(vec![drop_value(11, key_field(0, 0))]).unwrap();
     assert_eq!(key_entries(10, 10).0, vec![thing(11), thing(12), thing(13), thing(14)], "its other item still has the key");
-    s.commit_wait(vec![drop_value(11, key_field(0, 1)), delete(13)]).unwrap();
+    s.commit_wait_current(vec![drop_value(11, key_field(0, 1)), delete(13)]).unwrap();
     assert_eq!(key_entries(10, 10).0, vec![thing(12), thing(14)]);
     assert_eq!(read(&s, |v| references::entries_with_key(v, 99, 10, b"ledger", 3)), Js::Null);
 }
@@ -798,7 +798,7 @@ fn key_prefix_lists_counts() {
         r.push(create(e, ENTRY, &format!("1:{e}")));
         r.push(set_text(e, key_field(0, 0), key));
     }
-    s.commit_wait(r).unwrap();
+    s.commit_wait_current(r).unwrap();
     let typed = |text: &str, limit: usize| {
         let Js::Arr(list) = read(&s, |v| references::key_suggestions(v, 1, text.as_bytes(), limit)) else { panic!() };
         list.iter()
@@ -813,7 +813,7 @@ fn key_prefix_lists_counts() {
     assert_eq!(typed("la", 10), vec![pair("lamp", 1), pair("lamp post", 1)]);
     assert_eq!(typed("l", 2), vec![pair("lamp", 1), pair("lamp post", 1)]);
     assert_eq!(typed("ledger", 10), vec![pair("ledger", 2)]);
-    s.commit_wait(vec![delete(11)]).unwrap();
+    s.commit_wait_current(vec![delete(11)]).unwrap();
     assert_eq!(typed("led", 10), vec![pair("ledger", 1)]);
     assert!(typed("zz", 10).is_empty());
     assert_eq!(read(&s, |v| references::key_suggestions(v, 99, b"l", 3)), Js::Null);

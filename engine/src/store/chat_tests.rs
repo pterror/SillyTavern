@@ -1290,14 +1290,14 @@ fn workload(s: &Store, model: &mut Model, rng: &mut Rng, from: u64, n: u64) {
     for i in from..from + n {
         let recs = step(model, rng, i);
         if !recs.is_empty() {
-            s.commit_wait(recs).unwrap();
+            s.commit_wait_current(recs).unwrap();
         }
     }
 }
 
 fn open_with_actors(dir: &std::path::Path, pool: Arc<Pool>) -> (Store, Model) {
     let s = Store::open_in(dir, SMALL, pool).unwrap();
-    s.commit_wait(actors()).unwrap();
+    s.commit_wait_current(actors()).unwrap();
     (s, Model::new())
 }
 
@@ -1343,7 +1343,7 @@ fn chat_structures_follow_commits_reopens_crashes_and_cleaning_in(mk: &dyn Fn() 
         let msg = model.msgs.get_mut(&m).unwrap();
         msg.times.remove("extra.k0");
         msg.values.insert("extra.k0".into(), json.clone());
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "jsonValue",
             vec![
                 Value::Sel(1, m),
@@ -1357,7 +1357,7 @@ fn chat_structures_follow_commits_reopens_crashes_and_cleaning_in(mk: &dyn Fn() 
         if i % 40 == 0 {
             let recs = step(&mut model, &mut rng, 5000 + i);
             if !recs.is_empty() {
-                s.commit_wait(recs).unwrap();
+                s.commit_wait_current(recs).unwrap();
             }
         }
     }
@@ -1399,8 +1399,8 @@ fn large_move_rewrites_depths_in_slices() {
     recs.push(append(
         &mut model, 1, None, n as i64, "other", None, None, 1,
     ));
-    s.commit_wait(recs).unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(recs).unwrap();
+    s.commit_wait_current(vec![rec(
         "pointerMove",
         vec![Value::Id(1), Value::Id(1), Value::Id(n - 1)],
     )])
@@ -1409,12 +1409,12 @@ fn large_move_rewrites_depths_in_slices() {
     model.check(&s);
     model.msgs.get_mut(&1).unwrap().parent = Some(n);
     model.place_last(1);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageParent",
         vec![Value::Id(1), Value::Id(n), Value::Absent, Value::Absent],
     )])
     .unwrap();
-    s.commit_wait(vec![append(
+    s.commit_wait_current(vec![append(
         &mut model,
         1,
         Some(n - 1),
@@ -1427,7 +1427,7 @@ fn large_move_rewrites_depths_in_slices() {
     .unwrap();
     model.msgs.get_mut(&5).unwrap().parent = Some(0);
     model.place_last(5);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageParent",
         vec![Value::Id(5), Value::Id(0), Value::Absent, Value::Absent],
     )])
@@ -1463,7 +1463,7 @@ fn interrupted_depth_rewrite_resumes() {
     recs.push(append(
         &mut model, 1, None, n as i64, "other", None, None, 1,
     ));
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     model.msgs.get_mut(&1).unwrap().parent = Some(n);
     model.place_last(1);
     let done = std::sync::mpsc::channel();
@@ -1473,6 +1473,7 @@ fn interrupted_depth_rewrite_resumes() {
             "messageParent",
             vec![Value::Id(1), Value::Id(n), Value::Absent, Value::Absent],
         )],
+        Vec::new(),
         Box::new(move |r| {
             let _ = tx.send(r.map(|_| ()));
         }),
@@ -1500,10 +1501,10 @@ fn deletes_move_dependent_references() {
         append(&mut model, 7, None, 2, "b", None, Some(2), 1),
         append(&mut model, 7, Some(0), 3, "a1", None, Some(1), 1),
     ];
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     model.check(&s);
     model.message_deleted(2);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Id(1), Value::Id(1), Value::Time(NOW)],
     )])
@@ -1515,7 +1516,7 @@ fn deletes_move_dependent_references() {
         Some((7, Some(0)))
     );
     model.message_deleted(1);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
@@ -1526,7 +1527,7 @@ fn deletes_move_dependent_references() {
         Some((7, Some(0)))
     );
     model.message_deleted(0);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(0), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
@@ -1545,13 +1546,13 @@ fn deletes_move_dependent_references() {
         append(&mut model, 7, None, 10, "c", None, Some(1), 1),
         append(&mut model, 7, Some(3), 11, "c1", None, Some(2), 1),
     ];
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     assert_eq!(
         s.derived(|v| sessions::user_in_tree(v, 1, 7)).unwrap(),
         Some((2, Some(4)))
     );
     model.session_deleted(2);
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(2)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(2)])])
         .unwrap();
     model.check(&s);
     assert_eq!(
@@ -1559,7 +1560,7 @@ fn deletes_move_dependent_references() {
         Some((1, Some(3)))
     );
     model.session_deleted(1);
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(1)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(1)])])
         .unwrap();
     model.check(&s);
     assert_eq!(
@@ -1594,7 +1595,7 @@ fn deletes_move_dependent_references() {
     })
     .unwrap();
     assert!(matches!(
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "pointerMove",
             vec![Value::Id(1), Value::Id(1), Value::Id(3)]
         )]),
@@ -1613,11 +1614,11 @@ fn sessionless_position_is_landing_spot() {
         append(&mut model, 7, Some(0), 2, "a1", None, None, 1),
         append(&mut model, 8, None, 3, "b", None, None, 1),
     ];
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     let position = |u: u64, tree: u64, at: Option<u64>| {
         rec("userPosition", vec![Value::Id(u), Value::Id(tree), opt(at)])
     };
-    s.commit_wait(vec![position(2, 7, Some(1))]).unwrap();
+    s.commit_wait_current(vec![position(2, 7, Some(1))]).unwrap();
     assert_eq!(
         s.derived(|v| sessions::user_in_tree(v, 2, 7)).unwrap(),
         Some((sessions::NO_SESSION, Some(1)))
@@ -1637,17 +1638,17 @@ fn sessionless_position_is_landing_spot() {
     );
     for r in [position(2, 7, Some(2)), position(9, 7, Some(1))] {
         assert!(matches!(
-            s.commit_wait(vec![r]),
+            s.commit_wait_current(vec![r]),
             Err(StoreError::Rejected(_))
         ));
     }
-    s.commit_wait(vec![position(2, 7, None)]).unwrap();
+    s.commit_wait_current(vec![position(2, 7, None)]).unwrap();
     assert_eq!(
         s.derived(|v| sessions::user_in_tree(v, 2, 7)).unwrap(),
         Some((sessions::NO_SESSION, None))
     );
-    s.commit_wait(vec![position(2, 7, Some(1))]).unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![position(2, 7, Some(1))]).unwrap();
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
@@ -1666,7 +1667,7 @@ fn sessionless_position_is_landing_spot() {
         s.derived(|v| super::chat_query::user_in_tree(v, 2, 7)).unwrap(),
         Js::Obj(ref o) if matches!(o[0], ("session", Js::Null))
     ));
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "pointerMove",
         vec![Value::Id(2), Value::Id(2), Value::Id(0)],
     )])
@@ -1687,8 +1688,8 @@ fn orphaned_bookmark_delete_leaves_nothing() {
         append(&mut model, 1, None, 1, "a", None, None, 1),
         append(&mut model, 1, None, 2, "b", None, None, 1),
     ];
-    s.commit_wait(recs).unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(recs).unwrap();
+    s.commit_wait_current(vec![rec(
         "positionCreate",
         vec![
             Value::Id(9),
@@ -1700,18 +1701,18 @@ fn orphaned_bookmark_delete_leaves_nothing() {
     )])
     .unwrap();
     let reply = append(&mut model, 1, Some(0), 3, "a1", None, None, 1);
-    s.commit_wait(vec![reply]).unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![reply]).unwrap();
+    s.commit_wait_current(vec![rec(
         "messageParent",
         vec![Value::Id(2), Value::Id(1), Value::Absent, Value::Absent],
     )])
     .unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(0), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
     .unwrap();
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(9)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(9)])])
         .unwrap();
     s.derived(|v| {
         assert_eq!(v.get(&key::id(chat::SHAPE, 0))?, None, "a stray shape of 0");
@@ -1731,7 +1732,7 @@ fn invalid_chat_writes_are_rejected() {
     let a = append(&mut model, 1, None, 10, "a", Some(vec![1; 16]), Some(1), 1);
     let b = append(&mut model, 1, Some(0), 11, "b", None, None, 1);
     let c = append(&mut model, 2, None, 12, "c", None, None, 1);
-    s.commit_wait(vec![a, b, c]).unwrap();
+    s.commit_wait_current(vec![a, b, c]).unwrap();
     let end = s.durable_end();
     let next = |parent: Option<u64>, sk: Option<Vec<u8>>| {
         append(&mut model.clone(), 1, parent, 13, "x", sk, None, 1)
@@ -1818,7 +1819,7 @@ fn invalid_chat_writes_are_rejected() {
             vec![Value::Absent, Value::Id(1), Value::Id(1), Value::Id(1)],
         )],
     ] {
-        let r = s.commit_wait(bad);
+        let r = s.commit_wait_current(bad);
         assert!(matches!(r, Err(StoreError::Rejected(_))), "{r:?}");
     }
     assert_eq!(s.durable_end(), end);
@@ -1843,11 +1844,11 @@ fn invalid_chat_writes_are_rejected() {
         ),
     ] {
         assert!(matches!(
-            s.commit_wait(vec![bad]),
+            s.commit_wait_current(vec![bad]),
             Err(StoreError::Rejected(_))
         ));
     }
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "positionCreate",
         vec![
             Value::Id(9),
@@ -1870,7 +1871,7 @@ fn invalid_chat_writes_are_rejected() {
     model.branches.entry(1).or_default().push(9);
     model.act(1, 1);
     assert!(matches!(
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "messageDelete",
             vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(NOW)]
         )]),
@@ -1885,7 +1886,7 @@ fn invalid_chat_writes_are_rejected() {
 fn message_text_stays_in_append_until_replaced() {
     let dir = temp_dir("text");
     let (s, mut model) = open_with_actors(&dir, small_pool());
-    s.commit_wait(vec![append(
+    s.commit_wait_current(vec![append(
         &mut model,
         4,
         None,
@@ -1910,7 +1911,7 @@ fn message_text_stays_in_append_until_replaced() {
             ],
         )
     };
-    s.commit_wait(vec![edit(6, 5, "bold")]).unwrap();
+    s.commit_wait_current(vec![edit(6, 5, "bold")]).unwrap();
     let t = s
         .derived(|v| text_value_of(v, Owner::Message(0), &MES_F))
         .unwrap();
@@ -1924,7 +1925,7 @@ fn message_text_stays_in_append_until_replaced() {
             .unwrap_or(0)
     };
     let before = dead(&s);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "textValue",
         vec![
             Value::Sel(1, 0),
@@ -2066,13 +2067,13 @@ fn stats_count_today_and_place_owner() {
             )
         })
         .collect();
-    s.commit_wait(chars).unwrap();
+    s.commit_wait_current(chars).unwrap();
     const USER: u64 = 1;
     const SYSTEM: u64 = 2 << chat::FLAG_IS_SYSTEM;
     const OTHER_USER: u64 = 3;
     const NO_SEND_DATE: u64 = 3 << chat::FLAG_SEND_DATE;
     let t0 = 1_700_000_000_000;
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         append_with(0, None, 500, t0, "Hello there", 0, None),
         append_with(1, Some(0), 500, t0 + 1, "one two", 0, Some("Not the name")),
         append_with(2, Some(0), 500, t0 + 2, "three", 0, None),
@@ -2127,7 +2128,7 @@ fn stats_count_today_and_place_owner() {
     .map(|t| t.len() as i64)
     .sum();
     assert_eq!(c[stats::SIZE as usize], size);
-    s.commit_wait(vec![msg_time(5, chat::SEND_AT, -20_000)])
+    s.commit_wait_current(vec![msg_time(5, chat::SEND_AT, -20_000)])
         .unwrap();
     assert_eq!(
         s.derived(|v| stats::owner_stats(v, 500))
@@ -2135,14 +2136,14 @@ fn stats_count_today_and_place_owner() {
             .first_user_at,
         Some(t0 + 5 - 20_000)
     );
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageParent",
         vec![Value::Id(2), Value::Id(8), Value::Absent, Value::Absent],
     )])
     .unwrap();
     let c = s.derived(|v| stats::owner_stats(v, 500)).unwrap().counters;
     assert_eq!(c[stats::SWIPES as usize], 0);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
@@ -2177,7 +2178,7 @@ fn stats_count_today_and_place_owner() {
     .unwrap();
     let totals = s.derived(stats::total_stats).unwrap();
     assert_eq!(totals.counters[stats::USER_MSGS as usize], 5);
-    s.commit_wait(vec![msg_json(
+    s.commit_wait_current(vec![msg_json(
         3,
         chat::FLAGS,
         &(1 | (2 << chat::FLAG_IS_SYSTEM)).to_string(),
@@ -2200,9 +2201,9 @@ fn history_steps_move_cursor() {
         append(&mut model, 1, Some(0), 2, "b", None, Some(1), 1),
         append(&mut model, 1, Some(1), 3, "c", None, Some(1), 1),
     ];
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     model.moved(1, 1, 2, None, false);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "pointerRoot",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Time(NOW)],
     )])
@@ -2210,7 +2211,7 @@ fn history_steps_move_cursor() {
     let step = |model: &mut Model, back: bool| {
         let (n, _) = model.step_target(1, back).unwrap();
         model.stepped(1, 1, n);
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "historyStep",
             vec![Value::Id(1), Value::Id(1), Value::UInt(n), Value::Time(NOW)],
         )])
@@ -2232,13 +2233,13 @@ fn history_steps_move_cursor() {
         Some((1, Some(2)))
     );
     model.message_deleted(2);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
     .unwrap();
     assert!(
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "historyStep",
             vec![Value::Id(1), Value::Id(1), Value::UInt(3), Value::Time(NOW)],
         )])
@@ -2248,7 +2249,7 @@ fn history_steps_move_cursor() {
     assert_eq!(step(&mut model, false), 4);
     assert_eq!(step(&mut model, true), 2);
     model.moved(1, 1, 1, Some(0), false);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "pointerMove",
         vec![Value::Id(1), Value::Id(1), Value::Id(0)],
     )])
@@ -2261,7 +2262,7 @@ fn history_steps_move_cursor() {
     assert_eq!(s.derived(|v| sessions::cursor(v, 1)).unwrap(), Some(5));
     model.act(1, 2);
     model.sessions.get_mut(&1).unwrap().greeting_choices.insert(2, 3);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "greetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(3)],
     )])
@@ -2271,7 +2272,7 @@ fn history_steps_move_cursor() {
         s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
         Some(3)
     );
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
     )])
@@ -2291,7 +2292,7 @@ fn history_steps_move_cursor() {
     );
     model.sessions.get_mut(&1).unwrap().greeting_choices.remove(&2);
     model.check(&s);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(8), Value::UInt(6)],
     )])
@@ -2305,7 +2306,7 @@ fn history_steps_move_cursor() {
         s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
         Some((Some(8), 6))
     );
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "greetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(7)],
     )])
@@ -2317,14 +2318,14 @@ fn history_steps_move_cursor() {
         Some((None, 7)),
         "the tree's own choice replaces a member's"
     );
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
     )])
     .unwrap();
     model.sessions.get_mut(&1).unwrap().greeting_choices.remove(&2);
     let recs = vec![append(&mut model, 2, None, 5, "greeting", None, Some(1), 1)];
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     model.check(&s);
     assert_eq!(
         s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
@@ -2363,7 +2364,7 @@ fn fork_keeps_original_history() {
         append(&mut model, 1, Some(0), 2, "b", None, Some(1), 1),
         append(&mut model, 1, Some(1), 3, "c", None, Some(1), 1),
     ];
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     let targets = |v: &View, ses: u64| -> Result<Vec<(u64, sessions::Target)>, StoreError> {
         Ok(sessions::history(v, ses, 0, usize::MAX)?
             .into_iter()
@@ -2371,12 +2372,12 @@ fn fork_keeps_original_history() {
             .collect())
     };
     let msg = sessions::Target::Message;
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "historyStep",
         vec![Value::Id(1), Value::Id(1), Value::UInt(2), Value::Time(NOW)],
     )])
     .unwrap();
-    s.commit_wait(vec![fork_rec(2, 1, 3, 2)]).unwrap();
+    s.commit_wait_current(vec![fork_rec(2, 1, 3, 2)]).unwrap();
     assert_eq!(
         s.derived(|v| targets(v, 2)).unwrap(),
         vec![(1, msg(0)), (2, msg(1)), (3, msg(2))]
@@ -2386,15 +2387,15 @@ fn fork_keeps_original_history() {
         s.derived(|v| sessions::session_pointer(v, 2)).unwrap(),
         Some((1, Some(1)))
     );
-    assert!(s.commit_wait(vec![fork_rec(2, 1, 3, 2)]).is_err());
-    assert!(s.commit_wait(vec![fork_rec(3, 1, 4, 2)]).is_err());
-    assert!(s.commit_wait(vec![fork_rec(3, 1, 3, 4)]).is_err());
-    s.commit_wait(vec![rec(
+    assert!(s.commit_wait_current(vec![fork_rec(2, 1, 3, 2)]).is_err());
+    assert!(s.commit_wait_current(vec![fork_rec(3, 1, 4, 2)]).is_err());
+    assert!(s.commit_wait_current(vec![fork_rec(3, 1, 3, 4)]).is_err());
+    s.commit_wait_current(vec![rec(
         "pointerMove",
         vec![Value::Id(2), Value::Id(1), Value::Id(0)],
     )])
     .unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "pointerMove",
         vec![Value::Id(1), Value::Id(1), Value::Id(2)],
     )])
@@ -2409,7 +2410,7 @@ fn fork_keeps_original_history() {
         s.derived(|v| sessions::step_target(v, 2, true)).unwrap(),
         Some((3, msg(2)))
     );
-    s.commit_wait(vec![fork_rec(3, 2, 4, 4)]).unwrap();
+    s.commit_wait_current(vec![fork_rec(3, 2, 4, 4)]).unwrap();
     assert_eq!(
         s.derived(|v| targets(v, 3)).unwrap(),
         vec![(1, msg(0)), (2, msg(1)), (3, msg(2)), (4, msg(0))]
@@ -2418,16 +2419,16 @@ fn fork_keeps_original_history() {
         let p = key::id(sessions::HISTORY, ses);
         Ok(v.scan(&p, &key::prefix_end(&p), usize::MAX)?.len())
     };
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(1)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(1)])])
         .unwrap();
     assert_eq!(s.derived(|v| own(v, 1)).unwrap(), 3);
     assert_eq!(s.derived(|v| targets(v, 3)).unwrap().len(), 4);
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(2)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(2)])])
         .unwrap();
     assert_eq!(s.derived(|v| own(v, 1)).unwrap(), 3);
     assert_eq!(s.derived(|v| own(v, 2)).unwrap(), 1);
     assert_eq!(s.derived(|v| targets(v, 3)).unwrap().len(), 4);
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(3)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(3)])])
         .unwrap();
     for ses in 1..=3 {
         assert_eq!(s.derived(|v| own(v, ses)).unwrap(), 0);
@@ -2453,13 +2454,13 @@ fn fork_at_deleted_entry_steps_back() {
         append(&mut model, 1, Some(0), 2, "b", None, Some(1), 1),
         append(&mut model, 1, Some(1), 3, "c", None, Some(1), 1),
     ];
-    s.commit_wait(recs).unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(recs).unwrap();
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
     .unwrap();
-    s.commit_wait(vec![fork_rec(2, 1, 3, 3)]).unwrap();
+    s.commit_wait_current(vec![fork_rec(2, 1, 3, 3)]).unwrap();
     assert_eq!(s.derived(|v| sessions::cursor(v, 2)).unwrap(), Some(2));
     assert_eq!(
         s.derived(|v| sessions::session_pointer(v, 2)).unwrap(),
@@ -2506,6 +2507,7 @@ fn commit_without_slices(s: &Store, recs: Vec<Record>) {
     let (tx, rx) = std::sync::mpsc::channel();
     s.inner.submit(Job::Commit(
         recs,
+        Vec::new(),
         Box::new(move |r| {
             let _ = tx.send(r.map(|_| ()));
         }),
@@ -2545,10 +2547,10 @@ fn deleting_subtree_reads_as_deleted() {
         1,
     );
     recs.push(side);
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     let end = n - 1;
     let side = n;
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         rec(
             "pointerMove",
             vec![Value::Id(1), Value::Id(1), Value::Id(end)],
@@ -2730,7 +2732,7 @@ fn deleting_subtree_reads_as_deleted() {
         ),
     ] {
         assert!(matches!(
-            s.commit_wait(vec![r]),
+            s.commit_wait_current(vec![r]),
             Err(StoreError::Rejected(_))
         ));
     }
@@ -2777,7 +2779,7 @@ fn delete_during_move_dooms_only_subtree() {
             1,
         ));
     }
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     model.msgs.get_mut(&3).unwrap().parent = Some(0);
     model.place_last(3);
     model.subtree_deleted(1);
@@ -2803,7 +2805,7 @@ fn delete_during_move_dooms_only_subtree() {
         Ok(())
     })
     .unwrap();
-    s.commit_wait(vec![append(
+    s.commit_wait_current(vec![append(
         &mut model,
         1,
         Some(n - 1),
@@ -2842,7 +2844,7 @@ fn send_key_of_deleting_message_stores_new() {
             1,
         ));
     }
-    s.commit_wait(recs).unwrap();
+    s.commit_wait_current(recs).unwrap();
     let sent = |s: &Store| {
         s.derived(|v| super::chat_query::sent(v, 1, std::slice::from_ref(&key)))
             .unwrap()
@@ -2857,7 +2859,7 @@ fn send_key_of_deleting_message_stores_new() {
         )],
     );
     assert_eq!(sent(&s), Js::Arr(vec![Js::Null]));
-    s.commit_wait(vec![append(
+    s.commit_wait_current(vec![append(
         &mut model,
         1,
         Some(0),
@@ -2895,7 +2897,7 @@ fn root_bookmark_follows_new_greeting() {
         )
     };
     let name = |b: u64, n: &str| rec("positionName", vec![Value::Id(b), Value::Text(text(n))]);
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         root(10, FOLLOWING, 7),
         name(10, "empty"),
         root(11, PINNED, 7),
@@ -2903,7 +2905,7 @@ fn root_bookmark_follows_new_greeting() {
         root(12, FOLLOWING, 8),
     ])
     .unwrap();
-    s.commit_wait(vec![name(11, "empty")]).unwrap();
+    s.commit_wait_current(vec![name(11, "empty")]).unwrap();
     s.derived(|v| {
         assert_eq!(chat::bookmark_root(v, 10)?, Some(7));
         assert_eq!(chat::bookmark_at(v, 10)?, None);
@@ -2918,7 +2920,7 @@ fn root_bookmark_follows_new_greeting() {
     })
     .unwrap();
     let first_message = append(&mut model, 7, None, 5, "hello", None, None, 1);
-    s.commit_wait(vec![first_message]).unwrap();
+    s.commit_wait_current(vec![first_message]).unwrap();
     s.derived(|v| {
         assert_eq!(chat::bookmark_root(v, 10)?, None);
         assert_eq!(chat::bookmark_at(v, 10)?, Some(0));
@@ -2928,9 +2930,9 @@ fn root_bookmark_follows_new_greeting() {
         Ok(())
     })
     .unwrap();
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(11)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(11)])])
         .unwrap();
-    s.commit_wait(vec![name(10, "kept")]).unwrap();
+    s.commit_wait_current(vec![name(10, "kept")]).unwrap();
     drop(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.derived(|v| {
@@ -2953,7 +2955,7 @@ fn moved_bookmark_keeps_origin() {
     let a = append(&mut model, 7, None, 5, "a", None, None, 1);
     let b = append(&mut model, 7, Some(0), 6, "b", None, None, 1);
     let c = append(&mut model, 8, None, 7, "c", None, None, 1);
-    s.commit_wait(vec![a, b, c]).unwrap();
+    s.commit_wait_current(vec![a, b, c]).unwrap();
     let mv = |bm: u64, at: Option<u64>| {
         rec(
             "positionMove",
@@ -2965,7 +2967,7 @@ fn moved_bookmark_keeps_origin() {
         crate::keyspace::val::put_u64(&mut k, bm);
         k
     };
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         rec(
             "positionCreate",
             vec![
@@ -2982,7 +2984,7 @@ fn moved_bookmark_keeps_origin() {
         ),
     ])
     .unwrap();
-    s.commit_wait(vec![mv(10, Some(1))]).unwrap();
+    s.commit_wait_current(vec![mv(10, Some(1))]).unwrap();
     s.derived(|v| {
         assert_eq!(chat::bookmark_at(v, 10)?, Some(1));
         assert!(chat::bookmarks_at(v, 0)?.is_empty());
@@ -2994,9 +2996,9 @@ fn moved_bookmark_keeps_origin() {
         Ok(())
     })
     .unwrap();
-    assert!(s.commit_wait(vec![mv(10, Some(2))]).is_err());
-    assert!(s.commit_wait(vec![mv(99, Some(1))]).is_err());
-    s.commit_wait(vec![mv(10, None)]).unwrap();
+    assert!(s.commit_wait_current(vec![mv(10, Some(2))]).is_err());
+    assert!(s.commit_wait_current(vec![mv(99, Some(1))]).is_err());
+    s.commit_wait_current(vec![mv(10, None)]).unwrap();
     s.derived(|v| {
         assert_eq!(chat::bookmark_at(v, 10)?, None);
         assert_eq!(chat::bookmark_root(v, 10)?, Some(7));
@@ -3008,7 +3010,7 @@ fn moved_bookmark_keeps_origin() {
         Ok(())
     })
     .unwrap();
-    s.commit_wait(vec![mv(10, Some(0))]).unwrap();
+    s.commit_wait_current(vec![mv(10, Some(0))]).unwrap();
     drop(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.derived(|v| {
@@ -3018,7 +3020,7 @@ fn moved_bookmark_keeps_origin() {
         Ok(())
     })
     .unwrap();
-    s.commit_wait(vec![rec("positionDelete", vec![Value::Id(10)])])
+    s.commit_wait_current(vec![rec("positionDelete", vec![Value::Id(10)])])
         .unwrap();
     s.derived(|v| {
         assert_eq!(v.get(&key::id(key::POSITION_MOVE, 10))?, None);
@@ -3050,7 +3052,7 @@ fn unowned_tree_keeps_messages() {
     };
     let a = append(&mut model, 30, None, 5, "hi", None, None, 1);
     let b = append(&mut model, 30, Some(0), 9, "there", None, None, 1);
-    s.commit_wait(vec![create(TREE, "gone"), a, b]).unwrap();
+    s.commit_wait_current(vec![create(TREE, "gone"), a, b]).unwrap();
     s.derived(|v| {
         assert_eq!(library::entity_by_key(v, TREE, b"gone")?, Some(30));
         assert_eq!(library::state(v, 30)?, None);
@@ -3062,7 +3064,7 @@ fn unowned_tree_keeps_messages() {
         Ok(())
     })
     .unwrap();
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         rec("entityDelete", vec![Value::Id(30)]),
         rec(
             "textValue",
@@ -3112,7 +3114,7 @@ fn regroup(m: u64, after: Option<u64>, first: bool, group: u64) -> Record {
 fn place_moves_message_among_swipes() {
     let dir = temp_dir("place");
     let (s, mut model) = open_with_actors(&dir, small_pool());
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         append(&mut model, 1, None, 0, "root", None, None, 1),
         append(&mut model, 1, Some(0), 30, "a", None, None, 1),
         append(&mut model, 1, Some(0), 20, "b", None, None, 1),
@@ -3123,15 +3125,15 @@ fn place_moves_message_among_swipes() {
     let replies = |s: &Store| s.derived(|v| order::all(v, order::List::children(0))).unwrap();
     assert_eq!(replies(&s), vec![1, 2, 3], "appended order, not time order");
 
-    s.commit_wait(vec![place(3, Some(1), false)]).unwrap();
+    s.commit_wait_current(vec![place(3, Some(1), false)]).unwrap();
     assert_eq!(replies(&s), vec![1, 3, 2]);
-    s.commit_wait(vec![place(2, None, true)]).unwrap();
+    s.commit_wait_current(vec![place(2, None, true)]).unwrap();
     assert_eq!(replies(&s), vec![2, 1, 3]);
-    s.commit_wait(vec![place(2, None, false)]).unwrap();
+    s.commit_wait_current(vec![place(2, None, false)]).unwrap();
     assert_eq!(replies(&s), vec![1, 3, 2]);
 
     for rejected in [place(3, Some(3), false), place(3, Some(4), false), place(3, Some(1), true)] {
-        assert!(matches!(s.commit_wait(vec![rejected]), Err(StoreError::Rejected(_))));
+        assert!(matches!(s.commit_wait_current(vec![rejected]), Err(StoreError::Rejected(_))));
     }
     assert_eq!(replies(&s), vec![1, 3, 2], "a refused place changes nothing");
 
@@ -3215,7 +3217,7 @@ fn cutover_keeps_reply_and_greeting_order() {
 fn greetings_listed_per_greeting_group() {
     let dir = temp_dir("groups");
     let (s, mut model) = open_with_actors(&dir, small_pool());
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         append(&mut model, 1, None, 0, "none", None, None, 1),
         append(&mut model, 1, None, 1, "from 5", None, None, 1),
         append(&mut model, 1, None, 2, "from 5 again", None, None, 1),
@@ -3223,22 +3225,22 @@ fn greetings_listed_per_greeting_group() {
         append(&mut model, 1, Some(1), 4, "reply", None, None, 1),
     ])
     .unwrap();
-    s.commit_wait(vec![regroup(1, None, false, 6), regroup(2, None, true, 6), regroup(3, None, false, 3)]).unwrap();
+    s.commit_wait_current(vec![regroup(1, None, false, 6), regroup(2, None, true, 6), regroup(3, None, false, 3)]).unwrap();
     let group = |s: &Store, g: u64| s.derived(move |v| order::all(v, order::List::roots(1, g))).unwrap();
     assert_eq!((group(&s, 0), group(&s, 3), group(&s, 6)), (vec![0], vec![3], vec![2, 1]));
     assert_eq!(s.derived(|v| order::root_groups(v, 1)).unwrap(), vec![0, 3, 6]);
     assert_eq!(s.derived(|v| sessions::followed(v, None, None, Fork::Root(1))).unwrap(), Some(1));
     assert_eq!(s.derived(|v| sessions::newest_root_but(v, 1, 1)).unwrap(), Some(2));
 
-    s.commit_wait(vec![place(0, Some(2), false)]).unwrap();
+    s.commit_wait_current(vec![place(0, Some(2), false)]).unwrap();
     assert_eq!((group(&s, 0), group(&s, 6)), (vec![], vec![2, 0, 1]), "after an opening is in its group");
     assert_eq!(s.derived(|v| order::root_groups(v, 1)).unwrap(), vec![3, 6], "an empty group is gone");
     for rejected in [regroup(0, Some(3), false, 6), regroup(4, None, false, 2), place(0, Some(4), false)] {
-        assert!(matches!(s.commit_wait(vec![rejected]), Err(StoreError::Rejected(_))));
+        assert!(matches!(s.commit_wait_current(vec![rejected]), Err(StoreError::Rejected(_))));
     }
     assert_eq!(s.derived(|v| chat::group_of(v, 0)).unwrap(), 6);
 
-    s.commit_wait(vec![rec("messageDelete", vec![Value::Id(3), Value::Absent, Value::Absent, Value::Time(NOW)])]).unwrap();
+    s.commit_wait_current(vec![rec("messageDelete", vec![Value::Id(3), Value::Absent, Value::Absent, Value::Time(NOW)])]).unwrap();
     assert_eq!(s.derived(|v| order::root_groups(v, 1)).unwrap(), vec![6]);
     assert_eq!(s.derived(|v| chat::group_of(v, 3)).unwrap(), 0);
     drop(s);

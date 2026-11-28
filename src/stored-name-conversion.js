@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { LibraryEngine } from './library-engine.js';
 import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
-import { historyWrites } from './entity-values.js';
+import { basedOn, historyWrites } from './entity-values.js';
 import { STORE_DIR, STORED_NAMES_ACTIVATIONS, STORED_NAMES_IMAGES, STORED_NAMES_NAME_STYLES, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
 import { actorIds } from './actor-ids.js';
 import { extraField } from './chat-codec.js';
@@ -114,7 +114,7 @@ async function convertSettingNames(lib, { handle }) {
     /** @type {object[]} */
     const records = [];
     const writes = historyWrites(await lib.stamper({ user: handle }, records));
-    for (const [field, before, json] of changed) records.push(...writes.json(entity.id, field, json, before));
+    for (const [field, before, json] of changed) records.push(...basedOn(entity, writes.json(entity.id, field, json, before)));
     await lib.store.commit(records);
     return counts;
 }
@@ -326,7 +326,7 @@ function nameStyleRecords(entity, writes, counts) {
             if (next.renamed) put(value.field, next.style, value.json);
         }
     }
-    return records;
+    return basedOn(entity, records);
 }
 
 /**

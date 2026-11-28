@@ -1,5 +1,6 @@
-import { POSITION_GAP, historyWrites, itemField, pushAll, valueRecords, withoutNameStyle } from '../entity-values.js';
+import { POSITION_GAP, basedOn, historyWrites, itemField, pushAll, valueRecords, withoutNameStyle } from '../entity-values.js';
 import { NAME_STYLE_FIELD } from '../library-codes.js';
+import { changing } from '../../engine/changes.js';
 import { NO_PLACEHOLDER, PART_LISTS, REF_ARRAYS, REF_LISTS, REF_VALUES } from './refs.js';
 
 const EMPTY_LIST = 'list:';
@@ -43,7 +44,23 @@ function withoutPartLists(entity) {
  * @param {{ actor?: import('../world-info-engine.js').Actor | null, warnings?: string[], refs?: [number, string][], extra?: (ids: Map<string, bigint>, stamp: () => import('../entity-values.js').Stamp) => Promise<object[]> }} [options]
  * @returns {Promise<Map<string, bigint>>}
  */
-export async function writeDrafts(lib, drafts, { actor = null, warnings = [], refs = [], extra } = {}) {
+export function writeDrafts(lib, drafts, options = {}) {
+    return changing(async () => {
+        /** @type {string[]} */
+        const warnings = [];
+        const ids = await writeDraftsOnce(lib, drafts, { ...options, warnings });
+        options.warnings?.push(...warnings);
+        return ids;
+    });
+}
+
+/**
+ * @param {LibraryEngine} lib
+ * @param {EntityDraft[]} drafts
+ * @param {Parameters<typeof writeDrafts>[2]} options
+ * @returns {Promise<Map<string, bigint>>}
+ */
+async function writeDraftsOnce(lib, drafts, { actor = null, warnings = [], refs = [], extra } = {}) {
     const all = flatten(drafts);
     const idKey = (/** @type {number} */ type, /** @type {string} */ key) => `${type}:${key}`;
     /** @type {object[]} */
@@ -129,13 +146,13 @@ export async function writeDrafts(lib, drafts, { actor = null, warnings = [], re
             const keep = new Set(partIds.map(String));
             for (const item of before) {
                 if (keep.has(String(item.item))) continue;
-                records.push({ kind: 'histPlace', entity: id, list: listNumber, item: item.item, ...stamp() });
+                records.push(...basedOn(was, [{ kind: 'histPlace', entity: id, list: listNumber, item: item.item, ...stamp() }]));
                 records.push({ kind: 'histEntityDelete', entity: BigInt(item.item), ...stamp() });
             }
             const order = [...before].sort((a, b) => a.position - b.position).map(i => String(i.item));
             if (order.length === partIds.length && order.every((item, i) => item === String(partIds[i]))) continue;
             const top = before.reduce((m, i) => Math.max(m, i.position), 0);
-            partIds.forEach((partId, i) => records.push(writes.place(id, listNumber, /** @type {any} */ (partId), top + POSITION_GAP * (i + 1))));
+            records.push(...basedOn(was, partIds.map((partId, i) => writes.place(id, listNumber, /** @type {any} */ (partId), top + POSITION_GAP * (i + 1)))));
         }
     }
     if (extra) pushAll(records, await extra(ids, stamp));

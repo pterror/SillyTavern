@@ -1,3 +1,4 @@
+pub mod basis;
 pub mod book_stats;
 pub mod books;
 pub mod bulk;
@@ -104,6 +105,8 @@ fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
 #[derive(Debug)]
 pub enum StoreError {
     Rejected(String),
+    /// A basis the commit names is no longer the version of what it names
+    Conflict(basis::Stale),
     Log(LogError),
     Ks(KsError),
     Entry(String),
@@ -117,6 +120,7 @@ impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StoreError::Rejected(why) => write!(f, "refused: {why}"),
+            StoreError::Conflict(stale) => write!(f, "conflict: {stale}"),
             StoreError::Log(e) => e.fmt(f),
             StoreError::Ks(e) => e.fmt(f),
             StoreError::Entry(why) => write!(f, "derived entry inconsistent: {why}"),
@@ -214,7 +218,7 @@ type JobDone = Box<dyn FnOnce(StoreResult<()>) + Send>;
 type Derive = Box<dyn FnOnce(&View, &mut Out) -> StoreResult<()> + Send>;
 
 enum Job {
-    Commit(Vec<Record>, CommitDone),
+    Commit(Vec<Record>, Vec<basis::Basis>, CommitDone),
     Relocate(Vec<(u64, Record)>, JobDone),
     Derive(Derive, JobDone),
 }
@@ -454,6 +458,11 @@ impl Store {
     }
 
     pub fn commit(&self, records: Vec<Record>, done: CommitDone) {
+        self.commit_from(records, Vec::new(), done)
+    }
+
+    /// Commits `records`, computed from the versions `bases` name (`basis::check`)
+    pub fn commit_from(&self, records: Vec<Record>, bases: Vec<basis::Basis>, done: CommitDone) {
         if let Some(r) = records.iter().find(|r| r.kind.internal) {
             return done(Err(StoreError::Rejected(format!(
                 "{} records are written by the engine only",
@@ -487,14 +496,25 @@ impl Store {
                     }
                 }
             });
-            return self.inner.submit(Job::Commit(records, done));
+            return self.inner.submit(Job::Commit(records, bases, done));
         }
-        self.inner.submit(Job::Commit(records, done));
+        self.inner.submit(Job::Commit(records, bases, done));
     }
 
     pub fn commit_wait(&self, records: Vec<Record>) -> StoreResult<Vec<u64>> {
+        self.commit_wait_from(records, Vec::new())
+    }
+
+    /// Commits `records` with their edits based on the store as it is now
+    #[cfg(test)]
+    pub fn commit_wait_current(&self, records: Vec<Record>) -> StoreResult<Vec<u64>> {
+        let bases = self.derived(|v| basis::current(v, &records))?;
+        self.commit_wait_from(records, bases)
+    }
+
+    pub fn commit_wait_from(&self, records: Vec<Record>, bases: Vec<basis::Basis>) -> StoreResult<Vec<u64>> {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.commit(records, Box::new(move |r| drop(tx.send(r))));
+        self.commit_from(records, bases, Box::new(move |r| drop(tx.send(r))));
         self.inner.ks.pool().exec.recv(&rx).unwrap_or(Err(StoreError::Closed))
     }
 
@@ -1810,7 +1830,7 @@ impl Inner {
         } = p;
         if let Some(l) = loading {
             let recs: Vec<&Record> = match &job {
-                Job::Commit(recs, _) => recs.iter().collect(),
+                Job::Commit(recs, _, _) => recs.iter().collect(),
                 Job::Relocate(recs, _) => recs.iter().map(|(_, r)| r).collect(),
                 Job::Derive(..) => Vec::new(),
             };
@@ -1925,7 +1945,10 @@ impl Inner {
                 Ok(last)
             };
             match &job {
-                Job::Commit(recs, _) => {
+                Job::Commit(recs, bases, _) => {
+                    let before = self.view(layers_below.clone(), pending_below.clone(), None);
+                    basis::check(&before, recs, bases)?;
+                    drop(before);
                     for r in recs {
                         let pos = step(layout, &mut entries, &mut records, r.clone(), None)?;
                         positions.push(pos.unwrap());
@@ -1984,7 +2007,7 @@ impl Inner {
                 }
                 open.records.extend(records);
                 open.dones.push(match job {
-                    Job::Commit(_, d) => Done::Commit(d, positions),
+                    Job::Commit(_, _, d) => Done::Commit(d, positions),
                     Job::Relocate(_, d) => Done::Job(d),
                     Job::Derive(..) => unreachable!("derived before"),
                 });
@@ -2215,7 +2238,7 @@ fn file_from_key(k: &[u8]) -> StoreResult<u64> {
 
 fn fail_job(job: Job, e: StoreError) {
     match job {
-        Job::Commit(_, d) => d(Err(e)),
+        Job::Commit(_, _, d) => d(Err(e)),
         Job::Relocate(_, d) | Job::Derive(_, d) => d(Err(e)),
     }
 }
@@ -2271,6 +2294,8 @@ impl Hooks for StoreHooks {
     }
 }
 
+#[cfg(test)]
+mod basis_tests;
 #[cfg(test)]
 mod bench_tests;
 #[cfg(test)]

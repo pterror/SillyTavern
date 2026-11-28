@@ -1,5 +1,5 @@
 import { jsonHash } from '../public/scripts/hash-utils.js';
-import { POSITION_GAP, historyWrites, pushAll, valueRecords } from './entity-values.js';
+import { POSITION_GAP, basedOn, historyWrites, pushAll, valueRecords } from './entity-values.js';
 import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { cardEntryAsWorld, cardEntryToStore, newCardEntry } from './world-info/card-book-entries.js';
 import { bookKey } from './world-info-keys.js';
@@ -1989,7 +1989,7 @@ export class WorldInfoEngine {
         const kept = await this.store.worldQuery('worldbuildingRelationsRetained', { book, entity: id });
         records.push(
             { kind: 'histRestore', entity: id, type: TYPE.entry, key: `${book}:${uid}`, added: 0, ...stamp() },
-            ...(kept === null ? [] : historyWrites(stamp).json(id, RELATIONS_FIELD, kept.json, kept.before)),
+            ...(kept === null ? [] : historyWrites(stamp).json(id, RELATIONS_FIELD, kept.json, undefined)),
             { kind: 'itemPlace', entity: book, list: 0, item: id, position: position ?? (numbers.lastPosition ?? 0) + POSITION_GAP },
             ...(d.index === null ? [] : [{ kind: 'entryIndex', entry: id, book, index: d.index }]),
         );
@@ -2148,7 +2148,7 @@ export class WorldInfoEngine {
             const relations = JSON.parse(field.json);
             if (!Array.isArray(relations) || !relations.some(relation => isPlainObject(relation) && 'target' in relation)) continue;
             const converted = relationsListOf(relationsForStore({ extensions: { relations } }, targets, relations));
-            pushAll(records, writes.json(entity.id, RELATIONS_FIELD, JSON.stringify(converted), field.json));
+            pushAll(records, basedOn(entity, writes.json(entity.id, RELATIONS_FIELD, JSON.stringify(converted), field.json)));
             rewritten++;
             if (records.length >= RELATION_CHANGES_PER_STEP) {
                 await this.store.commit(records);
@@ -2224,17 +2224,11 @@ export class WorldInfoEngine {
      */
     async rewriteRecords(field, rewrites, stamp) {
         const writes = historyWrites(stamp);
-        const unmarked = rewrites.filter(rewrite => rewrite.before === null).map(rewrite => rewrite.entity);
-        const marked = new Set();
-        if (unmarked.length > 0) {
-            for (const stored of await this.lib.entities(unmarked)) {
-                if (stored?.values.some(value => value.field === EXTENSIONS)) marked.add(stored.id);
-            }
-        }
-        return rewrites.flatMap(rewrite => [
-            ...(rewrite.before === null && !marked.has(rewrite.entity) ? writes.json(rewrite.entity, EXTENSIONS, '', undefined) : []),
+        const stored = await this.lib.entities(rewrites.map(rewrite => rewrite.entity), { fields: [EXTENSIONS], lists: [] });
+        return rewrites.flatMap((rewrite, i) => basedOn(stored[i], [
+            ...(rewrite.before === null && !stored[i]?.values.some(value => value.field === EXTENSIONS) ? writes.json(rewrite.entity, EXTENSIONS, '', undefined) : []),
             ...writes.json(rewrite.entity, field, rewrite.json, rewrite.before ?? undefined),
-        ]);
+        ]));
     }
 
     /**
@@ -2779,8 +2773,8 @@ export class WorldInfoEngine {
                 const records = [];
                 const writes = historyWrites(await this.stamper(actor, records));
                 const [entryEntity] = await this.lib.entities([edit.entry]);
-                if (!entryEntity?.values.some(value => value.field === EXTENSIONS)) pushAll(records, writes.json(edit.entry, EXTENSIONS, '', undefined));
-                pushAll(records, writes.json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined));
+                if (!entryEntity?.values.some(value => value.field === EXTENSIONS)) pushAll(records, basedOn(entryEntity, writes.json(edit.entry, EXTENSIONS, '', undefined)));
+                pushAll(records, basedOn(entryEntity, writes.json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined)));
                 await commit(records);
             }
             return { unreachableLoops: await this.unreachableLoops(book, [], [edit.entry], loopCheckLimit) };

@@ -130,6 +130,19 @@ export function historyWrites(stamp) {
 }
 
 /**
+ * `records`, which change the entity `stored` was read as (null: read as absent), each naming that read as its basis
+ * (`Conflict` in engine/changes.js)
+ * @param {{ version: bigint } | null} stored
+ * @param {object[]} records
+ * @returns {object[]}
+ */
+export function basedOn(stored, records) {
+    const basis = stored ? stored.version : null;
+    return records.map(r => ({ ...r, basis }));
+}
+
+/**
+ * The records that make the entity `stored` was read as into `next`, based on that read (`basedOn`)
  * @param {bigint} entity
  * @param {StoredEntity | null} stored
  * @param {{ values: Map<number | string, { text?: string, json?: string }>, lists: Map<number, string[]> }} next
@@ -156,7 +169,7 @@ export function valueRecords(entity, stored, next, writes = OVERWRITE) {
     for (const list of new Set([...old.lists.keys(), ...next.lists.keys()])) {
         pushAll(records, listRecords(entity, list, old.lists.get(list) ?? [], old.positions.get(list) ?? [], next.lists.get(list) ?? [], counter, writes));
     }
-    return records;
+    return basedOn(stored, records);
 }
 
 /**

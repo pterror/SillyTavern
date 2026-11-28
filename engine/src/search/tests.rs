@@ -147,7 +147,7 @@ impl Lib {
         let code = test_codes::LIBRARY + field as u64;
         let joined = values.join(std::str::from_utf8(&[ITEM_SEPARATOR]).unwrap());
         self.store
-            .commit_wait(vec![text_value(doc, code, &joined)])
+            .commit_wait_current(vec![text_value(doc, code, &joined)])
             .unwrap();
         let d = self
             .world
@@ -164,7 +164,7 @@ impl Lib {
 
     fn tag(&mut self, tag: u64, name: &str) {
         self.store
-            .commit_wait(vec![text_value(tag, test_codes::TAG_NAME, name)])
+            .commit_wait_current(vec![text_value(tag, test_codes::TAG_NAME, name)])
             .unwrap();
         self.world
             .tags
@@ -173,7 +173,7 @@ impl Lib {
     }
 
     fn assign(&mut self, e: u64, tag: u64, on: bool) {
-        self.store.commit_wait(vec![assign(e, tag, on)]).unwrap();
+        self.store.commit_wait_current(vec![assign(e, tag, on)]).unwrap();
         let s = self.world.members.entry(e).or_default();
         if on {
             s.insert(tag);
@@ -742,7 +742,7 @@ fn random_edit(lib: &mut Lib, r: &mut Rng, docs: &[u64], i: u64) {
                 return;
             }
             lib.store
-                .commit_wait(vec![rec(
+                .commit_wait_current(vec![rec(
                     "textEdit",
                     vec![
                         Value::Sel(0, doc),
@@ -919,7 +919,7 @@ fn sort_key_orders_matches() {
         let k = r.below(50);
         keys.insert(doc, k);
         lib.store
-            .commit_wait(vec![rec(
+            .commit_wait_current(vec![rec(
                 "testSet",
                 vec![Value::Id(doc), Value::UInt(k), Value::Bytes(Vec::new())],
             )])
@@ -956,11 +956,11 @@ fn field_edit_writes_changed_terms_only() {
     let dir = temp_dir("writes");
     let s = open(&dir);
     let code = test_codes::LIBRARY + 1;
-    s.commit_wait(vec![text_value(7, code, "alpha gamma delta")])
+    s.commit_wait_current(vec![text_value(7, code, "alpha gamma delta")])
         .unwrap();
     let inserted = |s: &Store| s.stats().ks.inserted;
     let before = inserted(&s);
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "textEdit",
         vec![
             Value::Sel(0, 7),
@@ -975,19 +975,19 @@ fn field_edit_writes_changed_terms_only() {
     .unwrap();
     assert_eq!(inserted(&s) - before, 2 * 2 + 1 + 3 + 2);
     let before = inserted(&s);
-    s.commit_wait(vec![assign(7, 1, true)]).unwrap();
-    s.commit_wait(vec![rec("fav", vec![Value::Id(7), Value::Bit(true)])])
+    s.commit_wait_current(vec![assign(7, 1, true)]).unwrap();
+    s.commit_wait_current(vec![rec("fav", vec![Value::Id(7), Value::Bit(true)])])
         .unwrap();
     assert_eq!(inserted(&s) - before, 4 + 1 + 2 + 2 + 2);
     for e in 100..150 {
-        s.commit_wait(vec![assign(e, 1, true)]).unwrap();
+        s.commit_wait_current(vec![assign(e, 1, true)]).unwrap();
     }
-    s.commit_wait(vec![text_value(1, test_codes::TAG_NAME, "red")])
+    s.commit_wait_current(vec![text_value(1, test_codes::TAG_NAME, "red")])
         .unwrap();
     settle_moves(&s);
     s.pause_carriers(true);
     let before = inserted(&s);
-    s.commit_wait(vec![text_value(1, test_codes::TAG_NAME, "blue")])
+    s.commit_wait_current(vec![text_value(1, test_codes::TAG_NAME, "blue")])
         .unwrap();
     assert_eq!(inserted(&s) - before, 5 * 2 + 3 + 3 + 2 + 7 + 7 + 1 + 1);
     s.pause_carriers(false);
@@ -1146,7 +1146,7 @@ fn walk_sees_one_state_during_publish() {
             .iter()
             .flat_map(|&d| (0..10).map(move |f| text_value(d, test_codes::LIBRARY + f, "")))
             .collect();
-        s.commit_wait(recs).unwrap();
+        s.commit_wait_current(recs).unwrap();
     });
     assert!(f.page_exact);
     assert_eq!(hits(&f), want[..5]);
@@ -1171,7 +1171,7 @@ fn long_read_does_not_delay_writes() {
     let started = std::time::Instant::now();
     read_across_a_write(&store, &q, "walk", |s| {
         for i in 0..100u64 {
-            s.commit_wait(vec![text_value(5000 + i, test_codes::LIBRARY, "written")])
+            s.commit_wait_current(vec![text_value(5000 + i, test_codes::LIBRARY, "written")])
                 .unwrap();
         }
     });
@@ -1185,7 +1185,7 @@ fn pairs_step(s: &Store) -> bool {
 }
 
 fn pairs_on(s: &Store, on: bool) {
-    s.commit_wait(vec![rec("searchPairs", vec![Value::Bit(on)])])
+    s.commit_wait_current(vec![rec("searchPairs", vec![Value::Bit(on)])])
         .unwrap();
 }
 
@@ -2209,7 +2209,7 @@ fn only_prefix_terms_have_prefix_max() {
     let dir = temp_dir("prefix-slots");
     let s = open(&dir);
     let long = "abcdefghijklmnopqrstuv";
-    s.commit_wait(vec![text_value(
+    s.commit_wait_current(vec![text_value(
         7,
         test_codes::LIBRARY,
         &format!("{long} w"),

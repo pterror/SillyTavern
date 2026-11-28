@@ -1,5 +1,6 @@
 import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
-import { historyWrites } from '../entity-values.js';
+import { basedOn, historyWrites } from '../entity-values.js';
+import { changing } from '../../engine/changes.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { bookKey } from '../world-info-keys.js';
 import { draft, without } from './entity-draft.js';
@@ -201,6 +202,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
     await writeDrafts(lib, [...bundles, ...changed.map(stored), user], {
         actor, warnings, refs,
         extra: async (ids, stamp) => {
+            chose.length = 0;
             const choices = [];
             const userId = ids.get(`${TYPE.user}:${handle}`);
             if (selectedChanged && userId !== undefined) {
@@ -239,11 +241,11 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
                 for (const [field, value] of next) {
                     const was = stored?.values.find(v => v.field === field)?.json;
                     if (value === undefined) {
-                        if (was !== undefined) records.push(...writes.delete(owner, field));
+                        if (was !== undefined) records.push(...basedOn(stored, writes.delete(owner, field)));
                         continue;
                     }
                     const json = JSON.stringify(value);
-                    if (json !== was) records.push(...writes.json(owner, field, json, was));
+                    if (json !== was) records.push(...basedOn(stored, writes.json(owner, field, json, was)));
                 }
             }
             return [...records, ...removed, ...choices];
@@ -407,7 +409,16 @@ async function storedChoices(lib, handle, level, entities) {
  * @param {string} handle
  * @returns {Promise<number>}
  */
-export async function deleteUserModel(lib, handle) {
+export function deleteUserModel(lib, handle) {
+    return changing(() => deleteUserModelOnce(lib, handle));
+}
+
+/**
+ * @param {import('../library-engine.js').LibraryEngine} lib
+ * @param {string} handle
+ * @returns {Promise<number>}
+ */
+async function deleteUserModelOnce(lib, handle) {
     const user = await readDraft(lib, TYPE.user, handle);
     /** @type {bigint[]} */
     const ids = [];
@@ -428,7 +439,7 @@ export async function deleteUserModel(lib, handle) {
         for (const key of /** @type {string[]} */ (user?.lists?.[list] ?? [])) {
             const owner = await lib.entity(type, key);
             for (const field of Object.values(STATEMENTS)) {
-                if (owner?.values.some(v => v.field === field)) records.push(...writes.delete(owner.id, field));
+                if (owner?.values.some(v => v.field === field)) records.push(...basedOn(owner, writes.delete(owner.id, field)));
             }
         }
     }

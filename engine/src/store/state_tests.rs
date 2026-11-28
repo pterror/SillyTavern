@@ -583,6 +583,7 @@ fn root_clear_runs_in_slices() {
     let (tx, rx) = std::sync::mpsc::channel();
     s.inner.submit(Job::Commit(
         vec![rec("rootStateClear", vec![Value::Id(1)])],
+        Vec::new(),
         Box::new(move |r| {
             let _ = tx.send(r.map(|_| ()));
         }),

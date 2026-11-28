@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
-import { POSITION_GAP, itemField, pushAll, valueRecords } from './entity-values.js';
+import { POSITION_GAP, basedOn, itemField, pushAll, valueRecords } from './entity-values.js';
 import { foldName } from './fold-name.js';
 import { FIELD, TYPE } from './library-codes.js';
 import { userStore } from './user-stores.js';
@@ -466,19 +466,20 @@ async function readAs(lib, stored) {
  */
 function viewRecords(lib, id, key, s, name, view) {
     const records = valueRecords(id, s?.entity ?? null, ownValues(name, view));
-    pushAll(records, conditionRecords(lib, id, key, s?.conditions ?? [], /** @type {Record<string, unknown>[]} */ (view.conditions ?? [])));
-    pushAll(records, rangeRecords(lib, id, key, s?.ranges ?? new Map(), /** @type {Record<string, Record<string, unknown>>} */ (view.ranges ?? {})));
+    pushAll(records, conditionRecords(lib, id, s?.entity ?? null, key, s?.conditions ?? [], /** @type {Record<string, unknown>[]} */ (view.conditions ?? [])));
+    pushAll(records, rangeRecords(lib, id, s?.entity ?? null, key, s?.ranges ?? new Map(), /** @type {Record<string, Record<string, unknown>>} */ (view.ranges ?? {})));
     return records;
 }
 
 /**
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint} view
+ * @param {import('./entity-values.js').StoredEntity | null} viewEntity the view as read, which its places are based on
  * @param {string} key
  * @param {StoredView['conditions']} before
  * @param {Record<string, unknown>[]} incoming
  */
-function conditionRecords(lib, view, key, before, incoming) {
+function conditionRecords(lib, view, viewEntity, key, before, incoming) {
     const json = (/** @type {Record<string, unknown>} */ c) => JSON.stringify([c.field, c.value, c.op]);
     const was = before.map(x => json(assembleCondition(x.entity)));
     let head = 0;
@@ -495,7 +496,7 @@ function conditionRecords(lib, view, key, before, incoming) {
     const kept = new Set(keyed.map(([k]) => k));
     for (const x of before) {
         if (kept.has(String(x.entity.id))) continue;
-        records.push({ kind: 'itemDelete', entity: view, list: LIST.conditions, item: x.entity.id });
+        records.push(...basedOn(viewEntity, [{ kind: 'itemDelete', entity: view, list: LIST.conditions, item: x.entity.id }]));
         records.push({ kind: 'entityDelete', entity: x.entity.id });
     }
     const positions = placeEntries(keyed.map(([k]) => k), new Map(before.map(x => [String(x.entity.id), x.position])));
@@ -504,7 +505,7 @@ function conditionRecords(lib, view, key, before, incoming) {
         if (!had) records.push({ kind: 'entityCreate', entity: cid, type: TYPE.condition, key: `${key}:${cid}`, added: Date.now() });
         pushAll(records, valueRecords(cid, had, conditionValues(c)));
         const position = positions.get(k);
-        if (position !== undefined) records.push({ kind: 'itemPlace', entity: view, list: LIST.conditions, item: cid, position });
+        if (position !== undefined) records.push(...basedOn(viewEntity, [{ kind: 'itemPlace', entity: view, list: LIST.conditions, item: cid, position }]));
     }
     return records;
 }
@@ -518,16 +519,17 @@ function assembleCondition(e) {
 /**
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint} view
+ * @param {import('./entity-values.js').StoredEntity | null} viewEntity the view as read, which its places are based on
  * @param {string} key
  * @param {StoredView['ranges']} before
  * @param {Record<string, Record<string, unknown>>} incoming
  */
-function rangeRecords(lib, view, key, before, incoming) {
+function rangeRecords(lib, view, viewEntity, key, before, incoming) {
     const fields = Object.keys(incoming);
     const records = [];
     for (const [field, x] of before) {
         if (Object.hasOwn(incoming, field)) continue;
-        records.push({ kind: 'itemDelete', entity: view, list: LIST.ranges, item: x.entity.id });
+        records.push(...basedOn(viewEntity, [{ kind: 'itemDelete', entity: view, list: LIST.ranges, item: x.entity.id }]));
         records.push({ kind: 'entityDelete', entity: x.entity.id });
     }
     const positions = placeEntries(fields, new Map([...before].map(([f, x]) => [f, x.position])));
@@ -537,7 +539,7 @@ function rangeRecords(lib, view, key, before, incoming) {
         if (!had) records.push({ kind: 'entityCreate', entity: rid, type: TYPE.range, key: `${key}:${field}`, added: Date.now() });
         pushAll(records, valueRecords(rid, had?.entity ?? null, rangeValues(field, incoming[field])));
         const position = positions.get(field);
-        if (position !== undefined) records.push({ kind: 'itemPlace', entity: view, list: LIST.ranges, item: rid, position });
+        if (position !== undefined) records.push(...basedOn(viewEntity, [{ kind: 'itemPlace', entity: view, list: LIST.ranges, item: rid, position }]));
     }
     return records;
 }

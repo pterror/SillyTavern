@@ -1,5 +1,5 @@
 import { FIELD } from './library-codes.js';
-import { POSITION_GAP, itemField, storedValues } from './entity-values.js';
+import { POSITION_GAP, basedOn, itemField, storedValues } from './entity-values.js';
 import { textEdit } from './text-edit.js';
 import { applyGreetingsModelToCard, cardToGreetingsModel } from './greeting-list.js';
 
@@ -115,7 +115,7 @@ function longestIncreasingRun(positions) {
  * @param {bigint} entity
  * @param {import('./entity-values.js').StoredEntity | null} stored
  * @param {GreetingModel} model
- * @returns {{ records: object[], values: Map<number | string, { json: string }> }}
+ * @returns {{ records: object[], values: Map<number | string, { json: string }> }} records: based on `stored` (`basedOn`)
  */
 export function greetingRecords(entity, stored, model) {
     const records = [];
@@ -167,7 +167,7 @@ export function greetingRecords(entity, stored, model) {
     const defaultRemoved = model.defaultId === null && !model.greetings.some(g => g.id === was.defaultId);
     const epoch = (was.defaultEpoch ?? 0) + (stored && was.defaultId !== model.defaultId && !defaultRemoved ? 1 : 0);
     if (epoch > 0) values.set(FIELD.greeting_default_epoch, { json: JSON.stringify(epoch) });
-    return { records, values };
+    return { records: basedOn(stored, records), values };
 }
 
 /**

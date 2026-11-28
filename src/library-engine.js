@@ -8,7 +8,7 @@ import { TAG_COLOR_KEYS, tagNameStyleForWrite } from './tag-name-styles.js';
 import { LibraryTags } from './library-engine-tags.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { textEdit, wtf8Length } from './text-edit.js';
-import { itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements } from './entity-values.js';
+import { basedOn, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements } from './entity-values.js';
 import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
@@ -19,7 +19,8 @@ import { avatarRefString } from './avatar-refs.js';
 import { bookKey } from './world-info-keys.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
 import { SLOT, WorldInfoEngine, isEntryList } from './world-info-engine.js';
-import { reading, wrote } from '../engine/reads.js';
+import { wrote } from '../engine/reads.js';
+import { changing } from '../engine/changes.js';
 import { groupDigestContentHash, groupDigestFavHash, groupDigestTagIdsHash, normalizeFav, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
 
 export { FIELD, HASH, TAG_KEY_PREFIX, TYPE, textEdit, wtf8Length, itemField, valueRecords };
@@ -429,6 +430,8 @@ export class LibraryEngine {
     }
 
     /**
+     * Runs `write` after the writes queued before it under the same type and key, as a change (`changing`): it reads
+     * the store as its turn finds it, and runs again when its commit conflicts.
      * @template T
      * @param {number} type
      * @param {string} key
@@ -438,7 +441,7 @@ export class LibraryEngine {
     serialized(type, key, write) {
         const id = `${type}:${key}`;
         const before = this.writing.get(id) ?? Promise.resolve();
-        const run = before.then(() => reading(write), () => reading(write));
+        const run = before.then(() => changing(write), () => changing(write));
         const settled = run.then(() => {}, () => {});
         this.writing.set(id, settled);
         settled.then(() => {
@@ -524,6 +527,7 @@ export class LibraryEngine {
             const stored = await this.entity(TYPE.character, avatar);
             const records = [];
             const id = stored ? stored.id : await this.newId(ownerKeyOf(avatar), records);
+            const based = stored ?? (await this.entities([id]))[0];
             if (!stored) {
                 const seeded = fav ?? normalizeFav(card?.fav ?? card?.data?.extensions?.fav);
                 if (seeded) records.push({ kind: 'fav', entity: id, fav: true });
@@ -551,23 +555,23 @@ export class LibraryEngine {
             const byId = greetingRecords(id, stored, model);
             next.lists.delete(GREETING_LIST);
             for (const [field, value] of byId.values) next.values.set(field, value);
-            records.push(...valueRecords(id, withoutGreetingItems(withoutNameStyle(withoutStatements(stored))), next));
-            records.push(...byId.records);
+            records.push(...basedOn(based, valueRecords(id, withoutGreetingItems(withoutNameStyle(withoutStatements(stored))), next)));
+            records.push(...basedOn(based, byId.records));
             for (const greeting of removedGreetings(stored, model)) {
                 if (await this.store.chatQuery('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });
             }
             const { getCharaCardV2 } = await import('./character-card-normalize.js');
             const normalized = getCharaCardV2(structuredClone(card), false);
             const size = calculateDataSize(normalized.data ?? {});
-            if (stored?.dataSize !== size) records.push({ kind: 'dataSize', entity: id, size });
+            if (stored?.dataSize !== size) records.push(...basedOn(based, [{ kind: 'dataSize', entity: id, size }]));
             const ms = parseCreateDateToEpochMs(normalized.create_date);
-            if (!stored || (stored.createMs ?? null) !== ms) records.push({ kind: 'createDate', entity: id, ...(ms === null ? {} : { ms }) });
+            if (!stored || (stored.createMs ?? null) !== ms) records.push(...basedOn(based, [{ kind: 'createDate', entity: id, ...(ms === null ? {} : { ms }) }]));
             const hashes = [[HASH.identity, computeContentIdentityHash(card)], [HASH.content, contentHash], [HASH.avatarIdentity, avatarIdentityHash]];
             for (const [which, hex] of hashes) {
                 if (hex === null) continue;
                 const had = stored?.hashes.find(h => h.which === which);
                 if (had && had.hash.toString('hex') === hex) continue;
-                records.push({ kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') });
+                records.push(...basedOn(based, [{ kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') }]));
             }
             if (animatedHash !== undefined) {
                 const had = stored?.hashes.find(h => h.which === HASH.animated);
@@ -752,7 +756,8 @@ export class LibraryEngine {
             const stored = await this.entity(TYPE.group, key);
             const records = [];
             const id = stored ? stored.id : await this.newId(key, records);
-            records.push(...groupRecords(id, stored, group));
+            const based = stored ?? (await this.entities([id]))[0];
+            records.push(...basedOn(based, groupRecords(id, stored, group)));
             if (!stored) records.push({ kind: 'entityCreate', entity: id, type: TYPE.group, key, added: dateAdded });
             if (records.length > 0) await this.store.commit(records);
             return { id, records: records.length };
@@ -777,6 +782,8 @@ export class LibraryEngine {
     }
 
     /**
+     * The id a new entity of `ownerKey` takes: its unowned tree's, which `records` then delete, else a new one. Records
+     * of the new entity are based on what that id is as read (`basedOn`).
      * @param {string} ownerKey
      * @param {object[]} records
      * @returns {Promise<bigint>}
@@ -1270,12 +1277,12 @@ export class LibraryEngine {
             const baseRevision = String(e.version);
             if (old !== text) {
                 /** @type {object[]} */
-                const records = [
+                const records = basedOn(e, [
                     { kind: 'textEdit', entity: id, field, ...textEdit(old, text) },
                     // The whole-card identity is computed only when needed for import deduplication.
                     { kind: 'cardHash', entity: id, which: HASH.identity },
-                ];
-                if (e.dataSize !== undefined) records.push({ kind: 'dataSize', entity: id, size: e.dataSize + text.length - old.length });
+                    ...(e.dataSize === undefined ? [] : [{ kind: 'dataSize', entity: id, size: e.dataSize + text.length - old.length }]),
+                ]);
                 Object.assign(records, { greetingEdit: true });
                 await this.store.commit(records);
             }

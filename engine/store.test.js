@@ -36,10 +36,18 @@ const samples = [
     { kind: 'positionCreate', id: 8n, mode: 1, session: 7n, user: 1n, pointer: 10n },
     { kind: 'positionRoot', id: 12n, mode: 2, session: 7n, user: 1n, tree: 3n, time: 1_700_000_000_000 },
     { kind: 'textValue', entity: 5n, field: 2, text: 'a description '.repeat(20) },
-    { kind: 'textEdit', entity: 5n, field: 2, offset: 10, removed: 4, text: 'word' },
+    { kind: 'textEdit', entity: 5n, field: 2, offset: 10, removed: 4, text: 'word', basis: null },
     { kind: 'textValue', entity: 5n, field: 'my-extension/key', text: 'x'.repeat(40_000) },
     { kind: 'textValue', entity: 6n, field: 3, text: 'lone \udc00 high \ud800 pair 😀 '.repeat(100) },
 ];
+
+/**
+ * A record as the log keeps it: its basis is checked at its commit, not kept
+ * @param {Record<string, unknown>} record
+ */
+function logged({ basis, ...record }) {
+    return record;
+}
 
 /** @param {string} dir */
 function logFiles(dir) {
@@ -54,10 +62,10 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.equal(positions.length, samples.length);
         for (const [i, p] of positions.entries()) {
             assert.equal(typeof p, 'bigint');
-            assert.deepEqual(await log.read(p), { ...samples[i], position: p });
+            assert.deepEqual(await log.read(p), { ...logged(samples[i]), position: p });
         }
         const page = await log.feed(0n, 100);
-        assert.deepEqual(page.records, samples.map((s, i) => ({ ...s, position: positions[i] })));
+        assert.deepEqual(page.records, samples.map((s, i) => ({ ...logged(s), position: positions[i] })));
         assert.equal(page.next, log.durableEnd());
         await log.close();
         const reopened = await engine.Store.open(dir);
@@ -75,14 +83,14 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.equal(await store.version(1n), favAt);
         const text = 'héllo \ud800 wörld '.repeat(10);
         await store.commit([{ kind: 'textValue', entity: 1n, field: 'ext/key', text }]);
-        const [editAt] = await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 0, removed: 6, text: 'bye' }]);
+        const [editAt] = await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 0, removed: 6, text: 'bye', basis: await store.version(1n) }]);
         assert.equal((await store.read(editAt)).kind, 'textEdit');
         const edited = 'bye' + text.slice(5);
         assert.equal(await store.text(1n, 'ext/key'), edited);
         assert.equal(await store.version(1), editAt);
         const end = store.durableEnd();
-        await assert.rejects(store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 1000, removed: 0, text: 'x' }]), /outside/);
-        await assert.rejects(store.commit([{ kind: 'fav', entity: 2n, fav: true }, { kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 5, removed: 0, text: 'x' }]), /inside a character/);
+        await assert.rejects(store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 1000, removed: 0, text: 'x', basis: editAt }]), /outside/);
+        await assert.rejects(store.commit([{ kind: 'fav', entity: 2n, fav: true }, { kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 5, removed: 0, text: 'x', basis: editAt }]), /inside a character/);
         assert.equal(store.durableEnd(), end);
         assert.equal(await store.fav(2n), null);
         await store.close();
@@ -333,7 +341,7 @@ for (const [name, engine] of Object.entries(bindings)) {
     test(`${name}: reads chat trees, sessions, state and stats`, async () => {
         const store = await engine.Store.open(path.join(tmp, `${name}-chat`));
         const say = (id, parent, text, extra = {}) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, time: 1_700_000_000_000 + Number(id), text, flags: 0, user: 1n, ...extra });
-        await store.commit([
+        const at = await store.commit([
             { kind: 'keyMap', session: 1n, key: Buffer.from('0190a1b2-0000-7000-8000-00000000000a') },
             { kind: 'keyMap', user: 1n, key: Buffer.from('default-user') },
             say(0n, null, 'Hello'),
@@ -350,11 +358,11 @@ for (const [name, engine] of Object.entries(bindings)) {
         const [m0, m1, none] = await store.chatQuery('messages', { ids: [0n, 1n, 77n] });
         assert.equal(none, null);
         assert.equal(m0.parent, null);
-        assert.deepEqual(m0.texts, [{ field: 1, text: 'Hello' }]);
+        assert.deepEqual(m0.texts, [{ field: 1, text: 'Hello', version: at[2] }]);
         assert.equal(m1.parent, 0n);
         assert.equal(m1.depth, 2n);
-        assert.deepEqual(m1.values, [{ field: 'api', json: '"openai"' }]);
-        assert.deepEqual(m1.times, [{ field: 6, delta: -5 }]);
+        assert.deepEqual(m1.values, [{ field: 'api', json: '"openai"', version: at[5] }]);
+        assert.deepEqual(m1.times, [{ field: 6, delta: -5, version: at[6] }]);
         assert.deepEqual(m1.itemized, { raw: true });
         assert.deepEqual(m1.branches, [9n]);
         assert.deepEqual(m1.sendKey, Buffer.alloc(16, 1));
@@ -367,17 +375,17 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual(await store.chatQuery('history', { session: 1n, limit: 10 }), [{ n: 1, target: 1n, tree: null, deleted: false }]);
         assert.equal((await store.chatQuery('recent', { limit: 10 }))[0].session, 1n);
         assert.deepEqual(await store.chatQuery('messageCount', { tree: 3n, at: 1n }), { count: 2, estimate: false });
-        await store.commit([
+        const drafted = await store.commit([
             { kind: 'entityCreate', entity: 40n, type: 0, key: 'drafted.png', added: 0 },
             { kind: 'draftValue', message: 1n, text: 'after reply one' },
             { kind: 'draftValue', tree: 40n, text: 'at the root' },
             { kind: 'draftValue', tree: 40n, greeting: 2, text: 'after greeting 2' },
-            { kind: 'draftEdit', tree: 40n, greeting: 2, offset: 0, removed: 1, text: 'A' },
+            { kind: 'draftEdit', tree: 40n, greeting: 2, offset: 0, removed: 1, text: 'A', basis: null },
         ]);
-        assert.equal(await store.chatQuery('draft', { message: 1n }), 'after reply one');
+        assert.deepEqual(await store.chatQuery('draft', { message: 1n }), { text: 'after reply one', version: drafted[1] });
         assert.equal(await store.chatQuery('draft', { message: 0n }), null);
-        assert.equal(await store.chatQuery('draft', { tree: 40n }), 'at the root');
-        assert.equal(await store.chatQuery('draft', { tree: 40n, greeting: 2 }), 'After greeting 2');
+        assert.deepEqual(await store.chatQuery('draft', { tree: 40n }), { text: 'at the root', version: drafted[2] });
+        assert.deepEqual(await store.chatQuery('draft', { tree: 40n, greeting: 2 }), { text: 'After greeting 2', version: drafted[4] });
         await store.commit([{ kind: 'draftValue', message: 1n, text: '' }]);
         assert.equal(await store.chatQuery('draft', { message: 1n }), null);
         assert.deepEqual(await store.chatQuery('ids', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [1n, null]);
@@ -474,7 +482,7 @@ function chatRecords() {
 /** @param {unknown} v */
 function withoutPositions(v) {
     if (Array.isArray(v)) return v.map(withoutPositions);
-    if (v && typeof v === 'object' && !Buffer.isBuffer(v)) return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'position').map(([k, x]) => [k, withoutPositions(x)]));
+    if (v && typeof v === 'object' && !Buffer.isBuffer(v)) return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'position' && k !== 'version').map(([k, x]) => [k, withoutPositions(x)]));
     return v;
 }
 
