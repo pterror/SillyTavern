@@ -49,12 +49,12 @@ selects that row and scrolls to it; it doesn't send the chat anywhere: Go does, 
 beside the list show matches and the current one.
 
 The swipe counter shows on every message, user messages included; with one swipe, other than on the last
-message, it is dimmed ("maybe it cold be dimmed though", owner, 2026-11-01). With more than one, a tap or click opens
+message, it is dimmed. With more than one, a tap or click opens
 the list.
 
 ## Adding a swipe
 
-"we don't have chats AT ALL, instead we have 'ephemeral' greeting messages" (owner, 2026-09-25). The page never holds
+There are no chats as such: a character's greetings are ephemeral first messages. The page never holds
 swipes the server doesn't have. A swipe added to a message is stored when it's added; at a first message shown
 from the card, it is stored as an opening beside the card's greetings (a stored copy of the greeting would be a
 duplicate once the card's greeting is edited). A temporary chat (no character or group) keeps its swipes on the page.
@@ -62,9 +62,9 @@ A new swipe goes last; an edit saved as a new swipe goes directly after the one 
 
 ## An edit with another swipe's text
 
-"An edit that becomes identical to an existing greeting or swipe goes to that one, with no duplicate", for every
-message. A message's identity is everything it carries (owner, 2026-11-28): its author, its exact text, whitespace
-included (owner, 2026-11-16), the tool calls it records, and the state changes it makes, in order. The author of a user
+An edit that becomes identical to an existing greeting or swipe goes to that one, with no duplicate, for every
+message. A message's identity is everything it carries: its author, its exact text, whitespace included, the tool
+calls it records, and the state changes it makes, in order. The author of a user
 message is its persona by its avatar key, of any other its character by its id; names never count, so two personas or
 two characters with one name are two authors. A card greeting is its character's text and makes no state changes. Two
 messages with one identity are the same message, and two that differ in any of these are two messages.
@@ -90,7 +90,7 @@ reply is being generated, until the reply is in.
 
 ## A group chat's first message
 
-"every member's greetings in the first message" (owner, 2026-11-16). Its swipes are its stored openings and the
+Its swipes are its stored openings and the
 card greetings of every current member, in member order and each card in its order, each by its member. It is one
 implementation with a character's chat, so everything above holds for it.
 

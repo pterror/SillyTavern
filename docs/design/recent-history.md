@@ -1,7 +1,6 @@
 # Recent history
 
-Model agreed with the owner (2026-11-02); built (2026-11-16). The owner's ask: "is there a way to check recent history
-(of a chat/all chats)? the idea is for users to find recent stuff without showing every little swipe".
+Recent history lets users find recent activity, in one chat or across all chats, without showing every swipe.
 
 ## Model
 
@@ -33,7 +32,7 @@ The page (`packages/areas/recent-history`) reads the entries 50 at a time as the
 on every write while a tab shows it. It opens from the options menu ("Recent history") and the command palette
 (`history.recent`).
 
-## Choices made in building it, for the owner to keep or change
+## Choices made in building it, open to change
 
 - A dialog in the app's popup style, rows in the chat list's style; the current place marked "Now".
 - Two tabs, "This chat" and "All chats"; it opens on "This chat" when a chat is open. "This chat" lists the open
