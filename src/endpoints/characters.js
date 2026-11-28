@@ -1400,7 +1400,7 @@ router.post('/greetings/select', validateAvatarUrlMiddleware, async function (re
         const store = await requestStore(request);
         const greeting = await store.lib.readGreeting(avatar, id);
         if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed or is gone' });
-        await showGreeting(store.lib, tab, avatar, id, order);
+        await showGreeting(store, { user: request.user.profile.handle, session: tab }, avatar, id, order);
         return response.send({ ok: true, greeting_selected: { id } });
     } catch (error) {
         console.error('Error saving the selected greeting:', error);

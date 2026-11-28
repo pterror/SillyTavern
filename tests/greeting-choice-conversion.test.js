@@ -214,7 +214,7 @@ test('keeps the first copy of a duplicate greeting and repoints references', asy
     const [tree] = await user.store.people.trees([{ avatar: 'twice.png' }]);
     const session = '0190a1b2-0000-7000-8000-0000000000b7';
     await chats.chooseCardGreeting({ tree, greeting: { card: tree, id: 7 }, actor: { user: 'u', session } });
-    await showGreeting(lib, session, 'twice.png', 7, 1);
+    await showGreeting(user.store, { user: 'u', session }, 'twice.png', 7, 1);
     const { ChatEngine } = await import('../src/chat-engine.js');
     const unlinked = await ChatEngine.open(lib.store, { ...user.store.people, greetingModel: undefined }, await lib.nextIds());
     await unlinked.appendMessages({ tree, treeSpeaker: null, after: null, contents: [{ name: 'Twice', is_user: false, mes: 'Same', extra: { greeting_id: 7 } }], actor: { user: 'u' } });
@@ -227,7 +227,8 @@ test('keeps the first copy of a duplicate greeting and repoints references', asy
     expect(model.defaultId).toBe(0);
     const [sid] = await lib.store.chatQuery('ids', { space: 1, keys: [session] });
     expect(await after.cardChoice(sid, tree)).toEqual({ card: tree, id: 0, epoch: model.defaultEpoch });
-    expect(await selectedGreeting(lib, session, 'twice.png')).toBe(0);
+    const { settingsContextOf } = await import('../src/settings-reads.js');
+    expect(selectedGreeting(user.directories, await settingsContextOf(user.directories, { tab: { session, device: null } }), 'twice.png')).toBe(0);
     expect((await after.firstMessages(tree)).map(o => o.message.extra.greeting_id)).toEqual([0]);
     expect(await convertDuplicateGreetings(lib, after, 'u', user.directories)).toBe(0);
 });

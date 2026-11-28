@@ -24,7 +24,7 @@ import { SERVER_OWNED_PATHS } from './settings-hash.js';
 import { LIMITS } from '@st/settings/protocol';
 import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
 import { modelListOf, modelListsVersion } from './model-lists.js';
-import { readPlaces, writePlace } from './settings-places.js';
+import { placesFor, writePlace } from './settings-places.js';
 
 
 /** @type {Map<string, Promise<void>>} */
@@ -453,16 +453,7 @@ async function open(directories, handle) {
             return run;
         },
         async placesOf(context) {
-            let line = null;
-            if (context.tree) {
-                const [at] = context.nodeId ? await store.chats.messageIds([context.nodeId]) : [null];
-                line = { tree: BigInt(context.tree), at: at ?? null };
-            } else if (context.session && context.session !== 'none') {
-                const pointer = await store.chats.pointer(context.session);
-                const [at] = pointer?.at ? await store.chats.messageIds([pointer.at]) : [null];
-                if (pointer) line = { tree: pointer.tree, at: at ?? null };
-            }
-            const places = await readPlaces(store, current, { session: context.session, device: context.device, line, avatar: context.avatar, groupId: context.groupId, world: context.world ?? null });
+            const places = await placesFor(store, current, context);
             await loadBundlesOf(levelBundles, places);
             return places;
         },
