@@ -31,9 +31,11 @@ function getFreePort() {
 
 /**
  * @param {string} dataRoot
+ * @param {{ accounts?: boolean }} [options] `accounts`: with user accounts on, each request is served as the account
+ *   its session logged into
  * @returns {Promise<{ baseURL: string, stop: () => Promise<void> }>}
  */
-export async function startServer(dataRoot) {
+export async function startServer(dataRoot, { accounts = false } = {}) {
     const port = await getFreePort();
     const server = spawn(process.execPath, [
         '--import', pathToFileURL(loopbackOnly).href,
@@ -43,7 +45,7 @@ export async function startServer(dataRoot) {
         '--port', String(port),
         '--listen', 'false',
         '--browserLaunchEnabled', 'false',
-    ], { cwd: repoRoot, stdio: 'inherit', env: { ...process.env, ST_UI_DIST: uiDist, ST_E2E_REJECTED_LOG: rejectedLogOf(dataRoot) } });
+    ], { cwd: repoRoot, stdio: 'inherit', env: { ...process.env, ST_UI_DIST: uiDist, ST_E2E_REJECTED_LOG: rejectedLogOf(dataRoot), SILLYTAVERN_ENABLEUSERACCOUNTS: String(accounts) } });
     const exited = new Promise(resolve => server.once('exit', resolve));
     const isRunning = () => server.exitCode === null && server.signalCode === null;
     const stop = async () => {
@@ -60,7 +62,7 @@ export async function startServer(dataRoot) {
                 throw new Error(`server.js exited before answering (code ${server.exitCode}, signal ${server.signalCode})`);
             }
             try {
-                await fetch(`${baseURL}/`);
+                await fetch(`${baseURL}/`, { redirect: 'manual' });
                 break;
             } catch {
                 await new Promise(resolve => setTimeout(resolve, 100));

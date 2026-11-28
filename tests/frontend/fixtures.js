@@ -5,6 +5,7 @@ import { test as base, expect } from '@playwright/test';
 import { rejectedLogOf, startServer } from '../e2e-st-server.js';
 import { leavesMachine } from '../e2e-loopback-only.js';
 import { FAILED_MARKER, WORKER_DONE_MARKER } from '../e2e-run-root.js';
+import { ACCOUNT_HANDLE, ACCOUNT_NAME, logIn, post, seedAccountOf } from '../e2e-accounts.js';
 import { installTestContext } from './test-context.js';
 
 /**
@@ -23,6 +24,12 @@ function awaitTestContextOnNavigation(page) {
 
 /** @type {WeakSet<import('@playwright/test').BrowserContext>} */
 const installedContexts = new WeakSet();
+
+/**
+ * The running test's account, which every context made in the test is logged into, and the contexts made for it
+ * @type {{ storageState: { cookies: any[], origins: [] }, contexts: Set<import('@playwright/test').BrowserContext> } | null}
+ */
+let testAccount = null;
 
 /** @type {string[]} what a page of this worker's test asked for past loopback, which the browser's proxy refused */
 const rejectedByPages = [];
@@ -61,7 +68,12 @@ async function installInContext(context) {
 function installInBrowser(browser) {
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (options) => {
-        const context = await newContext(options);
+        const account = testAccount;
+        const context = await newContext(account ? { storageState: account.storageState, ...options } : options);
+        if (account) {
+            account.contexts.add(context);
+            context.once('close', () => account.contexts.delete(context));
+        }
         await installInContext(context);
         return context;
     };
@@ -74,38 +86,88 @@ function installInBrowser(browser) {
  * @property {() => string[]} take what was asked since the last take
  */
 
-export const test = base.extend({
-    freshAccount: [false, { scope: 'worker', option: true }],
-    /** @type {[Record<string, string | Buffer> | null, any]} */
-    upstreamFiles: [null, { scope: 'worker', option: true }],
+/**
+ * @typedef {object} Account the test's own account, made from the seed's (or empty, with `freshAccount`) for it alone,
+ *   and removed after it; the next test's account on the worker is made anew under the same handle
+ * @property {string} handle
+ * @property {string} root its folder
+ */
 
-    stServer: [async ({ freshAccount, upstreamFiles }, use) => {
+export const test = base.extend({
+    freshAccount: [false, { option: true }],
+    /** @type {[Record<string, string | Buffer> | null, any]} */
+    upstreamFiles: [null, { option: true }],
+
+    stServer: [async ({}, use) => {
         const runRoot = process.env.ST_E2E_RUN_ROOT;
         if (!runRoot) {
             throw new Error('ST_E2E_RUN_ROOT must be set (by playwright.config.js)');
         }
-        const seedRoot = path.join(runRoot, 'seed');
         const dataRoot = fs.mkdtempSync(path.join(runRoot, 'worker-'));
-        if (!freshAccount) {
-            fs.cpSync(seedRoot, dataRoot, { recursive: true, preserveTimestamps: true });
-        }
-        if (upstreamFiles) {
-            if (!freshAccount) throw new Error('upstreamFiles are imported only by a store made at the start: use them with freshAccount');
-            for (const [file, content] of Object.entries(upstreamFiles)) {
-                const at = path.join(dataRoot, 'default-user', file);
-                fs.mkdirSync(path.dirname(at), { recursive: true });
-                fs.writeFileSync(at, content);
-            }
-        }
-
-        const server = await startServer(dataRoot);
+        const server = await startServer(dataRoot, { accounts: true });
         try {
-            await use({ baseURL: server.baseURL, dataRoot });
+            await use({ baseURL: server.baseURL, dataRoot, seedAccount: seedAccountOf(path.join(runRoot, 'seed')) });
         } finally {
             await server.stop();
         }
         fs.writeFileSync(path.join(dataRoot, WORKER_DONE_MARKER), '');
     }, { scope: 'worker', auto: true, timeout: 180000 }],
+
+    /** The server's admin, which makes and removes the tests' accounts */
+    admin: [async ({ playwright, stServer }, use) => {
+        const api = await playwright.request.newContext({ baseURL: stServer.baseURL });
+        try {
+            const token = await logIn(api, 'default-user');
+            await use({ post: (/** @type {string} */ pathname, /** @type {object} */ data) => post(api, token, pathname, data) });
+        } finally {
+            await api.dispose();
+        }
+    }, { scope: 'worker' }],
+
+    /** @type {[Account, any]} */
+    account: [async ({ playwright, stServer, admin, freshAccount, upstreamFiles }, use) => {
+        const handle = ACCOUNT_HANDLE;
+        const root = path.join(stServer.dataRoot, handle);
+        if (fs.existsSync(root)) throw new Error(`the folder of a removed account ${handle} is still there: ${root}`);
+        if (freshAccount) {
+            fs.mkdirSync(root);
+        } else {
+            if (upstreamFiles) throw new Error('upstreamFiles are imported only by a store made at the start: use them with freshAccount');
+            fs.cpSync(stServer.seedAccount, root, { recursive: true, preserveTimestamps: true });
+        }
+        for (const [file, content] of Object.entries(upstreamFiles ?? {})) {
+            const at = path.join(root, file);
+            fs.mkdirSync(path.dirname(at), { recursive: true });
+            fs.writeFileSync(at, content);
+        }
+        await admin.post('/api/users/create', { handle, name: ACCOUNT_NAME });
+        try {
+            const api = await playwright.request.newContext({ baseURL: stServer.baseURL });
+            let storageState;
+            try {
+                await logIn(api, handle);
+                storageState = /** @type {{ cookies: any[], origins: [] }} */ (await api.storageState());
+            } finally {
+                await api.dispose();
+            }
+            const contexts = new Set();
+            testAccount = { storageState, contexts };
+            try {
+                await use({ handle, root });
+            } finally {
+                testAccount = null;
+                await Promise.all([...contexts].map(context => context.close()));
+            }
+        } finally {
+            await admin.post('/api/users/delete', { handle, purge: true });
+        }
+        if (fs.existsSync(root)) throw new Error(`the account ${handle} was deleted, but its folder ${root} is left`);
+    }, { auto: true }],
+
+    // Logs the test's default context into its account, so the context ends before the account does.
+    storageState: async ({ account: _account }, use) => {
+        await use(/** @type {any} */ (testAccount?.storageState));
+    },
 
     launchOptions: [async ({ launchOptions }, use) => {
         const proxy = await rejectingProxy();

@@ -67,19 +67,19 @@ function snapshot(page) {
     }, { avatar: AVATAR, partyId: PARTY_ID });
 }
 
-/** @param {string} dataRoot */
-const charactersDir = dataRoot => path.join(dataRoot, 'default-user', 'characters');
+/** @param {string} root the account's folder */
+const charactersDir = root => path.join(root, 'characters');
 
-/** @param {string} dataRoot */
-const cardFiles = dataRoot => fs.readdirSync(charactersDir(dataRoot)).filter(f => f.endsWith('.png')).sort();
+/** @param {string} root the account's folder */
+const cardFiles = root => fs.readdirSync(charactersDir(root)).filter(f => f.endsWith('.png')).sort();
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} dataRoot
+ * @param {string} root the account's folder
  */
-async function openAlice(page, dataRoot) {
-    fs.mkdirSync(path.join(charactersDir(dataRoot), 'Alice'), { recursive: true });
-    fs.writeFileSync(path.join(charactersDir(dataRoot), 'Alice', SPRITE), 'sprite');
+async function openAlice(page, root) {
+    fs.mkdirSync(path.join(charactersDir(root), 'Alice'), { recursive: true });
+    fs.writeFileSync(path.join(charactersDir(root), 'Alice', SPRITE), 'sprite');
     await testSetup.awaitST({ page });
     await openCharacterManagementDrawer(page);
     await page.evaluate(async avatar => {
@@ -104,12 +104,12 @@ async function chooseReplace(page, button) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} dataRoot
+ * @param {string} root the account's folder
  * @param {Awaited<ReturnType<typeof snapshot>>} before
  * @param {string} name
  * @param {string} description
  */
-async function expectReplaced(page, dataRoot, before, name, description) {
+async function expectReplaced(page, root, before, name, description) {
     await expect.poll(async () => (await snapshot(page)).name, { timeout: 15000 }).toBe(name);
     const after = await snapshot(page);
     expect(after.description).toBe(description);
@@ -122,7 +122,7 @@ async function expectReplaced(page, dataRoot, before, name, description) {
     expect(after.thing).toBe(before.thing);
     expect(after.chatIds).toEqual(before.chatIds);
     expect(after.members).toEqual(before.members);
-    expect(fs.readFileSync(path.join(charactersDir(dataRoot), 'Alice', SPRITE), 'utf8')).toBe('sprite');
+    expect(fs.readFileSync(path.join(charactersDir(root), 'Alice', SPRITE), 'utf8')).toBe('sprite');
 
     await expect(page.locator('#avatar_url_pole')).toHaveValue(AVATAR);
     await expect(page.locator('#chat .mes').first()).toBeVisible({ timeout: 15000 });
@@ -132,10 +132,10 @@ async function expectReplaced(page, dataRoot, before, name, description) {
 
 test.describe('Replace / Update', () => {
     for (const [format, makeCard, description] of /** @type {const} */ ([['PNG', pngCard, 'Replaced from a PNG.']])) {
-        test(`keeps identity, chats, assets and group on Replace with File (${format})`, async ({ page, stServer }) => {
-            await openAlice(page, stServer.dataRoot);
+        test(`keeps identity, chats, assets and group on Replace with File (${format})`, async ({ page, account }) => {
+            await openAlice(page, account.root);
             const before = await snapshot(page);
-            const filesBefore = cardFiles(stServer.dataRoot);
+            const filesBefore = cardFiles(account.root);
             expect(before.chatIds.length).toBeGreaterThan(0);
             expect(before.members).toContain(AVATAR);
 
@@ -145,15 +145,15 @@ test.describe('Replace / Update', () => {
             await page.locator('dialog[open] .popup-button-ok', { hasText: 'Replace with File' }).click();
             await (await chooser).setFiles(card);
 
-            await expectReplaced(page, stServer.dataRoot, before, `Replacement ${format}`, description);
-            expect(cardFiles(stServer.dataRoot)).toEqual(filesBefore);
+            await expectReplaced(page, account.root, before, `Replacement ${format}`, description);
+            expect(cardFiles(account.root)).toEqual(filesBefore);
         });
     }
 
-    test('keeps the same on Replace with URL from a loopback server', async ({ page, stServer }) => {
-        await openAlice(page, stServer.dataRoot);
+    test('keeps the same on Replace with URL from a loopback server', async ({ page, account }) => {
+        await openAlice(page, account.root);
         const before = await snapshot(page);
-        const filesBefore = cardFiles(stServer.dataRoot);
+        const filesBefore = cardFiles(account.root);
         const served = await serveCard(pngCard());
         try {
             await chooseReplace(page, 'Replace with URL');
@@ -161,8 +161,8 @@ test.describe('Replace / Update', () => {
             await page.locator('dialog[open] .popup-input').fill(served.url);
             await page.locator('dialog[open] .popup-button-ok').click();
 
-            await expectReplaced(page, stServer.dataRoot, before, 'Replacement PNG', 'Replaced from a PNG.');
-            expect(cardFiles(stServer.dataRoot)).toEqual(filesBefore);
+            await expectReplaced(page, account.root, before, 'Replacement PNG', 'Replaced from a PNG.');
+            expect(cardFiles(account.root)).toEqual(filesBefore);
         } finally {
             await served.close();
         }

@@ -3,9 +3,8 @@ import path from 'node:path';
 
 import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
 
-const dataRoot = process.argv[2];
-if (!dataRoot) throw new Error('usage: node e2e-seed-store.js <dataRoot>');
-const handle = 'default-user';
+const [dataRoot, handle] = process.argv.slice(2);
+if (!dataRoot || !handle) throw new Error('usage: node e2e-seed-store.js <dataRoot> <handle>');
 
 const engine = (await import('../engine/load.js')).loadEngine().binding;
 const stores = await import('../src/user-stores.js');

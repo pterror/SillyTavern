@@ -2,23 +2,36 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { chromium, request } from '@playwright/test';
 import { startServer } from './e2e-st-server.js';
 import { SEED_DONE_MARKER } from './e2e-run-root.js';
+import { ACCOUNT_HANDLE, ACCOUNT_NAME, logIn, post } from './e2e-accounts.js';
 
 export default async function globalSetup() {
     const seedRoot = path.join(/** @type {string} */ (process.env.ST_E2E_RUN_ROOT), 'seed');
     fs.mkdirSync(seedRoot);
     const testsDir = path.dirname(fileURLToPath(import.meta.url));
-    const seeded = spawnSync(process.execPath, [path.join(testsDir, 'e2e-seed-store.js'), seedRoot], { cwd: testsDir, stdio: 'inherit' });
+    const seeded = spawnSync(process.execPath, [path.join(testsDir, 'e2e-seed-store.js'), seedRoot, ACCOUNT_HANDLE], { cwd: testsDir, stdio: 'inherit' });
     if (seeded.status !== 0) {
         throw new Error(`seeding the converted store failed (code ${seeded.status}, signal ${seeded.signal})`);
     }
-    const server = await startServer(seedRoot);
+    const server = await startServer(seedRoot, { accounts: true });
     try {
+        const admin = await request.newContext({ baseURL: server.baseURL });
+        /** @type {any} */
+        let storageState;
+        try {
+            await post(admin, await logIn(admin, 'default-user'), '/api/users/create', { handle: ACCOUNT_HANDLE, name: ACCOUNT_NAME });
+            const account = await request.newContext({ baseURL: server.baseURL });
+            await logIn(account, ACCOUNT_HANDLE);
+            storageState = await account.storageState();
+            await account.dispose();
+        } finally {
+            await admin.dispose();
+        }
         const browser = await chromium.launch();
         try {
-            const page = await browser.newPage({ baseURL: server.baseURL });
+            const page = await browser.newPage({ baseURL: server.baseURL, storageState });
             await page.goto('/');
             await page.locator('dialog[open] .onboarding').waitFor({ state: 'visible' });
             // A reader's macro request can carry the pending onboarding settings before the save debounce fires.
