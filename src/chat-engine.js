@@ -50,6 +50,18 @@ function openingPlaces(segments) {
     return { slot, starts, total, stored };
 }
 
+/**
+ * The place of the sibling beside one at `place`: before is the previous one, or for the first the last, as the left
+ * arrow goes round; after is the next one
+ * @param {{ index: number, count: number }} place
+ * @param {'before' | 'after'} side
+ * @returns {number | null} null when there is none
+ */
+function besideIndex({ index, count }, side) {
+    const beside = side === 'after' ? (index + 1 < count ? index + 1 : null) : index === 0 ? count - 1 : index - 1;
+    return beside === index ? null : beside;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -3549,9 +3561,8 @@ export class ChatEngine {
     }
 
     /**
-     * The siblings beside each message, each as the page would show it gone to (`goTo`): the sibling, and under it the
-     * line that ended there most recently. Before is the previous one, or for the first the last, as the left arrow goes
-     * round; after is the next one.
+     * The siblings beside each message (`besideIndex`), each as the page would show it gone to (`goTo`): the sibling,
+     * and under it the line that ended there most recently.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of as `placeOf` takes them
@@ -3571,7 +3582,7 @@ export class ChatEngine {
             }
             /** @param {number | null} index */
             const lineAt = async (index) => {
-                if (index === null || index === place.index) return null;
+                if (index === null) return null;
                 const there = await this.siblingAt({ tree, parent: place.parent, index });
                 if (there === null) return null;
                 if ('greeting' in there) {
@@ -3582,10 +3593,7 @@ export class ChatEngine {
                 const path = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: end }));
                 return (await this.sent(tree, path.slice(path.indexOf(there.id)))).messages;
             };
-            near.push({
-                before: await lineAt(place.index === 0 ? place.count - 1 : place.index - 1),
-                after: await lineAt(place.index + 1 < place.count ? place.index + 1 : null),
-            });
+            near.push({ before: await lineAt(besideIndex(place, 'before')), after: await lineAt(besideIndex(place, 'after')) });
         }
         return near;
     }
@@ -3603,15 +3611,67 @@ export class ChatEngine {
     goToSibling({ tree, parent, index, actor }) {
         return this.serialized(tree, async () => {
             const there = await this.siblingAt({ tree, parent, index });
-            if (there === null) return { ok: false, reason: 'unknown node' };
-            if ('greeting' in there) {
-                await this.chooseCardGreetingNow({ tree, greeting: there.greeting, epoch: there.epoch, actor });
-                return { ok: true, node_id: null };
-            }
-            const [nodeId] = await this.externalIds([there.id]);
-            await this.goToNow({ tree, node_id: nodeId, actor });
-            return { ok: true, node_id: nodeId };
+            return there === null ? { ok: false, reason: 'unknown node' } : this.goThere(tree, there, actor);
         });
+    }
+
+    /**
+     * Moves the tab to the sibling beside a message (`besideIndex`), as `goToSibling` does.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {{ node_id: string } | { greeting: GreetingRef }} p.of the message moved from, as `placeOf` takes it
+     * @param {'before' | 'after'} p.side
+     * @param {Actor} p.actor
+     * @returns {Promise<{ ok: true, node_id: string | null } | { ok: false, reason: 'unknown node' | 'no sibling' }>}
+     *   node_id null for a card greeting; 'unknown node' when the message moved from is none of the tree's, 'no sibling'
+     *   when it has none on that side
+     */
+    goBeside({ tree, of, side, actor }) {
+        return this.serialized(tree, async () => {
+            const place = await this.placeOf(tree, of);
+            if (place === null) return { ok: false, reason: 'unknown node' };
+            const index = besideIndex(place, side);
+            const there = index === null ? null : await this.siblingAt({ tree, parent: place.parent, index });
+            return there === null ? { ok: false, reason: 'no sibling' } : this.goThere(tree, there, actor);
+        });
+    }
+
+    /**
+     * Moves the tab to a message: a card greeting no stored opening holds, as the tab's choice of greeting
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {{ node_id: string } | { greeting: GreetingRef }} p.to as `placeOf` takes it
+     * @param {Actor} p.actor
+     * @returns {Promise<{ ok: true, node_id: string | null } | { ok: false, reason: 'unknown node' }>}
+     */
+    goToMessage({ tree, to, actor }) {
+        return this.serialized(tree, async () => {
+            if ('node_id' in to) {
+                const went = await this.goToNow({ tree, node_id: to.node_id, actor });
+                return went.ok ? { ok: true, node_id: to.node_id } : { ok: false, reason: 'unknown node' };
+            }
+            const card = await this.cardGreetings(tree);
+            const k = ChatEngine.greetingAt(card, to.greeting);
+            if (k < 0 || (await this.placeOf(tree, to)) === null) return { ok: false, reason: 'unknown node' };
+            return this.goThere(tree, { greeting: to.greeting, epoch: card.epochs[k] }, actor);
+        });
+    }
+
+    /**
+     * goToSibling's move, inside a write already serialized on the tree
+     * @param {bigint} tree
+     * @param {{ id: bigint } | { greeting: GreetingRef, epoch: number }} there
+     * @param {Actor} actor
+     * @returns {Promise<{ ok: true, node_id: string | null }>}
+     */
+    async goThere(tree, there, actor) {
+        if ('greeting' in there) {
+            await this.chooseCardGreetingNow({ tree, greeting: there.greeting, epoch: there.epoch, actor });
+            return { ok: true, node_id: null };
+        }
+        const [nodeId] = await this.externalIds([there.id]);
+        await this.goToNow({ tree, node_id: nodeId, actor });
+        return { ok: true, node_id: nodeId };
     }
 
     /**

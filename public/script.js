@@ -311,8 +311,8 @@ export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFi
 import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacroScope, chatMacroScope, cancelDebouncedMetadataSave } from './scripts/metadata-store.js';
 export { openChatMacroScope };
 export { saveMetadata };
-import { switchToNode, goToSibling, siblingNodeIdAt, showChanged, movesUnconfirmed, lineSentFrom } from './scripts/node-navigation.js';
-import { forgetNearSiblings, holdNearSiblings, nearSibling } from './scripts/near-siblings.js';
+import { switchToNode, goToSibling, siblingNodeIdAt, showChanged, movesUnconfirmed, movesAnswered, lineSentFrom } from './scripts/node-navigation.js';
+import { forgetNearSiblings, holdNearSiblings, nameOf, nearSibling } from './scripts/near-siblings.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -6401,7 +6401,10 @@ async function leaveDraftSibling(mesId) {
     const message = chat[mesId];
     if (!isDraftSibling(message)) return false;
     const left = draftedFrom.get(message);
-    return goToSibling(mesId, { index: siblingsOf(message).index - 1 }, left ? { shown: { line: left } } : {});
+    const owner = currentChatOwner();
+    const back = left?.[0] && owner ? nameOf(owner, left[0]) : null;
+    if (!left || back === null) return goToSibling(mesId, { index: siblingsOf(message).index - 1 });
+    return goToSibling(mesId, { message: back }, { shown: { line: left } });
 }
 
 /** @type {WeakMap<ChatMessage, import('./scripts/near-siblings.js').NearLine>} each new sibling being written, the line the page showed from its place before */
@@ -7516,7 +7519,8 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
 
     const next = swipeId + 1 < place.count ? swipeId + 1 : swipeId - 1;
     const direction = next > swipeId ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-    await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId, forceSwipeId: next });
+    await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId });
+    await movesAnswered();
     const shown = chat[messageId];
     if (!shown || shown.node_id === deletedNodeId) return;
     const deleted = await chatOpDeleteSwipeNode(deletedNodeId, shown.node_id, ticket, { ask }).catch(error => {
@@ -8975,11 +8979,13 @@ export async function swipe(event, direction, { source, repeated, message = chat
          * Goes to the sibling on `side`: at once when the page holds it (`nearSibling`).
          * @param {import('./scripts/near-siblings.js').Side} side
          */
-        const goBeside = (side) => slide(() => {
-            const index = side === 'after' ? place.index + 1 : place.index === 0 ? place.count - 1 : place.index - 1;
+        const goBeside = (side) => slide(async () => {
             const owner = currentChatOwner();
-            const line = place.draft ? draftedFrom.get(chat[mesId]) : owner ? nearSibling(owner, chat[mesId], side) : undefined;
-            return goToSibling(mesId, { index }, line ? { shown: place.draft ? { line } : { line, side } } : {});
+            if (place.draft) return leaveDraftSibling(mesId);
+            const of = owner ? nameOf(owner, chat[mesId]) : null;
+            if (!owner || of === null) return false;
+            const line = nearSibling(owner, chat[mesId], side);
+            return goToSibling(mesId, { beside: { of, side } }, line ? { shown: { line, side } } : {});
         });
 
         /**

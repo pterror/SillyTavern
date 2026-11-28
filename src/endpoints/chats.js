@@ -1040,6 +1040,41 @@ async function messageNamed(given, chat) {
 }
 
 /**
+ * @param {unknown} given a select's `beside`: `{ of, side }`, `of` the message moved from as `messageNamed` takes it,
+ *   `side` 'before' or 'after' (`ChatEngine.goBeside`)
+ * @param {import('../chat-request.js').ChatContext} chat
+ */
+async function besideOf(given, chat) {
+    const g = /** @type {Record<string, unknown> | null} */ (given && typeof given === 'object' ? given : null);
+    if (!g || (g.side !== 'before' && g.side !== 'after')) return null;
+    const of = await messageNamed(g.of, chat);
+    return of === null ? null : { of, side: /** @type {'before' | 'after'} */ (g.side) };
+}
+
+/**
+ * The line the tab shows, from its opening down, for a page to show in place of its own: what a refused move answers
+ * with
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('../chat-request.js').ChatContext} chat
+ */
+async function shownLine(request, response, chat) {
+    const { chats } = chat.store;
+    const reader = chat.session.reader();
+    const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, reader), session: reader.session });
+    const messages = loaded?.messages ?? [];
+    const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, reader.session);
+    return {
+        messages,
+        ...await shapeSent(request, chat, { messages }),
+        chat_metadata: metadata,
+        links: await chatLinks(request.user.directories, chat, messages, { adding: false, metadata }),
+        ...await chatEndFields(response, chat),
+        ...await firstMessageStateForPage(request, chat),
+    };
+}
+
+/**
  * The siblings beside each message named (`of`, as `messageNamed` takes them), as a left or right move would show them
  * (`ChatEngine.nearSiblings`), in the order named; null for one the chat doesn't have
  */
@@ -1084,13 +1119,22 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
         const { chats } = chat.store;
         const actor = chat.session.actor();
         const sibling = siblingOf(request.body.sibling);
-        if (!child && sibling) {
+        const beside = await besideOf(request.body.beside, chat);
+        const message = child || !request.body.message ? null : await messageNamed(request.body.message, chat);
+        if (!child && (beside || message)) {
+            const went = beside
+                ? await chats.goBeside({ tree: chat.tree, ...beside, actor })
+                : await chats.goToMessage({ tree: chat.tree, to: /** @type {NonNullable<typeof message>} */ (message), actor });
+            if (!went.ok) return response.status(409).send({ ok: false, reason: went.reason, shown: await shownLine(request, response, chat) });
+            if (went.node_id === null) return response.send(await cardGreetingReached(request, response, chat));
+            child = went.node_id;
+        } else if (!child && sibling) {
             const went = await chats.goToSibling({ tree: chat.tree, ...sibling, actor });
             if (!went.ok) return response.status(409).send({ ok: false, reason: went.reason });
             if (went.node_id === null) return response.send(await cardGreetingReached(request, response, chat));
             child = went.node_id;
         } else if (!child) {
-            return response.status(400).send({ error: 'node_id or sibling is required' });
+            return response.status(400).send({ error: 'node_id, message, beside or sibling is required' });
         } else if (!(await chats.goTo({ tree: chat.tree, node_id: child, actor })).ok) {
             return response.status(409).send({ ok: false, reason: 'unknown node' });
         }

@@ -86,4 +86,23 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(greeting?.after?.[0].greeting?.id, 9);
         await store.close();
     });
+
+    test(`${kind}: a move beside a message goes to the sibling beside it now, and says when there is none`, async () => {
+        const { store, chats, t, id, send, shown } = await fresh(engine);
+        await send(null, ['Greeting 1', 'u1', 'b1']);
+        await send('u1', ['b2']);
+        await send('u1', ['b3']);
+        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b3 }, side: 'before', actor: a }), { ok: true, node_id: id.b2 });
+        assert.equal((await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a })).ok, true);
+        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b2 }, side: 'before', actor: a }), { ok: true, node_id: id.b3 }, 'left from the first goes round to the last');
+        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b3 }, side: 'after', actor: a }), { ok: false, reason: 'no sibling' });
+        assert.deepEqual(await shown(), [['Greeting 1', 0, 3], ['u1', 0, 1], ['b3', 1, 2]]);
+        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b1 }, side: 'after', actor: a }), { ok: false, reason: 'unknown node' });
+
+        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id['Greeting 1'] }, side: 'after', actor: a }), { ok: true, node_id: null });
+        assert.deepEqual(await chats.goBeside({ tree: t, of: { greeting: { card: t, id: 7 } }, side: 'before', actor: a }), { ok: true, node_id: id['Greeting 1'] });
+        assert.deepEqual(await chats.goToMessage({ tree: t, to: { greeting: { card: t, id: 9 } }, actor: a }), { ok: true, node_id: null });
+        assert.deepEqual(await chats.goToMessage({ tree: t, to: { greeting: { card: t, id: 5 } }, actor: a }), { ok: false, reason: 'unknown node' }, 'a greeting a stored opening holds is that opening');
+        await store.close();
+    });
 }
