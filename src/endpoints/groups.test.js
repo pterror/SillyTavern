@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 
 import express from 'express';
@@ -6,7 +8,8 @@ import { after, test } from 'node:test';
 
 const { router: groupsRouter } = await import('./groups.js');
 
-const { convertedUser } = await import('../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard } = await import('../../tests/converted-user.fixture.js');
+const { write: writeCard } = await import('../character-card-parser.js');
 
 const { writeAllSettings } = await import('../settings-store.js');
 const { textCountKey } = await import('../../public/scripts/text-count-key.js');
@@ -81,6 +84,20 @@ async function readGroupFromDisk(id) {
 }
 
 const app = buildTestApp();
+test('reads a member stored by name as the character of that name', async () => {
+    const png = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'public', 'img', 'ai4.png'));
+    const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Bob Named', data: { name: 'Bob Named', first_mes: 'Hi.', alternate_greetings: [], extensions: {} } };
+    const json = JSON.stringify(card);
+    await writeLibraryCard(user, 'bob-named.png', json, writeCard(png, json));
+    await user.store.lib.writeGroup({ id: 'by-name', name: 'Old', members: ['Bob Named', 'nobody.png'], disabled_members: ['Bob Named'], fav: false });
+    const [group] = await user.store.lib.groups(['by-name']);
+    assert.deepEqual(group.members, ['bob-named.png', 'nobody.png']);
+    assert.deepEqual(group.disabled_members, ['bob-named.png']);
+    const { status, data } = await postJson(app, '/api/groups/batch', { ids: ['by-name'] });
+    assert.equal(status, 200);
+    assert.deepEqual(data[0].members, ['bob-named.png', 'nobody.png']);
+});
+
 test('saves only activation_strategy', async () => {
     const id = 'group-activation';
     const fixture = await writeGroupFixture(id);
