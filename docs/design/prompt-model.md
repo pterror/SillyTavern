@@ -141,8 +141,8 @@ model's entries and the entries they're in, not a second structure.
 - Cards and lorebooks are formats for the world's `export`: a card is one character entry and its closure, a
   lorebook a world's entries; a world file carries any selection, characters included. Upstream's formats are
   written where they can say it; what they can't is listed as lost.
-- Characters as entries need the library's store and the world's to be one store, as the state model has it
-  (`state-model.md`).
+- Characters as entries need the library's store and the world's to be one store, as the architecture has it
+  (`core/PLAN.md`).
 
 ## Activation
 

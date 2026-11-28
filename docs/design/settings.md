@@ -1,7 +1,7 @@
 # Settings
 
 A setting's value is found by the cascade. Which settings exist and where they are shown is open: the settings
-redesign is a backlog item. The cascade is content over the version store (`state-model.md`).
+redesign is a backlog item. The cascade is content over the store (`core/PLAN.md`).
 
 ## The cascade
 

@@ -42,7 +42,7 @@ The launcher's install step, per platform:
 | Termux | a Termux:Widget shortcut |
 
 - File associations: "Open with" for `.charx`, `.byaf`, lorebook and preset files, handed to the input handlers
-  (`state-model.md`, Modules and packages); not PNG or JSON (too generic to claim).
+  (`core/PLAN.md`); not PNG or JSON (too generic to claim).
 - A link scheme, `sillytavern://import?url=…`, so a site's "open in SillyTavern" lands in the import handlers.
 - Uninstalling removes the app and its integration; the data stays unless the user asks for it to go.
 
