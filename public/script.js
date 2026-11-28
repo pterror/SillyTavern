@@ -81,6 +81,8 @@ import {
     autoContinueSettings,
     mediaAutoplay,
     mediaVolume,
+    streamFadesIn,
+    streamingFps,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -3728,7 +3730,7 @@ export class StreamingProcessor {
             processedText = chat[messageId].mes;
 
             if (this.messageTextDom instanceof HTMLElement) {
-                showMessageText(this.messageTextDom, chat[messageId], { fade: Boolean(power_user.stream_fade_in), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
+                showMessageText(this.messageTextDom, chat[messageId], { fade: streamFadesIn(), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
             }
 
             const timePassed = formatGenerationTimer(this.timeStarted, currentTime, 0, this.reasoningHandler.getDuration(), this.timeToFirstToken);
@@ -3855,7 +3857,7 @@ export class StreamingProcessor {
         const isContinue = this.type == 'continue';
         this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, this.api);
 
-        const interval = new Stopwatch(1000 / power_user.streaming_fps).interval;
+        const interval = new Stopwatch(1000 / streamingFps()).interval;
         let lastDraw = Date.now();
         /** @type {ReturnType<typeof setTimeout>|null} */
         let trailingDraw = null;

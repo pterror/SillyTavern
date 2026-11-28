@@ -86,6 +86,60 @@ const AUTO_CONTINUE = 'power_user.auto_continue';
 const MEDIA_VOLUME = 'power_user.media_volume';
 const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
 const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
+const STREAMING_FPS = 'power_user.streaming_fps';
+const STREAM_FADE_IN = 'power_user.stream_fade_in';
+
+/** @type {(() => void)[]} shows each page setting bound to a control in it */
+const pageControls = [];
+
+/**
+ * @param {string} name one of PAGE_SETTINGS
+ * @param {boolean} fallback the value before the settings are read
+ */
+function pageBoolean(name, fallback) {
+    const value = viewState(name, fallback);
+    return typeof value === 'boolean' ? value : fallback;
+}
+
+/**
+ * @param {string} name one of PAGE_SETTINGS
+ * @param {number} fallback the value before the settings are read, and for a value that isn't a number
+ */
+function pageNumber(name, fallback) {
+    const value = Number(viewState(name, fallback));
+    return Number.isNaN(value) ? fallback : value;
+}
+
+/**
+ * Binds a checkbox or number control to a page setting: it shows the value the setting resolves to, and a change of
+ * it is stated.
+ * @param {string} name one of PAGE_SETTINGS
+ * @param {string} selector the control
+ * @param {boolean | number} fallback the value before the settings are read; its type is the setting's
+ * @param {{ counter?: string, event?: string }} [options] the counter showing a slider's number; the control's event
+ */
+function bindPageControl(name, selector, fallback, { counter, event = 'input' } = {}) {
+    const show = () => {
+        if (typeof fallback === 'boolean') {
+            $(selector).prop('checked', pageBoolean(name, fallback));
+            return;
+        }
+        $(selector).val(pageNumber(name, fallback));
+        if (counter) $(counter).val(pageNumber(name, fallback));
+    };
+    $(selector).on(event, function () {
+        if (typeof fallback === 'boolean') {
+            setViewState(name, !!$(this).prop('checked'));
+            return;
+        }
+        const value = Number($(this).val());
+        if (Number.isNaN(value)) return;
+        if (counter) $(counter).val(value);
+        setViewState(name, value);
+    });
+    watchViewState(name, show);
+    pageControls.push(show);
+}
 const AUTO_SWIPE = 'power_user.auto_swipe';
 const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
 const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
@@ -146,11 +200,6 @@ export const power_user = {
     user_prompt_bias: '',
     markdown_escape_strings: '',
     chat_truncation: 100,
-    streaming_fps: 30,
-    smooth_streaming: false,
-    smooth_streaming_no_think: false,
-    smooth_streaming_speed: 50,
-    stream_fade_in: false,
 
     fast_ui_mode: true,
     avatar_style: avatar_styles.ROUND,
@@ -1858,14 +1907,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#chat_truncation').val(power_user.chat_truncation);
     $('#chat_truncation_counter').val(power_user.chat_truncation);
 
-    $('#streaming_fps').val(power_user.streaming_fps);
-    $('#streaming_fps_counter').val(power_user.streaming_fps);
-
-    $('#smooth_streaming').prop('checked', power_user.smooth_streaming);
-    $('#smooth_streaming_no_think').prop('checked', power_user.smooth_streaming_no_think);
-    $('#smooth_streaming_speed').val(power_user.smooth_streaming_speed);
-
-    $('#stream_fade_in').prop('checked', power_user.stream_fade_in);
+    for (const show of pageControls) show();
 
     $('#font_scale').val(power_user.font_scale);
     $('#font_scale_counter').val(power_user.font_scale);
@@ -2883,6 +2925,16 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/** @returns {number} how many times a second a streamed reply is drawn */
+export function streamingFps() {
+    return pageNumber(STREAMING_FPS, 30);
+}
+
+/** @returns {boolean} whether streamed text fades in */
+export function streamFadesIn() {
+    return pageBoolean(STREAM_FADE_IN, false);
+}
+
 /** @returns {boolean} whether media from other sites is hidden where no character or group says otherwise */
 export function externalMediaForbidden() {
     return viewState(EXTERNAL_MEDIA_FORBIDDEN, true) !== false;
@@ -3288,31 +3340,11 @@ jQuery(() => {
         saveSettingsDebounced('power_user.chat_truncation');
     });
 
-    $('#streaming_fps').on('input', function () {
-        power_user.streaming_fps = Number($('#streaming_fps').val());
-        $('#streaming_fps_counter').val(power_user.streaming_fps);
-        saveSettingsDebounced('power_user.streaming_fps');
-    });
-
-    $('#smooth_streaming').on('input', function () {
-        power_user.smooth_streaming = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.smooth_streaming');
-    });
-
-    $('#smooth_streaming_no_think').on('input', function () {
-        power_user.smooth_streaming_no_think = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.smooth_streaming_no_think');
-    });
-
-    $('#smooth_streaming_speed').on('input', function () {
-        power_user.smooth_streaming_speed = Number($('#smooth_streaming_speed').val());
-        saveSettingsDebounced('power_user.smooth_streaming_speed');
-    });
-
-    $('#stream_fade_in').on('input', function () {
-        power_user.stream_fade_in = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.stream_fade_in');
-    });
+    bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
+    bindPageControl('power_user.smooth_streaming', '#smooth_streaming', false);
+    bindPageControl('power_user.smooth_streaming_no_think', '#smooth_streaming_no_think', false);
+    bindPageControl('power_user.smooth_streaming_speed', '#smooth_streaming_speed', 50);
+    bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
 
     $('input[name="font_scale"]').on('input', async function (e, data) {
         const applyMode = data?.forced ? 'forced' : 'normal';
