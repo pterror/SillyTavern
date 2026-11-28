@@ -37,8 +37,10 @@ What everything below must follow from. The owner's words, 2026-09-30 (`2206`):
 
 And the bar the result is judged by: R1.
 
-The numbered items below are not independent axioms ("many axioms = wrong"). Each either follows from the roots and
-the bar, or is a standing decision of the owner's that the roots don't settle:
+The numbered items below are not requirements. They are evidence: what the owner said, often in reaction to one
+piece of code, and a reactive response is not the owner's intent. The requirements are the roots and the bar;
+each item either follows from them, and holds because of that, or is a reading of intent to check against them, never
+binding on its own quote ("many axioms = wrong"):
 
 | Follows from | Items |
 |---|---|
@@ -47,7 +49,7 @@ the bar, or is a standing decision of the owner's that the roots don't settle:
 | C (no free decisions) | R33, R35 |
 | D (intent bandwidth) | R42 |
 | R1's bar (modular, DIP, general, no debt, extensible) | R3, R5, R7, R11, R25, R26, R27, R31, R37 |
-| Standing decisions (process, platform, product) | R2, R9, R10, R15, R18, R29, R32, R34, R36, R38–R41, R44, R47, R48, R49 |
+| Not derived: readings of intent to check against the roots | R2, R9, R10, R15, R18, R29, R32, R34, R36, R38–R41, R44, R47, R48, R49 |
 
 These are what the core must satisfy. They are derived from the owner's statements; where the docs say something
 different, the owner's answer or the plan's derivation is in §3.
