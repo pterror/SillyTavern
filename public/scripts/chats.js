@@ -36,7 +36,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { selected_group } from './group-chats.js';
-import { power_user } from './power-user.js';
+import { mediaVolume, power_user } from './power-user.js';
 import {
     extractTextFromHTML,
     extractTextFromMarkdown,
@@ -1046,7 +1046,7 @@ export function initMessageMediaVolume() {
         if (!(media instanceof HTMLMediaElement) || media.dataset.userVolume !== undefined) return;
         if (!media.closest('.mes_text, .mes_reasoning, .mes_media_wrapper, .field_preview, .cm-editor, .image_lightbox')) return;
         media.dataset.userVolume = '';
-        media.volume = Math.max(0, Math.min(100, Number(power_user.media_volume) || 0)) / 100;
+        media.volume = mediaVolume();
     };
     for (const type of ['loadstart', 'loadedmetadata', 'play']) document.addEventListener(type, startAtUserVolume, true);
 }

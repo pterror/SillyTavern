@@ -79,6 +79,8 @@ import {
     applyPowerUserSettings,
     autoSwipes,
     autoContinueSettings,
+    mediaAutoplay,
+    mediaVolume,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -1315,6 +1317,7 @@ async function firstLoadInit() {
         chatLinks: chatLinkOverlay,
         mediaAllowed: isExternalMediaAllowed,
         mediaBlocked: warnExternalMediaBlocked,
+        autoplay: mediaAutoplay,
         t,
     });
     initMessageMediaVolume();
@@ -2649,7 +2652,7 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
         }));
 
         audio.get(0).dataset.userVolume = '';
-        new AudioPlayer(audio.get(0), template.get(0), { volume: Math.max(0, Math.min(100, Number(power_user.media_volume) || 0)) / 100 });
+        new AudioPlayer(audio.get(0), template.get(0), { volume: mediaVolume() });
 
         mediaBlocks.push(template);
         return template;

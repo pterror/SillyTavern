@@ -11,4 +11,7 @@ const AUTO_SWIPE = Object.freeze(['power_user.auto_swipe', 'power_user.auto_swip
 /** Continuing a reply on its own while it is shorter than a target length. */
 const AUTO_CONTINUE = Object.freeze(['power_user.auto_continue']);
 
-export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE]);
+/** The volume media in the chat starts at, and whether it plays as it is shown. */
+const MEDIA = Object.freeze(['power_user.media_volume', 'power_user.media_autoplay']);
+
+export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA]);

@@ -25,6 +25,7 @@ import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
  * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} chatLinks
  * @property {() => boolean} mediaAllowed whether media from other sites is loaded
  * @property {() => void} mediaBlocked hears that media from another site was hidden
+ * @property {() => boolean} autoplay whether media plays as it is shown
  * @property {import('./macro-pill.js').Translate} t
  */
 
@@ -50,7 +51,7 @@ const speakerOf = message => (message.is_user ? null : String(message.name ?? ''
  */
 const policyFor = styleScope => chatHtmlPolicy({
     mediaAllowed: () => page.mediaAllowed(),
-    autoplay: () => Boolean(page.settings().media_autoplay),
+    autoplay: () => page.autoplay(),
     styleScope,
     blocked: () => page.mediaBlocked(),
 });
