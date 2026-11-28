@@ -97,6 +97,7 @@ const GROUP_CHAT_QUEUE = 'power_user.show_group_chat_queue';
 const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
 const PIN_STYLES = 'power_user.pin_styles';
 const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
+const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -268,7 +269,6 @@ export const power_user = {
     prefer_character_prompt: true,
     prefer_character_jailbreak: true,
     trim_spaces: true,
-    relaxed_api_urls: false,
     world_import_dialog: true,
     enable_auto_select_input: false,
     enable_md_hotkeys: false,
@@ -1812,7 +1812,6 @@ export async function loadPowerUserSettings(settings, data) {
     power_user.chat_template_hash = '';
 
     $('#single_line').prop('checked', power_user.single_line);
-    $('#relaxed_api_urls').prop('checked', power_user.relaxed_api_urls);
     $('#world_import_dialog').prop('checked', power_user.world_import_dialog);
     $('#enable_auto_select_input').prop('checked', power_user.enable_auto_select_input);
     $('#enable_md_hotkeys').prop('checked', power_user.enable_md_hotkeys);
@@ -2917,6 +2916,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether an API URL is used as given, rather than with the path its API is known to have */
+export function relaxedApiUrls() {
+    return pageBoolean(RELAXED_API_URLS, false);
+}
+
 function showImageOverswipe() {
     $('#image_overswipe').val(String(viewState(IMAGE_OVERSWIPE_SETTING, IMAGE_OVERSWIPE.GENERATE)));
 }
@@ -3664,11 +3668,7 @@ jQuery(() => {
         saveSettingsDebounced('power_user.trim_spaces');
     });
 
-    $('#relaxed_api_urls').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.relaxed_api_urls = value;
-        saveSettingsDebounced('power_user.relaxed_api_urls');
-    });
+    bindPageControl(RELAXED_API_URLS, '#relaxed_api_urls', false);
 
     $('#world_import_dialog').on('input', function () {
         const value = !!$(this).prop('checked');
