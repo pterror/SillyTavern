@@ -47,4 +47,7 @@ const IMAGE_OVERSWIPE = Object.freeze(['power_user.image_overswipe']);
 /** Whether an API URL is used as given, rather than with the path its API is known to have. */
 const RELAXED_API_URLS = Object.freeze(['power_user.relaxed_api_urls']);
 
-export const PAGE_SETTINGS = Object.freeze([...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether a field marked to is selected whole when it takes focus. */
+const AUTO_SELECT_INPUT = Object.freeze(['power_user.enable_auto_select_input']);
+
+export const PAGE_SETTINGS = Object.freeze([...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

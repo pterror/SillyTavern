@@ -98,6 +98,7 @@ const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
 const PIN_STYLES = 'power_user.pin_styles';
 const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
 const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
+const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -270,7 +271,6 @@ export const power_user = {
     prefer_character_jailbreak: true,
     trim_spaces: true,
     world_import_dialog: true,
-    enable_auto_select_input: false,
     enable_md_hotkeys: false,
     editor_toolbar: [],
     hotkey_overlay: true,
@@ -1813,7 +1813,6 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#single_line').prop('checked', power_user.single_line);
     $('#world_import_dialog').prop('checked', power_user.world_import_dialog);
-    $('#enable_auto_select_input').prop('checked', power_user.enable_auto_select_input);
     $('#enable_md_hotkeys').prop('checked', power_user.enable_md_hotkeys);
     $('#hotkey_overlay').prop('checked', power_user.hotkey_overlay !== false);
     $('#trim_spaces').prop('checked', power_user.trim_spaces);
@@ -2916,6 +2915,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether a field marked to is selected whole when it takes focus */
+export function autoSelectsInput() {
+    return pageBoolean(AUTO_SELECT_INPUT, false);
+}
+
 /** @returns {boolean} whether an API URL is used as given, rather than with the path its API is known to have */
 export function relaxedApiUrls() {
     return pageBoolean(RELAXED_API_URLS, false);
@@ -3676,11 +3680,7 @@ jQuery(() => {
         saveSettingsDebounced('power_user.world_import_dialog');
     });
 
-    $('#enable_auto_select_input').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.enable_auto_select_input = value;
-        saveSettingsDebounced('power_user.enable_auto_select_input');
-    });
+    bindPageControl(AUTO_SELECT_INPUT, '#enable_auto_select_input', false);
 
     $('#enable_md_hotkeys').on('input', function () {
         const value = !!$(this).prop('checked');
