@@ -82,8 +82,7 @@ test.describe('provisional greeting edit', () => {
 
     test('keeps the greeting visible when confirming during autosave', async ({ page }) => {
         await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.auto_save_msg_edits = true;
+            (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', true);
         });
         const [g0, g1, g2] = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'ProvPagerOverlap', [g0, g1, g2]);

@@ -84,6 +84,7 @@ import {
     streamFadesIn,
     streamingFps,
     continuesOnSend,
+    autoSavesEdits,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -1340,6 +1341,7 @@ async function firstLoadInit() {
         macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterAvatar() }),
         notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, displayedIn),
         power_user,
+        autoSavesEdits,
         t,
         macroPerson: macroName => macroPerson(macroName, { avatar: menu_type === 'create' ? '' : getEditorCharacterAvatar(), name: String($('#character_name_pole').val() ?? '') }),
         autoSaveTimeout: DEFAULT_SAVE_EDIT_TIMEOUT,
@@ -6206,7 +6208,7 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
         speaker,
         initial: text,
         edited: (now) => {
-            if (power_user.auto_save_msg_edits === true) messageEditAuto(editMessageId, now);
+            if (autoSavesEdits()) messageEditAuto(editMessageId, now);
         },
         save: async (now) => {
             if (isDraftSibling(chat[editMessageId])) return;
@@ -7477,7 +7479,7 @@ export function messageEditOpen() {
 
 /** Leaves the message edit: saved first when edits save themselves, and the chat box takes focus */
 export function leaveMessageEdit() {
-    if (power_user.auto_save_msg_edits === true) {
+    if (autoSavesEdits()) {
         chatElement.find(`.mes[mesid="${this_edit_mes_id}"] .mes_edit_done`).trigger('click');
         closeMessageEditor('reasoning');
     } else {

@@ -154,6 +154,10 @@ async function getAutoSaveTimeout(page) {
  */
 async function setPowerUserSetting(page, key, value) {
     await page.evaluate(async ({ key, value }) => {
+        if (key === 'auto_save_msg_edits') {
+            (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', value);
+            return;
+        }
         const { power_user } = await import('/scripts/power-user.js');
         power_user[key] = value;
     }, { key, value });
