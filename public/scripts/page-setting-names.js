@@ -53,4 +53,7 @@ const AUTO_SELECT_INPUT = Object.freeze(['power_user.enable_auto_select_input'])
 /** Whether the keys inserting Markdown formatting are on, and whether holding a modifier shows the keys commands are on. */
 const KEYS = Object.freeze(['power_user.enable_md_hotkeys', 'power_user.hotkey_overlay']);
 
-export const PAGE_SETTINGS = Object.freeze([...KEYS, ...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** The buttons a text editor's toolbar shows. */
+const EDITOR_TOOLBAR = Object.freeze(['power_user.editor_toolbar']);
+
+export const PAGE_SETTINGS = Object.freeze([...EDITOR_TOOLBAR, ...KEYS, ...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

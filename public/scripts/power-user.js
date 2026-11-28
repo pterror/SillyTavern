@@ -101,6 +101,7 @@ const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
 const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
 const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
 const HOLD_SHOWS_KEYS = 'power_user.hotkey_overlay';
+const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -273,7 +274,6 @@ export const power_user = {
     prefer_character_jailbreak: true,
     trim_spaces: true,
     world_import_dialog: true,
-    editor_toolbar: [],
     /** The person's own bindings of the page's commands, by command id */
     keybindings: {},
     tag_import_setting: tag_import_setting.ASK,
@@ -2911,6 +2911,12 @@ export function flushEphemeralStoppingStrings() {
 /** @returns {boolean} whether an edit of a message or a field saves itself as it is typed */
 export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
+}
+
+/** @returns {string[]} the commands put on a text editor's toolbar, in order; with none it holds every formatting command */
+export function editorToolbar() {
+    const buttons = viewState(EDITOR_TOOLBAR, []);
+    return Array.isArray(buttons) ? buttons.map(String) : [];
 }
 
 /** @returns {boolean} whether the keys inserting Markdown formatting are on */
