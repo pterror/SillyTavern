@@ -78,6 +78,7 @@ import {
     markCharacterEditorCountsStale,
     applyPowerUserSettings,
     autoSwipes,
+    autoContinueSettings,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -4089,7 +4090,8 @@ export function unblockGeneration(type) {
  * @returns {boolean} Whether the message should be auto-continued
  */
 export function shouldAutoContinue(messageChunk, isImpersonate, api) {
-    if (!power_user.auto_continue.enabled) {
+    const autoContinue = autoContinueSettings();
+    if (!autoContinue.enabled) {
         return false;
     }
 
@@ -4109,11 +4111,11 @@ export function shouldAutoContinue(messageChunk, isImpersonate, api) {
         return false;
     }
 
-    if (power_user.auto_continue.target_length <= 0) {
+    if (autoContinue.target_length <= 0) {
         return false;
     }
 
-    if (api === 'openai' && !power_user.auto_continue.allow_chat_completions) {
+    if (api === 'openai' && !autoContinue.allow_chat_completions) {
         return false;
     }
 
@@ -4121,7 +4123,7 @@ export function shouldAutoContinue(messageChunk, isImpersonate, api) {
 
     if (messageChunk.trim().length > USABLE_LENGTH && chat.length) {
         const messageLength = chat[chat.length - 1].extra?.text_token_count;
-        return typeof messageLength === 'number' && messageLength < power_user.auto_continue.target_length;
+        return typeof messageLength === 'number' && messageLength < autoContinue.target_length;
     }
     return false;
 }

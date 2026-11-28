@@ -8,4 +8,7 @@ const MESSAGE_SOUND = Object.freeze(['power_user.play_message_sound', 'power_use
 /** Swiping a reply away as it arrives when it is too short or holds the listed words. */
 const AUTO_SWIPE = Object.freeze(['power_user.auto_swipe', 'power_user.auto_swipe_minimum_length', 'power_user.auto_swipe_blacklist', 'power_user.auto_swipe_blacklist_threshold']);
 
-export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE]);
+/** Continuing a reply on its own while it is shorter than a target length. */
+const AUTO_CONTINUE = Object.freeze(['power_user.auto_continue']);
+
+export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE]);

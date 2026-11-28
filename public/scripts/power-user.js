@@ -82,6 +82,7 @@ import { PAGE_SETTINGS } from './page-setting-names.js';
 
 const MESSAGE_SOUND = 'power_user.play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
+const AUTO_CONTINUE = 'power_user.auto_continue';
 const AUTO_SWIPE = 'power_user.auto_swipe';
 const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
 const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
@@ -140,11 +141,6 @@ export const power_user = {
     trim_sentences: false,
     always_force_name2: false,
     user_prompt_bias: '',
-    auto_continue: {
-        enabled: false,
-        allow_chat_completions: false,
-        target_length: 400,
-    },
     markdown_escape_strings: '',
     chat_truncation: 100,
     streaming_fps: 30,
@@ -1815,9 +1811,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#forceMobileView').prop('checked', power_user.forceMobileView);
     $('#noShadowsmode').prop('checked', power_user.noShadows);
     $('#start_reply_with').text(power_user.user_prompt_bias);
-    $('#auto_continue_enabled').prop('checked', power_user.auto_continue.enabled);
-    $('#auto_continue_allow_chat_completions').prop('checked', power_user.auto_continue.allow_chat_completions);
-    $('#auto_continue_target_length').val(power_user.auto_continue.target_length);
+    showAutoContinue();
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
     $('#show_card_avatar_urls').prop('checked', power_user.show_card_avatar_urls);
@@ -2893,6 +2887,27 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/**
+ * @returns {{ enabled: boolean, allow_chat_completions: boolean, target_length: number }} when a reply is continued
+ *   on its own: while it is shorter than the target length, in tokens
+ */
+export function autoContinueSettings() {
+    const stated = viewState(AUTO_CONTINUE, {});
+    const value = stated !== null && typeof stated === 'object' ? /** @type {Record<string, unknown>} */ (stated) : {};
+    return {
+        enabled: value.enabled === true,
+        allow_chat_completions: value.allow_chat_completions === true,
+        target_length: Number(value.target_length ?? 400),
+    };
+}
+
+function showAutoContinue() {
+    const { enabled, allow_chat_completions, target_length } = autoContinueSettings();
+    $('#auto_continue_enabled').prop('checked', enabled);
+    $('#auto_continue_allow_chat_completions').prop('checked', allow_chat_completions);
+    $('#auto_continue_target_length').val(target_length);
+}
+
 /** @returns {string[]} */
 function autoSwipeBlacklist() {
     const blacklist = viewState(AUTO_SWIPE_BLACKLIST, []);
@@ -3123,19 +3138,17 @@ jQuery(() => {
     });
 
     $('#auto_continue_enabled').on('change', function () {
-        power_user.auto_continue.enabled = $(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_continue.enabled');
+        setViewState(AUTO_CONTINUE, { ...autoContinueSettings(), enabled: !!$(this).prop('checked') });
     });
 
     $('#auto_continue_allow_chat_completions').on('change', function () {
-        power_user.auto_continue.allow_chat_completions = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_continue.allow_chat_completions');
+        setViewState(AUTO_CONTINUE, { ...autoContinueSettings(), allow_chat_completions: !!$(this).prop('checked') });
     });
 
     $('#auto_continue_target_length').on('input', function () {
-        power_user.auto_continue.target_length = Number($(this).val());
-        saveSettingsDebounced('power_user.auto_continue.target_length');
+        setViewState(AUTO_CONTINUE, { ...autoContinueSettings(), target_length: Number($(this).val()) });
     });
+    watchViewState(AUTO_CONTINUE, showAutoContinue);
 
     $('#example_messages_behavior').on('change', function () {
         const selectedOption = String($(this).find(':selected').val());
