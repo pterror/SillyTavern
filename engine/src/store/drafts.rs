@@ -37,7 +37,7 @@ pub enum Owner {
 }
 
 impl Owner {
-    fn of(rec: &Record) -> Result<Owner, StoreError> {
+    pub(super) fn of(rec: &Record) -> Result<Owner, StoreError> {
         let greeting = match rec.values[GREETING] {
             Value::UInt(g) => Some(g),
             _ => None,
@@ -139,6 +139,14 @@ fn materialize(view: &View, o: Owner, h: &Head) -> Result<Vec<u8>, StoreError> {
         .ok_or_else(|| StoreError::Entry(format!("an edit of {o:?}'s draft is out of range")))?;
     }
     Ok(text)
+}
+
+/// The version of the draft kept after an owner (`super::basis`), if any
+pub fn version(view: &View, o: Owner) -> Result<Option<u64>, StoreError> {
+    match head(view, o)? {
+        Some(h) => super::basis::head_version(view, |n| o.edit_key(n), &h).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// The draft kept after an owner, if any

@@ -31,6 +31,11 @@ fn field_js(f: &FieldRef) -> Js {
     }
 }
 
+fn field_version(view: &View, m: u64, f: &FieldRef) -> Result<Js, StoreError> {
+    Ok(super::basis::message_field_version(view, m, f)?.map_or(Js::Null, Js::Big))
+}
+
+/// Each message with its texts, values and times, each with its version (`super::basis`)
 pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     let entries = chat::message_entries(view, ids)?;
     let found: Vec<usize> = (0..ids.len()).filter(|&i| entries[i].is_some()).collect();
@@ -89,6 +94,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
                 texts.push(Js::Obj(vec![
                     ("field", Js::Num(chat::MES as f64)),
                     ("text", Js::Text(bytes(r, chat::APPEND_TEXT).to_vec())),
+                    ("version", Js::Big(locs[j].0.pos)),
                 ]));
             }
         } else {
@@ -99,6 +105,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
                 texts.push(Js::Obj(vec![
                     ("field", field_js(&f)),
                     ("text", Js::Text(t)),
+                    ("version", field_version(view, m, &f)?),
                 ]));
             }
             let vp = key::id(key::MSG_VALUE, m);
@@ -113,6 +120,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
                 values.push(Js::Obj(vec![
                     ("field", field_js(&f)),
                     ("json", Js::Text(bytes(&vr, 2).to_vec())),
+                    ("version", field_version(view, m, &f)?),
                 ]));
             }
             let mp = key::id(key::MSG_TIME, m);
@@ -131,6 +139,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
                 times.push(Js::Obj(vec![
                     ("field", field_js(&f)),
                     ("delta", Js::Num(d as f64)),
+                    ("version", field_version(view, m, &f)?),
                 ]));
             }
             branches = sessions::branches_from(view, m)?
@@ -713,8 +722,12 @@ pub fn sent(view: &View, owner: u64, keys: &[Vec<u8>]) -> Result<Js, StoreError>
     Ok(Js::Arr(out))
 }
 
+/// The draft's text and version (`super::basis`), null when there is none
 pub fn draft(view: &View, o: super::drafts::Owner) -> Result<Js, StoreError> {
-    Ok(super::drafts::draft(view, o)?.map_or(Js::Null, Js::Text))
+    let (Some(text), Some(version)) = (super::drafts::draft(view, o)?, super::drafts::version(view, o)?) else {
+        return Ok(Js::Null);
+    };
+    Ok(Js::Obj(vec![("text", Js::Text(text)), ("version", Js::Big(version))]))
 }
 
 pub fn bookmarks_named(view: &View, tree: u64, name: &[u8]) -> Result<Js, StoreError> {

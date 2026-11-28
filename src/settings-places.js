@@ -1,5 +1,5 @@
 import { CHAT_BUNDLE, CHAT_SETTING, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
-import { historyWrites } from './entity-values.js';
+import { basedOn, historyWrites } from './entity-values.js';
 import { MODE } from './chat-engine.js';
 import { GROUP_LIST, groupObject } from './library-engine.js';
 
@@ -288,9 +288,9 @@ async function writeEntityPlace(lib, type, key, field, change, actor, { created,
             records.push({ kind: 'entityCreate', entity: id, type, key, added: Date.now() });
             created?.(records, id);
         }
-        if (json === undefined) records.push(...writes.delete(id, field));
-        else records.push(...writes.json(id, field, json, was));
-        if (entity && besides) records.push(...besides(entity, writes));
+        const changes = json === undefined ? writes.delete(id, field) : writes.json(id, field, json, was);
+        if (entity && besides) changes.push(...besides(entity, writes));
+        records.push(...basedOn(entity, changes));
         await lib.store.commit(records);
         return true;
     });
@@ -381,7 +381,7 @@ export async function deviceSeen(lib, device, userAgent) {
         /** @type {object[]} */
         const records = [{ kind: 'jsonValue', entity: entity.id, field: DEVICE_FIELDS.seen, json: JSON.stringify(Date.now()) }];
         if (jsonOf(entity, DEVICE_FIELDS.mobile) !== JSON.stringify(mobile)) records.push({ kind: 'jsonValue', entity: entity.id, field: DEVICE_FIELDS.mobile, json: JSON.stringify(mobile) });
-        await lib.store.commit(records);
+        await lib.store.commit(basedOn(entity, records));
     });
 }
 
@@ -457,7 +457,7 @@ export async function changeDevice(lib, device, change) {
         const deleted = jsonOf(entity, DEVICE_FIELDS.deleted) !== undefined;
         if (change.deleted === true && !deleted) records.push({ kind: 'jsonValue', entity: entity.id, field: DEVICE_FIELDS.deleted, json: JSON.stringify(Date.now()) });
         if (change.deleted === false && deleted) records.push({ kind: 'valueDelete', entity: entity.id, field: DEVICE_FIELDS.deleted });
-        if (records.length) await lib.store.commit(records);
+        if (records.length) await lib.store.commit(basedOn(entity, records));
         return true;
     });
 }

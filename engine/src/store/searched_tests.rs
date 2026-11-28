@@ -587,21 +587,21 @@ fn tag_name_searched_only_while_defined() {
     let mark = |e| json(e, tags::DEFINED, "");
     let tag = |w: &str| found(&s, &query(Scope::TAGS, w, None));
     let none = BTreeSet::new();
-    s.commit_wait(vec![set(1, name, "quokka"), create(1, TAG, "k1")])
+    s.commit_wait_current(vec![set(1, name, "quokka"), create(1, TAG, "k1")])
         .unwrap();
     assert_eq!(tag("quokka"), none);
     assert!(search_entries(&s).is_empty());
-    s.commit_wait(vec![mark(1)]).unwrap();
+    s.commit_wait_current(vec![mark(1)]).unwrap();
     assert_eq!(tag("quokka"), BTreeSet::from([1]));
-    s.commit_wait(vec![unset(1, tags::DEFINED)]).unwrap();
+    s.commit_wait_current(vec![unset(1, tags::DEFINED)]).unwrap();
     assert_eq!(tag("quokka"), none);
     assert!(search_entries(&s).is_empty());
-    s.commit_wait(vec![set(1, name, "dragon")]).unwrap();
+    s.commit_wait_current(vec![set(1, name, "dragon")]).unwrap();
     assert_eq!(tag("dragon"), none);
-    s.commit_wait(vec![mark(1)]).unwrap();
+    s.commit_wait_current(vec![mark(1)]).unwrap();
     assert_eq!(tag("dragon"), BTreeSet::from([1]));
     assert_eq!(tag("quokka"), none);
-    s.commit_wait(vec![set(2, name, "knight"), mark(2), create(2, TAG, "k2")])
+    s.commit_wait_current(vec![set(2, name, "knight"), mark(2), create(2, TAG, "k2")])
         .unwrap();
     assert_eq!(tag("knight"), BTreeSet::from([2]));
     drop(s);
@@ -617,7 +617,7 @@ fn searched_values_follow_every_change() {
 
 fn pairs_on(s: &Store, on: bool) {
     if on {
-        s.commit_wait(vec![rec("searchPairs", vec![Value::Bit(true)])])
+        s.commit_wait_current(vec![rec("searchPairs", vec![Value::Bit(true)])])
             .unwrap();
     }
 }
@@ -626,7 +626,7 @@ fn follow(seed: u64, pairs: bool) {
     let (da, db) = (temp_dir("changes"), temp_dir("fresh"));
     let a = Store::open_in(&da, SMALL, pool()).unwrap();
     pairs_on(&a, pairs);
-    a.commit_wait(books()).unwrap();
+    a.commit_wait_current(books()).unwrap();
     let mut m = Model {
         ents: BTreeMap::new(),
         sessions: BTreeMap::new(),
@@ -644,12 +644,12 @@ fn follow(seed: u64, pairs: bool) {
             format!("k{e}")
         };
         let r = m.make(e, kind, key);
-        a.commit_wait(r).unwrap();
+        a.commit_wait_current(r).unwrap();
     }
     for i in 0..600 {
         let r = m.step();
         if !r.is_empty() {
-            a.commit_wait(r).unwrap();
+            a.commit_wait_current(r).unwrap();
         }
         if i % 150 == 149 {
             check(&a, &m);
@@ -657,7 +657,7 @@ fn follow(seed: u64, pairs: bool) {
     }
     let b = Store::open_in(&db, SMALL, pool()).unwrap();
     pairs_on(&b, pairs);
-    b.commit_wait(m.records_of_state()).unwrap();
+    b.commit_wait_current(m.records_of_state()).unwrap();
     let (ea, eb) = (search_entries(&a), search_entries(&b));
     let (sa, sb): (BTreeSet<_>, BTreeSet<_>) =
         (ea.iter().cloned().collect(), eb.iter().cloned().collect());

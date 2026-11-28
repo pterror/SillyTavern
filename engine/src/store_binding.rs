@@ -16,6 +16,7 @@ use crate::log::format::{
 use crate::search::Scope;
 use crate::search::query::{After, Clause, Filter, Found, Limits, Order, Query};
 use crate::store::kinds::key;
+use crate::store::basis::{Based, Basis};
 use crate::store::{
     Reads, Store as Inner, StoreConfig, StoreError, StoreResult, library, library_query, library_search,
     tags,
@@ -146,6 +147,26 @@ fn sel_from_js(slot: &Slot, spaces: &[(Space, &str)], obj: &Object) -> Result<Va
 }
 
 fn record_from_js(obj: &Object) -> Result<Record> {
+    record_of_js(obj, false)
+}
+
+/// A record to commit, with its `basis`: the version of what it changes as its writer read it, null for absent
+/// (`crate::store::basis`). A record without one is a change from whatever is there.
+fn based_record_from_js(obj: &Object) -> Result<(Record, Option<Basis>)> {
+    let rec = record_of_js(obj, true)?;
+    let version = match obj.get::<Unknown>("basis")? {
+        None => return Ok((rec, None)),
+        Some(v) if v.get_type()? == ValueType::Undefined => return Ok((rec, None)),
+        Some(v) if v.get_type()? == ValueType::Null => None,
+        Some(v) => Some(integer("basis", v)?),
+    };
+    let of = Based::of(&rec)
+        .map_err(store_error)?
+        .ok_or_else(|| invalid(format!("a {} record changes no value a basis names", rec.kind.name)))?;
+    Ok((rec, Some(Basis { of, version })))
+}
+
+fn record_of_js(obj: &Object, based: bool) -> Result<Record> {
     let kind_name: String = obj
         .get("kind")?
         .ok_or_else(|| invalid("a record needs a kind".into()))?;
@@ -154,6 +175,7 @@ fn record_from_js(obj: &Object) -> Result<Record> {
         .ok_or_else(|| invalid(format!("no record kind {kind_name}")))?;
     for key in Object::keys(obj)? {
         if key != "kind"
+            && !(based && key == "basis")
             && !kind
                 .slots
                 .iter()
@@ -171,6 +193,28 @@ fn record_from_js(obj: &Object) -> Result<Record> {
         })
         .collect::<Result<Vec<_>>>()?;
     Record::new(kind, values).map_err(invalid)
+}
+
+enum Committed {
+    At(Vec<u64>),
+    Conflict(crate::store::basis::Stale),
+}
+
+impl ToNapiValue for Committed {
+    unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+        match val {
+            Committed::At(positions) => unsafe { Vec::<u64>::to_napi_value(raw_env, positions) },
+            Committed::Conflict(stale) => {
+                let env = Env::from_raw(raw_env);
+                let mut obj = Object::new(&env)?;
+                obj.set("conflict", stale.to_string())?;
+                obj.set("of", format!("{:?}", stale.basis.of))?;
+                obj.set("basis", stale.basis.version)?;
+                obj.set("now", stale.now)?;
+                unsafe { Object::to_napi_value(raw_env, obj) }
+            }
+        }
+    }
 }
 
 pub struct RecordAt(u64, Record);
@@ -1418,19 +1462,30 @@ impl Store {
 
     #[napi(
         ts_args_type = "records: object[]",
-        ts_return_type = "Promise<bigint[]>"
+        ts_return_type = "Promise<bigint[] | { conflict: string, of: string, basis: bigint | null, now: bigint | null }>"
     )]
+    /// Resolves to the records' positions, or to `{ conflict }` when a basis is stale (`crate::store::basis`)
     pub fn commit<'env>(&self, env: &'env Env, records: Vec<Object>) -> Result<Object<'env>> {
-        let records = records
+        let (records, bases): (Vec<Record>, Vec<Option<Basis>>) = records
             .iter()
-            .map(record_from_js)
-            .collect::<Result<Vec<_>>>()?;
+            .map(based_record_from_js)
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .unzip();
         let (deferred, promise) = env.create_deferred()?;
-        self.store.commit(
+        self.store.commit_from(
             records,
-            Box::new(move |result| match result {
-                Ok(positions) => deferred.resolve(move |_| Ok(positions)),
-                Err(e) => deferred.reject(store_error(e)),
+            bases.into_iter().flatten().collect(),
+            Box::new(move |result| {
+                let committed = match result {
+                    Ok(positions) => Ok(Committed::At(positions)),
+                    Err(StoreError::Conflict(stale)) => Ok(Committed::Conflict(stale)),
+                    Err(e) => Err(store_error(e)),
+                };
+                match committed {
+                    Ok(c) => deferred.resolve(move |_| Ok(c)),
+                    Err(e) => deferred.reject(e),
+                }
             }),
         );
         Ok(promise)
@@ -1649,7 +1704,7 @@ impl Store {
         )))
     }
 
-    /// A character and its own book of `slot` as they will be once `records` are committed.
+    /// A character and its own book of `slot` as they will be once `records` are committed, their bases aside.
     #[napi(
         ts_args_type = "records: object[], character: bigint | number, slot: string",
         ts_return_type = "Promise<{ character: object | null, book: object | null, entries: { entity: object, position: number }[] }>"
@@ -1663,7 +1718,7 @@ impl Store {
     ) -> Result<Object<'env>> {
         let records = records
             .iter()
-            .map(record_from_js)
+            .map(|r| based_record_from_js(r).map(|(rec, _)| rec))
             .collect::<Result<Vec<_>>>()?;
         let character = integer("character", character)?;
         derived(env, &self.store, move |s| {

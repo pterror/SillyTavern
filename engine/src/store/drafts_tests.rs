@@ -86,7 +86,7 @@ fn edit(o: Owner, offset: u64, removed: u64, text: &str) -> Record {
 
 fn open(dir: &std::path::Path) -> Store {
     let s = Store::open_in(dir, StoreConfig::default(), Pool::new(16 << 20, 16 << 20, 4, 1, 2, 2)).unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "keyMap",
         vec![Value::Sel(super::chat::KEYED_USER, 1), Value::Bytes(b"user-1".to_vec())],
     )])
@@ -125,10 +125,10 @@ const OTHER_GREETING: Owner = Owner::Greeting(10, 3);
 fn draft_is_edited_in_place() {
     let dir = temp_dir("kept");
     let s = open(&dir);
-    s.commit_wait(vec![card(10), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
+    s.commit_wait_current(vec![card(10), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
     let card_version = version(&s, 10);
     let message = s.derived(|v| super::chat_query::messages(v, &[1])).unwrap();
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         value(M, "after one"),
         value(ROOT, "at the root"),
         value(GREETING, "after greeting 0"),
@@ -142,8 +142,8 @@ fn draft_is_edited_in_place() {
     assert_eq!(read(&s, Owner::Message(0)), None);
 
     let long = "a long draft that outweighs its small edits";
-    let first = s.commit_wait(vec![value(M, long)]).unwrap()[0];
-    let edited = s.commit_wait(vec![edit(M, 0, 1, "A")]).unwrap()[0];
+    let first = s.commit_wait_current(vec![value(M, long)]).unwrap()[0];
+    let edited = s.commit_wait_current(vec![edit(M, 0, 1, "A")]).unwrap()[0];
     assert_eq!(kind_at(&s, edited), "draftEdit");
     assert_eq!(read(&s, M).unwrap(), format!("A{}", &long[1..]));
     assert!(live(&s, first) && live(&s, edited));
@@ -157,21 +157,21 @@ fn draft_is_edited_in_place() {
 fn large_edits_rewrite_draft_whole() {
     let dir = temp_dir("whole");
     let s = open(&dir);
-    s.commit_wait(vec![card(10)]).unwrap();
-    let first = s.commit_wait(vec![edit(ROOT, 0, 0, "hi")]).unwrap()[0];
+    s.commit_wait_current(vec![card(10)]).unwrap();
+    let first = s.commit_wait_current(vec![edit(ROOT, 0, 0, "hi")]).unwrap()[0];
     assert_eq!(kind_at(&s, first), "draftValue", "an edit of no draft");
-    let second = s.commit_wait(vec![edit(ROOT, 2, 0, "!")]).unwrap()[0];
+    let second = s.commit_wait_current(vec![edit(ROOT, 2, 0, "!")]).unwrap()[0];
     assert_eq!(kind_at(&s, second), "draftValue", "its edit outweighs the text");
     assert_eq!(read(&s, ROOT).as_deref(), Some("hi!"));
     assert!(!live(&s, first) && live(&s, second));
-    let emptied = s.commit_wait(vec![edit(ROOT, 0, 3, "")]).unwrap()[0];
+    let emptied = s.commit_wait_current(vec![edit(ROOT, 0, 3, "")]).unwrap()[0];
     assert_eq!(read(&s, ROOT), None);
     assert!(!live(&s, second) && !live(&s, emptied));
-    let cleared = s.commit_wait(vec![value(ROOT, "x"), value(ROOT, "")]).unwrap();
+    let cleared = s.commit_wait_current(vec![value(ROOT, "x"), value(ROOT, "")]).unwrap();
     assert_eq!(read(&s, ROOT), None);
     assert!(cleared.iter().all(|&p| !live(&s, p)));
     assert!(matches!(
-        s.commit_wait(vec![edit(ROOT, 5, 0, "x")]),
+        s.commit_wait_current(vec![edit(ROOT, 5, 0, "x")]),
         Err(StoreError::Rejected(_))
     ));
     drop(s);
@@ -183,12 +183,12 @@ fn draft_needs_and_follows_its_parent() {
     let dir = temp_dir("goes");
     let s = open(&dir);
     for bad in [value(Owner::Message(7), "x"), value(Owner::Root(11), "x"), value(Owner::Greeting(11, 0), "x")] {
-        assert!(matches!(s.commit_wait(vec![bad]), Err(StoreError::Rejected(_))));
+        assert!(matches!(s.commit_wait_current(vec![bad]), Err(StoreError::Rejected(_))));
     }
-    s.commit_wait(vec![card(10), card(11), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
+    s.commit_wait_current(vec![card(10), card(11), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
     let [a, _] = at(M);
     assert!(matches!(
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "draftValue",
             vec![a, Value::UInt(0), Value::Text(b"x".to_vec()), Value::Absent, Value::Absent]
         )]),
@@ -196,7 +196,7 @@ fn draft_needs_and_follows_its_parent() {
     ));
     let long = "a draft long enough to be edited";
     let kept = s
-        .commit_wait(vec![
+        .commit_wait_current(vec![
             value(M, long),
             edit(M, 0, 1, "A"),
             value(ROOT, "root"),
@@ -204,16 +204,16 @@ fn draft_needs_and_follows_its_parent() {
             value(Owner::Root(11), "another card's"),
         ])
         .unwrap();
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(9)],
     )])
     .unwrap();
     assert_eq!(read(&s, M), None);
     assert!(!live(&s, kept[0]) && !live(&s, kept[1]));
-    s.commit_wait(vec![rec("messageDelete", vec![Value::Id(0), Value::Absent, Value::Absent, Value::Time(9)])])
+    s.commit_wait_current(vec![rec("messageDelete", vec![Value::Id(0), Value::Absent, Value::Absent, Value::Time(9)])])
         .unwrap();
-    s.commit_wait(vec![rec("entityDelete", vec![Value::Id(10)])]).unwrap();
+    s.commit_wait_current(vec![rec("entityDelete", vec![Value::Id(10)])]).unwrap();
     assert_eq!(read(&s, ROOT), None);
     assert_eq!(read(&s, GREETING), None);
     assert!(!live(&s, kept[2]) && !live(&s, kept[3]));

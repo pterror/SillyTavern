@@ -17,7 +17,7 @@ import { hashGreetingText } from './greeting-ops.js';
 import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { authoredContent } from './message-authorship.js';
 import { countCommits } from './store-revision.js';
-import { reading } from '../engine/reads.js';
+import { changing } from '../engine/changes.js';
 
 export { SPACE };
 
@@ -500,19 +500,19 @@ export function draftWriteOf(record) {
 
 /**
  * The record that makes a draft what it is to be: an edit of what is kept, the whole text when nothing is, an empty
- * value when it is to be empty; none when it is unchanged
+ * value when it is to be empty; none when it is unchanged. It is based on the draft as read (`ChatEngine.draftAt`).
  * @param {DraftOwner} owner
- * @param {string} now the draft as it is
+ * @param {{ text: string, version: bigint | null }} now the draft as it is
  * @param {string} next the draft it is to be
  * @param {{ user: bigint, session?: bigint }} who
  * @param {{ tab?: string, change?: string }} from the save it comes from
  * @returns {object | null}
  */
 function draftRecord(owner, now, next, who, { tab, change }) {
-    if (next === now) return null;
-    const record = now === '' || next === ''
-        ? { kind: 'draftValue', ...owner, text: next, ...who }
-        : { kind: 'draftEdit', ...owner, ...textEdit(now, next), ...who };
+    if (next === now.text) return null;
+    const record = now.text === '' || next === ''
+        ? { kind: 'draftValue', ...owner, text: next, ...who, basis: now.version }
+        : { kind: 'draftEdit', ...owner, ...textEdit(now.text, next), ...who, basis: now.version };
     draftWrites.set(record, { text: next, ...(typeof tab === 'string' ? { tab } : {}), ...(typeof change === 'string' ? { change } : {}) });
     return record;
 }
@@ -808,6 +808,8 @@ export class ChatEngine {
     }
 
     /**
+     * Runs `write` after the writes queued before it in the tree's lane, as a change (`changing`): it reads the store
+     * as its turn finds it, and runs again when its commit conflicts.
      * @template T
      * @param {bigint | string} tree
      * @param {() => Promise<T>} write
@@ -816,7 +818,7 @@ export class ChatEngine {
     serialized(tree, write) {
         const id = String(tree);
         const before = this.writing.get(id) ?? Promise.resolve();
-        const run = before.then(() => reading(write), () => reading(write));
+        const run = before.then(() => changing(write), () => changing(write));
         const settled = run.then(() => {}, () => {});
         this.writing.set(id, settled);
         settled.then(() => {
@@ -1547,8 +1549,8 @@ export class ChatEngine {
             await this.inDraftLanes(tree, made === null || draftSent === null ? [] : [draftSent.owner], async () => {
                 if (made !== null && draftSent !== null) {
                     const base = baseOf(draftSent.text, draftSent.changes);
-                    const now = await this.draftOf(draftSent.owner);
-                    const record = base === null ? null : draftRecord(draftSent.owner, now, draftAfterSend(base, now, draftSent.text), { user, ...(session === null ? {} : { session }) }, draftSent);
+                    const now = await this.draftAt(draftSent.owner);
+                    const record = base === null ? null : draftRecord(draftSent.owner, now, draftAfterSend(base, now.text, draftSent.text), { user, ...(session === null ? {} : { session }) }, draftSent);
                     if (record !== null) records.push(record);
                 }
                 await placing.finish();
@@ -1773,7 +1775,15 @@ export class ChatEngine {
      * @returns {Promise<string>} the draft's text, '' when there is none
      */
     async draftOf(owner) {
-        return (await this.store.chatQuery('draft', owner)) ?? '';
+        return (await this.draftAt(owner)).text;
+    }
+
+    /**
+     * @param {DraftOwner} owner
+     * @returns {Promise<{ text: string, version: bigint | null }>} the draft's text ('' when there is none) and version
+     */
+    async draftAt(owner) {
+        return (await this.store.chatQuery('draft', owner)) ?? { text: '', version: null };
     }
 
     /**
@@ -1790,8 +1800,8 @@ export class ChatEngine {
                 /** @type {object[]} */
                 const records = [];
                 const { user, session } = await this.actorIds(actor, records);
-                const now = await this.draftOf(owner);
-                const draft = mergeDraft(base, now, save.text);
+                const now = await this.draftAt(owner);
+                const draft = mergeDraft(base, now.text, save.text);
                 const record = draftRecord(owner, now, draft, { user, ...(session === null ? {} : { session }) }, save);
                 if (record !== null) await this.store.commit([...records, record]);
                 return draft;
@@ -1916,6 +1926,8 @@ export class ChatEngine {
     }
 
     /**
+     * The records that make message `stored` (as the `messages` read gives it) into `content`, each based on the
+     * version of the field it changes as read (`Conflict` in engine/changes.js)
      * @param {any} stored
      * @param {Record<string, any>} content
      * @param {Speaker | null} speaker
@@ -1951,7 +1963,8 @@ export class ChatEngine {
         for (const field of beforeTimes.keys()) {
             if (!enc.times.has(field) && !enc.values.has(field)) records.push({ kind: 'valueDelete', message: id, field });
         }
-        return records;
+        const versions = new Map([...stored.texts, ...stored.values, ...stored.times].map(v => [v.field, v.version]));
+        return records.map(r => ({ ...r, basis: versions.get(r.field) ?? null }));
     }
 
     /**

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { basedOn } from './entity-values.js';
 import { HASH, TYPE } from './library-codes.js';
 import { imageMetadata } from './image-identity.js';
 import { hashHex, normalizeCrop, thumbnailsOf } from './thumbnail-urls.js';
@@ -56,7 +57,7 @@ function valueRecords(id, stored, values) {
         if (JSON.stringify(jsonOf(stored, field)) === JSON.stringify(value)) continue;
         records.push(typeof value === 'string' ? { kind: 'textValue', entity: id, field, text: value } : { kind: 'jsonValue', entity: id, field, json: JSON.stringify(value) });
     }
-    return records;
+    return basedOn(stored, records);
 }
 
 /**

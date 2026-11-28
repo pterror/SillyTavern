@@ -163,7 +163,7 @@ fn workload(s: &Store, model: &mut Model, from: u64, n: u64) {
             });
             i += 1;
         }
-        s.commit_wait(commit).unwrap();
+        s.commit_wait_current(commit).unwrap();
     }
 }
 
@@ -195,20 +195,20 @@ fn text_value_rewritten_whole_past_size() {
     let dir = temp_dir("text");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     let base = "0123456789".repeat(10);
-    s.commit_wait(vec![set_text(1, 1, &base)]).unwrap();
+    s.commit_wait_current(vec![set_text(1, 1, &base)]).unwrap();
     let mut value = base.clone();
     let mut kinds = Vec::new();
     for i in 0..40 {
         let at = (i * 7) % 90;
         value.replace_range(at..at + 2, "ab");
-        let p = s.commit_wait(vec![edit(1, 1, at as u64, 2, "ab")]).unwrap();
+        let p = s.commit_wait_current(vec![edit(1, 1, at as u64, 2, "ab")]).unwrap();
         kinds.push(s.read(p[0]).unwrap().kind.name);
         assert_eq!(s.text(1, &FieldRef::Code(1)).unwrap(), Some(text(&value)));
     }
     let full = kinds.iter().filter(|k| **k == "textValue").count();
     assert!((2..=5).contains(&full), "{kinds:?}");
     assert_eq!(kinds[0], "textEdit");
-    let p = s.commit_wait(vec![edit(2, 1, 0, 0, "new")]).unwrap();
+    let p = s.commit_wait_current(vec![edit(2, 1, 0, 0, "new")]).unwrap();
     assert_eq!(s.read(p[0]).unwrap().kind.name, "textValue");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -218,7 +218,7 @@ fn text_value_rewritten_whole_past_size() {
 fn preview_reads_without_writing() {
     let dir = temp_dir("preview");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
-    s.commit_wait(vec![set_text(1, 1, "héllo")]).unwrap();
+    s.commit_wait_current(vec![set_text(1, 1, "héllo")]).unwrap();
     let end = s.durable_end();
     let seen = s
         .preview(vec![edit(1, 1, 0, 1, "y"), set_text(2, 1, "new")], |v| {
@@ -244,14 +244,14 @@ fn preview_reads_without_writing() {
 fn failed_commit_writes_nothing() {
     let dir = temp_dir("refuse");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
-    s.commit_wait(vec![set_text(1, 1, "héllo")]).unwrap();
+    s.commit_wait_current(vec![set_text(1, 1, "héllo")]).unwrap();
     let end = s.durable_end();
     for bad in [
         vec![fav(3, true), edit(1, 1, 4, 3, "x")],
         vec![edit(1, 1, 2, 0, "x")],
         vec![rec("moved", vec![Value::Id(0)])],
     ] {
-        assert!(matches!(s.commit_wait(bad), Err(StoreError::Rejected(_))));
+        assert!(matches!(s.commit_wait_current(bad), Err(StoreError::Rejected(_))));
     }
     assert_eq!(s.durable_end(), end);
     assert_eq!(s.fav(3).unwrap(), None);
@@ -292,7 +292,7 @@ fn replay_restores_acknowledged_commits() {
 fn reads_wait_for_replay() {
     let dir = temp_dir("wait");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
-    s.commit_wait(vec![fav(5, true)]).unwrap();
+    s.commit_wait_current(vec![fav(5, true)]).unwrap();
     s.abandon();
     std::mem::forget(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -330,7 +330,7 @@ fn cleaning_drops_replaced_records() {
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     let first_feed = s.feed(0, 10).unwrap();
     assert!(first_feed.0.is_empty());
-    s.commit_wait(vec![set_text(99, 1, "kept from the start")])
+    s.commit_wait_current(vec![set_text(99, 1, "kept from the start")])
         .unwrap();
     model.texts.insert(99, "kept from the start".into());
     workload(&s, &mut model, 0, 6000);
@@ -422,7 +422,7 @@ fn concurrent_commits_see_earlier_commits() {
             let s = s.clone();
             std::thread::spawn(move || {
                 for i in 0..100 {
-                    s.commit_wait(vec![test_set(t * 1000 + i % 10, i, b"v")])
+                    s.commit_wait_current(vec![test_set(t * 1000 + i % 10, i, b"v")])
                         .unwrap();
                 }
             })
@@ -491,7 +491,7 @@ fn empty_commit_resolves_in_order() {
             }),
         );
     }
-    s.commit_wait(vec![fav(1000, true)]).unwrap();
+    s.commit_wait_current(vec![fav(1000, true)]).unwrap();
     let order = order.lock().unwrap().clone();
     assert_eq!(order, (0..200).collect::<Vec<_>>());
     drop(s);
@@ -605,12 +605,12 @@ fn bulk_load_derives_like_commits() {
     first.retain(|r| r.kind.name != "tagAssign");
     for s in [&sa, &sb] {
         for c in first.chunks(7) {
-            s.commit_wait(c.to_vec()).unwrap();
+            s.commit_wait_current(c.to_vec()).unwrap();
         }
     }
     let recs = library(10, 300);
     for c in recs.chunks(9) {
-        sa.commit_wait(c.to_vec()).unwrap();
+        sa.commit_wait_current(c.to_vec()).unwrap();
     }
     let mut l = sb.loader().unwrap();
     for c in recs.chunks(100) {
@@ -626,8 +626,8 @@ fn bulk_load_derives_like_commits() {
     sb.inner.ks.request_freeze();
     sb.inner.ks.wait_flushed().unwrap();
     for s in [&sa, &sb] {
-        s.commit_wait(library(5, 3)).unwrap();
-        s.commit_wait(vec![fav(400, true)]).unwrap();
+        s.commit_wait_current(library(5, 3)).unwrap();
+        s.commit_wait_current(vec![fav(400, true)]).unwrap();
     }
     assert_eq!(derived(&sa, 0..401), derived(&sb, 0..401));
     drop(sb);
@@ -649,7 +649,7 @@ fn bulk_load_spills_past_budget() {
     let committed = temp_dir("bulk-budget-commits");
     let sa = Store::open_in(&committed, SMALL, small_pool()).unwrap();
     for c in recs.chunks(9) {
-        sa.commit_wait(c.to_vec()).unwrap();
+        sa.commit_wait_current(c.to_vec()).unwrap();
     }
     let want = derived(&sa, 0..310);
     for (name, order) in [("ordered", &recs), ("shuffled", &shuffled)] {
@@ -692,7 +692,7 @@ fn unordered_bulk_load_derives_like_commits() {
     let mut order: Vec<Record> = first.into_iter().map(|(_, r)| r).collect();
     order.extend(second.into_iter().rev().map(|(_, r)| r));
     for r in &order {
-        sa.commit_wait(vec![r.clone()]).unwrap();
+        sa.commit_wait_current(vec![r.clone()]).unwrap();
     }
     let mut l = sb.loader().unwrap();
     l.add(order).unwrap();
@@ -735,14 +735,14 @@ fn bulk_load_add_reports_worker_error() {
 fn abandoned_bulk_load_leaves_store_unchanged() {
     let dir = temp_dir("bulk-abandon");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
-    s.commit_wait(library(1, 5)).unwrap();
+    s.commit_wait_current(library(1, 5)).unwrap();
     let before = derived(&s, 0..60);
     {
         let mut l = s.loader().unwrap();
         l.add(library(10, 40)).unwrap();
         assert!(matches!(s.loader(), Err(StoreError::Rejected(_))));
-        s.commit_wait(vec![fav(3, true)]).unwrap();
-        s.commit_wait(vec![fav(3, false)]).unwrap();
+        s.commit_wait_current(vec![fav(3, true)]).unwrap();
+        s.commit_wait_current(vec![fav(3, false)]).unwrap();
     }
     assert!(!dir.join(bulk::LOAD_DIR).exists());
     assert_eq!(derived(&s, 0..60), before);
@@ -754,7 +754,7 @@ fn abandoned_bulk_load_leaves_store_unchanged() {
     assert!(l.finish().is_err());
     let mut l = s.loader().unwrap();
     l.add(library(10, 40)).unwrap();
-    s.commit_wait(vec![fav(25, true)]).unwrap();
+    s.commit_wait_current(vec![fav(25, true)]).unwrap();
     assert!(matches!(l.finish(), Err(StoreError::Rejected(_))));
     assert_eq!(s.fav(25).unwrap(), Some(true));
     assert_eq!(
@@ -765,7 +765,7 @@ fn abandoned_bulk_load_leaves_store_unchanged() {
     drop(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     assert_eq!(s.fav(25).unwrap(), Some(true));
-    s.commit_wait(library(10, 40)).unwrap();
+    s.commit_wait_current(library(10, 40)).unwrap();
     drop(s);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -777,12 +777,12 @@ fn interrupted_install_is_all_or_nothing() {
         let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
         let mut before = library(1, 3);
         before.retain(|r| r.kind.name != "tagAssign");
-        s.commit_wait(before).unwrap();
+        s.commit_wait_current(before).unwrap();
         let mut l = s.loader().unwrap();
         l.add(library(10, 50)).unwrap();
         l.fail_at(point);
         assert!(l.finish().is_err());
-        assert!(s.commit_wait(vec![fav(1, true)]).is_err());
+        assert!(s.commit_wait_current(vec![fav(1, true)]).is_err());
         drop(s);
         let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
         assert!(!dir.join(bulk::LOAD_DIR).exists());
@@ -795,7 +795,7 @@ fn interrupted_install_is_all_or_nothing() {
                 .unwrap()
                 .is_some()
         );
-        s.commit_wait(library(100, 5)).unwrap();
+        s.commit_wait_current(library(100, 5)).unwrap();
         drop(s);
         let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
         assert!(

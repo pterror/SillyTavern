@@ -6,7 +6,7 @@ import { FONT_BYTES_AT_MOST, IMAGE_BYTES_AT_MOST } from '@st/name-styles/protoco
 import { isEmptyNameStyle, storedImageUrl, storedNameStyle } from '@st/name-styles/name-style';
 import { FIELD, NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { thumbnailsOf } from './thumbnail-urls.js';
-import { historyWrites } from './entity-values.js';
+import { basedOn, historyWrites } from './entity-values.js';
 import { BOOKMARK_NAME_STYLE } from './bookmark-name-styles.js';
 import { FONT_FIELD, SHARED_NAME_STYLE_FIELD, WORLD_PICTURE_FIELD } from './world-info-engine.js';
 
@@ -260,7 +260,7 @@ export function nameStylesPorts({ libOf }) {
         const next = edit(before);
         if ('rejected' in next) return /** @type {{ rejected: string }} */ (next);
         const owner = created(lib, id, USER_NAME_STYLES, records);
-        records.push(...fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next, null));
+        records.push(...basedOn(entity, fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next, null)));
         if (records.length > 0) await lib.store.commit(records);
         return 'ok';
     });
@@ -280,7 +280,7 @@ export function nameStylesPorts({ libOf }) {
                 if (!before) return 'missing';
                 const next = edit(before.nameStyle);
                 if ('rejected' in next) return next;
-                records.push(...fieldRecords(owner, field, before, { name: before.name, nameStyle: next }, null));
+                records.push(...basedOn(entity, fieldRecords(owner, field, before, { name: before.name, nameStyle: next }, null)));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
@@ -301,7 +301,7 @@ export function nameStylesPorts({ libOf }) {
                 if (isEmptyNameStyle(next)) {
                     if (id !== null) records.push({ kind: 'entityDelete', entity: id });
                 } else {
-                    records.push(...fieldRecords(created(lib, id, key, records), NAME_STYLE_FIELD, before, next, null));
+                    records.push(...basedOn(entity, fieldRecords(created(lib, id, key, records), NAME_STYLE_FIELD, before, next, null)));
                 }
                 if (records.length > 0) await lib.store.commit(records);
                 return 'ok';
@@ -338,7 +338,7 @@ export function nameStylesPorts({ libOf }) {
             const next = edit(before);
             if ('rejected' in next) return next;
             const writes = TYPES_WITH_HISTORY.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
-            records.push(...fieldRecords(entity.id, NAME_STYLE_FIELD, before, isEmptyNameStyle(next) ? undefined : next, writes));
+            records.push(...basedOn(stored, fieldRecords(entity.id, NAME_STYLE_FIELD, before, isEmptyNameStyle(next) ? undefined : next, writes)));
             if (records.length > 0) await commit(records);
             return /** @type {const} */ ('ok');
         };
@@ -472,7 +472,7 @@ export function nameStylesPorts({ libOf }) {
                 const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 const before = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
-                records.push(...fieldRecords(owner, field, before, { ...before, name }, null));
+                records.push(...basedOn(entity, fieldRecords(owner, field, before, { ...before, name }, null)));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
@@ -484,7 +484,7 @@ export function nameStylesPorts({ libOf }) {
                 if (owner === null) return 'missing';
                 const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 if (jsonOf(entity, field) === undefined) return 'missing';
-                await commit([{ kind: 'valueDelete', entity: owner, field }]);
+                await commit(basedOn(entity, [{ kind: 'valueDelete', entity: owner, field }]));
                 return 'ok';
             });
         },
@@ -507,8 +507,8 @@ export function nameStylesPorts({ libOf }) {
                 if (jsonOf(target, into) !== undefined) return { rejected: 'A shared look of that name is there already.' };
                 const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoOwner]))[0]).map(f => f.id));
                 const nameStyle = storedNameStyle(shared.nameStyle, fonts).nameStyle ?? {};
-                records.push({ kind: 'valueDelete', entity: fromOwner, field: from });
-                records.push({ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, nameStyle }) });
+                records.push(...basedOn(source, [{ kind: 'valueDelete', entity: fromOwner, field: from }]));
+                records.push(...basedOn(target, [{ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, nameStyle }) }]));
                 await commit(records);
                 return 'ok';
             }));

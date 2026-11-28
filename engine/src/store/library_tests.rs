@@ -736,23 +736,23 @@ fn pages_follow_every_change() {
         seed: 7,
     };
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.commit_wait(tag_records()).unwrap();
+    s.commit_wait_current(tag_records()).unwrap();
     for e in 1..=60 {
         let r = lib.records_for_new(e);
-        s.commit_wait(r).unwrap();
+        s.commit_wait_current(r).unwrap();
     }
     check(&s, &lib.m);
     for round in 0..4 {
         for _ in 0..150 {
             let r = lib.change();
             if !r.is_empty() {
-                s.commit_wait(r).unwrap();
+                s.commit_wait_current(r).unwrap();
             }
         }
         let next = 1000 + round * 10;
         for e in next..next + 5 {
             let r = lib.records_for_new(e);
-            s.commit_wait(r).unwrap();
+            s.commit_wait_current(r).unwrap();
         }
         check(&s, &lib.m);
     }
@@ -771,7 +771,7 @@ fn merged_tag_carriers_read_as_target() {
     let dir = temp_dir("merge");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let (a, b) = (900, 901);
-    s.commit_wait(vec![create(a, TAG, "a", 0), create(b, TAG, "b", 0)])
+    s.commit_wait_current(vec![create(a, TAG, "a", 0), create(b, TAG, "b", 0)])
         .unwrap();
     let n = 700u64;
     for e in 1..=n {
@@ -785,7 +785,7 @@ fn merged_tag_carriers_read_as_target() {
         if e.is_multiple_of(3) {
             r.push(assign(e, b, true));
         }
-        s.commit_wait(r).unwrap();
+        s.commit_wait_current(r).unwrap();
     }
     let want: Vec<u64> = (1..=n)
         .filter(|e| e.is_multiple_of(2) || e.is_multiple_of(3))
@@ -800,7 +800,7 @@ fn merged_tag_carriers_read_as_target() {
         sort: BY_NAME,
         desc: false,
     };
-    s.commit_wait(vec![rec("tagMerge", vec![Value::Id(a), Value::Id(b)])])
+    s.commit_wait_current(vec![rec("tagMerge", vec![Value::Id(a), Value::Id(b)])])
         .unwrap();
     narrow_reads_are_whole_reads(&s, &[2, 3, 6]);
     let (got, first) = all_pages(&s, query(f.clone(), byname, 50));
@@ -808,7 +808,7 @@ fn merged_tag_carriers_read_as_target() {
     if first.total_exact {
         assert_eq!(first.total, Some(want.len() as u64));
     }
-    s.commit_wait(vec![assign(1, a, true)]).unwrap();
+    s.commit_wait_current(vec![assign(1, a, true)]).unwrap();
     let mut want1 = want.clone();
     want1.insert(0, 1);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -905,21 +905,21 @@ fn field_has_one_head() {
         narrow_reads_are_whole_reads(s, &[1]);
         e.values.into_iter().find(|(g, _)| *g == f).map(|(_, v)| v)
     };
-    s.commit_wait(vec![create(1, CHARACTER, "a.png", 5), txt("one")])
+    s.commit_wait_current(vec![create(1, CHARACTER, "a.png", 5), txt("one")])
         .unwrap();
     assert_eq!(value(&s), Some(Stored::Text(b"one".to_vec())));
-    s.commit_wait(vec![json("{\"a\":1}")]).unwrap();
+    s.commit_wait_current(vec![json("{\"a\":1}")]).unwrap();
     assert_eq!(value(&s), Some(Stored::Json(b"{\"a\":1}".to_vec())));
     assert_eq!(heads(&s), 1);
-    s.commit_wait(vec![txt("two")]).unwrap();
+    s.commit_wait_current(vec![txt("two")]).unwrap();
     assert_eq!(value(&s), Some(Stored::Text(b"two".to_vec())));
     assert_eq!(heads(&s), 1);
-    s.commit_wait(vec![json("[1]"), json("[2]")]).unwrap();
+    s.commit_wait_current(vec![json("[1]"), json("[2]")]).unwrap();
     s.close();
     drop(s);
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     assert_eq!(value(&s), Some(Stored::Json(b"[2]".to_vec())));
-    s.commit_wait(vec![rec(
+    s.commit_wait_current(vec![rec(
         "valueDelete",
         vec![
             Value::Sel(0, 1),
@@ -940,8 +940,8 @@ fn field_has_one_head() {
 fn entity_key_unique_until_deleted() {
     let dir = temp_dir("delete");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.commit_wait(vec![create(900, TAG, "t", 0)]).unwrap();
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![create(900, TAG, "t", 0)]).unwrap();
+    s.commit_wait_current(vec![
         create(1, CHARACTER, "a.png", 5),
         set(1, NAME, "A"),
         assign(1, 900, true),
@@ -983,7 +983,7 @@ fn entity_key_unique_until_deleted() {
     .unwrap();
     narrow_reads_are_whole_reads(&s, &[1, 900]);
     assert!(
-        s.commit_wait(vec![create(2, CHARACTER, "a.png", 6)])
+        s.commit_wait_current(vec![create(2, CHARACTER, "a.png", 6)])
             .is_err()
     );
     assert_eq!(
@@ -996,7 +996,7 @@ fn entity_key_unique_until_deleted() {
     assert!(e.fav);
     assert_eq!(e.tags, vec![900]);
     assert_eq!(e.values.len(), 3);
-    s.commit_wait(vec![rec("entityDelete", vec![Value::Id(1)])])
+    s.commit_wait_current(vec![rec("entityDelete", vec![Value::Id(1)])])
         .unwrap();
     let left = s
         .derived(|v| {
@@ -1029,13 +1029,13 @@ fn entity_key_unique_until_deleted() {
         })
         .unwrap();
     assert_eq!(left, 0);
-    s.commit_wait(vec![create(2, CHARACTER, "a.png", 6)])
+    s.commit_wait_current(vec![create(2, CHARACTER, "a.png", 6)])
         .unwrap();
     assert!(
-        s.commit_wait(vec![rec("entityDelete", vec![Value::Id(900)])])
+        s.commit_wait_current(vec![rec("entityDelete", vec![Value::Id(900)])])
             .is_err()
     );
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         rec("tagMerge", vec![Value::Id(900), Value::Absent]),
         rec("entityDelete", vec![Value::Id(900)]),
     ])
@@ -1086,11 +1086,11 @@ fn bulk_load_numbers_every_scope() {
         for _ in 0..120 {
             let r = lib.change();
             if !r.is_empty() {
-                s.commit_wait(r).unwrap();
+                s.commit_wait_current(r).unwrap();
             }
         }
         for e in 2000..2005 {
-            s.commit_wait(lib.records_for_new(e)).unwrap();
+            s.commit_wait_current(lib.records_for_new(e)).unwrap();
         }
         check(&s, &lib.m);
         let mut l = s.loader().unwrap();
@@ -1137,7 +1137,7 @@ fn change_feed_lists_entity_once() {
     let dir = temp_dir("feed");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     for e in 1..=3 {
-        s.commit_wait(vec![
+        s.commit_wait_current(vec![
             set(e, NAME, "n"),
             create(e, CHARACTER, &format!("c{e}"), 0),
         ])
@@ -1145,8 +1145,8 @@ fn change_feed_lists_entity_once() {
     }
     assert_eq!(entity_feed(&s, 0), vec![(1, None), (2, None), (3, None)]);
     let after = s.durable_end();
-    s.commit_wait(vec![set(1, NAME, "m")]).unwrap();
-    s.commit_wait(vec![rec("entityDelete", vec![Value::Id(2)])])
+    s.commit_wait_current(vec![set(1, NAME, "m")]).unwrap();
+    s.commit_wait_current(vec![rec("entityDelete", vec![Value::Id(2)])])
         .unwrap();
     let want = vec![(3, None), (1, None), (2, Some("c2".to_string()))];
     assert_eq!(entity_feed(&s, 0), want);
@@ -1165,7 +1165,7 @@ fn local_import_records_follow_paths() {
     use super::local_import;
     let dir = temp_dir("local-import");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.commit_wait(vec![create(1, CHARACTER, "c1", 0)]).unwrap();
+    s.commit_wait_current(vec![create(1, CHARACTER, "c1", 0)]).unwrap();
     let mtime = |p: &str, m: Option<f64>, dup: Option<u64>| {
         rec(
             "localImportMtime",
@@ -1176,7 +1176,7 @@ fn local_import_records_follow_paths() {
             ],
         )
     };
-    s.commit_wait(vec![
+    s.commit_wait_current(vec![
         mtime("/a/x.png", Some(10.5), None),
         mtime("/a/y.png", Some(11.0), Some(1)),
         mtime("/b/z.png", Some(12.0), None),
@@ -1209,8 +1209,8 @@ fn local_import_records_follow_paths() {
         s.chat_query(|v| local_import::skip(v, b"/a/n.txt")).unwrap(),
         Some((3.0, b"not a card".to_vec()))
     );
-    s.commit_wait(vec![mtime("/a/x.png", None, None)]).unwrap();
-    s.commit_wait(vec![rec("entityDelete", vec![Value::Id(1)])])
+    s.commit_wait_current(vec![mtime("/a/x.png", None, None)]).unwrap();
+    s.commit_wait_current(vec![rec("entityDelete", vec![Value::Id(1)])])
         .unwrap();
     assert_eq!(paths(None), ["/b/z.png"]);
     s.close();
