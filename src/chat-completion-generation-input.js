@@ -33,7 +33,7 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 
 /**
  * @typedef {Pick<import('./users.js').UserDirectoryList, 'root'>} Directories
- * @typedef {ChatMessage & { persona?: string, _unchanged?: boolean, swipe_speaker_default?: { name?: string, is_user?: boolean }, }} TreeChatMessage
+ * @typedef {ChatMessage & { persona?: string, _unchanged?: boolean }} TreeChatMessage
  * @typedef {import('./user-message-extra.js').SanitizedUserMessageExtra} SanitizedUserMessageExtra
  * @typedef {import('./world-info/activation.js').WIEntry} WIEntry
  * @typedef {import('./world-info/result-bucketing.js').WIActivatedEntry} WIActivatedEntry

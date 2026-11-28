@@ -31,14 +31,6 @@ export const MODE = Object.freeze({ following: 1, pinned: 2 });
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
-const SWIPE_WINDOW = 5;
-
-/**
- * @param {number} count
- * @param {number} shown
- * @param {boolean} full
- * @returns {[number, number]}
- */
 /**
  * Where each segment's openings start among a tree's openings, in card order (`firstMessageSegments`): a card greeting
  * no stored opening holds takes one place, ahead of its group's openings.
@@ -58,11 +50,6 @@ function openingPlaces(segments) {
     return { slot, starts, total, stored };
 }
 
-function swipeWindow(count, selectedIndex, full) {
-    if (full) return [0, count];
-    const at = Math.max(0, selectedIndex);
-    return [Math.max(0, at - SWIPE_WINDOW), Math.min(count, at + SWIPE_WINDOW + 1)];
-}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -223,7 +210,7 @@ function identityOf(m, speaker, produced) {
  */
 export function storedForm(msg) {
     const clone = { ...msg };
-    for (const k of ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swipe_speaker_default']) delete clone[k];
+    delete clone.node_id;
     if (clone.extra && typeof clone.extra === 'object') {
         clone.extra = { ...clone.extra };
         for (const k of ['branches', 'bookmark_link', ITEMIZED_PROMPT_FLAG, 'token_count', 'token_count_hash', 'token_count_key', 'token_count_waiting', 'text_token_count', 'macro_values']) delete clone.extra[k];
@@ -289,12 +276,22 @@ export function linkedToCard(content, greetings, card) {
 }
 
 /**
+ * @param {Record<string, any>} msg an imported message
+ * @returns {Record<string, any>} it without the swipes upstream keeps on it, which `swipesOf` makes alternatives of
+ */
+function withoutSwipes(msg) {
+    const clone = { ...msg };
+    for (const k of ['swipes', 'swipe_id', 'swipe_info', 'swipe_speaker_default']) delete clone[k];
+    return clone;
+}
+
+/**
  * @param {Record<string, any>} msg
  * @returns {{ contents: Record<string, any>[], selected: number, nodeIds: (string | null)[] }}
  */
 function swipesOf(msg) {
     const rawSwipes = Array.isArray(msg.swipes) ? msg.swipes : null;
-    const single = { contents: [storedForm(msg)], selected: 0, nodeIds: [msg.node_id ?? null] };
+    const single = { contents: [storedForm(withoutSwipes(msg))], selected: 0, nodeIds: [msg.node_id ?? null] };
     if (rawSwipes === null || rawSwipes.length === 0) return single;
     const rawSel = Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0;
     const rawInfo = Array.isArray(msg.swipe_info) ? msg.swipe_info : [];
@@ -325,7 +322,7 @@ function swipesOf(msg) {
             if (info.name !== undefined) alt.name = info.name;
             if (info.is_user !== undefined) alt.is_user = !!info.is_user;
         }
-        return storedForm(alt);
+        return storedForm(withoutSwipes(alt));
     });
     const selected = Math.max(0, kept.findIndex(k => k.wasSelected));
     return { contents, selected, nodeIds: kept.map(k => k.nodeId) };
@@ -1927,24 +1924,6 @@ export class ChatEngine {
         return records;
     }
 
-    /** Read only the opening groups affected by an edit.
-     * @param {bigint} tree
-     * @param {string[]} groups
-     * @param {CardGreetings} card
-     */
-    async editedFirstMessageGroups(tree, groups, card) {
-        return Promise.all(groups.map(async group => {
-            const state = await this.store.chatQuery('rootGroup', { tree, group: BigInt(group) });
-            const k = card.ids.findIndex((id, i) => String(greetingGroup(tree, card.cards[i], id)) === group);
-            const [first] = state.first === null ? [] : await this.decoded([(await this.stored([state.first])).get(state.first)]);
-            const greeting = k < 0 ? null : { id: card.ids[k], avatar: card.avatars[k], hash: hashGreetingText(card.greetings[k].mes) };
-            const greetingStored = k >= 0 && first?.extra?.greeting_id === card.ids[k] && first?.mes === card.greetings[k].mes;
-            const virtual = k < 0 || greetingStored ? null : { ...swipeEntry(null, storedForm(card.greetings[k]), false),
-                extra: { ...(card.greetings[k].extra ?? {}), greeting_id: card.ids[k] }, greeting };
-            return { group, count: Number(state.count), greetingStored, greeting, virtual };
-        }));
-    }
-
     /**
      * Merges message `s`, edited to be the same message as `same`, into it (`Placement.merge`). A card greeting no stored
      * opening holds is stored first when something is under `s` or a bookmark is on it; otherwise `s` is deleted and the
@@ -2081,26 +2060,9 @@ export class ChatEngine {
                 applied++;
             }
             await placing.finish();
-            const rootIds = [...roots].filter(id => !placing.gone(id));
-            const ranksBefore = rootIds.length ? await this.store.chatQuery('ranks', { ids: rootIds }) : [];
-            const groups = [...new Set([...ranksBefore.map(p => String(p.group)),
-                ...records.filter(r => r.kind === 'messagePlace' && roots.has(r.message)).map(r => String(r.group))])];
-            const card = rootIds.length ? await this.cardGreetings(tree) : null;
-            const beforeGroups = card ? await this.editedFirstMessageGroups(tree, groups, card) : [];
+            const rootsEdited = [...roots].some(id => !placing.gone(id));
             if (records.length) await this.store.commit(records);
-            let first_message_edit;
-            if (card) {
-                const revision = this.revision();
-                const ranksAfter = await this.store.chatQuery('ranks', { ids: rootIds });
-                const after = await this.stored(rootIds);
-                const messages = await this.decoded(rootIds.map(id => after.get(id)));
-                first_message_edit = { revision, before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
-                    groups: await this.editedFirstMessageGroups(tree, groups, card),
-                    moves: rootIds.map((id, i) => ({ node: this.externalId(after.get(id)),
-                        from_group: String(ranksBefore[i].group), from_rank: Number(ranksBefore[i].rank),
-                        to_group: String(ranksAfter[i].group), to_rank: Number(ranksAfter[i].rank),
-                        swipe: { ...swipeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
-            }
+            const first_message_edit = rootsEdited ? { revision: this.revision() } : undefined;
             const sameTextSwipes = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
             return { ok: true, applied, rejected, sameTextSwipes, ...(first_message_edit ? { first_message_edit } : {}) };
         }));
@@ -3597,38 +3559,20 @@ export class ChatEngine {
      * @param {string | null} [p.session]
      * @param {boolean} [p.full]
      */
-    async load({ tree, at, session = null, full = false }) {
+    async load({ tree, at, session = null }) {
         let atId = null;
         if (at !== null) {
             [atId] = await this.messageIds([at]);
             if (atId === null) return null;
         }
         const ids = atId === null ? [] : await this.store.chatQuery('path', { tree, at: atId });
-        const stored = await this.stored(ids);
-        /** @type {Map<string, bigint[]>} */
-        const siblings = new Map();
-        for (const id of ids) {
-            const s = stored.get(id);
-            const key = String(s.parent);
-            if (siblings.has(key)) continue;
-            const parent = s.parent === null ? undefined : stored.get(s.parent);
-            siblings.set(key, parent?.replies === 1 ? [id] : await this.children(tree, s.parent));
-        }
-        const sent = new Set(ids);
-        for (const id of ids) {
-            const sibs = /** @type {bigint[]} */ (siblings.get(String(stored.get(id).parent)));
-            const [from, to] = swipeWindow(sibs.length, sibs.indexOf(id), full);
-            for (let k = from; k < to; k++) sent.add(sibs[k]);
-        }
-        const allIds = [...sent];
-        const others = await this.stored(allIds.filter(id => !stored.has(id)));
-        const all = new Map([...stored, ...others]);
-        const decodedList = await this.decoded(allIds.map(id => all.get(id)));
-        const decoded = new Map(allIds.map((id, i) => [id, decodedList[i]]));
+        const all = await this.stored(ids);
+        const decodedList = await this.decoded(ids.map(id => all.get(id)));
+        const decoded = new Map(ids.map((id, i) => [id, decodedList[i]]));
         const bookmarkIds = [...new Set(ids.flatMap(id => all.get(id).branches))];
         const bookmarks = bookmarkIds.length ? await this.store.chatQuery('bookmarks', { ids: bookmarkIds }) : [];
         const labels = new Map(bookmarkIds.map((b, i) => [b, bookmarks[i]?.name]).filter(([, name]) => name));
-        const places = await this.siblingPlaces(tree, ids, stored);
+        const places = await this.siblingPlaces(tree, ids, all);
         const messages = [];
         for (const [i, id] of ids.entries()) {
             const s = all.get(id);
@@ -3636,20 +3580,6 @@ export class ChatEngine {
             msg.node_id = this.externalId(s);
             msg.sibling_index = places[i].index;
             msg.sibling_count = places[i].count;
-            const sibs = siblings.get(String(s.parent));
-            if (sibs.length > 1) {
-                const [from, to] = swipeWindow(sibs.length, sibs.indexOf(id), full);
-                const inWindow = (/** @type {number} */ k) => k >= from && k < to;
-                msg.swipes = sibs.map((x, k) => (inWindow(k) ? decoded.get(x).mes ?? '' : null));
-                msg.swipe_info = sibs.map((x, k) => {
-                    if (!inWindow(k)) return null;
-                    const o = decoded.get(x);
-                    const extra = { ...(o.extra && typeof o.extra === 'object' && !Array.isArray(o.extra) ? o.extra : {}) };
-                    if (all.get(x).itemized) extra[ITEMIZED_PROMPT_FLAG] = true;
-                    return { send_date: o.send_date, extra, name: o.name, is_user: !!o.is_user, ...avatarOf(o), node_id: this.externalId(all.get(x)) };
-                });
-                msg.swipe_id = sibs.indexOf(id);
-            }
             const made = s.branches.filter(b => labels.has(b)).map(b => labels.get(b));
             if (made.length) {
                 if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
@@ -3659,7 +3589,7 @@ export class ChatEngine {
             if (s.itemized) msg.extra = { ...(msg.extra && typeof msg.extra === 'object' ? msg.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
             messages.push(msg);
         }
-        return { messages, metadata: await this.metadata(tree, atId, session), node_id: atId === null ? null : this.externalId(/** @type {any} */ (stored.get(atId))) };
+        return { messages, metadata: await this.metadata(tree, atId, session), node_id: atId === null ? null : this.externalId(/** @type {any} */ (all.get(atId))) };
     }
 }
 

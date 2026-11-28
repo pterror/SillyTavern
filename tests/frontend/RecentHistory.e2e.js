@@ -25,8 +25,10 @@ async function chatWithALineLeft(page) {
         // @ts-ignore
         const { chat } = stTest.context();
         const above = chat.find(m => m.mes === 'reply one');
+        const response = await fetch('/api/chats/swipes', { method: 'POST', headers: stTest.context().getRequestHeaders(), body: JSON.stringify({ node_id: above.node_id }) });
+        const other = (await response.json()).swipes.find(a => a.mes === 'other one');
         const { switchToNode } = await import('/scripts/node-navigation.js');
-        await switchToNode(above.swipe_info[above.swipes.indexOf('other one')].node_id);
+        await switchToNode(other.node_id);
     });
     await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('other one');
     await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });

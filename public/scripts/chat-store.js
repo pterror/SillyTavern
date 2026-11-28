@@ -1,5 +1,3 @@
-import { firstMessageStoredEdit } from './first-message-stored-edit.js';
-import { firstMessageGreetingEdit } from './first-message-greeting-edit.js';
 import { getCurrentCharacter, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
 import { eventSource, event_types } from './events.js';
 import { firstMessageView } from './first-message-view.js';
@@ -13,10 +11,12 @@ import { setStoredAdopter } from './stored-report.js';
 import { askToDrop, confirmOf, hasDrops, warnDropped } from './edit-drops.js';
 import { ITEMIZED_PROMPT_FLAG } from './itemized-prompts.js';
 import { tokenCountTextHash } from './token-count-text.js';
-import { arriveChatBox, chatBoxFollowCut, chatBoxLeft, moveChatBox } from './chat-box.js';
+import { arriveChatBox, chatBoxFollowCut } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
-import { askSwitch } from './switch-outcome.js';
 import { takeMacroValues } from './macro-values.js';
+import { carrySiblingPlace, isDraftSibling, setSiblingPlace, siblingsOf, takeSiblingPlace } from './sibling-places.js';
+
+export { isDraftSibling, siblingsOf, takeSiblingPlace };
 
 /**
  * @param {number} i
@@ -63,12 +63,22 @@ export function storeRefOf(message) {
 }
 
 /**
+ * @param {number} mesId
+ * @param {import('./sibling-places.js').SiblingPlace} place
+ */
+export function placeAmongSiblings(mesId, place) {
+    const message = _chatAt(mesId);
+    if (message) setSiblingPlace(message, place);
+}
+
+/**
  * @param {ChatMessage} from
  * @param {ChatMessage} to
  */
 function _carryStoreRef(from, to) {
     const ref = _storeRefs.get(from);
     if (ref !== undefined) _storeRefs.set(to, ref);
+    carrySiblingPlace(from, to);
 }
 
 /** @type {(ref: string) => void} */
@@ -126,7 +136,7 @@ export function adoptStored(stored) {
             continue;
         }
         if (entry.first_message_state && firstMessageOwnerOf(entry)) {
-            void takeFirstMessageSwipes(firstMessageOwnerOf(entry), entry.first_message_state);
+            void takeFirstMessage(firstMessageOwnerOf(entry), entry.first_message_state);
             continue;
         }
         if (entry.metadata_not_saved === true) {
@@ -169,15 +179,7 @@ export function adoptStored(stored) {
 function _adoptFirstMessageRow(mesId, realId, sent) {
     const current = chat[mesId];
     const provisional = current.node_id;
-    const at = current.swipe_id ?? 0;
-    /** @type {Partial<ChatMessage>} */
-    const updates = { node_id: realId };
-    if (Array.isArray(current.swipe_info)) {
-        const swipeInfo = [...current.swipe_info];
-        swipeInfo[at] = { ...(swipeInfo[at] ?? {}), node_id: realId };
-        updates.swipe_info = swipeInfo;
-    }
-    updateMessage(mesId, updates);
+    updateMessage(mesId, { node_id: realId });
     forgetStored([provisional]);
     const adopted = /** @type {Record<string, unknown>} */ (chat[mesId]);
     markStoredAs(realId, sent === undefined ? adopted : { ...sent, ...Object.fromEntries(TREE_POSITION_KEYS.filter(key => key in adopted).map(key => [key, adopted[key]])) });
@@ -214,11 +216,6 @@ function _changeCounts(change, mesIds) {
         const updates = {};
         const own = change(old.node_id, old.extra ?? {}, old.mes);
         if (own) updates.extra = own;
-        const infos = /** @type {any[] | undefined} */ (old.swipe_info);
-        if (Array.isArray(infos)) {
-            const changed = infos.map((info, k) => (info && typeof old.swipes?.[k] === 'string' ? change(info.node_id, info.extra ?? {}, old.swipes[k]) : null));
-            if (changed.some(Boolean)) updates.swipe_info = infos.map((info, k) => (changed[k] ? { ...info, extra: changed[k] } : info));
-        }
         if (!Object.keys(updates).length) continue;
         const wasClean = isAsStored(old);
         const updated = updateMessage(mesId, updates);
@@ -266,11 +263,6 @@ function takeAuthorship(authorship) {
         const own = of(old.node_id);
         /** @type {Record<string, any>} */
         const updates = own ? withAuthorship(old, own) ?? {} : {};
-        const infos = /** @type {any[] | undefined} */ (old.swipe_info);
-        if (Array.isArray(infos)) {
-            const changed = infos.map(info => (info && of(info.node_id) ? withAuthorship(info, /** @type {Record<string, unknown>} */ (of(info.node_id))) : null));
-            if (changed.some(Boolean)) updates.swipe_info = infos.map((info, k) => changed[k] ?? info);
-        }
         if (!Object.keys(updates).length) continue;
         const wasClean = isAsStored(old);
         const updated = updateMessage(mesId, updates);
@@ -421,28 +413,7 @@ const _firstMessageRowInFlight = new Map();
 const _firstMessagesSent = new Map();
 
 /** A message's keys that say where it is shown rather than what it is */
-const TREE_POSITION_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swipe_speaker_default'];
-
-/** @typedef {SwipeInfo & {name?: string, is_user?: boolean}} SwipeInfoWithSpeaker */
-
-/**
- * @typedef {object} FirstMessageSwipe
- * @property {string} mes
- * @property {string} [name]
- * @property {boolean} [is_user]
- * @property {MessageTimestamp} [send_date]
- * @property {ChatMessageExtra} [extra]
- * @property {string} [node_id]
- */
-
-/**
- * @typedef {object} FirstMessageSwipesResponse
- * @property {number} [total]
- * @property {number} [stored]
- * @property {number} [offset]
- * @property {number} [default_index]
- * @property {FirstMessageSwipe[]} [swipes]
- */
+const TREE_POSITION_KEYS = ['node_id'];
 
 // script.js - see .oxlint-cycle-baseline's own history for that precedent.
 /**
@@ -544,7 +515,7 @@ async function _storeFirstMessage(mesId, { typing }) {
         adoptStored(chatWrite?.stored);
         takeMacroValues(owner, chatWrite?.macro_values);
         takeChatLinks(chatWrite?.links);
-        await takeFirstMessageSwipes(owner, chatWrite);
+        await takeFirstMessage(owner, chatWrite);
         return 'responded';
     })().catch(error => {
         console.warn('[greetings] Could not give this greeting a row:', error);
@@ -570,6 +541,20 @@ function _firstMessageSaved(mesId, came) {
 }
 
 /**
+ * The page shows `messages`, as the server sent them, from message `mesId` down, in place of what it showed there.
+ * @param {number} mesId
+ * @param {Record<string, any>[]} messages
+ */
+export function showLineFrom(mesId, messages) {
+    forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
+    const shown = /** @type {ChatMessage[]} */ (messages.map(takeSiblingPlace));
+    chat.splice(mesId, chat.length - mesId, ...shown);
+    for (const message of chat.slice(mesId)) {
+        if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
+    }
+}
+
+/**
  * Shows what the server answered once an edit of message `mesId` went to the alternative with its text, and says so.
  * For a first message, the openings are the answer's or, when the page already took newer ones, those.
  * @param {number} mesId
@@ -578,12 +563,8 @@ function _firstMessageSaved(mesId, came) {
 export async function followSameSwipe(mesId, sameSwipe) {
     const owner = _currentOwner();
     const openings = mesId === 0 && olderThanShown(owner, sameSwipe.first_message_revision) ? /** @type {any} */ (shownFirstMessageRevision).state : sameSwipe;
-    forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
-    chat.splice(mesId, chat.length - mesId, ...(Array.isArray(sameSwipe.messages) ? sameSwipe.messages : []));
-    for (const message of chat.slice(mesId)) {
-        if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
-    }
-    if (owner) await takeFirstMessageSwipes(owner, openings, { render: false });
+    showLineFrom(mesId, Array.isArray(sameSwipe.messages) ? sameSwipe.messages : []);
+    if (owner) await takeFirstMessage(owner, openings, { render: false });
     if (owner) takeMacroValues(owner, sameSwipe.macro_values);
     takeChatLinks(sameSwipe.links);
     if (sameSwipe.chat_metadata) (await import('./metadata-store.js')).takeServerState(sameSwipe.chat_metadata);
@@ -592,7 +573,7 @@ export async function followSameSwipe(mesId, sameSwipe) {
     updateViewMessageIds();
     refreshSwipeButtons(true);
     const now = _chatAt(mesId);
-    if (now !== undefined) _noticeSameSwipe((now.swipe_id ?? 0) + 1);
+    if (now !== undefined) _noticeSameSwipe(siblingsOf(now).index + 1);
 }
 
 /**
@@ -600,29 +581,6 @@ export async function followSameSwipe(mesId, sameSwipe) {
  */
 function _noticeSameSwipe(swipeNumber) {
     toastr.info(t`The text is the same as swipe ${swipeNumber}, so the message shows that one.`, t`Same as swipe ${swipeNumber}`);
-}
-
-/**
- * Asks the server to remember the card greeting an alternative is as the chat's opening, which the page shows already:
- * the chat box moves to it as it is asked (`moveChatBox`). Only an alternative the server named a card greeting (its
- * swipe info's `greeting`: the greeting's id, its character and its text's hash) is one.
- * @param {(SwipeInfo & { greeting?: { id?: unknown, avatar?: unknown, hash?: unknown } | null }) | undefined} info the alternative's swipe info
- * @returns {Promise<import('./switch-outcome.js').SwitchOutcome>} an answer of null when there is nothing to remember
- */
-export async function rememberCardGreeting(info) {
-    const owner = _currentOwner();
-    const greeting = info?.greeting;
-    if (!owner || !greeting || !Number.isInteger(greeting.id) || typeof greeting.avatar !== 'string' || greeting.avatar === '') return { chatMove: null };
-    const move = moveChatBox({ chat: owner });
-    const switchReply = await askSwitch('/api/chats/first-message/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
-    if (!('chatMove' in switchReply)) {
-        move.undo();
-        return switchReply;
-    }
-    chatBoxLeft(switchReply.chatMove.left);
-    await takeFirstMessageSwipes(owner, switchReply.chatMove);
-    move.arrive(switchReply.chatMove.draft);
-    return switchReply;
 }
 
 /**
@@ -646,16 +604,13 @@ export function firstMessageOwnerOf(named) {
     return null;
 }
 
-/** @type {any[] | null} */
-let currentFirstMessageLayout = null;
-
-/** @type {{ owner: string, run: string, at: number, state: object } | null} the openings the page shows, at their revision */
+/** @type {{ owner: string, run: string, at: number, state: object } | null} the opening the page shows, at its revision */
 let shownFirstMessageRevision = null;
 
 /**
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner
  * @param {unknown} revision a first-message state's `first_message_revision`
- * @returns {boolean} whether the openings at `revision` are older than those the page shows of `owner`
+ * @returns {boolean} whether the opening at `revision` is older than the one the page shows of `owner`
  */
 function olderThanShown(owner, revision) {
     const r = /** @type {{ run?: unknown, at?: unknown } | null | undefined} */ (revision);
@@ -663,70 +618,77 @@ function olderThanShown(owner, revision) {
     const shown = shownFirstMessageRevision;
     return shown !== null && shown.owner === JSON.stringify(owner) && shown.run === r.run && r.at < shown.at;
 }
-const greetingFirstMessageRevisions = new Map();
 
-/** @param {any} edit */
-export async function takeGreetingFirstMessageEdit(edit) {
-    if (!edit || !sameOwner(edit.owner, _currentOwner())) return true;
-    if (!currentFirstMessageLayout) return false;
-    const revisionKey = JSON.stringify(edit.owner) + ':' + edit.avatar;
-    if (greetingFirstMessageRevisions.get(revisionKey) === edit.revision) return true;
-    const first = _chatAt(0);
-    if (!first) return true;
-    const owner = _currentOwner();
-    takeMacroValues(owner, edit.first_message_macros);
-    const state = firstMessageGreetingEdit(currentFirstMessageLayout, first, edit, {
-        name: getCurrentCharacter()?.name ?? '',
-        nodeId: swipe => unstoredGreetingNodeId(swipe, owner && 'avatar_url' in owner ? owner.avatar_url : null),
-    });
-    if (!state) return false;
-    greetingFirstMessageRevisions.set(revisionKey, edit.revision);
-    await takeFirstMessageSwipes(owner, state);
+/** @type {{ node_id: string, greeting: { id: number, hash: number, avatar: string } } | null} */
+let shownGreeting = null;
+
+/**
+ * @param {ChatMessage | undefined} first the page's first message
+ * @returns {{ id: number, hash: number, avatar: string } | null} the card greeting it is, as the server last said: set
+ *   while it is that greeting with its current text
+ */
+export function firstMessageGreeting(first) {
+    return shownGreeting !== null && first?.node_id === shownGreeting.node_id ? shownGreeting.greeting : null;
+}
+
+/**
+ * Something changed the chat's openings (a greeting edited, an opening edited elsewhere): the page reads the opening
+ * its session shows again.
+ * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner the chat they are of
+ * @returns {Promise<boolean>} false when the server couldn't say
+ */
+async function refreshFirstMessage(owner) {
+    if (!owner || !sameOwner(owner, _currentOwner())) return true;
+    const response = await fetch('/api/chats/first-message/state', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(owner) }).catch(() => null);
+    if (response === null || !response.ok) return false;
+    await takeFirstMessage(owner, await response.json());
     return true;
 }
 
 /**
+ * @param {any} edit a greeting edit's `greeting_edit`, naming the chat whose openings it changed
+ */
+export async function takeGreetingFirstMessageEdit(edit) {
+    if (!edit || !sameOwner(edit.owner, _currentOwner())) return true;
+    return refreshFirstMessage(edit.owner);
+}
+
+/**
+ * Takes the opening the server says the session shows (`first_message`, with its place among the openings), from an
+ * answer carrying a first-message state, or reads it again when the answer only says an opening changed
+ * (`first_message_edit`).
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner the chat whose tree the openings are
- * @param {unknown} firstMessageState an answer carrying `openings` and `unstored_greetings`
+ * @param {unknown} firstMessageState
  * @param {{ render?: boolean }} [options]
  */
-export async function takeFirstMessageSwipes(owner, firstMessageState, { render = true } = {}) {
-    if (firstMessageState && typeof firstMessageState === 'object' && 'first_message_edit' in firstMessageState && sameOwner(owner, _currentOwner())) {
-        const edit = /** @type {any} */ (firstMessageState.first_message_edit);
-        if (olderThanShown(owner, edit?.revision)) return;
-        const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-        const delta = firstMessageStoredEdit(currentFirstMessageLayout, _chatAt(0), edit,
-            swipe => unstoredGreetingNodeId(swipe, avatar));
-        if (delta) firstMessageState = { ...delta, first_message_revision: edit?.revision };
-        else {
-            const response = await fetch('/api/chats/first-message/state', {
-                method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(owner),
-            });
-            if (!response.ok) throw new Error('Could not refresh the stale opening list');
-            firstMessageState = await response.json();
-        }
+export async function takeFirstMessage(owner, firstMessageState, { render = true } = {}) {
+    if (!firstMessageState || typeof firstMessageState !== 'object') return;
+    const state = /** @type {{ first_message?: any, first_message_edit?: any, first_message_revision?: any, first_message_macros?: unknown }} */ (firstMessageState);
+    if ('first_message_edit' in state && !('first_message' in state)) {
+        if (!olderThanShown(owner, state.first_message_edit?.revision)) await refreshFirstMessage(owner);
+        return;
     }
-    if (!firstMessageState || typeof firstMessageState !== 'object' || !('first_message_swipes' in firstMessageState)) return;
-    if (owner) takeMacroValues(owner, /** @type {{ first_message_macros?: unknown }} */ (firstMessageState).first_message_macros);
+    if (!('first_message' in state)) return;
+    if (owner) takeMacroValues(owner, state.first_message_macros);
     if (!sameOwner(owner, _currentOwner())) return;
-    const revision = /** @type {{ first_message_revision?: any }} */ (firstMessageState).first_message_revision;
+    const revision = state.first_message_revision;
     if (olderThanShown(owner, revision)) return;
-    if (typeof revision?.run === 'string' && typeof revision.at === 'number') shownFirstMessageRevision = { owner: JSON.stringify(owner), run: revision.run, at: revision.at, state: firstMessageState };
-    const layout = /** @type {{ first_message_layout?: any[] }} */ (firstMessageState).first_message_layout;
-    currentFirstMessageLayout = Array.isArray(layout) ? layout : null;
-    const character = 'avatar_url' in /** @type {object} */ (owner) ? getCurrentCharacter() : null;
+    if (typeof revision?.run === 'string' && typeof revision.at === 'number') shownFirstMessageRevision = { owner: JSON.stringify(owner), run: revision.run, at: revision.at, state };
     const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-    const state = /** @type {import('./first-message-view.js').FirstMessageState} */ (firstMessageState);
-    const view = firstMessageView({ first_message_swipes: state.first_message_swipes, unstored_greetings: state.unstored_greetings ?? null }, {
+    const view = firstMessageView(state.first_message ?? null, {
         first: _chatAt(0),
         count: chat.length,
-        speaker: character?.name ?? '',
-        sendDate: getMessageTimeStamp(),
         greetingNodeId: alt => unstoredGreetingNodeId(alt, avatar),
         isStored: isStoredNodeId,
         isProvisional: isProvisionalNodeId,
     });
     if (view.kind === 'keep') return;
+    shownGreeting = view.greeting && typeof view.nodeId === 'string' ? { node_id: view.nodeId, greeting: view.greeting } : null;
+    if (view.kind === 'place') {
+        placeAmongSiblings(0, view.place);
+        if (render) refreshSwipeButtons(true);
+        return;
+    }
     if (view.kind === 'clear') {
         forgetStored([chat[0].node_id]);
         chat.splice(0, chat.length);
@@ -735,6 +697,7 @@ export async function takeFirstMessageSwipes(owner, firstMessageState, { render 
     }
     if (view.kind === 'show') {
         chat.push(/** @type {ChatMessage} */ (view.message));
+        placeAmongSiblings(0, view.place);
         markStoredAs(view.message.node_id, chat[0]);
         claimPushedCounts();
         if (!render) return;
@@ -745,7 +708,8 @@ export async function takeFirstMessageSwipes(owner, firstMessageState, { render 
     }
     const current = /** @type {ChatMessage} */ (_chatAt(0));
     const wasClean = isAsStored(current);
-    updateMessage(0, /** @type {Partial<ChatMessage>} */ (view.updates));
+    showLineFrom(0, [view.message]);
+    placeAmongSiblings(0, view.place);
     const updated = /** @type {ChatMessage} */ (_chatAt(0));
     if (updated.node_id !== current.node_id) forgetStored([current.node_id]);
     if ((wasClean || view.displayedChanged) && typeof updated.node_id === 'string' && updated.node_id !== '') markStoredAs(updated.node_id, updated);
@@ -844,7 +808,7 @@ async function _chatOpPost(path, body, silent = false) {
     takeAuthorship(chatWrite?.authorship);
     takeMacroValues(owner, chatWrite?.macro_values);
     takeChatLinks(chatWrite?.links);
-    await takeFirstMessageSwipes(owner, chatWrite);
+    await takeFirstMessage(owner, chatWrite);
     return chatWrite;
 }
 
@@ -882,7 +846,7 @@ async function _chatOpPostAccepting(path, body, acceptedStatuses) {
     takeAuthorship(chatWrite?.authorship);
     takeMacroValues(owner, chatWrite?.macro_values);
     takeChatLinks(chatWrite?.links);
-    await takeFirstMessageSwipes(owner, chatWrite);
+    await takeFirstMessage(owner, chatWrite);
     return chatWrite;
 }
 
@@ -897,20 +861,14 @@ function _markMessageSaved(mesId, nodeId) {
     }
 }
 
-/** @typedef {ChatMessage & {swipe_speaker_default?: {name?: string, is_user?: boolean}}} ChatMessageWithSpeakerDefault */
-
 /**
- * @param {ChatMessageWithSpeakerDefault} msg
+ * @param {ChatMessage} msg
  * @param {string} [text]
- * @returns {Partial<ChatMessageWithSpeakerDefault>}
+ * @returns {Partial<ChatMessage>}
  */
 function _messageContent(msg, text = msg.mes) {
     const content = { ...msg, mes: text };
     delete content.node_id;
-    delete content.swipes;
-    delete content.swipe_info;
-    delete content.swipe_id;
-    delete content.swipe_speaker_default;
     return content;
 }
 
@@ -1033,51 +991,35 @@ export async function chatOpEdit(mesId, { typing = false, replying = false } = {
 }
 
 /**
- * @param {ChatMessage|null|undefined} message
- * @returns {boolean}
- */
-export function isComposedSlot(message) {
-    if (!message || !Array.isArray(message.swipes) || message.node_id != null) return false;
-    const slotNode = message.swipe_info?.[message.swipe_id ?? 0]?.node_id;
-    return slotNode == null || slotNode === '';
-}
-
-/**
+ * Stores message `mesId`, a new sibling written on the page (`SiblingPlace.draft`), after its parent: an opening, from
+ * no card greeting, as a new opening of the tree. One with the text of a sibling it has is that sibling, which the
+ * page shows with its line (`followSameSwipe`).
  * @param {number} mesId
- * @returns {Promise<string|null>}
+ * @returns {Promise<{ node: string, same: boolean } | null>} the node it is now; null when it wasn't stored
  */
-export async function chatOpStoreComposed(mesId) {
+export async function chatOpStoreDraft(mesId) {
     const msg = _chatAt(mesId);
-    if (!isComposedSlot(msg) || typeof msg.mes !== 'string' || msg.mes.length === 0) return null;
-
-    /** @type {string|null} */
-    let nodeId = null;
+    if (!msg || msg.node_id != null || typeof msg.mes !== 'string' || msg.mes.length === 0) return null;
     if (mesId === 0) {
         updateMessage(0, { node_id: composedFirstMessageNodeId() });
         const saved = await _storeFirstMessage(0, { typing: false });
-        if (saved !== null && 'node' in saved && saved.sameSwipe) return saved.node;
-        nodeId = saved !== null && 'node' in saved && isStoredNodeId(saved.node) ? saved.node : null;
-        if (nodeId === null) updateMessage(0, { node_id: undefined });
-    } else {
-        const after = appendTarget(mesId);
-        if (after === null) return null;
-        const result = await _chatOpPost('/api/chats/message/append', { ...(typeof after === 'string' ? { after_node_id: after, typed: true } : after), messages: [_messageContent(msg)], send_keys: [null] });
-        if (result?.sameSwipe) {
-            await followSameSwipe(mesId, result.sameSwipe);
-            return _chatAt(mesId)?.node_id ?? null;
-        }
-        nodeId = result.node_ids?.[0] ?? null;
-        if (isStoredNodeId(nodeId)) updateMessage(mesId, { node_id: nodeId });
+        if (saved !== null && 'node' in saved && (saved.sameSwipe || isStoredNodeId(saved.node))) return { node: saved.node, same: saved.sameSwipe === true };
+        updateMessage(0, { node_id: undefined });
+        return null;
     }
+    const after = appendTarget(mesId);
+    if (after === null) return null;
+    const result = await _chatOpPost('/api/chats/message/append', { ...(typeof after === 'string' ? { after_node_id: after, typed: true } : after), messages: [_messageContent(msg)], send_keys: [null] });
+    if (result?.sameSwipe) {
+        await followSameSwipe(mesId, result.sameSwipe);
+        const node = _chatAt(mesId)?.node_id;
+        return isStoredNodeId(node) ? { node, same: true } : null;
+    }
+    const nodeId = result?.node_ids?.[0];
     if (!isStoredNodeId(nodeId)) return null;
-
-    const stored = /** @type {ChatMessage} */ (_chatAt(mesId));
-    const at = stored.swipe_id ?? 0;
-    const swipeInfo = [...(stored.swipe_info ?? [])];
-    swipeInfo[at] = { ...(swipeInfo[at] ?? {}), node_id: nodeId };
-    updateMessage(mesId, { swipe_info: swipeInfo });
+    updateMessage(mesId, { node_id: nodeId });
     _markMessageSaved(mesId, nodeId);
-    return nodeId;
+    return { node: nodeId, same: false };
 }
 
 /**
@@ -1089,7 +1031,7 @@ export async function chatOpEditMany(mesIds, silent = false) {
         if (isProvisionalNodeId(_chatAt(mesId)?.node_id)) await ensureFirstMessageRow(mesId);
     }
 
-    /** @type {{node_id: string, content: Partial<ChatMessageWithSpeakerDefault>, _mesId: number}[]} */
+    /** @type {{node_id: string, content: Partial<ChatMessage>, _mesId: number}[]} */
     const edits = [];
     for (const mesId of mesIds) {
         if (isReplyGenerating(mesId)) {
@@ -1289,21 +1231,9 @@ function _takeCopies(copied, from) {
         const copy = old == null ? undefined : copies[old];
         if (typeof copy !== 'string' || old == null) continue;
         const stored = _messageSnapshots.get(old);
-        /** @type {Partial<ChatMessage>} */
-        const updates = { node_id: copy };
-        const at = chat[i].swipe_id ?? 0;
-        if (Array.isArray(chat[i].swipe_info) && chat[i].swipe_info[at]?.node_id === old) {
-            const swipeInfo = [...chat[i].swipe_info];
-            swipeInfo[at] = { ...swipeInfo[at], node_id: copy };
-            updates.swipe_info = swipeInfo;
-        }
-        updateMessage(i, updates);
+        updateMessage(i, { node_id: copy });
         forgetStored([old]);
-        if (stored !== undefined) {
-            const storedInfo = Array.isArray(stored.swipe_info) ? [...stored.swipe_info] : undefined;
-            if (storedInfo && storedInfo[at]?.node_id === old) storedInfo[at] = { ...storedInfo[at], node_id: copy };
-            markStoredAs(copy, { ...stored, node_id: copy, ...(storedInfo ? { swipe_info: storedInfo } : {}) });
-        }
+        if (stored !== undefined) markStoredAs(copy, { ...stored, node_id: copy });
     }
 }
 
@@ -1320,15 +1250,17 @@ export async function chatOpPatch(edits) {
 /**
  * @param {number} mesId
  * @param {string} text
- * @param {{ next?: boolean, typed?: boolean }} [options] next: right after the alternative shown (an opening shown from
- *     the card goes first, so it follows that greeting); otherwise last. typed: the text is an edit of the message, so
- *     with the text of another of its alternatives it goes to that one, not stored
+ * @param {{ next?: boolean, typed?: boolean, extra?: Record<string, any> }} [options] next: right after the alternative
+ *     shown (an opening shown from the card goes first, so it follows that greeting); otherwise last. typed: the text is
+ *     an edit of the message, so with the text of another of its alternatives it goes to that one, not stored. extra:
+ *     the new alternative's, in place of the message's; with a `reasoning` it may have no text
  * @returns {Promise<string | { sameSwipe: object } | null>} the new alternative's node; `sameSwipe`: the answer saying which
  *     alternative a typed one went to (`followSameSwipe`)
  */
-export async function chatOpAddSwipe(mesId, text, { next = false, typed = false } = {}) {
-    const msg = _chatAt(mesId);
-    if (typeof text !== 'string' || !text.length) return null;
+export async function chatOpAddSwipe(mesId, text, { next = false, typed = false, extra = undefined } = {}) {
+    const found = _chatAt(mesId);
+    const msg = found && extra !== undefined ? { ...found, extra } : found;
+    if (typeof text !== 'string' || (!text.length && typeof extra?.reasoning !== 'string')) return null;
     /** @type {any} */
     let created;
     if (mesId === 0 && msg && !isStoredNodeId(msg.node_id) && _currentOwner()) {
@@ -1343,7 +1275,13 @@ export async function chatOpAddSwipe(mesId, text, { next = false, typed = false 
         });
     }
     if (created?.sameSwipe) return { sameSwipe: created.sameSwipe };
-    return created?.node_ids?.[0] ?? null;
+    const nodeId = created?.node_ids?.[0] ?? null;
+    const shown = _chatAt(mesId);
+    if (isStoredNodeId(nodeId) && !('first_message' in (created ?? {})) && shown?.node_id === found?.node_id) {
+        const { index, count } = siblingsOf(shown);
+        placeAmongSiblings(mesId, { index, count: count + 1 });
+    }
+    return nodeId;
 }
 
 /**

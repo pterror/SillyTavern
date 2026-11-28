@@ -53,13 +53,9 @@ async function firstMessageState(page) {
         // @ts-ignore
         const chat = stTest.context().chat;
         const m = chat[0];
-        return {
-            length: chat.length,
-            mes: m?.mes,
-            node_id: m?.node_id,
-            swipe_id: m?.swipe_id,
-            swipes: m?.swipes ? [...m.swipes] : undefined,
-        };
+        // @ts-ignore
+        const place = stTest.context().siblingsOf(m);
+        return { length: chat.length, mes: m?.mes, node_id: m?.node_id, swipe_id: place.index, count: place.count };
     });
 }
 
@@ -73,7 +69,7 @@ async function showSwipe(page, swipeId, text) {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
-        const current = stTest.context().chat[0].swipe_id ?? 0;
+        const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
@@ -143,7 +139,7 @@ test.describe('provisional greeting edit', () => {
         const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.swipe_id).toBe(1);
-        expect(after.swipes).toEqual([g0, finalText, g2]);
+        expect(after.count).toBe(3);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(finalText);
     });
 

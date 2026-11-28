@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pageContextOf } from '../macro-context.js';
-import { displayedMacroValues, sentMacroValues } from '../message-macros.js';
+import { displayedMacroValues } from '../message-macros.js';
 import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
@@ -37,7 +37,7 @@ import { savedViewsEvents } from '../saved-views.js';
 import { getAtPath, getStringHash, normalizeFav, setAtPath } from '../../public/scripts/hash-utils.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';
-import { cardGreetingListOf, greetingFirstMessageEdit, firstMessageState } from '../first-message-state.js';
+import { cardGreetingListOf, greetingEditOwner, firstMessageState } from '../first-message-state.js';
 import { countedFirstMessageState, countSent, MESSAGE_COUNTS_EVENT } from '../message-count-service.js';
 import { CHAT_LINKS_EVENT } from '../chat-links.js';
 import { showGreeting } from '../tab-views.js';
@@ -1231,23 +1231,6 @@ export function changeGreetings(p) {
     return task;
 }
 
-/**
- * @param {import('../user-stores.js').UserStore} store
- * @param {bigint} tree
- * @param {bigint} card
- * @param {string} avatar
- * @param {{id: number, text: string, hash: number}} edit
- * @param {any[]} moves
- * @param {{directories: import('../users.js').UserDirectoryList, pageContext?: unknown}} options
- */
-async function greetingFirstMessageAnswer(store, tree, card, avatar, edit, moves, { directories, pageContext }) {
-    const greetingEdit = await greetingFirstMessageEdit(store, tree, card, avatar, edit, moves);
-    const owner = greetingEdit.owner;
-    const first_message_macros = await sentMacroValues(directories, { avatar: 'avatar_url' in owner ? owner.avatar_url : null,
-        groupId: 'group_id' in owner ? owner.group_id : null, pageContext }, { swipes: [{ ...greetingEdit.speaker, mes: edit.text, is_user: false }] });
-    return { ...greetingEdit, first_message_macros };
-}
-
 /** @param {GreetingChangeRequest} p */
 async function changeGreetingsNow({ directories, store, actor, avatar, change, group }) {
     if (change.op === 'edit') {
@@ -1257,7 +1240,7 @@ async function changeGreetingsNow({ directories, store, actor, avatar, change, g
         const event = { avatar, card: result.card, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, moves };
         if (result.changed) store.events.emit('greeting-edited', event);
         const tree = group?.tree ?? result.card;
-        const firstMessage = actor === null ? null : { greeting_edit: { ...await greetingFirstMessageAnswer(store, tree, result.card, avatar, result.edit, moves, { directories }), revision: result.revision } };
+        const firstMessage = actor === null ? null : { greeting_edit: { owner: await greetingEditOwner(store, tree), revision: result.revision } };
         return { result, firstMessage };
     }
     const result = await applyGreetingOperation(directories, avatar, greetingOperation(change));
@@ -2322,7 +2305,7 @@ router.get('/changes/stream', async function (request, response) {
                 if (tab) {
                     const here = await store.chats.pointer(tab.session);
                     if (here && (here.tree === event.card || (await store.people.members(here.tree)).some(member => member.id === event.card))) {
-                        firstMessage = { ...await greetingFirstMessageAnswer(store, here.tree, event.card, event.avatar, event.edit, event.moves, { directories: request.user.directories, pageContext: pageContextOf(request) }), revision: event.revision };
+                        firstMessage = { owner: await greetingEditOwner(store, here.tree), revision: event.revision };
                     }
                 }
                 send({ type: 'greeting-edit', avatar: event.avatar, edit: event.edit, base_revision: event.base_revision, revision: event.revision, greeting_edit: firstMessage });

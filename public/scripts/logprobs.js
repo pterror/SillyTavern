@@ -4,10 +4,13 @@ import {
     Generate,
     getGeneratingApi,
     is_send_press,
+    redisplayChat,
     substituteParamsExtended,
-    updateMessage,
+    updateViewMessageIds,
 } from '../script.js';
 import { chat } from './chat-state.js';
+import { chatOpAddSwipe, siblingsOf } from './chat-store.js';
+import { goToSibling } from './node-navigation.js';
 import { event_types, eventSource } from './events.js';
 import { debounce, delay, getStringHash } from './utils.js';
 import { decodeCurrentTokens } from './tokenizers.js';
@@ -260,15 +263,17 @@ function checkGenerateReady() {
     return true;
 }
 
-function addGeneration(prompt) {
+async function addGeneration(prompt) {
     const messageId = chat.length - 1;
-    if (prompt && prompt.length > 0) {
-        createSwipe(messageId, prompt);
+    if (!prompt) {
         $('.swipe_right:last').trigger('click');
-        void Generate('continue');
-    } else {
-        $('.swipe_right:last').trigger('click');
+        return;
     }
+    const sibling = await createSibling(messageId, prompt);
+    if (sibling === null || !await goToSibling(messageId, { node_id: sibling })) return;
+    await redisplayChat({ startIndex: messageId });
+    updateViewMessageIds();
+    void Generate('continue');
 }
 
 function onToggleLogprobsPanel() {
@@ -302,7 +307,13 @@ function onToggleLogprobsPanel() {
     }
 }
 
-function createSwipe(messageId, prompt) {
+/**
+ * Stores a new sibling of the message, its text the prompt to continue from
+ * @param {number} messageId
+ * @param {string} prompt
+ * @returns {Promise<string|null>} its node
+ */
+async function createSibling(messageId, prompt) {
     let cleanedPrompt = cleanUpMessage({
         getMessage: prompt,
         isImpersonate: false,
@@ -336,30 +347,13 @@ function createSwipe(messageId, prompt) {
         }
     }
 
-    /** @type {SwipeInfo} */
-    const newSwipeInfo = {
-        send_date: msg.send_date,
-        gen_started: msg.gen_started,
-        gen_finished: msg.gen_finished,
-        extra: { ...structuredClone(msg.extra), from_logprobs: new Date().getTime() },
-    };
-
-    const swipes = [...(msg.swipes ?? [])];
-    const swipeInfo = [...(msg.swipe_info ?? [])];
-
-    if (shouldRerollReasoning) {
-        newSwipeInfo.extra.reasoning = cleanedPrompt;
-        swipes.push('');
-    } else {
-        swipes.push(cleanedPrompt);
-    }
-
-    swipeInfo.push(newSwipeInfo);
-    updateMessage(messageId, {
-        swipes,
-        swipe_info: swipeInfo,
-        swipe_id: Math.max(0, swipes.length - 2),
+    const extra = { ...structuredClone(msg.extra), from_logprobs: new Date().getTime() };
+    if (shouldRerollReasoning) extra.reasoning = cleanedPrompt;
+    const created = await chatOpAddSwipe(messageId, shouldRerollReasoning ? '' : cleanedPrompt, { extra }).catch(error => {
+        console.error('Could not store the new swipe:', error);
+        return null;
     });
+    return typeof created === 'string' ? created : null;
 }
 
 function toVisibleWhitespace(input) {
@@ -406,7 +400,7 @@ export function saveLogprobsForActiveMessage(logprobs, continueFrom) {
         created: new Date().getTime(),
         api: getGeneratingApi(),
         messageId: msgId,
-        swipeId: chat[msgId].swipe_id,
+        swipeId: siblingsOf(chat[msgId]).index,
         messageLogprobs: logprobs,
         continueFrom,
         hash: getMessageHash(chat[msgId]),

@@ -64,22 +64,23 @@ async function firstMessage(page) {
     return page.evaluate(() => {
         // @ts-ignore
         const m = stTest.context().chat[0];
-        return { mes: m.mes, original_avatar: m.original_avatar, swipe_id: m.swipe_id, swipes: [...m.swipes] };
+        // @ts-ignore
+        return { mes: m.mes, original_avatar: m.original_avatar, swipe_id: stTest.context().siblingsOf(m).index };
     });
 }
 
 /**
- * Swipes the first message to `swipeId`, and answers what the page asked the server to remember
+ * Swipes the first message to `swipeId`, and answers what the page asked the server to go to
  * @param {import('@playwright/test').Page} page
  * @param {number} swipeId
  */
 async function swipeTo(page, swipeId) {
-    const told = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/first-message/choose', { timeout: 10000 });
+    const told = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/message/select', { timeout: 10000 });
     await page.evaluate(async (swipeId) => {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
-        const current = stTest.context().chat[0].swipe_id ?? 0;
+        const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
     const request = await told;

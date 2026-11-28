@@ -72,8 +72,8 @@ test('imports groups, books and chats once with every swipe', async () => {
 
     const chat = await chatNamed({ avatar: 'nia.png' }, 'Nia - 2024-01-01@10h00m00s');
     assert.deepEqual(chat.map(m => m.mes), ['Hello.', 'Hi!', 'second']);
-    assert.deepEqual(chat[2].swipes, ['first', 'second', 'third']);
-    assert.equal(chat[2].swipe_id, 1);
+    assert.deepEqual([chat[2].sibling_index, chat[2].sibling_count], [1, 3]);
+    assert.deepEqual((await store.chats.swipes({ node_id: chat[2].node_id }))?.swipes.map(a => a.mes), ['first', 'second', 'third']);
     assert.deepEqual((await chatNamed({ group: GROUP_ID }, 'Party chat')).map(m => m.mes), ['Hey all.', 'Hey.']);
 
     const book = await store.lib.books.read('Lore');
@@ -140,7 +140,7 @@ test('imports a 10k-message chat in one import', async () => {
     assert.equal(run.imported.messages, 10_000);
     const chat = await chatNamed({ avatar: 'nia.png' }, 'Nia - long');
     assert.equal(chat.length, 10_000);
-    assert.deepEqual(chat[9_998].swipes, ['reply 9998', 'alt 9998']);
+    assert.deepEqual((await store.chats.swipes({ node_id: chat[9_998].node_id }))?.swipes.map(a => a.mes), ['reply 9998', 'alt 9998']);
 });
 
 test('imports an old upstream group\'s chat metadata into its chats', async () => {

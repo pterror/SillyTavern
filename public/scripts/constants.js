@@ -142,22 +142,6 @@ export const SCROLL_BEHAVIOR = {
  * @readonly
  * @enum {string}
  */
-export const OVERSWIPE_BEHAVIOR = {
-    /** The overswipe right chevron will not be displayed. */
-    NONE: 'none',
-    /** An overswipe will loop to the first swipe. */
-    LOOP: 'loop',
-    PRISTINE_GREETING: 'pristine_greeting',
-    /** If chat tree is enabled, then an overswipe will allow the user to edit the message before starting a new generation. */
-    EDIT_GENERATE: 'edit_generate',
-    /** This is the default behavior on character messages. */
-    REGENERATE: 'regenerate',
-};
-
-/**
- * @readonly
- * @enum {string}
- */
 export const SWIPE_DIRECTION = {
     LEFT: 'left',
     RIGHT: 'right',

@@ -209,7 +209,8 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
 
 jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
     _setChatIntegrity: jest.fn(),
-    takeFirstMessageSwipes: jest.fn(),
+    takeFirstMessage: jest.fn(),
+    takeSiblingPlace: jest.fn(message => message),
     updateMessage: jest.fn(),
 }));
 

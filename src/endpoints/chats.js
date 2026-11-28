@@ -28,9 +28,9 @@ import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { pageNameStyles, ui, uiUser } from '../ui-wiring.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES, RECENT_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
-import { ChatEngine, PlaceError, insertPositionOf, storedForm } from '../chat-engine.js';
+import { PlaceError, insertPositionOf, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
-import { draftOwnerOf, endDraft, opensChat } from '../chat-drafts.js';
+import { draftOwnerOf, endDraft } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 
@@ -865,37 +865,6 @@ router.post('/first-message/swipes', validateAvatarUrlMiddleware, async function
 });
 
 /**
- * The chat's opening becomes a card greeting it offers: `greeting_avatar`'s (the chat's character's when absent)
- * greeting `greeting_id`, refused unless its text still hashes to `expected_hash`. A refusal's `reason`: 'unknown chat';
- * 'not in this chat', the character is not the chat's or one of its group's members; 'no such greeting', the card has
- * no such greeting; 'the greeting changed', its text is not the one the page showed.
- */
-router.post('/first-message/choose', validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        const avatar = String(request.body.greeting_avatar || request.body.avatar_url || '');
-        if (!avatar) return response.status(400).send({ error: 'greeting_avatar or avatar_url is required' });
-        const { greeting_id: id, expected_hash: expectedHash } = request.body;
-        if (!Number.isInteger(id) || id < 0) return response.status(400).send({ error: 'greeting_id must be a non-negative integer' });
-        if (!Number.isFinite(expectedHash)) return response.status(400).send({ error: 'expected_hash is required' });
-        const chat = await chatOf(request);
-        if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
-        const [character] = await chat.store.lib.ids(TYPE.character, [avatar]);
-        if (character === null || !await opensChat(chat, avatar)) return response.status(409).send({ ok: false, reason: 'not in this chat' });
-        const card = await chat.store.chats.cardGreetings(chat.tree);
-        const k = ChatEngine.greetingAt(card, { card: character, id });
-        if (k < 0) return response.status(409).send({ ok: false, reason: 'no such greeting' });
-        if (hashGreetingText(card.greetings[k].mes) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed' });
-        await chat.store.chats.chooseCardGreeting({ tree: chat.tree, greeting: { card: character, id }, epoch: card.epochs[k], actor: chat.session.actor() });
-        chat.session.setHeaders(response, { moved: true });
-        const firstMessageState = await firstMessageStateForPage(request, chat);
-        return response.send({ ok: true, ...firstMessageState, ...await chatEndFields(response, chat) });
-    } catch (error) {
-        console.error('Error recording the chosen opening:', error);
-        return response.status(500).send({ error: true });
-    }
-});
-
-/**
  * The chat's opening becomes `avatar_url`'s card greeting `greeting_id`, refused unless its text still hashes to
  * `expected_hash`: in that character's chat, or in the group `group_id`'s when given (one of its members).
  */
@@ -1040,19 +1009,18 @@ function siblingOf(given) {
 }
 
 /**
- * The answer to a select that reached a card greeting no stored opening holds: the greeting, at its place among the
- * openings, and the openings
+ * The answer to a select that reached a card greeting no stored opening holds: the greeting as the opening the session
+ * shows, with the first-message state
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
- * @param {number} index
  */
-async function cardGreetingReached(request, response, chat, index) {
+async function cardGreetingReached(request, response, chat) {
     chat.session.setHeaders(response, { moved: true });
     const firstMessage = await firstMessageStateForPage(request, chat);
-    const openings = /** @type {any} */ (firstMessage).first_message_swipes;
-    const shown = openings?.swipes?.[index - (openings.offset ?? 0)];
-    const message = shown ? { ...shown, sibling_index: index, sibling_count: openings.total } : undefined;
+    const shown = /** @type {any} */ (firstMessage).first_message;
+    const message = shown ? { ...shown } : undefined;
+    if (message) delete message.greeting;
     const shaped = await shapeSent(request, chat, { messages: message ? [message] : [] });
     return { ok: true, ...shaped, message, messages: [], ...await chatEndFields(response, chat), ...firstMessage };
 }
@@ -1081,7 +1049,7 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
         if (!child && sibling) {
             const went = await chats.goToSibling({ tree: chat.tree, ...sibling, actor });
             if (!went.ok) return response.status(409).send({ ok: false, reason: went.reason });
-            if (went.node_id === null) return response.send(await cardGreetingReached(request, response, chat, sibling.index));
+            if (went.node_id === null) return response.send(await cardGreetingReached(request, response, chat));
             child = went.node_id;
         } else if (!child) {
             return response.status(400).send({ error: 'node_id or sibling is required' });
@@ -1092,12 +1060,12 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
         const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
         const messages = loaded?.messages ?? [];
         const at = messages.findIndex(m => m.node_id === child);
-        const sent = at === -1 ? [] : request.body.with_ancestry ? messages : messages.slice(sibling ? at : at + 1);
+        const sent = at === -1 ? [] : request.body.with_ancestry ? messages : messages.slice(at);
         const shaped = await shapeSent(request, chat, { messages: sent });
         return response.send({
             ok: true,
             ...shaped,
-            ...(sibling && at !== -1 ? { message: messages[at] } : {}),
+            ...(at === -1 ? {} : { message: messages[at] }),
             messages: at === -1 ? [] : messages.slice(at + 1),
             ancestry: request.body.with_ancestry ? (at === -1 ? [] : messages.slice(0, at + 1)) : undefined,
             chat_metadata: loaded?.metadata,
@@ -1149,7 +1117,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
     const exportfilename = request.body.exportfilename;
     try {
         const chat = await chatOf(request);
-        const loaded = chat && await chat.store.chats.messageOf(chat.tree, nodeId) ? await chat.store.chats.load({ tree: chat.tree, at: nodeId, full: true }) : null;
+        const loaded = chat && await chat.store.chats.messageOf(chat.tree, nodeId) ? await chat.store.chats.load({ tree: chat.tree, at: nodeId }) : null;
         if (!loaded) {
             return response.status(404).json({ message: 'Could not find the messages to export.' });
         }

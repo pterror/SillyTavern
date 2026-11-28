@@ -214,7 +214,7 @@ function takeInStoppedReply(generationId) {
 /**
  * The whole of a streamed reply, for a turn that isn't shown as it comes.
  * @param {() => AsyncGenerator<StreamedReply, void, void>} stream
- * @returns {Promise<{ text: string, swipes: string[], reasoning: string, workerName?: string, assistant_node_id?: string, assistant_message?: FinishedReply }>}
+ * @returns {Promise<{ text: string, reasoning: string, workerName?: string, assistant_node_id?: string, assistant_message?: FinishedReply }>}
  */
 export async function wholeReplyOf(stream) {
     /** @type {StreamedReply|null} */
@@ -222,7 +222,6 @@ export async function wholeReplyOf(stream) {
     for await (const part of stream()) last = part;
     return {
         text: last?.text ?? '',
-        swipes: last?.swipes ?? [],
         reasoning: last?.state.reasoning ?? '',
         ...(last?.state.workerName ? { workerName: last.state.workerName } : {}),
         ...(last?.state.assistantNodeId ? { assistant_node_id: last.state.assistantNodeId } : {}),

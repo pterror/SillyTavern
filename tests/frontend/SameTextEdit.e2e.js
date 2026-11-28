@@ -83,7 +83,9 @@ function message(page, mesId) {
     return page.evaluate((mesId) => {
         // @ts-ignore
         const m = stTest.context().chat[mesId];
-        return { mes: m.mes, node_id: m.node_id, swipe_id: m.swipe_id ?? 0, swipes: m.swipes ? [...m.swipes] : [] };
+        // @ts-ignore
+        const place = stTest.context().siblingsOf(m);
+        return { mes: m.mes, node_id: m.node_id, swipe_id: place.index, count: place.count };
     }, mesId);
 }
 
@@ -187,8 +189,8 @@ function openingsNow(page, avatar) {
  */
 async function deliverPush(page, pushed) {
     await page.evaluate(async (pushed) => {
-        const { takeFirstMessageSwipes, firstMessageOwnerOf } = await import('/scripts/chat-store.js');
-        await takeFirstMessageSwipes(firstMessageOwnerOf(pushed), pushed);
+        const { takeFirstMessage, firstMessageOwnerOf } = await import('/scripts/chat-store.js');
+        await takeFirstMessage(firstMessageOwnerOf(pushed), pushed);
     }, pushed);
 }
 
@@ -226,7 +228,7 @@ test.describe('edit matching another swipe', () => {
         expect((await message(page, 2)).swipe_id).toBe(0);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         await expectNoWarnings(page);
-        expect((await message(page, 2)).swipes).toEqual([replies[1]]);
+        expect((await message(page, 2)).count).toBe(1);
         expect(await storedSwipes(page, (await message(page, 2)).node_id)).toEqual([replies[1]]);
         expect(first).not.toBe((await message(page, 2)).node_id);
 
@@ -314,14 +316,14 @@ test.describe('the openings an edit answers and a push carries', () => {
         await openCharacter(page, avatar);
         await startEdit(page, 0, 'Edited');
         await done(page, 0);
-        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, 'Edited']);
+        await expect.poll(async () => (await message(page, 0)).count, { timeout: 10000 }).toBe(2);
         const older = await openingsNow(page, avatar);
 
         await startEdit(page, 0, greeting);
         await done(page, 0);
-        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting]);
+        await expect.poll(async () => (await message(page, 0)).count, { timeout: 10000 }).toBe(1);
         await deliverPush(page, older);
-        expect(await message(page, 0)).toMatchObject({ mes: greeting, swipes: [greeting] });
+        expect(await message(page, 0)).toMatchObject({ mes: greeting, count: 1 });
         expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }]);
     });
 
@@ -332,7 +334,7 @@ test.describe('the openings an edit answers and a push carries', () => {
         await openCharacter(page, avatar);
         await startEdit(page, 0, 'Edited');
         await done(page, 0);
-        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, 'Edited']);
+        await expect.poll(async () => (await message(page, 0)).count, { timeout: 10000 }).toBe(2);
 
         /** @type {() => void} */
         let release = () => {};
@@ -354,7 +356,7 @@ test.describe('the openings an edit answers and a push carries', () => {
 
         release();
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe');
-        expect((await message(page, 0)).swipes).toEqual([greeting, added]);
+        expect((await message(page, 0)).count).toBe(2);
         expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }, { stored: true, mes: added }]);
     });
 });

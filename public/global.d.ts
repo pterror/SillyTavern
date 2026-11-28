@@ -3,7 +3,7 @@ import { oai_settings } from './scripts/chat-completion-settings';
 import { textgenerationwebui_settings } from './scripts/textgen-settings';
 import { FileAttachment } from './scripts/chats';
 import { ReasoningMessageExtra } from './scripts/reasoning';
-import { IGNORE_SYMBOL, OVERSWIPE_BEHAVIOR } from './scripts/constants';
+import { IGNORE_SYMBOL } from './scripts/constants';
 import { ToolInvocation } from './scripts/tool-calling';
 
 declare global {
@@ -71,28 +71,11 @@ declare global {
         is_system?: boolean;
         force_avatar?: string;
         original_avatar?: string;
-        swipes?: string[];
-        swipe_info?: SwipeInfo[];
-        swipe_id?: number;
         extra?: ChatMessageExtra;
         node_id?: string | null;
         /** The persona a person wrote it with: a user message's the one it was sent as; none for the chat's now. */
         persona?: string;
     };
-
-    interface SwipeInfo {
-        send_date?: MessageTimestamp;
-        gen_started?: MessageTimestamp;
-        gen_finished?: MessageTimestamp;
-        extra?: ChatMessageExtra;
-        node_id?: string | null;
-        /** Who the alternative is by, when the server names it (`swipeSpeaker`). */
-        name?: string;
-        is_user?: boolean;
-        original_avatar?: string;
-        force_avatar?: string;
-        persona?: string;
-    }
 
     interface BaseMessageExtra {
         api?: string;
@@ -109,7 +92,6 @@ declare global {
         token_count?: number;
         /** When false, the message cannot be swiped. */
         swipeable?: boolean;
-        overswipe_behavior?: OVERSWIPE_BEHAVIOR;
         files?: FileAttachment[];
         inline_image?: boolean;
         media_display?: string;

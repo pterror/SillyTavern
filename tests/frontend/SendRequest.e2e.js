@@ -80,7 +80,7 @@ test.describe('sending a message', () => {
                     // @ts-ignore
                     window.__stale = [];
                     // @ts-ignore
-                    const newIndex = stTest.context().chat[2].swipes?.length ?? 1;
+                    const newIndex = stTest.context().siblingsOf(stTest.context().chat[2]).count;
                     const sample = () => {
                         const mes = document.querySelector('#chat .mes[mesid="2"]');
                         // @ts-ignore
@@ -89,7 +89,7 @@ test.describe('sending a message', () => {
                         const seen = [];
                         const renderedOld = (mes?.querySelector('.mes_text')?.textContent ?? '').includes('Mock reply 1');
                         // @ts-ignore
-                        if (message?.swipe_id !== newIndex || renderedOld) { if (!window.__staleDone) requestAnimationFrame(sample); return; }
+                        if (stTest.context().siblingsOf(message).index !== newIndex || renderedOld) { if (!window.__staleDone) requestAnimationFrame(sample); return; }
                         // @ts-ignore
                         window.__sampled = (window.__sampled ?? 0) + 1;
                         if (mes?.querySelector('.mes_media_wrapper img')) seen.push('media shown');

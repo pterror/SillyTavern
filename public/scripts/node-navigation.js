@@ -4,8 +4,8 @@ import { getCurrentCharacter,
 } from '../script.js';
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
-import { updateMessage, _setChatIntegrity, rememberCardGreeting } from './chat-store.js';
-import { isProvisionalNodeId } from './node-identity.js';
+import { _setChatIntegrity, showLineFrom, takeFirstMessage } from './chat-store.js';
+import { isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from './node-identity.js';
 import { _snapshotMessages } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
@@ -50,9 +50,6 @@ function noticeSwitchNotSaved(why) {
 function switchNotSavedText(why) {
     if ('unreachable' in why) return t`The switch to this swipe wasn't saved, because the server couldn't be reached. The message is back as it was.`;
     switch (why.rejected) {
-        case 'the greeting changed': return t`The switch to this greeting wasn't saved, because its text was changed elsewhere since this page showed it. The message is back as it was; reopen the chat to see the greeting as it is now.`;
-        case 'no such greeting': return t`The switch to this greeting wasn't saved, because the greeting was deleted from the character's card. The message is back as it was.`;
-        case 'not in this chat': return t`The switch to this greeting wasn't saved, because its character is no longer in this chat. The message is back as it was.`;
         case 'unknown node': return t`The switch to this swipe wasn't saved, because the swipe was deleted. The message is back as it was.`;
         case 'unknown chat': return t`The switch to this swipe wasn't saved, because this chat was deleted. The message is back as it was.`;
         default: return t`The switch to this swipe wasn't saved, because the server ran into an error; its console has the details. The message is back as it was.`;
@@ -60,77 +57,59 @@ function switchNotSavedText(why) {
 }
 
 /**
- * Switches message `mesId` to its alternative `swipeId`, at once: the message names the alternative's node, and the
- * chat box is at the chat's new end, before the server is asked. Its answer brings the path below the alternative; a
- * refusal puts the message back as `before` and the box where it was, and says the switch wasn't saved and why. The
- * caller has shown the alternative's text and `swipe_id` already.
+ * Goes to a sibling of message `mesId`: the one at `index` among its siblings, or the stored message `node_id`. The
+ * page shows the line the server answers with from `mesId` down; a refusal leaves the page as it was and says why.
  * @param {number} mesId
- * @param {number} swipeId
- * @param {{ redraw?: boolean, before?: ChatMessage }} [options] `before`: the message as it was before the switch
- * @returns {Promise<'switched' | 'same' | 'rejected'>} `same` when there is no other node to switch to, or another change
- *   took the message's place while the server answered
+ * @param {{ index: number } | { node_id: string }} sibling
+ * @returns {Promise<boolean>} whether the page shows the sibling
  */
-export async function switchToSwipePath(mesId, swipeId, { redraw = true, before = chat[mesId] } = {}) {
-    const message = chat[mesId];
-    const targetNodeId = message.swipe_info?.[swipeId]?.node_id;
-
-    if (targetNodeId == null || targetNodeId.length === 0 || message.node_id === targetNodeId) {
-        return 'same';
+export async function goToSibling(mesId, sibling) {
+    const owner = openChat();
+    const parent = mesId === 0 ? null : chat[mesId - 1]?.node_id;
+    if (!owner || (parent !== null && !isStoredNodeId(parent))) return false;
+    const move = moveChatBox({ chat: owner, owner: null });
+    const target = 'node_id' in sibling ? { node_id: sibling.node_id } : { sibling: { parent, index: sibling.index } };
+    const reply = await askSwitch('/api/chats/message/select', { ...owner, ...target, leaving: move.leaving });
+    if (!('chatMove' in reply) || !reply.chatMove.message) {
+        move.undo();
+        noticeSwitchNotSaved('chatMove' in reply ? { rejected: 'error' } : reply);
+        return false;
     }
-
-    const unstored = isProvisionalNodeId(targetNodeId);
-    const avatar = getCurrentCharacter()?.avatar;
-    updateMessage(mesId, { node_id: targetNodeId, swipe_id: swipeId });
-    const atEnd = mesId === chat.length - 1;
-
-    /** @type {import('./switch-chatMove.js').SwitchOutcome} */
-    let switchReply = { chatMove: { messages: [] } };
-    if (!unstored) {
-        const move = moveChatBox({ chat: openChat(), owner: atEnd ? undefined : null });
-        switchReply = await askSwitch('/api/chats/message/select', { ...openChat(), node_id: targetNodeId, leaving: move.leaving });
-        if ('chatMove' in switchReply) {
-            chatBoxLeft(switchReply.chatMove.left);
-            takeMacroValues(openChat(), switchReply.chatMove.macro_values);
-            takeChatLinks(switchReply.chatMove.links);
-            if (avatar != null) _setChatIntegrity(null);
-            move.arrive(switchReply.chatMove.draft);
-        } else {
-            move.undo();
-        }
-    } else if (mesId === 0) {
-        const remembered = await rememberCardGreeting(message.swipe_info?.[swipeId]);
-        if (!('chatMove' in remembered)) switchReply = remembered;
-    }
-
-    if (chat[mesId]?.node_id !== targetNodeId) {
-        return 'same';
-    }
-
-    if (!('chatMove' in switchReply)) {
-        updateMessage(mesId, before);
-        _snapshotMessages();
-        noticeSwitchNotSaved(switchReply);
-        if (redraw) {
-            await redisplayChat({ startIndex: mesId });
-            updateViewMessageIds();
-            refreshSwipeButtons(true);
-        }
-        return 'rejected';
-    }
-    /** @type {NodeSelection} */
-    const payload = switchReply.chatMove;
-
-    chat.splice(mesId + 1, chat.length - (mesId + 1), ...(payload.messages ?? []));
-    await takeStateFrom(payload);
-
+    const answer = reply.chatMove;
+    chatBoxLeft(answer.left);
+    takeMacroValues(owner, answer.macro_values);
+    takeChatLinks(answer.links);
+    if ('avatar_url' in owner) _setChatIntegrity(null);
+    await takeStateFrom(answer);
+    const reached = answer.message.node_id == null
+        ? { ...answer.message, node_id: unstoredGreetingNodeId(answer.message, 'avatar_url' in owner ? owner.avatar_url : null) }
+        : answer.message;
+    showLineFrom(mesId, [reached, ...(answer.messages ?? [])]);
+    if (mesId === 0) await takeFirstMessage(owner, answer, { render: false });
+    move.arrive(answer.draft);
     _snapshotMessages();
+    return true;
+}
 
-    if (redraw) {
-        await redisplayChat({ startIndex: mesId });
-        updateViewMessageIds();
-        refreshSwipeButtons(true);
-    }
-    return 'switched';
+/**
+ * The stored message at `index` among message `mesId`'s siblings
+ * @param {number} mesId
+ * @param {number} index
+ * @returns {Promise<string|null>} null for a card greeting no stored opening holds, or when the server can't say
+ */
+export async function siblingNodeIdAt(mesId, index) {
+    const owner = openChat();
+    const message = /** @type {ChatMessage | undefined} */ (chat[mesId]);
+    const opening = mesId === 0;
+    if (!owner || (!opening && !isStoredNodeId(message?.node_id))) return null;
+    const response = await fetch(opening ? '/api/chats/first-message/swipes' : '/api/chats/swipes', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ ...(opening ? owner : { node_id: message.node_id }), offset: index, limit: 1 }),
+    }).catch(() => null);
+    if (response === null || !response.ok) return null;
+    const nodeId = (await response.json())?.swipes?.[0]?.node_id;
+    return isStoredNodeId(nodeId) ? nodeId : null;
 }
 
 /**
@@ -227,7 +206,7 @@ export async function switchToNode(targetNodeId) {
 
     const between = ancestry.slice(forkAncestryIdx + 1);
 
-    chat.splice(forkPos + 1, chat.length - (forkPos + 1), ...between, ...below);
+    showLineFrom(forkPos + 1, [...between, ...below]);
 
     _snapshotMessages();
 

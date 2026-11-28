@@ -120,12 +120,13 @@ for (const autoParse of [true]) {
         await expect.poll(() => page.evaluate(() => {
             // @ts-ignore
             const m = stTest.context().chat[1];
-            return m.mes === 'How far is the city?' && typeof m.node_id === 'string' && m.node_id === m.swipe_info?.[m.swipe_id]?.node_id;
+            return m.mes === 'How far is the city?' && typeof m.node_id === 'string' && !m.node_id.startsWith('card:');
         }), { timeout: 10000 }).toBe(true);
-        expect(await page.evaluate(async () => {
-            const { switchToSwipePath } = await import('/scripts/node-navigation.js');
-            return switchToSwipePath(1, 0);
-        })).toBe('switched');
+        await page.evaluate(async () => {
+            const { swipe } = await import('/script.js');
+            const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
+            await swipe(null, SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 1, forceSwipeId: 0 });
+        });
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
         await expect.poll(() => replyState(page, avatar)).toEqual(WANT);
 

@@ -28,15 +28,6 @@ const updateMessageMock = jest.fn((mesId, updates) => {
     chatState.chat[mesId] = result;
     return result;
 });
-const hydrateSwipesMock = jest.fn(async (mesId, { index = null, all = false } = {}) => {
-    const message = chatState.chat[mesId];
-    if (!message || !Array.isArray(message.swipes)) return false;
-    const isHole = i => typeof message.swipes[i] !== 'string';
-    const needsHydration = all
-        ? message.swipes.some((_, i) => isHole(i))
-        : (index !== null && index >= 0 && index < message.swipes.length && isHole(index));
-    return !needsHydration;
-});
 const ensureFirstMessageRowMock = jest.fn(async () => null);
 const switchToNodeMock = jest.fn(async () => false);
 const isStoredNodeIdMock = jest.fn((nodeId) => typeof nodeId === 'string' && nodeId.length > 0 && !nodeId.startsWith('card:'));
@@ -58,7 +49,6 @@ jest.unstable_mockModule('../public/script.js', () => ({
     getSelectionState: jest.fn(() => ({ type: 'character' })),
     saveChat: saveChatMock,
     system_message_types: {},
-    syncSwipeToMes: jest.fn(() => true),
     openChatAt: openCharacterChatMock,
     openChatOwner: jest.fn(() => ({ avatar_url: 'char.png' })),
     showOpenedCharacterChat: jest.fn(async () => {}),
@@ -72,7 +62,6 @@ jest.unstable_mockModule('../public/script.js', () => ({
     getChatLabelBase: () => 'current-chat',
     selectCharacterByAvatar: jest.fn(),
     updateMessage: updateMessageMock,
-    hydrateSwipes: hydrateSwipesMock,
     ensureFirstMessageRow: ensureFirstMessageRowMock,
     switchToNode: switchToNodeMock,
     isStoredNodeId: isStoredNodeIdMock,
@@ -84,6 +73,14 @@ jest.unstable_mockModule('../public/script.js', () => ({
     firstMessageForRequest: jest.fn(() => null),
     messageIdOf: jest.fn(),
     updateMessageBookmarkButton: jest.fn(),
+}));
+
+jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
+    siblingsOf: jest.fn(() => ({ index: 0, count: 2 })),
+}));
+
+jest.unstable_mockModule('../public/scripts/node-navigation.js', () => ({
+    siblingNodeIdAt: jest.fn(async () => null),
 }));
 
 jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({

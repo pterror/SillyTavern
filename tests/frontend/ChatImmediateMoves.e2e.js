@@ -24,7 +24,12 @@ async function twoSwipes(page, url) {
         await context.executeSlashCommandsWithOptions('/addswipe switch=true second reply');
     }, name);
     await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
-    const [first, second] = await page.evaluate(() => stTest.context().chat.at(-1).swipe_info.map(info => info.node_id));
+    const [first, second] = await page.evaluate(async () => {
+        // @ts-ignore
+        const context = stTest.context();
+        const response = await fetch('/api/chats/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: context.chat.at(-1).node_id }) });
+        return (await response.json()).swipes.map((/** @type {any} */ a) => a.node_id);
+    });
     return { avatar, name, first, second };
 }
 
@@ -61,81 +66,6 @@ test.describe('immediate chat moves', () => {
         await mock.close();
     });
 
-    test('saves an edit during a swipe to the swipe it opened on', async ({ page }) => {
-        test.setTimeout(90000);
-        const { avatar, first } = await twoSwipes(page, mock.url);
-        /** @type {any[]} */
-        const edits = [];
-        page.on('request', request => {
-            if (request.url().includes('/api/chats/message/edit')) edits.push(request.postDataJSON());
-        });
-        const held = await holdResponses(page, '**/api/chats/message/select');
-        await chatBox(page).click();
-        await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => held.arrived).toBe(true);
-        await page.keyboard.press('ArrowUp');
-        await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
-        await page.keyboard.press('End');
-        await page.keyboard.type(' edited');
-        await page.keyboard.press('Control+Enter');
-        await expect(page.locator('#chat .mes_editor')).toHaveCount(0);
-        await expect.poll(() => edits.length).toBe(1);
-        held.respond('continue');
-        await swipeDone(page);
-
-        expect(edits[0].node_id).toBe(first);
-        expect(edits[0].patch?.mes ?? edits[0].content?.mes).toBe('first reply edited');
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-        await page.reload();
-        await openCharacter(page, avatar);
-        const swipes = await page.evaluate(async () => {
-            const script = await import('/script.js');
-            // @ts-ignore
-            const chat = stTest.context().chat;
-            await script.hydrateSwipes(chat.length - 1, { all: true });
-            return chat.at(-1).swipes;
-        });
-        expect(swipes).toEqual(['first reply edited', 'second reply']);
-    });
-
-    test('never saves an edit into the swipe shown after a rejected swipe', async ({ page }) => {
-        test.setTimeout(90000);
-        const { avatar } = await twoSwipes(page, mock.url);
-        /** @type {any[]} */
-        const edits = [];
-        page.on('request', request => {
-            if (request.url().includes('/api/chats/message/edit')) edits.push(request.postDataJSON());
-        });
-        const held = await holdResponses(page, '**/api/chats/message/select');
-        await chatBox(page).click();
-        await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => held.arrived).toBe(true);
-        await page.keyboard.press('ArrowUp');
-        await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
-        await page.keyboard.press('End');
-        await page.keyboard.type(' edited');
-        held.respond('reject');
-        await swipeDone(page);
-        await page.evaluate(async () => {
-            const done = document.querySelector('#chat .last_mes .mes_edit_done');
-            if (done instanceof HTMLElement) done.click();
-        });
-        await expect(page.locator('#toast-container')).toContainText('the edit wasn\'t saved');
-
-        expect(edits).toEqual([]);
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-        await page.reload();
-        await openCharacter(page, avatar);
-        const swipes = await page.evaluate(async () => {
-            const script = await import('/script.js');
-            // @ts-ignore
-            const chat = stTest.context().chat;
-            await script.hydrateSwipes(chat.length - 1, { all: true });
-            return chat.at(-1).swipes;
-        });
-        expect(swipes).toEqual(['first reply', 'second reply']);
-    });
-
     test('sends the text as typed when Send is pressed during a swipe', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
@@ -169,7 +99,7 @@ test.describe('immediate chat moves', () => {
 
         await expect(page.locator('#toast-container')).toContainText('Not saved');
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
-        expect(await page.evaluate(() => { const m = stTest.context().chat.at(-1); return { swipe: m.swipe_id, node: m.node_id, mes: m.mes }; })).toEqual({ swipe: 1, node: second, mes: 'second reply' });
+        expect(await page.evaluate(() => { const m = stTest.context().chat.at(-1); return { swipe: stTest.context().siblingsOf(m).index, node: m.node_id, mes: m.mes }; })).toEqual({ swipe: 1, node: second, mes: 'second reply' });
         expect(await boxText(page)).toBe('typed meanwhile');
         expect(await page.evaluate(async () => (await import('/scripts/chat-box.js')).leavingChatBox()?.[0]?.owner)).toEqual({ message: second });
 

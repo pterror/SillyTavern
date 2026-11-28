@@ -1,6 +1,6 @@
 import {
     cleanUpMessage, deactivateSendButtons, dropLastMessage, extension_prompts, extractJsonFromData, extractMessageFromData,
-    extractMultiSwipes, extractTitleFromData, getCurrentCharacter, hideStopButton, hideSwipeButtons,
+    extractTitleFromData, getCurrentCharacter, hideStopButton, hideSwipeButtons,
     online_status, parseAndSaveLogprobs, processCommands, removeLastMessage, resolveClientToolHandoffLoop,
     saveReply, sendMessageAsUser, setGenerationProgress, setSendButtonState, showStopButton, storeSentMessage,
     StreamingProcessor, swipe, triggerAutoContinue, unblockGeneration, updateMessageBlock,
@@ -14,7 +14,7 @@ import { changeOps, changesSince } from './state-sync.js';
 import { composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
 import { writeChatBox } from './chat-box.js';
 import { isFailedSend, keepFailedSend, wasSendStored } from './failed-sends.js';
-import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner } from './chat-store.js';
+import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner, siblingsOf, placeAmongSiblings } from './chat-store.js';
 import { takeMacroValues } from './macro-values.js';
 import { takeChatLinks } from './chat-links.js';
 import { hasPendingFileAttachment } from './chats.js';
@@ -164,17 +164,8 @@ export function stampReplyNode(mesId, nodeId) {
     swipeAnchor = null;
     const msg = /** @type {ChatMessage | undefined} */ (chat[mesId]);
     if (msg == null || msg.is_user === true) return;
-    const selected = msg.swipe_id ?? 0;
-    /** @type {Partial<ChatMessage>} */
-    const updates = { node_id: nodeId };
-    const swipeInfoEntry = Array.isArray(msg.swipe_info) ? /** @type {SwipeInfo | undefined} */ (msg.swipe_info[selected]) : undefined;
-    if (swipeInfoEntry != null && !isStoredNodeId(swipeInfoEntry.node_id)) {
-        const newSwipeInfo = [...msg.swipe_info];
-        newSwipeInfo[selected] = { ...newSwipeInfo[selected], node_id: nodeId };
-        updates.swipe_info = newSwipeInfo;
-    }
     const already = msg.node_id === nodeId;
-    updateMessage(mesId, updates);
+    updateMessage(mesId, { node_id: nodeId });
     const stamped = /** @type {ChatMessage | undefined} */ (chat[mesId]);
     if (!already && isStoredNodeId(stamped?.node_id)) {
         markStoredAs(stamped.node_id, stamped);
@@ -233,18 +224,9 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
     const msg = /** @type {ChatMessage} */ (chat[mesId]);
     const extra = { ...msg.extra };
     delete extra.reply_not_saved;
-    /** @type {Partial<ChatMessage>} */
-    const updates = { node_id: nodeId, extra };
-    const selected = msg.swipe_id ?? 0;
-    const swipeInfoEntry = Array.isArray(msg.swipe_info) ? /** @type {SwipeInfo | undefined} */ (msg.swipe_info[selected]) : undefined;
-    if (swipeInfoEntry != null) {
-        const swipeInfo = [...msg.swipe_info];
-        swipeInfo[selected] = { ...swipeInfo[selected], node_id: nodeId };
-        updates.swipe_info = swipeInfo;
-    }
-    const updated = updateMessage(mesId, updates);
+    const updated = updateMessage(mesId, { node_id: nodeId, extra });
     const applied = typeof mes === 'string' ? applyStoredReply(mesId, { mes, extra: event.detail?.extra ?? {} }) : updated;
-    const storedReply = applied ? showStoredAlternatives(mesId, event.detail?.alternatives, { replacingUnstored: true }) : applied;
+    const storedReply = applied ? showStoredAlternatives(mesId, event.detail?.alternatives) : applied;
     if (storedReply) {
         markStoredAs(nodeId, storedReply);
         updateMessageBlock(mesId, storedReply);
@@ -252,34 +234,20 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
 });
 
 /**
- * Shows a stored reply's alternatives (its other generated choices) as swipes of its message after those it has, each
- * with its node. With `replacingUnstored`, the swipes the page shows that aren't stored, but the one selected, give
- * way to them.
+ * Counts a stored reply's alternatives (its other generated choices, stored after it) among its message's siblings.
  * @param {number} mesId
  * @param {import('./llamacpp-compact-stream.js').StoredAlternative[]|undefined} alternatives
- * @param {{replacingUnstored?: boolean}} [options]
  * @returns {ChatMessage|null} the message as now shown
  */
-export function showStoredAlternatives(mesId, alternatives, { replacingUnstored = false } = {}) {
+export function showStoredAlternatives(mesId, alternatives) {
     const msg = /** @type {ChatMessage | undefined} */ (chat[mesId]);
     if (msg == null) return null;
-    if (!Array.isArray(alternatives) || !alternatives.length) return msg;
-    const selected = msg.swipe_id ?? 0;
-    const swipes = Array.isArray(msg.swipes) ? [...msg.swipes] : [msg.mes];
-    const swipeInfo = Array.isArray(msg.swipe_info) ? [...msg.swipe_info] : [];
-    let kept = swipes.map((_, i) => i);
-    if (replacingUnstored) kept = kept.filter(i => i === selected || isStoredNodeId(swipeInfo[i]?.node_id));
-    const nextSwipes = kept.map(i => swipes[i]);
-    /** @type {(SwipeInfo | undefined)[]} */
-    const nextInfo = kept.map(i => swipeInfo[i]);
-    const shown = new Set(nextInfo.map(info => info?.node_id).filter(isStoredNodeId));
-    for (const alternative of /** @type {any[]} */ (alternatives)) {
-        if (!isStoredNodeId(alternative?.node_id) || shown.has(alternative.node_id) || typeof alternative.mes !== 'string') continue;
-        shown.add(alternative.node_id);
-        nextSwipes.push(alternative.mes);
-        nextInfo.push({ send_date: msg.send_date, gen_started: msg.gen_started, gen_finished: msg.gen_finished, extra: structuredClone(alternative.extra ?? {}), node_id: alternative.node_id });
+    const stored = Array.isArray(alternatives) ? alternatives.filter(alternative => isStoredNodeId(alternative.node_id)).length : 0;
+    if (stored > 0) {
+        const { index, count } = siblingsOf(msg);
+        placeAmongSiblings(mesId, { index, count: count + stored });
     }
-    return updateMessage(mesId, { swipes: nextSwipes, swipe_info: nextInfo, swipe_id: kept.indexOf(selected) }) ?? null;
+    return msg;
 }
 
 /**
@@ -295,18 +263,6 @@ export function applyStoredReply(mesId, stored, { received = false } = {}) {
     const storedExtra = stored.extra && typeof stored.extra === 'object' ? stored.extra : {};
     /** @type {Partial<ChatMessage>} */
     const updates = { mes: stored.mes, extra: structuredClone(storedExtra) };
-    const selected = msg.swipe_id ?? 0;
-    if (Array.isArray(msg.swipes)) {
-        const swipes = [...msg.swipes];
-        swipes[selected] = stored.mes;
-        updates.swipes = swipes;
-    }
-    const swipeInfoEntry = Array.isArray(msg.swipe_info) ? /** @type {SwipeInfo | undefined} */ (msg.swipe_info[selected]) : undefined;
-    if (swipeInfoEntry != null) {
-        const swipeInfo = [...msg.swipe_info];
-        swipeInfo[selected] = { ...swipeInfoEntry, extra: structuredClone(storedExtra) };
-        updates.swipe_info = swipeInfo;
-    }
     const owner = currentChatOwner();
     if (owner) takeMacroValues(owner, stored.macro_values);
     const updated = updateMessage(mesId, updates);
@@ -542,9 +498,6 @@ function sentUserMessageForRequest(sent) {
     }
     const content = { ...message };
     delete content.node_id;
-    delete content.swipes;
-    delete content.swipe_info;
-    delete content.swipe_id;
     return content;
 }
 
@@ -927,8 +880,6 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         const reasoningSignature = extractReasoningSignatureFromData(data, { mainApi: connection });
         kobold_horde_model = title;
 
-        const swipes = extractMultiSwipes(data, type, connection);
-
         const messageChunk = cleanUpMessage({
             getMessage: getMessage,
             isImpersonate: isImpersonate,
@@ -961,9 +912,9 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             const storedReply = data.assistant_message ?? takeStoredReply(data.assistant_node_id);
             const storedNodeId = isStoredNodeId(data.assistant_node_id) ? data.assistant_node_id : null;
             if (type !== 'continue') {
-                ({ type, getMessage } = await saveReply({ type, getMessage, title, swipes, reasoning, reasoningSignature, storedReply, storedNodeId }));
+                ({ type, getMessage } = await saveReply({ type, getMessage, title, reasoning, reasoningSignature, storedReply, storedNodeId }));
             } else {
-                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, reasoningSignature, storedReply, storedNodeId }));
+                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, reasoning, reasoningSignature, storedReply, storedNodeId }));
             }
             takeChatLinks(data.assistant_links ?? storedReply?.links);
 

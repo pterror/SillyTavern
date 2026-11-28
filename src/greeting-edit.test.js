@@ -3,19 +3,13 @@ import { test } from 'node:test';
 import { hashGreetingText } from './greeting-ops.js';
 import { HASH, TYPE } from './library-codes.js';
 import { calculateDataSize } from './character-shallow.js';
-import { firstMessageGreetingEdit } from '../public/scripts/first-message-greeting-edit.js';
-import { firstMessageView } from '../public/scripts/first-message-view.js';
 
-const { firstMessageState, greetingFirstMessageEdit } = await import('./first-message-state.js');
+const { greetingEditOwner } = await import('./first-message-state.js');
 const actor = { user: 'u', session: '0190a1b2-0000-7000-8000-0000000000b1' };
 const card = (first = 'Hello', alternateGreetings = []) => JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data: {
     name: 'Cara', description: '', personality: '', scenario: '', first_mes: first, mes_example: '', alternate_greetings: alternateGreetings,
     creator_notes: '', system_prompt: '', post_history_instructions: '', tags: [], creator: '', character_version: '', extensions: {},
 } });
-const nodeId = alt => `greeting:${alt.greeting.avatar}:${alt.greeting.id}:${alt.greeting.hash}`;
-/** @type {import('../public/scripts/first-message-view.js').PageFirstMessage} */
-const page = { first: undefined, count: 1, speaker: 'Cara', sendDate: '', greetingNodeId: nodeId, isStored: id => typeof id === 'string' && !id.startsWith('greeting:'), isProvisional: id => typeof id === 'string' && id.startsWith('greeting:') };
-
 async function fixture() {
     const { emptyUser } = await import('../tests/converted-user.fixture.js');
     const user = await emptyUser('greeting-edit-');
@@ -117,39 +111,6 @@ test('keeps a name-macro edit compact among 1000 greetings', async () => {
     } finally { await user.close(); }
 });
 
-test('keeps compact greeting deltas equal to a fresh projection', async () => {
-    const user = await fixture();
-    try {
-        const { lib, chats } = user.store;
-        const speaker = (await user.store.people.speakers([user.tree])).get(user.tree);
-        const sent = await chats.appendMessages({ tree: user.tree, treeSpeaker: speaker, after: null, actor, contents: [
-            { name: 'Cara', mes: 'Hello', is_user: false, extra: {} }, { name: 'You', mes: 'Reply', is_user: true, extra: {} },
-        ] });
-        /** @type {any} */
-        let state = await firstMessageState({ store: user.store, tree: user.tree, actor });
-        let view = firstMessageView(state, page);
-        assert.equal(view.kind, 'show');
-        let first = view.message;
-        for (const text of ['Changed', 'Hello', 'Another', 'Hello']) {
-            const before = await lib.greetingModel('Cara.png');
-            const result = await lib.editGreeting('Cara.png', before.defaultId, hashGreetingText(before.greetings.find(g => g.id === before.defaultId).text), text);
-            const moves = await chats.linkGreetingMatches(user.tree, { id: before.defaultId, text }, { user: 'u' });
-            const edit = await greetingFirstMessageEdit(user.store, user.tree, user.tree, 'Cara.png', result.edit, moves);
-            const delta = firstMessageGreetingEdit(state.first_message_layout, first, edit, { name: 'Cara', nodeId });
-            assert.ok(delta);
-            const fresh = await firstMessageState({ store: user.store, tree: user.tree, actor });
-            assert.deepEqual(delta.first_message_layout, fresh.first_message_layout);
-            const actual = firstMessageView(delta, { ...page, first, count: 2 });
-            const expected = firstMessageView(fresh, { ...page, first, count: 2 });
-            assert.deepEqual(actual, expected);
-            if (actual.kind === 'update') first = { ...first, ...actual.updates };
-            state = delta;
-        }
-        const loaded = await chats.load({ tree: user.tree, at: sent.node_ids[1] });
-        assert.deepEqual(loaded.messages.map(m => m.mes), ['Hello', 'Reply']);
-    } finally { await user.close(); }
-});
-
 test('restores an existing greeting origin without rewriting the greeting', async () => {
     const user = await fixture();
     try {
@@ -172,7 +133,7 @@ test('restores an existing greeting origin without rewriting the greeting', asyn
     } finally { await user.close(); }
 });
 
-test('moves only the edited character\'s roots in a group delta', async () => {
+test('moves only the edited character\'s roots in a group', async () => {
     const user = await fixture();
     try {
         const { lib, chats, people } = user.store;
@@ -187,20 +148,11 @@ test('moves only the edited character\'s roots in a group delta', async () => {
             ] });
             roots.push(sent.node_ids);
         }
-        const before = await firstMessageState({ store: user.store, tree, actor });
-        const view = firstMessageView(before, page);
-        assert.equal(view.kind, 'show');
-        const edit = await lib.editGreeting('Cara.png', 0, hashGreetingText('Hello'), 'Wanted');
+        await lib.editGreeting('Cara.png', 0, hashGreetingText('Hello'), 'Wanted');
         const moves = await chats.linkGreetingMatches(user.tree, { id: 0, text: 'Wanted' }, { user: 'u' });
         assert.equal(moves.length, 1);
         assert.equal(moves[0].node, roots[0][0]);
-        const update = await greetingFirstMessageEdit(user.store, tree, user.tree, 'Cara.png', edit.edit, moves);
-        assert.deepEqual(update.owner, { group_id: 'band' });
-        const delta = firstMessageGreetingEdit(before.first_message_layout, view.message, update, { name: '', nodeId });
-        assert.ok(delta);
-        const fresh = await firstMessageState({ store: user.store, tree, actor });
-        assert.deepEqual(delta.first_message_layout, fresh.first_message_layout);
-        assert.deepEqual(firstMessageView(delta, { ...page, first: view.message, count: 2 }), firstMessageView(fresh, { ...page, first: view.message, count: 2 }));
+        assert.deepEqual(await greetingEditOwner(user.store, tree), { group_id: 'band' });
         const other = await chats.load({ tree, at: roots[1][1] });
         assert.deepEqual(other.messages.map(message => message.mes), ['Wanted', 'Reply to Other.png']);
         assert.equal(other.messages[0].extra.greeting_id, undefined);

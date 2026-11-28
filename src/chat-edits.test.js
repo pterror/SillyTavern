@@ -272,29 +272,13 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const swiped = { ...msg('r1'), swipes: ['r0', 'r1', 'r2'], swipe_id: 1, swipe_info: [{ send_date: 'a', extra: { model: 'm0' } }, { send_date: 'b', extra: {} }, { send_date: 'c', extra: {} }] };
         const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1'), swiped, msg('u2')], metadata: {}, actor: a }));
         assert.equal(imported.ok, true);
-        const loaded = (await chats.load({ tree: t, at: imported.node_ids[3], full: true })).messages;
+        const loaded = (await chats.load({ tree: t, at: imported.node_ids[3] })).messages;
         assert.deepEqual(loaded.map((/** @type {any} */ m) => m.mes), ['g', 'u1', 'r1', 'u2'], 'the chat follows each message\'s shown swipe');
-        assert.deepEqual(loaded[2].swipes, ['r0', 'r1', 'r2'], 'the other swipes are its alternatives');
-        assert.equal(loaded[2].swipe_id, 1);
-        assert.equal(loaded[2].swipe_info[0].extra.model, 'm0', 'a swipe keeps its own info');
+        assert.deepEqual([loaded[2].sibling_index, loaded[2].sibling_count], [1, 3], 'the other swipes are its siblings');
+        assert.equal('swipes' in loaded[2], false);
         const at = await chats.swipes({ node_id: imported.node_ids[2], offset: 0, limit: 10 });
         assert.deepEqual([at?.total, at?.selected, at?.swipes.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is an alternative of its own in the tree');
-        await store.close();
-    });
-
-    test(`${kind}: loads only the swipe texts near the current swipe`, async () => {
-        const { store, chats, t, id, send } = await fresh(engine);
-        await send(null, ['g']);
-        const texts = Array.from({ length: 20 }, (_, i) => `r${i}`);
-        for (const text of texts) await send('g', [text]);
-        await chats.goTo({ tree: t, node_id: id.r12, actor: a });
-        const loaded = (await chats.load({ tree: t, at: id.r12 })).messages;
-        const reply = loaded[1];
-        assert.equal(reply.swipe_id, 12);
-        assert.deepEqual(reply.swipes, texts.map((x, i) => (i >= 7 && i <= 17 ? x : null)));
-        assert.deepEqual(reply.swipe_info.map((/** @type {any} */ x) => x?.node_id ?? null), texts.map((x, i) => (i >= 7 && i <= 17 ? id[x] : null)));
-        assert.deepEqual((await chats.load({ tree: t, at: id.r12, full: true })).messages[1].swipes, texts);
-
+        assert.equal(at?.swipes[0].extra.model, 'm0', 'a swipe keeps its own info');
         await store.close();
     });
 }

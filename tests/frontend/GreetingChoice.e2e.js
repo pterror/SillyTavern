@@ -60,12 +60,12 @@ async function displayedText(page) {
  * @param {string} text
  */
 async function showSwipe(page, swipeId, text) {
-    const told = page.waitForResponse(r => ['/api/chats/first-message/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 });
+    const told = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/message/select', { timeout: 10000 });
     await page.evaluate(async (swipeId) => {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
-        const current = stTest.context().chat[0].swipe_id ?? 0;
+        const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
@@ -78,9 +78,11 @@ async function showSwipe(page, swipeId, text) {
  * @param {string} text
  */
 async function swipeIndexOf(page, text) {
-    return page.evaluate((text) => {
+    return page.evaluate(async (text) => {
         // @ts-ignore
-        return stTest.context().chat[0].swipes.indexOf(text);
+        const context = stTest.context();
+        const response = await fetch('/api/chats/first-message/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: context.characterAvatar, offset: 0, limit: 100 }) });
+        return (await response.json()).swipes.findIndex((/** @type {any} */ a) => a.mes === text);
     }, text);
 }
 

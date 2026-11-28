@@ -13,7 +13,7 @@ import { countTextsWith, countWithConnection } from '../connection-counts.js';
 import { textCountKey } from '../../public/scripts/text-count-key.js';
 import { chatContext } from '../chat-request.js';
 import { firstMessageState } from '../first-message-state.js';
-import { firstMessageSwipes } from '../message-counts.js';
+import { shownFirstMessages } from '../message-counts.js';
 
 export const router = express.Router();
 
@@ -260,7 +260,7 @@ async function displayedChatCounts(request, displayedChat, counting) {
     const loaded = at === null ? null : await chat.store.chats.load({ tree: chat.tree, at, session: reader.session });
     const chatFirstMessageState = await firstMessageState({ store: chat.store, tree: chat.tree, actor: reader });
     const { countForPage } = await import('../message-count-service.js');
-    return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: firstMessageSwipes(chatFirstMessageState), avatar: chat.avatar });
+    return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: shownFirstMessages(chatFirstMessageState), avatar: chat.avatar });
 }
 
 // The tokenizer the settings choose. When it counts otherwise than with `counts_key`, what the page shows is counted again

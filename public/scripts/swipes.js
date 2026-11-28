@@ -12,8 +12,8 @@ import { editPosition } from './chat-text/surface.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
-import { applyServerGreetings, deleteSwipe, ensureSwipes, isMessageSwipeable, isSwipingAllowed, messageIdOf, swipe, syncMesToSwipe, updateSwipeCounter } from '/script.js';
-import { updateMessage } from './chat-store.js';
+import { applyServerGreetings, deleteSwipe, isMessageSwipeable, isSwipingAllowed, messageIdOf, swipe, updateSwipeCounter } from '/script.js';
+import { placeAmongSiblings, siblingsOf } from './chat-store.js';
 import { chat } from '/scripts/chat-state.js';
 
 /**
@@ -25,10 +25,7 @@ export function canOpenSwipePickerForMessage(messageId) {
     if (!message) {
         return false;
     }
-    if (ensureSwipes(message)) {
-        syncMesToSwipe(messageId);
-    }
-    return Boolean(message.swipes?.length > 1 && !message.extra?.isSmallSys && message.extra?.swipeable !== false);
+    return siblingsOf(message).count > 1 && !message.extra?.isSmallSys && message.extra?.swipeable !== false;
 }
 
 /**
@@ -56,7 +53,7 @@ export function canJumpToSwipeForMessage(messageId) {
 async function go(messageId, index) {
     const message = chat[messageId];
     if (!message) return;
-    const currentSwipeId = Number(message.swipe_id ?? 0);
+    const currentSwipeId = siblingsOf(message).index;
     if (index === currentSwipeId) return;
     const direction = index > currentSwipeId ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
     await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: messageId, forceSwipeId: index });
@@ -99,13 +96,8 @@ export const swipesOldPage = {
     },
     reordered(messageId, current) {
         const message = chat[messageId];
-        if (!message || !Array.isArray(message.swipes) || !Number.isInteger(current)) return;
-        const at = message.swipe_id ?? 0;
-        const swipes = new Array(message.swipes.length);
-        const swipeInfo = new Array(message.swipes.length).fill(null);
-        swipes[current] = message.swipes[at];
-        swipeInfo[current] = message.swipe_info?.[at] ?? null;
-        updateMessage(messageId, { swipes, swipe_info: swipeInfo, swipe_id: current });
+        if (!message || !Number.isInteger(current)) return;
+        placeAmongSiblings(messageId, { index: current, count: siblingsOf(message).count });
         void updateSwipeCounter(messageId);
     },
     greetingsChanged(card, outcome) {
@@ -150,7 +142,7 @@ export function initSwipePicker() {
             const messageId = args.message === undefined || args.message === '' ? chat.length - 1 : Number(args.message);
             const number = Number(value);
             const message = chat[messageId];
-            if (!message || !Number.isInteger(number) || number < 1 || number > (message.swipes?.length ?? 1)) {
+            if (!message || !Number.isInteger(number) || number < 1 || number > siblingsOf(message).count) {
                 toastr.warning(t`No such swipe.`);
                 return '';
             }

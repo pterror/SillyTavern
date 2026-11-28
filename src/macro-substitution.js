@@ -31,8 +31,8 @@ import { parseTimestamp } from './timestamps.js';
  * @property {string} [mes]
  * @property {boolean} [is_user]
  * @property {boolean} [is_system]
- * @property {string[]} [swipes]
- * @property {number} [swipe_id]
+ * @property {number} [sibling_index]
+ * @property {number} [sibling_count]
  * @property {number|string} [send_date]
  */
 

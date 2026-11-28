@@ -55,7 +55,7 @@ export function registerChatMacros() {
         description: '1-based index of the last swipe for the last message.',
         returns: '1-based index of the last swipe.',
         returnType: MacroValueType.INTEGER,
-        handler: ({ env }) => String(getLastSwipeId(env.state.chat) ?? ''),
+        handler: ({ env }) => String(lastMessagePlace(env.state)?.count ?? ''),
     });
 
     MacroRegistry.registerMacro('currentSwipeId', {
@@ -63,7 +63,10 @@ export function registerChatMacros() {
         description: '1-based index of the current swipe.',
         returns: '1-based index of the current swipe.',
         returnType: MacroValueType.INTEGER,
-        handler: ({ env }) => String(getCurrentSwipeId(env.state.chat) ?? ''),
+        handler: ({ env }) => {
+            const place = lastMessagePlace(env.state);
+            return place === null ? '' : String(place.index + 1);
+        },
     });
 
     MacroRegistry.registerMacro('allChatRange', {
@@ -83,17 +86,13 @@ export function registerChatMacros() {
 /** @typedef {import('../engine/MacroEnv.types.js').MacroChatMessage[]} Chat */
 
 /** @param {Chat} chat */
-function getLastMessageId(chat, { exclude_swipe_in_propress = true, filter = null } = {}) {
+function getLastMessageId(chat, { filter = null } = {}) {
     if (!Array.isArray(chat) || chat.length === 0) {
         return null;
     }
 
     for (let i = chat.length - 1; i >= 0; i--) {
         const message = chat[i];
-
-        if (exclude_swipe_in_propress && message.swipes && message.swipe_id >= message.swipes.length) {
-            continue;
-        }
 
         if (!filter || filter(message)) {
             return i;
@@ -127,22 +126,14 @@ function getFirstIncludedMessageId(chatMetadata) {
     return typeof value === 'number' ? value : null;
 }
 
-/** @param {Chat} chat */
-function getLastSwipeId(chat) {
-    const mid = getLastMessageId(chat, { exclude_swipe_in_propress: false });
-    if (typeof mid !== 'number') {
-        return null;
-    }
-    const swipes = chat[mid]?.swipes;
-    return Array.isArray(swipes) ? swipes.length : null;
-}
-
-/** @param {Chat} chat */
-function getCurrentSwipeId(chat) {
-    const mid = getLastMessageId(chat, { exclude_swipe_in_propress: false });
-    if (typeof mid !== 'number') {
-        return null;
-    }
-    const swipeId = chat[mid]?.swipe_id;
-    return typeof swipeId === 'number' ? swipeId + 1 : null;
+/**
+ * @param {import('../engine/MacroEnv.types.js').MacroEnvState} state
+ * @returns {{ index: number, count: number } | null} the last message's place among its siblings
+ */
+function lastMessagePlace(state) {
+    const chat = state.chat;
+    const mid = getLastMessageId(chat);
+    if (typeof mid !== 'number' || !chat) return null;
+    const message = chat[mid];
+    return state.siblingsOf?.(message) ?? { index: message.sibling_index ?? 0, count: message.sibling_count ?? 1 };
 }

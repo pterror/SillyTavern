@@ -6,6 +6,7 @@ import { name1 } from '../../app-selection-state.js';
 import { charactersStore } from '../../character-store.js';
 import { groupsStore, selected_group } from '../../../scripts/group-chats.js';
 import { chat, chat_metadata } from '../../chat-state.js';
+import { siblingsOf } from '../../sibling-places.js';
 import { main_api } from '../../generation-params.js';
 import { power_user } from '../../power-user.js';
 import { formatInstructModeExamples } from '../../instruct-mode.js';
@@ -61,6 +62,7 @@ export function pageMacroContext() {
 function pageState() {
     return {
         get chat() { return chat; },
+        siblingsOf,
         get chatMetadata() { return chat_metadata; },
         get variables() { return scratchVariables ?? { local: localVariables, global: globalVariables }; },
         get input() { return chatBoxText(); },

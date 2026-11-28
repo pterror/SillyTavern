@@ -73,16 +73,15 @@ assert.equal(baseChatReplace(null), null);
 {
     const chat = [
         { mes: 'Hello', is_user: true, send_date: Date.now() - 100000 },
-        { mes: 'Hi there', is_user: false, swipes: ['Hi there', 'Yo'], swipe_id: 0, send_date: Date.now() - 50000 },
-        { mes: '', is_user: false, swipes: ['Hi there'], swipe_id: 1 },
+        { mes: 'Hi there', is_user: false, sibling_index: 1, sibling_count: 3, send_date: Date.now() - 50000 },
     ];
     assert.equal(substituteParams('{{lastMessage}}', { chat }), 'Hi there');
     assert.equal(substituteParams('{{lastMessageId}}', { chat }), '1');
     assert.equal(substituteParams('{{lastUserMessage}}', { chat }), 'Hello');
     assert.equal(substituteParams('{{lastCharMessage}}', { chat }), 'Hi there');
-    assert.equal(substituteParams('{{lastSwipeId}}', { chat }), '1');
+    assert.equal(substituteParams('{{lastSwipeId}}', { chat }), '3');
     assert.equal(substituteParams('{{currentSwipeId}}', { chat }), '2');
-    assert.equal(substituteParams('{{allChatRange}}', { chat }), '0-2');
+    assert.equal(substituteParams('{{allChatRange}}', { chat }), '0-1');
     assert.equal(typeof substituteParams('{{idle_duration}}', { chat }), 'string');
 }
 

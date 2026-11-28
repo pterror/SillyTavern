@@ -109,14 +109,9 @@ async function firstMessageState(page) {
         // @ts-ignore
         const chat = stTest.context().chat;
         const m = chat[0];
-        return {
-            length: chat.length,
-            mes: m?.mes,
-            node_id: m?.node_id,
-            swipe_id: m?.swipe_id,
-            swipes: m?.swipes ? [...m.swipes] : undefined,
-            swipe_node_ids: m?.swipe_info ? m.swipe_info.map(i => i?.node_id ?? null) : undefined,
-        };
+        // @ts-ignore
+        const place = stTest.context().siblingsOf(m);
+        return { length: chat.length, mes: m?.mes, node_id: m?.node_id, index: place.index, count: place.count };
     });
 }
 
@@ -130,7 +125,7 @@ async function showSwipe(page, swipeId, text) {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
-        const current = stTest.context().chat[0].swipe_id ?? 0;
+        const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
@@ -139,22 +134,19 @@ async function showSwipe(page, swipeId, text) {
 }
 
 /**
+ * The chat writes the page asks for
  * @param {import('@playwright/test').Page} page
- * @returns {{writes: string[], firstMessageBodies: any[]}}
+ * @returns {string[]}
  */
-function recordChatRequests(page) {
-    const record = { writes: [], firstMessageBodies: [] };
+function recordChatWrites(page) {
+    const writes = [];
+    const reads = ['/api/chats/first-message/swipes', '/api/chats/first-message/state'];
     page.on('request', (request) => {
         if (request.method() !== 'POST') return;
         const path = new URL(request.url()).pathname;
-        if (!path.startsWith('/api/chats/')) return;
-        if (path === '/api/chats/first-message/swipes') {
-            record.firstMessageBodies.push(request.postDataJSON());
-            return;
-        }
-        record.writes.push(path);
+        if (path.startsWith('/api/chats/') && !reads.includes(path)) writes.push(path);
     });
-    return record;
+    return writes;
 }
 
 const openGreetingsPopup = openGreetingsList;
@@ -198,30 +190,23 @@ test.describe('provisional greeting rerender', () => {
         expect(storedBefore.stored).toBe(60);
 
         await openCharacter(page, avatar);
-        const loaded = await firstMessageState(page);
-        expect(loaded.swipes).toHaveLength(62);
+        expect(await firstMessageState(page)).toMatchObject({ length: 1, mes: storedTexts[0], node_id: storedIds[0], index: 2, count: 62 });
 
         await showSwipe(page, 1, a);
         const showing = await firstMessageState(page);
         expect(showing.node_id.startsWith('card:')).toBe(true);
-        expect(showing.swipes[30]).toBeNull();
+        expect(showing.index).toBe(1);
 
-        const requests = recordChatRequests(page);
+        const writes = recordChatWrites(page);
         await openGreetingsPopup(page, 2);
         await popupEdit(page, 1, target);
 
-        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(target);
-        const after = await firstMessageState(page);
-        expect(after.length).toBe(1);
-        expect(after.node_id.startsWith('card:')).toBe(true);
-        expect(after.swipe_id).toBe(1);
-        expect(after.swipes).toHaveLength(62);
-        expect(after.swipes[1]).toBe(target);
-        expect(after.swipes[0]).toBe(g0);
+        await expect.poll(async () => (await firstMessageState(page)).node_id, { timeout: 10000 }).toBe(storedIds[30]);
+        expect(await firstMessageState(page)).toEqual({ length: 1, mes: target, node_id: storedIds[30], index: 1, count: 61 });
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(target);
+        await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toHaveText('2\u200b/\u200b61');
 
-        expect(requests.writes).toEqual([]);
-        expect(requests.firstMessageBodies).toEqual([]);
+        expect(writes).toEqual([]);
         const storedAfter = await fetchFirstMessageSwipes(page, avatar);
         const rows = (/** @type {any} */ swipeList) => swipeList.swipes.filter(x => x.node_id).map(x => `${x.node_id} ${x.mes}`).sort();
         expect(rows(storedAfter)).toEqual(rows(storedBefore));
