@@ -18,6 +18,7 @@ import { TYPE } from '../library-codes.js';
 import { avatarImage, linkWithAvatar } from '../character-avatars.js';
 import { writeBackground, writePersonaImage } from '../image-entities.js';
 import { readUserSettings } from '../settings-reads.js';
+import { FILES_ASIDE, legacySettingsPath, settingsDirPath } from '../settings-store.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
 const contentDirectory = path.join(serverDirectory, 'default/content');
@@ -179,7 +180,8 @@ async function seedContent(contentIndex, contentLogPath, resolveTarget, forceCat
         const lib = inStore ? (await userStore(/** @type {any} */ (directories))).lib : null;
         const exists = isWorld ? await lib.books.exists(path.parse(basePath).name)
             : isCharacter ? (await lib.ids(TYPE.character, [basePath]))[0] !== null
-                : fs.existsSync(targetPath);
+                : contentItem.type === CONTENT_TYPES.SETTINGS && directories ? hasSettings(directories)
+                    : fs.existsSync(targetPath);
         if (exists) {
             console.warn(`Content file ${contentItem.filename} already exists in ${contentTarget}`);
             continue;
@@ -261,6 +263,14 @@ async function seedContentForUser(contentIndex, directories, forceCategories) {
 
     const contentLogPath = path.join(directories.root, 'content.log');
     return seedContent(contentIndex, contentLogPath, (type) => getUserTargetByType(type, directories), forceCategories, directories);
+}
+
+/**
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @returns {boolean} whether the user has settings in any form: the file, its keys' files, or the settings model's
+ */
+function hasSettings(directories) {
+    return [legacySettingsPath(directories), settingsDirPath(directories), path.join(directories.root, FILES_ASIDE)].some(p => fs.existsSync(p));
 }
 
 /**
