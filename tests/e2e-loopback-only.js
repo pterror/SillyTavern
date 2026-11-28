@@ -9,8 +9,9 @@ import tls from 'node:tls';
  * connection made (fetch, name lookups, and TCP and TLS connections), and writes each one to the file
  * `ST_E2E_REJECTED_LOG` names, which fails the test that made it (`frontend/fixtures.js`). The page's own requests are
  * kept in there too. The default API, AI Horde, which every new account and every page's status check asks, is
- * answered by a stand-in for a working Horde with one text model (`HORDE_MODEL`), and isn't counted; a request to a
- * Horde route the stand-in doesn't answer is refused like any other. A test that wants replies connects a local mock.
+ * answered by a stand-in for a working Horde, which isn't counted: one text model (`HORDE_MODEL`), and every generation
+ * answered with `HORDE_REPLY`. A request to a Horde route the stand-in doesn't answer is refused like any other. A test
+ * that wants replies of its own connects a local mock.
  */
 
 /**
@@ -44,13 +45,26 @@ const HORDE_ANSWERS = Object.freeze({
     'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json': {},
 });
 
+/** The text the Horde stand-in's worker writes for every generation */
+export const HORDE_REPLY = 'A reply from the e2e Horde.';
+
+const HORDE_JOB = 'e2e-horde-job';
+const HORDE_JOB_STATUS = `https://aihorde.net/api/v2/generate/text/status/${HORDE_JOB}`;
+
 /**
  * @param {URL} url
  * @param {RequestInit | undefined} init
- * @returns {Response | null} what a working Horde answers, for the requests the stand-in serves
+ * @returns {Response | null} what a working Horde answers, for the requests the stand-in serves: its status, models and
+ *   workers, and a text generation, which is done at its first status check
  */
 function hordeAnswer(url, init) {
-    if ((init?.method ?? 'GET').toUpperCase() !== 'GET' || !Object.hasOwn(HORDE_ANSWERS, url.href)) return null;
+    const method = (init?.method ?? 'GET').toUpperCase();
+    if (method === 'POST' && url.href === 'https://aihorde.net/api/v2/generate/text/async') return Response.json({ id: HORDE_JOB, kudos: 0 }, { status: 202 });
+    if (method === 'GET' && url.href === HORDE_JOB_STATUS) {
+        return Response.json({ done: true, faulted: false, is_possible: true, finished: 1, processing: 0, waiting: 0, generations: [{ text: HORDE_REPLY, model: HORDE_MODEL, worker_name: 'e2e worker' }] });
+    }
+    if (method === 'DELETE' && url.href === HORDE_JOB_STATUS) return Response.json({});
+    if (method !== 'GET' || !Object.hasOwn(HORDE_ANSWERS, url.href)) return null;
     return Response.json(HORDE_ANSWERS[/** @type {keyof typeof HORDE_ANSWERS} */ (url.href)]);
 }
 
