@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { format } from 'node:util';
 import seedrandom from 'seedrandom';
 import { buildFromRawEnv, captureWarnings, macroState, variables } from './util/macro-env.js';
+import { buildEnv } from '../src/macro-substitution.js';
 import { getStringHash } from '/scripts/hash-utils.js';
 import { MacroEngine } from '/scripts/macros/engine/MacroEngine.js';
 import { MacroCategory, MacroRegistry } from '/scripts/macros/engine/MacroRegistry.js';
@@ -654,6 +655,24 @@ describe('MacroEngine', () => {
 
         beforeEach(() => {
             macroState.chatMetadata.chat_id_hash = TEST_CHAT_ID_HASH;
+        });
+
+        test('seeds from the chat\'s opening, the same for a card greeting and the stored opening holding it', async () => {
+            const input = 'Pick {{pick::a::b::c::d::e::f::g::h}} and {{pick::a::b::c::d::e::f::g::h}}.';
+            /** @param {Record<string, any>} opening */
+            const pickedUnder = async opening => {
+                delete macroState.chatMetadata.chat_id_hash;
+                return MacroEngine.evaluate(input, buildEnv(input, { chat: [opening], chatMetadata: macroState.chatMetadata, globalVariables: macroState.globalVariables }));
+            };
+            const greeting = { mes: 'Hello.', extra: { greeting_id: 2 } };
+            const unstored = await pickedUnder({ ...greeting, node_id: 'card:2:ann.png' });
+            expect(await pickedUnder({ ...greeting, node_id: '0190a1b2-0000-7000-8000-000000000a01' })).toBe(unstored);
+            expect(macroState.chatMetadata.chat_id_hash).toBe(getStringHash('card:2'));
+
+            await pickedUnder({ ...greeting, node_id: '0190a1b2-0000-7000-8000-000000000a01', original_avatar: 'bo.png' });
+            expect(macroState.chatMetadata.chat_id_hash).toBe(getStringHash('card:2:bo.png'));
+            await pickedUnder({ mes: 'Written.', extra: {}, node_id: '0190a1b2-0000-7000-8000-000000000a02' });
+            expect(macroState.chatMetadata.chat_id_hash).toBe(getStringHash('0190a1b2-0000-7000-8000-000000000a02'));
         });
 
         test('should return stable results for the same chat and content', async () => {

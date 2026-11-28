@@ -392,7 +392,11 @@ export function registerCoreMacros() {
     });
 }
 
-/** @param {import('../engine/MacroEnv.types.js').MacroEnv} env */
+/**
+ * The chat's identity is its opening's: a card greeting's (its id and the member who says it), which is the same before
+ * and after the opening holding it is stored, else the stored opening's node id. Page and server compute it alike.
+ * @param {import('../engine/MacroEnv.types.js').MacroEnv} env
+ */
 function getChatIdHash(env) {
     const metadata = env.state.chatMetadata;
     const cachedIdHash = metadata?.chat_id_hash;
@@ -400,7 +404,12 @@ function getChatIdHash(env) {
         return cachedIdHash;
     }
 
-    const chatIdHash = getStringHash(String(/** @type {any} */ (env.state.chat?.[0])?.node_id ?? ''));
+    const opening = /** @type {any} */ (env.state.chat?.[0]);
+    const greeting = opening?.extra?.greeting_id;
+    const identity = Number.isInteger(greeting)
+        ? ['card', greeting, ...(typeof opening.original_avatar === 'string' && opening.original_avatar !== '' ? [opening.original_avatar] : [])].join(':')
+        : String(opening?.node_id ?? '');
+    const chatIdHash = getStringHash(identity);
     if (metadata) metadata.chat_id_hash = chatIdHash;
     return chatIdHash;
 }
