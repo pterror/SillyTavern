@@ -88,6 +88,8 @@ import {
     confirmsDelete,
     autoScrollsChat,
     autoSelectsInput,
+    holdShowsKeys,
+    markdownHotkeys,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -1373,7 +1375,7 @@ async function firstLoadInit() {
         returned: returnPendingSettingsChanges,
     });
     initChatEditors({
-        hotkeys: () => Boolean(power_user.enable_md_hotkeys),
+        hotkeys: markdownHotkeys,
         toolbarChoice: () => (Array.isArray(power_user.editor_toolbar) ? power_user.editor_toolbar : []),
         uploadImage: uploadEditorImage,
         person: (macroName, speaker) => macroPerson(macroName, { name: speaker }),
@@ -1435,7 +1437,7 @@ async function firstLoadInit() {
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
-        holdShowsKeys: () => power_user.hotkey_overlay !== false,
+        holdShowsKeys,
     });
     newUi().commands.keepBindingsIn({
         load: () => (power_user.keybindings && typeof power_user.keybindings === 'object' ? power_user.keybindings : {}),

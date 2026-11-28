@@ -99,6 +99,8 @@ const PIN_STYLES = 'power_user.pin_styles';
 const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
 const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
 const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
+const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
+const HOLD_SHOWS_KEYS = 'power_user.hotkey_overlay';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -271,9 +273,7 @@ export const power_user = {
     prefer_character_jailbreak: true,
     trim_spaces: true,
     world_import_dialog: true,
-    enable_md_hotkeys: false,
     editor_toolbar: [],
-    hotkey_overlay: true,
     /** The person's own bindings of the page's commands, by command id */
     keybindings: {},
     tag_import_setting: tag_import_setting.ASK,
@@ -1813,8 +1813,6 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#single_line').prop('checked', power_user.single_line);
     $('#world_import_dialog').prop('checked', power_user.world_import_dialog);
-    $('#enable_md_hotkeys').prop('checked', power_user.enable_md_hotkeys);
-    $('#hotkey_overlay').prop('checked', power_user.hotkey_overlay !== false);
     $('#trim_spaces').prop('checked', power_user.trim_spaces);
     showQuickButtons();
     showAutoSwipe();
@@ -1947,7 +1945,7 @@ export async function loadPowerUserSettings(settings, data) {
 }
 
 function toggleMDHotkeyIconDisplay() {
-    if (power_user.enable_md_hotkeys) {
+    if (markdownHotkeys()) {
         $('.mdhotkey_location').each(function () {
             $(this).parent().children('.mdhotkey_icon').remove();
             $(this).parent().append('<i class="fa-brands fa-markdown mdhotkey_icon" title="Enable hotkeys for inserting markdown format characters in certain text input boxes. See \'/help hotkeys\'." data-i18n="[title]markdown_hotkeys_desc"></i>');
@@ -2915,6 +2913,16 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether the keys inserting Markdown formatting are on */
+export function markdownHotkeys() {
+    return pageBoolean(MARKDOWN_HOTKEYS, false);
+}
+
+/** @returns {boolean} whether holding a modifier key shows the keys commands are on */
+export function holdShowsKeys() {
+    return pageBoolean(HOLD_SHOWS_KEYS, true);
+}
+
 /** @returns {boolean} whether a field marked to is selected whole when it takes focus */
 export function autoSelectsInput() {
     return pageBoolean(AUTO_SELECT_INPUT, false);
@@ -3682,20 +3690,15 @@ jQuery(() => {
 
     bindPageControl(AUTO_SELECT_INPUT, '#enable_auto_select_input', false);
 
-    $('#enable_md_hotkeys').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.enable_md_hotkeys = value;
-        toggleMDHotkeyIconDisplay();
-        saveSettingsDebounced('power_user.enable_md_hotkeys');
-    });
+    bindPageControl(MARKDOWN_HOTKEYS, '#enable_md_hotkeys', false);
+    $('#enable_md_hotkeys').on('input', toggleMDHotkeyIconDisplay);
+    watchViewState(MARKDOWN_HOTKEYS, toggleMDHotkeyIconDisplay);
 
     initKeyText();
 
-    $('#hotkey_overlay').on('input', function () {
-        power_user.hotkey_overlay = !!$(this).prop('checked');
-        newUi().commands.holdChanged();
-        saveSettingsDebounced('power_user.hotkey_overlay');
-    });
+    bindPageControl(HOLD_SHOWS_KEYS, '#hotkey_overlay', true);
+    $('#hotkey_overlay').on('input', () => newUi().commands.holdChanged());
+    watchViewState(HOLD_SHOWS_KEYS, () => newUi().commands.holdChanged());
 
     $('#spoiler_free_mode').on('input', function () {
         power_user.spoiler_free_mode = !!$(this).prop('checked');

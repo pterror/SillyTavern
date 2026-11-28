@@ -50,4 +50,7 @@ const RELAXED_API_URLS = Object.freeze(['power_user.relaxed_api_urls']);
 /** Whether a field marked to is selected whole when it takes focus. */
 const AUTO_SELECT_INPUT = Object.freeze(['power_user.enable_auto_select_input']);
 
-export const PAGE_SETTINGS = Object.freeze([...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether the keys inserting Markdown formatting are on, and whether holding a modifier shows the keys commands are on. */
+const KEYS = Object.freeze(['power_user.enable_md_hotkeys', 'power_user.hotkey_overlay']);
+
+export const PAGE_SETTINGS = Object.freeze([...KEYS, ...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
