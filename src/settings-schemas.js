@@ -10,6 +10,7 @@ const SCHEMAS = Object.freeze({
     [VIEW_PREFIX]: Object.freeze({ editsAt: 'first' }),
     'power_user.play_message_sound': Object.freeze({ default: false }),
     'power_user.play_sound_unfocused': Object.freeze({ default: true }),
+    'power_user.auto_continue': Object.freeze({ combine: 'merge', default: Object.freeze({ enabled: false, allow_chat_completions: false, target_length: 400 }) }),
     'power_user.auto_swipe': Object.freeze({ default: false }),
     'power_user.auto_swipe_minimum_length': Object.freeze({ default: 0 }),
     'power_user.auto_swipe_blacklist': Object.freeze({ default: Object.freeze([]) }),
