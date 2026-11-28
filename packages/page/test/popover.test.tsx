@@ -6,6 +6,7 @@ import type { Ui } from '../src/context.ts';
 import { createClient } from '../src/client.ts';
 import { testCommands } from '../src/focus-actions.ts';
 import { float } from '../src/layers/popover.ts';
+import { Autocomplete } from '../src/autocomplete.tsx';
 
 test.each([false, true])('opens a floating element only while connected (connected: %s)', (connected) => {
     const host = document.createElement('div');
@@ -89,6 +90,56 @@ test("consumes Escape when close returns a setter's false value", () => {
     } finally {
         dispose();
         unregister();
+        host.remove();
+    }
+});
+
+test('tells the page a suggestion list closed, while it is still in the page, when the list goes', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const [open, setOpen] = createSignal(false);
+    const closed: boolean[] = [];
+    const heard = (event: Event) => {
+        const target = event.target as HTMLElement;
+        if (
+            (event as Event & { newState?: string }).newState === 'closed' &&
+            target.classList.contains('st-autocomplete-menu')
+        ) {
+            closed.push(target.isConnected);
+        }
+    };
+    document.addEventListener('beforetoggle', heard, true);
+    const ui: Ui = { ...testCommands(), client: createClient({ headers: () => ({}) }), t: (text) => text };
+    const dispose = render(
+        () => (
+            <UiProvider value={ui}>
+                <Autocomplete
+                    id="probe"
+                    label="Probe"
+                    placeholder=""
+                    value=""
+                    options={[{ value: 'alpha', label: 'alpha' }]}
+                    open={open()}
+                    status=""
+                    onInput={() => {}}
+                    onOpen={setOpen}
+                    onChoose={() => {}}
+                />
+            </UiProvider>
+        ),
+        host,
+    );
+    try {
+        setOpen(true);
+        flush();
+        expect(document.querySelector('.st-autocomplete-menu')?.matches(':popover-open')).toBe(true);
+        setOpen(false);
+        flush();
+        expect(document.querySelector('.st-autocomplete-menu')).toBeNull();
+        expect(closed).toEqual([true]);
+    } finally {
+        document.removeEventListener('beforetoggle', heard, true);
+        dispose();
         host.remove();
     }
 });

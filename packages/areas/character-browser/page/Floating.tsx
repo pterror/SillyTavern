@@ -1,5 +1,4 @@
 import { onSettled } from 'solid-js';
-import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { float } from '@st/page/popover';
 
@@ -17,15 +16,14 @@ export function Floating(props: { anchor: HTMLElement; close: () => void; class:
         element?.querySelector<HTMLInputElement>('input')?.focus();
     });
     return (
-        <Portal>
-            <div
-                ref={(el) => {
-                    element = el;
-                }}
-                class={['view_pill_popover', props.class]}
-            >
-                {props.children}
-            </div>
-        </Portal>
+        <div
+            ref={(el) => {
+                element = el;
+            }}
+            class={['view_pill_popover', props.class]}
+            popover="manual"
+        >
+            {props.children}
+        </div>
     );
 }

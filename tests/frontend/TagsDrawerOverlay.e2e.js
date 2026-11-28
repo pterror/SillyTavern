@@ -267,6 +267,13 @@ test.describe('tag suggestion list overlay', () => {
         }
     });
 
+    test('cuts nothing once choosing tags has taken the list off the page', async ({ page }) => {
+        await setStackedDrawers(page, true);
+        await openCharacterWithTags(page);
+        await expect(page.locator('.st-autocomplete-menu')).toHaveCount(0);
+        await expect.poll(() => page.locator('#char-info-panel').evaluate(el => el.style.clipPath)).toBe('');
+    });
+
     test('keeps the list as wide as the field, as tall as its rows, and still between keystrokes', async ({ page }) => {
         await openCharacterWithTags(page);
         try {
