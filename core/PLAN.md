@@ -1,7 +1,5 @@
 # The architecture
 
-Claude's proposal, not decided by the owner. Nothing in it carries the owner's authority unless the owner confirms it.
-
 ## Zero core
 
 Nothing is privileged. There is no core, no host tier and no layer that parts stand on. Everything is a **part**: it
