@@ -28,7 +28,8 @@ export type Item = {
     nodeId: string | null;
     /** the card greeting it is (a stored opening: the one it is linked to), on the card of its character */
     card: CardGreetingRef | null;
-    firstMessageSwipe: number | null;
+    /** the open chat's opening that is this greeting, by its node id (null for a card greeting no stored opening holds); null when the chat offers none */
+    inChat: { nodeId: string | null } | null;
     /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
     macros: Record<string, string | null> | null;
     /** who wrote it, as its macros are drawn; none for a text whose macros are all drawn from the list's scope */

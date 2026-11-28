@@ -77,7 +77,7 @@ async function addSwipeCallback(args, value) {
     const place = siblingsOf(chat[lastMessageId]);
 
     if (isTrueBoolean(args.switch) && lastMessageId > 0) {
-        await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false, forceMesId: lastMessageId, forceSwipeId: place.count - 1 });
+        await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false, forceMesId: lastMessageId, forceSibling: { node_id: created } });
     } else if (isTrueBoolean(args.switch)) {
         if (await goToSibling(lastMessageId, { node_id: created })) {
             await redisplayChat({ startIndex: lastMessageId });

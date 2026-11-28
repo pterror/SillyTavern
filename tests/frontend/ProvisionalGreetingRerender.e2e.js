@@ -127,7 +127,7 @@ async function showSwipe(page, swipeId, text) {
         // @ts-ignore
         const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-        await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
+        await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(0, swipeId) });
     }, swipeId);
     await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(text);
     await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(text);

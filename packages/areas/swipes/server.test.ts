@@ -247,7 +247,7 @@ test('keeps later positions after an empty greeting', () => {
     expect(items[0]!.card).toEqual({ avatar: 'a', id: 9, position: 2, hash: hash('B') });
 });
 
-test('lists greetings in card order with their place in the open chat', async () => {
+test("lists greetings in card order, each with the open chat's opening that is it", async () => {
     const card = cardOf('cara.png', ['A', 'B', 'C'], 1, [0, 1, 2]);
     const w = world(() => ({
         swipes: card.greetings.map((text, k) => greetingAlt(text, 'cara.png', k)),
@@ -255,19 +255,19 @@ test('lists greetings in card order with their place in the open chat', async ()
         cards: [card],
         addsTo: 'cara.png',
         firstMessageSwipes: [
-            null,
-            { avatar: 'cara.png', id: 2 },
-            { avatar: 'other.png', id: 1 },
-            { avatar: 'cara.png', id: 0 },
-            { avatar: 'cara.png', id: 1 },
+            { nodeId: 'n0', greeting: null },
+            { nodeId: null, greeting: { avatar: 'cara.png', id: 2 } },
+            { nodeId: null, greeting: { avatar: 'other.png', id: 1 } },
+            { nodeId: 'n3', greeting: { avatar: 'cara.png', id: 0 } },
+            { nodeId: null, greeting: { avatar: 'cara.png', id: 1 } },
         ],
     }));
     await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
     const view = await w.list();
-    expect(view.items.map((i) => [i.id, i.card?.position, i.firstMessageSwipe])).toEqual([
-        ['card:0:cara.png', 0, 3],
-        ['card:1:cara.png', 1, 4],
-        ['card:2:cara.png', 2, 1],
+    expect(view.items.map((i) => [i.id, i.card?.position, i.inChat])).toEqual([
+        ['card:0:cara.png', 0, { nodeId: 'n3' }],
+        ['card:1:cara.png', 1, { nodeId: null }],
+        ['card:2:cara.png', 2, { nodeId: null }],
     ]);
     expect(view.chatOpen).toBe(true);
     expect(view.current).toBe(1);
@@ -284,7 +284,7 @@ test('shows no greeting without an open chat of the character', async () => {
     await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
     const view = await w.list();
     expect(view.chatOpen).toBe(false);
-    expect(view.items[0]!.firstMessageSwipe).toBeNull();
+    expect(view.items[0]!.inChat).toBeNull();
 });
 
 test('sends stored counts at once and each miss once counted', async () => {

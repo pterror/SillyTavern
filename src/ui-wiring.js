@@ -431,7 +431,7 @@ async function listedSwipes(context, target) {
         current: card.defaultIndex,
         cards: [listedCard(target.greetings, card)],
         addsTo: target.greetings,
-        firstMessageSwipes: inChat ? inChat.swipes.map(entry => greetingOf(entry.greeting)) : null,
+        firstMessageSwipes: inChat ? inChat.swipes.map(entry => ({ nodeId: typeof entry.node_id === 'string' ? entry.node_id : null, greeting: greetingOf(entry.greeting) })) : null,
     };
 }
 

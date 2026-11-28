@@ -317,7 +317,7 @@ import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacr
 export { openChatMacroScope };
 export { saveMetadata };
 import { switchToNode, goToSibling, siblingNodeIdAt, movesUnconfirmed, movesAnswered } from './scripts/node-navigation.js';
-import { forgetNearSiblings, holdNearSiblings, lineArriving, nameOf, nearSibling } from './scripts/near-siblings.js';
+import { forgetNearSiblings, heldSibling, holdNearSiblings, lineArriving, nameOf, nearSibling } from './scripts/near-siblings.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -8822,10 +8822,11 @@ function formatSwipeCounter(current, total) {
  * @param {boolean} [params.repeated] Is the swipe event repeated.
  * @param {ChatMessage} [params.message=chat[chat.length - 1]] The chat message to swipe.
  * @param {number} [params.forceMesId] The message id to swipe.
- * @param {number} [params.forceSwipeId] The target swipe_id. When out of range, it will be looped or clamped.
+ * @param {{ node_id: string } | { greeting_id: number, avatar: string }} [params.forceSibling] The sibling to go to, as
+ *   `nameOf` names it.
  * @param {number} [params.forceDuration] Overwrites the default swipe duration.
  */
-export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSwipeId, forceDuration } = {}) {
+export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSibling, forceDuration } = {}) {
     if (chat.length === 0) {
         console.warn('Swipe was called on an empty chat.');
         return;
@@ -9009,6 +9010,15 @@ export async function swipe(event, direction, { source, repeated, message = chat
         const goTo = (sibling) => slide(() => goToSibling(mesId, sibling));
 
         /**
+         * Goes to the sibling `to`: at once when the page holds it among the message's siblings (`heldSibling`).
+         * @param {{ node_id: string } | { greeting_id: number, avatar: string }} to
+         */
+        const goToNamed = (to) => slide(async () => {
+            const owner = currentChatOwner();
+            return goToSibling(mesId, { message: to }, owner ? shownNear(owner, heldSibling(owner, chat[mesId], to)) : {});
+        });
+
+        /**
          * Goes to the sibling on `side`: at once when the page holds the message's siblings (`nearSibling`), with the
          * line under it once the page holds that.
          * @param {import('./scripts/near-siblings.js').Side} side
@@ -9091,10 +9101,10 @@ export async function swipe(event, direction, { source, repeated, message = chat
             streamingProcessor.onStopStreaming();
         }
 
-        if (forceSwipeId != null) {
-            const index = clamp(Number(forceSwipeId), 0, Math.max(0, place.count - 1));
-            if (index === place.index && source !== SWIPE_SOURCE.DELETE) await shake();
-            else await goTo({ index });
+        if (forceSibling != null) {
+            const owner = currentChatOwner();
+            if (owner && JSON.stringify(nameOf(owner, chat[mesId])) === JSON.stringify(forceSibling)) await shake();
+            else await goToNamed(forceSibling);
             return;
         }
         if (direction === SWIPE_DIRECTION.LEFT) {

@@ -118,7 +118,7 @@ async function showFirstMessage(page, swipeId) {
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
         const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
-        await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
+        await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(0, swipeId) });
     }, swipeId);
     await expect.poll(async () => (await firstMessage(page)).place[0], { timeout: 10000 }).toBe(swipeId);
 }

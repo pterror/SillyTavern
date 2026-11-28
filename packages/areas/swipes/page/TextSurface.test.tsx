@@ -17,7 +17,7 @@ test('renders synchronously and disposes its reader on change or removal', () =>
         date: null,
         nodeId: null,
         card: null,
-        firstMessageSwipe: null,
+        inChat: null,
         macros: null,
         authorship: null,
     });

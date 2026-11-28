@@ -125,7 +125,7 @@ for (const autoParse of [true]) {
         await page.evaluate(async () => {
             const { swipe } = await import('/script.js');
             const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
-            await swipe(null, SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 1, forceSwipeId: 0 });
+            await swipe(null, SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 1, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(1, 0) });
         });
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
         await expect.poll(() => replyState(page, avatar)).toEqual(WANT);
