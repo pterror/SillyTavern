@@ -25,7 +25,7 @@ const REROLL_BUTTON = $('#logprobsReroll');
 
 /**
  * Tuple of a candidate token and its logarithm of probability of being chosen
- * @typedef {[string, number]} Candidate - (token, logprob)
+ * @typedef {[string, number | null]} Candidate - (token, logprob); null for a candidate that was ruled out
  */
 
 /**
@@ -167,6 +167,7 @@ function renderTopLogprobs() {
     let sum = 0;
     const nodes = [];
     const candidates = topLogprobs
+        .map(([text, log]) => /** @type {[string, number]} */ ([text, log ?? -Infinity]))
         .sort(([, logA], [, logB]) => logB - logA)
         .map(([text, log]) => {
             if (log <= 0) {

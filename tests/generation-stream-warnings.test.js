@@ -20,8 +20,6 @@ jest.unstable_mockModule('../public/scripts/generation-stop.js', () => ({
     takeStopResult: jest.fn(),
 }));
 jest.unstable_mockModule('../public/scripts/stored-report.js', () => ({ reportStored: jest.fn(), reportStoredHeader: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/textgen-settings.js', () => ({ parseTextgenLogprobs: jest.fn(() => null) }));
-jest.unstable_mockModule('../public/scripts/nai-settings.js', () => ({ parseNovelAILogprobs: jest.fn(() => null) }));
 jest.unstable_mockModule('../public/scripts/templates.js', () => ({ renderTemplateAsync: jest.fn() }));
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({ Popup: { show: { text: jest.fn() } } }));
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (s) => String(s) }));

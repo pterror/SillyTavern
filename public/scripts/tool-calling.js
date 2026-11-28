@@ -248,8 +248,6 @@ export class ToolManager {
      */
     static #tools = new Map();
 
-    static #INPUT_DELTA_KEY = '__input_json_delta';
-
     /**
      * The maximum number of times to recurse when parsing tool calls.
      * @type {number}
@@ -418,191 +416,6 @@ export class ToolManager {
     }
 
     /**
-     * Utility function to parse tool calls from a parsed response.
-     * @param {any[]} toolCalls The tool calls to update.
-     * @param {any} parsed The parsed response from the OpenAI API.
-     * @param {object} toolSignatures Optional mapping of tool call IDs to thought signatures.
-     * @returns {void}
-     */
-    static parseToolCalls(toolCalls, parsed, toolSignatures = {}) {
-        if (!this.isToolCallingSupported()) {
-            return;
-        }
-        if (Array.isArray(parsed?.choices)) {
-            for (const choice of parsed.choices) {
-                const choiceIndex = (typeof choice.index === 'number') ? choice.index : null;
-                const choiceDelta = choice.delta;
-
-                if (choiceIndex === null || !choiceDelta) {
-                    continue;
-                }
-
-                const toolCallDeltas = choiceDelta?.tool_calls;
-
-                if (!Array.isArray(toolCallDeltas)) {
-                    continue;
-                }
-
-                if (!Array.isArray(toolCalls[choiceIndex])) {
-                    toolCalls[choiceIndex] = [];
-                }
-
-                for (const toolCallDelta of toolCallDeltas) {
-                    const toolCallIndex = toolCallDelta?.index >= 0 ? toolCallDelta.index : toolCallDeltas.indexOf(toolCallDelta);
-
-                    if (isNaN(toolCallIndex)) {
-                        continue;
-                    }
-
-                    if (toolCalls[choiceIndex][toolCallIndex] === undefined) {
-                        toolCalls[choiceIndex][toolCallIndex] = {};
-                    }
-
-                    const targetToolCall = toolCalls[choiceIndex][toolCallIndex];
-
-                    ToolManager.#applyToolCallDelta(targetToolCall, toolCallDelta);
-
-                    // Transfer thought signature if available
-                    if (Object.hasOwn(toolSignatures, targetToolCall.id)) {
-                        targetToolCall.signature = toolSignatures[targetToolCall.id];
-                    }
-                }
-            }
-        }
-        const cohereToolEvents = ['message-start', 'tool-call-start', 'tool-call-delta', 'tool-call-end'];
-        if (cohereToolEvents.includes(parsed?.type) && typeof parsed?.delta?.message === 'object') {
-            const choiceIndex = 0;
-            const toolCallIndex = parsed?.index ?? 0;
-
-            if (!Array.isArray(toolCalls[choiceIndex])) {
-                toolCalls[choiceIndex] = [];
-            }
-
-            if (toolCalls[choiceIndex][toolCallIndex] === undefined) {
-                toolCalls[choiceIndex][toolCallIndex] = {};
-            }
-
-            const targetToolCall = toolCalls[choiceIndex][toolCallIndex];
-            ToolManager.#applyToolCallDelta(targetToolCall, parsed.delta.message);
-        }
-        if (typeof parsed?.content_block === 'object') {
-            const choiceIndex = 0;
-            const toolCallIndex = parsed?.index ?? 0;
-
-            if (parsed?.content_block?.type === 'tool_use') {
-                if (!Array.isArray(toolCalls[choiceIndex])) {
-                    toolCalls[choiceIndex] = [];
-                }
-                if (toolCalls[choiceIndex][toolCallIndex] === undefined) {
-                    toolCalls[choiceIndex][toolCallIndex] = {};
-                }
-                const targetToolCall = toolCalls[choiceIndex][toolCallIndex];
-                ToolManager.#applyToolCallDelta(targetToolCall, parsed.content_block);
-            }
-        }
-        if (typeof parsed?.delta === 'object') {
-            const choiceIndex = 0;
-            const toolCallIndex = parsed?.index ?? 0;
-            const targetToolCall = toolCalls[choiceIndex]?.[toolCallIndex];
-            if (targetToolCall) {
-                if (parsed?.delta?.type === 'input_json_delta') {
-                    const jsonDelta = parsed?.delta?.partial_json;
-                    if (!targetToolCall[this.#INPUT_DELTA_KEY]) {
-                        targetToolCall[this.#INPUT_DELTA_KEY] = '';
-                    }
-                    targetToolCall[this.#INPUT_DELTA_KEY] += jsonDelta;
-                }
-            }
-        }
-        if (parsed?.type === 'content_block_stop') {
-            const choiceIndex = 0;
-            const toolCallIndex = parsed?.index ?? 0;
-            const targetToolCall = toolCalls[choiceIndex]?.[toolCallIndex];
-            if (targetToolCall) {
-                const jsonDeltaString = targetToolCall[this.#INPUT_DELTA_KEY];
-                if (jsonDeltaString) {
-                    try {
-                        const jsonDelta = { input: JSON.parse(jsonDeltaString) };
-                        delete targetToolCall[this.#INPUT_DELTA_KEY];
-                        ToolManager.#applyToolCallDelta(targetToolCall, jsonDelta);
-                    } catch (error) {
-                        console.warn('[ToolManager] Failed to apply input JSON delta:', error);
-                    }
-                }
-            }
-        }
-        if (Array.isArray(parsed?.candidates)) {
-            for (let choiceIndex = 0; choiceIndex < parsed.candidates.length; choiceIndex++) {
-                const candidate = parsed.candidates[choiceIndex];
-                if (Array.isArray(candidate?.content?.parts)) {
-                    for (let partIndex = 0; partIndex < candidate.content.parts.length; partIndex++) {
-                        const part = candidate.content.parts[partIndex];
-                        if (part.functionCall) {
-                            if (!Array.isArray(toolCalls[choiceIndex])) {
-                                toolCalls[choiceIndex] = [];
-                            }
-                            const toolCallIndex = toolCalls[choiceIndex].length;
-                            if (toolCalls[choiceIndex][toolCallIndex] === undefined) {
-                                toolCalls[choiceIndex][toolCallIndex] = {};
-                            }
-                            const targetToolCall = toolCalls[choiceIndex][toolCallIndex];
-                            if (part.thoughtSignature) {
-                                targetToolCall.thoughtSignature = part.thoughtSignature;
-                            }
-                            ToolManager.#applyToolCallDelta(targetToolCall, part.functionCall);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Apply a tool call delta to a target object.
-     * @param {object} target The target object to apply the delta to
-     * @param {object} delta The delta object to apply
-     */
-    static #applyToolCallDelta(target, delta) {
-        for (const key in delta) {
-            if (!Object.prototype.hasOwnProperty.call(delta, key)) continue;
-            if (key === '__proto__' || key === 'constructor') continue;
-
-            const deltaValue = delta[key];
-            const targetValue = target[key];
-
-            if (deltaValue === null || deltaValue === undefined) {
-                // Don't reset the value if it already exists
-                if (targetValue) {
-                    continue;
-                }
-                target[key] = deltaValue;
-                continue;
-            }
-
-            if (typeof deltaValue === 'string') {
-                // `id`, `name`, `type` are sent in full by some providers on every
-                // streaming chunk; concatenating them would duplicate the value.
-                if (key === 'id' || key === 'name' || key === 'type') {
-                    if (!targetValue) {
-                        target[key] = deltaValue;
-                    }
-                } else if (typeof targetValue === 'string') {
-                    target[key] = targetValue + deltaValue;
-                } else {
-                    target[key] = deltaValue;
-                }
-            } else if (typeof deltaValue === 'object' && !Array.isArray(deltaValue)) {
-                if (typeof targetValue !== 'object' || targetValue === null || Array.isArray(targetValue)) {
-                    target[key] = {};
-                }
-                ToolManager.#applyToolCallDelta(target[key], deltaValue);
-            } else {
-                target[key] = deltaValue;
-            }
-        }
-    }
-
-    /**
      * Checks if tool calling is supported for the current settings and generation type.
      * @param {ChatCompletionSettings} settings Optional chat completion settings
      * @param {string} model Optional model name
@@ -696,110 +509,24 @@ export class ToolManager {
     }
 
     /**
-     * Utility function to get tool calls from the response data.
-     * @param {any} data Response data
-     * @returns {any[]} Tool calls from the response data
-     */
-    static #getToolCallsFromData(data) {
-        const getRandomId = () => Math.random().toString(36).substring(2);
-        const isClaudeToolCall = c => Array.isArray(c) ? c.filter(x => x).every(isClaudeToolCall) : c?.input && c?.name && c?.id;
-        const isGoogleToolCall = c => Array.isArray(c) ? c.filter(x => x).every(isGoogleToolCall) : c?.name && c?.args;
-        const convertClaudeToolCall = c => ({ id: c.id, function: { name: c.name, arguments: c.input } });
-        const convertGoogleToolCall = (c, signature = null) => ({ id: getRandomId(), function: { name: c.name, arguments: c.args }, signature });
-
-        // Parsed tool calls from streaming data
-        if (Array.isArray(data) && data.length > 0 && Array.isArray(data[0])) {
-            if (isClaudeToolCall(data[0])) {
-                return data[0].filter(x => x).map(convertClaudeToolCall);
-            }
-
-            if (isGoogleToolCall(data[0])) {
-                return data[0].filter(x => x).map((c) => convertGoogleToolCall(c, c.thoughtSignature));
-            }
-
-            if (typeof data[0]?.[0]?.tool_calls === 'object') {
-                return Array.isArray(data[0]?.[0]?.tool_calls) ? data[0][0].tool_calls : [data[0][0].tool_calls];
-            }
-
-            return data[0];
-        }
-
-        // Google AI Studio tool calls
-        if (Array.isArray(data?.responseContent?.parts)) {
-            return data.responseContent.parts.filter(p => p.functionCall).map(p => convertGoogleToolCall(p.functionCall, p.thoughtSignature));
-        }
-
-        // Parsed tool calls from non-streaming data
-        if (Array.isArray(data?.choices)) {
-            const choice = data.choices.find(choice => choice.index === 0);
-
-            if (choice && typeof choice.message === 'object' && Array.isArray(choice.message.tool_calls)) {
-                // Add OpenRouter signatures
-                if (Array.isArray(choice.message.reasoning_details)) {
-                    for (const toolCall of choice.message.tool_calls) {
-                        const reasoningDetail = choice.message.reasoning_details.find(rd => rd.id === toolCall.id);
-                        if (reasoningDetail && reasoningDetail.type === 'reasoning.encrypted' && reasoningDetail.data) {
-                            toolCall.signature = reasoningDetail.data;
-                        }
-                    }
-                }
-
-                return choice.message.tool_calls;
-            }
-        }
-
-        // Claude tool calls to OpenAI tool calls
-        if (Array.isArray(data?.content)) {
-            const content = data.content.filter(c => c.type === 'tool_use').map(convertClaudeToolCall);
-
-            if (content) {
-                return content;
-            }
-        }
-
-        // Cohere tool calls
-        if (typeof data?.message?.tool_calls === 'object') {
-            return Array.isArray(data?.message?.tool_calls) ? data.message.tool_calls : [data.message.tool_calls];
-        }
-    }
-
-    /**
-     * Checks if the response data contains tool calls.
-     * @param {object} data Response data
-     * @returns {boolean} Whether the response data contains tool calls
-     */
-    static hasToolCalls(data) {
-        const toolCalls = ToolManager.#getToolCallsFromData(data);
-        return Array.isArray(toolCalls) && toolCalls.length > 0;
-    }
-
-    /**
-     * Check for function tool calls in the response data and invoke them.
-     * @param {any} data Reply data
+     * Invokes the function tools a reply called.
+     * @param {{ tool_call_id: string, name: string, arguments?: object }[]} toolCalls as the server sends them
+     *   (`pending_tool_calls`)
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
-    static async invokeFunctionTools(data, { reasoningText = null } = {}) {
+    static async invokeFunctionTools(toolCalls, { reasoningText = null } = {}) {
         /** @type {ToolInvocationResult} */
         const result = {
             invocations: [],
             errors: [],
             stealthCalls: [],
         };
-        const toolCalls = ToolManager.#getToolCallsFromData(data);
-
-        if (!Array.isArray(toolCalls)) {
-            return result;
-        }
 
         for (const toolCall of toolCalls) {
-            if (!toolCall || !toolCall.function || typeof toolCall.function !== 'object') {
-                continue;
-            }
-
             console.log('[ToolManager] Function tool call:', toolCall);
-            const id = toolCall.id;
-            const parameters = toolCall.function.arguments;
-            const name = toolCall.function.name;
+            const id = toolCall.tool_call_id;
+            const parameters = JSON.stringify(toolCall.arguments ?? {});
+            const name = toolCall.name;
             const displayName = ToolManager.getDisplayName(name);
             const isStealth = ToolManager.isStealthTool(name);
             const message = await ToolManager.formatToolCallMessage(name, parameters);
@@ -821,7 +548,7 @@ export class ToolManager {
                         parameters: stringify(parameters),
                         result: toolResult.toString(),
                         error: true,
-                        signature: toolCall.signature || null,
+                        signature: null,
                         reasoning: reasoningText || null,
                     });
                 }
@@ -841,7 +568,7 @@ export class ToolManager {
                 parameters: stringify(parameters),
                 result: toolResult,
                 error: false,
-                signature: toolCall.signature || null,
+                signature: null,
                 reasoning: reasoningText || null,
             };
             result.invocations.push(invocation);

@@ -1,7 +1,7 @@
 import {
-    cleanUpMessage, deactivateSendButtons, dropLastMessage, extension_prompts, extractJsonFromData, extractMessageFromData,
-    extractTitleFromData, getCurrentCharacter, hideStopButton, hideSwipeButtons,
-    online_status, parseAndSaveLogprobs, processCommands, removeLastMessage, resolveClientToolHandoffLoop,
+    cleanUpMessage, deactivateSendButtons, dropLastMessage, extension_prompts,
+    getCurrentCharacter, hideStopButton, hideSwipeButtons,
+    online_status, processCommands, removeLastMessage, resolveClientToolHandoffLoop,
     saveReply, sendMessageAsUser, setGenerationProgress, setSendButtonState, showStopButton, storeSentMessage,
     StreamingProcessor, swipe, triggerAutoContinue, unblockGeneration, updateMessageBlock,
     updateMessageItemizedPromptButton, takePendingSettingsChanges, noteSettingsChangesSaved, settingsChangesConflicted,
@@ -25,7 +25,8 @@ import { generateGroupWrapper, is_group_generating, selected_group } from './gro
 import { t } from './i18n.js';
 import { user_avatar } from './personas.js';
 import { generatedTextFiltered, playMessageSound, power_user } from './power-user.js';
-import { extractReasoningFromData, extractReasoningSignatureFromData, PromptReasoning } from './reasoning.js';
+import { PromptReasoning } from './reasoning.js';
+import { saveLogprobsForActiveMessage } from './logprobs.js';
 import { reasoningOf } from './reasoning-block.js';
 import { continuedText as joinedOnto } from './continued-text.js';
 import { oai_settings } from './chat-completion-settings.js';
@@ -33,7 +34,7 @@ import { ToolManager } from './tool-calling.js';
 import { REPLY_NOT_SAVED_EVENT, REPLY_STORED_EVENT } from './tokenizer-notices.js';
 import { uuidv4 } from './utils.js';
 import { discardServerGeneration, stopServerGenerations, takeStreamStopResult } from './generation-stop.js';
-import { sendGeneration, settingsSavedOf, wholeReplyOf } from './generation-request.js';
+import { replyJson, sendGeneration, settingsSavedOf, wholeReplyOf } from './generation-request.js';
 import { getRequestHeaders } from './request-headers.js';
 import { newUi } from './new-ui-page.js';
 import { pageMacroContext } from './macros/engine/MacroEnvBuilder.js';
@@ -914,7 +915,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
     }
 
     /**
-     * @param {any} data
+     * @param {any} data a `WholeReply`, or what a tool call's resolution answered
      * @returns {Promise<String|{fromStream}|*|string|string|void|Awaited<*>|undefined>}
      * @throws {Error}
      */
@@ -925,18 +926,19 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             return data;
         }
 
+        /** @type {import('./generation-request.js').WholeReply} */
+        const whole = data;
         if (jsonSchema) {
             unblockGeneration(type);
-            return extractJsonFromData(data, { mainApi: connection, returnInvalidJson: jsonSchema.returnInvalid ?? false });
+            return replyJson(whole, { returnInvalidJson: jsonSchema.returnInvalid ?? false });
         }
 
-        let getMessage = extractMessageFromData(data, connection);
-        /** @type {import('./generation-request.js').ReplyAnswer | undefined} */
-        const reply = data.reply;
+        let getMessage = whole.generated?.text ?? '';
+        const reply = whole.reply;
         const finishedText = !isStoredNodeId(reply?.node_id) && typeof reply?.mes === 'string' ? reply.mes : null;
-        const title = extractTitleFromData(data, connection);
-        let reasoning = extractReasoningFromData(data, { mainApi: connection });
-        const reasoningSignature = extractReasoningSignatureFromData(data, { mainApi: connection });
+        const title = whole.generated?.title;
+        let reasoning = whole.generated?.reasoning ?? '';
+        const reasoningSignature = whole.generated?.signature ?? null;
         kobold_horde_model = title;
 
         const messageChunk = cleanUpMessage({
@@ -971,7 +973,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             const stored = isStoredNodeId(reply?.node_id) ? reply : null;
             ({ type, getMessage } = await saveReply({ type: type === 'continue' ? 'appendFinal' : type, getMessage, title, reasoning, reasoningSignature, reply: stored }));
 
-            parseAndSaveLogprobs(data, continuedText, connection);
+            saveLogprobsForActiveMessage(whole.generated?.logprobs ?? null, continuedText);
             if (stored) {
                 _stampAssistantNodeId(stored.node_id);
                 await showReplyLine(chat.length - 1, stored);
