@@ -25,6 +25,7 @@ import { LIMITS } from '@st/settings/protocol';
 import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { placesFor, writePlace } from './settings-places.js';
+import { reading } from '../engine/reads.js';
 
 
 /** @type {Map<string, Promise<void>>} */
@@ -402,6 +403,14 @@ async function open(directories, handle) {
     const bounded = new WeakMap();
 
     let writing = Promise.resolve();
+    /**
+     * Queues a write of the user's model after those queued before it. Each runs as a reading of its own begun at its
+     * turn, so what it reads of the store includes every write before it, whatever the caller's reading has seen.
+     * @template T
+     * @param {() => Promise<T>} write
+     * @returns {Promise<T>}
+     */
+    const queued = write => writing.then(() => reading(write));
     let latest = 0;
     let settled = 0;
     /** @type {import('./settings-documents.js').OpenSettingsDocument} */
@@ -430,7 +439,7 @@ async function open(directories, handle) {
             return writeAll(context, range, entries);
         },
         writeLevel(owner, change) {
-            const run = writing.then(async () => {
+            const run = queued(async () => {
                 const levels = structuredClone(current.statements.levels ?? {});
                 const level = levels[owner] ?? {};
                 for (const [group, ref] of Object.entries(change.bundles ?? {})) {
@@ -494,7 +503,7 @@ async function open(directories, handle) {
         async statePlace(place, change, options) {
             if (place.level === 'character') return document.writeLevel(/** @type {string} */ (place.id), change);
             if (place.level !== 'user') return writePlace(store, place, change, options);
-            const run = writing.then(async () => {
+            const run = queued(async () => {
                 const user = { ...current.user, bundles: { ...current.user.bundles }, overrides: { ...current.user.overrides } };
                 for (const [group, ref] of Object.entries(change.bundles ?? {})) {
                     if (ref === null) delete user.bundles[group];
@@ -519,7 +528,7 @@ async function open(directories, handle) {
             const nextSettings = structuredClone(next);
             document.settings = nextSettings;
             const mine = ++latest;
-            const run = writing.then(async () => {
+            const run = queued(async () => {
                 const bundles = await bundlesOf(lib, nextSettings, userConnections(current));
                 const was = new Map(selectedBundles(before).map(({ group, name }) => [group, name]));
                 const lengthsSet = new Set();
@@ -556,7 +565,7 @@ async function open(directories, handle) {
             return run;
         },
         booksChanged(change) {
-            const run = writing.then(async () => {
+            const run = queued(async () => {
                 const result = await change();
                 const user = result.choosers.filter(c => c.type === TYPE.user && c.key === handle);
                 const personas = result.choosers.filter(c => c.type === TYPE.persona);

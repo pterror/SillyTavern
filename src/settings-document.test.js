@@ -472,6 +472,33 @@ test('a setting the page states by name is kept when the page saves the object h
     assert.equal(document.resolve([], ['power_user.play_message_sound'])['power_user.play_message_sound'].value, true);
 });
 
+test('a statement made in a reading that began before another one keeps both', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { reading } = await import('../engine/reads.js');
+    const { userStore } = await import('./user-stores.js');
+    const { TYPE } = await import('./library-codes.js');
+    const directories = seedUser('stated-in-reading');
+    await openSettingsDocument(directories, 'stated-in-reading');
+    const document = settingsDocumentOf(directories);
+    const where = { actor: null, line: null, session: null, device: null, avatar: null, groupId: null };
+    const { lib } = await userStore(directories, 'stated-in-reading');
+    /** @type {() => void} */
+    let otherStated = () => {};
+    const stated = new Promise(resolve => { otherStated = () => resolve(undefined); });
+    const opening = reading(async () => {
+        await lib.entity(TYPE.user, 'stated-in-reading');
+        await stated;
+        await document.state([], 'active_character', 'a.png', where);
+    });
+    await document.state([], 'power_user.play_message_sound', true, where);
+    otherStated();
+    await opening;
+    await reopen(directories, 'stated-in-reading');
+    const values = settingsDocumentOf(directories).resolve([], ['power_user.play_message_sound', 'active_character']);
+    assert.equal(values['power_user.play_message_sound'].value, true);
+    assert.equal(values.active_character.value, 'a.png');
+});
+
 test('imports upstream books before converting upstream settings', async () => {
     const { userStore } = await import('./user-stores.js');
     const { UPSTREAM_CHAR_LORE_META, upstreamImportPending } = await import('./upstream-import.js');
