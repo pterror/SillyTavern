@@ -1,3 +1,5 @@
+import { randomUuid } from './random-uuid.js';
+
 const DEVICE_KEY = 'st:device';
 
 /** @type {string | null} */
@@ -13,9 +15,9 @@ export function deviceId() {
         const stored = globalThis.localStorage.getItem(DEVICE_KEY);
         if (stored) return stored;
     } catch {
-        return inMemory ??= globalThis.crypto.randomUUID();
+        return inMemory ??= randomUuid();
     }
-    const made = inMemory ?? globalThis.crypto.randomUUID();
+    const made = inMemory ?? randomUuid();
     inMemory = made;
     try {
         globalThis.localStorage.setItem(DEVICE_KEY, made);
@@ -43,7 +45,7 @@ export function useDevice(id) {
  * @returns {string} its id
  */
 export function newDevice() {
-    const made = globalThis.crypto.randomUUID();
+    const made = randomUuid();
     useDevice(made);
     return made;
 }
