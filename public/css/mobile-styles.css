@@ -229,6 +229,9 @@
         align-content: start;
         max-width: unset;
     }
+    dialog.swipes {
+        width: calc(100dvw - 32px);
+    }
     #top-settings-holder,
     #top-bar {
         position: fixed;
@@ -612,6 +615,9 @@ body.forceMobileView #select_chat_popup {
         height: min-content;
         align-content: start;
         max-width: unset;
+    }
+body.forceMobileView dialog.swipes {
+        width: calc(100dvw - 32px);
     }
 body.forceMobileView #top-settings-holder,
 body.forceMobileView #top-bar {
