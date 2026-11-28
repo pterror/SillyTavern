@@ -51,7 +51,7 @@ async function holdResponses(page, pattern) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const swipeDone = page => expect.poll(() => page.evaluate(async () => (await import('/script.js')).swipeState)).toBe('none');
+const swipeDone = page => expect.poll(() => page.evaluate(async () => (await import('/script.js')).swipeState === 'none' && !(await import('/scripts/node-navigation.js')).movesUnconfirmed())).toBe(true);
 
 /** @param {import('@playwright/test').Page} page */
 const boxText = page => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText());
@@ -84,6 +84,56 @@ test.describe('immediate chat moves', () => {
         expect((await generate).postDataJSON().user_message?.mes).toBe('pressed text');
         await expect(page.locator('#chat .last_mes .mes_text')).toContainText('Mock reply', { timeout: 30000 });
         expect(await boxText(page)).toBe('typed after');
+    });
+
+    test('shows a swipe in the frame of the key press, while its answer is on the way', async ({ page }) => {
+        test.setTimeout(90000);
+        await page.addInitScript(() => {
+            // Before the page's own listeners, which may stop the key there
+            window.addEventListener('keydown', event => {
+                // @ts-ignore
+                if (event.key === 'ArrowLeft') window.leftPressedAt = performance.now();
+            }, { capture: true });
+        });
+        const { avatar, first } = await twoSwipes(page, mock.url);
+        await page.evaluate(async () => (await import('/script.js')).setAnimationDuration(0));
+        await expect.poll(() => page.evaluate(async (avatar) => {
+            const { nearSibling } = await import('/scripts/near-siblings.js');
+            // @ts-ignore
+            return nearSibling({ avatar_url: avatar }, stTest.context().chat.at(-1), 'before')?.[0]?.mes ?? null;
+        }, avatar)).toBe('first reply');
+        const held = await holdResponses(page, '**/api/chats/message/select');
+        await chatBox(page).click();
+        await page.evaluate(() => {
+            // @ts-ignore
+            window.swipeShown = new Promise(resolve => {
+                let frames = 0;
+                const look = () => {
+                    // @ts-ignore
+                    const pressed = window.leftPressedAt;
+                    if (pressed !== undefined) {
+                        frames++;
+                        if (document.querySelector('#chat .last_mes .mes_text')?.textContent?.trim() === 'first reply') {
+                            resolve({ frames, ms: performance.now() - pressed });
+                            return;
+                        }
+                    }
+                    requestAnimationFrame(look);
+                };
+                requestAnimationFrame(look);
+            });
+        });
+        await page.keyboard.press('ArrowLeft');
+        // @ts-ignore
+        const shown = await page.evaluate(() => window.swipeShown);
+        console.log(`a swipe shows ${shown.ms.toFixed(1)}ms after its key press, in frame ${shown.frames}`);
+        expect(held.arrived).toBe(true);
+        expect(shown.frames).toBe(1);
+
+        held.respond('continue');
+        await swipeDone(page);
+        await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('first reply');
+        expect(await page.evaluate(() => stTest.context().chat.at(-1).node_id)).toBe(first);
     });
 
     test('undoes a rejected swipe with a notice and keeps the typing', async ({ page }) => {

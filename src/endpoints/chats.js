@@ -1025,6 +1025,44 @@ async function cardGreetingReached(request, response, chat) {
     return { ok: true, ...shaped, message, messages: [], ...await chatEndFields(response, chat), ...firstMessage };
 }
 
+/**
+ * @param {unknown} given a page's name for a message: `{ node_id }` for a stored one, `{ greeting_id, avatar }` for a
+ *   card greeting no stored opening holds
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @returns {Promise<{ node_id: string } | { greeting: import('../chat-engine.js').GreetingRef } | null>}
+ */
+async function messageNamed(given, chat) {
+    const g = /** @type {Record<string, unknown> | null} */ (given && typeof given === 'object' ? given : null);
+    if (typeof g?.node_id === 'string' && g.node_id !== '') return { node_id: g.node_id };
+    if (!Number.isInteger(g?.greeting_id) || typeof g?.avatar !== 'string' || g.avatar === '') return null;
+    const [card] = await chat.store.lib.ids(TYPE.character, [g.avatar]);
+    return card === null ? null : { greeting: { card, id: /** @type {number} */ (g.greeting_id) } };
+}
+
+/**
+ * The siblings beside each message named (`of`, as `messageNamed` takes them), as a left or right move would show them
+ * (`ChatEngine.nearSiblings`), in the order named; null for one the chat doesn't have
+ */
+router.post('/near-siblings', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        if (!Array.isArray(request.body.of)) return response.status(400).send({ error: 'of is required' });
+        const chat = await chatOf(request);
+        if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
+        const named = await Promise.all(request.body.of.slice(0, 1000).map((/** @type {unknown} */ given) => messageNamed(given, chat)));
+        const found = await chat.store.chats.nearSiblings({ tree: chat.tree, of: /** @type {any[]} */ (named.filter(n => n !== null)), actor: chat.session.reader() });
+        let at = 0;
+        const near = named.map(n => (n === null ? null : found[at++]));
+        const lines = near.flatMap(sides => (sides ? [sides.before, sides.after] : [])).filter(line => line !== null);
+        const messages = lines.flatMap(line => line.filter(m => typeof m.node_id === 'string'));
+        const swipes = lines.flatMap(line => line.filter(m => typeof m.node_id !== 'string'));
+        const shaped = await shapeSent(request, chat, { messages, swipes });
+        return response.send({ ok: true, near, ...shaped, links: await chatLinks(request.user.directories, chat, messages) });
+    } catch (error) {
+        console.error('Error reading the siblings beside messages:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
 router.post('/message/select', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const named = String(request.body.node_id || '');

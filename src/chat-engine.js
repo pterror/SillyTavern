@@ -3529,6 +3529,68 @@ export class ChatEngine {
     }
 
     /**
+     * A message's place among its siblings (`siblingAt`'s places)
+     * @param {bigint} tree
+     * @param {{ node_id: string } | { greeting: GreetingRef }} of a stored message, or a card greeting no stored opening
+     *   holds
+     * @returns {Promise<{ parent: string | null, index: number, count: number } | null>} null when it is none of the tree's
+     */
+    async placeOf(tree, of) {
+        if ('node_id' in of) {
+            const s = await this.messageOf(tree, of.node_id);
+            if (!s) return null;
+            const [place] = await this.siblingPlaces(tree, [s.id]);
+            return { parent: s.parent === null ? null : (await this.externalIds([s.parent]))[0], ...place };
+        }
+        const { card, segments, places } = await this.openingSegments(tree);
+        const k = ChatEngine.greetingAt(card, of.greeting);
+        const at = k < 0 ? -1 : segments.findIndex(seg => seg.card === k && places.slot(seg) === 1);
+        return at < 0 ? null : { parent: null, index: places.starts[at], count: places.total };
+    }
+
+    /**
+     * The siblings beside each message, each as the page would show it gone to (`goTo`): the sibling, and under it the
+     * line that ended there most recently. Before is the previous one, or for the first the last, as the left arrow goes
+     * round; after is the next one.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of as `placeOf` takes them
+     * @param {Actor} p.actor
+     * @returns {Promise<({ before: Record<string, any>[] | null, after: Record<string, any>[] | null } | null)[]>} null for
+     *   a message that is none of the tree's; a card greeting no stored opening holds is the opening the session would
+     *   show, with its `greeting`
+     */
+    async nearSiblings({ tree, of, actor }) {
+        const { user, session } = await this.knownActorIds(actor);
+        const near = [];
+        for (const one of of) {
+            const place = await this.placeOf(tree, one);
+            if (place === null) {
+                near.push(null);
+                continue;
+            }
+            /** @param {number | null} index */
+            const lineAt = async (index) => {
+                if (index === null || index === place.index) return null;
+                const there = await this.siblingAt({ tree, parent: place.parent, index });
+                if (there === null) return null;
+                if ('greeting' in there) {
+                    const { swipes } = await this.firstMessageSwipes({ tree, actor, range: { offset: index, limit: 1 } });
+                    return swipes.length ? [{ ...swipes[0], sibling_index: index, sibling_count: place.count }] : null;
+                }
+                const end = await this.store.chatQuery('branchEnd', { tree, at: there.id, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+                const path = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: end }));
+                return (await this.sent(tree, path.slice(path.indexOf(there.id)))).messages;
+            };
+            near.push({
+                before: await lineAt(place.index === 0 ? place.count - 1 : place.index - 1),
+                after: await lineAt(place.index + 1 < place.count ? place.index + 1 : null),
+            });
+        }
+        return near;
+    }
+
+    /**
      * Moves the tab to the message at a place among its siblings (`siblingAt`): a stored one as `goTo` does, a card
      * greeting no stored opening holds as the tab's choice of greeting.
      * @param {object} p
@@ -3566,6 +3628,17 @@ export class ChatEngine {
             if (atId === null) return null;
         }
         const ids = atId === null ? [] : await this.store.chatQuery('path', { tree, at: atId });
+        const { messages, all } = await this.sent(tree, ids);
+        return { messages, metadata: await this.metadata(tree, atId, session), node_id: atId === null ? null : this.externalId(/** @type {any} */ (all.get(atId))) };
+    }
+
+    /**
+     * Messages of a line as the page is sent them: each with its id, its place among its siblings and what it derives
+     * (bookmarks made at it, whether it has an itemized prompt)
+     * @param {bigint} tree
+     * @param {bigint[]} ids
+     */
+    async sent(tree, ids) {
         const all = await this.stored(ids);
         const decodedList = await this.decoded(ids.map(id => all.get(id)));
         const decoded = new Map(ids.map((id, i) => [id, decodedList[i]]));
@@ -3589,7 +3662,7 @@ export class ChatEngine {
             if (s.itemized) msg.extra = { ...(msg.extra && typeof msg.extra === 'object' ? msg.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
             messages.push(msg);
         }
-        return { messages, metadata: await this.metadata(tree, atId, session), node_id: atId === null ? null : this.externalId(/** @type {any} */ (all.get(atId))) };
+        return { messages, all };
     }
 }
 

@@ -80,6 +80,7 @@ import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from 
 import { eventSource, event_types } from './events.js';
 import { groupTagFilterUi, groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, inlineTagView, applyTagsOnCharacterSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
 import { _setChatIntegrity, takeFirstMessage, takeSiblingPlace } from './chat-store.js';
+import { forgetNearSiblings } from './near-siblings.js';
 import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filters.js';
 import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
@@ -421,6 +422,7 @@ export async function openGroupConversation(groupId, { goTo, reload = false, ope
     const data = Array.isArray(openedChat.messages) ? openedChat.messages : [];
     const metadata = openedChat.chat_metadata ?? {};
 
+    forgetNearSiblings({ group_id: groupId });
     chat.splice(0, chat.length, ...data.map(takeSiblingPlace));
     chat.forEach(ensureMessageMediaIsArray);
     removeMessageElements();

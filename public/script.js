@@ -311,7 +311,8 @@ export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFi
 import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacroScope, chatMacroScope, cancelDebouncedMetadataSave } from './scripts/metadata-store.js';
 export { openChatMacroScope };
 export { saveMetadata };
-import { switchToNode, goToSibling, siblingNodeIdAt } from './scripts/node-navigation.js';
+import { switchToNode, goToSibling, siblingNodeIdAt, showChanged, movesUnconfirmed, lineSentFrom } from './scripts/node-navigation.js';
+import { forgetNearSiblings, holdNearSiblings, nearSibling } from './scripts/near-siblings.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -2110,7 +2111,7 @@ export async function requestTextareaSend(source) {
         if (source === 'button') cancelQueuedSend();
         return;
     }
-    const inGap = (userInputGenerateMutex.isBusy && !isGenerating() || swipeState === SWIPE_STATE.SWIPING) && $('#send_but').is(':visible');
+    const inGap = (userInputGenerateMutex.isBusy && !isGenerating() || swipeState === SWIPE_STATE.SWIPING || movesUnconfirmed()) && $('#send_but').is(':visible');
     if (!inGap) {
         await userInputGenerateMutex.update();
         return;
@@ -2119,7 +2120,7 @@ export async function requestTextareaSend(source) {
         chat: JSON.stringify(getCurrentChatContext()),
         pressed: takeChatBoxText(),
         timer: setInterval(() => {
-            const idle = !userInputGenerateMutex.isBusy && !isGenerating() && swipeState === SWIPE_STATE.NONE && !isExecutingCommandsFromChatInput;
+            const idle = !userInputGenerateMutex.isBusy && !isGenerating() && swipeState === SWIPE_STATE.NONE && !movesUnconfirmed() && !isExecutingCommandsFromChatInput;
             if (!idle || !queuedSend) return;
             const { pressed } = queuedSend;
             clearQueuedSend();
@@ -5407,6 +5408,7 @@ async function openCharacterConversation({ goTo, fresh = false, opened = null } 
 
     setChatMetadata(openedChat.chat_metadata ?? {});
     _resetMetadataSaveSnapshot();
+    forgetNearSiblings({ avatar_url: getCurrentCharacter().avatar });
     chat.splice(0, chat.length, ...openedChat.messages.map(takeSiblingPlace));
     chat.forEach(ensureMessageMediaIsArray);
     _snapshotMessages();
@@ -6398,11 +6400,12 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
 async function leaveDraftSibling(mesId) {
     const message = chat[mesId];
     if (!isDraftSibling(message)) return false;
-    if (!await goToSibling(mesId, { index: siblingsOf(message).index - 1 })) return false;
-    await redisplayChat({ startIndex: mesId });
-    updateViewMessageIds();
-    return true;
+    const left = draftedFrom.get(message);
+    return goToSibling(mesId, { index: siblingsOf(message).index - 1 }, left ? { shown: { line: left } } : {});
 }
+
+/** @type {WeakMap<ChatMessage, import('./scripts/near-siblings.js').NearLine>} each new sibling being written, the line the page showed from its place before */
+const draftedFrom = new WeakMap();
 
 /**
  * Sends message `mesId`, a new sibling written on the page: a user message is stored with the reply generated to it,
@@ -7424,6 +7427,7 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
         }
         refreshFirstMessageActions($(div), messageId);
     });
+    void holdNearSiblings(currentChatOwner());
 }
 /**
  * This function is misleadingly named. It allows generation then refreshes the swipe buttons and counters.
@@ -8944,7 +8948,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         /**
-         * Slides the message out, shows what `change` leaves from it down, and slides that in.
+         * Slides the message out, lets `change` show what it leaves from it down, and slides that in.
          * @param {() => Promise<boolean>} change
          * @returns {Promise<boolean>} what `change` returned
          */
@@ -8952,13 +8956,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
             const wasAtBottom = isChatAtBottom();
             const changed = await change();
-            if (changed) {
-                addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
-                await redisplayChat({ startIndex: mesId + 1 });
-                if (chat.length === mesId + 1) chatElement.children('.mes').filter(`[mesid="${mesId}"]`).addClass('last_mes');
-                updateViewMessageIds();
-                thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-            }
+            if (changed) thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
             const pinned = wasAtBottom ? getMessageBottomHeight() : null;
             if (pinned !== null) chatElement.scrollTop(pinned);
             if (changed) await eventSource.emit(event_types.MESSAGE_SWIPED, mesId);
@@ -8974,6 +8972,17 @@ export async function swipe(event, direction, { source, repeated, message = chat
         const goTo = (sibling) => slide(() => goToSibling(mesId, sibling));
 
         /**
+         * Goes to the sibling on `side`: at once when the page holds it (`nearSibling`).
+         * @param {import('./scripts/near-siblings.js').Side} side
+         */
+        const goBeside = (side) => slide(() => {
+            const index = side === 'after' ? place.index + 1 : place.index === 0 ? place.count - 1 : place.index - 1;
+            const owner = currentChatOwner();
+            const line = place.draft ? draftedFrom.get(chat[mesId]) : owner ? nearSibling(owner, chat[mesId], side) : undefined;
+            return goToSibling(mesId, { index }, line ? { shown: place.draft ? { line } : { line, side } } : {});
+        });
+
+        /**
          * A new reply in the message's place, generated from its parent; the page shows the line it ends. When none
          * comes, the page goes back to the message.
          */
@@ -8987,6 +8996,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 showLineFrom(mesId, [{ ...chat[mesId], mes: '', extra: {}, gen_started: undefined, gen_finished: undefined, node_id: undefined }]);
                 placeAmongSiblings(mesId, { index: place.count, count: place.count + 1 });
                 beginSwipeReply(mesId, swipedFrom);
+                showChanged(mesId);
                 return true;
             });
             thisMesDiv.find('.mes_text').html('...');
@@ -9002,11 +9012,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             }
             const reply = chat[mesId];
             if (reply && !isStoredNodeId(reply.node_id) && typeof reply.extra?.reply_not_saved !== 'string') {
-                if (await goToSibling(mesId, { node_id: swipedFrom })) {
-                    addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
-                    await redisplayChat({ startIndex: mesId + 1 });
-                    updateViewMessageIds();
-                }
+                await goToSibling(mesId, { node_id: swipedFrom });
             }
             await updateSwipeCounter(mesId);
         }
@@ -9029,9 +9035,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 ...(typeof message.persona === 'string' ? { persona: message.persona } : {}),
             };
             const drafted = await slide(async () => {
-                if (parent !== null && !await goToSibling(mesId - 1, { node_id: parent })) return false;
+                const left = lineSentFrom(mesId);
                 showLineFrom(mesId, [draft]);
                 placeAmongSiblings(mesId, { index: place.count, count: place.count + 1, draft: true });
+                draftedFrom.set(chat[mesId], left);
+                showChanged(mesId);
                 return true;
             });
             if (drafted) await messageEdit(mesId);
@@ -9052,11 +9060,11 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
         if (direction === SWIPE_DIRECTION.LEFT) {
             if (place.count <= 1 || (source === SWIPE_SOURCE.KEYBOARD && repeated && place.index === 0)) await shake();
-            else await goTo({ index: place.index === 0 ? place.count - 1 : place.index - 1 });
+            else await goBeside('before');
             return;
         }
         if (place.index + 1 < place.count) {
-            await goTo({ index: place.index + 1 });
+            await goBeside('after');
             return;
         }
         const message = chat[mesId];
