@@ -948,6 +948,9 @@ export class ChatEngine {
     }
 
     /**
+     * A new session with `from`'s history up to `length`, at its entry `cursor`: the place a tab sharing `from` was
+     * at. A place `from`'s history doesn't hold (the tab's record of it is from elsewhere or out of date) is taken as
+     * `from`'s own.
      * @param {object} p
      * @param {string} p.from
      * @param {number} p.length
@@ -960,10 +963,13 @@ export class ChatEngine {
         return this.serialized(`session:${from}`, async () => {
             const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [from] });
             if (state === null || state === 'deleted') return { ok: false, reason: 'unknown session' };
+            const [source] = await this.store.chatQuery('sessions', { ids: [state.id] });
+            const held = source?.length ?? 0;
+            const at = cursor > 0 && cursor <= length && length <= held ? { length, cursor } : { length: held, cursor: source?.cursor ?? held };
             const records = [];
             const ids = await this.actorIds({ user, session }, records);
             const sid = /** @type {bigint} */ (ids.session);
-            if (length > 0) records.push({ kind: 'sessionFork', session: sid, from: state.id, user: ids.user, length, cursor, time: this.now() });
+            if (at.length > 0) records.push({ kind: 'sessionFork', session: sid, from: state.id, user: ids.user, ...at, time: this.now() });
             await this.store.commit(records);
             return { ok: true, session };
         });

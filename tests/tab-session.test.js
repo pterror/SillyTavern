@@ -155,6 +155,25 @@ describe('tab session', () => {
         expect(ourLocks).toEqual(['st-session:fork-of-s3']);
     });
 
+    test('loads with a session of its own when the fork fails', async () => {
+        globalThis.sessionStorage.setItem('st:tab-session', 's5');
+        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 5, cursor: 4 }));
+        othersLocks = ['st-session:s5'];
+        globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+        const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const tab = await load();
+        const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
+        await tick();
+        await tick();
+        const own = lastStream().url.searchParams.get('session');
+        expect(own).not.toBeNull();
+        expect(own).not.toBe('s5');
+        lastStream().send({ type: 'session', session: own, held: false, position: null });
+        await ready;
+        expect(tab.sessionHeaderValue()).toBe(own);
+        error.mockRestore();
+    });
+
     test('forks a restored tab whose session was taken', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's4');
         globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));

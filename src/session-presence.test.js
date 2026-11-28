@@ -104,4 +104,22 @@ for (const kind of ['native', 'wasm']) {
             await store.close();
         }
     });
+
+    test(`forks a position its source doesn't hold at the source's own place (${kind})`, async () => {
+        const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
+        const store = await engine.Store.open(path.join(root, `fork-stale-${kind}`));
+        try {
+            const chats = await ChatEngine.open(store, people);
+            const actor = { user, session: S1 };
+            const [, b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a'), say('b')], actor })).node_ids;
+            for (const position of [{ length: 9, cursor: 9 }, { length: 2, cursor: 0 }, { length: 2, cursor: 3 }]) {
+                const forked = /** @type {any} */ (await chats.forkSession({ from: S1, ...position, user }));
+                assert.equal(forked.ok, true, JSON.stringify(position));
+                assert.deepEqual(await chats.sessionPosition(forked.session), { length: 2, cursor: 2 });
+                assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: b });
+            }
+        } finally {
+            await store.close();
+        }
+    });
 }
