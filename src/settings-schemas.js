@@ -28,6 +28,7 @@ const SCHEMAS = Object.freeze({
     'power_user.confirm_message_delete': Object.freeze({ default: true }),
     'power_user.gestures': Object.freeze({ default: true }),
     'power_user.auto_scroll_chat_to_bottom': Object.freeze({ default: true }),
+    'power_user.show_group_chat_queue': Object.freeze({ default: false }),
     'power_user.auto_continue': Object.freeze({ combine: 'merge', default: Object.freeze({ enabled: false, allow_chat_completions: false, target_length: 400 }) }),
     'power_user.auto_swipe': Object.freeze({ default: false }),
     'power_user.auto_swipe_minimum_length': Object.freeze({ default: 0 }),

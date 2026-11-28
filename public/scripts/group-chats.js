@@ -23,7 +23,7 @@ import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer, bringChatForward } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
-import { externalMediaForbidden, power_user, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
+import { externalMediaForbidden, power_user, showsGroupChatQueue, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getRandomSortSeed } from './random-sort.js';
 import { characterRepository, buildCharacterQuery } from './character-repository.js';
@@ -802,7 +802,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
         groupChatQueueOrder = new Map();
 
-        if (power_user.show_group_chat_queue) {
+        if (showsGroupChatQueue()) {
             for (let i = 0; i < activatedMembers.length; ++i) {
                 groupChatQueueOrder.set(activatedMembers[i], i + 1);
             }
@@ -813,7 +813,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             deactivateSendButtons();
             setCharacterId(avatar);
             setCharacterName(charactersStore.get(avatar).name);
-            if (power_user.show_group_chat_queue) {
+            if (showsGroupChatQueue()) {
                 printGroupMembers();
             }
 
@@ -829,7 +829,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                     messageChunk = textResult?.messageChunk;
                 }
             }
-            if (power_user.show_group_chat_queue) {
+            if (showsGroupChatQueue()) {
                 groupChatQueueOrder.delete(avatar);
                 groupChatQueueOrder.forEach((value, key, map) => map.set(key, value - 1));
             }
@@ -838,7 +838,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         is_group_generating = false;
         setSendButtonState(false);
         setCharacterId(undefined);
-        if (power_user.show_group_chat_queue) {
+        if (showsGroupChatQueue()) {
             groupChatQueueOrder = new Map();
             printGroupMembers();
         }
