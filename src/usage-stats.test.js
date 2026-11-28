@@ -110,7 +110,7 @@ async function run() {
         /** @type {any[]} */
         const pushed = [];
         let arrived = () => {};
-        const detach = ui.attach(user, SESSION, push => {
+        const detach = ui.attach(user, SESSION, null, push => {
             pushed.push(...push.views.filter(frame => frame.key === VIEW));
             arrived();
         });

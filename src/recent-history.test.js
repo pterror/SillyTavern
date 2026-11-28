@@ -102,7 +102,7 @@ try {
         /** @type {any[]} */
         const pushed = [];
         let arrived = () => {};
-        const detach = ui.attach({ handle: 'default-user', directories }, SESSION, push => {
+        const detach = ui.attach({ handle: 'default-user', directories }, SESSION, null, push => {
             pushed.push(...push.views.filter(frame => frame.key === VIEW));
             arrived();
         });
