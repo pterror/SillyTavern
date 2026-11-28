@@ -219,6 +219,8 @@ export function observeSessionHeaders(scope = globalThis) {
 }
 
 /**
+ * Moves the tab to a fork of `from`, kept at the tab's place; when there is none to make or making it fails, to a new
+ * session of its own. It never throws, so a tab whose session is held elsewhere always loads.
  * @param {string} from
  * @param {boolean} [newToken]
  */
@@ -232,10 +234,9 @@ async function forkFrom(from, newToken = false) {
             body: JSON.stringify({ from, length, cursor }),
         });
         if (response.ok) session = (await response.json()).session ?? null;
-        else if (response.status !== 404) throw new Error(`The session fork answered ${response.status}`);
+        else if (response.status !== 404) console.error(`Forking the tab's session answered ${response.status}; the tab starts a session of its own.`);
     } catch (err) {
-        console.error('Forking the tab\'s session failed:', err);
-        throw err;
+        console.error('Forking the tab\'s session failed; the tab starts a session of its own:', err);
     }
     if (newToken) mintToken();
     if (session === null) {

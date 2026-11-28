@@ -1480,7 +1480,7 @@ router.post('/session/fork', async function (request, response) {
     try {
         const { from, length, cursor } = request.body ?? {};
         const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
-        if (typeof from !== 'string' || !FORK_SESSION_KEY.test(from) || !count(length) || !count(cursor) || (length > 0) !== (cursor > 0) || cursor > length) {
+        if (typeof from !== 'string' || !FORK_SESSION_KEY.test(from) || !count(length) || !count(cursor)) {
             return response.status(400).send({ error: 'invalid fork' });
         }
         const store = await requestStore(request);
