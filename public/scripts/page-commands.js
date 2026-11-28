@@ -25,7 +25,7 @@ import { formatTextarea } from './input-md-formatting.js';
 import { t } from './i18n.js';
 import { newUi } from './new-ui-page.js';
 import { Popup } from './popup.js';
-import { confirmsDelete, power_user } from './power-user.js';
+import { confirmsDelete, markdownHotkeys } from './power-user.js';
 import { accountStorage } from './util/AccountStorage.js';
 
 /** @typedef {import('/ui/entry.js').Command} Command */
@@ -209,7 +209,7 @@ function focusedTextarea() {
 function formatCommands() {
     const category = t`Formatting`;
     return FORMAT_KEYS.map(key => {
-        const allowed = () => !key.hotkeys || power_user.enable_md_hotkeys === true;
+        const allowed = () => !key.hotkeys || markdownHotkeys();
         return {
             id: formatCommandId(key.id),
             label: key.label(t),

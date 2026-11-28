@@ -34,6 +34,8 @@ const SCHEMAS = Object.freeze({
     'power_user.image_overswipe': Object.freeze({ default: 'generate' }),
     'power_user.relaxed_api_urls': Object.freeze({ default: false }),
     'power_user.enable_auto_select_input': Object.freeze({ default: false }),
+    'power_user.enable_md_hotkeys': Object.freeze({ default: false }),
+    'power_user.hotkey_overlay': Object.freeze({ default: true }),
     'power_user.auto_continue': Object.freeze({ combine: 'merge', default: Object.freeze({ enabled: false, allow_chat_completions: false, target_length: 400 }) }),
     'power_user.auto_swipe': Object.freeze({ default: false }),
     'power_user.auto_swipe_minimum_length': Object.freeze({ default: 0 }),

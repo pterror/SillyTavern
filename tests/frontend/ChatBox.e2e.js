@@ -107,8 +107,7 @@ test.describe('chat box', () => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.enable_md_hotkeys = true;
+            (await import('/scripts/view-state.js')).setViewState('power_user.enable_md_hotkeys', true);
         });
         await chatBox(page).click();
         await page.keyboard.type('loud');

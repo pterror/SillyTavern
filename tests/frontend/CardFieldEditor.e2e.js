@@ -118,8 +118,7 @@ test.describe('card field editor', () => {
         await createAndOpen(page, { personality: 'kind' });
         await openInfoTab(page, 'personality');
         const setKeys = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.enable_md_hotkeys = on;
+            (await import('/scripts/view-state.js')).setViewState('power_user.enable_md_hotkeys', on);
         }, on);
         await setKeys(true);
         await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
