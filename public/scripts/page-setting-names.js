@@ -32,4 +32,7 @@ const CONFIRM_DELETE = Object.freeze(['power_user.confirm_message_delete']);
 /** Whether swiping on the chat swipes its last message. */
 const GESTURES = Object.freeze(['power_user.gestures']);
 
-export const PAGE_SETTINGS = Object.freeze([...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether the chat scrolls to its end as messages arrive. */
+const AUTO_SCROLL = Object.freeze(['power_user.auto_scroll_chat_to_bottom']);
+
+export const PAGE_SETTINGS = Object.freeze([...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
