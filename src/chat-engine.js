@@ -3561,18 +3561,85 @@ export class ChatEngine {
     }
 
     /**
-     * The siblings beside each message (`besideIndex`), each as the page would show it gone to (`goTo`): the sibling,
-     * and under it the line that ended there most recently.
+     * Each message's siblings, itself among them, in their order, as the page is sent them (`sent`); a card greeting no
+     * stored opening holds as the opening the session would show, with its `greeting`
      * @param {object} p
      * @param {bigint} p.tree
      * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of as `placeOf` takes them
      * @param {Actor} p.actor
-     * @returns {Promise<({ before: Record<string, any>[] | null, after: Record<string, any>[] | null } | null)[]>} null for
-     *   a message that is none of the tree's; a card greeting no stored opening holds is the opening the session would
-     *   show, with its `greeting`
+     * @returns {Promise<(Record<string, any>[] | null)[]>} null for a message that is none of the tree's
+     */
+    async siblingsOf({ tree, of, actor }) {
+        const lists = [];
+        for (const one of of) {
+            const place = await this.placeOf(tree, one);
+            lists.push(place === null ? null : await this.siblingList(tree, place, actor));
+        }
+        return lists;
+    }
+
+    /**
+     * @param {bigint} tree
+     * @param {{ parent: string | null, count: number }} place a message's (`placeOf`)
+     * @param {Actor} actor
+     * @returns {Promise<Record<string, any>[]>} the messages at that place, as `siblingsOf` gives them
+     */
+    async siblingList(tree, place, actor) {
+        if (place.parent !== null) {
+            const s = await this.messageOf(tree, place.parent);
+            if (!s) return [];
+            const page = await this.store.chatQuery('children', { tree, parent: s.id, from: 1, limit: place.count });
+            return (await this.sent(tree, page.ids)).messages;
+        }
+        const { swipes } = await this.firstMessageSwipes({ tree, actor, range: { offset: 0, limit: place.count } });
+        const storedIds = await this.messageIds(swipes.flatMap(entry => (typeof entry.node_id === 'string' ? [entry.node_id] : [])));
+        const stored = (await this.sent(tree, /** @type {bigint[]} */ (storedIds.filter(id => id !== null)))).messages;
+        const byId = new Map(stored.map(m => [m.node_id, m]));
+        return swipes.map((entry, index) => byId.get(entry.node_id) ?? { ...entry, sibling_index: index, sibling_count: swipes.length });
+    }
+
+    /**
+     * The line under each message, as a move there shows it (`goTo`): the message, and below it the line that ended there
+     * most recently
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of as `placeOf` takes them
+     * @param {Actor} p.actor
+     * @returns {Promise<(Record<string, any>[] | null)[]>} null for a message that is none of the tree's; a card greeting no
+     *   stored opening holds is the opening the session would show, with its `greeting`
+     */
+    async linesUnder({ tree, of, actor }) {
+        const { user, session } = await this.knownActorIds(actor);
+        const lines = [];
+        for (const one of of) {
+            if ('greeting' in one) {
+                const place = await this.placeOf(tree, one);
+                const { swipes } = place === null ? { swipes: [] } : await this.firstMessageSwipes({ tree, actor, range: { offset: place.index, limit: 1 } });
+                lines.push(place !== null && swipes.length ? [{ ...swipes[0], sibling_index: place.index, sibling_count: place.count }] : null);
+                continue;
+            }
+            const s = await this.messageOf(tree, one.node_id);
+            if (!s) {
+                lines.push(null);
+                continue;
+            }
+            const end = await this.store.chatQuery('branchEnd', { tree, at: s.id, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+            const path = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: end }));
+            lines.push((await this.sent(tree, path.slice(path.indexOf(s.id)))).messages);
+        }
+        return lines;
+    }
+
+    /**
+     * Each message's siblings (`siblingsOf`), with the lines under those beside it (`besideIndex`, `linesUnder`)
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of as `placeOf` takes them
+     * @param {Actor} p.actor
+     * @returns {Promise<({ siblings: Record<string, any>[], before: Record<string, any>[] | null, after: Record<string, any>[] | null } | null)[]>}
+     *   null for a message that is none of the tree's
      */
     async nearSiblings({ tree, of, actor }) {
-        const { user, session } = await this.knownActorIds(actor);
         const near = [];
         for (const one of of) {
             const place = await this.placeOf(tree, one);
@@ -3580,20 +3647,15 @@ export class ChatEngine {
                 near.push(null);
                 continue;
             }
-            /** @param {number | null} index */
-            const lineAt = async (index) => {
-                if (index === null) return null;
-                const there = await this.siblingAt({ tree, parent: place.parent, index });
-                if (there === null) return null;
-                if ('greeting' in there) {
-                    const { swipes } = await this.firstMessageSwipes({ tree, actor, range: { offset: index, limit: 1 } });
-                    return swipes.length ? [{ ...swipes[0], sibling_index: index, sibling_count: place.count }] : null;
-                }
-                const end = await this.store.chatQuery('branchEnd', { tree, at: there.id, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
-                const path = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: end }));
-                return (await this.sent(tree, path.slice(path.indexOf(there.id)))).messages;
+            const siblings = await this.siblingList(tree, place, actor);
+            /** @param {'before' | 'after'} side */
+            const lineBeside = async (side) => {
+                const index = besideIndex(place, side);
+                const there = index === null ? undefined : siblings[index];
+                if (there === undefined) return null;
+                return typeof there.node_id === 'string' ? (await this.linesUnder({ tree, of: [{ node_id: there.node_id }], actor }))[0] : [there];
             };
-            near.push({ before: await lineAt(besideIndex(place, 'before')), after: await lineAt(besideIndex(place, 'after')) });
+            near.push({ siblings, before: await lineBeside('before'), after: await lineBeside('after') });
         }
         return near;
     }

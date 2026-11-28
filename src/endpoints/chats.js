@@ -1080,23 +1080,41 @@ async function shownLine(request, response, chat, below) {
 }
 
 /**
- * The siblings beside each message named (`of`, as `messageNamed` takes them), as a left or right move would show them
- * (`ChatEngine.nearSiblings`), in the order named; null for one the chat doesn't have
+ * For each message named in `of` (as `messageNamed` takes them), its siblings and the lines under those beside it
+ * (`ChatEngine.nearSiblings`); for each named in `lines`, the line under it (`ChatEngine.linesUnder`). Each in the order
+ * named, null for one the chat doesn't have.
  */
 router.post('/near-siblings', validateAvatarUrlMiddleware, async function (request, response) {
     try {
-        if (!Array.isArray(request.body.of)) return response.status(400).send({ error: 'of is required' });
+        const ofGiven = request.body.of ?? [];
+        const linesGiven = request.body.lines ?? [];
+        if (!Array.isArray(ofGiven) || !Array.isArray(linesGiven)) return response.status(400).send({ error: 'of and lines are lists' });
         const chat = await chatOf(request);
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
-        const named = await Promise.all(request.body.of.slice(0, 1000).map((/** @type {unknown} */ given) => messageNamed(given, chat)));
-        const found = await chat.store.chats.nearSiblings({ tree: chat.tree, of: /** @type {any[]} */ (named.filter(n => n !== null)), actor: chat.session.reader() });
-        let at = 0;
-        const near = named.map(n => (n === null ? null : found[at++]));
-        const lines = near.flatMap(sides => (sides ? [sides.before, sides.after] : [])).filter(line => line !== null);
-        const messages = lines.flatMap(line => line.filter(m => typeof m.node_id === 'string'));
-        const swipes = lines.flatMap(line => line.filter(m => typeof m.node_id !== 'string'));
+        const { chats } = chat.store;
+        const actor = chat.session.reader();
+        /**
+         * @template T
+         * @param {unknown[]} given
+         * @param {(named: any[]) => Promise<T[]>} read
+         * @returns {Promise<(T | null)[]>}
+         */
+        const each = async (given, read) => {
+            const named = await Promise.all(given.slice(0, 1000).map(one => messageNamed(one, chat)));
+            const found = await read(named.filter(n => n !== null));
+            let at = 0;
+            return named.map(n => (n === null ? null : found[at++]));
+        };
+        const near = await each(ofGiven, of => chats.nearSiblings({ tree: chat.tree, of, actor }));
+        const lines = await each(linesGiven, of => chats.linesUnder({ tree: chat.tree, of, actor }));
+        const sent = [
+            ...near.flatMap(n => (n ? [n.siblings, n.before ?? [], n.after ?? []] : [])),
+            ...lines.map(line => line ?? []),
+        ].flat();
+        const messages = sent.filter(m => typeof m.node_id === 'string');
+        const swipes = sent.filter(m => typeof m.node_id !== 'string');
         const shaped = await shapeSent(request, chat, { messages, swipes });
-        return response.send({ ok: true, near, ...shaped, links: await chatLinks(request.user.directories, chat, messages) });
+        return response.send({ ok: true, near, lines, ...shaped, links: await chatLinks(request.user.directories, chat, messages) });
     } catch (error) {
         console.error('Error reading the siblings beside messages:', error);
         return response.status(500).send({ error: true });

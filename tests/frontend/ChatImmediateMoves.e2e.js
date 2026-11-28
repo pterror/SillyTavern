@@ -100,7 +100,7 @@ test.describe('immediate chat moves', () => {
         await expect.poll(() => page.evaluate(async (avatar) => {
             const { nearSibling } = await import('/scripts/near-siblings.js');
             // @ts-ignore
-            return nearSibling({ avatar_url: avatar }, stTest.context().chat.at(-1), 'before')?.[0]?.mes ?? null;
+            return nearSibling({ avatar_url: avatar }, stTest.context().chat.at(-1), 'before')?.line?.[0]?.mes ?? null;
         }, avatar)).toBe('first reply');
         const held = await holdResponses(page, '**/api/chats/message/select');
         await chatBox(page).click();
