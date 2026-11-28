@@ -78,9 +78,14 @@ import { storyStringWithAnchors } from './story-string-anchors.js';
 import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, attachActions, newUi, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
+import { PAGE_SETTINGS } from './page-setting-names.js';
 
 const MESSAGE_SOUND = 'power_user.play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
+const AUTO_SWIPE = 'power_user.auto_swipe';
+const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
+const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
+const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'power_user.auto_swipe_blacklist_threshold';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -190,10 +195,6 @@ export const power_user = {
     theme: 'Default (Dark) 1.7.1',
 
     gestures: true,
-    auto_swipe: false,
-    auto_swipe_minimum_length: 0,
-    auto_swipe_blacklist: [],
-    auto_swipe_blacklist_threshold: 2,
     auto_scroll_chat_to_bottom: true,
     send_on_enter: send_on_enter_options.AUTO,
     request_token_probabilities: false,
@@ -1678,6 +1679,7 @@ export async function loadPowerUserSettings(settings, data) {
         delete settings.power_user.console_log_prompts;
         for (const [key, value] of Object.entries(settings.power_user)) {
             if (newUiStarted() && SERVER_OWNED.has(`power_user.${key}`)) continue;
+            if (PAGE_SETTINGS.includes(`power_user.${key}`)) continue;
             power_user[key] = value;
         }
     }
@@ -1781,10 +1783,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#mes_impersonate').css('display', power_user.quick_impersonate ? '' : 'none');
     $('#option_impersonate').css('display', power_user.quick_impersonate ? 'none' : '');
     $('#gestures-checkbox').prop('checked', power_user.gestures);
-    $('#auto_swipe').prop('checked', power_user.auto_swipe);
-    $('#auto_swipe_minimum_length').val(power_user.auto_swipe_minimum_length);
-    $('#auto_swipe_blacklist').val(power_user.auto_swipe_blacklist.join(', '));
-    $('#auto_swipe_blacklist_threshold').val(power_user.auto_swipe_blacklist_threshold);
+    showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
     $('#fuzzy_search_checkbox').prop('checked', power_user.fuzzy_search);
@@ -2894,12 +2893,33 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/** @returns {string[]} */
+function autoSwipeBlacklist() {
+    const blacklist = viewState(AUTO_SWIPE_BLACKLIST, []);
+    return Array.isArray(blacklist) ? blacklist.map(String) : [];
+}
+
+function showAutoSwipe() {
+    $('#auto_swipe').prop('checked', viewState(AUTO_SWIPE, false) === true);
+    $('#auto_swipe_minimum_length').val(Number(viewState(AUTO_SWIPE_MINIMUM_LENGTH, 0)));
+    $('#auto_swipe_blacklist').val(autoSwipeBlacklist().join(', '));
+    $('#auto_swipe_blacklist_threshold').val(Number(viewState(AUTO_SWIPE_BLACKLIST_THRESHOLD, 2)));
+}
+
+/**
+ * @param {string} text the generated text
+ * @returns {boolean} whether auto-swipe is on and the text is one it swipes away
+ */
+export function autoSwipes(text) {
+    return viewState(AUTO_SWIPE, false) === true && generatedTextFiltered(text);
+}
+
 /**
  * Checks if the generated text should be filtered based on the auto-swipe settings.
  * @param {string} text The text to check
  * @returns {boolean} If the generated text should be filtered
  */
-export function generatedTextFiltered(text) {
+function generatedTextFiltered(text) {
     /**
      * Checks if the given text contains any of the blacklisted words.
      * @param {string} text The text to check
@@ -2917,13 +2937,16 @@ export function generatedTextFiltered(text) {
     // Otherwise we might get in a loop with a broken API
     text = text.trim();
     if (text.length > 0) {
-        if (power_user.auto_swipe_minimum_length) {
-            if (text.length < power_user.auto_swipe_minimum_length) {
+        const minimumLength = Number(viewState(AUTO_SWIPE_MINIMUM_LENGTH, 0));
+        if (minimumLength) {
+            if (text.length < minimumLength) {
                 return true;
             }
         }
-        if (power_user.auto_swipe_blacklist.length && power_user.auto_swipe_blacklist_threshold) {
-            if (containsBlacklistedWords(text, power_user.auto_swipe_blacklist, power_user.auto_swipe_blacklist_threshold)) {
+        const blacklist = autoSwipeBlacklist();
+        const threshold = Number(viewState(AUTO_SWIPE_BLACKLIST_THRESHOLD, 2));
+        if (blacklist.length && threshold) {
+            if (containsBlacklistedWords(text, blacklist, threshold)) {
                 return true;
             }
         }
@@ -3343,33 +3366,30 @@ jQuery(() => {
     });
 
     $('#auto_swipe').on('input', function () {
-        power_user.auto_swipe = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_swipe');
+        setViewState(AUTO_SWIPE, !!$(this).prop('checked'));
     });
 
     $('#auto_swipe_blacklist').on('input', function () {
-        power_user.auto_swipe_blacklist = String($(this).val())
+        setViewState(AUTO_SWIPE_BLACKLIST, String($(this).val())
             .split(',')
             .map(str => str.trim())
-            .filter(str => str);
-        saveSettingsDebounced('power_user.auto_swipe_blacklist');
+            .filter(str => str));
     });
 
     $('#auto_swipe_minimum_length').on('input', function () {
         const number = Number($(this).val());
         if (!isNaN(number)) {
-            power_user.auto_swipe_minimum_length = number;
-            saveSettingsDebounced('power_user.auto_swipe_minimum_length');
+            setViewState(AUTO_SWIPE_MINIMUM_LENGTH, number);
         }
     });
 
     $('#auto_swipe_blacklist_threshold').on('input', function () {
         const number = Number($(this).val());
         if (!isNaN(number)) {
-            power_user.auto_swipe_blacklist_threshold = number;
-            saveSettingsDebounced('power_user.auto_swipe_blacklist_threshold');
+            setViewState(AUTO_SWIPE_BLACKLIST_THRESHOLD, number);
         }
     });
+    for (const name of [AUTO_SWIPE, AUTO_SWIPE_MINIMUM_LENGTH, AUTO_SWIPE_BLACKLIST, AUTO_SWIPE_BLACKLIST_THRESHOLD]) watchViewState(name, showAutoSwipe);
 
     $('#request_token_probabilities').on('input', function () {
         power_user.request_token_probabilities = !!$(this).prop('checked');

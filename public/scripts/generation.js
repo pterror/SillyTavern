@@ -24,7 +24,7 @@ import { eventSource, event_types } from './events.js';
 import { generateGroupWrapper, is_group_generating, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
 import { user_avatar } from './personas.js';
-import { generatedTextFiltered, playMessageSound, power_user } from './power-user.js';
+import { autoSwipes, playMessageSound, power_user } from './power-user.js';
 import { PromptReasoning } from './reasoning.js';
 import { saveLogprobsForActiveMessage } from './logprobs.js';
 import { reasoningOf } from './reasoning-block.js';
@@ -987,7 +987,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         }
 
         const isAborted = abortController.signal.aborted;
-        if (!isAborted && power_user.auto_swipe && generatedTextFiltered(getMessage)) {
+        if (!isAborted && autoSwipes(getMessage)) {
             setSendButtonState(false);
             return await swipe(/** @type {SwipeEvent} */ (/** @type {unknown} */ (null)), SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
