@@ -1239,3 +1239,32 @@ fn other_process_cant_open_store() {
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_read_only_open_reads_and_writes_no_file() {
+    let dir = temp_dir("read-only");
+    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    s.commit_wait(vec![set_text(1, 1, "kept"), fav(1, true)]).unwrap();
+    s.close();
+    let before = files_in(&dir);
+    let r = Store::open_read_only(&dir, SMALL, small_pool()).unwrap();
+    assert_eq!(r.text(1, &FieldRef::Code(1)).unwrap(), Some(text("kept")));
+    assert!(matches!(r.commit_wait(vec![fav(1, false)]), Err(StoreError::Closed)));
+    assert!(matches!(Store::open_in(&dir, SMALL, small_pool()), Err(StoreError::InUse(_))));
+    r.close();
+    assert_same_files(&dir, &before);
+
+    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    s.commit_wait(vec![fav(1, false)]).unwrap();
+    s.abandon();
+    let before = files_in(&dir);
+    assert!(
+        matches!(Store::open_read_only(&dir, SMALL, small_pool()), Err(StoreError::Rejected(_))),
+        "a log its runs don't cover is refused"
+    );
+    assert_same_files(&dir, &before);
+    let missing = temp_dir("read-only-missing");
+    assert!(Store::open_read_only(&missing, SMALL, small_pool()).is_err());
+    assert!(!missing.exists());
+    let _ = fs::remove_dir_all(&dir);
+}

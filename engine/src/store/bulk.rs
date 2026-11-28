@@ -1889,6 +1889,17 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Refuses a store a bulk load is being installed in, which only `recover` finishes or undoes
+pub(super) fn refuse_installing(dir: &Path) -> StoreResult<()> {
+    if dir.join(LOAD_DIR).exists() {
+        return Err(StoreError::Rejected(format!(
+            "a bulk load is being installed in {}; an open for writing finishes or undoes it",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn recover(dir: &Path, cfg: &log::Config) -> StoreResult<()> {
     let staging = dir.join(LOAD_DIR);
     if !staging.exists() {

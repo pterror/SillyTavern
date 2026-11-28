@@ -304,6 +304,8 @@ pub struct Keyspace {
     hooks: OnceLock<Box<dyn Hooks>>,
     flush_unit: AtomicU64,
     seqs: Mutex<Seqs>,
+    /// Opened read-only (`open_read_only`): it writes no file, and so neither flushes nor merges
+    read_only: bool,
 }
 
 #[derive(Default)]
@@ -339,12 +341,24 @@ impl Keyspace {
                 sync_dir(parent)?;
             }
         }
+        Keyspace::open_with(dir, cfg, pool, false)
+    }
+
+    /// Opens the runs in `dir` without writing any file: what an open would remove (an unfinished run, a run another
+    /// covers) is passed over, and nothing is flushed or merged.
+    pub fn open_read_only(dir: &Path, cfg: KsConfig, pool: Arc<Pool>) -> KsResult<Arc<Keyspace>> {
+        Keyspace::open_with(dir, cfg, pool, true)
+    }
+
+    fn open_with(dir: &Path, cfg: KsConfig, pool: Arc<Pool>, read_only: bool) -> KsResult<Arc<Keyspace>> {
         let mut found = Vec::new();
         for entry in fs::read_dir(dir)? {
             let name = entry?.file_name();
             let Some(name) = name.to_str() else { continue };
             if name.starts_with("run-") && name.ends_with(".tmp") {
-                remove(dir.join(name))?;
+                if !read_only {
+                    remove(dir.join(name))?;
+                }
             } else if let Some(range) = parse_run_name(name) {
                 found.push(range);
             }
@@ -354,7 +368,9 @@ impl Keyspace {
         let mut next = 0;
         for (lo, hi) in found {
             if hi < next {
-                remove(dir.join(run_name(lo, hi)))?;
+                if !read_only {
+                    remove(dir.join(run_name(lo, hi)))?;
+                }
                 continue;
             }
             if lo != next {
@@ -413,6 +429,7 @@ impl Keyspace {
                 seqs: Mutex::new(Seqs::default()),
                 hooks: OnceLock::new(),
                 flush_unit: AtomicU64::new(unit),
+                read_only,
             }
         });
         pool.register(&ks);
@@ -858,6 +875,9 @@ impl Keyspace {
     }
 
     fn flush_step(&self) -> bool {
+        if self.read_only {
+            return false;
+        }
         if self.jobs.lock().unwrap().stop {
             return false;
         }
@@ -1038,6 +1058,9 @@ impl Keyspace {
     }
 
     fn merge_step(&self) -> bool {
+        if self.read_only {
+            return false;
+        }
         let mut merging = self.merging.lock().unwrap();
         if self.jobs.lock().unwrap().stop {
             Self::abandon(&mut merging);

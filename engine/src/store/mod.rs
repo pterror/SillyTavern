@@ -305,6 +305,8 @@ pub struct StoreStats {
 
 struct Inner {
     me: Weak<Inner>,
+    /// Opened by `Store::open_read_only`
+    read_only: bool,
     dir: std::path::PathBuf,
     cfg: StoreConfig,
     log: Log,
@@ -362,9 +364,32 @@ impl Store {
     }
 
     pub fn open_in(dir: &Path, cfg: StoreConfig, pool: Arc<Pool>) -> StoreResult<Store> {
-        let held = lock::DirLock::take(dir)?;
-        bulk::recover(dir, &cfg.log)?;
-        let ks = Keyspace::open(&dir.join("runs"), cfg.ks, pool)?;
+        Store::open_with(dir, cfg, pool, false)
+    }
+
+    /// Opens the store in `dir` for reads only, writing no file: it holds the store's lock as an open for writing
+    /// does, so nothing writes it meanwhile, and refuses a store whose log holds writes its runs don't cover yet (they
+    /// are folded in by an open for writing), or that is installing a bulk load. Commits answer `StoreError::Closed`.
+    pub fn open_read_only(dir: &Path, cfg: StoreConfig, pool: Arc<Pool>) -> StoreResult<Store> {
+        Store::open_with(dir, cfg, pool, true)
+    }
+
+    fn open_with(dir: &Path, cfg: StoreConfig, pool: Arc<Pool>, read_only: bool) -> StoreResult<Store> {
+        let held = if read_only {
+            lock::DirLock::take_existing(dir)?
+        } else {
+            lock::DirLock::take(dir)?
+        };
+        if read_only {
+            bulk::refuse_installing(dir)?;
+        } else {
+            bulk::recover(dir, &cfg.log)?;
+        }
+        let ks = if read_only {
+            Keyspace::open_read_only(&dir.join("runs"), cfg.ks, pool)?
+        } else {
+            Keyspace::open(&dir.join("runs"), cfg.ks, pool)?
+        };
         let covered = ks.covered();
         let start = if ks.has_runs() {
             Start::From(file_of(covered))
@@ -376,7 +401,11 @@ impl Store {
             cursor,
             tail,
             first_file,
-        } = Log::open_parts(dir, cfg.log, start)?;
+        } = if read_only {
+            Log::open_parts_read_only(dir, cfg.log, start)?
+        } else {
+            Log::open_parts(dir, cfg.log, start)?
+        };
         if !ks.has_runs() && first_file.is_some_and(|f| f != 0) {
             return Err(StoreError::Ks(KsError::Corrupt {
                 file: dir.join("runs").display().to_string(),
@@ -395,6 +424,12 @@ impl Store {
                     log.durable_end()
                 ),
             }));
+        }
+        if read_only && log.durable_end() != covered {
+            return Err(StoreError::Rejected(format!(
+                "the log in {} holds writes past what its runs cover; an open for writing folds them in",
+                dir.display()
+            )));
         }
         let exec = &ks.pool().exec;
         let inner = Arc::new_cyclic(|me: &Weak<Inner>| {
@@ -419,15 +454,20 @@ impl Store {
                 }),
                 jobs: Mutex::new(Jobs {
                     queue: VecDeque::new(),
-                    closed: false,
+                    closed: read_only,
                 }),
                 tail: Mutex::new(tail),
                 prepare_act: activity(Inner::prepare_step),
                 sync_act: activity(Inner::sync_step),
                 clean_act: activity(Inner::clean_step),
                 replay_from: covered,
-                replayed: AtomicBool::new(false),
-                ready: Mutex::new(Replay::Running(Vec::new())),
+                replayed: AtomicBool::new(read_only),
+                ready: Mutex::new(if read_only {
+                    Replay::Done
+                } else {
+                    Replay::Running(Vec::new())
+                }),
+                read_only,
                 ready_cv: Condvar::new(),
                 gate: RwLock::new(()),
                 clean: Mutex::new(CleanState::default()),
@@ -449,8 +489,10 @@ impl Store {
                 lock: Mutex::new(Some(Arc::new(held))),
             }
         });
-        ks.start(Box::new(StoreHooks(Arc::downgrade(&inner))))?;
-        inner.prepare_act.kick();
+        if !read_only {
+            ks.start(Box::new(StoreHooks(Arc::downgrade(&inner))))?;
+            inner.prepare_act.kick();
+        }
         Ok(Store {
             inner,
             closed: AtomicBool::new(false),
@@ -909,7 +951,7 @@ impl Store {
             i.ks.pool().exec.pause(std::time::Duration::from_millis(1));
         }
         i.clean_act.wait_idle();
-        if flush && i.is_ready() {
+        if flush && !i.read_only && i.is_ready() {
             i.ks.freeze_at(i.log.durable_end());
             let _ = i.ks.wait_flushed();
         }

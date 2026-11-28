@@ -539,6 +539,23 @@ impl Task for OpenTask {
     }
 }
 
+pub struct OpenReadOnlyTask(PathBuf);
+
+impl Task for OpenReadOnlyTask {
+    type Output = Arc<Inner>;
+    type JsValue = Store;
+
+    fn compute(&mut self) -> Result<Arc<Inner>> {
+        Inner::open_read_only(&self.0, StoreConfig::default(), crate::store::global_pool())
+            .map(Arc::new)
+            .map_err(store_error)
+    }
+
+    fn resolve(&mut self, _env: Env, store: Arc<Inner>) -> Result<Store> {
+        Ok(Store { store })
+    }
+}
+
 pub struct ReadTask(Arc<Inner>, u64);
 
 impl Task for ReadTask {
@@ -1446,6 +1463,12 @@ impl Store {
     #[napi(ts_return_type = "Promise<Store>")]
     pub fn open(dir: String) -> AsyncTask<OpenTask> {
         AsyncTask::new(OpenTask(PathBuf::from(dir)))
+    }
+
+    /// The store in `dir` for reads only (`crate::store::Store::open_read_only`)
+    #[napi(ts_return_type = "Promise<Store>")]
+    pub fn open_read_only(dir: String) -> AsyncTask<OpenReadOnlyTask> {
+        AsyncTask::new(OpenReadOnlyTask(PathBuf::from(dir)))
     }
 
     #[napi]

@@ -181,6 +181,7 @@ export function withSnapshotReads(binding) {
         ...binding,
         Store: {
             open: async (/** @type {string} */ dir) => throughSnapshots(await binding.Store.open(dir), reads),
+            openReadOnly: async (/** @type {string} */ dir) => throughSnapshots(await binding.Store.openReadOnly(dir), reads),
             openSync: (/** @type {string} */ dir) => throughSnapshots(binding.Store.openSync(dir), reads),
         },
     };

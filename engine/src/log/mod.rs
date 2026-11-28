@@ -554,12 +554,21 @@ impl Log {
     }
 
     pub fn open_parts(dir: &Path, cfg: Config, start: Start) -> LogResult<Opened> {
+        Log::open_parts_with(dir, cfg, start, false)
+    }
+
+    /// The log's parts, as `open_parts` makes them, without writing any file: a torn tail is passed over, not cut off.
+    pub fn open_parts_read_only(dir: &Path, cfg: Config, start: Start) -> LogResult<Opened> {
+        Log::open_parts_with(dir, cfg, start, true)
+    }
+
+    fn open_parts_with(dir: &Path, cfg: Config, start: Start, read_only: bool) -> LogResult<Opened> {
         assert!(
             cfg.block_size.is_power_of_two()
                 && cfg.block_size >= 64
                 && cfg.file_target < 1 << (FILE_SHIFT - 1)
         );
-        if !dir.exists() {
+        if !read_only && !dir.exists() {
             fs::create_dir_all(dir)?;
             if let Some(parent) = dir.parent() {
                 sync_dir(parent)?;
@@ -626,11 +635,13 @@ impl Log {
                         ..corruption
                     }));
                 }
-                let handle = OpenOptions::new().write(true).open(&path)?;
-                crate::faults::set_len(&path, cursor.offset)?;
-                handle.set_len(cursor.offset)?;
-                crate::faults::op(crate::faults::Op::Sync, &path)?;
-                handle.sync_data()?;
+                if !read_only {
+                    let handle = OpenOptions::new().write(true).open(&path)?;
+                    crate::faults::set_len(&path, cursor.offset)?;
+                    handle.set_len(cursor.offset)?;
+                    crate::faults::op(crate::faults::Op::Sync, &path)?;
+                    handle.sync_data()?;
+                }
             }
         }
         let shared = Arc::new(Shared {
