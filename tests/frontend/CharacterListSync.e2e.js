@@ -516,8 +516,8 @@ test.describe('background refresh', () => {
                 if (!response.ok) throw new Error(`create failed: ${response.status}`);
                 created.push(await response.text());
             }
-            const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-            accountStorage.setItem('Characters_PerPage', String(size));
+            const { viewStorage } = await import('/scripts/view-state.js');
+            viewStorage.setItem('Characters_PerPage', String(size));
             return created;
         }, { term, count: CHARACTER_COUNT, size: PAGE_SIZE });
         await page.reload();

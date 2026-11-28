@@ -29,7 +29,7 @@ export function installTestContext() {
         const popup = await import('/scripts/popup.js');
         const chatStore = await import('/scripts/chat-store.js');
         const metadataStore = await import('/scripts/metadata-store.js');
-        const accountStorage = await import('/scripts/util/AccountStorage.js');
+        const viewState = await import('/scripts/view-state.js');
         modules = {
             get chat() { return chatState.chat; },
             get chatMetadata() { return chatState.chat_metadata; },
@@ -45,7 +45,7 @@ export function installTestContext() {
             get name2() { return script.name2; },
             get onlineStatus() { return script.online_status; },
             get mainApi() { return generationParams.main_api; },
-            accountStorage: accountStorage.accountStorage,
+            viewStorage: viewState.viewStorage,
             getRequestHeaders: requestHeaders.getRequestHeaders,
             getCharacters: characterList.getCharacters,
             getCharacterByAvatar: (/** @type {string} */ avatar) => characterStore.charactersStore.get(avatar),

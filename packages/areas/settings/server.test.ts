@@ -62,6 +62,7 @@ function world() {
             oai_settings: { temp_openai: 1, wi_format: '{0}' },
             world_info_settings: { world_info_depth: 2, world_info_min_activations: 0 },
         }),
+        ...viewStatePorts(),
     };
     const area = settingsArea(ports);
     const context = (session = 's1', chat: { tree: string } | null = { tree: 'cara' }): ActionContext => ({
@@ -73,6 +74,16 @@ function world() {
     const view = (session?: string) => area.views['settings']!(context(session)) as Promise<SettingsView>;
     const act = (type: string, payload: unknown, session?: string) => area.actions[type]!(context(session), payload);
     return { levels, writes, batches, models, view, act };
+}
+
+function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
+    const states = new Map<string, unknown>();
+    return {
+        viewState: async (_user, session, name) => states.get(`${session} ${name}`),
+        setViewState: async (_user, session, name, value) => {
+            states.set(`${session} ${name}`, value);
+        },
+    };
 }
 
 test("resolves each field's value, level and deciding API", async () => {
@@ -303,14 +314,15 @@ test("resends dependent views when a tab's range changes", async () => {
             ownerOf: async () => null,
             models: () => [],
             defaults: () => ({}),
+            ...viewStatePorts(),
         },
         { followRange: ['presets'] },
     );
     const context: ActionContext = { user, session: 's1', chat: null, upload: null };
-    expect(area.tabRange('s1')).toEqual({ from: 'default', to: 'user' });
+    expect(await area.tabRange(user, 's1')).toEqual({ from: 'default', to: 'user' });
     expect(await area.actions['settings.range']!(context, { from: 'default', to: 'character' })).toEqual({
         changed: ['settings', 'presets'],
     });
-    expect(area.tabRange('s1')).toEqual({ from: 'default', to: 'character' });
-    expect(area.tabRange('s2')).toEqual({ from: 'default', to: 'user' });
+    expect(await area.tabRange(user, 's1')).toEqual({ from: 'default', to: 'character' });
+    expect(await area.tabRange(user, 's2')).toEqual({ from: 'default', to: 'user' });
 });

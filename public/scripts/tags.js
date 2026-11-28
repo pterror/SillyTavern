@@ -22,7 +22,7 @@ import { POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { debounce_timeout } from './constants.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { t } from './i18n.js';
-import { accountStorage } from './util/AccountStorage.js';
+import { viewStorage } from './view-state.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { contentHashOf } from './hash-utils.js';
 import { refreshUnderlayClips, registerUnderlayClip, scrollContainerOf, underlayClip } from './util/underlay-clip.js';
@@ -130,9 +130,6 @@ const ACTIONABLE_FILTER_STORAGE_KEYS = Object.freeze({
     FAV: 'TagFilterState_FAV',
 });
 
-/** Where the retired "Show only folders" filter kept its state; dropped on load. */
-const RETIRED_FOLDER_FILTER_STORAGE_KEY = 'TagFilterState_FOLDER';
-
 /**
  * Gets the storage key prefix for a filter helper to enable persistence.
  * @param {FilterHelper} filterHelper - The filter helper to check
@@ -158,9 +155,9 @@ function getFilterStorageKey(filterHelper) {
 function saveTagFilterName(storagePrefix, tagId, state, name) {
     const key = `${storagePrefix}_tagname_${tagId}`;
     if (state !== 'SELECTED' && state !== 'EXCLUDED') {
-        accountStorage.removeItem(key);
+        viewStorage.removeItem(key);
     } else if (typeof name === 'string') {
-        accountStorage.setItem(key, name);
+        viewStorage.setItem(key, name);
     }
 }
 
@@ -181,7 +178,7 @@ const tagFilterStatesDisplayed = new WeakMap();
  * @returns {string}
  */
 function savedMainListTagFilterState(tagId) {
-    const state = accountStorage.getItem(`${getFilterStorageKey(entitiesFilter)}_tag_${tagId}`);
+    const state = viewStorage.getItem(`${getFilterStorageKey(entitiesFilter)}_tag_${tagId}`);
     return state && Object.hasOwn(FILTER_STATES, state) ? state : DEFAULT_FILTER_STATE;
 }
 
@@ -1209,8 +1206,8 @@ function moveTagFilters(fromId, toId) {
         const { selected, excluded } = helper.getFilterData(FILTER_TYPES.TAG);
         const storagePrefix = getFilterStorageKey(helper);
         if (storagePrefix) {
-            accountStorage.removeItem(`${storagePrefix}_tag_${fromId}`);
-            accountStorage.removeItem(`${storagePrefix}_tagname_${fromId}`);
+            viewStorage.removeItem(`${storagePrefix}_tag_${fromId}`);
+            viewStorage.removeItem(`${storagePrefix}_tagname_${fromId}`);
         }
 
         let changed = false;
@@ -1227,7 +1224,7 @@ function moveTagFilters(fromId, toId) {
             list.push(toId);
             const target = tagsStore.get(toId);
             if (storagePrefix) {
-                accountStorage.setItem(`${storagePrefix}_tag_${toId}`, state);
+                viewStorage.setItem(`${storagePrefix}_tag_${toId}`, state);
                 saveTagFilterName(storagePrefix, toId, state, target?.name);
             }
             if (target && isMainCharacterList(helper)) setTagFilterState(target, state);
@@ -1825,7 +1822,7 @@ function chooseTagFilterFolder(tagId, remove) {
     const current = entitiesFilter.getFilterData(FILTER_TYPES.TAG) ?? { selected: [], excluded: [] };
     const tag = tagsStore.get(tagId);
     const prefix = getFilterStorageKey(entitiesFilter);
-    accountStorage.setItem(`${prefix}_tag_${tagId}`, state);
+    viewStorage.setItem(`${prefix}_tag_${tagId}`, state);
     saveTagFilterName(prefix, tagId, state, tag?.name);
     if (tag) setTagFilterState(tag, state);
     setFilterDataFromUser(entitiesFilter, FILTER_TYPES.TAG, {
@@ -1850,7 +1847,7 @@ function applyActionableTagFilter(filterHelper, tag, filterType, storageKey) {
     const storagePrefix = getFilterStorageKey(filterHelper);
     if (storagePrefix) {
         const contextStorageKey = `${storagePrefix}_${storageKey}`;
-        accountStorage.setItem(contextStorageKey, state);
+        viewStorage.setItem(contextStorageKey, state);
     }
 
     // Also update global state for main character list (backward compatibility)
@@ -2679,7 +2676,7 @@ function onTagFilterClick(listElement) {
     const storagePrefix = getFilterStorageKey(filterHelper);
     if (storagePrefix && existingTag) {
         const storageKey = `${storagePrefix}_tag_${tagId}`;
-        accountStorage.setItem(storageKey, state);
+        viewStorage.setItem(storageKey, state);
         saveTagFilterName(storagePrefix, tagId, state, existingTag.name);
     }
 
@@ -2700,7 +2697,7 @@ function onTagFilterClick(listElement) {
 function loadFilterStatesForContext(filterHelper, storagePrefix) {
     const validStates = new Set(Object.keys(FILTER_STATES));
     const readState = (/** @type {string} */ storageKey) => {
-        const v = accountStorage.getItem(storageKey);
+        const v = viewStorage.getItem(storageKey);
         return v && validStates.has(v) ? v : null;
     };
 
@@ -2715,12 +2712,10 @@ function loadFilterStatesForContext(filterHelper, storagePrefix) {
         filterHelper.setFilterData(FILTER_TYPES.GROUP, groupState, true);
     }
 
-    accountStorage.removeItem(`${storagePrefix}_${RETIRED_FOLDER_FILTER_STORAGE_KEY}`);
-
     // Load regular tag filter states
     const tagFilterData = filterHelper.getFilterData(FILTER_TYPES.TAG);
     const keyPrefix = `${storagePrefix}_tag_`;
-    for (const storageKey of accountStorage.keysWithPrefix(keyPrefix)) {
+    for (const storageKey of viewStorage.keysWithPrefix(keyPrefix)) {
         const tagId = storageKey.slice(keyPrefix.length);
         const state = readState(storageKey);
         if (state === 'SELECTED' && !tagFilterData.selected.includes(tagId)) {
@@ -3041,12 +3036,12 @@ function removeDeletedTagFilters(deletedIds) {
         const kept = (list) => (Array.isArray(list) ? list : []).filter(id => {
             if (!gone.has(id)) return true;
             removedAny = true;
-            const name = accountStorage.getItem(`${storagePrefix}_tagname_${id}`);
+            const name = viewStorage.getItem(`${storagePrefix}_tagname_${id}`);
             lines.push(name !== null
                 ? t`'${escapeHtml(name)}', which filtered ${barName}`
                 : t`a tag whose name was not kept (id ${escapeHtml(id)}), which filtered ${barName}`);
-            accountStorage.removeItem(`${storagePrefix}_tag_${id}`);
-            accountStorage.removeItem(`${storagePrefix}_tagname_${id}`);
+            viewStorage.removeItem(`${storagePrefix}_tag_${id}`);
+            viewStorage.removeItem(`${storagePrefix}_tagname_${id}`);
             return false;
         });
         const next = { selected: kept(data?.selected), excluded: kept(data?.excluded) };
@@ -3066,7 +3061,7 @@ function removeDeletedTagFilters(deletedIds) {
  * @returns {Tag}
  */
 function savedFilterStandIn(storagePrefix, id) {
-    const name = storagePrefix ? accountStorage.getItem(`${storagePrefix}_tagname_${id}`) : null;
+    const name = storagePrefix ? viewStorage.getItem(`${storagePrefix}_tagname_${id}`) : null;
     return { id, name: name ?? id, folder_type: TAG_FOLDER_DEFAULT_TYPE };
 }
 
@@ -3176,11 +3171,11 @@ export function groupTagFilterUi(kind) {
             } else if (id === ACTIONABLE_TAGS.UNFILTER.id) {
                 const data = helper.getFilterData(FILTER_TYPES.TAG);
                 for (const tag of new Set([...(data?.selected ?? []), ...(data?.excluded ?? [])])) {
-                    accountStorage.setItem(`${prefix}_tag_${tag}`, 'UNDEFINED');
+                    viewStorage.setItem(`${prefix}_tag_${tag}`, 'UNDEFINED');
                     saveTagFilterName(prefix, tag, 'UNDEFINED');
                 }
                 for (const [field, key] of [[FILTER_TYPES.FAV, ACTIONABLE_FILTER_STORAGE_KEYS.FAV], [FILTER_TYPES.GROUP, ACTIONABLE_FILTER_STORAGE_KEYS.GROUP]]) {
-                    accountStorage.setItem(`${prefix}_${key}`, 'UNDEFINED');
+                    viewStorage.setItem(`${prefix}_${key}`, 'UNDEFINED');
                     helper.setFilterData(field, 'UNDEFINED', true);
                 }
                 helper.setFilterData(FILTER_TYPES.TAG, { selected: [], excluded: [] }, true);
@@ -3188,7 +3183,7 @@ export function groupTagFilterUi(kind) {
                 helper.onDataChanged();
             } else if (id === ACTIONABLE_TAGS.FAV.id) {
                 const state = next(helper.getFilterData(FILTER_TYPES.FAV));
-                accountStorage.setItem(`${prefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.FAV}`, state);
+                viewStorage.setItem(`${prefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.FAV}`, state);
                 helper.setFilterData(FILTER_TYPES.FAV, state);
             } else {
                 const data = helper.getFilterData(FILTER_TYPES.TAG);
@@ -3199,7 +3194,7 @@ export function groupTagFilterUi(kind) {
                 excluded.delete(id);
                 if (state === 'SELECTED') selected.add(id);
                 if (state === 'EXCLUDED') excluded.add(id);
-                accountStorage.setItem(`${prefix}_tag_${id}`, state);
+                viewStorage.setItem(`${prefix}_tag_${id}`, state);
                 const tag = tagsStore.get(id);
                 saveTagFilterName(prefix, id, state, tag?.name);
                 helper.setFilterData(FILTER_TYPES.TAG, { selected: [...selected], excluded: [...excluded] });
@@ -4159,7 +4154,7 @@ function onClearAllFiltersClick(filterHelper) {
         const prefix = getFilterStorageKey(filterHelper);
         const current = filterHelper.getFilterData(FILTER_TYPES.TAG);
         for (const id of new Set([...current.selected, ...current.excluded])) {
-            accountStorage.setItem(`${prefix}_tag_${id}`, 'UNDEFINED');
+            viewStorage.setItem(`${prefix}_tag_${id}`, 'UNDEFINED');
             saveTagFilterName(prefix, id, 'UNDEFINED');
             const tag = tagsStore.get(id);
             if (tag) setTagFilterState(tag, 'UNDEFINED');
@@ -4168,7 +4163,7 @@ function onClearAllFiltersClick(filterHelper) {
             [FILTER_TYPES.FAV, ACTIONABLE_FILTER_STORAGE_KEYS.FAV, ACTIONABLE_TAGS.FAV],
             [FILTER_TYPES.GROUP, ACTIONABLE_FILTER_STORAGE_KEYS.GROUP, ACTIONABLE_TAGS.GROUP],
         ]) {
-            accountStorage.setItem(`${prefix}_${key}`, 'UNDEFINED');
+            viewStorage.setItem(`${prefix}_${key}`, 'UNDEFINED');
             action.filter_state = 'UNDEFINED';
             filterHelper.setFilterData(type, 'UNDEFINED', true);
         }

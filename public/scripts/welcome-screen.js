@@ -34,6 +34,7 @@ import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getMessageTimeStamp } from './RossAscends-mods.js';
 import { renderTemplateAsync } from './templates.js';
 import { accountStorage } from './util/AccountStorage.js';
+import { viewStorage } from './view-state.js';
 import { clamp, flashHighlight, isElementInViewport, timestampToMoment } from './utils.js';
 import { addNameStyles, drawName, setNameStyles } from './names.js';
 import { RECENT_NAME_STYLES } from './name-scopes.js';
@@ -49,11 +50,11 @@ const DEFAULT_MAX_DISPLAYED = 15;
 const DEFAULT_COLLAPSED_DISPLAYED = 3;
 
 /**
- * Gets the current recent chats settings from account storage.
+ * Gets the current recent chats settings from the view state.
  * @returns {{ maxDisplayed: number, collapsedDisplayed: number }}
  */
 function getRecentChatsSettings() {
-    const value = accountStorage.getItem(recentChatsSettingsKey);
+    const value = viewStorage.getItem(recentChatsSettingsKey);
     if (value) {
         try {
             const parsed = JSON.parse(value);
@@ -69,11 +70,11 @@ function getRecentChatsSettings() {
 }
 
 /**
- * Saves recent chats settings to account storage.
+ * Saves recent chats settings to the view state.
  * @param {{ maxDisplayed: number, collapsedDisplayed: number }} settings
  */
 function saveRecentChatsSettings(settings) {
-    accountStorage.setItem(recentChatsSettingsKey, JSON.stringify(settings));
+    viewStorage.setItem(recentChatsSettingsKey, JSON.stringify(settings));
 }
 
 /**
@@ -337,19 +338,19 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillC
         fragment.querySelectorAll('.welcomePanel').forEach((root) => {
             const recentHiddenClass = 'recentHidden';
             const recentHiddenKey = 'WelcomePage_RecentChatsHidden';
-            if (accountStorage.getItem(recentHiddenKey) === 'true') {
+            if (viewStorage.getItem(recentHiddenKey) === 'true') {
                 root.classList.add(recentHiddenClass);
             }
             root.querySelectorAll('.showRecentChats').forEach((button) => {
                 button.addEventListener('click', () => {
                     root.classList.remove(recentHiddenClass);
-                    accountStorage.setItem(recentHiddenKey, 'false');
+                    viewStorage.setItem(recentHiddenKey, 'false');
                 });
             });
             root.querySelectorAll('.hideRecentChats').forEach((button) => {
                 button.addEventListener('click', () => {
                     root.classList.add(recentHiddenClass);
-                    accountStorage.setItem(recentHiddenKey, 'true');
+                    viewStorage.setItem(recentHiddenKey, 'true');
                 });
             });
             root.querySelectorAll('.recentChatsSettings').forEach((button) => {

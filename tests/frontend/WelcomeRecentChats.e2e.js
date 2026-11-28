@@ -61,8 +61,8 @@ test('loads older chats a page at a time', async ({ page }) => {
         await speak(page, avatar, `said ${i}`);
     }
     await page.evaluate(async () => {
-        const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-        accountStorage.setItem('recentChatsSettings', JSON.stringify({ maxDisplayed: 2, collapsedDisplayed: 1 }));
+        const { viewStorage } = await import('/scripts/view-state.js');
+        viewStorage.setItem('recentChatsSettings', JSON.stringify({ maxDisplayed: 2, collapsedDisplayed: 1 }));
         await (await import('/script.js')).closeCurrentChat();
     });
     await page.locator('#rightNavDrawerIcon').click();
