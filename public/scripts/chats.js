@@ -6,8 +6,6 @@ import {
     getSelectionState,
     name2,
     reloadCurrentChat,
-    saveSettingsDebounced,
-    saveSettings,
     chatOpEdit,
     chatOpEditMany,
     updateMessage,
@@ -36,7 +34,8 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { selected_group } from './group-chats.js';
-import { mediaVolume, power_user } from './power-user.js';
+import { externalMediaForbidden, mediaVolume, power_user } from './power-user.js';
+import { setViewState, viewState } from './view-state.js';
 import {
     extractTextFromHTML,
     extractTextFromMarkdown,
@@ -615,19 +614,48 @@ async function getStyleContentsFromMarkdown(text) {
         .join('\n\n');
 }
 
-/** Explicit entity data for the Solid group editor; preference writes never re-resolve a different chat. */
-export function groupMediaPreference(id) {
-    if (power_user.external_media_allowed_overrides.includes(id)) return 'allow';
-    if (power_user.external_media_forbidden_overrides.includes(id)) return 'forbid';
+const MEDIA_ALLOWED_FOR = 'power_user.external_media_allowed_overrides';
+const MEDIA_FORBIDDEN_FOR = 'power_user.external_media_forbidden_overrides';
+
+/**
+ * @param {string} name
+ * @returns {string[]} the characters (by avatar) and groups (by id) the list names
+ */
+function entityList(name) {
+    const list = viewState(name, []);
+    return Array.isArray(list) ? list.map(String) : [];
+}
+
+/**
+ * @param {string} id a character's avatar or a group's id
+ * @returns {'allow' | 'forbid' | 'global'}
+ */
+function mediaPreferenceOf(id) {
+    if (entityList(MEDIA_ALLOWED_FOR).includes(id)) return 'allow';
+    if (entityList(MEDIA_FORBIDDEN_FOR).includes(id)) return 'forbid';
     return 'global';
 }
 
+/**
+ * @param {string} id a character's avatar or a group's id
+ * @param {'allow' | 'forbid' | 'global'} preference
+ */
+function stateMediaPreference(id, preference) {
+    const allowed = entityList(MEDIA_ALLOWED_FOR).filter(value => value !== id);
+    const forbidden = entityList(MEDIA_FORBIDDEN_FOR).filter(value => value !== id);
+    if (preference === 'allow') allowed.push(id);
+    if (preference === 'forbid') forbidden.push(id);
+    setViewState(MEDIA_ALLOWED_FOR, allowed);
+    setViewState(MEDIA_FORBIDDEN_FOR, forbidden);
+}
+
+/** Explicit entity data for the Solid group editor; preference writes never re-resolve a different chat. */
+export function groupMediaPreference(id) {
+    return mediaPreferenceOf(id);
+}
+
 export async function setGroupMediaPreference(id, preference) {
-    power_user.external_media_allowed_overrides = power_user.external_media_allowed_overrides.filter(value => value !== id);
-    power_user.external_media_forbidden_overrides = power_user.external_media_forbidden_overrides.filter(value => value !== id);
-    if (preference === 'allow') power_user.external_media_allowed_overrides.push(id);
-    if (preference === 'forbid') power_user.external_media_forbidden_overrides.push(id);
-    await saveSettings('power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides');
+    stateMediaPreference(id, preference);
     if (String(selected_group) === id) await reloadCurrentChat();
 }
 
@@ -640,12 +668,13 @@ async function openExternalMediaOverridesDialog() {
     }
 
     const template = $(await renderTemplateAsync('forbidMedia'));
-    template.find('.forbid_media_global_state_forbidden').toggle(power_user.forbid_external_media);
-    template.find('.forbid_media_global_state_allowed').toggle(!power_user.forbid_external_media);
+    template.find('.forbid_media_global_state_forbidden').toggle(externalMediaForbidden());
+    template.find('.forbid_media_global_state_allowed').toggle(!externalMediaForbidden());
 
-    if (power_user.external_media_allowed_overrides.includes(entityId)) {
+    const preference = mediaPreferenceOf(entityId);
+    if (preference === 'allow') {
         template.find('#forbid_media_override_allowed').prop('checked', true);
-    } else if (power_user.external_media_forbidden_overrides.includes(entityId)) {
+    } else if (preference === 'forbid') {
         template.find('#forbid_media_override_forbidden').prop('checked', true);
     } else {
         template.find('#forbid_media_override_global').prop('checked', true);
@@ -664,19 +693,16 @@ function getCurrentEntityId() {
 
 export function isExternalMediaAllowed() {
     const entityId = getCurrentEntityId();
-    if (!entityId) {
-        return !power_user.forbid_external_media;
-    }
-
-    if (power_user.external_media_allowed_overrides.includes(entityId)) {
+    const preference = entityId ? mediaPreferenceOf(entityId) : 'global';
+    if (preference === 'allow') {
         return true;
     }
 
-    if (power_user.external_media_forbidden_overrides.includes(entityId)) {
+    if (preference === 'forbid') {
         return false;
     }
 
-    return !power_user.forbid_external_media;
+    return !externalMediaForbidden();
 }
 
 /**
@@ -1265,25 +1291,19 @@ export function initChatUtilities() {
     $(document).on('input', '#forbid_media_override_allowed', function () {
         const entityId = getCurrentEntityId();
         if (!entityId) return;
-        power_user.external_media_allowed_overrides.push(entityId);
-        power_user.external_media_forbidden_overrides = power_user.external_media_forbidden_overrides.filter((v) => v !== entityId);
-        saveSettingsDebounced('power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides');
+        stateMediaPreference(entityId, 'allow');
         reloadCurrentChat();
     });
     $(document).on('input', '#forbid_media_override_forbidden', function () {
         const entityId = getCurrentEntityId();
         if (!entityId) return;
-        power_user.external_media_forbidden_overrides.push(entityId);
-        power_user.external_media_allowed_overrides = power_user.external_media_allowed_overrides.filter((v) => v !== entityId);
-        saveSettingsDebounced('power_user.external_media_forbidden_overrides', 'power_user.external_media_allowed_overrides');
+        stateMediaPreference(entityId, 'forbid');
         reloadCurrentChat();
     });
     $(document).on('input', '#forbid_media_override_global', function () {
         const entityId = getCurrentEntityId();
         if (!entityId) return;
-        power_user.external_media_allowed_overrides = power_user.external_media_allowed_overrides.filter((v) => v !== entityId);
-        power_user.external_media_forbidden_overrides = power_user.external_media_forbidden_overrides.filter((v) => v !== entityId);
-        saveSettingsDebounced('power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides');
+        stateMediaPreference(entityId, 'global');
         reloadCurrentChat();
     });
 
