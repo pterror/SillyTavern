@@ -14,7 +14,7 @@ const STREAM_STALL_TIMEOUT_MS = 3 * SERVER_KEEPALIVE_INTERVAL_MS;
 
 /** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
 
-/** @typedef {{content: string} | {index: number} | {probabilities: any} | {reasoning: string} | {toolCallDelta: any} | {image: {mimeType: string, data: string}} | {thoughtSignature: string} | {control: any}} CompactStreamEvent */
+/** @typedef {{content: string} | {index: number} | {probabilities: import('./logprobs.js').TokenLogprobs} | {reasoning: string} | {toolCallDelta: any} | {image: {mimeType: string, data: string}} | {thoughtSignature: string} | {control: any}} CompactStreamEvent */
 
 export class CompactStreamDecoder {
     constructor() {

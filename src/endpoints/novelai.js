@@ -14,7 +14,8 @@ import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
 import { storeUserMessage, withStoredMessages } from '../stored-messages.js';
 import { readCardContent } from './characters.js';
 import { getGroupsByIds } from './groups.js';
-import { attachReply, persistAssistantReply, unstoredReply } from '../assistant-reply-persist.js';
+import { answerLogprobs, novelAiTokenLogprobs } from '../reply-logprobs.js';
+import { answerReply, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
@@ -489,7 +490,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         }
 
         if (req.body.streaming) {
-            await forwardAndPersistCompactStream(response, res, pendingAssistantPersist, json => json?.token, json => json?.logprobs, warnings);
+            await forwardAndPersistCompactStream(response, res, pendingAssistantPersist, json => json?.token, json => novelAiTokenLogprobs(json?.logprobs), warnings);
         } else {
             if (!response.ok) {
                 const text = await response.text();
@@ -511,8 +512,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
 
             if (pendingAssistantPersist) {
                 const generatedText = data?.output ?? '';
-                const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText, { data });
-                attachReply(data, persisted);
+                await answerReply(data, pendingAssistantPersist, generatedText, { data }, { logprobs: answerLogprobs(data, { mainApi: 'novel' }) });
             }
             if (warnings.length) {
                 data.warnings = warnings;

@@ -3,8 +3,6 @@ import { beginServerGeneration, endServerGeneration, streamServerGeneration, tak
 import { CompactStreamDecoder, ResumableCompactStreamReader } from './llamacpp-compact-stream.js';
 import { reportStored, reportStoredHeader } from './stored-report.js';
 import { showTokenizerWarnings } from './tokenizer-notices.js';
-import { parseTextgenLogprobs } from './textgen-settings.js';
-import { parseNovelAILogprobs } from './nai-settings.js';
 import { renderTemplateAsync } from './templates.js';
 import { Popup } from './popup.js';
 import { t } from './i18n.js';
@@ -38,10 +36,27 @@ const GENERATE_URL = '/api/generation/generate';
  */
 
 /**
+ * @typedef {object} Generated what the connection generated, as the server read it out of the connection's answer
+ * @property {string} text
+ * @property {string} reasoning the connection's own, apart from a reasoning block in the text
+ * @property {string | null} signature the connection's signature of its reasoning
+ * @property {(import('./logprobs.js').TokenLogprobs | null)[] | null} logprobs each token's candidates
+ * @property {string} [title] for a Horde generation, the worker's
+ */
+
+/**
+ * @typedef {object} WholeReply what a generation's whole answer says about its reply, the same for an answer sent whole
+ *   and a stream read to its end
+ * @property {Generated} [generated]
+ * @property {ReplyAnswer} [reply]
+ */
+
+/**
  * @typedef {object} SentGeneration
  * @property {string} connection The kind of connection the server generated with (its `main_api`).
  * @property {(() => AsyncGenerator<StreamedReply, void, void>) | null} stream The reply as it comes, when the server streams it.
- * @property {any} data The whole answer, when it doesn't.
+ * @property {any} data The whole answer, when it doesn't: a `WholeReply`, or a tool call's `pending_tool_calls`, or
+ *   `aborted`.
  * @property {string} generationId
  * @property {any} settingsSaved The answer to the settings changes the action carried, when it carried any.
  */
@@ -91,10 +106,9 @@ function failWith(body, settingsSaved = null) {
 
 /**
  * @param {Response} response
- * @param {string} connection
  * @returns {() => AsyncGenerator<StreamedReply, void, void>}
  */
-function streamOf(response, connection) {
+function streamOf(response) {
     const reader = new ResumableCompactStreamReader(response, '/api/generation/generate/resume', getRequestHeaders);
     return async function* streamData() {
         const decoder = new CompactStreamDecoder();
@@ -104,7 +118,7 @@ function streamOf(response, connection) {
         /** @type {StreamedReply['state']} */
         const state = { reasoning: '', toolCallHandoff: null, toolCallAborted: false };
         let index = 0;
-        /** @type {any} */
+        /** @type {import('./logprobs.js').TokenLogprobs | null} */
         let probabilities = null;
         while (true) {
             const { done, value } = await reader.read();
@@ -121,8 +135,7 @@ function streamOf(response, connection) {
                         swipes[index - 1] = (swipes[index - 1] ?? '') + event.content;
                     } else {
                         text += event.content;
-                        if (connection === 'textgenerationwebui') logprobs = parseTextgenLogprobs(event.content, probabilities);
-                        if (connection === 'novel') logprobs = parseNovelAILogprobs(probabilities);
+                        logprobs = probabilities;
                     }
                     probabilities = null;
                 } else if ('reasoning' in event) {
@@ -184,7 +197,7 @@ export async function sendGeneration(body, signal, url = GENERATE_URL) {
     const settingsSaved = settingsSavedOf(response);
     if (response.ok && response.headers.get('X-ST-Stream-Format') === 'compact-v1') {
         streamServerGeneration(generationId);
-        return { connection, stream: streamOf(response, connection), data: null, generationId, settingsSaved };
+        return { connection, stream: streamOf(response), data: null, generationId, settingsSaved };
     }
     try {
         const data = await response.json().catch(() => ({ error: { message: response.statusText } }));
@@ -219,18 +232,37 @@ function takeInStoppedReply(generationId) {
 }
 
 /**
+ * A structured generation's JSON, as the server finished its reply
+ * @param {WholeReply} whole
+ * @param {{ returnInvalidJson?: boolean }} [options]
+ * @returns {string} the JSON; with `returnInvalidJson`, the reply's text when it isn't JSON, else `{}`
+ */
+export function replyJson(whole, { returnInvalidJson = false } = {}) {
+    const text = whole?.reply?.mes ?? whole?.generated?.text ?? '';
+    try {
+        return JSON.stringify(JSON.parse(text) ?? {});
+    } catch {
+        return returnInvalidJson ? text : '{}';
+    }
+}
+
+/**
  * The whole of a streamed reply, for a turn that isn't shown as it comes.
  * @param {() => AsyncGenerator<StreamedReply, void, void>} stream
- * @returns {Promise<{ text: string, reasoning: string, workerName?: string, reply?: ReplyAnswer }>}
+ * @returns {Promise<WholeReply>}
  */
 export async function wholeReplyOf(stream) {
     /** @type {StreamedReply|null} */
     let last = null;
     for await (const part of stream()) last = part;
     return {
-        text: last?.text ?? '',
-        reasoning: last?.state.reasoning ?? '',
-        ...(last?.state.workerName ? { workerName: last.state.workerName } : {}),
+        generated: {
+            text: last?.text ?? '',
+            reasoning: last?.state.reasoning ?? '',
+            signature: null,
+            logprobs: null,
+            ...(last?.state.workerName ? { title: last.state.workerName } : {}),
+        },
         ...(last?.state.reply ? { reply: last.state.reply } : {}),
     };
 }

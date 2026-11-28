@@ -5,6 +5,8 @@ import { persistAssistantReply, takeItemizationNotSaved, takeReplyNotSaved } fro
 import { StreamedChoices } from '../../reply-reasoning.js';
 import { storedMessagesOf } from '../../stored-messages.js';
 import { generationIdFor, isGenerationStopped } from '../../generation-stop.js';
+import { TEXTGEN_TYPES } from '../../constants.js';
+import { textgenTokenLogprobs } from '../../reply-logprobs.js';
 
 export const FRAME_SENTINEL = 0xFF;
 export const FRAME_TYPE_INDEX = 0x01;
@@ -44,6 +46,10 @@ export function encodeIndexFrame(index) {
     return Buffer.from([FRAME_SENTINEL, FRAME_TYPE_INDEX, index & 0xFF]);
 }
 
+/**
+ * @param {import('../../reply-logprobs.js').TokenLogprobs} probabilities the candidates of the token the next content
+ *   frame carries
+ */
 export function encodeProbabilitiesFrame(probabilities) {
     const json = Buffer.from(JSON.stringify(probabilities), 'utf-8');
     const header = Buffer.alloc(6);
@@ -132,8 +138,9 @@ export function encodeEvent(data, lastIndex) {
         nextIndex = index;
     }
 
-    if (Array.isArray(data?.completion_probabilities) && data.completion_probabilities.length > 0) {
-        parts.push(encodeProbabilitiesFrame(data.completion_probabilities));
+    const probabilities = textgenTokenLogprobs(data?.content ?? '', data?.completion_probabilities, TEXTGEN_TYPES.LLAMACPP);
+    if (probabilities) {
+        parts.push(encodeProbabilitiesFrame(probabilities));
     }
 
     if (data?.content) {

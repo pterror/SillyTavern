@@ -450,35 +450,6 @@ function saveSamplingOrder() {
  * @property {TokenLogprobTuple[]} before - always `top_logprobs` length
  * @property {TokenLogprobTuple[]} after - maybe less than `top_logprobs` length
  */
-/**
- * parseNovelAILogprobs converts a logprobs object returned from the NovelAI API
- * for a single token into a TokenLogprobs object used by the Token Probabilities
- * feature.
- * @param {NAITokenLogprobs} data - NAI logprobs object for one token
- * @returns {import('./logprobs.js').TokenLogprobs | null} converted logprobs
- */
-export function parseNovelAILogprobs(data) {
-    if (!data) {
-        return null;
-    }
-    const befores = data.before.map(([[tokenId], [before, _]]) => [tokenId, before]);
-    const afters = data.after.map(([[tokenId], [_, after]]) => [tokenId, after]);
-
-    const notInAfter = befores
-        .filter(([id]) => !afters.some(([aid]) => aid === id))
-        .map(([id]) => [id, -Infinity]);
-    const merged = afters.concat(notInAfter);
-
-    // eslint-disable-next-line no-unused-vars
-    const [[chosenId], [_, chosenAfter]] = data.chosen[0];
-    if (!merged.some(([id]) => id === chosenId)) {
-        merged.push([chosenId, chosenAfter]);
-    }
-
-    // @ts-ignore
-    return { token: chosenId, topLogprobs: merged };
-}
-
 $('#nai_preamble_textarea').on('input', function () {
     nai_settings.preamble = String($('#nai_preamble_textarea').val());
     saveSettingsDebounced('nai_settings');

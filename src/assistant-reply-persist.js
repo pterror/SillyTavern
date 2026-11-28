@@ -2,7 +2,7 @@ import { storedForm } from './chat-engine.js';
 import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
-import { finishReply, finishUnstoredReply } from './reply-reasoning.js';
+import { extractReasoningFromData, extractReasoningSignatureFromData, finishReply, finishUnstoredReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
@@ -207,11 +207,49 @@ async function removeStoredReply(pending, stored) {
  */
 
 /**
- * @param {object} body a whole answer
- * @param {ReplyAnswer|null} persisted
+ * @typedef {object} Generated what the connection generated, read out of its whole answer, as a stream's content,
+ *   reasoning and probabilities frames carry it
+ * @property {string} text
+ * @property {string} reasoning the connection's own, apart from a reasoning block in the text; read for a reply the
+ *   server stores, which is read with its connection's settings
+ * @property {string | null} signature the connection's signature of its reasoning
+ * @property {(import('./reply-logprobs.js').TokenLogprobs | null)[] | null} logprobs each token's candidates
  */
-export function attachReply(body, persisted) {
-    if (persisted && body && typeof body === 'object') /** @type {Record<string, unknown>} */ (body).reply = persisted;
+
+/**
+ * @param {any} pending the reply's
+ * @param {string} text the reply's text, read out of the answer
+ * @param {any} data the whole answer
+ * @param {{ logprobs?: Generated['logprobs'] }} [o]
+ * @returns {Generated}
+ */
+export function generatedOf(pending, text, data, { logprobs = null } = {}) {
+    const settings = pending?.finish;
+    const read = typeof settings?.mainApi === 'string';
+    return {
+        text,
+        reasoning: read ? extractReasoningFromData(data, settings) : '',
+        signature: read ? extractReasoningSignatureFromData(data, settings) : null,
+        logprobs,
+    };
+}
+
+/**
+ * Stores a whole answer's reply (`persistAssistantReply`) and gives the answer what the page reads of it: the reply
+ * (`reply`, when there is one to answer about) and what the connection generated (`generated`)
+ * @param {object} body the whole answer the page is sent
+ * @param {any} pending
+ * @param {string} text the reply's text, read out of the answer
+ * @param {{ data?: any, alternatives?: ReplyAlternative[] }} completion as `persistAssistantReply` takes it
+ * @param {{ data?: any, logprobs?: Generated['logprobs'] }} [read] data: the answer the reasoning is read out of, when
+ *   not `completion.data`
+ */
+export async function answerReply(body, pending, text, completion, { data = completion.data, logprobs = null } = {}) {
+    const persisted = await persistAssistantReply(pending, text, completion);
+    if (!body || typeof body !== 'object') return;
+    const answer = /** @type {Record<string, unknown>} */ (body);
+    if (persisted) answer.reply = persisted;
+    answer.generated = generatedOf(pending, text, data, { logprobs });
 }
 
 /**

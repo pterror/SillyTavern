@@ -23,8 +23,6 @@ import {
     textgenerationwebui_settings as textgen_settings,
     loadTextGenSettings,
     textgen_types,
-    parseTextgenLogprobs,
-    parseTabbyLogprobs,
     initTextGenSettings,
     bindTextGenSettings,
 } from './scripts/textgen-settings.js';
@@ -88,7 +86,6 @@ import {
     setupChatCompletionPromptManager,
     loadOpenAISettings,
     oai_settings,
-    chat_completion_sources,
     getChatCompletionModel,
     proxies,
     loadProxyPresets,
@@ -101,7 +98,6 @@ import {
     getKayraMaxContextTokens,
     loadNovelSettings,
     nai_settings,
-    parseNovelAILogprobs,
     novelai_settings,
     novelai_setting_names,
     initNovelAISettings,
@@ -248,7 +244,7 @@ import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMess
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
 import { observeSessionHeaders, onChangeStream, prepareTabSession } from './scripts/tab-session.js';
-import { onStoppedReply, wholeReplyOf } from './scripts/generation-request.js';
+import { onStoppedReply, replyJson, wholeReplyOf } from './scripts/generation-request.js';
 import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
 import { active_character, active_group, name1, default_user_name, setActiveCharacter, setActiveGroup, setActiveCharacterAndGroupFromSettings, setName1Raw } from './scripts/app-selection-state.js';
 import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMainApi } from './scripts/generation-params.js';
@@ -3963,14 +3959,15 @@ export async function generateRaw({ prompt = '', instructOverride = false, quiet
             json_schema: jsonSchema ?? undefined,
             page_macro_context: pageMacroContext(),
         }, stopController.signal, '/api/generation/raw');
+        /** @type {import('./scripts/generation-request.js').WholeReply} */
         const data = generation.stream ? await wholeReplyOf(generation.stream) : generation.data;
 
         if (jsonSchema) {
-            return extractJsonFromData(data, { mainApi: generation.connection, returnInvalidJson: jsonSchema.returnInvalid });
+            return replyJson(data, { returnInvalidJson: jsonSchema.returnInvalid });
         }
 
         const message = cleanUpMessage({
-            getMessage: extractMessageFromData(data, generation.connection),
+            getMessage: data.generated?.text ?? '',
             isImpersonate: false,
             isContinue: false,
             displayIncompleteSentences: true,
@@ -4372,18 +4369,7 @@ export async function resolveClientToolHandoffLoop(initialData, owner) {
         const pending = data.pending_tool_calls;
         const nodeId = pending[0]?.node_id;
 
-        const syntheticData = {
-            choices: [{
-                index: 0,
-                message: {
-                    tool_calls: pending.map(call => ({
-                        id: call.tool_call_id,
-                        function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
-                    })),
-                },
-            }],
-        };
-        const invocationResult = await ToolManager.invokeFunctionTools(syntheticData);
+        const invocationResult = await ToolManager.invokeFunctionTools(pending);
         if (Array.isArray(invocationResult.errors) && invocationResult.errors.length) {
             ToolManager.showToolCallError(invocationResult.errors);
         }
@@ -4442,159 +4428,6 @@ onStoppedReply(stop => {
     });
 });
 
-/**
- * @param {any} data
- * @param {string} api The kind of connection the reply came from
- * @returns {string|undefined}
- */
-export function extractTitleFromData(data, api) {
-    if (api == 'koboldhorde') {
-        return data.workerName;
-    }
-
-    return undefined;
-}
-
-/**
- * parseAndSaveLogprobs receives the full data response for a non-streaming
- * generation, parses logprobs for all tokens in the message, and saves them
- * to the currently active message.
- * @param {object} data - response data containing all tokens/logprobs
- * @param {string} continueFrom - for 'continue' generations, the prompt
- * @param {string} api The kind of connection the reply came from
- *  */
-export function parseAndSaveLogprobs(data, continueFrom, api) {
-    /** @type {import('./scripts/logprobs.js').TokenLogprobs[] | null} */
-    let logprobs = null;
-
-    switch (api) {
-        case 'novel':
-            // parser only handles one token/logprob pair at a time
-            logprobs = data.logprobs?.map(parseNovelAILogprobs) || null;
-            break;
-        case 'openai':
-            // OAI and other chat completion APIs must handle this earlier in
-            // `sendOpenAIRequest`. `data` for these APIs is just a string with
-            // the text of the generated message, logprobs are not included.
-            return;
-        case 'textgenerationwebui':
-            switch (textgen_settings.type) {
-                case textgen_types.LLAMACPP: {
-                    logprobs = data?.completion_probabilities?.map(x => parseTextgenLogprobs(x.content, [x])) || null;
-                } break;
-                case textgen_types.KOBOLDCPP:
-                case textgen_types.VLLM:
-                case textgen_types.INFERMATICAI:
-                case textgen_types.APHRODITE:
-                case textgen_types.MANCER:
-                case textgen_types.TABBY: {
-                    logprobs = parseTabbyLogprobs(data) || null;
-                } break;
-            } break;
-        default:
-            return;
-    }
-
-    saveLogprobsForActiveMessage(logprobs, continueFrom);
-}
-
-/**
- * Extracts the message from the response data.
- * @param {object} data Response data
- * @param {string} activeApi If it's set, ignores active API
- * @returns {string} Extracted message
- */
-export function extractMessageFromData(data, activeApi = null) {
-    function getResult() {
-        if (typeof data === 'string') {
-            return data;
-        }
-
-        switch (activeApi ?? main_api) {
-            case 'kobold':
-                return data.results[0].text;
-            case 'koboldhorde':
-                return data.text;
-            case 'textgenerationwebui':
-                return data.choices?.[0]?.text ?? data.choices?.[0]?.message?.content ?? data.content ?? data.response ?? data[0]?.content ?? '';
-            case 'novel':
-                return data.output;
-            case 'openai':
-                return data?.content?.filter(p => p.type === 'text')?.map(p => p.text)?.join('\n\n') ?? data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.text ?? data?.message?.content?.[0]?.text ?? data?.message?.tool_plan ?? '';
-            default:
-                return '';
-        }
-    }
-
-    const result = getResult();
-    return Array.isArray(result) ? result.map(x => x.text).filter(x => x).join('') : result;
-}
-
-/**
- * Extracts JSON from the response data.
- * @param {object} data Response data
- * @param {object} [options] Extraction options
- * @param {string} [options.mainApi] Main API to use
- * @param {string} [options.chatCompletionSource] Chat completion source
- * @param {boolean} [options.returnInvalidJson=false] Whether to return the raw JSON string even if it fails to parse
- * @returns {string} Extracted JSON string from the response data
- */
-export function extractJsonFromData(data, { mainApi = null, chatCompletionSource = null, returnInvalidJson = false } = {}) {
-    mainApi = mainApi ?? main_api;
-    chatCompletionSource = chatCompletionSource ?? oai_settings.chat_completion_source;
-
-    const tryParse = (/** @type {string} */ value) => {
-        try {
-            return JSON.parse(value);
-        } catch (e) {
-            console.debug('Failed to parse content as JSON.', e);
-        }
-    };
-
-    let result = {};
-
-    switch (mainApi) {
-        case 'openai': {
-            const text = extractMessageFromData(data, mainApi);
-            switch (chatCompletionSource) {
-                case chat_completion_sources.CLAUDE:
-                    result = data?.content?.find(x => x.type === 'tool_use')?.input;
-                    break;
-                case chat_completion_sources.PERPLEXITY:
-                    result = tryParse(typeof data?.reply?.mes === 'string' ? data.reply.mes : text);
-                    if (!result && returnInvalidJson) {
-                        return text;
-                    }
-                    break;
-                case chat_completion_sources.VERTEXAI:
-                case chat_completion_sources.MAKERSUITE:
-                case chat_completion_sources.DEEPSEEK:
-                case chat_completion_sources.AI21:
-                case chat_completion_sources.GROQ:
-                case chat_completion_sources.POLLINATIONS:
-                case chat_completion_sources.AIMLAPI:
-                case chat_completion_sources.OPENAI:
-                case chat_completion_sources.OPENROUTER:
-                case chat_completion_sources.MISTRALAI:
-                case chat_completion_sources.CUSTOM:
-                case chat_completion_sources.COHERE:
-                case chat_completion_sources.XAI:
-                case chat_completion_sources.ELECTRONHUB:
-                case chat_completion_sources.CHUTES:
-                case chat_completion_sources.AZURE_OPENAI:
-                case chat_completion_sources.ZAI:
-                default:
-                    result = tryParse(text);
-                    if (!result && returnInvalidJson) {
-                        return text;
-                    }
-                    break;
-            }
-        } break;
-    }
-
-    return JSON.stringify(result ?? {});
-}
 
 /**
  * Formats a message according to user settings

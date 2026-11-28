@@ -30,6 +30,7 @@ const router = routerWithGenerate(novelRouter, generateNovel);
 const { writeAllSettings } = await import('../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('./secrets.js');
 const { forwardAndPersistCompactStream } = await import('./backends/text-completions.js');
+const { novelAiTokenLogprobs } = await import('../reply-logprobs.js');
 const { CompactStreamDecoder } = await import('../../public/scripts/llamacpp-compact-stream.js');
 const { tokenizers } = await import('../tokenizer-ids.js');
 const { writeBack } = await import('../token-count-store.js');
@@ -515,7 +516,7 @@ async function run() {
         assert.equal(branchAfter.messages[2].mes, 'Streamed as stored.');
 
         const sseChunks = ['Rex ', 'streams ', 'a ', 'reply.'];
-        const sseLogprobs = { chosen: [['Rex', -0.1]] };
+        const sseLogprobs = { chosen: [[[5], [-0.1, -0.2]]], before: [[[5], [-0.1, null]], [[6], [-0.5, null]]], after: [[[5], [null, -0.2]]] };
         const sseBackend = await startFakeBackend((_req, res) => {
             res.writeHead(200, { 'Content-Type': 'text/event-stream' });
             res.end(sseChunks.map((token, i) => `data: ${JSON.stringify({ token, logprobs: i === 0 ? sseLogprobs : null })}\n\n`).join('') + 'data: [DONE]\n\n');
@@ -542,12 +543,12 @@ async function run() {
         };
         await forwardAndPersistCompactStream(fetchResponse, fakeExpressResponse, {
             directories, chat: await chatContextOf(user.store, { avatar: ownerId }, branchBeforeDirect.branch.session), anchorNodeId, name2: 'Rex', isSwipe: false, isContinue: false, anchorContent: null,
-        }, json => json?.token, json => json?.logprobs);
+        }, json => json?.token, json => novelAiTokenLogprobs(json?.logprobs));
         sseBackend.server.close();
 
         const decodedDirect = decodeCompactStream(Buffer.concat(chunks.map(c => Buffer.isBuffer(c) ? c : Buffer.from(c))));
         assert.equal(decodedDirect.text, sseChunks.join(''), 'the real forwardAndPersistCompactStream() + the route\'s own {"token":...} extractor correctly accumulated every chunk into the decoded compact stream');
-        assert.deepEqual(decodedDirect.probabilities, [sseLogprobs], 'the route\'s own {"logprobs":...} extractor re-encoded NovelAI\'s per-token logprobs as a 0x02 probabilities frame');
+        assert.deepEqual(decodedDirect.probabilities, [{ token: 5, topLogprobs: [[5, -0.2], [6, null]] }], 'the route\'s own {"logprobs":...} extractor re-encoded NovelAI\'s per-token logprobs as a 0x02 probabilities frame, as the page reads them');
 
         const branchAfterDirect = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, directStreamBranch);

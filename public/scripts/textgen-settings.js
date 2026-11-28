@@ -39,7 +39,6 @@ const {
     INFERMATICAI,
     DREAMGEN,
     OPENROUTER,
-    KOBOLDCPP,
     HUGGINGFACE,
     FEATHERLESS,
 } = textgen_types;
@@ -893,84 +892,6 @@ function setSettingByName(setting, value, trigger) {
     if (trigger) {
         $(`#${setting}_textgenerationwebui`).trigger('input');
     }
-}
-
-/**
- * parseTextgenLogprobs converts a logprobs object returned from a textgen API
- * for a single token into a TokenLogprobs object used by the Token
- * Probabilities feature.
- * @param {string} token - the text of the token that the logprobs are for
- * @param {Object} logprobs - logprobs object returned from the API
- * @returns {import('./logprobs.js').TokenLogprobs | null} - converted logprobs
- */
-export function parseTextgenLogprobs(token, logprobs) {
-    if (!logprobs) {
-        return null;
-    }
-
-    switch (textgenerationwebui_settings.type) {
-        case KOBOLDCPP:
-        case TABBY:
-        case VLLM:
-        case APHRODITE:
-        case MANCER:
-        case INFERMATICAI:
-        case OOBA: {
-            /** @type {Record<string, number>[]} */
-            const topLogprobs = logprobs.top_logprobs;
-            if (!topLogprobs?.length) {
-                return null;
-            }
-            const candidates = Object.entries(topLogprobs[0]);
-            return { token, topLogprobs: candidates };
-        }
-        case LLAMACPP: {
-            if (!logprobs?.length) {
-                return null;
-            }
-
-            // 3 cases:
-            // 1. Before commit 6c5bc06, "probs" key with "tok_str"/"prob", and probs are [0, 1] so use them directly.
-            // 2. After commit 6c5bc06 but before commit 89d604f broke logprobs (they all return the first token's logprobs)
-            //    We don't know the llama.cpp version so we can't do much about this.
-            // 3. After commit 89d604f uses OpenAI-compatible format with "completion_probabilities" and "token"/"logprob" keys.
-            //    Note that it is also the *actual* logprob (negative number), so we need to convert to [0, 1].
-            if (logprobs?.[0]?.probs) {
-                const candidates = logprobs?.[0]?.probs?.map(x => [x.tok_str, x.prob]);
-                if (!candidates) {
-                    return null;
-                }
-                return { token, topLogprobs: candidates };
-            } else if (logprobs?.[0].top_logprobs) {
-                const candidates = logprobs?.[0]?.top_logprobs?.map(x => [x.token, Math.exp(x.logprob)]);
-                if (!candidates) {
-                    return null;
-                }
-                return { token, topLogprobs: candidates };
-            }
-            return null;
-        }
-        default:
-            return null;
-    }
-}
-
-export function parseTabbyLogprobs(data) {
-    const text = data?.choices?.[0]?.text;
-    const offsets = data?.choices?.[0]?.logprobs?.text_offset;
-
-    if (!text || !offsets) {
-        return null;
-    }
-
-    // Convert string offsets list to tokens
-    const tokens = offsets?.map((offset, index) => {
-        const nextOffset = offsets[index + 1] || text.length;
-        return text.substring(offset, nextOffset);
-    });
-
-    const topLogprobs = data?.choices?.[0]?.logprobs?.top_logprobs?.map(x => ({ top_logprobs: [x] }));
-    return tokens?.map((token, index) => parseTextgenLogprobs(token, topLogprobs[index])) || null;
 }
 
 /**

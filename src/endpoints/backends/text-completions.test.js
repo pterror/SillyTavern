@@ -510,6 +510,7 @@ async function run() {
             'the user message and the reply are both stored when the answer returns',
         );
         assert.equal(data.reply?.node_id, branchAfter.branch.leaf_id, 'the answer names the node the reply is stored at');
+        return data;
     }
 
     await nonStreamReplyCase('llama.cpp, non-streaming: `content` reply stored, its node named in the answer', async () => {
@@ -521,13 +522,14 @@ async function run() {
             const route = (req.url ?? '').split('?')[0];
             if (route === '/props') return json({ model_path: '/models/nonstream.gguf', build_info: 'b-nonstream', default_generation_settings: { n_ctx: 8192 } });
             if (route === '/tokenize') return json({ tokens: String(JSON.parse(body || '{}').content ?? '').split(/(?=\s)/).filter(Boolean).map((_, i) => i) });
-            if (route === '/completion') return json({ content: 'Rex answers through llama.cpp.' });
+            if (route === '/completion') return json({ content: 'Rex answers through llama.cpp.', completion_probabilities: [{ content: 'Rex', top_logprobs: [{ token: 'Rex', logprob: 0 }] }] });
             res.writeHead(404, { 'Content-Type': 'application/json' });
             res.end('{}');
         });
         pointLlamaCppBackendAt(backend.url);
         try {
-            await assertNonStreamSendStored('nonstream-llamacpp-chat', 'Rex answers through llama.cpp.');
+            const data = await assertNonStreamSendStored('nonstream-llamacpp-chat', 'Rex answers through llama.cpp.');
+            assert.deepEqual(data.generated?.logprobs, [{ token: 'Rex', topLogprobs: [['Rex', 1]] }], 'each token\'s candidates are read out of llama.cpp\'s answer, as the page reads them');
         } finally {
             backend.server.close();
             writeAllSettings(directories, buildSettingsFixture());
@@ -813,7 +815,7 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], reply: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
+        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], reply: { mes: 'I think you should go north.', extra: {} }, generated: { text: 'I think you should go north.', reasoning: '', signature: null, logprobs: null } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored, and the text read out of it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for is_impersonate: true');
@@ -841,7 +843,7 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], reply: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
+        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], reply: { mes: 'Meta/background result.', extra: {} }, generated: { text: 'Meta/background result.', reasoning: '', signature: null, logprobs: null } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored, and the text read out of it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for type: \'quiet\'');

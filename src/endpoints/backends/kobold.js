@@ -15,7 +15,7 @@ import { generateTurnOf, textCompletionQuietInput } from '../../page-writes.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
-import { attachReply, persistAssistantReply, unstoredReply } from '../../assistant-reply-persist.js';
+import { answerReply, unstoredReply } from '../../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings } from '../../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
@@ -359,8 +359,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
 
                 if (pendingAssistantPersist) {
                     const generatedText = data?.results?.[0]?.text ?? '';
-                    const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText, { data });
-                    attachReply(data, persisted);
+                    await answerReply(data, pendingAssistantPersist, generatedText, { data });
                 }
 
                 if (warnings.length) {

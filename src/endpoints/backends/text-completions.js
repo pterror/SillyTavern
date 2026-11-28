@@ -30,7 +30,8 @@ import { generateTurnOf, textCompletionQuietInput } from '../../page-writes.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
-import { attachReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
+import { answerLogprobs } from '../../reply-logprobs.js';
+import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
@@ -151,7 +152,8 @@ async function parseOllamaStream(jsonStream, request, response, persist, warning
  * @param {import('express').Response} response
  * @param {object|null|undefined} persist
  * @param {(json: any) => string|undefined} extractText
- * @param {((json: any) => any)|null} [extractProbabilities]
+ * @param {((json: any) => import('../../reply-logprobs.js').TokenLogprobs | null)|null} [extractProbabilities] the
+ *   candidates of the event's token
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
  * @returns {Promise<void>}
  */
@@ -811,8 +813,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                     if (generatedText === null && !isUnstoredReply(pendingAssistantPersist)) {
                         warnings.push(unreadableReplyWarning(data, `textgenerationwebui|${apiType}`));
                     }
-                    const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data: answered });
-                    attachReply(data, persisted);
+                    await answerReply(data, pendingAssistantPersist, generatedText ?? '', { data: answered }, { data, logprobs: answerLogprobs(data, { mainApi: 'textgenerationwebui', type: apiType }) });
                 }
 
                 if (warnings.length) {

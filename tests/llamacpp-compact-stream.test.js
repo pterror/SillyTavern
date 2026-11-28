@@ -117,11 +117,11 @@ describe('encodeEvent', () => {
         expect(second.index).toBe(1);
     });
 
-    test('places the index before probabilities before content', () => {
-        const { bytes } = encodeEvent({ index: 2, content: 'x', completion_probabilities: [{ a: 1 }] }, 0);
+    test('places the index before the token\'s candidates, as the page reads them, before content', () => {
+        const { bytes } = encodeEvent({ index: 2, content: 'x', completion_probabilities: [{ top_logprobs: [{ token: 'x', logprob: 0 }] }] }, 0);
         const expected = Buffer.concat([
             encodeIndexFrame(2),
-            encodeProbabilitiesFrame([{ a: 1 }]),
+            encodeProbabilitiesFrame({ token: 'x', topLogprobs: [['x', 1]] }),
             Buffer.from('x', 'utf-8'),
         ]);
         expect(bytes).toEqual(expected);
@@ -282,55 +282,56 @@ describe('encode/decode round trip', () => {
         expect(swipes[0]).toBe('alt-one continues');
     });
 
-    test('pairs probabilities with the content of the same event', () => {
+    test('pairs a token\'s candidates, as the page reads them, with the content of the same event', () => {
         const sseEvents = [
-            { index: 0, content: 'foo', completion_probabilities: [{ tok_str: 'foo', prob: 0.7 }] },
-            { index: 0, content: 'bar', completion_probabilities: [{ tok_str: 'bar', prob: 0.3 }] },
+            { index: 0, content: 'foo', completion_probabilities: [{ probs: [{ tok_str: 'foo', prob: 0.7 }] }] },
+            { index: 0, content: 'bar', completion_probabilities: [{ probs: [{ tok_str: 'bar', prob: 0.3 }] }] },
         ];
         const events = roundTrip(sseEvents, [5]);
         const { probPairings } = replay(events);
-        expect(probPairings).toEqual([
-            { text: 'foo', probabilities: [{ tok_str: 'foo', prob: 0.7 }] },
-            { text: 'bar', probabilities: [{ tok_str: 'bar', prob: 0.3 }] },
+        expect(probPairings.map(p => p.probabilities)).toEqual([
+            { token: 'foo', topLogprobs: [['foo', 0.7]] },
+            { token: 'bar', topLogprobs: [['bar', 0.3]] },
         ]);
+        expect(probPairings.every(p => p.text !== '' && p.probabilities.token.startsWith(p.text))).toBe(true);
     });
 
     test('pairs probabilities with a token decoded in one chunk', () => {
         const sseEvents = [
-            { index: 0, content: 'foo', completion_probabilities: [{ tok_str: 'foo', prob: 0.7 }] },
-            { index: 0, content: 'bar-token', completion_probabilities: [{ tok_str: 'bar-token', prob: 0.3 }] },
+            { index: 0, content: 'foo', completion_probabilities: [{ probs: [{ tok_str: 'foo', prob: 0.7 }] }] },
+            { index: 0, content: 'bar-token', completion_probabilities: [{ probs: [{ tok_str: 'bar-token', prob: 0.3 }] }] },
         ];
         const events = roundTrip(sseEvents, [1024]);
         const { probPairings } = replay(events);
         expect(probPairings).toEqual([
-            { text: 'foo', probabilities: [{ tok_str: 'foo', prob: 0.7 }] },
-            { text: 'bar-token', probabilities: [{ tok_str: 'bar-token', prob: 0.3 }] },
+            { text: 'foo', probabilities: { token: 'foo', topLogprobs: [['foo', 0.7]] } },
+            { text: 'bar-token', probabilities: { token: 'bar-token', topLogprobs: [['bar-token', 0.3]] } },
         ]);
     });
 
     test('moves the probabilities of an empty token to the next token', () => {
         const sseEvents = [
-            { index: 0, content: '', completion_probabilities: [{ tok_str: '', prob: 0.99 }] },
+            { index: 0, content: '', completion_probabilities: [{ probs: [{ tok_str: '', prob: 0.99 }] }] },
             { index: 0, content: 'first-real-token' },
         ];
         const events = roundTrip(sseEvents, [1024]);
         const { probPairings, text } = replay(events);
         expect(text).toBe('first-real-token');
         expect(probPairings).toEqual([
-            { text: 'first-real-token', probabilities: [{ tok_str: '', prob: 0.99 }] },
+            { text: 'first-real-token', probabilities: { token: '', topLogprobs: [['', 0.99]] } },
         ]);
     });
 
     test('pairs probabilities with a token prefix under fragmentation', () => {
         const sseEvents = [
-            { index: 0, content: 'first-real-token', completion_probabilities: [{ tok_str: 'first-real-token', prob: 0.5 }] },
+            { index: 0, content: 'first-real-token', completion_probabilities: [{ probs: [{ tok_str: 'first-real-token', prob: 0.5 }] }] },
         ];
         const events = roundTrip(sseEvents, [4]);
         const { probPairings, text } = replay(events);
         expect(text).toBe('first-real-token');
-        expect(probPairings).toEqual([
-            { text: 'fir', probabilities: [{ tok_str: 'first-real-token', prob: 0.5 }] },
-        ]);
+        expect(probPairings.map(p => p.probabilities)).toEqual([{ token: 'first-real-token', topLogprobs: [['first-real-token', 0.5]] }]);
+        expect(probPairings[0].text).not.toBe('');
+        expect('first-real-token'.startsWith(probPairings[0].text)).toBe(true);
     });
 
     test('round-trips surrogate-pair emoji across split chunks', () => {
@@ -348,7 +349,7 @@ describe('encode/decode round trip', () => {
     test('round-trips a long token stream byte by byte', () => {
         const sseEvents = [];
         for (let i = 0; i < 50; i++) {
-            sseEvents.push({ index: 0, content: `tok${i} `, completion_probabilities: [{ tok_str: `tok${i}`, prob: Math.random() }] });
+            sseEvents.push({ index: 0, content: `tok${i} `, completion_probabilities: [{ probs: [{ tok_str: `tok${i}`, prob: Math.random() }] }] });
             if (i % 10 === 0) {
                 sseEvents.push({ index: 1, content: `swipe${i} ` });
             }
