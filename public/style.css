@@ -5921,6 +5921,10 @@ h5 {
     cursor: pointer;
 }
 
+.select_chat_fold_leaves {
+    margin-left: 1.5em;
+}
+
 .select_chat_block {
     border-radius: 5px;
     margin-top: 5px;

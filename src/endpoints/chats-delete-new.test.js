@@ -127,6 +127,20 @@ test('starts over from the opening, deleting the line it leaves when asked', asy
     assert.deepEqual((await listed({ avatar })).map(r => r[1]), ['a2']);
 });
 
+test('lists the other lines a folded row holds', async () => {
+    const avatar = 'mia.png';
+    await writeCharacter(avatar, 'Mia');
+    const l = await twoLines({ avatar });
+    const say = (/** @type {string} */ mes) => ({ name: 'Mia', is_user: false, mes, send_date: 'x', extra: {} });
+    await user.store.chats.appendMessages({ tree: l.tree, treeSpeaker: null, after: l.g, contents: [say('c1'), say('c2')], actor: { user: 'u', session: l.tab } });
+    const [, folded] = (await user.store.chats.chatList({ tree: l.tree, limit: 10 })).rows;
+    assert.deepEqual([folded.kind, folded.last_mes, folded.others], ['group', 'b2', 1]);
+    const { status, data } = await postJson('/api/chats/leaves', { avatar_url: avatar, group: folded.group, shown: folded.at }, { [SESSION_HEADER]: l.tab });
+    assert.equal(status, 200);
+    assert.deepEqual(data.results.map(r => [r.node_id, r.preview_message]), [[l.a2, 'a2']]);
+    assert.equal(data.cursor, null);
+});
+
 test('starts a group chat over from its opening', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
