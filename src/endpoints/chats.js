@@ -394,14 +394,14 @@ function firstMessageStateForPage(request, chat) {
 }
 
 /**
+ * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string} avatar
  * @returns {Promise<{ id: number } | null>} the greeting the tab's character info shows, while the card has it
  */
-async function selectedGreetingOf(chat, avatar) {
-    const tab = chat.session.header;
-    if (!tab || tab === 'none') return null;
-    const id = await selectedGreeting(chat.store.lib, tab, avatar);
+async function selectedGreetingOf(request, chat, avatar) {
+    const { directories } = request.user;
+    const id = selectedGreeting(directories, await settingsContextOf(directories, { chat, avatar }), avatar);
     if (id === null) return null;
     const { greetings } = await chat.store.lib.greetingModel(avatar);
     return greetings.some(g => g.id === id) ? { id } : null;
@@ -574,7 +574,7 @@ async function openedChatOf(request, response, body) {
             ...(character ? { character } : {}),
             ...firstMessageState,
             ...await chatEndFields(response, chat),
-            greeting_selected: await selectedGreetingOf(chat, String(avatar)),
+            greeting_selected: await selectedGreetingOf(request, chat, String(avatar)),
             ...await recordLastOpened(request, { character: avatar, group: null }),
         },
     };

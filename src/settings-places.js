@@ -11,6 +11,12 @@ export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 
 export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'device:mobile', seen: 'device:seen' });
 
+/** Followed by a character's avatar: the greeting a tab's character info shows for it, `{ id, order }`. */
+export const SHOWN_GREETING = 'view/greeting/';
+
+/** On a tab's view, followed by an avatar: where the shown greeting was kept before it was a statement. */
+export const SHOWN_GREETING_FIELD = 'greeting selected:';
+
 const WORLD_INFO = 'world_info';
 const GROUP_PLACE = 'group:';
 const LINK = '\u0001';
@@ -52,6 +58,21 @@ function statementsOf(json) {
  */
 function jsonOf(entity, field) {
     return entity?.values.find(v => v.field === field)?.json;
+}
+
+/**
+ * A tab's statements: those made at its view, with the shown greetings kept before they were statements.
+ * @param {import('./entity-values.js').StoredEntity | null} entity
+ */
+function tabStatements(entity) {
+    const statements = statementsOf(jsonOf(entity, PLACE_FIELD));
+    const overrides = { ...statements.overrides };
+    for (const v of entity?.values ?? []) {
+        if (typeof v.field !== 'string' || !v.field.startsWith(SHOWN_GREETING_FIELD) || v.json === undefined) continue;
+        const name = `${SHOWN_GREETING}${v.field.slice(SHOWN_GREETING_FIELD.length)}`;
+        if (!Object.hasOwn(overrides, name)) overrides[name] = JSON.parse(v.json);
+    }
+    return { ...statements, ...(Object.keys(overrides).length ? { overrides } : {}) };
 }
 
 /**
@@ -99,7 +120,7 @@ export async function readPlaces({ lib, chats }, model, context) {
     ]);
     /** @type {Place[]} */
     const places = [];
-    if (tab) places.push({ level: 'tab', id: session ?? undefined, ...statementsOf(jsonOf(tab, PLACE_FIELD)) });
+    if (tab) places.push({ level: 'tab', id: session ?? undefined, ...tabStatements(tab) });
     if (line) places.push({ level: 'chat', id: String(line.tree), ...chatStatements(state) });
     if (line && marks) places.push(...await pinnedAbove(chats, line, marks));
     const levels = model.statements.levels ?? {};
@@ -146,6 +167,28 @@ async function groupsOf(lib, levels, groupId, avatar, card) {
 }
 
 /**
+ * Every place but the user's for a tab, device, chat position and subject: the line is the tree and message given,
+ * else the tab's own.
+ * @param {Stores} stores
+ * @param {{ statements: Record<string, any> }} model
+ * @param {{ session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }} context
+ * @returns {Promise<Place[]>}
+ */
+export async function placesFor(stores, model, context) {
+    const { chats } = stores;
+    let line = null;
+    if (context.tree) {
+        const [at] = context.nodeId ? await chats.messageIds([context.nodeId]) : [null];
+        line = { tree: BigInt(context.tree), at: at ?? null };
+    } else if (context.session && context.session !== 'none') {
+        const pointer = await chats.pointer(context.session);
+        const [at] = pointer?.at ? await chats.messageIds([pointer.at]) : [null];
+        if (pointer) line = { tree: pointer.tree, at: at ?? null };
+    }
+    return readPlaces(stores, model, { session: context.session, device: context.device, line, avatar: context.avatar, groupId: context.groupId, world: context.world ?? null });
+}
+
+/**
  * The pinned bookmarks on the line's path that state settings, nearest first: the tree's bookmark settings list the
  * bookmarks that state any, and the bookmarks' own records say where each is now and whether it is pinned.
  * @param {import('./chat-engine.js').ChatEngine} chats
@@ -176,6 +219,8 @@ async function pinnedAbove(chats, line, marks) {
  * @property {Record<string, unknown>} [set]
  * @property {string[]} [delete]
  * @property {Record<string, string | null>} [bundles] a group's bundle, or null to state none
+ * @property {(statements: { bundles?: Record<string, string>, overrides?: Record<string, unknown> }) => boolean} [unless]
+ *   the change isn't made when this holds of the place's statements as they are when it would be
  */
 
 /**
@@ -214,15 +259,22 @@ export function deviceRecordOf(userAgent) {
  * @param {string} field
  * @param {PlaceChange} change
  * @param {import('./world-info-engine.js').Actor | null} actor
- * @param {(records: object[], id: bigint) => void} [created] adds what a new entity holds besides the statements
+ * @param {object} [options]
+ * @param {(records: object[], id: bigint) => void} [options.created] adds what a new entity holds besides the statements
+ * @param {(entity: import('./entity-values.js').StoredEntity | null) => { bundles?: Record<string, string>, overrides?: Record<string, unknown> }} [options.read]
+ *   the place's statements as its level reads them, for `change.unless`
+ * @param {(entity: import('./entity-values.js').StoredEntity, writes: ReturnType<typeof historyWrites>) => object[]} [options.besides]
+ *   what else a change of a stored entity writes
+ * @returns {Promise<boolean>} whether the change was made (false when `change.unless` held)
  */
-async function writeEntityPlace(lib, type, key, field, change, actor, created) {
+async function writeEntityPlace(lib, type, key, field, change, actor, { created, read = entity => statementsOf(jsonOf(entity, field)), besides } = {}) {
     return lib.serialized(type, key, async () => {
         const entity = await lib.entity(type, key);
+        if (change.unless?.(read(entity))) return false;
         const was = jsonOf(entity, field);
         const next = changed(statementsOf(was), change);
         const json = Object.keys(next).length ? JSON.stringify(next) : undefined;
-        if (json === was) return;
+        if (json === was) return true;
         /** @type {object[]} */
         const records = [];
         const stamp = await lib.stamper(actor, records);
@@ -234,12 +286,15 @@ async function writeEntityPlace(lib, type, key, field, change, actor, created) {
         }
         if (json === undefined) records.push(...writes.delete(id, field));
         else records.push(...writes.json(id, field, json, was));
+        if (entity && besides) records.push(...besides(entity, writes));
         await lib.store.commit(records);
+        return true;
     });
 }
 
 /**
- * Writes a statement change at a place other than the user's, a character's or a group's.
+ * Writes a statement change at a place other than the user's, a character's or a group's; `change.unless` is honoured
+ * at a tab, a device, a world and a bookmark.
  * @param {Stores} stores
  * @param {{ level: string, id?: string }} place
  * @param {PlaceChange} change
@@ -248,16 +303,26 @@ async function writeEntityPlace(lib, type, key, field, change, actor, created) {
  */
 export async function writePlace({ lib, chats }, place, change, { actor, line = null, userAgent = '' }) {
     const id = place.id ?? '';
-    if (place.level === 'tab') return writeEntityPlace(lib, TYPE.tabView, id, PLACE_FIELD, change, actor);
+    if (place.level === 'tab') {
+        // A shown greeting kept before it was a statement goes with the first change of that statement.
+        const greetings = [...Object.keys(change.set ?? {}), ...change.delete ?? []].filter(name => name.startsWith(SHOWN_GREETING));
+        return writeEntityPlace(lib, TYPE.tabView, id, PLACE_FIELD, change, actor, {
+            read: tabStatements,
+            besides: (entity, writes) => greetings
+                .map(name => `${SHOWN_GREETING_FIELD}${name.slice(SHOWN_GREETING.length)}`)
+                .filter(old => jsonOf(entity, old) !== undefined)
+                .flatMap(old => writes.delete(entity.id, old)),
+        });
+    }
     if (place.level === 'device') {
         const record = deviceRecordOf(userAgent);
-        return writeEntityPlace(lib, TYPE.device, id, PLACE_FIELD, change, actor, (records, entity) => {
+        return writeEntityPlace(lib, TYPE.device, id, PLACE_FIELD, change, actor, { created: (records, entity) => {
             records.push(
                 { kind: 'jsonValue', entity, field: DEVICE_FIELDS.name, json: JSON.stringify(record.name) },
                 { kind: 'jsonValue', entity, field: DEVICE_FIELDS.mobile, json: JSON.stringify(record.mobile) },
                 { kind: 'jsonValue', entity, field: DEVICE_FIELDS.seen, json: JSON.stringify(Date.now()) },
             );
-        });
+        } });
     }
     if (place.level === 'world') {
         const [book] = await lib.entities([BigInt(id.slice('book:'.length))]);
@@ -270,6 +335,7 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
     }
     if (place.level === 'chat') {
         if (!line) throw new Error('a chat statement needs the message it is made at');
+        if (change.unless) throw new Error('a chat statement is made unconditionally');
         /** @type {Record<string, unknown>} */
         const set = {};
         /** @type {string[]} */

@@ -275,8 +275,8 @@ test('opens with the tab\'s current greeting, tracked by id', async () => {
     const { hashGreetingText } = await import('../greeting-ops.js');
     assert.equal((await open({ avatar_url: 'Shown.png' }, tab)).body.greeting_selected, null);
     const { greetings } = await user.store.lib.greetingModel('Shown.png');
-    assert.equal(await showGreeting(user.store.lib, tab, 'Shown.png', greetings[2].id, 2), true);
-    assert.equal(await showGreeting(user.store.lib, tab, 'Shown.png', greetings[0].id, 1), false, 'a move made earlier that arrives later is not kept');
+    assert.equal(await showGreeting(user.store, { user: 'u', session: tab }, 'Shown.png', greetings[2].id, 2), true);
+    assert.equal(await showGreeting(user.store, { user: 'u', session: tab }, 'Shown.png', greetings[0].id, 1), false, 'a move made earlier that arrives later is not kept');
     assert.deepEqual((await open({ avatar_url: 'Shown.png' }, tab)).body.greeting_selected, { id: greetings[2].id });
     assert.equal((await open({ avatar_url: 'Shown.png' }, newSessionKey())).body.greeting_selected, null, 'another tab has its own');
 

@@ -1,7 +1,10 @@
 import { readSettingsAtPaths, valuesAtPaths, writeSettingsKeys } from './settings-store.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
-import { requestStore } from './user-stores.js';
+import { requestStore, userStore } from './user-stores.js';
+import { placesFor } from './settings-places.js';
+import { resolveField } from './settings-cascade.js';
+import { catalogOf } from './settings-model/settings-compat.js';
 
 /**
  * @typedef {object} SettingsContext
@@ -25,6 +28,26 @@ export function readSettingsFor(directories, context, paths) {
 }
 
 /**
+ * The settings named, as they resolve at the context's places and the user's, with where each came from.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {SettingsContext} context
+ * @param {string[]} names
+ * @returns {Record<string, import('./settings-documents.js').Answer>}
+ */
+export function resolveSettingsFor(directories, context, names) {
+    const document = settingsDocumentOf(directories);
+    if (document) return document.resolve(context.places ?? [], names);
+    const stored = readSettingsAtPaths(directories, names);
+    const user = { level: 'user', overrides: Object.fromEntries(names.filter(name => stored[name] !== undefined).map(name => [name, stored[name]])) };
+    const places = [...context.places ?? [], user];
+    const catalog = catalogOf(undefined, () => undefined);
+    return Object.fromEntries(names.map(name => {
+        const r = resolveField(places, name, catalog);
+        return [name, { value: r.value, level: r.level, from: r.from, ...(r.place === undefined ? {} : { place: r.place }) }];
+    }));
+}
+
+/**
  * The context settings are read in, with the places of its tab, device and line read.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} names
@@ -41,10 +64,12 @@ export async function settingsContextOf(directories, { avatar = null, groupId = 
     /** @type {SettingsContext} */
     const context = { avatar: avatar || null, groupId: groupId || null, tree: chat ? String(chat.tree) : null, nodeId: nodeId ?? null };
     const document = settingsDocumentOf(directories);
-    if (!document) return context;
     const session = chat?.session?.reader().session ?? tab?.session ?? (request ? sessionHeaderOf(request) ?? null : null);
     const device = chat?.device ?? tab?.device ?? (request ? deviceHeaderOf(request) : null);
-    return { ...context, places: await document.placesOf({ ...context, session, device, world }) };
+    const where = { ...context, session, device, world };
+    // Settings not yet held as a model have no character levels; the other places are the library's.
+    const places = document ? await document.placesOf(where) : await placesFor(await userStore(directories), { statements: {} }, where);
+    return { ...context, places };
 }
 
 /**

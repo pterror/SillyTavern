@@ -122,3 +122,20 @@ test('in a group, the character level is the speaker, the chat’s group, then e
     assert.equal(resolveField(places, 'mood', catalog).value, 'chat-group');
     assert.deepEqual((await readPlaces(store, levels, { avatar })).map(p => p.id), [`character:${avatar}`]);
 });
+
+test('a shown greeting kept before it was a statement reads as the tab’s statement until the tab states one', async () => {
+    const tab = '018f0000-0000-7000-8000-0000000000bb';
+    const { SHOWN_GREETING, SHOWN_GREETING_FIELD } = await import('./settings-places.js');
+    const name = `${SHOWN_GREETING}${avatar}`;
+    const id = store.lib.nextId++;
+    await store.lib.store.commit([
+        { kind: 'entityCreate', entity: id, type: TYPE.tabView, key: tab, added: Date.now() },
+        { kind: 'jsonValue', entity: id, field: `${SHOWN_GREETING_FIELD}${avatar}`, json: JSON.stringify({ id: 2, order: 5 }) },
+    ]);
+    const shown = async () => resolveField(await readPlaces(store, model, { session: tab }), name, catalog);
+    assert.deepEqual([(await shown()).value, (await shown()).level], [{ id: 2, order: 5 }, 'tab']);
+    await writePlace(store, { level: 'tab', id: tab }, { set: { [name]: { id: 1, order: 6 } } }, { actor });
+    assert.deepEqual((await shown()).value, { id: 1, order: 6 });
+    await writePlace(store, { level: 'tab', id: tab }, { delete: [name] }, { actor });
+    assert.equal((await shown()).value, undefined);
+});

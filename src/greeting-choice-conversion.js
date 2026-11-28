@@ -4,6 +4,7 @@ import { greetingModelOf } from './greeting-items.js';
 import { greetingChoice } from './chat-engine.js';
 import { applyGreetingsModelToCard } from './greeting-list.js';
 import { SELECTED_GREETING_FIELD } from './tab-views.js';
+import { PLACE_FIELD, SHOWN_GREETING, writePlace } from './settings-places.js';
 import { hashGreetingText } from './greeting-ops.js';
 
 const PAGE = 500;
@@ -198,6 +199,18 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
             }
         }
         if (records.length) await lib.store.commit(records);
+        for (const view of await lib.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id))) {
+            const json = view?.values.find(v => v.field === PLACE_FIELD)?.json;
+            const overrides = json === undefined ? {} : JSON.parse(json)?.overrides ?? {};
+            /** @type {Record<string, unknown>} */
+            const set = {};
+            for (const [name, shown] of Object.entries(overrides)) {
+                if (!name.startsWith(SHOWN_GREETING)) continue;
+                const id = byAvatar.get(name.slice(SHOWN_GREETING.length))?.get(/** @type {any} */ (shown)?.id);
+                if (id !== undefined) set[name] = { ...(shown), id };
+            }
+            if (view && Object.keys(set).length) await writePlace({ lib, chats }, { level: 'tab', id: view.key }, { set }, { actor: null });
+        }
         if (!more || entities.length === 0) break;
         after = entities[entities.length - 1].key;
     }

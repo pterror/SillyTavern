@@ -1,53 +1,64 @@
-import { TYPE } from './library-codes.js';
+import { SHOWN_GREETING, SHOWN_GREETING_FIELD, writePlace } from './settings-places.js';
+import { resolveSettingsFor } from './settings-reads.js';
 
-export const SELECTED_GREETING_FIELD = 'greeting selected:';
+/** On a tab's view, followed by an avatar: where the shown greeting was kept before it was a statement. */
+export const SELECTED_GREETING_FIELD = SHOWN_GREETING_FIELD;
 
 /**
- * The greeting a tab's character info shows for a character, as kept: its id, and the order of the move that showed it
+ * The greeting a tab's character info shows for a character, as stated: its id, and the order of the move that showed
+ * it
  * @typedef {{ id: number, order: number }} SelectedGreeting
  */
 
 /**
- * @param {string | undefined} json
+ * @param {string} avatar
+ * @returns {string} the setting that says which greeting the tab's character info shows for the character
+ */
+export function shownGreetingSetting(avatar) {
+    return `${SHOWN_GREETING}${avatar}`;
+}
+
+/**
+ * @param {unknown} value
  * @returns {SelectedGreeting | null}
  */
-function parseSelectedGreeting(json) {
-    const value = json === undefined ? null : JSON.parse(json);
-    return value && Number.isInteger(value.id) && Number.isSafeInteger(value.order) ? { id: value.id, order: value.order } : null;
+function selectedGreetingOf(value) {
+    const v = /** @type {any} */ (value);
+    return v && Number.isInteger(v.id) && Number.isSafeInteger(v.order) ? { id: v.id, order: v.order } : null;
 }
 
 /**
- * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {string} session
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./settings-reads.js').SettingsContext} settingsContext the tab's
  * @param {string} avatar
- * @returns {Promise<number | null>} the id of the greeting the tab's character info shows for the character
+ * @returns {number | null} the id of the greeting the tab's character info shows for the character
  */
-export async function selectedGreeting(lib, session, avatar) {
-    const view = await lib.entity(TYPE.tabView, session);
-    return parseSelectedGreeting(view?.values.find(v => v.field === SELECTED_GREETING_FIELD + avatar)?.json)?.id ?? null;
+export function selectedGreeting(directories, settingsContext, avatar) {
+    const name = shownGreetingSetting(avatar);
+    return selectedGreetingOf(resolveSettingsFor(directories, settingsContext, [name])[name]?.value)?.id ?? null;
 }
 
 /**
- * Keeps the greeting a tab's character info shows, unless a later move of the tab's is kept already: the tab's moves
- * may reach the server in any order, and the last made is the one shown
- * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {string} session
+ * States at the tab the greeting its character info shows, unless a later move of the tab's is stated already: the
+ * tab's moves may reach the server in any order, and the last made is the one shown
+ * @param {import('./settings-places.js').Stores} stores
+ * @param {import('./world-info-engine.js').Actor & { session: string }} actor the tab's
  * @param {string} avatar
  * @param {number} greetingId
  * @param {number} order the move's place among the tab's moves, increasing
  * @returns {Promise<boolean>} whether it is kept: false when a later move is
  */
-export function showGreeting(lib, session, avatar, greetingId, order) {
-    return lib.serialized(TYPE.tabView, session, async () => {
-        const view = await lib.entity(TYPE.tabView, session);
-        const field = SELECTED_GREETING_FIELD + avatar;
-        const kept = parseSelectedGreeting(view?.values.find(v => v.field === field)?.json);
-        if (kept && kept.order >= order) return kept.order === order && kept.id === greetingId;
-        const records = [];
-        const id = view ? view.id : lib.nextId++;
-        if (!view) records.push({ kind: 'entityCreate', entity: id, type: TYPE.tabView, key: session, added: Date.now() });
-        records.push({ kind: 'jsonValue', entity: id, field, json: JSON.stringify({ id: greetingId, order }) });
-        await lib.store.commit(records);
-        return true;
-    });
+export async function showGreeting(stores, actor, avatar, greetingId, order) {
+    const name = shownGreetingSetting(avatar);
+    let kept = true;
+    await writePlace(stores, { level: 'tab', id: actor.session }, {
+        set: { [name]: { id: greetingId, order } },
+        unless: (statements) => {
+            const was = selectedGreetingOf(statements.overrides?.[name]);
+            if (!was || was.order < order) return false;
+            kept = was.order === order && was.id === greetingId;
+            return true;
+        },
+    }, { actor });
+    return kept;
 }
