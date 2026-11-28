@@ -35,6 +35,15 @@ let testAccount = null;
 const rejectedByPages = [];
 
 /**
+ * Ends the test's route handlers before its context closes, so none is left fetching through a closing context.
+ * @param {import('@playwright/test').BrowserContext} context
+ */
+async function endRoutes(context) {
+    await Promise.all(context.pages().map(page => page.unrouteAll({ behavior: 'ignoreErrors' })));
+    await context.unrouteAll({ behavior: 'ignoreErrors' });
+}
+
+/**
  * The proxy the browser sends everything but loopback to: it ends each connection unanswered
  * @returns {Promise<{ port: number, close: () => Promise<void> }>}
  */
@@ -156,7 +165,10 @@ export const test = base.extend({
                 await use({ handle, root });
             } finally {
                 testAccount = null;
-                await Promise.all([...contexts].map(context => context.close()));
+                await Promise.all([...contexts].map(async context => {
+                    await endRoutes(context);
+                    await context.close();
+                }));
             }
         } finally {
             await admin.post('/api/users/delete', { handle, purge: true });
@@ -224,6 +236,7 @@ export const test = base.extend({
     context: async ({ context }, use) => {
         await installInContext(context);
         await use(context);
+        await endRoutes(context);
     },
 });
 
