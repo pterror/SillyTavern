@@ -94,6 +94,8 @@ const CONFIRM_DELETE = 'power_user.confirm_message_delete';
 const GESTURES = 'power_user.gestures';
 const AUTO_SCROLL = 'power_user.auto_scroll_chat_to_bottom';
 const GROUP_CHAT_QUEUE = 'power_user.show_group_chat_queue';
+const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
+const PIN_STYLES = 'power_user.pin_styles';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -380,8 +382,6 @@ export const power_user = {
     auto_connect: false,
     auto_load_chat: false,
     forbid_linked_lorebooks: true,
-    always_allow_custom_css: false,
-    pin_styles: true,
     click_to_edit: false,
     media_display: MEDIA_DISPLAY.LIST,
     image_overswipe: IMAGE_OVERSWIPE.GENERATE,
@@ -1661,7 +1661,7 @@ export function applyStylePins() {
             existingPins.remove();
         }
 
-        if (!power_user.pin_styles) {
+        if (!pageBoolean(PIN_STYLES, true)) {
             return;
         }
 
@@ -1915,8 +1915,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#auto-load-chat-checkbox').prop('checked', power_user.auto_load_chat);
     $('#forbid_external_media').prop('checked', externalMediaForbidden());
     $('#forbid_linked_lorebooks').prop('checked', power_user.forbid_linked_lorebooks);
-    $('#always_allow_custom_css').prop('checked', power_user.always_allow_custom_css);
-    $('#pin_styles').prop('checked', power_user.pin_styles);
     $('#click_to_edit').prop('checked', power_user.click_to_edit);
     $('#media_display').val(power_user.media_display);
     $('#image_overswipe').val(power_user.image_overswipe);
@@ -2919,6 +2917,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether a card's styles are applied without asking first */
+export function alwaysAllowsCardStyles() {
+    return pageBoolean(ALWAYS_ALLOW_CARD_CSS, false);
+}
+
 /** @returns {boolean} whether a group chat shows who speaks next */
 export function showsGroupChatQueue() {
     return pageBoolean(GROUP_CHAT_QUEUE, false);
@@ -3879,16 +3882,11 @@ jQuery(() => {
         saveSettingsDebounced('power_user.forbid_linked_lorebooks');
     });
 
-    $('#always_allow_custom_css').on('input', function () {
-        power_user.always_allow_custom_css = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.always_allow_custom_css');
-    });
+    bindPageControl(ALWAYS_ALLOW_CARD_CSS, '#always_allow_custom_css', false);
 
-    $('#pin_styles').on('input', function () {
-        power_user.pin_styles = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.pin_styles');
-        applyStylePins();
-    });
+    bindPageControl(PIN_STYLES, '#pin_styles', true);
+    $('#pin_styles').on('input', applyStylePins);
+    watchViewState(PIN_STYLES, applyStylePins);
 
     $('#click_to_edit').on('input', function () {
         power_user.click_to_edit = !!$(this).prop('checked');

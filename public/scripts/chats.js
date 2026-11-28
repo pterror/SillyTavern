@@ -34,7 +34,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { selected_group } from './group-chats.js';
-import { externalMediaForbidden, mediaVolume, power_user } from './power-user.js';
+import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume, power_user } from './power-user.js';
 import { setViewState, viewState } from './view-state.js';
 import {
     extractTextFromHTML,
@@ -554,7 +554,7 @@ async function checkForCreatorNotesStyles() {
     const preference = new StylesPreference(avatarId);
     const hasPreference = preference.exists();
     if (!hasPreference) {
-        if (power_user.always_allow_custom_css) {
+        if (alwaysAllowsCardStyles()) {
             preference.set(true);
         } else {
             const template = $(await renderTemplateAsync('globalStylesPopup'));

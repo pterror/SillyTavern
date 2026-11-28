@@ -38,4 +38,7 @@ const AUTO_SCROLL = Object.freeze(['power_user.auto_scroll_chat_to_bottom']);
 /** Whether a group chat shows who speaks next. */
 const GROUP_CHAT_QUEUE = Object.freeze(['power_user.show_group_chat_queue']);
 
-export const PAGE_SETTINGS = Object.freeze([...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether a card's styles are applied without asking, and kept while the messages holding them aren't shown. */
+const CARD_STYLES = Object.freeze(['power_user.always_allow_custom_css', 'power_user.pin_styles']);
+
+export const PAGE_SETTINGS = Object.freeze([...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
