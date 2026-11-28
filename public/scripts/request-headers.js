@@ -1,4 +1,5 @@
 import { sessionHeaderValue } from './tab-session.js';
+import { deviceId } from './device-id.js';
 
 export let token;
 
@@ -23,6 +24,7 @@ export function getRequestHeaders({ omitContentType = false } = {}) {
         'Content-Type': 'application/json',
         'X-CSRF-Token': token,
         'X-ST-Session': sessionHeaderValue(),
+        'X-ST-Device': deviceId(),
         ...(pageContext ? { 'X-ST-Page-Macro-Context': encodeURIComponent(JSON.stringify(pageContext)) } : {}),
     };
 

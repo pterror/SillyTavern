@@ -26,7 +26,10 @@ import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import { settingsTexts, shownTextCounts, textCounts } from '../text-token-counts.js';
-import { readSettingsFor } from '../settings-reads.js';
+import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { deviceHeaderOf, sessionHeaderOf } from '../request-session.js';
+import { LEVELS } from '../settings-cascade.js';
+import { deviceSeen } from '../settings-places.js';
 import { wholeCharacter } from './characters.js';
 
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
@@ -461,6 +464,8 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     const keyHashes = {};
     seedKeyHashes(keyHashes, pageSettings(JSON.parse(settings)));
     const { lib } = await requestStore(request);
+    const device = deviceHeaderOf(request);
+    if (device) deviceSeen(lib, device, request.get('User-Agent') ?? '').catch(error => console.error('Could not mark the device seen:', error));
     const filled = JSON.stringify(await withCharLore(lib, JSON.parse(settings)), null, 4);
     const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings))).catch((error) => {
         console.error('Could not count the shown texts:', error);
@@ -495,6 +500,65 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
             timeout: REQUEST_COMPRESSION_TIMEOUT || 0,
         },
     });
+}));
+
+/**
+ * @param {import('express').Request} request
+ */
+function ownerOfBody(request) {
+    const body = request.body ?? {};
+    return {
+        avatar: typeof body.avatar_url === 'string' && body.avatar_url ? body.avatar_url : null,
+        groupId: typeof body.group_id === 'string' && body.group_id ? body.group_id : null,
+    };
+}
+
+const isNames = (/** @type {unknown} */ v) => Array.isArray(v) && v.every(x => typeof x === 'string' && x !== '');
+
+/**
+ * Settings as they resolve for the request's tab, device and line: each named one and each stated under a prefix,
+ * with the level, place and preset it came from.
+ */
+router.post('/resolve', storeRoute('resolving settings', async (request, response) => {
+    const { names = [], prefixes = [] } = request.body ?? {};
+    if (!isNames(names) || !isNames(prefixes)) return response.status(400).send({ error: 'names and prefixes are lists of setting names' });
+    const { directories } = request.user;
+    const document = settingsDocumentOf(directories);
+    if (!document) return response.status(503).send({ error: 'The settings aren\'t open' });
+    const context = await settingsContextOf(directories, { ...ownerOfBody(request), request });
+    response.send({ values: document.resolve(context.places ?? [], names, prefixes) });
+}));
+
+/**
+ * States a setting: at the level (and place) given, else at the place supplying its value, else where its schema
+ * says. No value takes the statement back. Answers the setting as it now resolves.
+ */
+router.post('/state', storeRoute('stating a setting', async (request, response) => {
+    const { name, value, level, place } = request.body ?? {};
+    if (typeof name !== 'string' || name === '') return response.status(400).send({ error: 'name is a setting name' });
+    if (level !== undefined && (typeof level !== 'string' || !['user', ...LEVELS].includes(level))) return response.status(400).send({ error: `no level ${level}` });
+    if (place !== undefined && typeof place !== 'string') return response.status(400).send({ error: 'place is a place id' });
+    const { directories } = request.user;
+    const document = settingsDocumentOf(directories);
+    if (!document) return response.status(503).send({ error: 'The settings aren\'t open' });
+    const owner = ownerOfBody(request);
+    const session = sessionHeaderOf(request) ?? null;
+    const device = deviceHeaderOf(request);
+    const { chats } = await requestStore(request);
+    const pointer = session && session !== 'none' ? await chats.pointer(session) : null;
+    const context = await settingsContextOf(directories, { ...owner, request });
+    try {
+        const answer = await document.state(context.places ?? [], name, value, {
+            level, place, session, device, ...owner,
+            actor: { user: request.user.profile.handle, session: session === 'none' ? null : session },
+            line: pointer,
+            userAgent: request.get('User-Agent') ?? '',
+        });
+        response.send({ value: answer });
+    } catch (error) {
+        if (/^no .* place|needs the/.test(String(error?.message))) return response.status(400).send({ error: error.message });
+        throw error;
+    }
 }));
 
 router.post('/get-snapshots', async (request, response) => {
