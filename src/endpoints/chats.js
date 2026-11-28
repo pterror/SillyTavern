@@ -1027,6 +1027,36 @@ router.post('/message/swipe/delete', validateAvatarUrlMiddleware, async function
     }
 });
 
+/**
+ * @param {unknown} given a select's `sibling`: `{ parent, index }`, `parent` the stored message whose reply at `index`
+ *   to go to, null for the tree's opening at `index`
+ * @returns {{ parent: string | null, index: number } | null}
+ */
+function siblingOf(given) {
+    const g = /** @type {Record<string, unknown> | null} */ (given && typeof given === 'object' ? given : null);
+    if (!g || !Number.isInteger(g.index) || /** @type {number} */ (g.index) < 0) return null;
+    if (g.parent !== null && (typeof g.parent !== 'string' || g.parent === '')) return null;
+    return { parent: /** @type {string | null} */ (g.parent), index: /** @type {number} */ (g.index) };
+}
+
+/**
+ * The answer to a select that reached a card greeting no stored opening holds: the greeting, at its place among the
+ * openings, and the openings
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @param {number} index
+ */
+async function cardGreetingReached(request, response, chat, index) {
+    chat.session.setHeaders(response, { moved: true });
+    const firstMessage = await firstMessageStateForPage(request, chat);
+    const openings = /** @type {any} */ (firstMessage).first_message_swipes;
+    const shown = openings?.swipes?.[index - (openings.offset ?? 0)];
+    const message = shown ? { ...shown, sibling_index: index, sibling_count: openings.total } : undefined;
+    const shaped = await shapeSent(request, chat, { messages: message ? [message] : [] });
+    return { ok: true, ...shaped, message, messages: [], ...await chatEndFields(response, chat), ...firstMessage };
+}
+
 router.post('/message/select', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const named = String(request.body.node_id || '');
@@ -1045,21 +1075,29 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
             if (!written) return;
             child = storedMessagesOf(response)?.find(s => !('integrity' in s))?.node_id ?? '';
         }
-        if (!child) return response.status(400).send({ error: 'node_id is required' });
         const { chats } = chat.store;
         const actor = chat.session.actor();
-        if (!(await chats.goTo({ tree: chat.tree, node_id: child, actor })).ok) {
+        const sibling = siblingOf(request.body.sibling);
+        if (!child && sibling) {
+            const went = await chats.goToSibling({ tree: chat.tree, ...sibling, actor });
+            if (!went.ok) return response.status(409).send({ ok: false, reason: went.reason });
+            if (went.node_id === null) return response.send(await cardGreetingReached(request, response, chat, sibling.index));
+            child = went.node_id;
+        } else if (!child) {
+            return response.status(400).send({ error: 'node_id or sibling is required' });
+        } else if (!(await chats.goTo({ tree: chat.tree, node_id: child, actor })).ok) {
             return response.status(409).send({ ok: false, reason: 'unknown node' });
         }
         chat.session.setHeaders(response, { moved: true });
         const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
         const messages = loaded?.messages ?? [];
         const at = messages.findIndex(m => m.node_id === child);
-        const sent = at === -1 ? [] : request.body.with_ancestry ? messages : messages.slice(at + 1);
+        const sent = at === -1 ? [] : request.body.with_ancestry ? messages : messages.slice(sibling ? at : at + 1);
         const shaped = await shapeSent(request, chat, { messages: sent });
         return response.send({
             ok: true,
             ...shaped,
+            ...(sibling && at !== -1 ? { message: messages[at] } : {}),
             messages: at === -1 ? [] : messages.slice(at + 1),
             ancestry: request.body.with_ancestry ? (at === -1 ? [] : messages.slice(0, at + 1)) : undefined,
             chat_metadata: loaded?.metadata,

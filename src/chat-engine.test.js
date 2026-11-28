@@ -52,7 +52,9 @@ function normalized(messages, names) {
     return messages.map(m => {
         const out = structuredClone(m);
         out.node_id = names.get(m.node_id) ?? m.node_id;
-        for (const i of Array.isArray(out.swipe_info) ? out.swipe_info : []) i.node_id = names.get(i.node_id) ?? i.node_id;
+        out.sibling_index ??= out.swipe_id ?? 0;
+        out.sibling_count ??= Array.isArray(out.swipes) ? out.swipes.length : 1;
+        for (const key of ['swipes', 'swipe_info', 'swipe_id']) delete out[key];
         return out;
     });
 }
