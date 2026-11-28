@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { loadEngine } from '../engine/load.js';
+import { fakeOwners } from './chat-test-people.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
+
+const { ChatEngine } = await import('./chat-engine.js');
+
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-siblings-test-'));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const ivy = { id: 2n, name: 'Ivy', avatar: 'ivy.png' };
+const greetings = [{ id: 5, text: 'Greeting 1' }, { id: 7, text: 'Greeting 2' }, { id: 9, text: 'Greeting 3' }];
+const people = {
+    speakers: async (/** @type {bigint[]} */ ids) => new Map([ivy].filter(c => ids.includes(c.id)).map(c => [c.id, c])),
+    byAvatar: async (/** @type {string[]} */ avatars) => new Map([ivy].filter(c => avatars.includes(c.avatar)).map(c => [c.avatar, c])),
+    greetingModel: async () => ({ greetings, defaultId: 5, defaultEpoch: 0 }),
+};
+/** @type {any} */ (people).owners = fakeOwners(people);
+const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000d1' };
+const said = (/** @type {string} */ mes) => ({ name: mes.startsWith('u') ? 'You' : 'Ivy', is_user: mes.startsWith('u'), is_system: false, mes, extra: {} });
+
+let n = 0;
+/**
+ * @param {any} engine
+ */
+async function fresh(engine) {
+    const store = await engine.Store.open(path.join(root, `s${n++}`));
+    const chats = await ChatEngine.open(store, /** @type {any} */ (people));
+    let clock = 1_760_090_000_000;
+    chats.now = () => (clock += 1000);
+    const t = ivy.id;
+    /** @type {Record<string, string>} */
+    const id = {};
+    const send = async (/** @type {string | null} */ after, /** @type {string[]} */ given) => {
+        const contents = given.map(said);
+        const ids = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: after === null ? null : id[after], contents, actor: a })).node_ids;
+        contents.forEach((x, i) => (id[x.mes] = ids[i]));
+    };
+    const shown = async () => {
+        const at = (await chats.pointer(a.session))?.at ?? null;
+        return (await chats.load({ tree: t, at })).messages.map((/** @type {any} */ m) => [m.mes, m.sibling_index, m.sibling_count]);
+    };
+    return { store, chats, t, id, send, shown };
+}
+
+for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+    test(`${kind}: a message's place among its siblings counts the card greetings no opening holds`, async () => {
+        const { store, chats, t, id, send, shown } = await fresh(engine);
+        await send(null, ['Greeting 2', 'u1', 'b1']);
+        await send('u1', ['b2']);
+        assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b2', 1, 2]]);
+
+        assert.deepEqual(await chats.goToSibling({ tree: t, parent: id.u1, index: 0, actor: a }), { ok: true, node_id: id.b1 });
+        assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]]);
+
+        assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 2, actor: a }), { ok: true, node_id: null });
+        assert.equal((await chats.pointer(a.session))?.at ?? null, null);
+        const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
+        assert.equal((await chats.cardChoice(session, t))?.id, 9, 'an unstored greeting is the tab\'s choice of greeting');
+
+        assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 1, actor: a }), { ok: true, node_id: id['Greeting 2'] });
+        assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]], 'the opening shows the line under it that ended most recently');
+
+        assert.deepEqual(await chats.goToSibling({ tree: t, parent: id.u1, index: 2, actor: a }), { ok: false, reason: 'unknown node' });
+        assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 3, actor: a }), { ok: false, reason: 'unknown node' });
+        await store.close();
+    });
+}

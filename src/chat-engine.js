@@ -39,6 +39,25 @@ const SWIPE_WINDOW = 5;
  * @param {boolean} full
  * @returns {[number, number]}
  */
+/**
+ * Where each segment's openings start among a tree's openings, in card order (`firstMessageSegments`): a card greeting
+ * no stored opening holds takes one place, ahead of its group's openings.
+ * @param {FirstMessageSegment[]} segments
+ */
+function openingPlaces(segments) {
+    const slot = (/** @type {FirstMessageSegment} */ seg) => (seg.card !== null && !seg.greetingStored ? 1 : 0);
+    /** @type {number[]} */
+    const starts = [];
+    let total = 0;
+    let stored = 0;
+    for (const seg of segments) {
+        starts.push(total);
+        total += slot(seg) + seg.count;
+        stored += seg.count;
+    }
+    return { slot, starts, total, stored };
+}
+
 function swipeWindow(count, selectedIndex, full) {
     if (full) return [0, count];
     const at = Math.max(0, selectedIndex);
@@ -1233,15 +1252,7 @@ export class ChatEngine {
     async firstMessageSwipes({ tree, actor, range = {}, card: given, segments: givenSegments }) {
         const card = given ?? await this.cardGreetings(tree);
         const segments = givenSegments ?? await this.firstMessageSegments(tree, card);
-        const slot = (/** @type {FirstMessageSegment} */ seg) => (seg.card !== null && !seg.greetingStored ? 1 : 0);
-        const starts = [];
-        let total = 0;
-        let storedCount = 0;
-        for (const seg of segments) {
-            starts.push(total);
-            total += slot(seg) + seg.count;
-            storedCount += seg.count;
-        }
+        const { slot, starts, total, stored: storedCount } = openingPlaces(segments);
         const { user, session } = await this.knownActorIds(actor);
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         let defaultIndex = -1;
@@ -3495,6 +3506,91 @@ export class ChatEngine {
 
 
     /**
+     * Each message's place among its siblings: a reply's among its parent's replies, an opening's among the tree's
+     * openings, card greetings no stored opening holds counted in (`firstMessageSwipes`' order).
+     * @param {bigint} tree
+     * @param {bigint[]} ids stored messages of the tree
+     * @param {Map<bigint, any>} [given] their stored rows, when the caller has read them
+     * @returns {Promise<{ index: number, count: number }[]>}
+     */
+    async siblingPlaces(tree, ids, given) {
+        if (!ids.length) return [];
+        const ranks = await this.store.chatQuery('ranks', { ids });
+        const stored = given ?? await this.stored(ids);
+        const openings = ids.some(id => stored.get(id).parent === null) ? await this.openingSegments(tree) : null;
+        return ids.map((id, i) => {
+            const { group, rank, total } = ranks[i];
+            if (stored.get(id).parent !== null || openings === null) return { index: Number(rank) - 1, count: Number(total) };
+            const at = openings.segments.findIndex(seg => seg.group === BigInt(group));
+            const { slot, starts, total: all } = openings.places;
+            return { index: at < 0 ? 0 : starts[at] + slot(openings.segments[at]) + Number(rank) - 1, count: all };
+        });
+    }
+
+    /**
+     * @param {bigint} tree
+     */
+    async openingSegments(tree) {
+        const card = await this.cardGreetings(tree);
+        const segments = await this.firstMessageSegments(tree, card);
+        return { card, segments, places: openingPlaces(segments) };
+    }
+
+    /**
+     * The message at `index` among `parent`'s replies, or among the tree's openings when `parent` is null, where a
+     * card greeting no stored opening holds has a place of its own.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {string | null} p.parent
+     * @param {number} p.index
+     * @returns {Promise<{ id: bigint } | { greeting: GreetingRef, epoch: number } | null>}
+     */
+    async siblingAt({ tree, parent, index }) {
+        if (!Number.isInteger(index) || index < 0) return null;
+        if (parent !== null) {
+            const s = await this.messageOf(tree, parent);
+            if (!s) return null;
+            const page = await this.store.chatQuery('children', { tree, parent: s.id, from: index + 1, limit: 1 });
+            return page.ids.length ? { id: page.ids[0] } : null;
+        }
+        const { card, segments, places } = await this.openingSegments(tree);
+        const at = segments.findIndex((seg, i) => index >= places.starts[i] && index < places.starts[i] + places.slot(seg) + seg.count);
+        if (at < 0) return null;
+        const seg = segments[at];
+        if (places.slot(seg) && index === places.starts[at]) {
+            const k = /** @type {number} */ (seg.card);
+            return { greeting: { card: card.cards[k], id: card.ids[k] }, epoch: card.epochs[k] };
+        }
+        const rank = index - places.starts[at] - places.slot(seg) + 1;
+        const page = await this.store.chatQuery('children', { tree, group: seg.group, from: rank, limit: 1 });
+        return page.ids.length ? { id: page.ids[0] } : null;
+    }
+
+    /**
+     * Moves the tab to the message at a place among its siblings (`siblingAt`): a stored one as `goTo` does, a card
+     * greeting no stored opening holds as the tab's choice of greeting.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {string | null} p.parent
+     * @param {number} p.index
+     * @param {Actor} p.actor
+     * @returns {Promise<{ ok: true, node_id: string | null } | { ok: false, reason: string }>} node_id null for a card greeting
+     */
+    goToSibling({ tree, parent, index, actor }) {
+        return this.serialized(tree, async () => {
+            const there = await this.siblingAt({ tree, parent, index });
+            if (there === null) return { ok: false, reason: 'unknown node' };
+            if ('greeting' in there) {
+                await this.chooseCardGreetingNow({ tree, greeting: there.greeting, epoch: there.epoch, actor });
+                return { ok: true, node_id: null };
+            }
+            const [nodeId] = await this.externalIds([there.id]);
+            await this.goToNow({ tree, node_id: nodeId, actor });
+            return { ok: true, node_id: nodeId };
+        });
+    }
+
+    /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.at
@@ -3532,11 +3628,14 @@ export class ChatEngine {
         const bookmarkIds = [...new Set(ids.flatMap(id => all.get(id).branches))];
         const bookmarks = bookmarkIds.length ? await this.store.chatQuery('bookmarks', { ids: bookmarkIds }) : [];
         const labels = new Map(bookmarkIds.map((b, i) => [b, bookmarks[i]?.name]).filter(([, name]) => name));
+        const places = await this.siblingPlaces(tree, ids, stored);
         const messages = [];
-        for (const id of ids) {
+        for (const [i, id] of ids.entries()) {
             const s = all.get(id);
             const msg = { ...decoded.get(id) };
             msg.node_id = this.externalId(s);
+            msg.sibling_index = places[i].index;
+            msg.sibling_count = places[i].count;
             const sibs = siblings.get(String(s.parent));
             if (sibs.length > 1) {
                 const [from, to] = swipeWindow(sibs.length, sibs.indexOf(id), full);
