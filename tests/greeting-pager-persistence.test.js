@@ -24,7 +24,7 @@ function pager() {
         $: () => ({ val: () => '' }),
         greetingSaveRuns: new Map([['a.png', {}]]),
         applyGreetingsModelToCharacter: jest.fn(),
-        takeFirstMessageSwipes: jest.fn().mockResolvedValue(undefined),
+        takeFirstMessage: jest.fn().mockResolvedValue(undefined),
         firstMessageOwnerOf: () => null,
         refreshFirstMessageActions: jest.fn(),
         chatElement: { children: () => null },

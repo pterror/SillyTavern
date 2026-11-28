@@ -5,7 +5,6 @@ import {
     characterAvatar,
     characterThumbnail,
     updateMessage,
-    hydrateSwipes,
     isStoredNodeId,
     isProvisionalNodeId,
     takeOpenedChat,
@@ -20,6 +19,8 @@ import {
     showOpenedCharacterChat,
 } from '../script.js';
 import { getCharacters } from './character-list.js';
+import { siblingsOf } from './chat-store.js';
+import { siblingNodeIdAt } from './node-navigation.js';
 import { chat_metadata, chat } from './chat-state.js';
 import { setActiveGroup } from './app-selection-state.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -161,7 +162,7 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
     const lastMes = chat[mesId];
     const selectedSwipeId = swipeId === null ? null : Number(swipeId);
 
-    if (selectedSwipeId !== null && (!Number.isInteger(selectedSwipeId) || selectedSwipeId < 0 || selectedSwipeId >= (lastMes?.swipes?.length ?? 0))) {
+    if (selectedSwipeId !== null && (!Number.isInteger(selectedSwipeId) || selectedSwipeId < 0 || selectedSwipeId >= siblingsOf(lastMes).count)) {
         toastr.warning('Invalid swipe ID.', 'Branch creation failed');
         return;
     }
@@ -170,8 +171,7 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
         /** @type {string|null} */
         let nodeId = null;
         if (selectedSwipeId !== null) {
-            await hydrateSwipes(Number(mesId), { index: selectedSwipeId });
-            const swipeNodeId = chat[mesId]?.swipe_info?.[selectedSwipeId]?.node_id;
+            const swipeNodeId = selectedSwipeId === siblingsOf(lastMes).index ? lastMes.node_id : await siblingNodeIdAt(Number(mesId), selectedSwipeId);
             if (!isStoredNodeId(swipeNodeId)) {
                 toastr.warning('Could not prepare the selected swipe for branching.', 'Branch creation failed');
                 return;

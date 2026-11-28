@@ -18,7 +18,7 @@ export function extraOf(extra) {
 }
 
 /**
- * Newest message first, each before its alternatives; then the alternatives and openings given apart.
+ * Newest message first; then the alternatives and openings given apart.
  * @param {CountSources} sources
  * @returns {{ holder: Record<string, any>, text: string, key: string | null }[]}
  */
@@ -27,12 +27,6 @@ export function targetsOf({ messages = [], swipes = [], avatar = null }) {
     for (const message of [...messages].reverse()) {
         if (!message || typeof message !== 'object') continue;
         targets.push({ holder: message, text: tokenCountText(message.extra, message.mes), key: typeof message.node_id === 'string' ? message.node_id : null });
-        if (!Array.isArray(message.swipes) || !Array.isArray(message.swipe_info)) continue;
-        message.swipe_info.forEach((/** @type {any} */ info, /** @type {number} */ k) => {
-            const text = message.swipes[k];
-            if (!info || typeof info !== 'object' || typeof text !== 'string') return;
-            targets.push({ holder: info, text: tokenCountText(info.extra, text), key: typeof info.node_id === 'string' ? info.node_id : null });
-        });
     }
     for (const swipe of swipes) {
         if (!swipe || typeof swipe !== 'object') continue;
@@ -45,9 +39,9 @@ export function targetsOf({ messages = [], swipes = [], avatar = null }) {
 }
 
 /**
- * @param {{ first_message_swipes?: { swipes?: any[] } | null, unstored_greetings?: { swipes?: any[] } | null } | null | undefined} state
- * @returns {Record<string, any>[]}
+ * @param {{ first_message?: Record<string, any> | null } | null | undefined} state a first-message state
+ * @returns {Record<string, any>[]} the opening it says the session shows
  */
-export function firstMessageSwipes(state) {
-    return [...(state?.first_message_swipes?.swipes ?? []), ...(state?.unstored_greetings?.swipes ?? [])];
+export function shownFirstMessages(state) {
+    return state?.first_message ? [state.first_message] : [];
 }

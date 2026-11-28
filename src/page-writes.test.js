@@ -379,8 +379,7 @@ test('stores an unanswered greeting with the sent user message', async (t) => {
     assert.deepEqual(watch.appends(), [2, 1], 'the greeting and the user message in one write, the reply in the next');
     const firstMessageState = reply.stored.find(s => s.ref === 'first-message-state');
     assert.equal(firstMessageState.avatar, avatar);
-    assert.equal(firstMessageState.first_message_state.first_message_swipes.stored, 1);
-    assert.equal(firstMessageState.first_message_state.first_message_swipes.swipes[0].node_id, reply.stored.find(s => s.ref === 'o').node_id);
+    assert.equal(firstMessageState.first_message_state.first_message.node_id, reply.stored.find(s => s.ref === 'o').node_id);
 });
 
 test('a greeting and user message the generation stored are not stored again when sent again', async (t) => {

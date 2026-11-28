@@ -66,7 +66,9 @@ async function firstMessage(page) {
     return page.evaluate(() => {
         // @ts-ignore
         const m = stTest.context().chat[0];
-        return { mes: m.mes, node_id: m.node_id, swipes: [...m.swipes] };
+        // @ts-ignore
+        const { index, count } = stTest.context().siblingsOf(m);
+        return { mes: m.mes, node_id: m.node_id, place: [index, count] };
     });
 }
 
@@ -91,7 +93,7 @@ test.describe('card greeting edit in chat', () => {
             { stored: false, mes: g[1] },
             { stored: false, mes: g[2] },
         ]);
-        await expect.poll(async () => (await firstMessage(page)).swipes, { timeout: 10000 }).toEqual([g[0], edited, g[1], g[2]]);
+        await expect.poll(async () => (await firstMessage(page)).place, { timeout: 10000 }).toEqual([1, 4]);
         const now = await firstMessage(page);
         expect(now.mes).toBe(edited);
         expect(now.node_id.startsWith('card:')).toBe(false);
@@ -102,7 +104,7 @@ test.describe('card greeting edit in chat', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(edited, { timeout: 10000 });
         const reloaded = await firstMessage(page);
         expect(reloaded.node_id).toBe(now.node_id);
-        expect(reloaded.swipes).toEqual([g[0], edited, g[1], g[2]]);
+        expect(reloaded.place).toEqual([1, 4]);
     });
 });
 
@@ -115,10 +117,10 @@ async function showFirstMessage(page, swipeId) {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
-        const current = stTest.context().chat[0].swipe_id ?? 0;
+        const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
-    await expect.poll(async () => (await firstMessage(page)).mes, { timeout: 10000 }).toBe((await firstMessage(page)).swipes[swipeId]);
+    await expect.poll(async () => (await firstMessage(page)).place[0], { timeout: 10000 }).toBe(swipeId);
 }
 
 /**
@@ -165,14 +167,14 @@ test.describe('unstored card greeting save', () => {
         expect(await notices(page)).not.toContain('Not saved');
         const now = await firstMessage(page);
         expect(now.mes).toBe('One edited twice');
-        expect(now.swipes).toEqual([g[0], g[1], 'One edited twice', g[2]]);
+        expect(now.place).toEqual([2, 4]);
 
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
         const reloaded = await firstMessage(page);
         expect(reloaded.node_id).toBe(now.node_id);
-        expect(reloaded.swipes).toEqual([g[0], g[1], 'One edited twice', g[2]]);
+        expect(reloaded.place).toEqual([2, 4]);
     });
 
     test('saves text typed while the first message is being stored', async ({ page }) => {
@@ -202,7 +204,7 @@ test.describe('unstored card greeting save', () => {
             { stored: true, mes: 'Zero edited more' },
             { stored: false, mes: g[1] },
         ]);
-        await expect.poll(async () => (await firstMessage(page)).swipes, { timeout: 10000 }).toEqual([g[0], 'Zero edited more', g[1]]);
+        await expect.poll(async () => (await firstMessage(page)).place, { timeout: 10000 }).toEqual([1, 3]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Zero edited more');
     });
 
@@ -220,7 +222,7 @@ test.describe('unstored card greeting save', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[0]);
         const now = await firstMessage(page);
         expect(now.mes).toBe(g[0]);
-        expect(now.swipes).toEqual(g);
+        expect(now.place).toEqual([0, 2]);
         expect(now.node_id.startsWith('card:')).toBe(true);
         expect(await storedFirstMessages(page, avatar)).toEqual([
             { stored: false, mes: g[0] },

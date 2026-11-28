@@ -57,12 +57,6 @@ function displayedMacrosOf({ messages = [], swipes = [] }) {
     for (const message of messages) {
         if (!message || typeof message !== 'object') continue;
         messageMacros.push(displayedMessage(message));
-        if (!Array.isArray(message.swipes) || !Array.isArray(message.swipe_info)) continue;
-        message.swipe_info.forEach((/** @type {any} */ info, /** @type {number} */ k) => {
-            const text = message.swipes[k];
-            if (!info || typeof info !== 'object' || typeof text !== 'string') return;
-            messageMacros.push(displayedMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
-        });
     }
     for (const swipe of swipes) {
         if (swipe && typeof swipe === 'object') messageMacros.push(displayedMessage(swipe));

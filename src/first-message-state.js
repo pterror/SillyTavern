@@ -1,9 +1,6 @@
 import { FIELD, TYPE } from './library-codes.js';
 import { storedValues } from './entity-values.js';
 import { greetingModelOf } from './greeting-items.js';
-import { hashGreetingText } from './greeting-ops.js';
-import { greetingGroup } from './chat-engine.js';
-import { avatarRefString } from './avatar-refs.js';
 
 /**
  * A character's card greetings, for the page's list of them, in card order: `ids[k]` is the id of `texts[k]`, an empty
@@ -51,47 +48,25 @@ export async function cardGreetingsOf(store, avatar) {
 }
 
 /**
- * A tree's openings for the page: around the one the session shows, and every card greeting no stored opening holds,
- * with the store's revision taken before they are read
+ * The opening a tree's session shows, for the page: its place among the tree's openings, and the card greeting it is
+ * (`greeting`), with the store's revision taken before it is read. `first_message` is null when the tree has none.
  * @param {{ store: import('./user-stores.js').UserStore, tree: bigint, actor: import('./chat-engine.js').Actor }} p
  */
 export async function firstMessageState({ store, tree, actor }) {
     const first_message_revision = store.chats.revision();
-    const card = await store.chats.cardGreetings(tree);
-    const segments = await store.chats.firstMessageSegments(tree, card);
-    const read = (/** @type {{ offset?: number, limit?: number, unstored?: boolean }} */ range) => store.chats.firstMessageSwipes({ tree, actor, range, card, segments });
-    const first_message_swipes = await read({});
-    const unstoredGreetings = first_message_swipes.total > first_message_swipes.stored ? await read({ unstored: true }) : null;
-    const first_message_layout = segments.map(seg => ({ group: String(seg.group), count: seg.count, greetingStored: seg.greetingStored,
-        greeting: seg.card === null ? null : { id: card.ids[seg.card], avatar: card.avatars[seg.card], hash: hashGreetingText(card.greetings[seg.card].mes) } }));
-    return { first_message_swipes, unstored_greetings: unstoredGreetings, first_message_layout, first_message_revision };
+    const openings = await store.chats.firstMessageSwipes({ tree, actor, range: { limit: 1 } });
+    const entry = openings.total > 0 ? openings.swipes[0] : undefined;
+    const first_message = entry ? { ...entry, greeting: entry.greeting ?? null, sibling_index: openings.default_index, sibling_count: openings.total } : null;
+    return { first_message, first_message_revision };
 }
 
 /**
- * Only the groups touched by one greeting edit, for a tree already open on a client.
+ * The chat whose openings a greeting edit changed, as a page names it
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
- * @param {bigint} card
- * @param {string} avatar
- * @param {{ id: number, text: string, hash: number }} edit
- * @param {any[]} moves
+ * @returns {Promise<{ group_id: string } | { avatar_url: string }>}
  */
-export async function greetingFirstMessageEdit(store, tree, card, avatar, edit, moves) {
-    const own = moves.filter(move => move.tree === tree);
-    const target = String(greetingGroup(tree, card, edit.id));
-    const groups = new Set([target, ...own.flatMap(move => [move.from_group, move.to_group])]);
-    const changed = [];
-    for (const group of groups) {
-        const state = await store.lib.store.chatQuery('rootGroup', { tree, group: BigInt(group) });
-        let greetingStored;
-        if (group === target) {
-            const [first] = state.first === null ? [] : await store.chats.decoded([(await store.chats.stored([state.first])).get(state.first)]);
-            greetingStored = first?.extra?.greeting_id === edit.id && first?.mes === edit.text;
-        }
-        changed.push({ group, count: Number(state.count), ...(greetingStored === undefined ? {} : { greetingStored }) });
-    }
+export async function greetingEditOwner(store, tree) {
     const [owner] = await store.lib.store.libraryKeys([tree]);
-    const speaker = (await store.people.speakers([card])).get(card);
-    const speakerFields = { name: speaker?.name ?? '', ...(tree === card ? {} : { original_avatar: avatar, force_avatar: avatarRefString(TYPE.character, avatar) }) };
-    return { avatar, owner: owner?.type === TYPE.group ? { group_id: owner.key } : { avatar_url: owner?.key }, speaker: speakerFields, ...edit, groups: changed, moves: own.map(({ tree: _tree, id: _id, ...move }) => move) };
+    return owner?.type === TYPE.group ? { group_id: owner.key } : { avatar_url: owner?.key };
 }

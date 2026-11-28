@@ -3,7 +3,7 @@ import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { firstMessageState } from './first-message-state.js';
-import { extraOf, firstMessageSwipes, targetsOf } from './message-counts.js';
+import { extraOf, shownFirstMessages, targetsOf } from './message-counts.js';
 import { requestStore } from './user-stores.js';
 import { chatContext } from './chat-request.js';
 import { sentMacroValues } from './message-macros.js';
@@ -251,7 +251,7 @@ export async function countSent(request, owner, sources) {
  */
 export async function countedFirstMessageState(directories, p) {
     const state = await firstMessageState(p);
-    const swipes = firstMessageSwipes(state);
+    const swipes = shownFirstMessages(state);
     const owner = { avatar: p.owner.avatar ?? null, groupId: p.owner.groupId ?? null };
     const [, values] = await Promise.all([
         countFor(directories, p.store, owner, { swipes }),

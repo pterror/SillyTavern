@@ -89,7 +89,8 @@ async function swipeGo(page, n) {
 const chatSwipe = (page, mesId = 0) => page.evaluate((mesId) => {
     // @ts-ignore
     const message = stTest.context().chat[mesId];
-    return { id: message.swipe_id ?? 0, text: message.mes };
+    // @ts-ignore
+    return { id: stTest.context().siblingsOf(message).index, text: message.mes };
 }, mesId);
 
 /**
@@ -504,8 +505,8 @@ test.describe('swipe list', () => {
         await openCharacter(page, avatar);
         await expect.poll(() => page.evaluate(() => {
             // @ts-ignore
-            return [...stTest.context().chat[0].swipes];
-        })).toContain(added);
+            return stTest.context().siblingsOf(stTest.context().chat[0]).count;
+        })).toBe(3);
 
         const status = await page.evaluate(async ({ avatar, old, text, hash }) => {
             // @ts-ignore

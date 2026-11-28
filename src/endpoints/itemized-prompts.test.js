@@ -183,7 +183,7 @@ describe('the flag on loaded messages', () => {
         const loaded = await user.store.chats.load({ tree: await treeOf(user.store, alice), at: ids[4] });
         const flagOf = (/** @type {any} */ m) => m?.extra?.[ITEMIZED_PROMPT_FLAG] === true;
         assert.deepEqual(loaded.messages.map(flagOf), [false, false, true, false, false]);
-        assert.deepEqual(loaded.messages[2].swipe_info.map(flagOf), [true, true]);
+        assert.deepEqual((await user.store.chats.swipes({ node_id: ids[2] }))?.swipes.map(flagOf), [true, true]);
     });
 
     test('is never stored in a message', async () => {

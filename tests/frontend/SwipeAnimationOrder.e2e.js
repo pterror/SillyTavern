@@ -71,7 +71,7 @@ async function swipeSampled(page, swipeId, duration = 400) {
         };
         requestAnimationFrame(sample);
         // @ts-ignore
-        const current = stTest.context().chat[0].swipe_id ?? 0;
+        const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId, forceDuration: duration });
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -169,7 +169,8 @@ test.describe('Swipe animation order', () => {
         await expect.poll(() => page.evaluate(() => {
             // @ts-ignore
             const message = stTest.context().chat[0];
-            return [message.swipe_id, message.mes];
+            // @ts-ignore
+            return [stTest.context().siblingsOf(message).index, message.mes];
         })).toEqual([GREETINGS.length, '']);
         await page.locator('#chat .mes[mesid="0"] .mes_edit_cancel').click();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text:not(.cm-content)')).toHaveText(GREETINGS[3]);

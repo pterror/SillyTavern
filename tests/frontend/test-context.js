@@ -68,6 +68,7 @@ export function installTestContext() {
             saveMetadata: metadataStore.saveMetadata,
             updateMessageBlock: script.updateMessageBlock,
             editMessage: chatStore.chatOpEdit,
+            siblingsOf: chatStore.siblingsOf,
             getTagById: (/** @type {string} */ id) => tags.tagsStore.get(id),
             callGenericPopup: popup.callGenericPopup,
         };

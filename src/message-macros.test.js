@@ -39,8 +39,8 @@ test('requests nothing for texts without macros', async () => {
 });
 
 test('resolves the macros of swipes for their own speaker', async () => {
-    const swipes = [{ name: 'Bo', is_user: false, mes: '{{time}}', extra: {} }];
-    const messages = [{ name: 'Ann', is_user: false, mes: 'x', swipes: ['x', 'at {{time}}'], swipe_info: [{ extra: {} }, { name: 'Cy', extra: {} }], extra: {} }];
+    const swipes = [{ name: 'Cy', is_user: false, mes: 'at {{time}}', extra: {} }, { name: 'Bo', is_user: false, mes: '{{time}}', extra: {} }];
+    const messages = [{ name: 'Ann', is_user: false, mes: 'x', extra: {} }];
     assert.deepEqual(await sentMacroValues(/** @type {any} */ ({}), owner, { messages, swipes }), [
         { speaker: 'Cy', values: { '{{time}}': '{{time}}@Cy' } },
         { speaker: 'Bo', values: { '{{time}}': '{{time}}@Bo' } },

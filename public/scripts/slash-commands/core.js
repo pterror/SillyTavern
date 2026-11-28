@@ -193,21 +193,6 @@ export async function sendMessageAs(args, text) {
         },
     };
 
-    message.swipe_id = 0;
-    message.swipes = [message.mes];
-    message.swipe_info = [{
-        send_date: message.send_date,
-        gen_started: null,
-        gen_finished: null,
-        extra: {
-            bias: message.extra.bias,
-            gen_id: message.extra.gen_id,
-            isSmallSys: compact,
-            api: 'manual',
-            model: 'slash command',
-        },
-    }];
-
     let insertAt = Number(args.at);
 
     if (!isNaN(insertAt) && (insertAt < 0 || Object.is(insertAt, -0))) {

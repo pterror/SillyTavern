@@ -665,7 +665,7 @@ test.describe('character field edit mode', () => {
                         await expect(page.locator('#chat .mes')).toHaveCount(1, { timeout: 10000 });
                         const swipesBefore = await page.evaluate(() => {
                             // @ts-ignore
-                            return stTest.context().chat[0].swipes.length;
+                            return stTest.context().siblingsOf(stTest.context().chat[0]).count;
                         });
                         await enterEdit(page, field);
                         const f = fieldLocators(page, field.id);
@@ -673,7 +673,7 @@ test.describe('character field edit mode', () => {
                         await page.locator('#chat .mes[mesid="0"] .swipe_right').click();
                         await expect.poll(() => page.evaluate(() => {
                             // @ts-ignore
-                            return stTest.context().chat[0].swipes.length;
+                            return stTest.context().siblingsOf(stTest.context().chat[0]).count;
                         })).toBe(swipesBefore + 1);
                         await openInfoTab(page, field.tab);
                         await expectEditMode(page, field);

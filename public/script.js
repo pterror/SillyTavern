@@ -152,7 +152,7 @@ import {
 import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore, normalizeFav } from './scripts/hash-utils.js';
 import { tokenCountedCardFieldValue, isTokenCountedCardField } from './scripts/card-token-texts.js';
 import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
-import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
+import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
 import { chatBoxSlashParser, executeSlashCommandsOnChatInput, initDefaultSlashCommands, isExecutingCommandsFromChatInput, slashSuggestionsEnabled, pauseScriptExecution, stopScriptExecution } from './scripts/slash-commands.js';
@@ -271,13 +271,13 @@ import {
     chatOpGraft,
     chatOpReadySwipeDelete,
     chatOpDeleteSwipeNode,
-    takeFirstMessageSwipes,
+    takeFirstMessage,
     takeGreetingFirstMessageEdit,
+    firstMessageGreeting,
     takeMessageCounts,
     firstMessageOwnerOf,
     currentChatOwner,
-    isComposedSlot,
-    chatOpStoreComposed,
+    chatOpStoreDraft,
     followSameSwipe,
     _setChatIntegrity,
     setStoreRef,
@@ -287,9 +287,13 @@ import {
     appendTarget,
     setSendStoredListener,
     firstMessageForRequest,
-    claimPushedCounts,
     hasCountOf,
     takePushedMessageCounts,
+    takeSiblingPlace,
+    siblingsOf,
+    placeAmongSiblings,
+    isDraftSibling,
+    showLineFrom,
 } from './scripts/chat-store.js';
 export {
     updateMessage,
@@ -307,7 +311,7 @@ export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFi
 import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacroScope, chatMacroScope, cancelDebouncedMetadataSave } from './scripts/metadata-store.js';
 export { openChatMacroScope };
 export { saveMetadata };
-import { switchToNode, switchToSwipePath } from './scripts/node-navigation.js';
+import { switchToNode, goToSibling, siblingNodeIdAt } from './scripts/node-navigation.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -957,7 +961,7 @@ function setupCharacterChangeStream() {
                 return;
             }
             if (message?.type === 'first-message-state') {
-                void takeFirstMessageSwipes(firstMessageOwnerOf(message), message);
+                void takeFirstMessage(firstMessageOwnerOf(message), message);
                 return;
             }
             if (message?.type === 'message-counts') {
@@ -2025,10 +2029,7 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
         if (swipeDeletionIndex < 0) {
             throw new Error('Swipe index cannot be negative');
         }
-        if (!Array.isArray(chat[id].swipes)) {
-            throw new Error('Message has no swipes to delete');
-        }
-        if (chat[id].swipes.length <= swipeDeletionIndex) {
+        if (siblingsOf(chat[id]).count <= swipeDeletionIndex) {
             throw new Error('Swipe index out of bounds');
         }
     }
@@ -2191,8 +2192,8 @@ async function sendTextareaMessage(pressed) {
     }
 
     const lastIndex = chat.length - 1;
-    if (lastIndex >= 0 && lastIndex === Number(this_edit_mes_id) && isComposedSlot(chat[lastIndex])) {
-        toastr.warning(t`Press Done to keep the new swipe, or cancel it, first.`, t`Not sent`);
+    if (lastIndex >= 0 && lastIndex === Number(this_edit_mes_id) && isDraftSibling(chat[lastIndex])) {
+        toastr.warning(t`Press Done to send the new message, or cancel it, first.`, t`Not sent`);
         notSent();
         return;
     }
@@ -2828,10 +2829,6 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
     let messageElement;
 
     if (type === 'swipe') {
-        // Forbidden black magic
-        // This allows to use "continue" on user messages
-        mes.swipe_id ??= 0;
-        mes.swipes ??= [mes.mes];
         //This keeps listeners intact.
         messageElement = chatElement.find(`[mesid="${messageId}"]`);
         updateMessageElement(mes, { messageId, messageElement, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
@@ -2969,7 +2966,6 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     messageElement.attr({
         'mesid': messageId,
-        'swipeid': mes.swipe_id ?? 0,
         'ch_name': mes.name,
         'is_user': mes.is_user,
         'is_system': !!mes.is_system,
@@ -3560,7 +3556,6 @@ export class StreamingProcessor {
         this.timeToFirstToken = null;
         this.createdAt = new Date();
         this.continueMessage = type === 'continue' ? continueMessage : '';
-        this.swipes = [];
         /** @type {import('./scripts/logprobs.js').TokenLogprobs[]} */
         this.messageLogprobs = [];
         this.toolCalls = [];
@@ -3676,19 +3671,6 @@ export class StreamingProcessor {
         const isImpersonate = this.type == 'impersonate';
         const isContinue = this.type == 'continue';
 
-        if (!isImpersonate && !isContinue && Array.isArray(this.swipes) && this.swipes.length > 0) {
-            for (let i = 0; i < this.swipes.length; i++) {
-                this.swipes[i] = cleanUpMessage({
-                    getMessage: this.swipes[i],
-                    isImpersonate: false,
-                    isContinue: false,
-                    displayIncompleteSentences: true,
-                    stoppingStrings: this.stoppingStrings,
-                    api: this.api,
-                });
-            }
-        }
-
         let processedText = cleanUpMessage({
             getMessage: text,
             isImpersonate: isImpersonate,
@@ -3719,19 +3701,6 @@ export class StreamingProcessor {
             messageId = this.messageId;
             processedText = chat[messageId].mes;
 
-            if ((this.type == 'swipe' || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
-                const newSwipes = [...chat[messageId].swipes];
-                newSwipes[chat[messageId].swipe_id] = processedText;
-                const newSwipeInfo = [...(chat[messageId].swipe_info || [])];
-                newSwipeInfo[chat[messageId].swipe_id] = {
-                    'send_date': chat[messageId].send_date,
-                    'gen_started': chat[messageId].gen_started,
-                    'gen_finished': chat[messageId].gen_finished,
-                    'extra': structuredClone(chat[messageId].extra),
-                };
-                updateMessage(messageId, { swipes: newSwipes, swipe_info: newSwipeInfo });
-            }
-
             if (this.messageTextDom instanceof HTMLElement) {
                 showMessageText(this.messageTextDom, chat[messageId], { fade: Boolean(power_user.stream_fade_in), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
             }
@@ -3742,8 +3711,6 @@ export class StreamingProcessor {
                 this.messageTimerDom.title = timePassed.timerTitle;
             }
             drawCounter(this.messageCounterDom, chat[messageId]);
-
-            this.setFirstSwipe(messageId);
         }
 
         if (!scrollLock) {
@@ -3771,26 +3738,6 @@ export class StreamingProcessor {
         if (this.isMessageGone) return;
 
         const storedReply = this.type !== 'impersonate' ? takeStoredReply(this.assistantNodeId) : null;
-        if (!storedReply && Array.isArray(this.swipes) && this.swipes.length > 0) {
-            const swipeInfoExtra = structuredClone(message.extra ?? {});
-            delete swipeInfoExtra.token_count;
-            delete swipeInfoExtra.reasoning;
-            delete swipeInfoExtra.reasoning_duration;
-            const swipeInfo = {
-                send_date: message.send_date,
-                gen_started: message.gen_started,
-                gen_finished: message.gen_finished,
-                extra: swipeInfoExtra,
-            };
-            const swipeInfoArray = Array(this.swipes.length).fill().map(() => structuredClone(swipeInfo));
-            updateMessage(messageId, {
-                swipes: [...(message.swipes || []), ...this.swipes],
-                swipe_info: [...(message.swipe_info || []), ...swipeInfoArray],
-            });
-            message = chat[messageId];
-        }
-
-        syncMesToSwipe(messageId);
         saveLogprobsForActiveMessage(this.messageLogprobs.filter(Boolean), this.continueMessage);
 
         // Store reasoning signature for models that support multi-turn context
@@ -3865,22 +3812,6 @@ export class StreamingProcessor {
         }
     }
 
-    setFirstSwipe(messageId) {
-        if (this.type !== 'swipe' && this.type !== 'impersonate') {
-            if (Array.isArray(chat[messageId].swipes) && chat[messageId].swipes.length === 1 && chat[messageId].swipe_id === 0) {
-                updateMessage(messageId, {
-                    swipes: [chat[messageId].mes],
-                    swipe_info: [{
-                        'send_date': chat[messageId].send_date,
-                        'gen_started': chat[messageId].gen_started,
-                        'gen_finished': chat[messageId].gen_finished,
-                        'extra': structuredClone(chat[messageId].extra),
-                    }],
-                });
-            }
-        }
-    }
-
     onStopStreaming() {
         this.abortController.abort();
         this.isFinished = true;
@@ -3934,7 +3865,7 @@ export class StreamingProcessor {
 
         try {
             const timestamps = [];
-            for await (const { text, swipes, logprobs, toolCalls, state } of this.generator()) {
+            for await (const { text, logprobs, toolCalls, state } of this.generator()) {
                 const now = Date.now();
                 timestamps.push(now);
                 if (!this.timeToFirstToken) {
@@ -3954,7 +3885,6 @@ export class StreamingProcessor {
                     adoptStored(state.stored);
                 }
                 this.result = text;
-                this.swipes = Array.from(swipes ?? []);
                 if (logprobs) {
                     this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
                 }
@@ -4653,68 +4583,6 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
 }
 
 /**
- * Extracts multiswipe swipes from the response data.
- * @param {Object} data Response data
- * @param {string} type Type of generation
- * @param {string} api The kind of connection the reply came from
- * @returns {string[]} Array of extra swipes
- */
-export function extractMultiSwipes(data, type, api) {
-    const swipes = [];
-
-    if (!data) {
-        return swipes;
-    }
-
-    if (type === 'continue' || type === 'impersonate' || type === 'quiet') {
-        return swipes;
-    }
-
-    if (api === 'textgenerationwebui' && textgen_settings.type === textgen_types.LLAMACPP) {
-        if (!Array.isArray(data)) {
-            return swipes;
-        }
-
-        const multiSwipeCount = data.length - 1;
-        if (multiSwipeCount <= 0) {
-            return swipes;
-        }
-
-        for (let i = 1; i < data.length; i++) {
-            const text = data?.[i]?.content ?? '';
-            swipes.push(text);
-        }
-    }
-
-    if (api === 'openai' || (api === 'textgenerationwebui' && [textgen_types.MANCER, textgen_types.VLLM, textgen_types.APHRODITE, textgen_types.TABBY, textgen_types.INFERMATICAI].includes(textgen_settings.type))) {
-        if (!Array.isArray(data.choices)) {
-            return swipes;
-        }
-
-        const multiSwipeCount = data.choices.length - 1;
-
-        if (multiSwipeCount <= 0) {
-            return swipes;
-        }
-
-        for (let i = 1; i < data.choices.length; i++) {
-            const text = data?.choices[i]?.message?.content ?? data?.choices[i]?.text ?? '';
-            swipes.push(text);
-        }
-    }
-
-    const cleanedSwipes = swipes.map(text => cleanUpMessage({
-        getMessage: text,
-        isImpersonate: false,
-        isContinue: false,
-        displayIncompleteSentences: false,
-        api,
-    }));
-
-    return cleanedSwipes;
-}
-
-/**
  * Formats a message according to user settings
  * @param {object} [options] - Additional options.
  * @param {string} [options.getMessage] The message to clean up
@@ -4880,7 +4748,6 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
  * @property {string} getMessage Generated message
  * @property {boolean} [fromStreaming] If the message is from streaming
  * @property {string} [title] Message tooltip
- * @property {string[]} [swipes] Extra swipes
  * @property {string} [reasoning] Message reasoning
  * @property {string?} [reasoningSignature] Encrypted signature of the reasoning text
  * @property {{mes: string, extra?: Record<string, any>}|null} [storedReply] The reply as the server stored it (its
@@ -4892,12 +4759,11 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
  * @property {string} type Type of generation
  * @property {string} getMessage Generated message
  */
-export async function saveReply({ type, getMessage, fromStreaming = false, title = '', swipes = [], reasoning = '', reasoningSignature = null, storedReply = null, storedNodeId = null }) {
+export async function saveReply({ type, getMessage, fromStreaming = false, title = '', reasoning = '', reasoningSignature = null, storedReply = null, storedNodeId = null }) {
     let lastMessage = chat[chat.length - 1];
     const lastMesId = chat.length - 1;
 
-    if (type != 'append' && type != 'continue' && type != 'appendFinal' && chat.length && (lastMessage.swipe_id === undefined ||
-        lastMessage.is_user)) {
+    if (type != 'append' && type != 'continue' && type != 'appendFinal' && chat.length && lastMessage.is_user) {
         type = 'normal';
     }
 
@@ -4912,38 +4778,23 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
 
     const generationFinished = new Date();
     if (type === 'swipe') {
-        const newSwipes = [...(lastMessage.swipes || []), ''];
-        const newSwipeInfo = [...(lastMessage.swipe_info || []), {
-            send_date: getMessageTimeStamp(),
-            gen_started: generation_started,
-            gen_finished: undefined,
-            extra: {},
-        }];
-        updateMessage(lastMesId, { swipes: newSwipes, swipe_info: newSwipeInfo });
+        const newExtra = {
+            api: getGeneratingApi(), model: getGeneratingModel(),
+            reasoning, reasoning_duration: null, reasoning_signature: reasoningSignature,
+        };
+        updateMessage(lastMesId, {
+            title, mes: getMessage,
+            gen_started: generation_started, gen_finished: generationFinished,
+            send_date: getMessageTimeStamp(), extra: newExtra,
+        });
         lastMessage = chat[lastMesId];
-
-        if (lastMessage.swipe_id === lastMessage.swipes.length - 1) {
-            const newExtra = {
-                api: getGeneratingApi(), model: getGeneratingModel(),
-                reasoning, reasoning_duration: null, reasoning_signature: reasoningSignature,
-            };
-            updateMessage(lastMesId, {
-                title, mes: getMessage,
-                gen_started: generation_started, gen_finished: generationFinished,
-                send_date: getMessageTimeStamp(), extra: newExtra,
-            });
-            lastMessage = chat[lastMesId];
-            const chat_id = lastMesId;
-            if (storedNodeId !== null) stampReplyNode(chat_id, storedNodeId);
-            applyStoredReply(chat_id, storedReply, { received: !fromStreaming });
-            if (storedNodeId !== null) markStoredAs(storedNodeId, chat[chat_id]);
-            !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
-            addOneMessage(chat[chat_id], { type: 'swipe' });
-            !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
-        } else {
-            updateMessage(lastMesId, { mes: getMessage });
-            lastMessage = chat[lastMesId];
-        }
+        const chat_id = lastMesId;
+        if (storedNodeId !== null) stampReplyNode(chat_id, storedNodeId);
+        applyStoredReply(chat_id, storedReply, { received: !fromStreaming });
+        if (storedNodeId !== null) markStoredAs(storedNodeId, chat[chat_id]);
+        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
+        addOneMessage(chat[chat_id], { type: 'swipe' });
+        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
     } else if (type === 'append' || type === 'continue') {
         const newExtra = {
             ...lastMessage.extra,
@@ -5019,438 +4870,9 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
     }
 
-    const itemId = chat.length - 1;
-    let item = chat[itemId];
-
-    if (item.swipe_info === undefined) {
-        if (item.swipe_id !== undefined) {
-            const swipeId = item.swipe_id;
-            const newSwipes = [...(item.swipes || [])];
-            newSwipes[swipeId] = item.mes;
-            const newSwipeInfo = [];
-            newSwipeInfo[swipeId] = {
-                send_date: item.send_date, gen_started: item.gen_started,
-                gen_finished: item.gen_finished, extra: structuredClone(item.extra),
-            };
-            updateMessage(itemId, { swipes: newSwipes, swipe_info: newSwipeInfo });
-        } else {
-            updateMessage(itemId, {
-                swipe_id: 0,
-                swipes: [item.mes],
-                swipe_info: [{
-                    send_date: item.send_date, gen_started: item.gen_started,
-                    gen_finished: item.gen_finished, extra: structuredClone(item.extra),
-                }],
-            });
-        }
-        item = chat[itemId];
-    } else if (item.swipe_id !== undefined) {
-        const swipeId = item.swipe_id;
-        const newSwipes = [...item.swipes];
-        newSwipes[swipeId] = item.mes;
-        const newSwipeInfo = [...item.swipe_info];
-        newSwipeInfo[swipeId] = {
-            send_date: item.send_date, gen_started: item.gen_started,
-            gen_finished: item.gen_finished, extra: structuredClone(item.extra),
-        };
-        updateMessage(itemId, { swipes: newSwipes, swipe_info: newSwipeInfo });
-        item = chat[itemId];
-    }
-
-    if (storedReply) {
-        showStoredAlternatives(itemId, storedReply.alternatives);
-    } else if (Array.isArray(swipes) && swipes.length > 0) {
-        const swipeInfoExtra = structuredClone(item.extra ?? {});
-        delete swipeInfoExtra.token_count;
-        delete swipeInfoExtra.reasoning;
-        delete swipeInfoExtra.reasoning_duration;
-        const swipeInfo = {
-            send_date: item.send_date, gen_started: item.gen_started,
-            gen_finished: item.gen_finished, extra: swipeInfoExtra,
-        };
-        const swipeInfoArray = Array(swipes.length).fill().map(() => structuredClone(swipeInfo));
-        updateMessage(itemId, {
-            swipes: [...(item.swipes || []), ...swipes],
-            swipe_info: [...(item.swipe_info || []), ...swipeInfoArray],
-        });
-        item = chat[itemId];
-    }
+    if (storedReply) showStoredAlternatives(chat.length - 1, storedReply.alternatives);
 
     return { type, getMessage };
-}
-
-/**
- * Creates a message's `swipes`, `swipe_id` and `swipe_info` if necessary.
- * @param {ChatMessage} message
- * @returns {boolean} true if the message was updated.
- */
-export function ensureSwipes(message, mesId = undefined) {
-    let updated = false;
-
-    if (!message || typeof message !== 'object') {
-        console.trace(`[ensureSwipes] failed. '${message}' is not an object.`);
-        return updated;
-    }
-
-    if (message?.extra?.isSmallSys) {
-        return updated;
-    }
-
-    /** @type {() => SwipeInfo} */
-    const createSwipeInfo = () => ({
-        send_date: message.send_date,
-        gen_started: message.gen_started,
-        gen_finished: message.gen_finished,
-        extra: {},
-    });
-
-    const updates = {};
-
-    let swipes = Array.isArray(message.swipes) ? [...message.swipes] : null;
-    if (!swipes) {
-        swipes = [message.mes ?? ''];
-        updated = true;
-    }
-
-    if (typeof message.swipe_id !== 'number') {
-        updates.swipe_id = 0;
-        updated = true;
-    }
-
-    let swipeInfo = Array.isArray(message.swipe_info) ? [...message.swipe_info] : null;
-    if (!swipeInfo) {
-        swipeInfo = swipes.map(_ => createSwipeInfo());
-        updated = true;
-    }
-
-    let swipesDirty = !Array.isArray(message.swipes);
-    let swipeInfoDirty = !Array.isArray(message.swipe_info);
-
-    const hasHoles = !!message.node_id || (Array.isArray(message.swipe_info) && message.swipe_info.some(info => isStoredNodeId(info?.node_id)));
-
-    for (let i = 0; i < swipes.length; i++) {
-        const isHole = hasHoles && swipes[i] === null;
-
-        if (typeof swipes[i] !== 'string' && !isHole) {
-            updated = true;
-            swipesDirty = true;
-            console.warn('The message had a swipe that is not a string. It has has been set to \'\'.', message);
-            swipes[i] = '';
-        }
-        if ((!swipeInfo[i] || typeof swipeInfo[i] !== 'object') && !isHole) {
-            updated = true;
-            swipeInfoDirty = true;
-            console.warn('The message had missing or invalid swipe_info for a swipe. It has been backfilled.', message);
-            swipeInfo[i] = createSwipeInfo();
-        }
-    }
-
-    const selectedSlot = updates.swipe_id ?? message.swipe_id ?? 0;
-    const slotIsBlank = typeof swipes[selectedSlot] === 'string' && swipes[selectedSlot].length === 0;
-    const nodeIdClaimedElsewhere = message.node_id
-        && swipeInfo.some((info, i) => i !== selectedSlot && info?.node_id === message.node_id);
-    if (message.node_id && !slotIsBlank && !nodeIdClaimedElsewhere && swipeInfo[selectedSlot] && !swipeInfo[selectedSlot].node_id) {
-        swipeInfo[selectedSlot] = { ...swipeInfo[selectedSlot], node_id: message.node_id };
-        swipeInfoDirty = true;
-        updated = true;
-    }
-
-    if (swipesDirty) updates.swipes = swipes;
-    if (swipeInfoDirty) updates.swipe_info = swipeInfo;
-
-    if (updated) {
-        mesId ??= chat.indexOf(message);
-        if (mesId >= 0) {
-            const wasClean = isAsStored(message);
-            updateMessage(mesId, updates);
-            if (wasClean && chat[mesId]?.node_id) {
-                markStoredAs(chat[mesId].node_id, chat[mesId]);
-            }
-        } else if (!Object.isFrozen(message)) {
-            Object.assign(message, updates);
-        }
-    }
-
-    return updated;
-}
-
-/**
- * Syncs the current message and all its data into the swipe data at the given message ID (or the last message if no ID is given).
- *
- * If the swipe data is invalid in some way, this function will exit out without doing anything.
- * @param {number?} [messageId=null] - The ID of the message to sync with the swipe data. If no ID is given, the last message is used.
- * @returns {boolean} Whether the message was successfully synced
- */
-export function syncMesToSwipe(messageId = null) {
-    if (!chat.length) {
-        return false;
-    }
-
-    const targetMessageId = messageId ?? chat.length - 1;
-    if (targetMessageId >= chat.length || targetMessageId < 0) {
-        console.warn(`[syncMesToSwipe] Invalid message ID: ${messageId}`);
-        return false;
-    }
-
-    const targetMessage = chat[targetMessageId];
-    if (!targetMessage) {
-        return false;
-    }
-
-    // No swipe data there yet, exit out
-    if (typeof targetMessage.swipe_id !== 'number') {
-        return false;
-    }
-    // If swipes structure is invalid, exit out (for now?)
-    if (!Array.isArray(targetMessage.swipe_info) || !Array.isArray(targetMessage.swipes)) {
-        return false;
-    }
-    // If the swipe is not present yet, exit out (will likely be copied later)
-    // "" is falsy. An empty string is a valid message.
-    if (typeof targetMessage.swipes[targetMessage.swipe_id] !== 'string' || !targetMessage.swipe_info[targetMessage.swipe_id]) {
-        return false;
-    }
-
-    const targetSwipeInfo = targetMessage.swipe_info[targetMessage.swipe_id];
-    if (typeof targetSwipeInfo !== 'object') {
-        return false;
-    }
-
-    // Only sync swipes if the chat is not pristine, so that macros in the greeting can resolve again on swipe
-    const updates = {};
-    if (chat_metadata.tainted || chat.length > 1) {
-        const newSwipes = [...targetMessage.swipes];
-        newSwipes[targetMessage.swipe_id] = targetMessage.mes;
-        updates.swipes = newSwipes;
-    }
-
-    const newSwipeInfo = [...targetMessage.swipe_info];
-    newSwipeInfo[targetMessage.swipe_id] = {
-        ...(newSwipeInfo[targetMessage.swipe_id] || {}),
-        send_date: targetMessage.send_date,
-        gen_started: targetMessage.gen_started,
-        gen_finished: targetMessage.gen_finished,
-        extra: structuredClone(targetMessage.extra),
-    };
-    updates.swipe_info = newSwipeInfo;
-
-    updateMessage(targetMessageId, updates);
-    return true;
-}
-
-const SWIPE_FETCH_WINDOW = 25;
-
-/**
- * @param {number} mesId
- * @param {{ index?: number|null, all?: boolean }} [options]
- * @returns {Promise<boolean>}
- */
-export async function hydrateSwipes(mesId, { index = null, all = false } = {}) {
-    const message = chat[mesId];
-    if (!message || !Array.isArray(message.swipes)) {
-        return false;
-    }
-
-    const isHole = i => typeof message.swipes[i] !== 'string';
-    const needsHydration = all
-        ? message.swipes.some((_, i) => isHole(i))
-        : (index !== null && index >= 0 && index < message.swipes.length && isHole(index));
-    if (!needsHydration) {
-        return true;
-    }
-
-    const wasClean = isAsStored(message);
-
-    if (!message.node_id) {
-        return false;
-    }
-
-    const isFirstMessage = mesId === 0;
-    const owner = isFirstMessage ? currentChatOwner() : null;
-    if (isFirstMessage && !owner) {
-        return false;
-    }
-    if (!isFirstMessage && !isStoredNodeId(message.node_id)) {
-        return false;
-    }
-
-    /** @type {Record<string, any>} */
-    const body = { ...(owner ?? { node_id: message.node_id }) };
-    if (!all) {
-        body.offset = Math.max(0, index - SWIPE_FETCH_WINDOW);
-        body.limit = SWIPE_FETCH_WINDOW * 2 + 1;
-    } else if (isFirstMessage) {
-        body.offset = 0;
-        body.limit = message.swipes.length;
-    }
-
-    let payload;
-    try {
-        const response = await fetch(isFirstMessage ? '/api/chats/first-message/swipes' : '/api/chats/swipes', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(body),
-        });
-        if (!response.ok) {
-            console.warn(`[hydrateSwipes] Failed to fetch alternatives for message ${mesId}: HTTP ${response.status}`);
-            return false;
-        }
-        payload = await response.json();
-    } catch (error) {
-        console.warn(`[hydrateSwipes] Failed to fetch alternatives for message ${mesId}:`, error);
-        return false;
-    }
-
-    const valuesOwner = currentChatOwner();
-    if (valuesOwner) takeMacroValues(valuesOwner, payload.macro_values);
-
-    const current = chat[mesId];
-    if (!current || current.node_id !== message.node_id || !Array.isArray(current.swipes)) {
-        return false;
-    }
-
-    const swipes = [...current.swipes];
-    const swipeInfo = Array.isArray(current.swipe_info) ? [...current.swipe_info] : new Array(swipes.length).fill(null);
-    const from = (isFirstMessage ? payload.offset : undefined) ?? body.offset ?? 0;
-
-    payload.swipes.forEach((alt, i) => {
-        const at = from + i;
-        if (at >= swipes.length) return;
-        if (typeof swipes[at] === 'string') return;
-        swipes[at] = alt.mes ?? '';
-        swipeInfo[at] = {
-            send_date: alt.send_date,
-            extra: alt.extra ?? {},
-            name: alt.name,
-            is_user: alt.is_user,
-            ...(typeof alt.original_avatar === 'string' ? { original_avatar: alt.original_avatar } : {}),
-            ...(typeof alt.force_avatar === 'string' ? { force_avatar: alt.force_avatar } : {}),
-            node_id: alt.node_id ?? (isFirstMessage ? unstoredGreetingNodeId(alt, selected_group ? null : getCurrentCharacter()?.avatar) ?? undefined : undefined),
-        };
-    });
-
-    updateMessage(mesId, { swipes, swipe_info: swipeInfo });
-
-    if (wasClean && chat[mesId]?.node_id) {
-        markStoredAs(chat[mesId].node_id, chat[mesId]);
-    }
-    claimPushedCounts();
-
-    return all ? true : typeof chat[mesId].swipes[index] === 'string';
-}
-
-/**
- * Syncs swipe data back to the message data at the given message ID (or the last message if no ID is given).
- * If the swipe ID is not provided, the current swipe ID in the message object is used.
- *
- * If the swipe data is invalid in some way, this function will exit out without doing anything.
- * @param {number?} [messageId=null] - The ID of the message to sync with the swipe data. If no ID is given, the last message is used.
- * @param {number?} [swipeId=null] - The ID of the swipe to sync. If no ID is given, the current swipe ID in the message object is used.
- * @param {ChatMessage?} [targetMessage=null] - The message object to sync instead of resolving one from `chat`.
- * @returns {boolean} Whether the swipe data was successfully synced to the message
- */
-function syncSwipeToMes(messageId = null, swipeId = null, targetMessage = null) {
-    if (!targetMessage && !chat.length) {
-        return false;
-    }
-
-    const isChatResident = !targetMessage;
-    const resolvedMessageId = messageId ?? chat.length - 1;
-
-    if (!targetMessage) {
-        if (resolvedMessageId >= chat.length || resolvedMessageId < 0) {
-            console.warn(`[syncSwipeToMes] Invalid message ID: ${messageId}`);
-            return false;
-        }
-
-        targetMessage = chat[resolvedMessageId];
-    }
-
-    if (!targetMessage) {
-        return false;
-    }
-
-    if (swipeId !== null) {
-        if (isNaN(swipeId) || swipeId < 0) {
-            console.warn(`[syncSwipeToMes] Invalid swipe ID: ${swipeId}`);
-            return false;
-        }
-        if (isChatResident) {
-            updateMessage(resolvedMessageId, { swipe_id: swipeId });
-            targetMessage = chat[resolvedMessageId];
-        } else {
-            targetMessage.swipe_id = swipeId;
-        }
-    }
-
-    // No swipe data there yet, exit out
-    if (typeof targetMessage.swipe_id !== 'number') {
-        return false;
-    }
-    // If swipes structure is invalid, exit out
-    if (!Array.isArray(targetMessage.swipes)) {
-        return false;
-    }
-
-    // Backfill swipe_info if missing.
-    if (!Array.isArray(targetMessage.swipe_info)) {
-        const backfilledSwipeInfo = targetMessage.swipes.map(_ => ({
-            send_date: targetMessage.send_date,
-            gen_started: void 0,
-            gen_finished: void 0,
-            extra: {},
-        }));
-        if (isChatResident) {
-            updateMessage(resolvedMessageId, { swipe_info: backfilledSwipeInfo });
-            targetMessage = chat[resolvedMessageId];
-        } else {
-            targetMessage.swipe_info = backfilledSwipeInfo;
-        }
-    }
-
-    const targetSwipeId = targetMessage.swipe_id;
-    if (typeof targetMessage.swipes[targetSwipeId] !== 'string') {
-        console.warn(`[syncSwipeToMes] Invalid swipe ID: ${targetSwipeId}`);
-        return false;
-    }
-
-    const targetSwipeInfo = targetMessage?.swipe_info?.[targetSwipeId];
-    if (typeof targetSwipeInfo !== 'object') {
-        console.warn(`[syncSwipeToMes] Invalid swipe info: ${targetSwipeId}`);
-    }
-
-    const syncUpdates = {
-        mes: targetMessage.swipes[targetSwipeId],
-        send_date: targetSwipeInfo?.send_date,
-        gen_started: targetSwipeInfo?.gen_started,
-        gen_finished: targetSwipeInfo?.gen_finished,
-        extra: structuredClone(targetSwipeInfo?.extra) ?? {},
-        ...swipeSpeaker(targetMessage, targetSwipeInfo),
-    };
-
-    if (isChatResident) {
-        updateMessage(resolvedMessageId, syncUpdates);
-    } else {
-        Object.assign(targetMessage, syncUpdates);
-    }
-
-    return true;
-}
-
-/**
- * Who an alternative is by, as its swipe info names it: its name, whether it is the user's, and the avatar it is drawn
- * with. The server names the speaker of each stored alternative and card greeting; a swipe made on the page names none
- * and is by the message's own speaker.
- * @param {ChatMessage} message
- * @param {Record<string, any> | undefined} info
- * @returns {Partial<ChatMessage>}
- */
-function swipeSpeaker(message, info) {
-    if (typeof info?.name !== 'string') return {};
-    const avatarFields = info.force_avatar === message.force_avatar
-        ? {}
-        : { force_avatar: info.force_avatar, force_avatar_url: undefined, force_avatar_url_still: undefined };
-    return { name: info.name, is_user: !!info.is_user, original_avatar: info.original_avatar, ...avatarFields };
 }
 
 export function getGeneratingApi() {
@@ -5869,8 +5291,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  * @typedef {object} OpenedChat
  * @property {ChatMetadata} chat_metadata
  * @property {ChatMessage[]} messages
- * @property {import('./scripts/chat-store.js').FirstMessageSwipesResponse|null} first_message_swipes
- * @property {import('./scripts/chat-store.js').FirstMessageSwipesResponse|null} unstored_greetings
+ * @property {import('./scripts/first-message-view.js').ShownFirstMessage|null} [first_message] the opening the session shows
  * @property {number} [date_last_chat]
  * @property {Group} [group] The whole group, when the open asked `with_group`.
  * @property {Character} [character] The whole card, when the open asked `with_character`.
@@ -5986,7 +5407,7 @@ async function openCharacterConversation({ goTo, fresh = false, opened = null } 
 
     setChatMetadata(openedChat.chat_metadata ?? {});
     _resetMetadataSaveSnapshot();
-    chat.splice(0, chat.length, ...openedChat.messages);
+    chat.splice(0, chat.length, ...openedChat.messages.map(takeSiblingPlace));
     chat.forEach(ensureMessageMediaIsArray);
     _snapshotMessages();
     await getChatResult({ firstMessage: openedChat });
@@ -6010,7 +5431,7 @@ async function openCharacterConversation({ goTo, fresh = false, opened = null } 
 async function getChatResult({ firstMessage = null } = {}) {
     const character = getCurrentCharacter();
     name2 = character.name;
-    await takeFirstMessageSwipes({ avatar_url: character.avatar }, firstMessage, { render: false });
+    await takeFirstMessage({ avatar_url: character.avatar }, firstMessage, { render: false });
     await printMessages();
     select_selected_character(character.avatar);
 
@@ -6683,7 +6104,7 @@ function bindSharedSettings(settings) {
 }
 
 /**
- * @type {{ mesId: number, swipeId: number, node: string | undefined, greeting: string | undefined, editor: import('./scripts/chat-text/editor.js').ChatEditor } | null}
+ * @type {{ mesId: number, siblingIndex: number, node: string | undefined, greeting: string | undefined, editor: import('./scripts/chat-text/editor.js').ChatEditor } | null}
  *   the message being edited: its place, the alternative it was opened on, and its node, which is the node the editor's
  *   last save stored it as once it has saved; `greeting` is the text of the card greeting not stored in the tree it was
  *   opened on, until a save stores the edit as an opening
@@ -6696,10 +6117,10 @@ let messageEditing = null;
  */
 function editingWhatWasOpened() {
     if (!messageEditing) return false;
-    const { mesId, swipeId, node } = messageEditing;
+    const { mesId, siblingIndex, node } = messageEditing;
     const now = chat[mesId];
     if (!now) return false;
-    return typeof node === 'string' && node !== '' ? now.node_id === node : (now.swipe_id ?? 0) === swipeId;
+    return typeof node === 'string' && node !== '' ? now.node_id === node : siblingsOf(now).index === siblingIndex;
 }
 
 /**
@@ -6748,17 +6169,7 @@ function stopMessageEditor() {
  */
 function applyMessageEdit(mesId, text) {
     const mesBlock = chatElement.find(`.mes[mesid="${mesId}"] .mes_block`);
-    const mes = chat[mesId];
-    /** @type {Partial<ChatMessage>} */
-    const editUpdates = { mes: text };
-    if (mes.swipe_id !== undefined) {
-        ensureSwipes(mes, mesId);
-        const newSwipes = [...mes.swipes];
-        newSwipes[mes.swipe_id] = text;
-        editUpdates.swipes = newSwipes;
-    }
-    updateMessage(mesId, editUpdates);
-    syncMesToSwipe(mesId);
+    updateMessage(mesId, { mes: text });
     chat_metadata.tainted = true;
     return { mesBlock, text, mes: chat[mesId] };
 }
@@ -6787,7 +6198,7 @@ function openMessageDelete(fromSlashCommand, deleteToolCalls = true) {
 }
 
 const messageEditAutoSaveDebounced = debounce(() => {
-    if (!messageEditing || isComposedSlot(chat[messageEditing.mesId]) || !editingWhatWasOpened()) return;
+    if (!messageEditing || isDraftSibling(chat[messageEditing.mesId]) || !editingWhatWasOpened()) return;
     messageEditing.editor.save().catch(error =>
         console.error('Could not save the edited message:', error));
 }, DEFAULT_SAVE_EDIT_TIMEOUT);
@@ -6942,6 +6353,7 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
             if (power_user.auto_save_msg_edits === true) messageEditAuto(editMessageId, now);
         },
         save: async (now) => {
+            if (isDraftSibling(chat[editMessageId])) return;
             if (!editingWhatWasOpened()) {
                 rejectEditElsewhere();
                 return;
@@ -6959,7 +6371,7 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
     });
     messageEditing = {
         mesId: editMessageId,
-        swipeId: editMessage.swipe_id ?? 0,
+        siblingIndex: siblingsOf(editMessage).index,
         node: editMessage.node_id,
         greeting: isProvisionalNodeId(editMessage.node_id) ? text : undefined,
         editor,
@@ -6978,19 +6390,38 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
 }
 
 /**
+ * Drops message `mesId` when it is a new sibling being written: the page goes to its last sibling, with the line under
+ * it that ended most recently.
  * @param {number} mesId
- * @returns {Promise<boolean>}
+ * @returns {Promise<boolean>} whether the page shows that sibling
  */
-async function leaveComposedSlot(mesId) {
+async function leaveDraftSibling(mesId) {
     const message = chat[mesId];
-    if (!isComposedSlot(message) || message.swipes.length < 2) return false;
-    const at = message.swipe_id ?? 0;
-    const back = Math.max(0, at - 1);
-    const swipes = message.swipes.filter((_, i) => i !== at);
-    const swipeInfo = Array.isArray(message.swipe_info) ? message.swipe_info.filter((_, i) => i !== at) : undefined;
-    updateMessage(mesId, { swipes, ...(swipeInfo ? { swipe_info: swipeInfo } : {}), swipe_id: back });
-    syncSwipeToMes(mesId, back);
-    await switchToSwipePath(mesId, back, { before: message });
+    if (!isDraftSibling(message)) return false;
+    if (!await goToSibling(mesId, { index: siblingsOf(message).index - 1 })) return false;
+    await redisplayChat({ startIndex: mesId });
+    updateViewMessageIds();
+    return true;
+}
+
+/**
+ * Sends message `mesId`, a new sibling written on the page: a user message is stored with the reply generated to it,
+ * an opening is stored.
+ * @param {number} mesId
+ * @returns {Promise<boolean>} whether it was sent
+ */
+async function sendDraftSibling(mesId) {
+    const message = chat[mesId];
+    if (!isDraftSibling(message) || mesId !== chat.length - 1) return false;
+    const { index, count } = siblingsOf(message);
+    const stored = await chatOpStoreDraft(mesId);
+    if (stored === null) return false;
+    if (stored.same) return true;
+    placeAmongSiblings(mesId, { index, count });
+    if (mesId > 0 && !is_send_press) {
+        is_send_press = true;
+        void Generate('normal');
+    }
     return true;
 }
 
@@ -7000,7 +6431,7 @@ async function leaveComposedSlot(mesId) {
  * @param {number} [messageId=this_edit_mes_id]
  */
 async function messageEditCancel(messageId = this_edit_mes_id) {
-    await leaveComposedSlot(messageId);
+    await leaveDraftSibling(messageId);
 
     let thisMesDiv;
     // If this is the button then select it's parent. Otherwise, select by messageId.
@@ -7048,7 +6479,7 @@ async function messageEditDone(div) {
         return;
     }
 
-    const composed = isComposedSlot(chat[this_edit_mes_id]);
+    const composed = isDraftSibling(chat[this_edit_mes_id]);
     const { node: openedNode, greeting } = messageEditing ?? {};
     let { mesBlock, mes } = applyMessageEdit(Number(this_edit_mes_id), editedMessageText() ?? String(chat[this_edit_mes_id]?.mes ?? ''));
     if (composed && !String(chat[this_edit_mes_id]?.mes ?? '').length) {
@@ -7087,8 +6518,8 @@ async function messageEditDone(div) {
     this_edit_mes_id = undefined;
     cancelDebounce(messageEditAutoSaveDebounced);
     try {
-        if (composed && isComposedSlot(chat[editedMesId])) {
-            if (await chatOpStoreComposed(editedMesId) === null) throw new Error('The new alternative was not stored.');
+        if (composed && isDraftSibling(chat[editedMesId])) {
+            if (!await sendDraftSibling(editedMesId)) throw new Error('The new message was not sent.');
             refreshSwipeButtons(true);
         } else if (await chatOpEdit(editedMesId) === null && greeting !== undefined) {
             undoGreetingEdit(editedMesId, greeting, openedNode, { redraw: true });
@@ -7848,13 +7279,9 @@ export async function updateSwipeCounter(mesId, { message = undefined, messageEl
     message ??= chat[mesId];
     messageElement ??= chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
 
-    //If the message does not have swipes, create them.
-    if (ensureSwipes(message, mesId)) {
-        syncMesToSwipe(mesId);
-    }
-
-    const currentNum = (message?.swipe_id ?? 0) + 1;
-    const totalNum = message?.swipes?.length ?? 1;
+    const place = siblingsOf(message);
+    const currentNum = place.index + 1;
+    const totalNum = place.count;
     const swipeCounter = messageElement.find('.swipes-counter');
     const swipePickerButton = messageElement.find('.mes_swipe_picker');
     const canOpenSwipePicker = canOpenSwipePickerForMessage(mesId);
@@ -7905,14 +7332,10 @@ export function isSwipingAllowed() {
 export function isMessageSwipeable(messageId, message = undefined) {
     message ??= chat[messageId];
 
-    //If the message does not have swipes, create them.
-    if (ensureSwipes(message, messageId)) {
-        syncMesToSwipe(messageId);
-    }
-
     if (
-        //Only messages below the currently edited message can be swiped, if it's not mid-swipe edit.
-        ((messageId > (this_edit_mes_id ?? -1)) && (swipeState != SWIPE_STATE.EDITING)) &&
+        //Only messages below the currently edited message can be swiped, if it's not mid-swipe edit; a new sibling
+        //being written can be left.
+        (((messageId > (this_edit_mes_id ?? -1)) && (swipeState != SWIPE_STATE.EDITING)) || isDraftSibling(message)) &&
 
         (message &&
             //Small system messages cannot be swiped.
@@ -7930,31 +7353,16 @@ export function isMessageSwipeable(messageId, message = undefined) {
 }
 
 /**
- * Returns the message's behavior when swiped past it's last branch.
- * This does not check if the message can currently be swiped. See isMessageSwipeable().
- * This does not check if messages are generally swipeable. See isSwipingAllowed().
- * This does not check if the swipes exist or are valid.
- * @param {number} messageId The message Id to check.
+ * Whether swiping right past the message's last sibling makes a new one: a reply generated, or a new user message or
+ * opening to write.
+ * @param {number} messageId
  * @param {ChatMessage} [message=undefined] If defined, this will be used instead of chat[messageId].
- * @returns {OVERSWIPE_BEHAVIOR}
+ * @returns {boolean}
  */
-function getOverswipeBehavior(messageId, message = undefined) {
+function makesNewSibling(messageId, message = undefined) {
     message ??= chat[messageId];
-
-    const isGreeting = messageId === 0;
-
-    //Do not override explicitly set overswipe_behavior.
-    if (typeof message?.extra?.overswipe_behavior == 'string') return message.extra.overswipe_behavior;
-    //Some messages, like the welcome screen, are not swipeable.
-    else if (message?.extra?.swipeable === false) return OVERSWIPE_BEHAVIOR.NONE;
-    //Small System messages can't be swiped.
-    else if (message?.extra?.isSmallSys) return OVERSWIPE_BEHAVIOR.NONE;
-    else if (isGreeting) return OVERSWIPE_BEHAVIOR.EDIT_GENERATE;
-    //Non-user and non-prompt hidden messages will regenerate.
-    else if (!message?.is_user && !message?.is_system) return OVERSWIPE_BEHAVIOR.REGENERATE;
-    else if (message?.is_user) return OVERSWIPE_BEHAVIOR.EDIT_GENERATE;
-    //By default, all other messages will loop. Their swipe chevrons will only be shown if there is more than one swipe.
-    else { return OVERSWIPE_BEHAVIOR.LOOP; }
+    if (!message || message.extra?.swipeable === false || message.extra?.isSmallSys || isDraftSibling(message)) return false;
+    return messageId === 0 || !!message.is_user || !message.is_system;
 }
 
 /**
@@ -7994,16 +7402,13 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
         div.classList.toggle('fade', fade);
 
         if (isMessageSwipeable(messageId, message)) {
-            //If a right swipe would trigger a generation or loop to the first swipe.
-            const isLastSwipe = (message?.swipes?.length ?? 1) - 1 <= (message?.swipe_id ?? 0);
-            const hasSwipes = (message?.swipes?.length > 1);
-            const overswipe = getOverswipeBehavior(messageId, message);
+            const place = siblingsOf(message);
+            const isLastSwipe = place.index >= place.count - 1;
+            const hasSwipes = place.count > 1;
             const swipePickerButton = $(div).find('.mes_swipe_picker');
             const canOpenSwipePicker = canOpenSwipePickerForMessage(messageId);
 
-            //The swipe button will be shown if an overswipe would trigger REGENERATE or EDIT_GENERATE.
-            const isOverswipeable = isLastSwipe &&
-                (overswipe == OVERSWIPE_BEHAVIOR.REGENERATE || overswipe == OVERSWIPE_BEHAVIOR.EDIT_GENERATE);
+            const isOverswipeable = isLastSwipe && makesNewSibling(messageId, message);
 
             div.classList.toggle('last_swipe', isOverswipeable);
 
@@ -8061,84 +7466,65 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
         }
     }
 
+    messageId = Number(messageId);
     const message = chat[messageId];
-    if (!message || !Array.isArray(message.swipes) || !message.swipes.length) {
+    if (!message) {
         toastr.warning(t`No messages to delete swipes from.`);
         return;
     }
-
-    if (message.swipes.length <= 1) {
+    const place = siblingsOf(message);
+    if (place.count <= 1) {
         toastr.warning(t`Can't delete the last swipe.`);
         return;
     }
 
-    swipeId = Number(swipeId ?? message.swipe_id);
-    const currentSwipeId = clamp(Number(message.swipe_id ?? 0), 0, message.swipes.length - 1);
-
-    if (swipeId < 0 || swipeId >= message.swipes.length) {
+    swipeId = Number(swipeId ?? place.index);
+    if (swipeId < 0 || swipeId >= place.count) {
         toastr.warning(t`Invalid swipe ID: ${swipeId + 1}`);
         return;
     }
 
-    const newSwipes = [...message.swipes];
-    newSwipes.splice(swipeId, 1);
-
-    const newSwipeInfo = Array.isArray(message.swipe_info) ? [...message.swipe_info] : [];
-    if (newSwipeInfo.length) {
-        newSwipeInfo.splice(swipeId, 1);
+    const isCurrentSwipe = swipeId === place.index;
+    const deletedNodeId = isCurrentSwipe ? message.node_id : await siblingNodeIdAt(messageId, swipeId);
+    if (!isStoredNodeId(deletedNodeId)) {
+        toastr.warning(t`This swipe is a greeting of the character's card, not a saved message; edit the card to remove it.`);
+        return;
     }
-
-    let newSwipeId;
-    if (swipeId < currentSwipeId) {
-        newSwipeId = currentSwipeId - 1;
-    } else if (swipeId > currentSwipeId) {
-        newSwipeId = currentSwipeId;
-    } else {
-        // Select the next swipe, or the one before if it was the last one.
-        newSwipeId = Math.min(swipeId, newSwipes.length - 1);
-    }
-
-    messageId = Number(messageId);
-    swipeId = Number(swipeId);
-
-    const isCurrentSwipe = swipeId === currentSwipeId;
-    const deletedNodeId = isCurrentSwipe ? message.node_id : message.swipe_info?.[swipeId]?.node_id;
-    let ticket = null;
-    if (isStoredNodeId(deletedNodeId)) {
-        ticket = await chatOpReadySwipeDelete(deletedNodeId, { ask }).catch(error => {
-            console.error('Could not ask the tree about the deleted alternative:', error);
-            return undefined;
-        });
-        if (ticket === null) return;
-    }
-
-    if (!isCurrentSwipe && ticket) {
-        const deleted = await chatOpDeleteSwipeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
-            console.error('Could not remove the deleted alternative from the tree:', error);
-            return true;
-        });
-        if (!deleted) return;
-    }
+    const ticket = await chatOpReadySwipeDelete(deletedNodeId, { ask }).catch(error => {
+        console.error('Could not ask the tree about the deleted alternative:', error);
+        return null;
+    });
+    if (ticket === null) return;
     chat_metadata.tainted = true;
 
-    updateMessage(messageId, { swipe_id: newSwipeId, swipes: newSwipes, swipe_info: newSwipeInfo });
-
-    if (isCurrentSwipe) {
-        const direction = (swipeId <= newSwipeId) ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-        // Animate swipe and swap displayed message when the currently visible swipe was deleted.
-        await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId, forceSwipeId: newSwipeId });
-        if (ticket) {
-            await chatOpDeleteSwipeNode(deletedNodeId, chat[messageId]?.node_id, ticket, { ask }).catch(error =>
-                console.error('Could not remove the deleted alternative from the tree:', error));
-        }
-    } else {
+    if (!isCurrentSwipe) {
+        const deleted = await chatOpDeleteSwipeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
+            console.error('Could not remove the deleted alternative from the tree:', error);
+            return false;
+        });
+        if (!deleted) return;
+        const newSwipeId = swipeId < place.index ? place.index - 1 : place.index;
+        placeAmongSiblings(messageId, { index: newSwipeId, count: place.count - 1 });
         await updateSwipeCounter(messageId);
-        if (messageId !== chat.length - 1) {
-            await updateSwipeCounter(chat.length - 1);
-        }
         refreshSwipeButtons();
+        return newSwipeId;
     }
 
+    const next = swipeId + 1 < place.count ? swipeId + 1 : swipeId - 1;
+    const direction = next > swipeId ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
+    await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId, forceSwipeId: next });
+    const shown = chat[messageId];
+    if (!shown || shown.node_id === deletedNodeId) return;
+    const deleted = await chatOpDeleteSwipeNode(deletedNodeId, shown.node_id, ticket, { ask }).catch(error => {
+        console.error('Could not remove the deleted alternative from the tree:', error);
+        return false;
+    });
+    if (!deleted) return;
+    const now = siblingsOf(shown);
+    const newSwipeId = next > swipeId ? now.index - 1 : now.index;
+    placeAmongSiblings(messageId, { index: newSwipeId, count: now.count - 1 });
+    await updateSwipeCounter(messageId);
+    refreshSwipeButtons();
     return newSwipeId;
 }
 
@@ -8232,14 +7618,9 @@ export function canStopGenerating() {
     return this_edit_mes_id === undefined && $('#mes_stop').is(':visible');
 }
 
-/** Stops the reply being generated; a swipe left empty by it is swiped back */
+/** Stops the reply being generated */
 export function stopGenerating() {
     $('#mes_stop').trigger('click');
-    if (chat.length === 0) return;
-    const lastMessage = chat[chat.length - 1];
-    if (Array.isArray(lastMessage.swipes) && lastMessage.swipe_id == lastMessage.swipes.length) {
-        $('.last_mes .swipe_left').trigger('click');
-    }
 }
 
 export function closeMessageEditor(what = 'all') {
@@ -8488,7 +7869,7 @@ async function takeGreetingEditPush(payload) {
     if (!character) {
         if (payload.greeting_edit && !await takeGreetingFirstMessageEdit(payload.greeting_edit)) {
             const snapshot = await readGreetingSnapshot(payload.avatar);
-            if (snapshot.first_message_state) await takeFirstMessageSwipes(currentChatOwner(), snapshot.first_message_state);
+            if (snapshot.first_message_state) await takeFirstMessage(currentChatOwner(), snapshot.first_message_state);
         }
         return;
     }
@@ -8549,7 +7930,7 @@ async function applyGreetingOpSuccess(character, result) {
             await applyGreetingOpSuccess(character, { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes,
                 defaultPosition: snapshot.default_position, revision: snapshot.revision, firstMessage: snapshot.first_message_state });
         }
-    } else await takeFirstMessageSwipes(firstMessageOwnerOf(result.firstMessage) ?? { avatar_url: character.avatar }, result.firstMessage);
+    } else await takeFirstMessage(firstMessageOwnerOf(result.firstMessage) ?? { avatar_url: character.avatar }, result.firstMessage);
     if (result.edit) void fetch('/api/characters/greetings/count', {
         method: 'POST', headers: getRequestHeaders(),
         body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, first_message_owner: currentChatOwner() }),
@@ -8837,10 +8218,8 @@ async function useSelectedGreetingInChat() {
  */
 function firstMessageGreetingLink(mesId) {
     if (mesId !== 0) return null;
-    const message = chat[0];
-    const info = message?.swipe_info?.[message.swipe_id ?? 0];
-    const greeting = info?.greeting;
-    if (!greeting || typeof greeting.avatar !== 'string' || greeting.avatar === '' || info?.node_id !== message.node_id) return null;
+    const greeting = firstMessageGreeting(chat[0]);
+    if (!greeting || typeof greeting.avatar !== 'string' || greeting.avatar === '') return null;
     return { avatar: greeting.avatar, id: greeting.id, hash: greeting.hash };
 }
 
@@ -9446,16 +8825,12 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
     swipeState = SWIPE_STATE.SWIPING;
     try {
-        let generation;
-
         let thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-        let thisMesText = thisMesDiv.find('.mes_block .mes_text');
-        if (![thisMesDiv.length, thisMesText.length].every(num => num > 0)) {
+        if (!thisMesDiv.length || !thisMesDiv.find('.mes_block .mes_text').length) {
             console.error(`Message #${mesId}'s DOM element is not valid.`);
             return;
         }
-        const originalSwipeId = Number(chat[mesId]?.swipe_id ?? 0);
-        let newSwipeId = Number(forceSwipeId ?? originalSwipeId);
+        const place = siblingsOf(chat[mesId]);
 
         /**
          * @param {number} animation_duration
@@ -9475,116 +8850,16 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         const swipeDuration = forceDuration ?? getSwipeDuration(animation_duration);
-        let continuationChanged = false;
+        const swipeRange = (direction === SWIPE_DIRECTION.RIGHT) ? -(thisMesDiv.width() + 30) : thisMesDiv.width() + 30;
 
-        const thisMesDivWidth = thisMesDiv.width() + 30;
-        let swipeRange = (direction === SWIPE_DIRECTION.RIGHT) ? -thisMesDivWidth : thisMesDivWidth;
-
-        /**
-         * @param {boolean} revert
-         */
-        async function endSwipe(revert = false) {
+        async function shake() {
             try {
-                if (generation) {
-                    document.body.dataset.swiping = 'true';
-                    await generation;
-                }
+                shakeElement(thisMesDiv, -swipeRange / 140, animation_duration, 'ease-in');
+                const flashTime = Math.max(animation_duration * 2, 100);
+                await Promise.race([thisMesDiv.find('.swipes-counter').animate({ color: 'red' }, flashTime).animate({ color: '' }).promise(), createTimeout(flashTime * 4, `The shake animation did not end within ${flashTime * 4}ms`)].filter(Boolean));
             } catch (error) {
-                console.warn(`Swipe failed, Swiping back. ${error}`);
+                console.warn(error);
             }
-
-            let clampedId = clamp(chat[mesId].swipe_id, 0, Math.max(0, chat[mesId].swipes.length - 1));
-
-            await updateSwipeCounter(mesId);
-            if (mesId != chat.length - 1) {
-                await updateSwipeCounter(chat.length - 1);
-            }
-
-            if (clampedId == originalSwipeId && source != SWIPE_SOURCE.DELETE) {
-                try {
-                    shakeElement(thisMesDiv, -swipeRange / 140, animation_duration, 'ease-in');
-                    const flashTime = Math.max(animation_duration * 2, 100);
-                    await Promise.race([thisMesDiv.find('.swipes-counter').animate({ color: 'red' }, flashTime).animate({ color: '' }).promise(), createTimeout(flashTime * 4, `The shake animation did not end within ${flashTime * 4}ms`)].filter(Boolean));
-                } catch (error) {
-                    console.warn(error);
-                }
-            }
-
-            if (chat[mesId]?.swipe_id !== clampedId || revert) {
-                if (source != SWIPE_SOURCE.BACK) {
-                    source = SWIPE_SOURCE.BACK;
-                    updateMessage(mesId, { swipe_id: clampedId });
-
-                    await loadFromSwipeId(mesId, clampedId);
-                    continuationChanged = false;
-                    await redisplayChat({ startIndex: mesId });
-                } else {
-                    await Popup.show.confirm(
-                        t`ERROR: <code>syncSwipeToMes</code> has failed to revert the failed ${direction} swipe on message #${mesId}.`,
-                        t`<p>After you click OK, the chat will be reloaded to prevent data corruption.</p>`,
-                        { okButton: 'OK', cancelButton: false },
-                    );
-                    console.trace(`Error! Recursion detected when reverting failed ${direction} swipe on message #${mesId}. Something has broken.`);
-                    await reloadCurrentChat();
-                }
-            }
-
-            await redrawSwipedContinuation();
-        }
-
-        async function standardSwipe(newSwipeId) {
-            if (newSwipeId !== originalSwipeId || source == SWIPE_SOURCE.DELETE || source == SWIPE_SOURCE.BACK) {
-                await loadFromSwipeId(mesId, newSwipeId);
-                thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-                thisMesText = thisMesDiv.find('.mes_block .mes_text');
-                await animateSwipe();
-            }
-            await endSwipe();
-        }
-
-        /**
-         * @param {number} mesId
-         * @param {number} newSwipeId
-         */
-        async function loadFromSwipeId(mesId, newSwipeId) {
-            const leaving = chat[mesId];
-            const leftAt = originalSwipeId;
-            if (leftAt !== newSwipeId && leaving?.node_id != null && leaving.swipe_info?.[leftAt] && leaving.swipe_info[leftAt].node_id == null) {
-                const swipeInfo = [...leaving.swipe_info];
-                swipeInfo[leftAt] = { ...swipeInfo[leftAt], node_id: leaving.node_id };
-                updateMessage(mesId, { swipe_info: swipeInfo });
-            }
-
-            await hydrateSwipes(mesId, { index: newSwipeId });
-
-            const before = chat[mesId];
-            updateMessage(mesId, { swipe_id: newSwipeId });
-
-            if (syncSwipeToMes(mesId, newSwipeId) == false) {
-                console.error(`When swiping ${direction} on message ${mesId}, syncSwipeToMes has returned false. Attempting to swipe back!`);
-
-                updateMessage(mesId, { swipe_id: originalSwipeId });
-                await endSwipe(true);
-                return true;
-            }
-
-            const switched = await switchToSwipePath(mesId, newSwipeId, { redraw: false, before });
-            if (switched === 'switched') {
-                continuationChanged = true;
-            } else if (switched === 'same' && chat[mesId].swipe_info?.[newSwipeId] && chat[mesId].swipe_info[newSwipeId].node_id == null) {
-                updateMessage(mesId, { node_id: undefined });
-            }
-            return true;
-        }
-
-        async function redrawSwipedContinuation() {
-            if (!continuationChanged) return;
-            continuationChanged = false;
-            await redisplayChat({ startIndex: mesId + 1 });
-            if (chat.length === mesId + 1) {
-                chatElement.children('.mes').filter(`[mesid="${mesId}"]`).addClass('last_mes');
-            }
-            updateViewMessageIds();
         }
 
         /**
@@ -9669,40 +8944,97 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         /**
-         * @param {boolean} run_generate
-         * @param {boolean} [skipSwipeOut=false]
+         * Slides the message out, shows what `change` leaves from it down, and slides that in.
+         * @param {() => Promise<boolean>} change
+         * @returns {Promise<boolean>} what `change` returned
          */
-        async function animateSwipe(run_generate = false, skipSwipeOut = false) {
-            if (!skipSwipeOut) {
-                await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
-            }
-
+        async function slide(change) {
+            await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
             const wasAtBottom = isChatAtBottom();
-
-            if (run_generate) {
+            const changed = await change();
+            if (changed) {
                 addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
+                await redisplayChat({ startIndex: mesId + 1 });
+                if (chat.length === mesId + 1) chatElement.children('.mes').filter(`[mesid="${mesId}"]`).addClass('last_mes');
+                updateViewMessageIds();
                 thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-                thisMesText = thisMesDiv.find('.mes_block .mes_text');
-                await updateSwipeCounter(mesId);
-                thisMesDiv.find('.mes_text').html('...');
-                thisMesDiv.find('.mes_timer').html('');
-                thisMesDiv.find('.tokenCounterDisplay').text('');
-            } else {
-                addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
-                await redrawSwipedContinuation();
             }
-
             const pinned = wasAtBottom ? getMessageBottomHeight() : null;
             if (pinned !== null) chatElement.scrollTop(pinned);
-
-            await eventSource.emit(event_types.MESSAGE_SWIPED, (mesId));
-
-            if (run_generate && !is_send_press) {
-                is_send_press = true;
-                generation = Generate('swipe');
-            }
-
+            if (changed) await eventSource.emit(event_types.MESSAGE_SWIPED, mesId);
             await animateSwipeTransition(mesId, { xStart: `${-swipeRange}px`, xEnd: `${0}px`, duration: swipeDuration });
+            await updateSwipeCounter(mesId);
+            if (!changed) await shake();
+            return changed;
+        }
+
+        /**
+         * @param {{ index: number } | { node_id: string }} sibling
+         */
+        const goTo = (sibling) => slide(() => goToSibling(mesId, sibling));
+
+        /**
+         * A new reply in the message's place, generated from its parent; the page shows the line it ends. When none
+         * comes, the page goes back to the message.
+         */
+        async function generateSibling() {
+            const swipedFrom = chat[mesId].node_id;
+            if (!isStoredNodeId(swipedFrom) || is_send_press) {
+                await shake();
+                return;
+            }
+            await slide(async () => {
+                showLineFrom(mesId, [{ ...chat[mesId], mes: '', extra: {}, gen_started: undefined, gen_finished: undefined, node_id: undefined }]);
+                placeAmongSiblings(mesId, { index: place.count, count: place.count + 1 });
+                beginSwipeReply(mesId, swipedFrom);
+                return true;
+            });
+            thisMesDiv.find('.mes_text').html('...');
+            thisMesDiv.find('.mes_timer').html('');
+            thisMesDiv.find('.tokenCounterDisplay').text('');
+            is_send_press = true;
+            const generation = Generate('swipe');
+            try {
+                document.body.dataset.swiping = 'true';
+                await generation;
+            } catch (error) {
+                console.warn(`Swipe failed, Swiping back. ${error}`);
+            }
+            const reply = chat[mesId];
+            if (reply && !isStoredNodeId(reply.node_id) && typeof reply.extra?.reply_not_saved !== 'string') {
+                if (await goToSibling(mesId, { node_id: swipedFrom })) {
+                    addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
+                    await redisplayChat({ startIndex: mesId + 1 });
+                    updateViewMessageIds();
+                }
+            }
+            await updateSwipeCounter(mesId);
+        }
+
+        /**
+         * A new sibling for the person to write, after the message's parent: the page shows the parent's line with it
+         * at its end, the editor open; nothing is stored until it is sent (`sendDraftSibling`).
+         */
+        async function draftSibling() {
+            const parent = mesId === 0 ? null : chat[mesId - 1]?.node_id;
+            if (parent !== null && !isStoredNodeId(parent)) {
+                await shake();
+                return;
+            }
+            const message = chat[mesId];
+            const draft = {
+                name: message.name, is_user: message.is_user, is_system: false, send_date: getMessageTimeStamp(), mes: '', extra: {},
+                ...(typeof message.original_avatar === 'string' ? { original_avatar: message.original_avatar } : {}),
+                ...(typeof message.force_avatar === 'string' ? { force_avatar: message.force_avatar } : {}),
+                ...(typeof message.persona === 'string' ? { persona: message.persona } : {}),
+            };
+            const drafted = await slide(async () => {
+                if (parent !== null && !await goToSibling(mesId - 1, { node_id: parent })) return false;
+                showLineFrom(mesId, [draft]);
+                placeAmongSiblings(mesId, { index: place.count, count: place.count + 1, draft: true });
+                return true;
+            });
+            if (drafted) await messageEdit(mesId);
         }
 
         if (mesId === Number(this_edit_mes_id)) {
@@ -9712,113 +9044,32 @@ export async function swipe(event, direction, { source, repeated, message = chat
             streamingProcessor.onStopStreaming();
         }
 
-        if (source != SWIPE_SOURCE.DELETE && source != SWIPE_SOURCE.BACK) {
-            syncMesToSwipe(mesId);
-
-            if (chat[mesId].swipe_id === undefined) {
-                updateMessage(mesId, {
-                    swipe_id: 0,
-                    swipes: [chat[mesId].mes],
-                    swipe_info: [{
-                        'send_date': chat[mesId].send_date,
-                        'gen_started': chat[mesId].gen_started,
-                        'gen_finished': chat[mesId].gen_finished,
-                        'extra': structuredClone(chat[mesId].extra),
-                    }],
-                });
-            }
-            let isLastSwipe = (direction === SWIPE_DIRECTION.RIGHT) ? (chat[mesId].swipe_id === Math.max(0, chat[mesId].swipes.length - 1)) : chat[mesId].swipe_id === 0;
-            if (source === SWIPE_SOURCE.KEYBOARD && repeated && isLastSwipe) {
-                await endSwipe();
-                return;
-            }
-        } else if (source == SWIPE_SOURCE.DELETE || source == SWIPE_SOURCE.BACK) {
-            await standardSwipe(newSwipeId);
+        if (forceSwipeId != null) {
+            const index = clamp(Number(forceSwipeId), 0, Math.max(0, place.count - 1));
+            if (index === place.index && source !== SWIPE_SOURCE.DELETE) await shake();
+            else await goTo({ index });
             return;
         }
-
         if (direction === SWIPE_DIRECTION.LEFT) {
-            if (forceSwipeId == null) newSwipeId--;
-            if (newSwipeId < 0) {
-                newSwipeId = Math.max(0, chat[mesId].swipes.length - 1);
-            }
-            if (newSwipeId > chat[mesId].swipes.length - 1) {
-                console.warn(`The swipe_id for message #${mesId} was ${newSwipeId}. It has been reset to ${chat[mesId].swipes.length - 1}.`);
-                updateMessage(mesId, { swipe_id: chat[mesId].swipes.length - 1 });
-                await endSwipe();
-                return;
-            }
-            await standardSwipe(newSwipeId);
+            if (place.count <= 1 || (source === SWIPE_SOURCE.KEYBOARD && repeated && place.index === 0)) await shake();
+            else await goTo({ index: place.index === 0 ? place.count - 1 : place.index - 1 });
             return;
-        } else if (direction === SWIPE_DIRECTION.RIGHT) {
-            if (forceSwipeId == null) newSwipeId++;
-
-            if (newSwipeId < 0) {
-                console.warn(`The swipe_id for message #${mesId} was ${newSwipeId}. It has been reset to zero.`);
-                updateMessage(mesId, { swipe_id: 0 });
-                await endSwipe();
-                return;
-            }
-
-            if (newSwipeId >= chat[mesId].swipes.length) {
-                newSwipeId = chat[mesId].swipes.length;
-
-                updateMessage(mesId, { swipe_id: newSwipeId });
-
-                const overswipe = getOverswipeBehavior(mesId);
-
-                if (overswipe == OVERSWIPE_BEHAVIOR.NONE) {
-                    updateMessage(mesId, { swipe_id: originalSwipeId });
-                    await endSwipe();
-                    return;
-                } else if (overswipe == OVERSWIPE_BEHAVIOR.REGENERATE) {
-                    if (chat.length > mesId + 1) {
-                        forgetStored(chat.splice(mesId + 1).map(m => m.node_id));
-                        await redisplayChat({ startIndex: mesId + 1 });
-                        updateViewMessageIds();
-                    }
-
-                    const swipedFrom = chat[mesId].node_id;
-                    /** @type {Partial<ChatMessage>} */
-                    const inFlight = { extra: {}, gen_started: undefined, gen_finished: undefined, node_id: undefined };
-                    if (isStoredNodeId(swipedFrom)) {
-                        const swipeInfo = [...(chat[mesId].swipe_info ?? [])];
-                        if (swipeInfo[originalSwipeId] && !isStoredNodeId(swipeInfo[originalSwipeId].node_id)) {
-                            swipeInfo[originalSwipeId] = { ...swipeInfo[originalSwipeId], node_id: swipedFrom };
-                            inFlight.swipe_info = swipeInfo;
-                        }
-                        beginSwipeReply(mesId, swipedFrom);
-                    }
-                    updateMessage(mesId, inFlight);
-                    let run_generate = true;
-                    await animateSwipe(run_generate);
-                    await endSwipe();
-                    return;
-                } else if (overswipe == OVERSWIPE_BEHAVIOR.EDIT_GENERATE) {
-                    const newSwipes = [...chat[mesId].swipes, ''];
-                    const newSwipeInfo = [...(chat[mesId].swipe_info || []), {
-                        send_date: getMessageTimeStamp(),
-                        gen_started: undefined,
-                        gen_finished: undefined,
-                        extra: {},
-                    }];
-                    updateMessage(mesId, { swipes: newSwipes, swipe_info: newSwipeInfo });
-                    await standardSwipe(newSwipeId);
-
-                    if (chat.length > mesId + 1) {
-                        forgetStored(chat.splice(mesId + 1).map(m => m.node_id));
-                        await redisplayChat({ startIndex: mesId });
-                        updateViewMessageIds();
-                    }
-
-                    await messageEdit(mesId);
-                    return;
-                } else if (overswipe == OVERSWIPE_BEHAVIOR.LOOP || overswipe == OVERSWIPE_BEHAVIOR.PRISTINE_GREETING) {
-                    newSwipeId = 0;
-                }
-            }
-            await standardSwipe(newSwipeId);
+        }
+        if (place.index + 1 < place.count) {
+            await goTo({ index: place.index + 1 });
             return;
+        }
+        const message = chat[mesId];
+        if ((source === SWIPE_SOURCE.KEYBOARD && repeated) || place.draft) {
+            await shake();
+        } else if (message.is_user || mesId === 0) {
+            await draftSibling();
+        } else if (!message.is_system) {
+            await generateSibling();
+        } else if (place.count > 1) {
+            await goTo({ index: 0 });
+        } else {
+            await shake();
         }
     } finally {
         swipeState = SWIPE_STATE.NONE;
@@ -9827,16 +9078,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 }
 
-/**
- * @deprecated Use `swipe` instead.
- * Handles the swipe to the right event.
- * @param {SwipeEvent} [event] Event.
- * @param {object} params Additional parameters.
- * @param {import('./scripts/constants.js').SWIPE_SOURCE} [params.source] The source of the swipe event.
- * @param {boolean} [params.repeated] Is the swipe event repeated.
- * @param {object} [params.message] The chat message to swipe.
- */
-//MARK: swipe_right
 const IMPORTS_IN_FLIGHT = 4;
 
 /**
@@ -11292,7 +10533,7 @@ jQuery(async function () {
         const mesId = Number(mesElement.attr('mesid'));
         const message = chat[mesId];
 
-        if (isComposedSlot(message)) {
+        if (isDraftSibling(message)) {
             await messageEditDone($(this));
             return;
         }
@@ -11323,28 +10564,11 @@ jQuery(async function () {
             await followSameSwipe(mesId, created.sameSwipe);
             return;
         }
-        const createdId = created;
-
-        const current = chat[mesId] ?? message;
-        const swipes = Array.isArray(current.swipes) ? [...current.swipes] : [current.mes ?? ''];
-        const swipeInfo = Array.isArray(current.swipe_info)
-            ? [...current.swipe_info]
-            : [{ send_date: current.send_date, extra: current.extra ?? {}, node_id: current.node_id }];
-
-        let at = swipeInfo.findIndex(info => info?.node_id === createdId);
-        if (at < 0) {
-            at = (current.swipe_id ?? 0) + 1;
-            swipes.splice(at, 0, text);
-            swipeInfo.splice(at, 0, {
-                send_date: current.send_date, extra: current.extra ?? {},
-                name: current.name, is_user: !!current.is_user, node_id: createdId,
-            });
-        }
-        updateMessage(mesId, { swipes, swipe_info: swipeInfo });
         await messageEditCancel(mesId);
-        const before = chat[mesId];
-        updateMessage(mesId, { mes: text });
-        await switchToSwipePath(mesId, at, { before });
+        if (!await goToSibling(mesId, { node_id: created })) return;
+        await redisplayChat({ startIndex: mesId });
+        updateViewMessageIds();
+        refreshSwipeButtons(true);
     });
 
     $(document).on('click', '.mes_edit_cancel', async function () {
@@ -11383,10 +10607,9 @@ jQuery(async function () {
     $(document).on('click', '.mes_edit_delete', async function (event, customData) {
         const fromSlashCommand = customData?.fromSlashCommand || false;
         const message = chat[this_edit_mes_id];
-        const selectedSwipe = message.swipe_id ?? undefined;
-        const swipesArray = Array.isArray(message.swipes) ? message.swipes : [];
-        const canDeleteSwipe = power_user.confirm_message_delete && !fromSlashCommand && !message.is_user && swipesArray.length > 1 && this_edit_mes_id === chat.length - 1 && selectedSwipe !== undefined;
-        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? selectedSwipe : undefined, power_user.confirm_message_delete && fromSlashCommand !== true);
+        const place = siblingsOf(message);
+        const canDeleteSwipe = power_user.confirm_message_delete && !fromSlashCommand && !message.is_user && place.count > 1 && this_edit_mes_id === chat.length - 1;
+        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? place.index : undefined, power_user.confirm_message_delete && fromSlashCommand !== true);
     });
 
     $(document).on('click', '.mes_edit_done', async function () {

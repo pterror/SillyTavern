@@ -126,7 +126,7 @@ function storedSwipes(page, mesId) {
     return page.evaluate(async (mesId) => {
         // @ts-ignore
         const context = stTest.context();
-        const nodeId = context.chat[mesId]?.swipe_info?.[0]?.node_id ?? context.chat[mesId]?.node_id;
+        const nodeId = context.chat[mesId]?.node_id;
         const response = await fetch('/api/chats/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
         return (await response.json()).swipes.map((/** @type {any} */ a) => a.mes);
     }, mesId);
@@ -198,7 +198,7 @@ for (const streaming of [true, false]) {
             });
             await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
             // @ts-ignore
-            await expect.poll(() => page.evaluate(() => stTest.context().chat[2]?.swipes?.length), { timeout: 30000 }).toBe(2);
+            await expect.poll(() => page.evaluate(() => stTest.context().siblingsOf(stTest.context().chat[2]).count), { timeout: 30000 }).toBe(2);
             await settled(page);
             await expect.poll(() => storedSwipes(page, 2), { timeout: 10000 })
                 .toEqual(['Reply number 1.', 'Reply number 2. (edited)']);

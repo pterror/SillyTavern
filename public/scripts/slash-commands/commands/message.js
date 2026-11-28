@@ -1,6 +1,8 @@
 import { SlashCommandParser } from '../SlashCommandParser.js';
 import { SlashCommand } from '../SlashCommand.js';
-import { Generate, addOneMessage, chatElement, chatOpAddSwipe, chatOpEdit, comment_avatar, default_avatar, deleteSwipe, extractMessageBias, getCurrentCharacter, is_send_press, neutralCharacterName, refreshSwipeButtons, reloadCurrentChat, saveMetadata, sendMessageAsUser, setCharacterName, storeSentMessage, substituteParams, swipe, system_message_types, updateMessage, updateMessageElement, updateSwipeCounter } from '../../../script.js';
+import { Generate, addOneMessage, chatElement, chatOpAddSwipe, chatOpEdit, comment_avatar, default_avatar, deleteSwipe, getCurrentCharacter, is_send_press, neutralCharacterName, redisplayChat, refreshSwipeButtons, reloadCurrentChat, saveMetadata, sendMessageAsUser, setCharacterName, storeSentMessage, substituteParams, swipe, system_message_types, updateMessage, updateMessageElement, updateSwipeCounter, updateViewMessageIds } from '../../../script.js';
+import { siblingsOf } from '../../chat-store.js';
+import { goToSibling } from '../../node-navigation.js';
 import { chat, chat_metadata } from '../../chat-state.js';
 import { setActiveCharacter, setActiveGroup } from '../../app-selection-state.js';
 import { charactersStore, setCharacterId } from '../../character-store.js';
@@ -64,51 +66,28 @@ async function addSwipeCallback(args, value) {
         return '';
     }
 
-    const hadSlots = Array.isArray(lastMessage.swipes);
-    const swipes = hadSlots ? [...lastMessage.swipes] : [lastMessage.mes];
-    const swipeInfo = Array.isArray(lastMessage.swipe_info)
-        ? [...lastMessage.swipe_info]
-        : swipes.map(() => ({}));
-
-    swipes.push(value);
-    swipeInfo.push({
-        send_date: getMessageTimeStamp(),
-        gen_started: null,
-        gen_finished: null,
-        extra: {
-            bias: extractMessageBias(value),
-            gen_id: Date.now(),
-            api: 'manual',
-            model: 'slash command',
-        },
-    });
-
-    updateMessage(lastMessageId, {
-        swipes,
-        swipe_info: swipeInfo,
-        ...(hadSlots ? {} : { swipe_id: 0 }),
-    });
-
-    const createdId = await chatOpAddSwipe(lastMessageId, value).catch(error => {
+    const created = await chatOpAddSwipe(lastMessageId, value).catch(error => {
         console.error('Could not save the new swipe as an alternative:', error);
         return null;
     });
-    const taken = createdId ? chat[lastMessageId].swipe_info?.findIndex(entry => entry?.node_id === createdId) ?? -1 : -1;
-    const newSwipeId = taken >= 0 ? taken : swipes.length - 1;
-    if (createdId && taken < 0) {
-        const info = [...chat[lastMessageId].swipe_info];
-        info[newSwipeId] = { ...(info[newSwipeId] || {}), node_id: createdId };
-        updateMessage(lastMessageId, { swipe_info: info });
+    if (typeof created !== 'string') {
+        toastr.warning(created ? t`A swipe with this text already exists.` : t`Could not save the new swipe.`);
+        return '';
     }
+    const place = siblingsOf(chat[lastMessageId]);
 
-    if (isTrueBoolean(args.switch)) {
-        await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false, forceMesId: lastMessageId, forceSwipeId: newSwipeId });
-    } else {
-        await updateSwipeCounter(lastMessageId, { message: chat[lastMessageId] });
-        refreshSwipeButtons();
+    if (isTrueBoolean(args.switch) && lastMessageId > 0) {
+        await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false, forceMesId: lastMessageId, forceSwipeId: place.count - 1 });
+    } else if (isTrueBoolean(args.switch)) {
+        if (await goToSibling(lastMessageId, { node_id: created })) {
+            await redisplayChat({ startIndex: lastMessageId });
+            updateViewMessageIds();
+        }
     }
+    await updateSwipeCounter(lastMessageId, { message: chat[lastMessageId] });
+    refreshSwipeButtons();
 
-    return String(newSwipeId);
+    return String(place.count - 1);
 }
 
 async function deleteSwipeCallback(_, arg) {
@@ -1267,9 +1246,7 @@ export function registerMessageCommands() {
                 description: t`1-based swipe id`,
                 typeList: [ARGUMENT_TYPE.NUMBER],
                 isRequired: true,
-                enumProvider: () => Array.isArray(chat[chat.length - 1]?.swipes) ?
-                    chat[chat.length - 1].swipes.map((/** @type {string} */ swipe, /** @type {number} */ i) => new SlashCommandEnumValue(String(i + 1), swipe, enumTypes.enum, enumIcons.message))
-                    : [],
+                enumProvider: () => (chat.length ? Array.from({ length: siblingsOf(chat[chat.length - 1]).count }, (_, i) => new SlashCommandEnumValue(String(i + 1), null, enumTypes.enum, enumIcons.message)) : []),
             }),
         ],
         helpString: `

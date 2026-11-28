@@ -5,9 +5,7 @@ test.describe('/addswipe without chat reload', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('adds swipes in place without reloading the chat', async ({ page }) => {
-        await page.waitForFunction(() => stTest.context().chat.some(message => message?.extra?.type === 'welcome_prompt'));
         const result = await page.evaluate(async () => {
-            const { newAssistantChat } = await import('./script.js');
             const ctx = window.stTest.context();
             const commands = ctx.SlashCommandParser.commands;
             const args = { quiet: 'true' };
@@ -23,17 +21,10 @@ test.describe('/addswipe without chat reload', () => {
             }
 
             const chat = ctx.chat;
-            await newAssistantChat({ temporary: true });
-            const message = {
-                name: 'Assistant',
-                is_user: false,
-                is_system: false,
-                send_date: new Date().toISOString(),
-                mes: 'Original greeting',
-                extra: {},
-            };
-            chat.push(message);
-            await ctx.addOneMessage(message);
+            await ctx.executeSlashCommandsWithOptions('/go Seraphina');
+            await ctx.executeSlashCommandsWithOptions('/send hello');
+            await ctx.executeSlashCommandsWithOptions('/sendas name=Seraphina Original greeting');
+            await waitFor(() => typeof chat.at(-1)?.node_id === 'string' && chat.at(-1).mes === 'Original greeting');
             const mesId = chat.length - 1;
             await waitFor(() => document.querySelector(`.mes[mesid="${mesId}"]`) !== null);
             const mesDiv = document.querySelector(`.mes[mesid="${mesId}"]`);
@@ -47,8 +38,8 @@ test.describe('/addswipe without chat reload', () => {
             const noSwitch = { returned: await commands['addswipe'].callback({ ...args }, 'Added swipe A') };
             await delay(500);
             Object.assign(noSwitch, {
-                swipes: chat[mesId].swipes.length,
-                swipeId: chat[mesId].swipe_id,
+                swipes: ctx.siblingsOf(chat[mesId]).count,
+                swipeId: ctx.siblingsOf(chat[mesId]).index,
                 mes: chat[mesId].mes,
                 domAlive: domAlive(),
                 counter: counter(),
@@ -63,8 +54,8 @@ test.describe('/addswipe without chat reload', () => {
             withSwitch.debug = { preSwitchState, warnings };
             await delay(1000);
             Object.assign(withSwitch, {
-                swipes: chat[mesId].swipes.length,
-                swipeId: chat[mesId].swipe_id,
+                swipes: ctx.siblingsOf(chat[mesId]).count,
+                swipeId: ctx.siblingsOf(chat[mesId]).index,
                 mes: chat[mesId].mes,
                 domAlive: domAlive(),
                 counter: counter(),

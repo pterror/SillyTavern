@@ -19,7 +19,8 @@ test('keeps the message and swiping intact after a rejected swipe generation', a
         const last = () => page.evaluate(() => {
             // @ts-ignore
             const message = stTest.context().chat.at(-1);
-            return { id: message.swipe_id, count: message.swipes.length, text: message.mes };
+            const place = stTest.context().siblingsOf(message);
+            return { id: place.index, count: place.count, text: message.mes };
         });
         await expect.poll(last).toEqual({ id: 1, count: 2, text: 'second reply' });
         await page.keyboard.press('Escape');

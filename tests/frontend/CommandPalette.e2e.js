@@ -24,7 +24,7 @@ async function openChat(page) {
 /** @param {import('@playwright/test').Page} page */
 const lastSwipe = page => page.evaluate(() => {
     // @ts-ignore
-    return stTest.context().chat.at(-1).swipe_id;
+    return stTest.context().siblingsOf(stTest.context().chat.at(-1)).index;
 });
 
 test.describe('commands', () => {

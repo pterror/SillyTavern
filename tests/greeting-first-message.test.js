@@ -100,7 +100,7 @@ async function frameArrives(frames, match, within = 4000) {
     return false;
 }
 
-const displayedText = (/** @type {any} */ greetingModel) => greetingModel.first_message_swipes.swipes[greetingModel.first_message_swipes.default_index - greetingModel.first_message_swipes.offset]?.mes;
+const displayedText = (/** @type {any} */ greetingModel) => greetingModel.first_message?.mes;
 
 test('returns and pushes first messages after a greeting change', async () => {
     const stream = await openStream('?token=greetingtab01&claim=1');
@@ -115,16 +115,15 @@ test('returns and pushes first messages after a greeting change', async () => {
         const added = await post('greetings/add', { avatar_url: 'Greeter.png', position: 0, expected_length: 0, text: 'Hi' }, session);
         expect(added.status).toBe(200);
         expect(added.body.default_position).toBe(0);
-        expect(added.body.first_message_swipes).toMatchObject({ total: 1, stored: 0, default_index: 0 });
+        expect(added.body.first_message).toMatchObject({ node_id: null, sibling_index: 0, sibling_count: 1 });
         expect(displayedText(added.body)).toBe('Hi');
 
-        const isFirstMessageState = (/** @type {any} */ f) => f?.type === 'first-message-state' && f.first_message_swipes?.total === 2;
+        const isFirstMessageState = (/** @type {any} */ f) => f?.type === 'first-message-state' && f.first_message?.sibling_count === 2;
         const other = '0190a1b2-0000-7000-8000-0000000000cd';
         expect((await post('greetings/add', { avatar_url: 'Greeter.png', append: true, text: 'Yo' }, other)).status).toBe(200);
         expect(await frameArrives(stream.frames, isFirstMessageState)).toBe(true);
         const pushed = stream.frames.find(isFirstMessageState);
         expect(pushed.avatar).toBe('Greeter.png');
-        expect(pushed.first_message_swipes.swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Hi', 'Yo']);
         expect(displayedText(pushed)).toBe('Hi');
     } finally {
         stream.close();
@@ -149,7 +148,7 @@ test('keeps a chosen greeting visible through the session\'s own changes', async
     const edited = await post('greetings/edit', { avatar_url: 'Chooser.png', greeting_id: deleted.body.ids[1], expected_hash: deleted.body.hashes[1], text: 'Hey there' }, session);
     expect(edited.body.edit).toMatchObject({ id: deleted.body.ids[1], text: 'Hey there' });
     expect(edited.body.greetings).toBeUndefined();
-    expect(displayedText(await stateOf('Chooser.png', session))).toBe('Hey there');
+    expect(displayedText(await firstMessageOf('Chooser.png', session))).toBe('Hey there');
 
     const gone = await post('greetings/delete', { avatar_url: 'Chooser.png', greeting_id: edited.body.edit.id, expected_hash: edited.body.edit.hash }, session);
     expect(gone.body.greetings).toEqual(['Yo']);
@@ -197,16 +196,16 @@ test('keeps a stored first message when its greeting changes or is deleted', asy
         actor: { user: user.user.profile.handle, session },
     });
     const card = await post('greetings/add', { avatar_url: 'Teller.png', append: true, text: 'Twice' }, session);
-    expect(card.body.first_message_swipes).toMatchObject({ total: 2, stored: 1 });
+    expect(card.body.first_message).toMatchObject({ mes: 'Once', sibling_index: 0, sibling_count: 2 });
 
     const edited = await post('greetings/edit', { avatar_url: 'Teller.png', greeting_id: card.body.ids[0], expected_hash: card.body.hashes[0], text: 'Once upon a time' }, session);
-    const afterEdit = await stateOf('Teller.png', session);
-    expect(afterEdit.first_message_swipes.swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Once upon a time', 'Once', 'Twice']);
-    expect(afterEdit.first_message_swipes.stored).toBe(1);
-    expect(edited.body.first_message_swipes).toBeUndefined();
+    const afterEdit = await openingsOf('Teller.png', session);
+    expect(afterEdit.swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Once upon a time', 'Once', 'Twice']);
+    expect(afterEdit.stored).toBe(1);
+    expect(edited.body.first_message).toBeUndefined();
 
     const deleted = await post('greetings/delete', { avatar_url: 'Teller.png', greeting_id: edited.body.edit.id, expected_hash: edited.body.edit.hash }, session);
-    expect(deleted.body.first_message_swipes.swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Twice', 'Once']);
+    expect((await openingsOf('Teller.png', session)).swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Twice', 'Once']);
     expect(displayedText(deleted.body)).toBe('Once');
 });
 
@@ -225,8 +224,8 @@ test('links a first message written with a greeting\'s text to that greeting', a
         actor: { user: user.user.profile.handle, session },
     });
     const edited = await post('greetings/edit', { avatar_url: 'Twins.png', greeting_id: two.body.ids[2], expected_hash: two.body.hashes[2], text: 'Shared' }, session);
-    expect(edited.body.greeting_edit.moves).toEqual([]);
-    const texts = (await stateOf('Twins.png', session)).first_message_swipes.swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null]);
+    expect(edited.body.greeting_edit.owner).toEqual({ avatar_url: 'Twins.png' });
+    const texts = (await openingsOf('Twins.png', session)).swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null]);
     expect(texts).toEqual([['Zero', false], ['Shared', true], ['One', false], ['Shared', false]]);
 
     const mine = await chats.appendMessages({
@@ -235,9 +234,8 @@ test('links a first message written with a greeting\'s text to that greeting', a
         actor: { user: user.user.profile.handle, session },
     });
     expect(mine.ok).toBe(true);
-    const { firstMessageState } = await import('../src/first-message-state.js');
-    const now = await firstMessageState({ store: user.store, tree, actor: { user: user.user.profile.handle, session }, avatar: 'Twins.png' });
-    expect(now.first_message_swipes.swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null])).toEqual([['Zero', false], ['Shared', true], ['One', true], ['Shared', false]]);
+    const now = await openingsOf('Twins.png', session);
+    expect(now.swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null])).toEqual([['Zero', false], ['Shared', true], ['One', true], ['Shared', false]]);
 });
 
 test('rejects a change to another greeting\'s exact text', async () => {
@@ -306,13 +304,13 @@ test('reports each first message\'s card greeting while its text matches', async
     const [start] = (await user.store.lib.greetingModel('Linked.png')).greetings;
     const added = await post('greetings/add', { avatar_url: 'Linked.png', append: true, text: 'Later' }, session);
     const later = (await user.store.lib.greetingModel('Linked.png')).greetings[1];
-    expect(added.body.first_message_swipes.swipes.map((/** @type {any} */ a) => [a.mes, a.greeting])).toEqual([
+    expect((await openingsOf('Linked.png', session)).swipes.map((/** @type {any} */ a) => [a.mes, a.greeting])).toEqual([
         ['Start', { id: start.id, hash: hashGreetingText('Start'), avatar: 'Linked.png' }],
         ['Later', { id: later.id, hash: hashGreetingText('Later'), avatar: 'Linked.png' }],
     ]);
     const edited = await post('greetings/edit', { avatar_url: 'Linked.png', greeting_id: added.body.ids[0], expected_hash: added.body.hashes[0], text: 'Start again' }, session);
-    expect(edited.body.first_message_swipes).toBeUndefined();
-    expect((await stateOf('Linked.png', session)).first_message_swipes.swipes.map((/** @type {any} */ a) => [a.mes, a.greeting])).toEqual([
+    expect(edited.body.first_message).toBeUndefined();
+    expect((await openingsOf('Linked.png', session)).swipes.map((/** @type {any} */ a) => [a.mes, a.greeting])).toEqual([
         ['Start again', { id: start.id, hash: hashGreetingText('Start again'), avatar: 'Linked.png' }],
         ['Start', null],
         ['Later', { id: later.id, hash: hashGreetingText('Later'), avatar: 'Linked.png' }],
@@ -320,8 +318,14 @@ test('reports each first message\'s card greeting while its text matches', async
 });
 
 /** @param {string} avatar @param {string} session */
-async function stateOf(avatar, session) {
+async function firstMessageOf(avatar, session) {
     const { firstMessageState } = await import('../src/first-message-state.js');
     const [tree] = await user.store.people.trees([{ avatar }]);
     return firstMessageState({ store: user.store, tree, actor: { user: user.user.profile.handle, session } });
+}
+
+/** @param {string} avatar @param {string} session */
+async function openingsOf(avatar, session) {
+    const [tree] = await user.store.people.trees([{ avatar }]);
+    return user.store.chats.firstMessageSwipes({ tree, actor: { user: user.user.profile.handle, session }, range: { offset: 0, limit: 100 } });
 }

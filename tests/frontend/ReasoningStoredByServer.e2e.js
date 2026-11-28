@@ -265,18 +265,21 @@ for (const streaming of [true, false]) {
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
-            const shown = () => page.evaluate(() => {
+            const shown = () => page.evaluate(async () => {
                 // @ts-ignore
-                const chat = stTest.context().chat;
-                const m = chat[chat.length - 1];
+                const context = stTest.context();
+                const m = context.chat[context.chat.length - 1];
+                const response = await fetch('/api/chats/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: m.node_id }) });
+                const siblings = response.ok ? (await response.json()).swipes : [];
                 return {
-                    mes: m.mes, swipe_id: m.swipe_id, swipes: m.swipes,
-                    reasonings: (m.swipe_info ?? []).map(info => info?.extra?.reasoning),
-                    stored: (m.swipe_info ?? []).every(info => typeof info?.node_id === 'string'),
+                    mes: m.mes, swipe_id: context.siblingsOf(m).index, count: context.siblingsOf(m).count,
+                    swipes: siblings.map((/** @type {any} */ a) => a.mes),
+                    reasonings: siblings.map((/** @type {any} */ a) => a.extra?.reasoning),
+                    stored: siblings.every((/** @type {any} */ a) => typeof a.node_id === 'string'),
                 };
             });
             await expect.poll(shown, { timeout: 10000 }).toEqual({
-                mes: 'Two days.', swipe_id: 0,
+                mes: 'Two days.', swipe_id: 0, count: 3,
                 swipes: ['Two days.', 'Two days. (choice 2)', 'Two days. (choice 3)'],
                 reasonings: ['Weighing.', 'Weighing.', 'Weighing.'],
                 stored: true,

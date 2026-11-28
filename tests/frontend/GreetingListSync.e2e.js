@@ -161,10 +161,9 @@ test.describe('greeting list after a save', () => {
         await openCharacter(page, avatar);
         const loaded = await page.evaluate(() => {
             // @ts-ignore
-            return [...stTest.context().chat[0].swipes];
+            return stTest.context().siblingsOf(stTest.context().chat[0]);
         });
-        expect(loaded).toHaveLength(14);
-        expect(loaded[12]).toBeNull();
+        expect(loaded).toEqual({ index: 0, count: 14 });
         await page.evaluate(async () => {
             const { swipe } = await import('/script.js');
             const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
@@ -177,7 +176,8 @@ test.describe('greeting list after a save', () => {
         const firstMessage = await page.evaluate(() => {
             // @ts-ignore
             const m = stTest.context().chat[0];
-            return { mes: m.mes, swipe_id: m.swipe_id };
+            // @ts-ignore
+            return { mes: m.mes, swipe_id: stTest.context().siblingsOf(m).index };
         });
         expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0 });
     });

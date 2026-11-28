@@ -50,14 +50,16 @@
  * @property {string} [mes]
  * @property {boolean} [is_user]
  * @property {boolean} [is_system]
- * @property {string[]} [swipes]
- * @property {number} [swipe_id]
+ * @property {number} [sibling_index] its place among its siblings, when the chat holds it
+ * @property {number} [sibling_count]
  * @property {string|number} [send_date]
  */
 
 /**
  * @typedef {Object} MacroEnvState
  * @property {MacroChatMessage[]} [chat]
+ * @property {(message: MacroChatMessage) => { index: number, count: number }} [siblingsOf] a chat message's place among
+ *   its siblings, for a chat that holds it apart from its messages
  * @property {Record<string, any>} [chatMetadata]
  * @property {{ local: MacroVariableScope, global: MacroVariableScope }} [variables]
  * @property {string} [input]

@@ -86,7 +86,7 @@ test('opens an unchatted card on its greeting, writing only last opened', async 
     const first = await open({ avatar_url: 'Fresh.png' });
     assert.equal(first.status, 200);
     assert.deepEqual(first.body.messages, []);
-    assert.equal(first.body.first_message_swipes.swipes[0].mes, 'Hello there.');
+    assert.equal(first.body.first_message.mes, 'Hello there.');
     assert.equal(fs.existsSync(path.join(directories.chats, 'Fresh')), false, 'no chat folder is created');
     assert.deepEqual(readSettingsAtPaths(directories, ['active_character', 'active_group']), { active_character: 'Fresh.png', active_group: null });
     assert.equal(typeof first.body.settings_hash, 'number', 'the new settings hash comes with a write');
@@ -317,7 +317,8 @@ test('opens a new group chat with every member\'s greetings as swipes', async ()
     await user.store.chats.goTo({ tree: await treeOf(user.store, { group: 'g-fresh' }), node_id: null, actor: { user: 'u', session: tab } });
     const opened = await open({ group_id: 'g-fresh' }, tab);
     assert.equal(opened.body.group_openings, undefined);
-    const { first_message_swipes } = opened.body;
+    assert.deepEqual([opened.body.first_message.mes, opened.body.first_message.sibling_index, opened.body.first_message.sibling_count], ['Mo here.', 0, 3]);
+    const first_message_swipes = (await fetch(`${base}/api/chats/first-message/swipes`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-fresh', offset: 0, limit: 50 }) }).then(r => r.json()));
     const listed = first_message_swipes.swipes.map((/** @type {any} */ a) => [a.name, a.original_avatar, a.mes, a.node_id]);
     assert.deepEqual(listed, [['Mo', 'Mo.png', 'Mo here.', null], ['Mo', 'Mo.png', 'Mo again.', null], ['Lu', 'Lu.png', 'Lu here.', null]], 'a member with no greeting offers none');
     assert.equal(first_message_swipes.default_index, 0);
@@ -334,17 +335,12 @@ test('picks a group greeting by id and character, never text', async () => {
     await user.store.lib.writeGroup({ id: 'g-chosen', name: 'Chosen band', members: ['Pip.png', 'Pop.png'] });
     const tab = newSessionKey();
     await user.store.chats.goTo({ tree: await treeOf(user.store, { group: 'g-chosen' }), node_id: null, actor: { user: 'u', session: tab } });
-    const choose = async (/** @type {Record<string, unknown>} */ body) => {
-        const res = await fetch(`${base}/api/chats/first-message/choose`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', ...body }) });
-        return res.status;
-    };
-    const rejection = async (/** @type {Record<string, unknown>} */ body) => {
-        const res = await fetch(`${base}/api/chats/first-message/choose`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', ...body }) });
-        return [res.status, await res.json()];
+    const goToOpening = async (/** @type {number} */ index) => {
+        const res = await fetch(`${base}/api/chats/message/select`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', sibling: { parent: null, index } }) });
+        return [res.status, (await res.json()).message?.node_id];
     };
     const greetingShown = async () => {
-        const { first_message_swipes } = (await open({ group_id: 'g-chosen' }, tab)).body;
-        const a = first_message_swipes.swipes[first_message_swipes.default_index - (first_message_swipes.offset ?? 0)];
+        const a = (await open({ group_id: 'g-chosen' }, tab)).body.first_message;
         return [a.original_avatar, a.mes];
     };
     const pop = /** @type {import('../first-message-state.js').CardGreetingList} */ (await readCardGreetings(user.store, 'Pop.png'));
@@ -354,19 +350,14 @@ test('picks a group greeting by id and character, never text', async () => {
     const { revision, ...cardGreetings } = character.card_greetings;
     assert.match(revision, /^\d+$/);
     assert.deepEqual(cardGreetings, { ids: pop.ids, texts: pop.texts, default_index: pop.defaultIndex }, 'the character the page gets has its greetings with their ids');
-    const [hi, bye] = ['Hi.', 'Bye.'].map(text => pop.ids[pop.texts.indexOf(text)]);
+    const bye = pop.ids[pop.texts.indexOf('Bye.')];
 
     assert.deepEqual(await greetingShown(), ['Pip.png', 'Hi.']);
-    assert.equal(await choose({ greeting_avatar: 'Pop.png', greeting_id: hi, expected_hash: hashGreetingText('Hi.') }), 200);
+    assert.deepEqual(await goToOpening(1), [200, null]);
     assert.deepEqual(await greetingShown(), ['Pop.png', 'Hi.'], 'the second member\'s greeting with the first\'s text');
-    assert.equal(await choose({ greeting_avatar: 'Pop.png', greeting_id: bye, expected_hash: hashGreetingText('Bye.') }), 200);
+    assert.deepEqual(await goToOpening(2), [200, null]);
     assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.'], 'the greeting after an empty one is its own');
-
-    assert.equal(await choose({ greeting_avatar: 'Pop.png', text: 'Hi.' }), 400, 'a text names no greeting');
-    assert.deepEqual(await rejection({ greeting_avatar: 'Pop.png', greeting_id: hi, expected_hash: hashGreetingText('Hi!') }), [409, { ok: false, reason: 'the greeting changed' }], 'a greeting whose text changed is refused');
-    assert.deepEqual(await rejection({ greeting_avatar: 'Pop.png', greeting_id: 99, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'no such greeting' }], 'a greeting the card doesn\'t have is refused');
-    assert.deepEqual(await rejection({ greeting_avatar: 'Out.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'a non-member\'s greeting is none the group offers');
-    assert.deepEqual(await rejection({ greeting_avatar: 'Nobody.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'nor is an unknown character\'s');
+    assert.deepEqual(await goToOpening(3), [409, undefined], 'past the last opening is none');
     assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.']);
 
     const use = async (/** @type {string} */ avatar, /** @type {Record<string, unknown>} */ greeting, /** @type {string} */ text) => {
@@ -384,7 +375,7 @@ test('picks a group greeting by id and character, never text', async () => {
     assert.equal((await use('Out.png', { greeting_id: 0 }, 'Hi.')).status, 409, 'a non-member\'s greeting is not the group\'s');
 });
 
-test('returns affected greeting groups for stored message edits', async () => {
+test('says an opening was edited, and nothing of the openings, in a stored message edit\'s answer', async () => {
     const avatar = 'CompactEdit.png';
     await writeCharacter(avatar, 'CompactEdit', 'Hello', { alternateGreetings: ['Other', 'Unrelated greeting'] });
     const tab = await saveWholeChat({ avatar }, 'compact-edit', [
@@ -403,24 +394,20 @@ test('returns affected greeting groups for stored message edits', async () => {
     for (const typing of [true, false]) {
         const editReply = await post('message/edit', { node_id: root.node_id, patch: { mes: typing ? 'Typing edit' : 'Finished edit' }, typing });
         assert.equal(editReply.ok, true);
-        for (const key of ['first_message_swipes', 'unstored_greetings', 'first_message_layout', 'first_message_macros']) assert.equal(key in editReply, false, key);
-        assert.equal(editReply.first_message_edit.moves.length, 1);
-        assert.ok(editReply.first_message_edit.groups.length <= 2);
-        assert.equal(JSON.stringify(editReply.first_message_edit).includes('Unrelated greeting'), false);
+        for (const key of ['first_message', 'first_message_macros']) assert.equal(key in editReply, false, key);
+        assert.deepEqual(Object.keys(editReply.first_message_edit), ['revision']);
     }
     const editReply = await post('message/edit-batch', { edits: [
         { node_id: root.node_id, patch: { mes: 'Batch edit' }, finished: true },
         { node_id: reply.node_id, patch: { mes: 'Batch reply' }, finished: true },
     ] });
-    assert.equal(editReply.first_message_edit.moves.length, 1);
-    assert.equal('first_message_layout' in editReply, false);
-    assert.equal('first_message_swipes' in editReply, false);
+    assert.ok(editReply.first_message_edit);
+    assert.equal('first_message' in editReply, false);
     const nonFirstMessage = await post('message/edit', { node_id: reply.node_id, patch: { mes: 'Only reply' } });
     assert.equal('first_message_edit' in nonFirstMessage, false);
-    assert.equal('first_message_swipes' in nonFirstMessage, false);
     const refresh = await post('first-message/state', {});
-    assert.ok(Array.isArray(refresh.first_message_layout));
-    assert.ok(refresh.first_message_swipes);
+    assert.equal(refresh.first_message.node_id, root.node_id);
+    assert.equal(refresh.first_message.mes, 'Batch edit');
 });
 
 test('refuses an edit to another swipe\'s text while a reply is pending, and merges it once finished', async () => {
