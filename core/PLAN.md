@@ -25,7 +25,8 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
 - Libraries are user content, kept in the person's library beside their data and installed, shared, versioned,
   edited, forked and replaced alike, whoever wrote them; the ones described here are content like any other. Data
   keeps its own format (a CCv2 card is a CCv2 card); what does something with it, such as holding a conversation
-  with a card, is code: a library the person can replace or fork.
+  with a card, is code: a library the person can replace or fork. The code people write and share (extensions,
+  scripts, whatever acts on a card) is libraries, as numerous as their data and kept the same way.
 - Everything is hackable: any piece of any program can be replaced, wrapped or read by the person running it.
 - A library's API is its code: its exports, their names and their types. The API is the mental model: what a person
   thinks in is what the API offers. Anything else that presents the API (a command line, HTTP, a UI) is derived from
