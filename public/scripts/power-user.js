@@ -90,6 +90,7 @@ const STREAMING_FPS = 'power_user.streaming_fps';
 const STREAM_FADE_IN = 'power_user.stream_fade_in';
 const SEND_ON_ENTER = 'power_user.send_on_enter';
 const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
+const CONFIRM_DELETE = 'power_user.confirm_message_delete';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -213,7 +214,6 @@ export const power_user = {
     chat_width: 50,
     chat_width_max: 120,
     show_card_avatar_urls: false,
-    confirm_message_delete: true,
 
     sort_field: 'name',
     sort_order: 'asc',
@@ -1840,7 +1840,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
-    $('#confirm_message_delete').prop('checked', power_user.confirm_message_delete !== undefined ? !!power_user.confirm_message_delete : true);
     $('#spoiler_free_mode').prop('checked', power_user.spoiler_free_mode);
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
     $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
@@ -2923,6 +2922,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether deleting a message or a swipe asks first */
+export function confirmsDelete() {
+    return pageBoolean(CONFIRM_DELETE, true);
+}
+
 /** @returns {number} one of send_on_enter_options */
 export function sendOnEnter() {
     return pageNumber(SEND_ON_ENTER, send_on_enter_options.AUTO);
@@ -3502,10 +3506,7 @@ jQuery(() => {
     });
     watchViewState(SEND_ON_ENTER, showSendOnEnter);
 
-    $('#confirm_message_delete').on('input', function () {
-        power_user.confirm_message_delete = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.confirm_message_delete');
-    });
+    bindPageControl(CONFIRM_DELETE, '#confirm_message_delete', true);
 
     $('#reload_chat').on('click', async function () {
         if (getSelectionState().type !== 'none') {

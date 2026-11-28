@@ -25,7 +25,7 @@ import { formatTextarea } from './input-md-formatting.js';
 import { t } from './i18n.js';
 import { newUi } from './new-ui-page.js';
 import { Popup } from './popup.js';
-import { power_user } from './power-user.js';
+import { confirmsDelete, power_user } from './power-user.js';
 import { accountStorage } from './util/AccountStorage.js';
 
 /** @typedef {import('/ui/entry.js').Command} Command */
@@ -158,7 +158,7 @@ function messageCommands(messageOf, actions) {
         command('message.prompt', t`Show prompt`, mesId => actions.hasPrompt(chat[mesId]), actions.showPrompt),
         command('message.greeting', t`Show in character info`, canShowFirstMessageInCharacterInfo, showFirstMessageInCharacterInfo),
         {
-            ...command('message.delete', t`Delete`, mesId => exists(mesId) && !messageEditOpen(), mesId => deleteMessage(mesId, undefined, power_user.confirm_message_delete)),
+            ...command('message.delete', t`Delete`, mesId => exists(mesId) && !messageEditOpen(), mesId => deleteMessage(mesId, undefined, confirmsDelete())),
             className: 'command-danger',
         },
     ];

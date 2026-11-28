@@ -85,6 +85,7 @@ import {
     streamingFps,
     continuesOnSend,
     autoSavesEdits,
+    confirmsDelete,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -10497,8 +10498,8 @@ jQuery(async function () {
         const fromSlashCommand = customData?.fromSlashCommand || false;
         const message = chat[this_edit_mes_id];
         const place = siblingsOf(message);
-        const canDeleteSwipe = power_user.confirm_message_delete && !fromSlashCommand && !message.is_user && place.count > 1 && this_edit_mes_id === chat.length - 1;
-        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? place.index : undefined, power_user.confirm_message_delete && fromSlashCommand !== true);
+        const canDeleteSwipe = confirmsDelete() && !fromSlashCommand && !message.is_user && place.count > 1 && this_edit_mes_id === chat.length - 1;
+        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? place.index : undefined, confirmsDelete() && fromSlashCommand !== true);
     });
 
     $(document).on('click', '.mes_edit_done', async function () {
