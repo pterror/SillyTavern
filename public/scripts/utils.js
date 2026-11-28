@@ -7,6 +7,7 @@ import {
 
 import { animation_duration, getCurrentCharacter, processDroppedFiles, user_avatar } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
+import { fetchAsset } from './asset-url.js';
 import { characters, charactersStore } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
 import { collapseNewlines, power_user, personaStore } from './power-user.js';
@@ -1468,7 +1469,7 @@ export function setDatasetProperty(element, name, value) {
 
 async function fetchFaFile(name) {
     const style = document.createElement('style');
-    style.innerHTML = await (await fetch(`/css/${name}`)).text();
+    style.innerHTML = await (await fetchAsset(`/css/${name}`)).text();
     document.head.append(style);
     const sheet = style.sheet;
     style.remove();
