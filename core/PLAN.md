@@ -1,11 +1,10 @@
 # The architecture
 
-It follows from the four roots and the bar in `EVIDENCE.md` §1.0; nothing else is a requirement.
+Claude's proposal, not decided by the owner. Nothing in it carries the owner's authority unless the owner confirms it.
 
 ## Zero core
 
-Nothing is privileged ("zero core; everything is composable", with the open-sets rule, owner, 2026-09-30; "App nodes
-zero core", 2026-11-14). There is no core, no host tier and no layer that parts stand on. Everything is a **part**: it
+Nothing is privileged. There is no core, no host tier and no layer that parts stand on. Everything is a **part**: it
 offers interfaces (its exports) and needs interfaces (references it must be handed), and is composed with other parts
 through those interfaces only. Any part can be replaced by another offering the same interface, wrapped, or left out;
 every set (of parts, interfaces, kinds, levels) is open. That holds for what runs code, how references cross a
