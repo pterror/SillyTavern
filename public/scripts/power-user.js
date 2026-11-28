@@ -5,7 +5,7 @@ import {
     scrollChatToBottom,
     reloadCurrentChat,
     substituteParams,
-    getCurrentChatId,
+    getSelectionState,
     setEditedMessageId,
     getFirstDisplayedMessageId,
     showMoreMessages,
@@ -1294,8 +1294,7 @@ function applyFontScale(type) {
  */
 function isMediaDisplayReloadNeeded() {
     // A user is not currently in a chat.
-    const chatId = getCurrentChatId();
-    if (!chatId) {
+    if (getSelectionState().type === 'none') {
         return false;
     }
 
@@ -3410,8 +3409,7 @@ jQuery(() => {
     });
 
     $('#reload_chat').on('click', async function () {
-        const currentChatId = getCurrentChatId();
-        if (currentChatId !== undefined && currentChatId !== null) {
+        if (getSelectionState().type !== 'none') {
             await reloadCurrentChat();
         }
     });

@@ -96,7 +96,7 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
     await chats.recordItemization({ node_id: ids[2], entry: { api: 'textgenerationwebui', rawPrompt: 'the prompt', total: 3, parts: [{ part: 'chat_history', tokens: 3 }] } });
     const [start] = ok(await chats.addFirstMessages({ ...alice, contents: [msg('Alice', false, 'Unnamed chat start.')] })).node_ids;
     ok(await chats.mergeMetadata({ ...alice, at: start, set: { unnamed: true }, unset: [] }));
-    ok(await chats.select({ ...alice, node_id: ids[3] }));
+    ok(await chats.goTo({ ...alice, node_id: ids[3] }));
     ok(await chats.goTo({ ...alice, node_id: sent[1] }));
     for (const name of ['Alice - 2024-05-01@10h00m00s', 'Alice - 2024-05-01@10h00m00s - Branch #1', 'Odd name', 'Odd name']) {
         ok(await chats.createBookmark({ ...alice, node_id: sent[1], name, suggested: true }));

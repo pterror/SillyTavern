@@ -7,7 +7,7 @@ import { normalizeGroupId, storedGroup } from '../group-id.js';
 import { requestStore, userStore } from '../user-stores.js';
 import { TYPE } from '../library-engine.js';
 import { requestSession, requireSessionHeader } from '../request-session.js';
-import { droppedOf, moveToChatNamed } from '../chat-request.js';
+import { droppedOf } from '../chat-request.js';
 import { groupTexts, textCounts } from '../text-token-counts.js';
 import { settingsContextOf } from '../settings-reads.js';
 
@@ -67,41 +67,15 @@ export async function getGroupsByIds(directories, ids) {
 }
 
 /**
- * @param {import('../user-stores.js').UserStore} store
- * @param {import('express').Request} request
- * @param {bigint} tree
- * @param {import('../request-session.js').RequestSession} [acted]
- * @returns {Promise<{ chat_id: string, chats: string[] }>}
- */
-async function groupChats(store, request, tree, acted) {
-    const session = acted ?? await requestSession(store.chats, request, tree);
-    const chats = [];
-    /** @type {string | undefined} */
-    let after;
-    for (;;) {
-        const page = await store.chats.chatList({ tree, session: session.reader().session ?? undefined, after, limit: 500 });
-        chats.push(...await store.chats.chatIdsOf(tree, page.rows));
-        if (!page.more || page.rows.length === 0) break;
-        after = page.rows[page.rows.length - 1].position;
-    }
-    return { chat_id: await store.chats.compatChatId(session.reader().session, session.identifier, tree), chats };
-}
-
-/**
  * @param {import('express').Request} request
  * @param {string[]} ids
  * @returns {Promise<(Record<string, any> | null)[]>}
  */
 export async function groupObjects(request, ids) {
-    const store = await requestStore(request);
-    const { lib } = store;
+    const { lib } = await requestStore(request);
     const entities = await lib.entities(await lib.ids(TYPE.group, ids));
     const groups = await lib.groups(ids);
-    return Promise.all(groups.map(async (g, i) => {
-        const e = entities[i];
-        if (!g || !e) return null;
-        return { ...g, ...(await groupChats(store, request, e.id)) };
-    }));
+    return groups.map((g, i) => (g && entities[i] ? g : null));
 }
 
 /**
@@ -185,13 +159,13 @@ router.post('/create', async (request, response) => {
 });
 
 const GROUP_PARTIAL_ALLOWED_FIELDS = new Set([
-    'name', 'members', 'disabled_members', 'chat_id', 'chats',
+    'name', 'members', 'disabled_members',
     'generation_mode', 'generation_mode_join_prefix', 'generation_mode_join_suffix',
     'activation_strategy', 'auto_mode_delay', 'allow_self_responses',
     'avatar_url', 'hideMutedSprites', 'fav', 'date_last_chat',
 ]);
 
-const GROUP_READ_TIME_FIELDS = new Set(['chat_id', 'chats', 'date_last_chat']);
+const GROUP_READ_TIME_FIELDS = new Set(['date_last_chat']);
 
 router.post('/save-partial', validateGroupIdBody, async (request, response) => {
     const { id, props } = request.body;
@@ -212,9 +186,6 @@ router.post('/save-partial', validateGroupIdBody, async (request, response) => {
     try {
         const written = await lib.updateGroup(id, group => Object.assign(group, safeProps));
         if (!written) return response.sendStatus(404);
-        if (Object.hasOwn(props, 'chat_id')) {
-            await moveToChatNamed(request, response, { group: id }, props.chat_id);
-        }
     } catch (error) {
         return sendGroupSaveFailed(response, id, error);
     }

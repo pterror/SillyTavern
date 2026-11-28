@@ -1,10 +1,10 @@
 import { takeMacroValues } from './macro-values.js';
-import { getCurrentChatId, getCurrentCharacter,
+import { getCurrentCharacter,
     redisplayChat, updateViewMessageIds, refreshSwipeButtons,
 } from '../script.js';
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
-import { updateMessage, _setCurrentTarget, rememberCardGreeting } from './chat-store.js';
+import { updateMessage, _setChatIntegrity, rememberCardGreeting } from './chat-store.js';
 import { isProvisionalNodeId } from './node-identity.js';
 import { _snapshotMessages } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
@@ -87,12 +87,12 @@ export async function switchToSwipePath(mesId, swipeId, { redraw = true, before 
     let switchReply = { chatMove: { messages: [] } };
     if (!unstored) {
         const move = moveChatBox({ chat: openChat(), owner: atEnd ? undefined : null });
-        switchReply = await askSwitch('/api/chats/message/select', { ...openChat(), node_id: targetNodeId, chat_name: getCurrentChatId(), leaving: move.leaving });
+        switchReply = await askSwitch('/api/chats/message/select', { ...openChat(), node_id: targetNodeId, leaving: move.leaving });
         if ('chatMove' in switchReply) {
             chatBoxLeft(switchReply.chatMove.left);
             takeMacroValues(openChat(), switchReply.chatMove.macro_values);
             takeChatLinks(switchReply.chatMove.links);
-            if (avatar != null) _setCurrentTarget(getCurrentChatId() ?? '', null);
+            if (avatar != null) _setChatIntegrity(null);
             move.arrive(switchReply.chatMove.draft);
         } else {
             move.undo();
@@ -149,7 +149,7 @@ async function _persistNodeSelection(targetNodeId) {
             body: JSON.stringify({ avatar_url: avatar, node_id: targetNodeId, leaving: move.leaving }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        _setCurrentTarget(getCurrentChatId() ?? '', null);
+        _setChatIntegrity(null);
         const selection = await response.json();
         chatBoxLeft(selection.left);
         takeMacroValues({ avatar_url: avatar }, selection.macro_values);
@@ -190,7 +190,7 @@ export async function switchToNode(targetNodeId) {
         const response = await fetch('/api/chats/message/select', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, node_id: targetNodeId, chat_name: getCurrentChatId(), with_ancestry: true, leaving: move.leaving }),
+            body: JSON.stringify({ avatar_url: avatar, node_id: targetNodeId, with_ancestry: true, leaving: move.leaving }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const selection = await response.json();
@@ -199,7 +199,7 @@ export async function switchToNode(targetNodeId) {
         below = selection?.messages ?? [];
         takeMacroValues({ avatar_url: avatar }, selection?.macro_values);
         takeChatLinks(selection?.links, { replace: true });
-        _setCurrentTarget(getCurrentChatId() ?? '', null);
+        _setChatIntegrity(null);
         await takeStateFrom(selection);
         move.arrive(selection?.draft);
     } catch (error) {

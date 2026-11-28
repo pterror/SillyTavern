@@ -110,7 +110,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
             ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 0 ', true], ['bo.png', 'Bo 4', true],
             ['ann.png', 'Bo 4', true], [null, 'Ann 0', true],
         ]);
-        await chats.select({ tree: t, node_id: node, actor: a });
+        await chats.goTo({ tree: t, node_id: node, actor: a });
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         assert.equal(await chats.cardChoice(session, t), null);
         await store.close();
@@ -129,7 +129,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         models.set(bo.id, { ...models.get(bo.id), defaultEpoch: 1, defaultId: 4 });
         assert.equal(await defaultGreetingText(), 'Ann 1', 'a choice ends when its card\'s default changes');
-        await chats.newChat({ tree: t, actor: a });
+        await chats.goTo({ tree: t, node_id: null, actor: a });
         assert.equal(await chats.cardChoice(session, t), null);
         await store.close();
     });

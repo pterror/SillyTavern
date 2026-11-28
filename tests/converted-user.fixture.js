@@ -123,6 +123,7 @@ export async function namedChat(store, owner, name, messages, { session, metadat
 }
 
 /**
+ * The line to the message a bookmark of that name names.
  * @param {import('../src/user-stores.js').UserStore} store
  * @param {{ avatar?: string, group?: string }} owner
  * @param {string} name
@@ -130,11 +131,13 @@ export async function namedChat(store, owner, name, messages, { session, metadat
  * @returns {Promise<Record<string, any>[] | undefined>}
  */
 export async function chatNamed(store, owner, name, session) {
-    const { chatNamePosition } = await import('../src/chat-request.js');
-    const chat = await chatContextOf(store, owner, session);
-    const at = await chatNamePosition(chat, name);
-    if (at === undefined) return undefined;
-    return at === null ? [] : (await store.chats.load({ tree: chat.tree, at, session }))?.messages ?? [];
+    const tree = await treeOf(store, owner);
+    const [b] = await store.chats.store.chatQuery('bookmarksNamed', { tree, name });
+    if (b === undefined) return undefined;
+    const [mark] = await store.chats.store.chatQuery('bookmarks', { ids: [b] });
+    if (!mark) return undefined;
+    const [at] = mark.at === null ? [null] : await store.chats.externalIds([mark.at]);
+    return at === null ? [] : (await store.chats.load({ tree, at, session }))?.messages ?? [];
 }
 
 /**
@@ -194,10 +197,6 @@ export async function saveBranch(store, owner, name, chat) {
     const { newSessionKey } = await import('../src/chat-engine.js');
     const session = newSessionKey();
     await seedMessages(store, owner, null, messages, { session });
-    if (await store.chats.sessionNamed(name) === null) {
-        const named = await store.chats.nameSession({ session, name, actor: { user: 'u', session } });
-        if (!named.ok || named.name !== name) throw new Error(`saveBranch: couldn't name the branch ${name}`);
-    }
     const m = branchesOf(store);
     const key = JSON.stringify([owner, name]);
     m.delete(key);

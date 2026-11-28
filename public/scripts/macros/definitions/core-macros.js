@@ -400,8 +400,7 @@ function getChatIdHash(env) {
         return cachedIdHash;
     }
 
-    const chatId = metadata?.main_chat ?? env.state.chatId ?? '';
-    const chatIdHash = getStringHash(chatId);
+    const chatIdHash = getStringHash(String(/** @type {any} */ (env.state.chat?.[0])?.node_id ?? ''));
     if (metadata) metadata.chat_id_hash = chatIdHash;
     return chatIdHash;
 }

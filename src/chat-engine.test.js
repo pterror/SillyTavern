@@ -110,7 +110,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const [og] = (await tree.addOpeningAlternatives(directories, owner, [greeting])).node_ids;
         const ng = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [greeting], actor: { user: actor.user } })).node_ids[0];
         name(og, ng, 'greeting');
-        await chats.select({ tree: t, node_id: ng, actor });
+        await chats.goTo({ tree: t, node_id: ng, actor });
         const old1 = await tree.appendMessages(directories, owner, og, [user1, bot1], { sendKeys: ['k1', null] });
         const new1 = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: ng, contents: [user1, bot1], sendKeys: ['k1', null], actor });
         name(old1.node_ids[0], new1.node_ids[0], 'user1');
@@ -126,7 +126,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const nb = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: new1.node_ids[0], contents: [bot1b], actor: { user: actor.user } })).node_ids[0];
         name(ob, nb, 'bot1b');
         await tree.selectDefaultChild(directories, ob);
-        await chats.select({ tree: t, node_id: nb, actor });
+        await chats.goTo({ tree: t, node_id: nb, actor });
         const old2 = await tree.appendMessages(directories, owner, ob, [user2]);
         const new2 = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: nb, contents: [user2], actor });
         name(old2.node_ids[0], new2.node_ids[0], 'user2');
@@ -226,7 +226,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal((await chats.recentSessions({ limit: 10 })).rows[0].name, null);
         assert.equal((await history()).length, before);
         const second = { user: actor.user, session: '0190a1b2-0000-7000-8000-0000000000dd' };
-        await chats.select({ tree: t, node_id: ng, actor: second });
+        await chats.goTo({ tree: t, node_id: ng, actor: second });
         const both = await chats.sessionsInTree({ tree: t, limit: 1 });
         assert.deepEqual([both.rows[0].session, both.more], [second.session, true]);
         assert.deepEqual((await chats.sessionsInTree({ tree: t, limit: 1, before: both.rows[0].position })).rows.map(r => r.session), [actor.session]);
@@ -245,8 +245,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.changeBookmark({ tree: t + 1n, bookmark: marks[1].id, change: { name: 'x' } }), { ok: false, reason: 'unknown bookmark' });
 
         await tree.endPathAt(directories, owner, old1.node_ids[0]);
+        await tree.loadAtNode(directories, owner, og);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
-        await compare('after ending the path', edit);
+        const landed = (await chats.pointer(actor.session)).at;
+        assert.notEqual(landed, new1.node_ids[0], 'going to a message shows the line under it');
         const ends = (await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length;
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
         assert.equal((await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'nothing written when nothing moves');
@@ -260,13 +262,13 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const sid = (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0];
         const entries = await store.chatQuery('history', { session: sid, limit: 1000 });
         const back1 = await chats.step({ back: true, actor });
-        assert.deepEqual(back1, { ok: true, tree: t, at: new1.node_ids[0] });
+        assert.deepEqual(back1, { ok: true, tree: t, at: landed });
         const back2 = await chats.step({ back: true, actor });
         assert.equal(back2.ok, true);
         assert.deepEqual(await chats.pointer(actor.session), { tree: t, at: back2.at });
         assert.deepEqual(await chats.step({ back: false, actor }), back1);
         assert.equal((await store.chatQuery('history', { session: sid, limit: 1000 })).length, entries.length);
-        await chats.goTo({ tree: t, node_id: ng, actor });
+        await chats.goTo({ tree: t, node_id: null, actor });
         assert.deepEqual(await chats.step({ back: false, actor }), { ok: false, reason: 'nothing forward' });
         assert.deepEqual(await chats.step({ back: true, actor: { user: actor.user, session: '0190a1b2-0000-7000-8000-0000000000cc' } }), { ok: false, reason: 'nothing back' });
 
@@ -316,7 +318,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(1)], actor: { user: actor.user } });
         assert.deepEqual(await store.chatQuery('nextIds', {}), before);
 
-        await chats.select({ tree: t, node_id: new1.node_ids[1], actor });
+        await chats.goTo({ tree: t, node_id: new1.node_ids[1], actor });
         await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [g(5)], actor });
 
         const r = n => ({ name: 'Ivy', is_user: false, send_date: `2025-10-10T11:0${n}:00.000Z`, mes: `Reply ${n}`, extra: { n } });
@@ -369,7 +371,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2'], [5, 7], 7)), 'Greeting 2');
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'a choice holds until the default changes');
 
-        await chats.newChat({ tree: t, actor });
+        await chats.goTo({ tree: t, node_id: null, actor });
         assert.equal(await chats.cardChoice(session, t), null);
         assert.equal(await displayedGreeting(), 'Greeting 2');
 

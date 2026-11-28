@@ -88,7 +88,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
             assert.equal(await textOf(id.b1y), text);
         }
 
-        await chats.select({ tree: t, node_id: id.b1y, actor: a });
+        await chats.goTo({ tree: t, node_id: id.b1y, actor: a });
         assert.equal(await chats.showSameSwipe({ tree: t, treeSpeaker: ivy, after: id.u1, content: said('b1!'), typing: false, actor: a }), null);
         assert.deepEqual(await chats.showSameSwipe({ tree: t, treeSpeaker: ivy, after: id.u1, content: said('b1'), typing: false, actor: a }), { node_id: id.b1 }, 'a new alternative typed with a reply\'s text is that reply');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'u2']);
@@ -113,7 +113,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send('b1', ['target child']);
         await send('u1', ['b1x', 'my child', 'my end']);
         await send('b1x', ['u2!', 'my other end']);
-        await chats.select({ tree: t, node_id: id['my child'], actor: a });
+        await chats.goTo({ tree: t, node_id: id['my child'], actor: a });
         const mark = async (/** @type {string} */ node, /** @type {string} */ name) => assert.ok((await chats.createBookmark({ tree: t, node_id: id[node], name, actor: a })).ok);
         await mark('my end', 'Continuation');
         await mark('b1x', 'Edited');

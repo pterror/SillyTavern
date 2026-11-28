@@ -1,4 +1,4 @@
-import { getCurrentChatId, saveSettingsDebounced } from '../script.js';
+import { getCurrentChatDetails, saveSettingsDebounced } from '../script.js';
 import { chat_metadata } from './chat-state.js';
 import { extension_settings } from './extension-settings.js';
 import { saveMetadataDebounced } from './metadata-store.js';
@@ -113,7 +113,7 @@ async function listVariablesCallback(args) {
     const buildTextValue = (_) => {
         const localVariablesString = localVariables.length > 0 ? localVariables.join('\n\n') : 'No local variables';
         const globalVariablesString = globalVariables.length > 0 ? globalVariables.join('\n\n') : 'No global variables';
-        const chatName = getCurrentChatId();
+        const chatName = getCurrentChatDetails().characterName;
 
         const message = [
             includeLocalVariables ? `### Local variables (${chatName}):\n${localVariablesString}` : '',

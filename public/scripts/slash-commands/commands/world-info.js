@@ -1,4 +1,4 @@
-import { characterFieldBaseline, getCurrentCharacter, getCurrentChatId, saveCharacterField, saveMetadata, saveSettingsDebounced, substituteParams } from '../../../script.js';
+import { characterFieldBaseline, getCurrentCharacter, getCurrentChatDetails, getSelectionState, saveCharacterField, saveMetadata, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { name1 } from '../../app-selection-state.js';
 import { chat, chat_metadata } from '../../chat-state.js';
 import { selected_group } from '../../group-chats.js';
@@ -137,15 +137,14 @@ async function getGlobalBooksCallback() {
  * @param {Record<string, any>} args
  */
 async function getChatBookCallback(args) {
-    const chatId = getCurrentChatId();
-    if (!chatId) {
+    if (getSelectionState().type === 'none') {
         warn('getChatBookCallback', args, null, t`Open a chat to get a name of the chat-bound lorebook`);
         return '';
     }
     const linked = chat_metadata[METADATA_KEY];
     if (linked && worldNames().includes(linked)) return linked;
     if (isFalseBoolean(String(args.create))) return '';
-    const name = await createWorldWithName(args.name, generatedName(`Chat Book ${chatId}`));
+    const name = await createWorldWithName(args.name, generatedName(`Chat Book ${getCurrentChatDetails().characterName}`));
     await setChatWorld(name);
     return name;
 }
@@ -353,7 +352,7 @@ const isTimedEffect = effect => typeof effect === 'string' && TIMED_EFFECTS.incl
  * @param {string} uid
  */
 async function getTimedEffectCallback(args, uid) {
-    if (!getCurrentChatId()) throw new Error('This command can only be used in chat');
+    if (getSelectionState().type === 'none') throw new Error('This command can only be used in chat');
     const file = String(args.file ?? '');
     const fetchedEntry = await readEntry(file, String(uid ?? ''), { args, unnamed: { uid }, callbackName: 'getTimedEffectCallback' });
     if (!fetchedEntry) return '';
@@ -373,7 +372,7 @@ async function getTimedEffectCallback(args, uid) {
  * @param {string} value
  */
 async function setTimedEffectCallback(args, value) {
-    if (!getCurrentChatId()) throw new Error('This command can only be used in chat');
+    if (getSelectionState().type === 'none') throw new Error('This command can only be used in chat');
     if (value === undefined) {
         warn('setTimedEffectCallback', args, { value }, t`New state is required`);
         return '';

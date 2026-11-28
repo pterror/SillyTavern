@@ -55,18 +55,18 @@ describe('POST /api/chats/search', () => {
 
         const paged = await post('/api/chats/search', { query: 'WANDE', limit: 50 });
         expect(paged.status).toBe(200);
-        expect(labels(paged.data.results)).toEqual([null, 'The walk']);
+        expect(labels(paged.data.results)).toEqual(['The walk']);
         expect(paged.data.cursor).toBeNull();
         expect(paged.data.scan_cursor).toBeNull();
         expect(paged.data.exact).toBe(true);
 
         const whole = await post('/api/chats/search', { query: 'wandering', limit: 50 });
-        expect(labels(whole.data.results)).toEqual([null, 'The walk']);
+        expect(labels(whole.data.results)).toEqual(['The walk']);
 
         const all = await post('/api/chats/search', { query: 'wande' });
-        expect(labels(all.data)).toEqual([null, 'The walk']);
+        expect(labels(all.data)).toEqual(['The walk']);
         expect((await post('/api/chats/search', { query: 'nothing here' })).data).toEqual([]);
 
-        expect((await post('/api/chats/search', { query: 'wande', limit: 50, scan_cursor: 'x' })).data.results).toHaveLength(2);
+        expect((await post('/api/chats/search', { query: 'wande', limit: 50, scan_cursor: 'x' })).data.results).toHaveLength(1);
     });
 });

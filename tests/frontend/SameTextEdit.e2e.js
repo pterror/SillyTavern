@@ -68,8 +68,8 @@ async function chatWithReplies(page, avatar, replies, under) {
         const others = (await post('/api/chats/message/swipe', { sibling_node_id: first, contents: replies.slice(1).map(text => said(text)) })).node_ids;
         await post('/api/chats/message/append', { after_node_id: others[0], messages: [said(under, true)] });
         await post('/api/chats/message/select', { node_id: first });
-        const { openCharacterChat, getCurrentChatId } = await import('/script.js');
-        await openCharacterChat(getCurrentChatId());
+        const { reloadCurrentChat } = await import('/script.js');
+        await reloadCurrentChat();
         return question;
     }, { avatar, replies, under });
     await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });

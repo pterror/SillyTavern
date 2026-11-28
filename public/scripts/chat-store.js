@@ -1,13 +1,12 @@
 import { firstMessageStoredEdit } from './first-message-stored-edit.js';
 import { firstMessageGreetingEdit } from './first-message-greeting-edit.js';
-import { getCurrentCharacter, getCurrentChatId, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
+import { getCurrentCharacter, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
 import { eventSource, event_types } from './events.js';
 import { firstMessageView } from './first-message-view.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
-import { charactersStore } from './character-store.js';
 import { getMessageTimeStamp } from './RossAscends-mods.js';
-import { selected_group, groupsStore } from './group-chats.js';
+import { selected_group } from './group-chats.js';
 import { t } from './i18n.js';
 import { uuidv4 } from './utils.js';
 import { setStoredAdopter } from './stored-report.js';
@@ -182,7 +181,7 @@ function _adoptFirstMessageRow(mesId, realId, sent) {
     forgetStored([provisional]);
     const adopted = /** @type {Record<string, unknown>} */ (chat[mesId]);
     markStoredAs(realId, sent === undefined ? adopted : { ...sent, ...Object.fromEntries(TREE_POSITION_KEYS.filter(key => key in adopted).map(key => [key, adopted[key]])) });
-    if (mesId === 0 && (selected_group == null || selected_group === '')) _setCurrentTarget(getCurrentChatId() ?? '', null);
+    if (mesId === 0 && (selected_group == null || selected_group === '')) _setChatIntegrity(null);
 }
 
 setStoredAdopter(adoptStored);
@@ -447,26 +446,10 @@ const TREE_POSITION_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swip
 
 // script.js - see .oxlint-cycle-baseline's own history for that precedent.
 /**
- * @param {string} chatId
- * @param {string|null} [integrity]
- * @param {{group_id: string}|{avatar_url: string}|null} [owner]
+ * @param {string|null} integrity
  */
-export function _setCurrentTarget(chatId, integrity = null, owner = null) {
+export function _setChatIntegrity(integrity) {
     chat_metadata.integrity = integrity ?? undefined;
-    if (owner) {
-        if ('group_id' in owner) {
-            groupsStore.update(owner.group_id, { chat_id: chatId });
-        } else {
-            charactersStore.update(owner.avatar_url, { chat: chatId });
-        }
-        return;
-    }
-    if (selected_group != null && selected_group !== '') {
-        groupsStore.update(selected_group, { chat_id: chatId });
-    } else {
-        const avatar = getCurrentCharacter()?.avatar;
-        if (avatar != null && avatar !== '') charactersStore.update(avatar, { chat: chatId });
-    }
 }
 
 /**

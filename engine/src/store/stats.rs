@@ -128,6 +128,38 @@ fn parsed_time(
     }
 }
 
+fn flags_of(view: &View, m: u64, append: &Record) -> Result<u64, StoreError> {
+    Ok(match json_value(view, m, chat::FLAGS)? {
+        Some(j) => std::str::from_utf8(&j)
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .ok_or_else(|| {
+                StoreError::Entry(format!("message {m}'s flags value isn't a number"))
+            })?,
+        None => id(append, APPEND_FLAGS),
+    })
+}
+
+/// None for a system message.
+fn who_of(view: &View, m: u64, flags: u64) -> Result<Option<Who>, StoreError> {
+    Ok(if flag(view, m, flags, chat::FLAG_IS_SYSTEM, 2, IS_SYSTEM)? {
+        None
+    } else if flag(view, m, flags, chat::FLAG_IS_USER, 1, IS_USER)? {
+        Some(Who::User)
+    } else {
+        Some(Who::Char)
+    })
+}
+
+/// Whether message m is the user's own: a message of theirs that is no system message. False when there is no m.
+pub fn by_user(view: &View, m: u64) -> Result<bool, StoreError> {
+    let Some(l) = message_loc(view, m)? else {
+        return Ok(false);
+    };
+    let (r, _) = view.record(l.pos)?;
+    Ok(who_of(view, m, flags_of(view, m, &r)?)? == Some(Who::User))
+}
+
 fn contrib(view: &View, m: u64) -> Result<Option<Contrib>, StoreError> {
     let Some(l) = message_loc(view, m)? else {
         return Ok(None);
@@ -138,23 +170,9 @@ fn contrib(view: &View, m: u64) -> Result<Option<Contrib>, StoreError> {
         Value::Time(t) => t,
         _ => unreachable!("checked by Record::new"),
     };
-    let flags = match json_value(view, m, chat::FLAGS)? {
-        Some(j) => std::str::from_utf8(&j)
-            .ok()
-            .and_then(|s| s.parse::<u64>().ok())
-            .ok_or_else(|| {
-                StoreError::Entry(format!("message {m}'s flags value isn't a number"))
-            })?,
-        None => id(&r, APPEND_FLAGS),
-    };
+    let flags = flags_of(view, m, &r)?;
     let parent = parent_of(view, m, &r)?;
-    let who = if flag(view, m, flags, chat::FLAG_IS_SYSTEM, 2, IS_SYSTEM)? {
-        None
-    } else if flag(view, m, flags, chat::FLAG_IS_USER, 1, IS_USER)? {
-        Some(Who::User)
-    } else {
-        Some(Who::Char)
-    };
+    let who = who_of(view, m, flags)?;
     let counted = match who {
         Some(Who::Char) if parent.is_none() => None,
         w => w,

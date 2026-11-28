@@ -50,7 +50,7 @@ export function installTestContext() {
             getCharacters: characterList.getCharacters,
             getCharacterByAvatar: (/** @type {string} */ avatar) => characterStore.charactersStore.get(avatar),
             selectCharacterById: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar),
-            getCurrentChatId: script.getCurrentChatId,
+            openLineEnd: script.openLineEnd,
             executeSlashCommandsWithOptions: slashCommands.executeSlashCommandsWithOptions,
             SlashCommandParser: slashCommandParser.SlashCommandParser,
             variables: { local: variables.localVariables, global: variables.globalVariables },

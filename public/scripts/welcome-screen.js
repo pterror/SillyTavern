@@ -1,25 +1,24 @@
 import {
     addOneMessage,
     closeCurrentChat,
-    deleteCharacterChatByName,
+    deleteChatListRow,
     displayVersion,
     doNewChat,
     getCurrentCharacter,
-    getCurrentChatId,
+    getSelectionState,
     getSystemMessageByType,
     characterAvatar,
     characterThumbnail,
     is_send_press,
+    nameChatListRow,
     neutralCharacterName,
     newAssistantChat,
-    openCharacterChat,
+    openChatAt,
     removeMessageElements,
-    renameGroupOrCharacterChat,
     saveSettingsDebounced,
     selectCharacterByAvatar,
     system_avatar,
     system_message_types,
-    updateRemoteChatName,
 } from '../script.js';
 import { getCharacters, printCharactersDebounced } from './character-list.js';
 import { chat } from './chat-state.js';
@@ -28,8 +27,8 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { characterRepository } from './character-repository.js';
 import { event_types, eventSource } from './events.js';
-import { deleteGroupChatByName, getGroupAvatar, is_group_generating, openGroupById, openGroupChat } from './group-chats.js';
-import { getGroupRows, groupsStore, getGroups } from './group-store.js';
+import { getGroupAvatar, is_group_generating } from './group-chats.js';
+import { getGroupRows } from './group-store.js';
 import { t } from './i18n.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getMessageTimeStamp } from './RossAscends-mods.js';
@@ -39,6 +38,7 @@ import { clamp, flashHighlight, isElementInViewport, timestampToMoment } from '.
 import { addNameStyles, drawName, setNameStyles } from './names.js';
 import { RECENT_NAME_STYLES } from './name-scopes.js';
 import { focusChatBox } from './chat-box.js';
+import { chatOpenCount } from './chat-open-parts.js';
 
 const assistantAvatarKey = 'assistant';
 const pinnedChatsKey = 'pinnedChats';
@@ -77,7 +77,7 @@ function saveRecentChatsSettings(settings) {
 }
 
 /**
- * @typedef {Pick<RecentChat, 'group' | 'avatar' | 'file_name'>} PinnedChat
+ * @typedef {Pick<RecentChat, 'group' | 'avatar' | 'node_id'>} PinnedChat
  */
 
 /**
@@ -104,7 +104,9 @@ class PinnedChatsManager {
         const value = accountStorage.getItem(pinnedChatsKey);
         if (value) {
             try {
-                Object.assign(pinnedState, JSON.parse(value));
+                for (const [key, pin] of Object.entries(JSON.parse(value))) {
+                    if (typeof pin?.node_id === 'string') pinnedState[key] = pin;
+                }
             } catch (error) {
                 console.warn('Failed to parse pinned chats from storage.', error);
             }
@@ -118,7 +120,7 @@ class PinnedChatsManager {
      * @returns {string} Key for pinned chat storage
      */
     static getKey(recentChat) {
-        return `${recentChat.group ? 'group_' + recentChat.group : ''}${recentChat.avatar ? 'char_' + recentChat.avatar : ''}_${recentChat.file_name}`;
+        return `${recentChat.group ? 'group_' + recentChat.group : ''}${recentChat.avatar ? 'char_' + recentChat.avatar : ''}_${recentChat.node_id}`;
     }
 
     /**
@@ -164,33 +166,11 @@ class PinnedChatsManager {
             pinState[pinKey] = {
                 group: recentChat.group,
                 avatar: recentChat.avatar,
-                file_name: recentChat.file_name,
+                node_id: recentChat.node_id,
             };
         } else {
             delete pinState[pinKey];
         }
-        this.#saveState(pinState);
-    }
-
-    /**
-     * Migrates pinned state when a chat is renamed.
-     * @param {Partial<RecentChat>} recentChat Recent chat data (with original file_name)
-     * @param {string} newFileName New file name after rename
-     */
-    static rename(recentChat, newFileName) {
-        const oldKey = this.getKey(recentChat);
-        const pinState = { ...this.getState() };
-        if (!(oldKey in pinState)) {
-            return;
-        }
-        const updatedChat = { ...recentChat, file_name: newFileName };
-        const newKey = this.getKey(updatedChat);
-        pinState[newKey] = {
-            group: recentChat.group,
-            avatar: recentChat.avatar,
-            file_name: newFileName,
-        };
-        delete pinState[oldKey];
         this.#saveState(pinState);
     }
 
@@ -232,10 +212,10 @@ async function loadPermanentAssistant() {
  * @returns {Promise<void>}
  */
 async function openWelcomeScreen({ force = false, expand = false } = {}) {
-    const currentChatId = getCurrentChatId();
-    if (currentChatId !== undefined || (chat.length > 0 && !force)) {
+    if (getSelectionState().type !== 'none' || (chat.length > 0 && !force)) {
         return;
     }
+    const open = chatOpenCount();
 
     const [recentChats, assistant] = await Promise.all([
         getRecentChats(),
@@ -244,14 +224,14 @@ async function openWelcomeScreen({ force = false, expand = false } = {}) {
             return undefined;
         }),
     ]);
-    const stillCurrent = () => getCurrentChatId() === currentChatId;
+    const stillCurrent = () => getSelectionState().type === 'none' && chatOpenCount() === open;
     if (!stillCurrent()) {
         console.debug('Chat changed while fetching recent chats.');
         return;
     }
     listedRecentChats = recentChats;
 
-    if (currentChatId === undefined && force) {
+    if (force) {
         console.debug('Forcing welcome screen open.');
         chat.splice(0, chat.length);
         removeMessageElements();
@@ -316,8 +296,8 @@ const recentChatGroups = new Map();
 async function loadOlderRecentChats() {
     if (recentChatsNext === null) return;
     const older = await getRecentChats({ before: recentChatsNext });
-    const known = new Set(listedRecentChats.map(c => `${c.avatar}|${c.group}|${c.chat_name}`));
-    listedRecentChats = [...listedRecentChats, ...older.filter(c => !known.has(`${c.avatar}|${c.group}|${c.chat_name}`))];
+    const known = new Set(listedRecentChats.map(c => `${c.avatar}|${c.group}|${c.node_id}`));
+    listedRecentChats = [...listedRecentChats, ...older.filter(c => !known.has(`${c.avatar}|${c.group}|${c.node_id}`))];
     await sendWelcomePanel(listedRecentChats, true, { replace: true });
 }
 
@@ -379,17 +359,12 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillC
                 });
             });
         });
+        /** @param {Element} item */
+        const recentChatOf = item => chats.find(c => c.node_id === item.getAttribute('data-node') && c.avatar === item.getAttribute('data-avatar') && c.group === item.getAttribute('data-group'));
         fragment.querySelectorAll('.recentChat').forEach((item) => {
             item.addEventListener('click', () => {
-                const avatarId = item.getAttribute('data-avatar');
-                const groupId = item.getAttribute('data-group');
-                const fileName = item.getAttribute('data-file');
-                if (avatarId && fileName) {
-                    void openRecentCharacterChat(avatarId, fileName);
-                }
-                if (groupId && fileName) {
-                    void openRecentGroupChat(groupId, fileName);
-                }
+                const recentChat = recentChatOf(item);
+                if (recentChat) void openRecentChat(recentChat);
             });
         });
         const hiddenChats = fragment.querySelectorAll('.recentChat.hidden, .loadOlderChats.hidden');
@@ -433,49 +408,23 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillC
             renameButton.addEventListener('click', (event) => {
                 event.stopPropagation();
                 const chatItem = renameButton.closest('.recentChat');
-                if (!chatItem) {
-                    return;
-                }
-                const avatarId = chatItem.getAttribute('data-avatar');
-                const groupId = chatItem.getAttribute('data-group');
-                const fileName = chatItem.getAttribute('data-file');
-                if (avatarId && fileName) {
-                    void renameRecentCharacterChat(avatarId, fileName);
-                }
-                if (groupId && fileName) {
-                    void renameRecentGroupChat(groupId, fileName);
-                }
+                const recentChat = chatItem ? recentChatOf(chatItem) : undefined;
+                if (recentChat) void renameRecentChat(recentChat);
             });
         });
         fragment.querySelectorAll('.recentChat .deleteChat').forEach((deleteButton) => {
             deleteButton.addEventListener('click', (event) => {
                 event.stopPropagation();
                 const chatItem = deleteButton.closest('.recentChat');
-                if (!chatItem) {
-                    return;
-                }
-                const avatarId = chatItem.getAttribute('data-avatar');
-                const groupId = chatItem.getAttribute('data-group');
-                const fileName = chatItem.getAttribute('data-file');
-                if (avatarId && fileName) {
-                    void deleteRecentCharacterChat(avatarId, fileName);
-                }
-                if (groupId && fileName) {
-                    void deleteRecentGroupChat(groupId, fileName);
-                }
+                const recentChat = chatItem ? recentChatOf(chatItem) : undefined;
+                if (recentChat) void deleteRecentChat(recentChat);
             });
         });
         fragment.querySelectorAll('.recentChat .pinChat').forEach((pinButton) => {
             pinButton.addEventListener('click', async (event) => {
                 event.stopPropagation();
                 const chatItem = pinButton.closest('.recentChat');
-                if (!chatItem) {
-                    return;
-                }
-                const avatarId = chatItem.getAttribute('data-avatar');
-                const groupId = chatItem.getAttribute('data-group');
-                const fileName = chatItem.getAttribute('data-file');
-                const recentChat = chats.find(c => c.chat_name === fileName && ((c.is_group && c.group === groupId) || (!c.is_group && c.avatar === avatarId)));
+                const recentChat = chatItem ? recentChatOf(chatItem) : undefined;
                 if (!recentChat) {
                     console.error('Recent chat not found for pinning.');
                     return;
@@ -504,23 +453,23 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillC
 }
 
 /**
- * Opens a recent character chat.
- * @param {string} avatarId Avatar file name
- * @param {string} fileName Chat file name
+ * @param {RecentChat} recentChat
+ * @returns {{ avatar_url: string } | { group_id: string }}
  */
-export async function openRecentCharacterChat(avatarId, fileName) {
+function ownerOf(recentChat) {
+    return recentChat.is_group ? { group_id: recentChat.group } : { avatar_url: recentChat.avatar };
+}
+
+/**
+ * Opens a recent chat: the tab goes to the message its row shows.
+ * @param {RecentChat} recentChat
+ */
+async function openRecentChat(recentChat) {
     try {
-        await selectCharacterByAvatar(avatarId);
-        if (getCurrentCharacter()?.avatar !== avatarId) {
-            return;
-        }
-        setActiveCharacter(avatarId);
+        if (!await openChatAt(ownerOf(recentChat), recentChat.node_id)) return;
+        if (recentChat.is_group) setActiveGroup(recentChat.group);
+        else setActiveCharacter(recentChat.avatar);
         saveSettingsDebounced('active_character', 'active_group');
-        const currentChatId = getCurrentChatId();
-        if (currentChatId === fileName) {
-            return;
-        }
-        await openCharacterChat(fileName);
     } catch (error) {
         console.error('Error opening recent chat:', error);
         toastr.error(t`Failed to open recent chat. See console for details.`);
@@ -528,148 +477,45 @@ export async function openRecentCharacterChat(avatarId, fileName) {
 }
 
 /**
- * Opens a recent group chat.
- * @param {string} groupId Group ID
- * @param {string} fileName Chat file name
+ * Names a recent chat's row: bookmarks its message, or renames its bookmark.
+ * @param {RecentChat} recentChat
  */
-export async function openRecentGroupChat(groupId, fileName) {
-    try {
-        await openGroupById(groupId);
-        if (!groupsStore.has(groupId)) {
-            return;
-        }
-        setActiveGroup(groupId);
-        saveSettingsDebounced('active_character', 'active_group');
-        const currentChatId = getCurrentChatId();
-        if (currentChatId === fileName) {
-            return;
-        }
-        await openGroupChat(groupId, fileName);
-    } catch (error) {
-        console.error('Error opening recent group chat:', error);
-        toastr.error(t`Failed to open recent group chat. See console for details.`);
-    }
-}
-
-/**
- * @param {string} avatarId
- * @returns {Promise<boolean>}
- */
-async function recentChatCharacterExists(avatarId) {
-    try {
-        return (await characterRepository.get(avatarId)) !== undefined;
-    } catch (error) {
-        console.error('Could not look up the character of a recent chat:', avatarId, error);
-        return false;
-    }
-}
-
-/**
- * Renames a recent character chat.
- * @param {string} avatarId Avatar file name
- * @param {string} fileName Chat file name
- */
-async function renameRecentCharacterChat(avatarId, fileName) {
-    if (!await recentChatCharacterExists(avatarId)) {
-        console.error(`Character not found for avatar ID: ${avatarId}`);
-        return;
-    }
+async function renameRecentChat(recentChat) {
     try {
         const popupText = await renderTemplateAsync('chatRename');
-        const newName = await callGenericPopup(popupText, POPUP_TYPE.INPUT, fileName);
-        if (!newName || typeof newName !== 'string' || newName === fileName) {
+        const newName = await callGenericPopup(popupText, POPUP_TYPE.INPUT, recentChat.label ?? '');
+        if (!newName || typeof newName !== 'string' || newName === recentChat.label) {
             return;
         }
-        await renameGroupOrCharacterChat({
-            characterAvatar: avatarId,
-            oldFileName: fileName,
-            newFileName: newName,
-            loader: false,
-        });
-        await updateRemoteChatName(avatarId, newName);
+        if (!await nameChatListRow(ownerOf(recentChat), recentChat, newName)) {
+            toastr.error(t`Failed to rename recent chat. See console for details.`);
+            return;
+        }
         await refreshWelcomeScreen();
     } catch (error) {
-        console.error('Error renaming recent character chat:', error);
+        console.error('Error renaming recent chat:', error);
         toastr.error(t`Failed to rename recent chat. See console for details.`);
     }
 }
 
 /**
- * Renames a recent group chat.
- * @param {string} groupId Group ID
- * @param {string} fileName Chat file name
+ * Deletes what only a recent chat's line holds.
+ * @param {RecentChat} recentChat
  */
-async function renameRecentGroupChat(groupId, fileName) {
-    if (!recentChatGroups.has(groupId)) {
-        console.error(`Group not found for ID: ${groupId}`);
-        return;
-    }
+async function deleteRecentChat(recentChat) {
     try {
-        const popupText = await renderTemplateAsync('chatRename');
-        const newName = await callGenericPopup(popupText, POPUP_TYPE.INPUT, fileName);
-        if (!newName || newName === fileName) {
-            return;
-        }
-        await renameGroupOrCharacterChat({
-            groupId: String(groupId),
-            oldFileName: fileName,
-            newFileName: String(newName),
-            loader: false,
-        });
-        await refreshWelcomeScreen();
-    } catch (error) {
-        console.error('Error renaming recent group chat:', error);
-        toastr.error(t`Failed to rename recent group chat. See console for details.`);
-    }
-}
-
-/**
- * Deletes a recent character chat.
- * @param {string} avatarId Avatar file name
- * @param {string} fileName Chat file name
- */
-async function deleteRecentCharacterChat(avatarId, fileName) {
-    if (!await recentChatCharacterExists(avatarId)) {
-        console.error(`Character not found for avatar ID: ${avatarId}`);
-        return;
-    }
-    try {
-        const confirm = await callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM);
+        const confirm = await callGenericPopup(t`Delete this line? The messages only it holds, from where it splits off, are deleted.`, POPUP_TYPE.CONFIRM);
         if (!confirm) {
             return;
         }
-        await deleteCharacterChatByName(avatarId, fileName);
+        if (!await deleteChatListRow(ownerOf(recentChat), recentChat)) {
+            toastr.error(t`Failed to delete recent chat. See console for details.`);
+            return;
+        }
         await refreshWelcomeScreen();
     } catch (error) {
-        console.error('Error deleting recent character chat:', error);
+        console.error('Error deleting recent chat:', error);
         toastr.error(t`Failed to delete recent chat. See console for details.`);
-    }
-}
-
-/**
- * Deletes a recent group chat.
- * @param {string} groupId Group ID
- * @param {string} fileName Chat file name
- */
-async function deleteRecentGroupChat(groupId, fileName) {
-    if (!recentChatGroups.has(groupId)) {
-        console.error(`Group not found for ID: ${groupId}`);
-        return;
-    }
-    try {
-        const confirm = await callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM);
-        if (!confirm) {
-            return;
-        }
-        if (!(await getGroups([groupId])).has(groupId)) {
-            console.error(`Group not found for ID: ${groupId}`);
-            return;
-        }
-        await deleteGroupChatByName(groupId, fileName);
-        await refreshWelcomeScreen();
-    } catch (error) {
-        console.error('Error deleting recent group chat:', error);
-        toastr.error(t`Failed to delete recent group chat. See console for details.`);
     }
 }
 
@@ -696,10 +542,10 @@ async function refreshWelcomeScreen({ flashChat = null } = {}) {
     if (flashChat) {
         const recentChats = Array.from(chatElement.querySelectorAll('.recentChat'));
         const chatToFlash = recentChats.find(el => {
-            const file = el.getAttribute('data-file');
+            const node = el.getAttribute('data-node');
             const group = el.getAttribute('data-group');
             const avatar = el.getAttribute('data-avatar');
-            return file === flashChat.chat_name &&
+            return node === flashChat.node_id &&
                 ((flashChat.is_group && group === flashChat.group) || (!flashChat.is_group && avatar === flashChat.avatar));
         });
         if (chatToFlash instanceof HTMLElement) {
@@ -774,12 +620,12 @@ async function openRecentChatsSettingsPopup() {
  * @returns {Promise<RecentChat[]>} List of recent chats
  *
  * @typedef {object} RecentChat
- * @property {string} file_name Name of the chat file
- * @property {string} chat_name The chat's compat id (`file_name` without extension)
- * @property {string|null} [label] The name the chat was given
+ * @property {string|null} node_id The message its line ends at
+ * @property {'at'|'group'|'bookmark'} [kind]
+ * @property {string|null} [bookmark] The bookmark naming it
+ * @property {string|null} [label] Its bookmark's name
  * @property {string} display_name The label, else the character or group name
- * @property {string} file_size Size of the chat file
- * @property {number} chat_items Number of items in the chat
+ * @property {number} chat_items Number of messages in its line
  * @property {string} mes Last message content
  * @property {string} last_mes Timestamp of the last message
  * @property {string} avatar Avatar URL
@@ -859,7 +705,6 @@ async function getRecentChats({ before = null } = {}) {
         chat.char_name = character?.name || group?.name || '';
         chat.date_short = chatTimestamp.format('l');
         chat.date_long = chatTimestamp.format('LL LT');
-        chat.chat_name = chat.file_name.replace('.jsonl', '');
         chat.display_name = chat.label ?? chat.char_name;
         chat.char_thumbnail = character ? characterThumbnail(character) : system_avatar;
         chat.is_group = !!group;
@@ -904,7 +749,7 @@ export async function openPermanentAssistantChat({ tryCreate = true, created = f
         if (!created) {
             await doNewChat({ deleteCurrentChat: false });
         }
-        console.log(`Opened permanent assistant chat for ${neutralCharacterName}.`, getCurrentChatId());
+        console.log(`Opened permanent assistant chat for ${neutralCharacterName}.`);
     } catch (error) {
         console.error('Error opening permanent assistant chat:', error);
         toastr.error(t`Failed to open permanent assistant chat. See console for details.`);
@@ -1008,9 +853,5 @@ export function initWelcomeScreen() {
         if (change.op === 'renamed' && change.oldId === getPermanentAssistantAvatar()) {
             accountStorage.setItem(assistantAvatarKey, change.newId);
         }
-    });
-
-    eventSource.on(event_types.CHAT_RENAMED, async ({ avatarId, groupId, oldFileName, newFileName }) => {
-        PinnedChatsManager.rename({ avatar: avatarId, group: groupId, file_name: oldFileName }, newFileName);
     });
 }

@@ -52,52 +52,6 @@ export async function chatContext(request, { avatar, group }) {
 /**
  * @param {ChatContext} chat
  */
-export function compatChatIdOf(chat) {
-    return chat.store.chats.compatChatId(chat.session.reader().session, chat.session.identifier, chat.tree);
-}
-
-/**
- * @param {ChatContext} chat
- * @param {{ bookmark: bigint } | { session: string, derived?: true }} found
- */
-export async function isOwnChat(chat, found) {
-    if (!chat.session) return false;
-    if ('bookmark' in found) return await chat.store.chats.currentChat(chat.session.reader().session, chat.tree) === found.bookmark;
-    return found.derived === true && found.session === chat.session.identifier;
-}
-
-/**
- * @param {ChatContext} chat
- */
-export function ownOf(chat) {
-    return chat.session ? { session: chat.session.reader().session, identifier: chat.session.identifier } : undefined;
-}
-
-/**
- * @param {ChatContext} chat
- * @param {string} name
- * @returns {Promise<string | null | undefined>}
- */
-export async function chatNamePosition(chat, name) {
-    const { chats } = chat.store;
-    const found = await chats.resolveChatName({ tree: chat.tree, name, own: ownOf(chat) });
-    if (found !== null && await isOwnChat(chat, found)) return chats.landingOf(chat.tree, chat.session.reader());
-    if (found !== null && 'derived' in found) return chats.landingOf(chat.tree, { user: chat.session?.user ?? '', session: found.session });
-    if (found !== null && 'bookmark' in found) {
-        const [b] = await chats.store.chatQuery('bookmarks', { ids: [found.bookmark] });
-        if (!b) return undefined;
-        return b.at === null ? null : (await chats.externalIds([b.at]))[0];
-    }
-    const sid = await chats.sessionId(found?.session ?? name);
-    if (sid === null) return undefined;
-    const where = await chats.store.chatQuery('sessionInTree', { session: sid, tree: chat.tree });
-    if (!where) return undefined;
-    return where.at === null ? null : (await chats.externalIds([where.at]))[0];
-}
-
-/**
- * @param {ChatContext} chat
- */
 async function rootIsCurrent(chat) {
     const { chats } = chat.store;
     if (!await chats.hasFirstMessages(chat.tree)) return true;
@@ -142,84 +96,6 @@ export function setSessionHeaders(response, session) {
         if (!response.headersSent) session.setHeaders(response);
         return writeHead.apply(this, args);
     });
-}
-
-/**
- * @param {import('./user-stores.js').UserStore} store
- * @param {any} request
- * @param {bigint[]} trees
- * @returns {Promise<Map<bigint, string>>}
- */
-export async function compatChatIds(store, request, trees) {
-    /** @type {Map<bigint, string>} */
-    const out = new Map();
-    for (const tree of trees) {
-        const session = await requestSession(store.chats, request, tree);
-        out.set(tree, await store.chats.compatChatId(session.reader().session, session.identifier, tree));
-    }
-    return out;
-}
-
-/**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- * @param {{ avatar?: string, group?: string }} owner
- * @param {unknown} chat
- * @returns {Promise<ChatContext | null>}
- */
-export async function moveToChatNamed(request, response, owner, chat) {
-    const store = await requestStore(request);
-    const [tree] = await store.people.trees([owner]);
-    if (tree === null || tree === undefined) return null;
-    const session = await requestSession(store.chats, request, tree);
-    const context = { store, tree, treeSpeaker: null, session };
-    if (chat === null || chat === '') {
-        await store.chats.startChat({ tree, actor: session.actor(), group: owner.group !== undefined });
-        session.setHeaders(response, { moved: true });
-        return context;
-    }
-    if (typeof chat !== 'string') return context;
-    await openChatNamed(context, chat);
-    session.setHeaders(response, { moved: true });
-    return context;
-}
-
-/**
- * @param {ChatContext} chat
- * @param {string} name
- * @returns {Promise<boolean>}
- */
-export async function openChatNamed(chat, name) {
-    const { chats } = chat.store;
-    const found = await chats.resolveChatName({ tree: chat.tree, name, own: ownOf(chat) });
-    if (found === null) return false;
-    const actor = chat.session.actor();
-    const own = await isOwnChat(chat, found);
-    if (!own) {
-        const at = await chatNamePosition(chat, name);
-        if (at === undefined) return false;
-        await chats.goTo({ tree: chat.tree, node_id: at, actor });
-    }
-    await chats.setCurrentChat({ tree: chat.tree, bookmark: 'bookmark' in found ? found.bookmark : null, actor });
-    return true;
-}
-
-/**
- * @param {import('../user-stores.js').UserStore} store
- * @param {bigint} tree
- * @returns {Promise<string[]>}
- */
-export async function chatNamesOf(store, tree) {
-    const names = [];
-    /** @type {string | undefined} */
-    let after;
-    for (;;) {
-        const page = await store.chats.bookmarks({ tree, after, limit: 500 });
-        const ids = await store.chats.bookmarkChatIds(tree, page.rows.map((/** @type {any} */ b) => b.id));
-        for (const b of page.rows) names.push(/** @type {string} */ (ids.get(String(b.id))));
-        if (!page.more) return names;
-        after = page.rows[page.rows.length - 1].id;
-    }
 }
 
 /**

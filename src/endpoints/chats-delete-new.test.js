@@ -13,9 +13,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { router: chatsRouter } = await import('./chats.js');
 const { router: charactersRouter } = await import('./characters.js');
 const { router: groupsRouter } = await import('./groups.js');
-const { newSessionKey, chatNameAt, sessionTime } = await import('../chat-engine.js');
+const { newSessionKey } = await import('../chat-engine.js');
 const { SESSION_HEADER } = await import('../request-session.js');
-const { convertedUser, writeLibraryCard, sessionPath, treeOf, namedChat } = await import('../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, sessionPath, treeOf } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chats-delete-new-test-');
 const { directories } = user;
@@ -60,126 +60,82 @@ async function writeCharacter(avatar, name) {
 }
 
 /**
- * @param {string} avatar
- * @returns {Promise<{ Old: string, Newer: string }>}
+ * Two lines under one opening, the tab at the end of the second: g, then a1, a2 and b1, b2 under g.
+ * @param {{ avatar?: string, group?: string }} owner
  */
-async function twoChats(avatar) {
-    /** @type {any} */
-    const tabs = {};
-    for (const [name, mes] of [['Old', 'A.'], ['Newer', 'B.']]) {
-        tabs[name] = newSessionKey();
-        await namedChat(user.store, { avatar }, name, [{ name: 'Ida', is_user: false, mes, send_date: 'x', extra: {} }], { session: tabs[name] });
-        await new Promise(resolve => setTimeout(resolve, 5));
-    }
-    return tabs;
+async function twoLines(owner) {
+    const tab = newSessionKey();
+    const tree = await treeOf(user.store, owner);
+    const actor = { user: 'u', session: tab };
+    const say = (/** @type {string} */ mes) => ({ name: 'Ida', is_user: false, mes, send_date: 'x', extra: {} });
+    const [g] = (await user.store.chats.appendMessages({ tree, treeSpeaker: null, after: null, contents: [say('g')], actor })).node_ids;
+    const [a1, a2] = (await user.store.chats.appendMessages({ tree, treeSpeaker: null, after: g, contents: [say('a1'), say('a2')], actor })).node_ids;
+    const [b1, b2] = (await user.store.chats.appendMessages({ tree, treeSpeaker: null, after: g, contents: [say('b1'), say('b2')], actor })).node_ids;
+    return { tab, tree, g, a1, a2, b1, b2 };
 }
 
-const ownId = (/** @type {string | null} */ character, /** @type {string} */ tab) => chatNameAt({ group: character === null, name: character ?? '' }, /** @type {number} */ (sessionTime(tab)));
-
-const activeOf = async (avatar, tab) => (await postJson('/api/characters/get', { avatar_url: avatar }, { [SESSION_HEADER]: tab })).data.chat ?? null;
-
-async function chatNames(owner, tab) {
-    const rows = [];
-    for (let after; ;) {
-        const page = await user.store.chats.chatList({ tree: await treeOf(user.store, owner), session: tab, after, limit: 500 });
-        rows.push(...page.rows);
-        if (!page.more || page.rows.length === 0) break;
-        after = page.rows[page.rows.length - 1].position;
-    }
-    return rows.map(r => String(r.name ?? r.session ?? r.bookmark));
+async function listed(owner) {
+    return (await user.store.chats.chatList({ tree: await treeOf(user.store, owner), limit: 500 })).rows.map(r => [r.kind, r.last_mes, r.name]);
 }
 
-test('lands the tab at the user\'s last place after deleting the current chat', async () => {
+test('deletes what only a line holds, from where it splits off', async () => {
     const avatar = 'ida.png';
     await writeCharacter(avatar, 'Ida');
-    const tabs = await twoChats(avatar);
-    assert.equal(await activeOf(avatar, tabs.Old), ownId('Ida', tabs.Old));
-
-    const { status, data } = await postJson('/api/chats/delete', { avatar_url: avatar, chatfile: `${ownId('Ida', tabs.Old)}.jsonl`, open: true }, { [SESSION_HEADER]: tabs.Old });
+    const l = await twoLines({ avatar });
+    assert.deepEqual(await listed({ avatar }), [['at', 'b2', null], ['group', 'a2', null]]);
+    const { status } = await postJson('/api/chats/delete', { avatar_url: avatar, node_id: l.a2 }, { [SESSION_HEADER]: l.tab });
     assert.equal(status, 200);
-    assert.deepEqual(data.opened.messages.map(m => m.mes), ['B.']);
-    assert.deepEqual(await user.store.chats.store.chatQuery('keyStates', { space: 1, keys: [tabs.Old] }), ['deleted']);
+    assert.deepEqual(await listed({ avatar }), [['at', 'b2', null]]);
+    assert.deepEqual((await sessionPath(user.store, { avatar }, l.tab)).map(m => m.mes), ['g', 'b1', 'b2'], 'the tab stays where it is');
+    assert.deepEqual((await user.store.chats.children(l.tree, (await user.store.chats.messageIds([l.g]))[0])).length, 1);
 });
 
-test('keeps the tab in place when deleting its bookmark', async () => {
+test('opens the tab where it lands when the line it is on goes', async () => {
     const avatar = 'jo.png';
     await writeCharacter(avatar, 'Jo');
-    const tabs = await twoChats(avatar);
-    const { status, data } = await postJson('/api/chats/delete', { avatar_url: avatar, chatfile: 'Old.jsonl' }, { [SESSION_HEADER]: tabs.Old });
+    const l = await twoLines({ avatar });
+    const { status, data } = await postJson('/api/chats/delete', { avatar_url: avatar, node_id: l.b2, open: true }, { [SESSION_HEADER]: l.tab });
     assert.equal(status, 200);
-    assert.equal(data.activeChat, undefined);
-    assert.equal(await activeOf(avatar, tabs.Old), ownId('Jo', tabs.Old));
-    assert.deepEqual((await sessionPath(user.store, { avatar }, tabs.Old)).map(m => m.mes), ['A.']);
-    assert.ok(!(await chatNames({ avatar }, tabs.Old)).includes('Old'));
+    assert.deepEqual(data.opened.messages.map(m => m.mes), ['g']);
+    assert.deepEqual(await listed({ avatar }), [['at', 'g', null], ['group', 'a2', null]]);
 });
 
-test('keeps the current chat when deleting another', async () => {
+test('deletes a bookmark at a message no tip shows, and only it', async () => {
     const avatar = 'kai.png';
     await writeCharacter(avatar, 'Kai');
-    const tabs = await twoChats(avatar);
-    const { data } = await postJson('/api/chats/delete', { avatar_url: avatar, chatfile: 'Old.jsonl' }, { [SESSION_HEADER]: tabs.Newer });
-    assert.equal(data.activeChat, undefined);
-    assert.equal(await activeOf(avatar, tabs.Newer), ownId('Kai', tabs.Newer));
+    const l = await twoLines({ avatar });
+    const made = await user.store.chats.createBookmark({ tree: l.tree, node_id: l.b1, name: 'Midway', actor: { user: 'u', session: l.tab } });
+    assert.ok(made.ok);
+    assert.deepEqual(await listed({ avatar }), [['bookmark', 'b1', 'Midway'], ['at', 'b2', null], ['group', 'a2', null]]);
+    const { status } = await postJson('/api/chats/delete', { avatar_url: avatar, kind: 'bookmark', bookmark: String(made.bookmark), node_id: l.b1 }, { [SESSION_HEADER]: l.tab });
+    assert.equal(status, 200);
+    assert.deepEqual(await listed({ avatar }), [['at', 'b2', null], ['group', 'a2', null]]);
 });
 
-test('starts a character chat and deletes the replaced one in one request', async () => {
+test('starts over from the opening, deleting the line it leaves when asked', async () => {
     const avatar = 'lea.png';
     await writeCharacter(avatar, 'Lea');
-    const tabs = await twoChats(avatar);
-    const { status, data } = await postJson('/api/chats/new', { avatar_url: avatar, chat: '', replace: 'Newer' }, { [SESSION_HEADER]: tabs.Newer });
+    const l = await twoLines({ avatar });
+    const kept = await postJson('/api/chats/new', { avatar_url: avatar }, { [SESSION_HEADER]: l.tab });
+    assert.equal(kept.status, 200);
+    assert.deepEqual(await sessionPath(user.store, { avatar }, l.tab), []);
+    assert.deepEqual(kept.data.opened.messages, []);
+    assert.deepEqual((await listed({ avatar })).map(r => r[1]).sort(), ['a2', 'b2'], 'the line it left is listed');
+    await user.store.chats.goTo({ tree: l.tree, node_id: l.b2, actor: { user: 'u', session: l.tab } });
+    const { status } = await postJson('/api/chats/new', { avatar_url: avatar, delete_line: l.b2 }, { [SESSION_HEADER]: l.tab });
     assert.equal(status, 200);
-    assert.deepEqual(data.deleted, ['Newer']);
-    assert.match(data.chat, /^Lea - \d{4}-/);
-    assert.notEqual(data.chat, ownId('Lea', tabs.Newer));
-    assert.equal(await activeOf(avatar, tabs.Newer), data.chat);
-    assert.deepEqual(await sessionPath(user.store, { avatar }, tabs.Newer), []);
-    assert.deepEqual(await chatNames({ avatar }, tabs.Newer), [tabs.Newer, 'Old']);
+    assert.deepEqual((await listed({ avatar })).map(r => r[1]), ['a2']);
 });
 
-test('opens a new group chat as current and deletes the replaced one', async () => {
+test('starts a group chat over from its opening', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
-    const tab = newSessionKey();
-    await postJson('/api/chats/group/save', {
-        id: 'Crew chat', group_id: groupId, chat: [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: 'Ahoy.', send_date: 'x', extra: {} }],
-    }, { [SESSION_HEADER]: tab });
-    const { status, data } = await postJson('/api/chats/new', { group_id: groupId, replace: 'Crew chat' }, { [SESSION_HEADER]: tab });
+    const l = await twoLines({ group: groupId });
+    const { status, data } = await postJson('/api/chats/new', { group_id: groupId }, { [SESSION_HEADER]: l.tab });
     assert.equal(status, 200);
-    assert.deepEqual(data.chats, [data.chat_id]);
-    assert.equal(data.opened.chat, data.chat_id);
     assert.deepEqual(data.opened.messages, []);
-    const group = (await postJson('/api/groups/batch', { ids: [groupId] }, { [SESSION_HEADER]: tab })).data;
-    assert.equal(group[0].chat_id, data.chat_id);
-});
-
-test('keeps a group tab in place when deleting its bookmark', async () => {
-    const groupId = String(Date.now() + 1);
-    await user.store.lib.writeGroup({ id: groupId, name: 'Duo', members: [] });
-    /** @type {Record<string, string>} */
-    const tabs = {};
-    /** @type {Record<string, string>} */
-    const ids = {};
-    for (const id of ['a', 'b']) {
-        tabs[id] = newSessionKey();
-        ids[id] = (await postJson('/api/chats/group/save', {
-            id, group_id: groupId, chat: [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: id, send_date: 'x', extra: {} }],
-        }, { [SESSION_HEADER]: tabs[id] })).data.chat_id;
-        await new Promise(resolve => setTimeout(resolve, 5));
-    }
-    const { status, data } = await postJson('/api/chats/group/delete', { id: 'b', group_id: groupId }, { [SESSION_HEADER]: tabs.b });
-    assert.equal(status, 200);
-    assert.equal(ids.a, 'a');
-    const own = ownId(null, tabs.b);
-    assert.deepEqual({ chats: data.chats, chat_id: data.chat_id }, { chats: [own, ids.a], chat_id: own });
-});
-
-test('lists the deleted chats when deleting characters with chats', async () => {
-    const avatar = 'max.png';
-    await writeCharacter(avatar, 'Max');
-    await twoChats(avatar);
-    const { status, data } = await postJson('/api/characters/delete', { avatar_urls: [avatar], delete_chats: true });
-    assert.equal(status, 200);
-    assert.deepEqual(data.results[0].chats.sort(), ['Newer', 'Old']);
+    const group = (await postJson('/api/groups/batch', { ids: [groupId] }, { [SESSION_HEADER]: l.tab })).data;
+    assert.equal(group[0].chat_id, undefined);
 });
 
 after(async () => {

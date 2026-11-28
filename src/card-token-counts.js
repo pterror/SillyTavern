@@ -12,16 +12,15 @@ import { cardTokenTexts } from '../public/scripts/card-token-texts.js';
  * @param {string} scope.avatar
  * @param {Record<string, any>} scope.card
  * @param {string|null} [scope.at] The node of the chat the macros are filled at.
- * @param {string} [scope.chatId]
  * @param {unknown} [scope.sentPageContext] What the page holds that the macros read.
  * @param {(texts: string[]) => Promise<{ counts: number[], tokenizer: object|null, key: string, warnings?: object[] } | null>} [count]
  *   counts the filled texts; by default as the stored settings choose the connection
  * @returns {Promise<{ avatar: string, counts: number[], tokenizer: object|null, key: string, warnings?: object[] }|null>}
  */
-export async function cardTokenCounts(request, { avatar, card, at = null, chatId, sentPageContext }, count = undefined) {
+export async function cardTokenCounts(request, { avatar, card, at = null, sentPageContext }, count = undefined) {
     const pageContext = sentPageContext && typeof sentPageContext === 'object' ? sentPageContext : {};
     const rawTexts = cardTokenTexts(card, cardToGreetingsModel(card).greetings);
-    const filled = await withSafeMacrosFilled(request, { avatar_url: avatar, at, page_macro_context: { ...pageContext, ...(chatId ? { chatId } : {}) } }, rawTexts);
+    const filled = await withSafeMacrosFilled(request, { avatar_url: avatar, at, page_macro_context: pageContext }, rawTexts);
     const counted = count ? await count(filled) : await countWithConnection(request.user.directories, settingsContextOf({ avatar }), filled);
     if (!counted) return null;
     return { avatar, counts: counted.counts, tokenizer: counted.tokenizer, key: counted.key, ...(counted.warnings ? { warnings: counted.warnings } : {}) };

@@ -4,7 +4,6 @@ import path from 'node:path';
 import express from 'express';
 import mime from 'mime-types';
 import { getSettingsBackupFilePrefix } from './settings.js';
-import { CHAT_BACKUPS_PREFIX } from './chats.js';
 import { isPathUnderParent, tryParse } from '../util.js';
 import { readAllSettings, settingsExist } from '../settings-store.js';
 import { userImageFile } from '../user-image-path.js';
@@ -15,8 +14,6 @@ const sha256 = str => crypto.createHash('sha256').update(str).digest('hex');
  * @typedef {object} DataMaidRawReport
  * @property {string[]} images - List of loose user images
  * @property {string[]} files - List of loose user files
- * @property {string[]} chats - List of loose character chats
- * @property {string[]} groupChats - List of loose group chats
  * @property {string[]} chatBackups - List of chat backups
  * @property {string[]} settingsBackups - List of settings backups
  */
@@ -34,8 +31,6 @@ const sha256 = str => crypto.createHash('sha256').update(str).digest('hex');
  * @typedef {object} DataMaidSanitizedReport - The report containing loose user data.
  * @property {DataMaidSanitizedRecord[]} images - List of sanitized loose user images
  * @property {DataMaidSanitizedRecord[]} files - List of sanitized loose user files
- * @property {DataMaidSanitizedRecord[]} chats - List of sanitized loose character chats
- * @property {DataMaidSanitizedRecord[]} groupChats - List of sanitized loose group chats
  * @property {DataMaidSanitizedRecord[]} chatBackups - List of sanitized chat backups
  * @property {DataMaidSanitizedRecord[]} settingsBackups - List of sanitized settings backups
  */
@@ -82,6 +77,9 @@ const sha256 = str => crypto.createHash('sha256').update(str).digest('hex');
  * Service for detecting and managing loose user data files.
  * Helps identify orphaned files that are no longer referenced by the application.
  */
+/** The name prefix of the chat backups an earlier version wrote. */
+const CHAT_BACKUPS_PREFIX = 'chat_';
+
 export class DataMaidService {
     /**
      * @type {Map<string, DataMaidTokenEntry>} Map clean-up tokens to user IDs
@@ -107,8 +105,6 @@ export class DataMaidService {
         const report = {
             images: await this.#collectImages(),
             files: await this.#collectFiles(),
-            chats: await this.#collectChats(),
-            groupChats: await this.#collectGroupChats(),
             chatBackups: await this.#collectChatBackups(),
             settingsBackups: await this.#collectSettingsBackups(),
         };
@@ -144,8 +140,6 @@ export class DataMaidService {
         const sanitizedReport = {
             images: await Promise.all(report.images.map(i => this.#sanitizeRecord(i, true))),
             files: await Promise.all(report.files.map(i => this.#sanitizeRecord(i, false))),
-            chats: await Promise.all(report.chats.map(i => this.#sanitizeRecord(i, true))),
-            groupChats: await Promise.all(report.groupChats.map(i => this.#sanitizeRecord(i, false))),
             chatBackups: await Promise.all(report.chatBackups.map(i => this.#sanitizeRecord(i, false))),
             settingsBackups: await Promise.all(report.settingsBackups.map(i => this.#sanitizeRecord(i, false))),
         };
@@ -307,85 +301,6 @@ export class DataMaidService {
             }
         } catch (error) {
             console.error('[Data Maid] Error collecting user files:', error);
-        }
-
-        return result;
-    }
-
-    /**
-     * Collects loose character chats from the provided directories.
-     * Chat folders are considered loose if they don't have corresponding character files.
-     * @returns {Promise<string[]>} List of paths to loose character chats
-     */
-    async #collectChats() {
-        const result = [];
-
-        try {
-            const knownChatFolders = new Set();
-            const characters = await fs.promises.readdir(this.directories.characters, { withFileTypes: true });
-            for (const file of characters) {
-                if (file.isFile() && path.parse(file.name).ext === '.png') {
-                    knownChatFolders.add(file.name.replace('.png', ''));
-                }
-            }
-            const chatFolders = await fs.promises.readdir(this.directories.chats, { withFileTypes: true });
-            for (const folder of chatFolders) {
-                if (folder.isDirectory() && !knownChatFolders.has(folder.name)) {
-                    const chatFiles = await fs.promises.readdir(path.join(this.directories.chats, folder.name), { withFileTypes: true });
-                    for (const file of chatFiles) {
-                        if (file.isFile() && path.parse(file.name).ext === '.jsonl') {
-                            result.push(path.join(this.directories.chats, folder.name, file.name));
-                        }
-                    }
-                }
-            }
-        } catch (error) {
-            console.error('[Data Maid] Error collecting character chats:', error);
-        }
-
-        return result;
-    }
-
-    /**
-     * Collects loose group chats from the provided directories.
-     * Group chat files are considered loose if they're not referenced by any group definition.
-     * @returns {Promise<string[]>} List of paths to loose group chats
-     */
-    async #collectGroupChats() {
-        const result = [];
-
-        try {
-            const groups = await fs.promises.readdir(this.directories.groups, { withFileTypes: true });
-            const knownGroupChats = new Set();
-            for (const file of groups) {
-                if (file.isFile() && path.parse(file.name).ext === '.json') {
-                    try {
-                        const pathToFile = path.join(this.directories.groups, file.name);
-                        const fileContent = await fs.promises.readFile(pathToFile, 'utf-8');
-                        const groupData = tryParse(fileContent);
-                        if (groupData?.chat_id) {
-                            knownGroupChats.add(groupData.chat_id);
-                        }
-                        if (Array.isArray(groupData?.chats)) {
-                            for (const chat of groupData.chats) {
-                                knownGroupChats.add(chat);
-                            }
-                        }
-                    } catch (error) {
-                        console.error(`[Data Maid] Error parsing group chat file ${file.name}:`, error);
-                    }
-                }
-            }
-            const groupChats = await fs.promises.readdir(this.directories.groupChats, { withFileTypes: true });
-            for (const file of groupChats) {
-                if (file.isFile() && path.parse(file.name).ext === '.jsonl') {
-                    if (!knownGroupChats.has(path.parse(file.name).name)) {
-                        result.push(path.join(this.directories.groupChats, file.name));
-                    }
-                }
-            }
-        } catch (error) {
-            console.error('[Data Maid] Error collecting group chats:', error);
         }
 
         return result;

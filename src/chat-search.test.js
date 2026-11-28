@@ -29,48 +29,44 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const chats = await ChatEngine.open(store, people);
         const t = cara.id;
         const [greeting] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg(false, 'Hello there!')], actor: { user: one.user } })).node_ids;
-        await chats.select({ tree: t, node_id: greeting, actor: one });
+        await chats.goTo({ tree: t, node_id: greeting, actor: one });
         const [u1, b1] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: greeting, contents: [msg(true, 'Hi Cara.'), msg(false, 'How are you?')], actor: one })).node_ids;
         const [b1b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: u1, contents: [msg(false, 'What brings you here?')], actor: one })).node_ids;
-        await chats.select({ tree: t, node_id: b1b, actor: one });
+        await chats.goTo({ tree: t, node_id: b1b, actor: one });
         const [u2] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: b1b, contents: [msg(true, 'Just visiting.')], actor: one })).node_ids;
-        await chats.select({ tree: t, node_id: b1, actor: two });
+        await chats.goTo({ tree: t, node_id: b1, actor: two });
         await chats.goTo({ tree: t, node_id: u1, actor: three });
         const morning = await chats.createBookmark({ tree: t, node_id: u2, name: 'Morning visit', mode: MODE.pinned, actor: one });
         await chats.createBookmark({ tree: t, node_id: b1, name: 'Evening walk', mode: MODE.pinned, actor: two });
 
-        assert.deepEqual((await chats.chatList({ tree: t, session: one.session, limit: 10 })).rows.map(r => r.name ?? r.session), [one.session, 'Morning visit', 'Evening walk']);
         assert.ok(morning.ok);
-        await chats.setCurrentChat({ tree: t, bookmark: morning.ok ? morning.bookmark : null, actor: one });
-        const names = async (/** @type {any} */ p) => (await chats.searchChatList({ tree: t, limit: 10, search: '', ...p })).rows.map(r => r.name ?? r.session);
-        assert.deepEqual((await chats.chatList({ tree: t, session: one.session, limit: 10 })).rows.map(r => r.name), ['Morning visit', 'Evening walk']);
-        const withThree = (await chats.chatList({ tree: t, session: three.session, limit: 10 })).rows;
-        assert.deepEqual(withThree.map(r => [r.session, r.name]), [[null, 'Morning visit'], [null, 'Evening walk'], [three.session, null]]);
-        assert.equal(withThree[0].last_mes, 'Just visiting.');
+        const names = async (/** @type {any} */ p) => (await chats.searchChatList({ tree: t, limit: 10, search: '', ...p })).rows.map(r => r.name);
+        const rows = (await chats.chatList({ tree: t, limit: 10 })).rows;
+        assert.deepEqual(rows.map(r => [r.kind, r.name, r.at]), [['at', 'Evening walk', b1], ['at', 'Morning visit', u2]], 'each place tabs are at, named by the bookmark there; the third tab followed the user\'s latest choice');
+        assert.equal(rows[1].last_mes, 'Just visiting.');
         const paged = [];
         let listAfter;
         for (;;) {
-            const page = await chats.chatList({ tree: t, session: three.session, limit: 1, after: listAfter });
-            paged.push(...page.rows.map(r => r.name ?? r.session));
+            const page = await chats.chatList({ tree: t, limit: 1, after: listAfter });
+            paged.push(...page.rows.map(r => r.name));
             if (!page.more) break;
-            listAfter = page.rows[page.rows.length - 1].position;
+            listAfter = page.next;
         }
-        assert.deepEqual(paged, ['Morning visit', 'Evening walk', three.session]);
+        assert.deepEqual(paged, ['Evening walk', 'Morning visit']);
 
-        const found = (/** @type {string} */ search, session = one.session) => names({ search, session });
+        const found = (/** @type {string} */ search) => names({ search });
         assert.deepEqual(await found('visiting'), ['Morning visit']);
         assert.deepEqual(await found('how'), ['Evening walk']);
-        assert.deepEqual(await found('hello'), ['Morning visit', 'Evening walk']);
-        assert.deepEqual(await found('hello', three.session), ['Morning visit', 'Evening walk', three.session]);
+        assert.deepEqual(await found('hello'), ['Evening walk', 'Morning visit']);
         assert.deepEqual(await found('ORNING'), ['Morning visit'], 'a name holds a part of a word');
         assert.deepEqual(await found('"how are"'), ['Evening walk']);
         assert.deepEqual(await found('"are how"'), []);
         assert.deepEqual(await found('brings how'), [], 'every word on one path');
-        const first = await chats.searchChatList({ tree: t, search: 'hello', session: one.session, limit: 1 });
+        const first = await chats.searchChatList({ tree: t, search: 'hello', limit: 1 });
         assert.equal(first.more, true);
         assert.equal(first.exact, true);
-        const rest = await chats.searchChatList({ tree: t, search: 'hello', session: one.session, limit: 1, after: first.next });
-        assert.deepEqual([...first.rows, ...rest.rows].map(r => r.name), ['Morning visit', 'Evening walk']);
+        const rest = await chats.searchChatList({ tree: t, search: 'hello', limit: 1, after: first.next });
+        assert.deepEqual([...first.rows, ...rest.rows].map(r => r.name), ['Evening walk', 'Morning visit']);
 
         await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: u2, content: msg(true, 'Just wandering.') }], actor: one });
         assert.deepEqual(await found('wandering'), ['Morning visit']);
@@ -78,8 +74,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         assert.deepEqual(await found('wande'), ['Morning visit'], 'a part of a word, by the scan');
         assert.deepEqual(await found('WANDE'), ['Morning visit']);
-        assert.deepEqual(await found('ello'), ['Morning visit', 'Evening walk'], 'a message on both paths');
-        assert.deepEqual(await found('ello', three.session), ['Morning visit', 'Evening walk', three.session]);
+        assert.deepEqual(await found('ello'), ['Evening walk', 'Morning visit'], 'a message on both paths');
         assert.deepEqual(await found('wande x'), [], 'the whole query is one substring');
         assert.deepEqual(await found('just wande'), ['Morning visit'], 'a substring across words');
         assert.deepEqual(await found('"just wande"'), ['Morning visit'], 'a closed phrase without its quotes');
@@ -87,19 +82,19 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await found('-wande'), ['Morning visit'], 'a leading dash dropped');
         assert.deepEqual(await found('wandering'), ['Morning visit']);
         assert.deepEqual(await found('walk'), ['Evening walk'], 'a name match');
-        const mixed = await names({ search: 'o', session: one.session });
+        const mixed = await names({ search: 'o' });
         assert.equal(new Set(mixed).size, mixed.length, 'index, name and scan matches of one item are listed once');
-        const firstPage = await chats.searchChatList({ tree: t, search: 'ello', session: one.session, limit: 1 });
-        assert.deepEqual(firstPage.rows.map(r => r.name), ['Morning visit', 'Evening walk']);
-        const laterPage = await chats.searchChatList({ tree: t, search: 'ello', session: one.session, limit: 10, after: '99999999999999999:99999999999' });
+        const firstPage = await chats.searchChatList({ tree: t, search: 'ello', limit: 1 });
+        assert.deepEqual(firstPage.rows.map(r => r.name), ['Evening walk', 'Morning visit']);
+        const laterPage = await chats.searchChatList({ tree: t, search: 'ello', limit: 10, after: '1:0:0' });
         assert.deepEqual(laterPage.rows, []);
-        const cappedList = await chats.searchChatList({ tree: t, search: 'wande', session: one.session, limit: 10, scanBytes: 0 });
+        const cappedList = await chats.searchChatList({ tree: t, search: 'wande', limit: 10, scanBytes: 0 });
         assert.equal(cappedList.exact, false);
         assert.ok(cappedList.scanCursor);
         const listed = cappedList.rows.map(r => r.name);
         let listCursor = cappedList.scanCursor;
         for (let i = 0; listCursor && i < 20; i++) {
-            const next = await chats.searchChatList({ tree: t, search: 'wande', session: one.session, limit: 10, scanBytes: 0, scanCursor: listCursor });
+            const next = await chats.searchChatList({ tree: t, search: 'wande', limit: 10, scanBytes: 0, scanCursor: listCursor });
             listed.push(...next.rows.map(r => r.name));
             listCursor = next.scanCursor;
             assert.equal(next.exact, listCursor === undefined);
@@ -108,29 +103,12 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual([...new Set(listed)], ['Morning visit']);
         await assert.rejects(chats.searchChatList({ tree: t, search: 'x', limit: 1, scanCursor: 'nope' }), /invalid scan cursor/);
 
-        await chats.newChat({ tree: t, actor: one });
-        await chats.setCurrentChat({ tree: t, bookmark: null, actor: one });
-        const fresh = (await chats.chatList({ tree: t, session: one.session, limit: 10 })).rows;
-        assert.deepEqual(fresh.map(r => [r.session, r.name, r.at]), [[one.session, null, null], [null, 'Morning visit', u2], [null, 'Evening walk', b1]]);
-        const now = chats.now;
-        chats.now = () => Date.now() + 60_000;
+        await chats.goTo({ tree: t, node_id: null, actor: one });
+        const fresh = (await chats.chatList({ tree: t, limit: 10 })).rows;
+        assert.deepEqual(fresh.map(r => [r.kind, r.name, r.at]), [['group', 'Morning visit', u2], ['at', 'Evening walk', b1]], 'the line the tab left is listed');
         await chats.createBookmark({ tree: t, node_id: null, name: 'Blank', actor: two });
-        chats.now = now;
-        const withBlank = (await chats.chatList({ tree: t, session: one.session, limit: 10 })).rows.map(r => r.name ?? r.session);
-        assert.deepEqual(withBlank, ['Blank', one.session, 'Morning visit', 'Evening walk']);
-
-        await chats.nameSession({ session: two.session, name: 'Evening walk', actor: two });
-        const named = (/** @type {string} */ name) => chats.sessionNamed(name);
-        assert.equal(await named('Evening walk'), two.session);
-        assert.equal(await named('evening walk'), null);
-        assert.deepEqual(await chats.nameSession({ session: one.session, name: '!!!', actor: one }), { ok: true, name: '!!!' });
-        assert.equal(await named('!!!'), one.session);
-        assert.deepEqual(await chats.nameSession({ session: one.session, name: 'Evening walk', actor: { ...one, user: 'someone else' } }), { ok: true, name: 'Evening walk' });
-        assert.equal(await named('Evening walk'), null);
-        assert.equal(await named('!!!'), null);
-        assert.deepEqual(await chats.nameSession({ session: two.session, name: 'Dawn', actor: one }), { ok: true, name: 'Dawn' });
-        assert.equal(await named('Evening walk'), one.session);
-        assert.equal(await named('Dawn'), two.session);
+        const withBlank = (await chats.chatList({ tree: t, limit: 10 })).rows.map(r => [r.kind, r.name, r.at]);
+        assert.deepEqual(withBlank, [['bookmark', 'Blank', null], ['group', 'Morning visit', u2], ['at', 'Evening walk', b1]]);
         await store.close();
     });
 }

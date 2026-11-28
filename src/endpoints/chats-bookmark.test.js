@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { router: chatsRouter } = await import('./chats.js');
 const { newSessionKey } = await import('../chat-engine.js');
 const { SESSION_HEADER } = await import('../request-session.js');
-const { convertedUser, writeLibraryCard, sessionPath, treeOf, namedChat, chatNamed } = await import('../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, sessionPath, treeOf, namedChat } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chats-bookmark-test-');
 const { directories } = user;
@@ -92,7 +92,7 @@ test('creates a bookmark naming the message with the chat\'s metadata', async ()
     await writeCharacter(avatar, 'Dee');
     const messages = await chatWith(avatar, 'Main');
     const { status, data } = await postJson('/api/chats/bookmark', {
-        avatar_url: avatar, node_id: messages[2].node_id, label: 'Before the storm', from: 'Main',
+        avatar_url: avatar, node_id: messages[2].node_id, label: 'Before the storm',
     });
     assert.equal(status, 200);
     assert.equal(data.label, 'Before the storm');
@@ -106,89 +106,63 @@ test('opens a branch under a free name in the same response', async () => {
     await writeCharacter(avatar, 'Eve');
     const messages = await chatWith(avatar, 'Story');
     const first = await postJson('/api/chats/bookmark', {
-        avatar_url: avatar, node_id: messages[1].node_id, label: 'Story', unique: true, from: 'Story', open: true,
+        avatar_url: avatar, node_id: messages[1].node_id, label: 'Story', unique: true, open: true,
     }, { [SESSION_HEADER]: messages.tab });
     assert.equal(first.status, 200);
     assert.equal(first.data.label, 'Story (2)');
-    assert.equal(first.data.id, 'Story (2)');
-    assert.ok(await bookmarkAt({ avatar }, messages[1].node_id, first.data.id));
-    assert.equal(first.data.opened.chat, first.data.id);
-    assert.deepEqual(first.data.opened.messages.map(m => m.mes), ['One.', 'Two.']);
-    assert.equal(first.data.opened.chat_metadata.note_prompt, undefined);
+    assert.ok(await bookmarkAt({ avatar }, messages[1].node_id, first.data.label));
+    assert.deepEqual(first.data.opened.messages.map(m => m.mes), ['One.', 'Two.', 'Three.'], 'the tab went to the message, and shows the line under it');
 
     const forked = await postJson('/api/chats/bookmark', {
-        avatar_url: avatar, node_id: messages[2].node_id, label: 'Story', unique: true, from: 'Story', also_node_id: messages[0].node_id,
+        avatar_url: avatar, node_id: messages[2].node_id, label: 'Story', unique: true, also_node_id: messages[0].node_id,
     }, { [SESSION_HEADER]: messages.tab });
     assert.equal(forked.data.label, 'Story (3)');
-    assert.equal((await bookmarkAt({ avatar }, messages[2].node_id, forked.data.id))?.name, 'Story (3)');
+    assert.equal((await bookmarkAt({ avatar }, messages[2].node_id, forked.data.label))?.name, 'Story (3)');
 });
 
-test('names an unlabelled branch after the chat, never an id', async () => {
+test('names an unlabelled branch after the character, never an id', async () => {
     const avatar = 'eli.png';
     await writeCharacter(avatar, 'Eli');
     const messages = await chatWith(avatar, 'Saga');
     const headers = { [SESSION_HEADER]: messages.tab };
-    const conversation = (await postJson('/api/chats/open', { avatar_url: avatar }, headers)).data.chat;
-    assert.match(conversation, /^Eli - \d{4}-\d{2}-\d{2}@\d{2}h\d{2}m\d{2}s\d{3}ms$/);
     const first = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[1].node_id, open: true }, headers);
     assert.equal(first.status, 200);
-    assert.equal(first.data.label, `${conversation} - Branch #1`);
-    assert.equal(first.data.opened.chat, first.data.label);
+    assert.equal(first.data.label, 'Eli - Branch #1');
     const second = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id }, headers);
-    assert.equal(second.data.label, `${conversation} - Branch #2`);
-    const fresh = (await postJson('/api/chats/new', { avatar_url: avatar, chat: '' }, headers)).data.chat;
-    assert.match(fresh, /^Eli - \d{4}-/);
-    assert.notEqual(fresh, conversation);
-    const third = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[0].node_id }, headers);
-    assert.equal(third.data.label, `${fresh} - Branch #1`);
+    assert.equal(second.data.label, 'Eli - Branch #2');
 });
 
 test('keeps a message\'s own metadata', async () => {
     const avatar = 'fay.png';
     await writeCharacter(avatar, 'Fay');
     const messages = await chatWith(avatar, 'Main');
-    await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, label: 'Mine', from: 'Main' });
+    await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, label: 'Mine' });
     await user.store.chats.goTo({ tree: await treeOf(user.store, { avatar }), node_id: messages[2].node_id, actor: { user: 'u', session: messages.tab } });
     await postJson('/api/chats/metadata', { avatar_url: avatar, set: { note_prompt: 'Its own.' } }, { [SESSION_HEADER]: messages.tab });
-    await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, label: 'Renamed', from: 'Main' });
+    await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, label: 'Renamed' });
     assert.equal((await bookmarkAt({ avatar }, messages[2].node_id, 'Renamed'))?.metadata.note_prompt, 'Its own.');
 });
 
-test('lists a group\'s bookmark among its chats', async () => {
-    const groupId = String(Date.now());
-    await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
-    const tab = newSessionKey();
-    await postJson('/api/chats/group/save', {
-        id: 'Crew chat', group_id: groupId,
-        chat: [{ chat_metadata: { note_prompt: 'Aye.' } }, { name: 'Rex', is_user: false, mes: 'Ahoy.', send_date: 'x', extra: {} }],
-    }, { [SESSION_HEADER]: tab });
-    const node = (await sessionPath(user.store, { group: groupId }, tab))[0].node_id;
-    const { status, data } = await postJson('/api/chats/bookmark', { group_id: groupId, node_id: node, label: 'Crew chat', unique: true, from: 'Crew chat' }, { [SESSION_HEADER]: tab });
-    assert.equal(status, 200);
-    assert.equal(data.label, 'Crew chat (2)');
-    assert.equal(data.id, 'Crew chat (2)');
-    assert.ok(data.chats.includes(data.id));
-});
-
-test('resolves a chat only by its unique name', async () => {
+test('names a row by its bookmark, or bookmarks its message', async () => {
     const avatar = 'hal.png';
     await writeCharacter(avatar, 'Hal');
     const messages = await chatWith(avatar, 'Main');
-    const messagesOf = async name => (await chatNamed(user.store, { avatar }, name, newSessionKey()))?.map(m => m.mes);
     const one = (await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[1].node_id, label: 'Twice' })).data;
     const two = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, label: 'Twice' });
     assert.deepEqual([two.status, two.data], [409, { ok: false, reason: 'name taken' }]);
-    assert.equal(one.id, 'Twice');
-    assert.deepEqual(await messagesOf('Twice'), ['One.', 'Two.']);
-    assert.equal(await messagesOf(messages[1].node_id), undefined);
-    const [b] = (await user.store.chats.bookmarks({ tree: await treeOf(user.store, { avatar }), limit: 500 })).rows.filter(r => r.name === 'Twice');
-    assert.equal(await messagesOf(`b${b.id}`), undefined);
+    assert.equal(one.label, 'Twice');
 
-    assert.equal((await postJson('/api/chats/rename', { avatar_url: avatar, original_file: 'Twice.jsonl', renamed_file: 'Main.jsonl' })).status, 400);
-    const renamed = await postJson('/api/chats/rename', { avatar_url: avatar, original_file: 'Twice.jsonl', renamed_file: 'Once.jsonl' });
-    assert.deepEqual(renamed.data, { ok: true, sanitizedFileName: 'Once', label: 'Once' });
-    assert.deepEqual(await messagesOf('Once'), ['One.', 'Two.']);
-    assert.equal(await messagesOf('Twice'), undefined);
+    assert.equal((await postJson('/api/chats/rename', { avatar_url: avatar, bookmark: one.bookmark, name: 'Main' })).status, 409, 'the tree has a bookmark named so');
+    const renamed = await postJson('/api/chats/rename', { avatar_url: avatar, bookmark: one.bookmark, name: 'Once' });
+    assert.deepEqual(renamed.data, { ok: true, label: 'Once' });
+    assert.ok(await bookmarkAt({ avatar }, messages[1].node_id, 'Once'));
+    const again = await postJson('/api/chats/rename', { avatar_url: avatar, node_id: messages[1].node_id, name: 'Still once' });
+    assert.deepEqual(again.data, { ok: true, label: 'Still once' }, 'a message with a bookmark keeps it');
+    const tree = await treeOf(user.store, { avatar });
+    const before = (await user.store.chats.bookmarks({ tree, limit: 500 })).rows.length;
+    const named = await postJson('/api/chats/rename', { avatar_url: avatar, node_id: messages[0].node_id, name: 'First' });
+    assert.equal(named.data.ok, true);
+    assert.equal((await user.store.chats.bookmarks({ tree, limit: 500 })).rows.length, before + 1, 'naming a message with none bookmarks it');
 });
 
 test('stores and bookmarks an unstored greeting in one request', async () => {

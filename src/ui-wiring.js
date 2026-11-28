@@ -653,14 +653,15 @@ const historyMessageOf = m => ({
 const recentHistory = recentHistoryArea({
     async entries(context, of, before, limit) {
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        let chat = null;
+        let tree = null;
         if (of === 'chat') {
             if (!context.chat) return null;
-            chat = { tree: BigInt(context.chat.tree), actor: { user: context.user.handle, session: context.session } };
+            tree = BigInt(context.chat.tree);
         }
-        const page = await store.chats.recentHistory({ of: chat, before, limit });
+        const page = await store.chats.recentHistory({ tree, before, limit });
         const trees = [...new Set(page.entries.map(e => e.tree))];
         const keys = await store.lib.store.libraryKeys(trees);
+        const names = await store.people.owners(trees);
         /** @type {Map<bigint, import('@st/protocol').ChatOwner>} */
         const owners = new Map();
         trees.forEach((tree, i) => {
@@ -672,11 +673,10 @@ const recentHistory = recentHistoryArea({
         for (const e of page.entries) {
             const owner = owners.get(e.tree);
             if (!owner) continue;
-            const chatKey = `${e.tree}:${e.chat.bookmark ?? `s${e.chat.session}`}`;
             entries.push({
-                id: e.group ?? `at:${chatKey}`,
+                id: e.group ?? `at:${e.message.node_id}`,
                 group: e.group,
-                chat: { owner, name: e.chat.name },
+                chat: { owner, name: names.get(e.tree)?.name ?? '' },
                 message: historyMessageOf(e.message),
                 split: e.split === null ? null : e.split.number === null ? { start: true } : { number: e.split.number },
                 leaves: e.leaves,

@@ -48,7 +48,7 @@ import { FIELD, HASH, TYPE } from '../library-engine.js';
 import { convertedFileKey } from '../library-codes.js';
 import { avatarFile, avatarImage, avatarPathOf, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
-import { chatNamesOf, compatChatIdOf, compatChatIds, droppedOf, moveToChatNamed } from '../chat-request.js';
+import { droppedOf } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
 import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { SWIPES_VIEWS, pageNameStyles, ui, uiUser } from '../ui-wiring.js';
@@ -440,7 +440,6 @@ export async function characterObjects(request, avatars, { shallow }) {
     const present = /** @type {import('../library-engine.js').StoredEntity[]} */ (entities.filter(e => e !== null));
     const tagKeys = new Map((await lib.tagKeys(present)).map((k, i) => [present[i].id, k]));
     const stats = await lib.chatStats(present.map(e => e.id));
-    const chats = await compatChatIds(store, request, present.map(e => e.id));
     return Promise.all(entities.map(async e => {
         if (!e) return null;
         const card = await lib.assembled(e);
@@ -458,7 +457,6 @@ export async function characterObjects(request, avatars, { shallow }) {
         character.data_size = e.dataSize ?? calculateDataSize(character.data);
         character.fav = e.fav;
         setAtPath(character, 'data.extensions.fav', e.fav);
-        character.chat = chats.get(e.id);
         character.tag_ids = tagKeys.get(e.id) ?? [];
         const allow = e.values.find(v => v.field === FIELD.allow_global_styles);
         if (allow?.json !== undefined) character.allow_global_styles = !!JSON.parse(allow.json);
@@ -969,12 +967,10 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
     }
 
     const favRequested = update.fav !== undefined || update.data?.extensions?.fav !== undefined;
-    const chatRequested = update.chat !== undefined;
 
     character = deepMerge(character, update);
     processUnsetSentinels(character, update);
     const requestedFav = normalizeFav(character.fav ?? character.data?.extensions?.fav);
-    const requestedChat = character.chat;
     omitFavField(character);
     omitChatField(character);
 
@@ -988,9 +984,6 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
     await writeCharacter(request, avatar, JSON.stringify(character), { image, crop });
     if (favRequested) {
         await (await requestStore(request)).lib.setFav(TYPE.character, avatar, requestedFav);
-    }
-    if (chatRequested && response && typeof requestedChat === 'string' && requestedChat !== '') {
-        await moveToChatNamed(request, response, { avatar }, requestedChat);
     }
 
     let hashes;
@@ -1501,24 +1494,6 @@ router.post('/fav', getFileNameValidationFunction('avatar'), async function (req
     }
 });
 
-router.post('/chat', getFileNameValidationFunction('avatar'), async function (request, response) {
-    try {
-        const { avatar, chat } = request.body ?? {};
-        if (typeof avatar !== 'string' || !avatar) {
-            return response.status(400).send({ error: true, reason: 'avatar-required' });
-        }
-        if (chat !== null && typeof chat !== 'string') {
-            return response.status(400).send({ error: true, reason: 'chat-required' });
-        }
-        const opened = await moveToChatNamed(request, response, { avatar }, chat);
-        if (!opened) return response.status(404).send({ error: true, reason: 'not-tracked' });
-        return response.send({ chat: await compatChatIdOf(opened) });
-    } catch (err) {
-        console.error('[characters/chat] Failed to move to the chat:', err);
-        return response.status(500).send({ error: true });
-    }
-});
-
 router.post('/allow-global-styles', async function (request, response) {
     try {
         const { avatar, allowed, bulk } = request.body ?? {};
@@ -1551,7 +1526,7 @@ router.post('/allow-global-styles', async function (request, response) {
  * @param {import('express').Request} request
  * @param {string} avatarUrl
  * @param {boolean} deleteChats
- * @returns {Promise<{ok: true, chats: string[]}|{ok: false, status: number}>}
+ * @returns {Promise<{ok: true, dropped: any}|{ok: false, status: number}>}
  */
 async function deleteOneCharacter(request, avatarUrl, deleteChats) {
     if (avatarUrl !== sanitize(avatarUrl)) {
@@ -1562,7 +1537,6 @@ async function deleteOneCharacter(request, avatarUrl, deleteChats) {
     const e = await store.lib.entity(TYPE.character, avatarUrl);
     if (!e) return { ok: false, status: 400 };
 
-    const chats = deleteChats ? await chatNamesOf(store, e.id) : [];
     /** @type {any} */
     let dropped = null;
     try {
@@ -1578,7 +1552,7 @@ async function deleteOneCharacter(request, avatarUrl, deleteChats) {
         return { ok: false, status: 500 };
     }
     await inAvatarLane(store.lib, avatarUrl, async () => fs.rmSync(avatarFile(request.user.directories, avatarUrl), { force: true }));
-    return { ok: true, chats, dropped };
+    return { ok: true, dropped };
 }
 
 router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async function (request, response) {
@@ -1596,7 +1570,7 @@ router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async 
                 continue;
             }
             const result = await deleteOneCharacter(request, avatarUrl, deleteChats);
-            results.push(result.ok ? { avatar_url: avatarUrl, ok: true, chats: result.chats, ...(result.dropped ? { dropped: result.dropped } : {}) } : { avatar_url: avatarUrl, ok: false });
+            results.push(result.ok ? { avatar_url: avatarUrl, ok: true, ...(result.dropped ? { dropped: result.dropped } : {}) } : { avatar_url: avatarUrl, ok: false });
         }
         return response.send({ results });
     }
@@ -1997,8 +1971,6 @@ async function runQuery(request, body, { compat = true } = {}) {
     const listed = /** @type {{ id: string, isGroup?: boolean, type?: string }[]} */ ((includeHashes ? result.hashRows : result.rows) ?? []);
     const keys = listed.map(r => ({ key: r.id, group: includeHashes ? !!r.isGroup : r.type === 'group' }));
     const ids = compat ? await Promise.all(keys.map(async k => (await lib.ids(k.group ? TYPE.group : TYPE.character, [k.key]))[0])) : keys.map(() => null);
-    const chats = await compatChatIds(store, request, /** @type {bigint[]} */ (ids.filter(id => id !== null)));
-    const chatOf = (/** @type {number} */ i) => (ids[i] === null ? null : chats.get(/** @type {bigint} */ (ids[i])) ?? null);
     const extra = leadEndsPage
         ? (lead.cursor === undefined ? {} : { cursor: lead.cursor })
         : {
@@ -2018,7 +1990,7 @@ async function runQuery(request, body, { compat = true } = {}) {
     if (includeHashes) {
         const hashRows = /** @type {any[]} */ (result.hashRows ?? []).map((r, i) => {
             const group = r.isGroup ? groups.get(r.id) : undefined;
-            return { ...r, chat: chatOf(i), ...(group ? groupDigests(group) : {}) };
+            return { ...r, ...(group ? groupDigests(group) : {}) };
         });
         /** @type {object[] | undefined} */
         let favHashRows;
@@ -2042,9 +2014,8 @@ async function runQuery(request, body, { compat = true } = {}) {
     const payload = { seq, token, ...extra, ...(nameStyles ? { nameStyles } : {}) };
     if (includeRows) {
         const rows = /** @type {any[]} */ (result.rows ?? []).map((r, i) => {
-            const group = r.type === 'group' ? groups.get(r.id) : undefined;
             const thing = ids[i] === null ? {} : { thing: String(ids[i]) };
-            const item = r.type === 'group' ? { ...r.item, chat_id: group?.chat_id ?? chatOf(i), chats: group?.chats ?? [], ...thing } : { ...r.item, chat: chatOf(i), ...thing };
+            const item = { ...r.item, ...thing };
             return { type: r.type, item };
         });
         payload.rows = includeGroups ? [...leadRows.map(item => ({ type: 'folder', item })), ...rows] : rows.map(r => r.item);
@@ -2404,10 +2375,10 @@ router.get('/changes/stream', async function (request, response) {
 
 const SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TAB_TOKEN = /^[0-9A-Za-z_-]{8,64}$/;
-const SWIPE_CHANGES = new Set(['messageAppend', 'messageParent', 'messagePlace', 'subtreeDelete', 'textEdit', 'textValue', 'jsonValue', 'valueDelete', 'greetingChoice', 'pointerMove', 'pointerRoot', 'historyStep', 'currentChat']);
+const SWIPE_CHANGES = new Set(['messageAppend', 'messageParent', 'messagePlace', 'subtreeDelete', 'textEdit', 'textValue', 'jsonValue', 'valueDelete', 'greetingChoice', 'pointerMove', 'pointerRoot', 'historyStep']);
 const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
-const CHAT_MOVES = new Set([...STATE_KINDS, 'pointerMove', 'pointerRoot', 'historyStep', 'currentChat']);
-const SESSION_KINDS = new Set(['pointerMove', 'pointerRoot', 'historyStep', 'sessionFork', 'messageAppend', 'currentChat']);
+const CHAT_MOVES = new Set([...STATE_KINDS, 'pointerMove', 'pointerRoot', 'historyStep']);
+const SESSION_KINDS = new Set(['pointerMove', 'pointerRoot', 'historyStep', 'sessionFork', 'messageAppend']);
 
 /**
  * @param {import('express').Request} request
@@ -2436,16 +2407,6 @@ async function tabStreamSession(request, store, send) {
     };
     send({ type: 'session', session, held: claim.held, position: claim.held ? null : await chats.sessionPosition(session) });
     if (claim.held) return null;
-    if (claim.reused) {
-        for await (const page of chats.currentChats(session)) {
-            const rows = [];
-            for (const c of page) {
-                const tree = await ownerOf(c.tree);
-                if (tree) rows.push({ tree, bookmark: c.bookmark });
-            }
-            if (rows.length) send({ type: 'session-chats', chats: rows });
-        }
-    }
     /** @type {bigint | null} */
     let sid = await chats.sessionId(session);
     /** @type {{ chatAt: string, hash: number } | null} */
@@ -2508,17 +2469,7 @@ async function tabStreamSession(request, store, send) {
             if (!ours.length) return;
             sid ??= await chats.sessionId(session);
             if (sid === null) return;
-            let moved = false;
-            for (const r of ours) {
-                if (r.session !== sid) continue;
-                if (r.kind !== 'currentChat') {
-                    moved = true;
-                    continue;
-                }
-                const tree = await ownerOf(r.tree);
-                if (tree) send({ type: 'current-chat', tree, bookmark: r.bookmark === undefined ? null : String(r.bookmark) });
-            }
-            if (moved) send({ type: 'session-position', position: await chats.sessionPosition(session) });
+            if (ours.some(r => r.session === sid)) send({ type: 'session-position', position: await chats.sessionPosition(session) });
         },
         release: claim.release,
     };
@@ -2590,26 +2541,19 @@ router.post('/chats', requireSessionHeader, validateAvatarUrlMiddleware, async f
         const store = await requestStore(request);
         const [tree] = await store.people.trees([{ avatar: request.body.avatar_url }]);
         if (tree === null || tree === undefined) return response.send([]);
-        const session = await requestSession(store.chats, request, tree);
         const rows = [];
         /** @type {string | undefined} */
         let after;
         for (;;) {
-            const page = await store.chats.chatList({ tree, session: session.reader().session ?? undefined, after, limit: CHATS_PAGE, withMetadata: request.body.metadata === true });
+            const page = await store.chats.chatList({ tree, after, limit: CHATS_PAGE, withMetadata: request.body.metadata === true });
             rows.push(...page.rows);
-            if (!page.more || page.rows.length === 0) break;
-            after = page.rows[page.rows.length - 1].position;
+            if (!page.more || page.next === undefined) break;
+            after = page.next;
         }
-        const ids = await store.chats.chatIdsOf(tree, rows);
-        const named = rows.map((r, i) => ({ ...r, file_id: ids[i] }));
-        if (request.body.simple) {
-            return response.send(named.map(r => ({ file_name: `${r.file_id}.jsonl`, file_id: r.file_id, label: r.name ?? null })));
-        }
-        return response.send(named.map(r => ({
+        return response.send(rows.map(r => ({
             node_id: r.at,
-            file_name: `${r.file_id}.jsonl`,
-            label: r.name ?? null,
-            file_size: 0,
+            label: r.name,
+            bookmark: r.bookmark,
             chat_items: r.message_count,
             mes: r.last_mes || '[No messages]',
             last_mes: r.last_activity,

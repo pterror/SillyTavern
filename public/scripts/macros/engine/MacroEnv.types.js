@@ -59,7 +59,6 @@
  * @typedef {Object} MacroEnvState
  * @property {MacroChatMessage[]} [chat]
  * @property {Record<string, any>} [chatMetadata]
- * @property {string} [chatId]
  * @property {{ local: MacroVariableScope, global: MacroVariableScope }} [variables]
  * @property {string} [input]
  * @property {number|null} [firstDisplayedMessageId]

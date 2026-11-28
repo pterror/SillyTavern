@@ -27,7 +27,6 @@ export const event_types = {
     CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
     CHAT_DELETED: 'chat_deleted',
     CHAT_RENAMED: 'chat_renamed',
-    GROUP_CHAT_DELETED: 'group_chat_deleted',
     // TODO: Naming convention is inconsistent with other events
     CHARACTER_DELETED: 'characterDeleted',
     ONLINE_STATUS_CHANGED: 'online_status_changed',

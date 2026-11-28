@@ -59,7 +59,6 @@ import {
     saveMetadata,
     deactivateSendButtons,
     activateSendButtons,
-    getCurrentChatId,
     setCharacterSettingsOverrides,
     setExternalAbortController,
     baseChatReplace,
@@ -80,7 +79,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { groupTagFilterUi, groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, inlineTagView, applyTagsOnCharacterSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
-import { _setCurrentTarget, takeFirstMessageSwipes } from './chat-store.js';
+import { _setChatIntegrity, takeFirstMessageSwipes } from './chat-store.js';
 import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filters.js';
 import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
@@ -88,7 +87,6 @@ import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { drawName, setNameStyles } from './names.js';
 import { CANDIDATE_NAME_STYLES } from './name-scopes.js';
-import { chatBoxLeft, openingChatBox } from './chat-box.js';
 
 export {
     selected_group,
@@ -267,16 +265,7 @@ async function regenerateGroup() {
 
     while (chat.length > 0) {
         const lastMes = chat[chat.length - 1];
-        const this_generationId = lastMes.extra?.gen_id;
-
-        // for new generations after the update
-        if ((generationId && this_generationId) && generationId !== this_generationId) {
-            break;
-        } else if (lastMes.is_user || lastMes.is_system) {
-            // legacy for generations before the update
-            break;
-        }
-
+        if (lastMes.is_user || lastMes.is_system || lastMes.extra?.gen_id !== generationId) break;
         await dropLastMessage();
     }
 
@@ -287,36 +276,12 @@ async function regenerateGroup() {
 
 /**
  * Resolves a group member entry to its character among the characters the page holds, by avatar. A miss means
- * "not cached", not "does not exist" - see `characterRepository.exists()` for that, and `findLegacyMemberByName()`
- * for an entry stored by display name.
+ * "not cached", not "does not exist" - see `characterRepository.exists()` for that.
  * @param {string} member Group member entry (usually an avatar, occasionally a legacy name)
  * @returns {Character|undefined}
  */
 function findGroupMemberCharacter(member) {
     return charactersStore.get(member);
-}
-
-/**
- * Resolves a legacy group member entry, stored by display name rather than avatar, by asking the server for the
- * character with exactly that name. Throws when the server can't answer, so a caller never reads "couldn't ask"
- * as "no such character".
- * @param {string} name
- * @returns {Promise<Character|null>}
- */
-async function findLegacyMemberByName(name) {
-    const response = await fetch('/api/characters/find', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name, allowAvatar: false, insensitive: false }),
-    });
-    if (!response.ok) {
-        throw new Error(`/api/characters/find failed with ${response.status}`);
-    }
-    const { ids } = await response.json();
-    if (!Array.isArray(ids) || ids.length === 0) {
-        return null;
-    }
-    return (await characterRepository.get(ids[0])) ?? null;
 }
 
 /**
@@ -335,15 +300,6 @@ async function resolveGroupMembers(members) {
     }
 
     const fetched = toFetch.length > 0 ? await characterRepository.getMany(toFetch) : new Map();
-    for (const member of toFetch) {
-        if (fetched.has(member)) continue;
-        try {
-            const byName = await findLegacyMemberByName(member);
-            if (byName) fetched.set(member, byName);
-        } catch (error) {
-            console.warn('Could not look up group member by name:', member, error);
-        }
-    }
 
     /** @type {Character[]} */
     const resolved = [];
@@ -424,23 +380,9 @@ export async function validateGroup(group) {
         existsResult = null;
     }
 
-    /** @type {Set<string>} */
-    const foundByName = new Set();
-    if (existsResult !== null) {
-        try {
-            for (const member of needsExistenceCheck) {
-                if (existsResult[member]) continue;
-                if (await findLegacyMemberByName(member)) foundByName.add(member);
-            }
-        } catch (error) {
-            console.warn('Group member lookup by name failed; leaving group members unchanged', group.id, error);
-            existsResult = null;
-        }
-    }
-
     const missing = existsResult === null
         ? []
-        : membersArray.filter(member => !findGroupMemberCharacter(member) && !existsResult[member] && !foundByName.has(member));
+        : membersArray.filter(member => !findGroupMemberCharacter(member) && !existsResult[member]);
     missingGroupMembers.set(group.id, new Set(missing));
     if (missing.length) {
         toastr.warning(t`These members of the group can't be found as characters: ${missing.join(', ')}. They stay in the group; remove them from its member list if they are gone.`,
@@ -449,22 +391,13 @@ export async function validateGroup(group) {
 }
 
 /**
- * Upstream's: loads the group's chat named by its `chat_id` (when that exists; otherwise the one the server
- * resolves). Doesn't change which chat is the group's current one.
- * @param {string} groupId - The ID of the group to load chat messages for.
- * @param {boolean} reload - Whether to reload the group chat after loading.
- * @returns {Promise<void>} A promise that resolves when the chat messages have been loaded.
- */
-export async function getGroupChat(groupId, reload = false) {
-    await openGroupConversation(groupId, { chat: groupsStore.get(groupId)?.chat_id ?? null, reload });
-}
-
-/**
+ * Opens the group's chat where the tab is in its tree; with `goTo`, after the tab goes to that message (null: the
+ * tree's opening).
  * @param {string} groupId
- * @param {{ chat?: string|null, makeCurrent?: boolean, reload?: boolean, opened?: import('../script.js').OpenedChat|null }} [options]
+ * @param {{ goTo?: string|null, reload?: boolean, opened?: import('../script.js').OpenedChat|null }} [options]
  * @returns {Promise<void>}
  */
-async function openGroupConversation(groupId, { chat: requested = null, makeCurrent = false, reload = false, opened = null } = {}) {
+export async function openGroupConversation(groupId, { goTo, reload = false, opened = null } = {}) {
     const group = groupsStore.get(groupId);
     if (!group) {
         console.warn('Group not found', groupId);
@@ -477,13 +410,13 @@ async function openGroupConversation(groupId, { chat: requested = null, makeCurr
     /** @type {import('../script.js').OpenedChat} */
     let openedChat;
     try {
-        openedChat = opened ?? await requestChatOpen({ group_id: groupId, chat: requested, make_current: makeCurrent });
+        openedChat = opened ?? await requestChatOpen({ group_id: groupId, ...(goTo === undefined ? {} : { go_to: goTo }) });
     } catch (error) {
         console.error('Could not open the group chat:', error);
         toastr.error(t`The chat could not be opened. Check the server connection and try again.`, t`Chat not opened`);
         return;
     }
-    groupsStore.update(group.id, { chat_id: openedChat.chat, chats: openedChat.chats ?? group.chats, date_last_chat: openedChat.date_last_chat ?? group.date_last_chat });
+    groupsStore.update(group.id, { date_last_chat: openedChat.date_last_chat ?? group.date_last_chat });
 
     const data = Array.isArray(openedChat.messages) ? openedChat.messages : [];
     const metadata = openedChat.chat_metadata ?? {};
@@ -505,7 +438,7 @@ async function openGroupConversation(groupId, { chat: requested = null, makeCurr
         select_group_chats(groupId, true);
     }
 
-    await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+    await eventSource.emit(event_types.CHAT_CHANGED);
 }
 
 /**
@@ -1124,19 +1057,11 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
  * @returns {Promise<void>} Promise that resolves when the group is deleted
  */
 async function deleteGroup(id) {
-    const group = groupsStore.get(id);
-
     const response = await fetch('/api/groups/delete', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ id: id }),
     });
-
-    if (group && Array.isArray(group.chats)) {
-        for (const chatId of group.chats) {
-            await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
-        }
-    }
 
     if (response.ok) {
         await clearChat();
@@ -1715,7 +1640,7 @@ export async function openGroupById(groupId) {
     let opened = null;
     if (!groupsStore.has(groupId)) {
         try {
-            opened = await requestChatOpen({ group_id: groupId, chat: null, make_current: false, with_group: true });
+            opened = await requestChatOpen({ group_id: groupId, with_group: true });
         } catch (error) {
             if (error?.status === 404) {
                 console.log('Group not found', groupId);
@@ -1793,7 +1718,7 @@ async function createGroup() {
 
     const avatarUrl = avatar?.avatar_url;
 
-    /** @type {Omit<Group, 'id' | 'chat_id' | 'chats'>} */
+    /** @type {Omit<Group, 'id'>} */
     const groupCreateModel = {
         name: name,
         members: members,
@@ -1829,11 +1754,13 @@ async function createGroup() {
 }
 
 /**
- * Creates a new group chat within the specified group.
+ * Starts the group's chat over from its opening (`/api/chats/new`). With `deleteLine`, what only the line ending at
+ * that message holds is deleted first.
  * @param {string} groupId Group ID
- * @returns {Promise<void>} Promise that resolves when the new group chat is created
+ * @param {{ deleteLine?: string|null }} [options]
+ * @returns {Promise<void>}
  */
-export async function createNewGroupChat(groupId, { replace = null } = {}) {
+export async function createNewGroupChat(groupId, { deleteLine = null } = {}) {
     const group = groupsStore.get(groupId);
 
     if (!group) {
@@ -1845,7 +1772,7 @@ export async function createNewGroupChat(groupId, { replace = null } = {}) {
     const response = await fetch('/api/chats/new', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ group_id: group.id, ...(replace ? { replace } : {}), ...chatOpenAsk({ group_id: group.id }) }),
+        body: JSON.stringify({ group_id: group.id, ...(deleteLine ? { delete_line: deleteLine } : {}), ...chatOpenAsk({ group_id: group.id }) }),
     });
     if (!response.ok) {
         chatOpenRejected({ group_id: group.id });
@@ -1853,17 +1780,12 @@ export async function createNewGroupChat(groupId, { replace = null } = {}) {
         console.error('Group chat could not be created', response);
         return;
     }
-    const { chat_id, chats, deleted, opened } = await response.json();
-    group.chats = chats;
-    group.chat_id = chat_id;
+    const { opened } = await response.json();
     updateChatMetadata({}, true);
-    _setCurrentTarget(chat_id, null, { group_id: groupId });
-    groupsStore.update(group.id, { chats: group.chats, chat_id: group.chat_id });
+    _setChatIntegrity(null);
 
     await openGroupConversation(group.id, { opened: opened ? takeOpenedChat({ group_id: group.id }, opened) : null });
-    for (const chatId of Array.isArray(deleted) ? deleted : []) {
-        await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
-    }
+    if (deleteLine) await eventSource.emit(event_types.CHAT_DELETED, deleteLine);
 }
 
 /**
@@ -1880,148 +1802,11 @@ export async function showOpenedGroupChat(groupId, opened) {
 }
 
 /**
- * Opens a specific group chat for the specified group by its ID.
- * @param {string} groupId Group ID
- * @param {string} chatId Chat ID
- * @param {{ opened?: import('../script.js').OpenedChat|null }} [options] `opened`: the answer of an action that
- * already opened it (taken on with takeOpenedChat()), drawn instead of asking the server again.
- * @returns {Promise<void>}
- */
-export async function openGroupChat(groupId, chatId, { opened = null } = {}) {
-    const group = groupsStore.get(groupId);
-
-    if (!group || !group.chats.includes(chatId)) {
-        return;
-    }
-
-    await clearChat({ clearData: true });
-    updateChatMetadata({}, true);
-    await openGroupConversation(groupId, { chat: chatId, makeCurrent: true, opened });
-}
-
-/**
- * Renames a group chat within the specified group.
- * @param {string} groupId Group ID
- * @param {string} oldChatId Old chat ID
- * @param {string} newChatId New chat ID
- * @returns {Promise<void>} Promise that resolves when the group chat is renamed
- */
-export async function renameGroupChat(groupId, oldChatId, newChatId) {
-    const group = groupsStore.get(groupId);
-
-    if (!group || !group.chats.includes(oldChatId)) {
-        return;
-    }
-
-    if (group.chat_id === oldChatId) {
-        _setCurrentTarget(newChatId, chat_metadata.integrity, { group_id: groupId });
-    }
-
-    group.chats.splice(group.chats.indexOf(oldChatId), 1);
-    group.chats.push(newChatId);
-
-    groupsStore.update(group.id, { chats: group.chats, chat_id: group.chat_id });
-
-    await saveGroupField(groupId, { chats: group.chats, chat_id: group.chat_id }, true, true);
-}
-
-/**
- * Deletes a group chat by its name. Doesn't affect displayed chat.
- * @param {string} groupId Group ID
- * @param {string} chatName Name of the chat to delete
- * @returns {Promise<void>}
- */
-export async function deleteGroupChatByName(groupId, chatName) {
-    const group = groupsStore.get(groupId);
-    if (!group || !group.chats.includes(chatName)) {
-        return;
-    }
-
-    if (group.chat_id === chatName && group.chats.length === 1) {
-        const response = await fetch('/api/chats/new', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ group_id: group.id, replace: chatName, leaving: openingChatBox() }),
-        });
-        if (!response.ok) {
-            toastr.error(t`The replacement chat was not created. Check the server console for details.`, t`Group chat could not be created`);
-            console.error('Group chat could not be created', response);
-            return;
-        }
-        const { chat_id, chats, opened } = await response.json();
-        chatBoxLeft(opened?.left);
-        _setCurrentTarget(chat_id, null, { group_id: groupId });
-        groupsStore.update(group.id, { chats, chat_id });
-    } else {
-        const response = await fetch('/api/chats/group/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ id: chatName, group_id: group.id }),
-        });
-        if (!response.ok) {
-            toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Group chat could not be deleted`);
-            console.error('Group chat could not be deleted');
-            return;
-        }
-        const { chats, chat_id } = await response.json();
-        if (group.chat_id === chatName) _setCurrentTarget(chat_id, null, { group_id: groupId });
-        groupsStore.update(group.id, { chats, chat_id });
-    }
-
-    await getCharacters();
-    await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatName);
-}
-
-/**
- * Deletes a group chat by name.
- * @param {string} groupId The ID of the group containing the chat to delete.
- * @param {string} chatId The id/name of the chat to delete.
- * @param {object} [options={}] Options for the deletion.
- * @param {boolean} [options.jumpToNewChat=true] Whether to jump to a new chat after deletion (existing one, or create a new one if none exists)
- */
-export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } = {}) {
-    const group = groupsStore.get(groupId);
-
-    if (!group || !group.chats.includes(chatId)) {
-        return;
-    }
-
-    if (jumpToNewChat && group.chats.length === 1) {
-        await createNewGroupChat(groupId, { replace: chatId });
-        return;
-    }
-
-    const response = await fetch('/api/chats/group/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: chatId, group_id: group.id }),
-    });
-
-    if (!response.ok) {
-        toastr.warning(t`The chat could not be deleted. Check the server console for details.`, t`Group chat not deleted`);
-        return;
-    }
-
-    const wasCurrent = group.chat_id === chatId;
-    const { chats, chat_id } = await response.json();
-    groupsStore.update(group.id, { chats, chat_id });
-    if (wasCurrent) {
-        updateChatMetadata({}, true);
-        _setCurrentTarget(chat_id, null, { group_id: groupId });
-    }
-    if (jumpToNewChat && chats.length) {
-        await openGroupChat(groupId, chats[0]);
-    }
-
-    await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
-}
-
-/**
  * Imports a group chat from a file and adds it to the group.
  * @param {FormData} formData Form data to send to the server
  * @param {object} [options={}] Options for the import
  * @param {boolean} [options.refresh] Whether to refresh the group chat list after import
- * @returns {Promise<string[]>} List of imported file names
+ * @returns {Promise<string[]>} the messages the imported chats end at
  */
 export async function importGroupChat(formData, { refresh = true } = {}) {
     formData.append('group_id', selected_group);
@@ -2036,22 +1821,15 @@ export async function importGroupChat(formData, { refresh = true } = {}) {
     if (fetchResult.ok) {
         const data = await fetchResult.json();
         if (data.res) {
-            const chatId = data.res;
-            const group = groupsStore.get(selected_group);
-
-            if (group) {
-                group.chats.push(chatId);
-                groupsStore.update(group.id, { chats: group.chats });
-                await saveGroupField(selected_group, { chats: group.chats }, true, true);
-                if (refresh) {
-                    await displayPastChats();
-                }
+            const imported = typeof data.node_id === 'string' ? [data.node_id] : [];
+            if (refresh) {
+                await displayPastChats(imported);
             }
 
-            return [data.res];
+            return imported;
         }
 
-        return data?.fileNames || [];
+        return [];
     }
 
     return [];

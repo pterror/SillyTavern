@@ -29,17 +29,9 @@ class DataMaidDialog {
                 name: t`Images`,
                 description: t`Images that are not associated with chat messages. WILL DELETE MANUAL UPLOADS!`,
             },
-            chats: {
-                name: t`Chats`,
-                description: t`Chat files associated with deleted characters.`,
-            },
-            groupChats: {
-                name: t`Group Chats`,
-                description: t`Chat files associated with deleted groups.`,
-            },
             chatBackups: {
                 name: t`Chat Backups`,
-                description: t`Automatically generated chat backups.`,
+                description: t`Chat backups an earlier version made.`,
             },
             settingsBackups: {
                 name: t`Settings Backups`,

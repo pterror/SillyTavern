@@ -2,8 +2,8 @@ import { displayedThumbnail } from './displayed-thumbnail.js';
 import {
     buildAvatarList,
     getCurrentCharacter,
+    getSelectionState,
     default_user_avatar,
-    getCurrentChatId,
     replaceDisplayedImage,
     menu_type,
     name2,
@@ -18,7 +18,7 @@ import { characterToEntity, groupToEntity } from './character-list.js';
 import { name1 } from './app-selection-state.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
-import { askOnChatOpen, takeChatOpenPart } from './chat-open-parts.js';
+import { askOnChatOpen, chatOpenCount, takeChatOpenPart } from './chat-open-parts.js';
 import { charactersStore } from './character-store.js';
 import { characterRepository } from './character-repository.js';
 import { eventSource, event_types } from './events.js';
@@ -44,7 +44,6 @@ import {
     stringToRange,
     sortIgnoreCaseAndAccents,
     equalsIgnoreCaseAndAccents,
-    uuidv4,
     resolveAvatarData,
     findPersona,
     escapeHtml,
@@ -101,7 +100,8 @@ export let user_avatar = '';
 const personasFilter = new FilterHelper(debounce(getUserAvatars, debounce_timeout.quick));
 
 /** @type {string} The last loaded chat id to remember for persona loading */
-let personaLastLoadedChatId = null;
+/** @type {number|null|undefined} */
+let personaLastLoadedOpen;
 
 /** @type {function(string): void} */
 let navigateToAvatar = () => { };
@@ -1424,7 +1424,7 @@ async function deletePersona(avatarId, { silent = false } = {}) {
         saveSettingsDebounced('power_user.persona_data', 'power_user.default_persona');
 
         // Use the existing mechanism to re-render the persona list and choose the next persona here
-        personaLastLoadedChatId = uuidv4(); // Force reload by making a dummy chat id
+        personaLastLoadedOpen = undefined;
         await loadPersonaForCurrentChat({ doRender: true });
         return true;
     }
@@ -1714,12 +1714,12 @@ function getPersonaTemporaryLockInfo() {
  * @returns {Promise<boolean>} - A promise that resolves to a boolean indicating whether a persona was selected
  */
 async function loadPersonaForCurrentChat({ doRender = false } = {}) {
-    const currentChatId = getCurrentChatId();
-    if (currentChatId === personaLastLoadedChatId) return;
-    personaLastLoadedChatId = currentChatId;
+    const open = getSelectionState().type === 'none' ? null : chatOpenCount();
+    if (open === personaLastLoadedOpen) return;
+    personaLastLoadedOpen = open;
 
     // Cache persona list to check if they exist
-    const userAvatars = await getUserAvatars(doRender, '', takeChatOpenPart('personas', currentChatId));
+    const userAvatars = await getUserAvatars(doRender, '', takeChatOpenPart('personas'));
 
     // Check if the user avatar is set and exists in the list of user avatars
     if (userAvatars.length && !userAvatars.includes(user_avatar)) {

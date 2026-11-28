@@ -439,11 +439,11 @@ describe('full()', () => {
     test('fetches a non-resident id without making it resident', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
-        global.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ avatar: 'bob', name: 'Bob', description: 'full', chat: null }) });
+        global.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ avatar: 'bob', name: 'Bob', description: 'full' }) });
 
         const result = await repo.full('bob');
 
-        expect(result).toEqual({ avatar: 'bob', name: 'Bob', description: 'full', chat: '', shallow: false });
+        expect(result).toEqual({ avatar: 'bob', name: 'Bob', description: 'full', shallow: false });
         expect(store.has('bob')).toBe(false);
         const [url, init] = global.fetch.mock.calls[0];
         expect(url).toBe('/api/characters/get');

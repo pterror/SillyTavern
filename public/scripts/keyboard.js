@@ -22,7 +22,6 @@ const interactableSelectors = [
     '.select2_choice_clickable+span.select2-container .select2-selection__choice__display',
     '.avatar_load_preview',
     '.select_chat_block',
-    '.select_chat_block .exportRawChatButton',
     '.select_chat_block .exportChatButton',
     '.select_chat_block .PastChat_cross',
     '.select_chat_block .renameChatButton',

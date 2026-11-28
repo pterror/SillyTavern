@@ -47,7 +47,6 @@ for (const kind of ['native', 'wasm']) {
             assert.ok(![S1, S2].includes(three.session));
             assert.deepEqual(await chats.pointer(three.session), await chats.pointer(S2));
             assert.deepEqual(await chats.sessionPosition(three.session), { length: 1, cursor: 1 });
-            assert.equal(await chats.currentChat(three.session, t), null);
 
             one.release();
             assert.equal(heldByOther(userRoot, S2), false);
@@ -64,45 +63,39 @@ for (const kind of ['native', 'wasm']) {
         }
     });
 
-    test(`forks with the original history and keeps the tab's chats (${kind})`, async () => {
+    test(`forks with the original history (${kind})`, async () => {
         const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
         const store = await engine.Store.open(path.join(root, `fork-${kind}`));
         try {
             const chats = await ChatEngine.open(store, people);
             const actor = { user, session: S1 };
             const [a, b, c] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a'), say('b'), say('c')], actor })).node_ids;
-            const made = await chats.createBookmark({ tree: t, node_id: b, name: 'mark', actor });
-            assert.equal(made.ok, true);
-            const bookmark = String(/** @type {any} */ (made).bookmark);
-            await chats.setCurrentChat({ tree: t, bookmark, actor });
             assert.equal((await chats.step({ back: true, actor })).ok, true);
             const position = await chats.sessionPosition(S1);
             assert.deepEqual(position, { length: 3, cursor: 2 });
 
-            const dup = await chats.forkSession({ from: S1, ...position, chats: [{ tree: t, bookmark }], user });
+            const dup = await chats.forkSession({ from: S1, ...position, user });
             assert.equal(dup.ok, true);
             const fork = /** @type {any} */ (dup).session;
             assert.deepEqual(await chats.sessionPosition(fork), position);
             assert.deepEqual(await chats.pointer(fork), { tree: t, at: b });
-            assert.equal(String(await chats.currentChat(fork, t)), bookmark);
             assert.equal((await chats.step({ back: false, actor: { user, session: fork } })).ok, true);
             assert.deepEqual(await chats.pointer(fork), { tree: t, at: c });
             assert.deepEqual(await chats.pointer(S1), { tree: t, at: b });
 
-            await chats.goTo({ tree: t, node_id: a, actor: { user, session: fork } });
+            await chats.goTo({ tree: t, node_id: null, actor: { user, session: fork } });
             await chats.goTo({ tree: t, node_id: c, actor });
-            assert.deepEqual(await chats.pointer(fork), { tree: t, at: a });
+            assert.deepEqual(await chats.pointer(fork), { tree: t, at: null });
             assert.deepEqual(await chats.pointer(S1), { tree: t, at: c });
             assert.deepEqual(await chats.sessionPosition(fork), { length: 4, cursor: 4 });
             assert.deepEqual(await chats.sessionPosition(S1), { length: 4, cursor: 4 });
 
-            const restored = await chats.forkSession({ from: S1, length: 3, cursor: 2, chats: [], user });
+            const restored = await chats.forkSession({ from: S1, length: 3, cursor: 2, user });
             const r = /** @type {any} */ (restored).session;
             assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
             assert.deepEqual(await chats.pointer(r), { tree: t, at: b });
-            assert.equal(await chats.currentChat(r, t), null);
 
-            assert.deepEqual(await chats.forkSession({ from: S2, length: 0, cursor: 0, chats: [], user }), { ok: false, reason: 'unknown session' });
+            assert.deepEqual(await chats.forkSession({ from: S2, length: 0, cursor: 0, user }), { ok: false, reason: 'unknown session' });
             await chats.deleteSession(S1);
             assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
             assert.equal((await chats.step({ back: true, actor: { user, session: r } })).ok, true);

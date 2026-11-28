@@ -409,7 +409,6 @@ export class CharacterRepository {
             throw new CharacterQueryError(`/api/characters/get failed with ${response.status}`, { status: response.status, reason: undefined, body: undefined });
         }
         const character = await response.json();
-        character.chat = character.chat ? String(character.chat) : '';
         character.shallow = false;
         return character;
     }
@@ -455,7 +454,6 @@ export class CharacterRepository {
             /** @type {Character[]} */
             const characters = await response.json();
             for (const character of characters) {
-                character.chat = character.chat ? String(character.chat) : '';
                 character.shallow = false;
                 if (!isFetchedTagIdsCurrent(character.avatar, fetchStamp)) {
                     delete character.tag_ids;

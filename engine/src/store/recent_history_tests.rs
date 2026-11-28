@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
 use super::chat;
-use super::sessions::Convo::{self, Bookmark, Session};
 use super::recent_history::{self, Entry};
 use super::*;
 use crate::log::format::{Value, kind_by_name, wtf8_from_utf16};
@@ -90,6 +89,10 @@ impl Chats {
     }
 
     fn append_rec(&mut self, ses: Option<u64>, tree: u64, parent: Option<u64>) -> (u64, Record) {
+        self.append_flagged(ses, tree, parent, 0)
+    }
+
+    fn append_flagged(&mut self, ses: Option<u64>, tree: u64, parent: Option<u64>, flags: u64) -> (u64, Record) {
         let m = self.next;
         self.next += 1;
         self.time += 1;
@@ -107,7 +110,7 @@ impl Chats {
                     Value::Absent,
                     Value::Time(self.time),
                     Value::Text(text),
-                    Value::UInt(0),
+                    Value::UInt(flags),
                     opt(ses),
                     Value::Id(USER),
                     Value::Absent,
@@ -119,6 +122,13 @@ impl Chats {
     /// Sends a message as session `ses`, which moves there.
     fn send(&mut self, ses: u64, tree: u64, parent: Option<u64>) -> u64 {
         let (m, r) = self.append_rec(Some(ses), tree, parent);
+        self.s.commit_wait(vec![r]).unwrap();
+        m
+    }
+
+    /// Sends a message the user wrote as session `ses`, which moves there.
+    fn send_own(&mut self, ses: u64, tree: u64, parent: Option<u64>) -> u64 {
+        let (m, r) = self.append_flagged(Some(ses), tree, parent, 1 << chat::FLAG_IS_USER);
         self.s.commit_wait(vec![r]).unwrap();
         m
     }
@@ -145,18 +155,18 @@ impl Chats {
             .unwrap();
     }
 
-    fn entries(&self, chat: Option<Convo>) -> Vec<Entry> {
+    fn entries(&self, tree: Option<u64>) -> Vec<Entry> {
         self.s
-            .derived(|v| recent_history::entries(v, chat, None, usize::MAX))
+            .derived(|v| recent_history::entries(v, tree, None, usize::MAX))
             .unwrap()
             .into_iter()
             .map(|(_, e)| e)
             .collect()
     }
 
-    fn leaves(&self, chat: Convo, split: Option<u64>) -> Vec<u64> {
+    fn leaves(&self, tree: u64, split: Option<u64>) -> Vec<u64> {
         self.s
-            .derived(|v| recent_history::group_leaves(v, chat, split, None, usize::MAX))
+            .derived(|v| recent_history::group_leaves(v, tree, split, None, usize::MAX))
             .unwrap()
             .into_iter()
             .map(|(_, m, _)| m)
@@ -186,25 +196,25 @@ impl Chats {
     }
 }
 
-/// What an entry shows, without its activity: where the chat is, or a group's split, latest leaf and count.
+/// What an entry shows, without its activity: a message tabs are at, or a group's split, latest leaf and count.
 #[derive(Debug, PartialEq)]
 enum Displayed {
-    At(Convo, u64),
-    Group(Convo, Option<u64>, u64, u64),
+    At(u64, u64),
+    Group(u64, Option<u64>, u64, u64),
 }
 
 fn displayed(entries: Vec<Entry>) -> Vec<Displayed> {
     entries
         .into_iter()
         .map(|e| match e {
-            Entry::At { chat, at, .. } => Displayed::At(chat, at),
+            Entry::At { tree, at, .. } => Displayed::At(tree, at),
             Entry::Group {
-                chat,
+                tree,
                 split,
                 latest,
                 leaves,
                 ..
-            } => Displayed::Group(chat, split, latest, leaves),
+            } => Displayed::Group(tree, split, latest, leaves),
         })
         .collect()
 }
@@ -213,7 +223,7 @@ fn displayed(entries: Vec<Entry>) -> Vec<Displayed> {
 fn swipe_of_last_message_is_no_tip()
  {
     let mut c = Chats::open("swipes");
-    let me = Session(1, 1);
+    let me = 1;
     let g = c.send(1, 1, None);
     let u = c.send(1, 1, Some(g));
     let r1 = c.send(1, 1, Some(u));
@@ -263,7 +273,7 @@ fn swipe_of_last_message_is_no_tip()
 #[test]
 fn moving_from_tip_splits_or_ends_it() {
     let mut c = Chats::open("continue");
-    let me = Session(1, 1);
+    let me = 1;
     let g = c.send(1, 1, None);
     let a = c.send(1, 1, Some(g));
     let b = c.send(1, 1, Some(a));
@@ -302,7 +312,7 @@ fn moving_from_tip_splits_or_ends_it() {
 #[test]
 fn jump_splits_at_common_ancestor() {
     let mut c = Chats::open("distant");
-    let me = Session(1, 1);
+    let me = 1;
     let fork = c.chain(1, None, 37);
     let left = c.chain(1, Some(fork), 61);
     let right = c.chain(1, Some(fork), 45);
@@ -339,7 +349,7 @@ fn jump_splits_at_common_ancestor() {
 #[test]
 fn deleted_tip_leaves_its_group() {
     let mut c = Chats::open("deletes");
-    let me = Session(1, 1);
+    let me = 1;
     let g = c.send(1, 1, None);
     let u = c.send(1, 1, Some(g));
     let a = c.chain(1, Some(u), 2);
@@ -371,7 +381,7 @@ fn deleted_tip_leaves_its_group() {
 #[test]
 fn removed_split_hands_groups_to_parent() {
     let mut c = Chats::open("degraft");
-    let me = Session(1, 1);
+    let me = 1;
     let g = c.send(1, 1, None);
     let u = c.send(1, 1, Some(g));
     let mid = c.send(1, 1, Some(u));
@@ -418,9 +428,9 @@ fn removed_split_hands_groups_to_parent() {
 }
 
 #[test]
-fn chat_entries_merge_by_activity() {
+fn tree_entries_merge_by_activity() {
     let mut c = Chats::open("all");
-    let (one, two) = (Session(1, 1), Session(2, 2));
+    let (one, two) = (1, 2);
     let g1 = c.send(1, 1, None);
     let a1 = c.chain(1, Some(g1), 2);
     let g2 = c.send(2, 2, None);
@@ -475,61 +485,60 @@ fn chat_entries_merge_by_activity() {
 }
 
 #[test]
-fn opened_bookmark_takes_the_moves() {
-    let mut c = Chats::open("bookmarks");
+fn every_tab_ends_lines_of_its_tree() {
+    let mut c = Chats::open("tabs");
     let g = c.send(1, 1, None);
     let a = c.chain(1, Some(g), 2);
     let b = c.chain(1, Some(g), 2);
     c.go(1, a);
-    c.go(1, b);
-    assert_eq!(c.entries(None).len(), 2);
-    c.s.commit_wait(vec![
-        rec(
-            "positionCreate",
-            vec![
-                Value::Id(9),
-                Value::UInt(chat::PINNED),
-                Value::Id(1),
-                Value::Id(USER),
-                Value::Id(a),
-            ],
-        ),
-        rec(
-            "currentChat",
-            vec![Value::Id(1), Value::Id(USER), Value::Id(1), Value::Id(9)],
-        ),
-    ])
-    .unwrap();
+    c.go(2, b);
     assert_eq!(
-        c.entries(None),
-        vec![],
-        "the session's own conversation is gone"
+        displayed(c.entries(Some(1))),
+        vec![Displayed::At(1, b), Displayed::At(1, a)],
+        "each tab's place is a tip"
     );
-    c.go(1, a);
     c.go(1, b);
-    let mark = Bookmark(9);
     assert_eq!(
-        displayed(c.entries(None)),
-        vec![Displayed::At(mark, b), Displayed::Group(mark, Some(g), a, 1)]
+        displayed(c.entries(Some(1))),
+        vec![Displayed::At(1, b), Displayed::Group(1, Some(g), a, 1)],
+        "two tabs at one message are one entry"
     );
-    c.s.commit_wait(vec![rec("positionDelete", vec![Value::Id(9)])])
+    c.go(2, a);
+    assert_eq!(
+        displayed(c.entries(Some(1))),
+        vec![Displayed::At(1, a), Displayed::At(1, b)],
+        "a message another tab is at is no leaf"
+    );
+    c.s.commit_wait(vec![rec("positionDelete", vec![Value::Id(2)])])
         .unwrap();
-    assert_eq!(c.entries(None), vec![]);
-    c.go(1, a);
-    c.go(1, b);
-    c.s.commit_wait(vec![rec("positionDelete", vec![Value::Id(1)])])
-        .unwrap();
-    c.s.derived(|v| {
-        for space in recent_history::LEAF_AT..=recent_history::LEAF_ALL {
-            let p = key::of(space);
-            assert!(
-                v.scan(&p, &key::prefix_end(&p), usize::MAX)?.is_empty(),
-                "{space}"
-            );
-        }
-        Ok(())
-    })
-    .unwrap();
+    assert_eq!(
+        displayed(c.entries(Some(1))),
+        vec![Displayed::Group(1, c.msgs[&a].1, a, 1), Displayed::At(1, b)],
+        "a gone tab's place stays a tip"
+    );
+    c.close();
+}
+
+#[test]
+fn a_message_the_user_wrote_is_a_tip() {
+    let mut c = Chats::open("own");
+    let g = c.send(1, 1, None);
+    let u1 = c.send_own(1, 1, Some(g));
+    let u2 = c.send_own(1, 1, Some(g));
+    assert_eq!(
+        displayed(c.entries(Some(1))),
+        vec![Displayed::At(1, u2), Displayed::Group(1, Some(g), u1, 1)],
+        "u1 has no reply, and stays a tip when its alternative is sent"
+    );
+    c.go(1, g);
+    assert_eq!(
+        displayed(c.entries(Some(1))),
+        vec![Displayed::At(1, g), Displayed::Group(1, Some(g), u2, 2)],
+        "nor does going back above it end it"
+    );
+    let r = c.send(1, 1, Some(g));
+    let r2 = c.send(1, 1, Some(g));
+    assert_eq!(c.leaves(1, Some(g)), vec![u2, u1], "a reply's alternative is still no tip: {r}, {r2}");
     c.close();
 }
 
@@ -566,8 +575,8 @@ fn conversion_rebuilds_from_moves() {
             let all = recent_history::entries(v, None, None, usize::MAX)?;
             let mut groups = Vec::new();
             for (_, e) in &all {
-                if let Entry::Group { chat, split, .. } = e {
-                    groups.push(recent_history::group_leaves(v, *chat, *split, None, usize::MAX)?);
+                if let Entry::Group { tree, split, .. } = e {
+                    groups.push(recent_history::group_leaves(v, *tree, *split, None, usize::MAX)?);
                 }
             }
             Ok((all, groups))
@@ -586,7 +595,7 @@ fn conversion_rebuilds_from_moves() {
 #[test]
 fn message_and_reply_in_one_commit_continue() {
     let mut c = Chats::open("one-commit");
-    let me = Session(1, 1);
+    let me = 1;
     let g = c.send(1, 1, None);
     let a = c.chain(1, Some(g), 2);
     c.go(1, a);

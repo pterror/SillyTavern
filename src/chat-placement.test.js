@@ -79,7 +79,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send(null, ['g', 'ux', 'c1', 'u2', 'mine']);
         await send('g', ['c1!']);
         const [c1, u2] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('c1'), said('u2'), said('theirs')], actor: a })).node_ids;
-        await chats.select({ tree: t, node_id: id.mine, actor: a });
+        await chats.goTo({ tree: t, node_id: id.mine, actor: a });
         assert.deepEqual(await visible(), ['g', 'ux', 'c1', 'u2', 'mine']);
 
         assert.equal((await chats.cutEverywhere({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
@@ -95,9 +95,9 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const { store, chats, t, id, send, textsUnder, visible, visibleIds, duplicates } = await fresh(engine);
         await send(null, ['g', 'ux', 'c1', 'u2']);
         await send('c1', ['u3']);
-        await chats.select({ tree: t, node_id: id.u2, actor: a });
+        await chats.goTo({ tree: t, node_id: id.u2, actor: a });
         const [, theirs] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('c1'), said('u2'), said('below')], actor: a })).node_ids;
-        await chats.select({ tree: t, node_id: id.u2, actor: a });
+        await chats.goTo({ tree: t, node_id: id.u2, actor: a });
         assert.deepEqual(await visible(), ['g', 'ux', 'c1', 'u2']);
 
         assert.equal((await chats.cutFromPath({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
@@ -211,7 +211,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
                 else if (op === 'chain') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content(), content()], changes: [changes(), changes()], actor: a });
                 else if (op === 'swipe' && node) await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node.parent, contents: [content()], changes: [changes()], actor: a });
                 else if (op === 'edit' && node) await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node.id, patch: { mes: pick(texts), is_user: random() < 0.5 }, changes: changes(), finished: random() < 0.8 }], actor: a });
-                else if (op === 'select' && node) await chats.select({ tree: t, node_id: node.id, actor: a });
+                else if (op === 'select' && node) await chats.goTo({ tree: t, node_id: node.id, actor: a });
                 else if ((op === 'cutEverywhere' || op === 'cutFromPath')) {
                     const shown = await visibleIds();
                     if (shown.length) {

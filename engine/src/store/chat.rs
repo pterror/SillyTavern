@@ -310,12 +310,21 @@ pub(super) fn bookmark_entries(out: &mut Out, b: u64, owner: u64, at: u64, put: 
     }
 }
 
-pub(super) fn bookmark_time_put(out: &mut Out, b: u64, tree: u64, time: i64) {
+/// `pos`: the log position of the record that puts the bookmark where it is.
+pub(super) fn bookmark_time_put(
+    view: &View,
+    out: &mut Out,
+    b: u64,
+    tree: u64,
+    time: i64,
+    pos: u64,
+) -> Result<(), StoreError> {
     let tk = sessions::time_key(time);
     out.put(key::id(key::BOOKMARK_TIME, b), varints(&[tk]));
     let mut k = key::ids(key::TREE_BOOKMARK_TIME, tree, tk);
     put_u64(&mut k, b);
     out.put(k, Vec::new());
+    super::recent_history::bookmark_placed(view, out, b, tree, pos)
 }
 
 pub(super) fn bookmark_time_del(
@@ -331,7 +340,7 @@ pub(super) fn bookmark_time_del(
         out.del(k);
         out.del(key::id(key::BOOKMARK_TIME, b));
     }
-    Ok(())
+    super::recent_history::bookmark_gone(view, out, b)
 }
 
 pub(super) fn message_time(view: &View, m: u64) -> Result<i64, StoreError> {
@@ -536,7 +545,7 @@ impl Deriver for MessageAppend {
                     bookmark_entries(out, b, owner, p, false);
                     bookmark_entries(out, b, owner, m, true);
                     bookmark_time_del(view, out, b, owner)?;
-                    bookmark_time_put(out, b, owner, time_of(rec));
+                    bookmark_time_put(view, out, b, owner, time_of(rec), at.pos)?;
                 }
             }
         } else {
@@ -545,7 +554,7 @@ impl Deriver for MessageAppend {
                     root_bookmark_entries(out, b, owner, false);
                     bookmark_entries(out, b, owner, m, true);
                     bookmark_time_del(view, out, b, owner)?;
-                    bookmark_time_put(out, b, owner, time_of(rec));
+                    bookmark_time_put(view, out, b, owner, time_of(rec), at.pos)?;
                 }
             }
         }
@@ -1062,7 +1071,7 @@ impl Deriver for PositionCreate {
         out.put(key::id(key::POSITION, b), loc_bytes(at));
         out.max(key::of(key::NEXT_POSITION), b + 1);
         bookmark_entries(out, b, tree, ptr, true);
-        bookmark_time_put(out, b, tree, time_of(&m));
+        bookmark_time_put(view, out, b, tree, time_of(&m), at.pos)?;
         sessions::branch_created(out, ptr, b);
         super::kinds::version(view, out, tree, at)?;
         sessions::activity(view, out, s, tree, at.pos)
@@ -1098,7 +1107,7 @@ impl Deriver for PositionRoot {
         out.put(key::id(key::POSITION, b), loc_bytes(at));
         out.max(key::of(key::NEXT_POSITION), b + 1);
         root_bookmark_entries(out, b, tree, true);
-        bookmark_time_put(out, b, tree, time_at(rec, 5));
+        bookmark_time_put(view, out, b, tree, time_at(rec, 5), at.pos)?;
         super::kinds::version(view, out, tree, at)?;
         sessions::activity(view, out, s, tree, at.pos)
     }
@@ -1256,11 +1265,11 @@ impl Deriver for PositionMove {
         match target {
             Some(m) => {
                 bookmark_entries(out, b, tree, m, true);
-                bookmark_time_put(out, b, tree, message_time(view, m)?);
+                bookmark_time_put(view, out, b, tree, message_time(view, m)?, at.pos)?;
             }
             None => {
                 root_bookmark_entries(out, b, tree, true);
-                bookmark_time_put(out, b, tree, time_at(rec, 1));
+                bookmark_time_put(view, out, b, tree, time_at(rec, 1), at.pos)?;
             }
         }
         let k = key::id(key::POSITION_MOVE, b);

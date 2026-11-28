@@ -120,7 +120,6 @@ jest.unstable_mockModule('../public/script.js', () => ({
     saveMetadata: jest.fn(),
     deactivateSendButtons: jest.fn(),
     activateSendButtons: jest.fn(),
-    getCurrentChatId: jest.fn(),
     setCharacterSettingsOverrides: jest.fn(),
     system_avatar: '',
     setExternalAbortController: jest.fn(),
@@ -185,7 +184,7 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
-    _setCurrentTarget: jest.fn(),
+    _setChatIntegrity: jest.fn(),
     takeFirstMessageSwipes: jest.fn(),
     updateMessage: jest.fn(),
 }));
@@ -296,47 +295,14 @@ afterEach(() => {
 });
 
 describe('failed group writes', () => {
-    test('shows an error toast from saveGroupProperty() via renameGroupChat()', async () => {
-        groupChats.groupsStore.create({ id: 'g-rename', members: [], chats: ['c1'], chat_id: 'c1' });
-        fakeFetch({ '/api/groups/save-partial': 500 });
-
-        await groupChats.renameGroupChat('g-rename', 'c1', 'c2');
-
-        expect(globalThis.fetch).toHaveBeenCalledWith('/api/groups/save-partial', expect.anything());
-        expect(global.toastr.error).toHaveBeenCalledTimes(1);
-    });
-
     test('shows an error toast from createNewGroupChat()', async () => {
-        groupChats.groupsStore.create({ id: 'g-new-chat', members: [], chats: ['c1'], chat_id: 'c1' });
+        groupChats.groupsStore.create({ id: 'g-new-chat', members: [] });
         fakeFetch({ '/api/chats/new': 500 });
 
         await groupChats.createNewGroupChat('g-new-chat');
 
         expect(global.toastr.error).toHaveBeenCalledTimes(1);
-        expect(groupChats.groupsStore.get('g-new-chat').chats).toEqual(['c1']);
-    });
-
-    test('shows an error toast when deleteGroupChatByName() replaces the last chat', async () => {
-        groupChats.groupsStore.create({ id: 'g-delete', members: [], chats: ['c1'], chat_id: 'c1' });
-        fakeFetch({ '/api/chats/new': 500 });
-
-        await groupChats.deleteGroupChatByName('g-delete', 'c1');
-
-        expect(global.toastr.error).toHaveBeenCalledTimes(1);
     });
 });
 
-describe('deleting a group\'s last chat', () => {
-    test('sends the chat box text with the replacing request', async () => {
-        groupChats.groupsStore.create({ id: 'g-leave', members: [], chats: ['c1'], chat_id: 'c1' });
-        const left = [{ ...leftDraft[0], sent: 'typed', left: 'saved', text: 'typed' }];
-        globalThis.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ chat_id: 'c2', chats: ['c2'], opened: { left } }) }));
 
-        await groupChats.deleteGroupChatByName('g-leave', 'c1');
-
-        const [url, init] = /** @type {any} */ (globalThis.fetch).mock.calls[0];
-        expect(url).toBe('/api/chats/new');
-        expect(JSON.parse(init.body)).toMatchObject({ group_id: 'g-leave', replace: 'c1', leaving: leftDraft });
-        expect(chatBoxLeftMock).toHaveBeenCalledWith(left);
-    });
-});

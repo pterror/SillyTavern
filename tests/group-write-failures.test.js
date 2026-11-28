@@ -67,14 +67,6 @@ async function stored(id) {
 describe('failed group writes', () => {
     const ROUTES = [
         ['/api/groups/save-partial', (id) => ({ id, props: { name: 'Changed' } })],
-        ['/api/chats/group/save', (id) => ({
-            id: 'Brand New Chat',
-            group_id: id,
-            chat: [
-                { chat_metadata: {}, user_name: 'unused', character_name: 'unused' },
-                { name: 'User', is_user: true, is_system: false, mes: 'hi', send_date: 'x', extra: {} },
-            ],
-        })],
     ];
 
     test.each(ROUTES)('returns 500 from %s and leaves the group unchanged', async (route, makeBody) => {

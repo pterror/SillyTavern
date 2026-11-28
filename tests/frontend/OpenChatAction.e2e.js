@@ -32,7 +32,7 @@ async function requestsDuring(page, run) {
     const seen = [];
     const listener = (/** @type {import('@playwright/test').Request} */ request) => {
         const path = new URL(request.url()).pathname;
-        if (/^\/api\/(chats|itemized-prompts|settings|groups|tokenizers|sprites|avatars|macros)\//.test(path) || ['/api/characters/chat', '/api/characters/chats', '/api/characters/get'].includes(path)) {
+        if (/^\/api\/(chats|itemized-prompts|settings|groups|tokenizers|sprites|avatars|macros)\//.test(path) || ['/api/characters/chats', '/api/characters/get'].includes(path)) {
             if (path === '/api/settings/save-partial' && !/active_(character|group)/.test(request.postData() ?? '')) return;
             seen.push(path);
         }
@@ -70,8 +70,8 @@ test('opens a character in one request with no extra writes', async ({ page }) =
         const context = stTest.context();
         const settings = await (await fetch('/api/settings/get', { method: 'POST', headers: context.getRequestHeaders(), body: '{}' })).json();
         const parsed = typeof settings.settings === 'string' ? JSON.parse(settings.settings) : settings.settings;
-        return { chat: context.characters.find(c => c.avatar === avatar)?.chat ?? null, current: context.getCurrentChatId(), active: parsed.active_character };
+        return { active: parsed.active_character };
     }, avatar);
-    expect(state).toEqual({ chat: expect.stringMatching(/^Open - \d{4}-\d{2}-\d{2}@\d{2}h\d{2}m\d{2}s\d{3}ms$/), current: state.chat, active: avatar });
+    expect(state).toEqual({ active: avatar });
 });
 

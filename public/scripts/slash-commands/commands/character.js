@@ -386,7 +386,6 @@ async function getCharacterDataCallback(args) {
         tags: character.data?.tags ?? character.tags ?? [],
         talkativeness: character.data?.extensions?.talkativeness ?? character.talkativeness ?? 0.5,
         fav: normalizeFav(character.fav ?? character.data?.extensions?.fav),
-        chat: character.chat,
         create_date: character.create_date,
     };
 

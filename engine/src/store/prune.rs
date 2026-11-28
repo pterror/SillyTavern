@@ -164,7 +164,7 @@ impl Deriver for SubtreeDelete {
                 chat::bookmark_entries(out, b, tree, m, false);
                 chat::bookmark_entries(out, b, tree, p, true);
                 chat::bookmark_time_del(view, out, b, tree)?;
-                chat::bookmark_time_put(out, b, tree, chat::message_time(view, p)?);
+                chat::bookmark_time_put(view, out, b, tree, chat::message_time(view, p)?, at.pos)?;
             }
         }
         let mut w = Writes::new(view);

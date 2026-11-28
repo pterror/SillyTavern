@@ -49,7 +49,7 @@ function recordChatRequests(page) {
     return paths;
 }
 
-test('forks in one request and opens the branch with its metadata', async ({ page }) => {
+test('forks in one request and goes to the bookmarked message, with its metadata', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Bookmark');
     await openCharacter(page, avatar);
@@ -92,10 +92,9 @@ test('forks in one request and opens the branch with its metadata', async ({ pag
         // @ts-ignore
         const context = stTest.context();
         const { tabSession } = await import('/scripts/tab-session.js');
-        return { chatId: context.getCurrentChatId(), session: tabSession(), messages: context.chat.map(m => m.mes), note: context.chatMetadata.note_prompt ?? null };
+        return { session: tabSession(), messages: context.chat.map(m => m.mes), note: context.chatMetadata.note_prompt ?? null };
     });
-    expect(state.chatId).toBe(name);
-    expect(state.messages).toEqual(['Hello.', 'Where to?']);
+    expect(state.messages).toEqual(['Hello.', 'Where to?', 'North.']);
     expect(state.note).toBe('Stay calm.');
 });
 

@@ -1,5 +1,5 @@
 import {
-    name2, getCharacterCardFieldsLazy, getGeneratingModel, getCurrentChatId, getMaxPromptTokens, getMaxContextTokens,
+    name2, getCharacterCardFieldsLazy, getGeneratingModel, getMaxPromptTokens, getMaxContextTokens,
     getMaxResponseTokens, extension_prompts, parseMesExamples,
 } from '../../../script.js';
 import { name1 } from '../../app-selection-state.js';
@@ -51,8 +51,8 @@ function formatMesExamples(raw, user, char) {
  * @returns {import('../../../../src/macro-context.js').PageMacroContext}
  */
 export function pageMacroContext() {
-    const { chatId, input, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageState();
-    return { chatId, input, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType };
+    const { input, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageState();
+    return { input, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType };
 }
 
 /**
@@ -62,7 +62,6 @@ function pageState() {
     return {
         get chat() { return chat; },
         get chatMetadata() { return chat_metadata; },
-        get chatId() { return getCurrentChatId(); },
         get variables() { return scratchVariables ?? { local: localVariables, global: globalVariables }; },
         get input() { return chatBoxText(); },
         get firstDisplayedMessageId() {

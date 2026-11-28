@@ -1,6 +1,6 @@
 import { SlashCommandParser } from '../SlashCommandParser.js';
 import { SlashCommand } from '../SlashCommand.js';
-import { closeCurrentChat, displayPastChats, getCurrentChatDetails, getCurrentChatId, getFirstDisplayedMessageId, newAssistantChat, reloadCurrentChat, renameChat, saveSettings, showMoreMessages } from '../../../script.js';
+import { closeCurrentChat, displayPastChats, getFirstDisplayedMessageId, getSelectionState, nameOpenLine, newAssistantChat, openLineEnd, reloadCurrentChat, saveSettings, showMoreMessages } from '../../../script.js';
 import { chat } from '../../chat-state.js';
 import { eventSource, event_types } from '../../events.js';
 import { debounce_timeout } from '../../constants.js';
@@ -25,16 +25,12 @@ export function registerChatCommands() {
                         return;
                     }
                     resolved = true;
-                    [event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED].forEach((eventType) => {
-                        eventSource.removeListener(eventType, setResolved);
-                    });
+                    eventSource.removeListener(event_types.CHAT_DELETED, setResolved);
                     clearTimeout(timeOutId);
                     resolve('');
                 };
 
-                [event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED].forEach((eventType) => {
-                    eventSource.on(eventType, setResolved);
-                });
+                eventSource.on(event_types.CHAT_DELETED, setResolved);
 
                 const currentChatDeleteButton = $('.select_chat_block[highlight=\'true\']').parent().find('.PastChat_cross');
                 $(currentChatDeleteButton).trigger('click', { fromSlashCommand: true });
@@ -51,13 +47,15 @@ export function registerChatCommands() {
                 return '';
             }
 
-            const currentChatName = getCurrentChatId();
-            if (!currentChatName) {
+            if (openLineEnd() === null) {
                 toastr.warning(t`No chat selected that can be renamed.`);
                 return '';
             }
 
-            await renameChat(currentChatName, chatName.toString());
+            if (!await nameOpenLine(chatName.toString())) {
+                toastr.error(t`The chat could not be renamed.`);
+                return '';
+            }
 
             toastr.success(t`Successfully renamed chat to: ${chatName}`);
             return '';
@@ -73,10 +71,10 @@ export function registerChatCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'getchatname',
         callback: async function doGetChatName() {
-            return getCurrentChatDetails().sessionName;
+            return chat.at(-1)?.extra?.bookmark_link ?? '';
         },
-        returns: t`chat file name`,
-        helpString: t`Returns the name of the current chat file into the pipe.`,
+        returns: t`the name of the bookmark the chat ends at`,
+        helpString: t`Returns the name of the bookmark at the current chat's last message into the pipe, or nothing when it has none.`,
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -92,8 +90,8 @@ export function registerChatCommands() {
         name: 'tempchat',
         callback: () => {
             return new Promise((resolve, reject) => {
-                const eventCallback = async (chatId) => {
-                    if (chatId) {
+                const eventCallback = async () => {
+                    if (getSelectionState().type !== 'none') {
                         return reject(t`Not in a temporary chat`);
                     }
                     await newAssistantChat({ temporary: true });

@@ -367,12 +367,30 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
+ * @typedef {object} ListRow a row of a tree's list
+ * @property {'at' | 'group' | 'bookmark'} kind a message tabs are at, a group of leaves shown as its latest, or a
+ *   bookmark at a message no tip shows
+ * @property {bigint} tree
+ * @property {string | null} at the message the row shows; null for a bookmark at the tree's root
+ * @property {string | null} bookmark the bookmark naming the row, if any
+ * @property {string | null} name its name
+ * @property {{ node_id: string | null, number: number | null } | null} split a group's: the message its leaves split
+ *   off at, by its number (from 0); both null at the tree's root
+ * @property {number} others how many more leaves a group folds
+ * @property {string | null} group a group's, for `historyLeaves`
+ * @property {string} position the row's place in the list, to read the rows after it
+ * @property {number} message_count
+ * @property {boolean} count_estimate
+ * @property {string | null} last_mes
+ * @property {number | null} last_activity
+ * @property {Record<string, unknown>} [chat_metadata]
+ */
+
+/**
  * @typedef {object} HistoryEntry
  * @property {'at' | 'group'} kind
  * @property {bigint} tree
- * @property {{ bookmark: string | null, session: string | null, name: string }} chat the bookmark, or the session's own
- *   conversation; `name` its chat id
- * @property {HistoryMessage} message where the chat is, or the group's latest leaf
+ * @property {HistoryMessage} message where tabs are, or the group's latest leaf
  * @property {{ node_id: string | null, number: number | null } | null} split a group's: the message its leaves split off
  *   at, by its number in the chat (from 0); both null at the tree's root
  * @property {number} leaves how many leaves a group has
@@ -838,54 +856,6 @@ export class ChatEngine {
     }
 
     /**
-     * @param {string | null | undefined} session
-     * @param {bigint} tree
-     * @returns {Promise<bigint | null>}
-     */
-    async currentChat(session, tree) {
-        const sid = session ? await this.sessionId(session) : null;
-        return sid === null ? null : await this.store.chatQuery('currentChat', { session: sid, tree });
-    }
-
-    /**
-     * @param {bigint} _tree
-     * @param {(bigint | number | string)[]} bookmarks
-     * @returns {Promise<Map<string, string>>}
-     */
-    async bookmarkChatIds(_tree, bookmarks) {
-        const ids = [...new Set(bookmarks.map(b => BigInt(b)))];
-        /** @type {Map<string, string>} */
-        const out = new Map();
-        if (ids.length === 0) return out;
-        const rows = await this.store.chatQuery('bookmarks', { ids });
-        for (const [i, id] of ids.entries()) out.set(String(id), rows[i]?.name ?? '');
-        return out;
-    }
-
-    /**
-     * @param {bigint} tree
-     * @param {bigint | number | string} bookmark
-     * @returns {Promise<string>}
-     */
-    async bookmarkChatId(tree, bookmark) {
-        return /** @type {string} */ ((await this.bookmarkChatIds(tree, [bookmark])).get(String(BigInt(bookmark))));
-    }
-
-    /**
-     * @param {bigint} tree
-     * @param {{ bookmark?: bigint | string | null, session?: string | null }[]} rows
-     * @returns {Promise<string[]>}
-     */
-    async chatIdsOf(tree, rows) {
-        const labels = await this.bookmarkChatIds(tree, rows.flatMap(r => (r.bookmark != null ? [r.bookmark] : [])));
-        const out = [];
-        for (const r of rows) {
-            out.push(r.bookmark != null ? /** @type {string} */ (labels.get(String(BigInt(r.bookmark)))) : await this.conversationName(String(r.session), String(r.session), tree));
-        }
-        return out;
-    }
-
-    /**
      * @param {bigint} tree
      */
     async owner(tree) {
@@ -895,78 +865,14 @@ export class ChatEngine {
     }
 
     /**
+     * Whether another bookmark of the tree has the name.
      * @param {bigint} tree
      * @param {string} name
-     * @param {{ bookmark: bigint } | { session: bigint } | null} [except]
+     * @param {bigint | null} [except]
      */
     async nameTaken(tree, name, except = null) {
-        const group = (await this.owner(tree)).group;
-        const rows = (await this.store.chatQuery('chatsNamed', { name, limit: 64 })).filter((/** @type {any} */ r) => !(except !== null && ('bookmark' in except ? r.bookmark === except.bookmark : r.session === except.session)));
-        if (!group) return rows.some((/** @type {any} */ r) => r.tree === tree);
-        const owners = await this.people.owners([...new Set(rows.map((/** @type {any} */ r) => r.tree))]);
-        return rows.some((/** @type {any} */ r) => owners.get(r.tree)?.group === true);
-    }
-
-    /**
-     * @param {string | null | undefined} session
-     * @param {string} identifier
-     * @param {bigint} tree
-     */
-    async conversationName(session, identifier, tree) {
-        const sid = session ? await this.sessionId(session) : null;
-        if (sid !== null) {
-            const stored = await this.store.chatQuery('conversationName', { session: sid, tree });
-            if (stored !== null) return /** @type {string} */ (stored);
-        }
-        const owner = await this.owner(tree);
-        const base = chatNameAt(owner, sessionTime(identifier) ?? owner.created);
-        return freeName(base, name => this.nameTaken(tree, name, sid === null ? null : { session: sid }));
-    }
-
-    /**
-     * @param {object[]} records
-     * @param {bigint} tree
-     * @param {Actor} actor
-     * @param {{ user: bigint, session: bigint | null }} ids
-     */
-    async claimConversation(records, tree, actor, ids) {
-        if (ids.session === null || !actor.session || !records.some(r => /** @type {any} */ (r).kind !== 'keyMap')) return;
-        if (await this.store.chatQuery('currentChat', { session: ids.session, tree }) !== null) return;
-        if (await this.store.chatQuery('conversationName', { session: ids.session, tree }) !== null) return;
-        const name = await this.conversationName(actor.session, actor.session, tree);
-        records.push({ kind: 'conversationName', session: ids.session, user: ids.user, tree, name });
-    }
-
-    /**
-     * @param {string | null | undefined} session
-     * @param {string} identifier
-     * @param {bigint} tree
-     */
-    async compatChatId(session, identifier, tree) {
-        const current = await this.currentChat(session, tree);
-        return current === null ? this.conversationName(session, identifier, tree) : this.bookmarkChatId(tree, current);
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {bigint | string | null} p.bookmark
-     * @param {Actor} p.actor
-     */
-    setCurrentChat({ tree, bookmark, actor }) {
-        return this.serialized(tree, async () => {
-            const b = bookmark === null ? null : BigInt(bookmark);
-            const known = await this.knownActorIds(actor);
-            const now = known.session === null ? null : await this.store.chatQuery('currentChat', { session: known.session, tree });
-            if (now === b) return { ok: true };
-            /** @type {object[]} */
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            if (session === null) throw new Error('A current chat is a session\'s');
-            records.push({ kind: 'currentChat', session, user, tree, ...(b === null ? {} : { bookmark: b }) });
-            await this.store.commit(records);
-            return { ok: true };
-        });
+        const named = await this.store.chatQuery('bookmarksNamed', { tree, name });
+        return named.some((/** @type {bigint} */ b) => b !== except);
     }
 
     /**
@@ -1012,34 +918,14 @@ export class ChatEngine {
     }
 
     /**
-     * @param {string} session
-     * @returns {AsyncGenerator<{ tree: bigint, bookmark: string }[]>}
-     */
-    async* currentChats(session) {
-        const sid = await this.sessionId(session);
-        if (sid === null) return;
-        const limit = 256;
-        /** @type {bigint | undefined} */
-        let after;
-        for (;;) {
-            const page = await this.store.chatQuery('currentChats', { session: sid, limit, ...(after === undefined ? {} : { after }) });
-            const live = page.filter((/** @type {any} */ c) => c.bookmark !== null).map((/** @type {any} */ c) => ({ tree: c.tree, bookmark: String(c.bookmark) }));
-            if (live.length) yield live;
-            if (page.length < limit) return;
-            after = page[page.length - 1].tree;
-        }
-    }
-
-    /**
      * @param {object} p
      * @param {string} p.from
      * @param {number} p.length
      * @param {number} p.cursor
-     * @param {{ tree: bigint, bookmark: string }[]} p.chats
      * @param {string} p.user
      * @returns {Promise<{ ok: true, session: string } | { ok: false, reason: string }>}
      */
-    forkSession({ from, length, cursor, chats, user }) {
+    forkSession({ from, length, cursor, user }) {
         const session = newSessionKey();
         return this.serialized(`session:${from}`, async () => {
             const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [from] });
@@ -1048,9 +934,6 @@ export class ChatEngine {
             const ids = await this.actorIds({ user, session }, records);
             const sid = /** @type {bigint} */ (ids.session);
             if (length > 0) records.push({ kind: 'sessionFork', session: sid, from: state.id, user: ids.user, length, cursor, time: this.now() });
-            for (const { tree, bookmark } of chats) {
-                if (await this.bookmarkOf(tree, bookmark)) records.push({ kind: 'currentChat', session: sid, user: ids.user, tree, bookmark: BigInt(bookmark) });
-            }
             await this.store.commit(records);
             return { ok: true, session };
         });
@@ -1087,17 +970,6 @@ export class ChatEngine {
         const page = await this.store.chatQuery('recent', { limit, ...(before === undefined ? {} : { before }) });
         const rows = page.length ? await this.store.chatQuery('sessions', { ids: page.map((/** @type {any} */ e) => e.session) }) : [];
         return page.map((/** @type {any} */ e, /** @type {number} */ i) => ({ position: e.position, id: e.session, session: rows[i]?.key ?? null }));
-    }
-
-    /**
-     * @param {string} name
-     * @returns {Promise<string | null>}
-     */
-    async sessionNamed(name) {
-        const ids = await this.store.chatQuery('sessionsNamed', { name });
-        if (ids.length !== 1) return null;
-        const [row] = await this.store.chatQuery('sessions', { ids: [ids[0]] });
-        return row?.key ?? null;
     }
 
 
@@ -1642,7 +1514,6 @@ export class ChatEngine {
                     if (record !== null) records.push(record);
                 }
                 await placing.finish();
-                await this.claimConversation(records, tree, actor, { user, session });
                 if (records.length) await this.store.commit(records);
             });
             const external = await this.externalIds(ids);
@@ -1817,7 +1688,6 @@ export class ChatEngine {
                 const { user, session } = await this.actorIds(actor, records);
                 if (session === null) throw new Error('An alternative is shown through a session');
                 records.push(...await this.showRecords(tree, parent, same, user, session));
-                await this.claimConversation(records, tree, actor, { user, session });
                 if (records.length) await this.store.commit(records);
             }
             return this.sameNamed(tree, same);
@@ -2200,7 +2070,6 @@ export class ChatEngine {
                 applied++;
             }
             await placing.finish();
-            await this.claimConversation(records, tree, actor, { user, session });
             const rootIds = [...roots].filter(id => !placing.gone(id));
             const ranksBefore = rootIds.length ? await this.store.chatQuery('ranks', { ids: rootIds }) : [];
             const groups = [...new Set([...ranksBefore.map(p => String(p.group)),
@@ -2224,35 +2093,6 @@ export class ChatEngine {
             const sameTextSwipes = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
             return { ok: true, applied, rejected, sameTextSwipes, ...(first_message_edit ? { first_message_edit } : {}) };
         }));
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {string} p.node_id
-     * @param {Actor} p.actor
-     */
-    select({ tree, node_id, actor }) {
-        return this.serialized(tree, () => this.selectNow({ tree, node_id, actor }));
-    }
-
-    /**
-     * select, inside a write already serialized on the tree
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {string} p.node_id
-     * @param {Actor} p.actor
-     */
-    async selectNow({ tree, node_id, actor }) {
-        const s = await this.messageOf(tree, node_id);
-        if (!s) return false;
-        const records = [];
-        const { user, session } = await this.actorIds(actor, records);
-        if (session === null) throw new Error('A choice is made through a session');
-        records.push(...await this.selectRecords(tree, s.parent, s.id, user, session));
-        await this.claimConversation(records, tree, actor, { user, session });
-        await this.store.commit(records);
-        return true;
     }
 
     /**
@@ -2283,7 +2123,7 @@ export class ChatEngine {
             if (k < 0) return { ok: false, reason: 'no such greeting' };
             const seg = (await this.firstMessageSegments(tree, card)).find(x => x.card === k);
             if (seg?.greetingStored && seg.first !== null) {
-                await this.selectNow({ tree, node_id: (await this.externalIds([seg.first]))[0], actor });
+                await this.goToNow({ tree, node_id: (await this.externalIds([seg.first]))[0], actor });
             } else {
                 await this.chooseCardGreetingNow({ tree, greeting, epoch: card.epochs[k], actor });
             }
@@ -2292,6 +2132,9 @@ export class ChatEngine {
     }
 
     /**
+     * Moves the tab to a message. Going to a message shows the line under it that ended most recently: the one the tab
+     * showed after it, else the user's, else anyone's (`branchEnd`). With `node_id` null it goes to the tree's opening:
+     * the tab is at the tree's root, showing its default greeting, and nothing is stored.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
@@ -2299,23 +2142,31 @@ export class ChatEngine {
      * @returns {Promise<{ ok: boolean, reason?: string }>}
      */
     goTo({ tree, node_id, actor }) {
-        return this.serialized(tree, async () => {
-            let id = null;
-            if (node_id !== null) {
-                const s = await this.messageOf(tree, node_id);
-                if (!s) return { ok: false, reason: 'unknown node' };
-                id = s.id;
-            }
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            if (session === null) throw new Error('A session moves through itself');
-            const [now] = await this.store.chatQuery('sessions', { ids: [session] });
-            if (now && now.tree === tree && now.at === id) return { ok: true };
-            records.push(id === null ? { kind: 'pointerRoot', session, user, tree, time: this.now() } : { kind: 'pointerMove', session, user, target: id });
-            await this.claimConversation(records, tree, actor, { user, session });
-            await this.store.commit(records);
-            return { ok: true };
-        });
+        return this.serialized(tree, () => this.goToNow({ tree, node_id, actor }));
+    }
+
+    /**
+     * goTo, inside a write already serialized on the tree
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {string | null} p.node_id
+     * @param {Actor} p.actor
+     * @returns {Promise<{ ok: boolean, reason?: string }>}
+     */
+    async goToNow({ tree, node_id, actor }) {
+        if (node_id === null) return this.chooseCardGreetingNow({ tree, greeting: null, epoch: 0, actor });
+        const s = await this.messageOf(tree, node_id);
+        if (!s) return { ok: false, reason: 'unknown node' };
+        const records = [];
+        const { user, session } = await this.actorIds(actor, records);
+        if (session === null) throw new Error('A tab moves through itself');
+        const moves = await this.selectRecords(tree, s.parent, s.id, user, session);
+        const [now] = await this.store.chatQuery('sessions', { ids: [session] });
+        const shown = await this.store.chatQuery('followed', { tree, ...(s.parent === null ? {} : { at: s.parent }), session, user });
+        if (now?.tree === tree && now.at === moves[1].target && shown === s.id) return { ok: true };
+        records.push(...moves);
+        await this.store.commit(records);
+        return { ok: true };
     }
 
     /**
@@ -2366,7 +2217,6 @@ export class ChatEngine {
         const choice = await this.choiceRecords(tree, greeting, epoch, user, session);
         if (!choice.length) return { ok: true };
         records.push(...choice);
-        await this.claimConversation(records, tree, actor, { user, session });
         await this.store.commit(records);
         return { ok: true };
     }
@@ -2495,7 +2345,6 @@ export class ChatEngine {
             const under = await placing.move(/** @type {bigint} */ (b), id);
             if (moves) records.push(...this.moveTo(session, user, id, under));
             await placing.finish();
-            await this.claimConversation(records, tree, actor, { user, session });
             await this.store.commit(records);
             return { ok: true, node_id: (await this.externalIds([id]))[0] };
         });
@@ -2878,67 +2727,6 @@ export class ChatEngine {
     /**
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string | null} p.name
-     * @param {Actor} p.actor
-     * @returns {Promise<{ ok: true, name: string } | { ok: false, reason: 'name taken' | 'a current chat' }>}
-     */
-    nameConversation({ tree, name, actor }) {
-        return this.serialized(tree, async () => {
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            if (session === null) throw new Error('A conversation is a session\'s');
-            if (await this.store.chatQuery('currentChat', { session, tree }) !== null) return { ok: false, reason: 'a current chat' };
-            const own = { session };
-            let label;
-            if (name === null) label = await freeName(chatNameAt(await this.owner(tree), this.now()), n => this.nameTaken(tree, n, own));
-            else if (await this.nameTaken(tree, name, own)) return { ok: false, reason: 'name taken' };
-            else label = name;
-            if (await this.store.chatQuery('conversationName', { session, tree }) === label) return { ok: true, name: label };
-            records.push({ kind: 'conversationName', session, user, tree, name: label });
-            await this.store.commit(records);
-            return { ok: true, name: label };
-        });
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {Actor} p.actor
-     * @param {boolean} [p.group]
-     * @param {string | null} [p.node_id]
-     * @returns {Promise<{ ok: true, name: string } | { ok: false, reason: 'unknown node' }>}
-     */
-    startChat({ tree, actor, group = false, node_id = null }) {
-        return this.serialized(tree, async () => {
-            let target = null;
-            if (node_id !== null) {
-                const s = await this.messageOf(tree, node_id);
-                if (!s) return { ok: false, reason: 'unknown node' };
-                target = s.id;
-            }
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            if (session === null) throw new Error('A chat is started through a session');
-            const [now] = await this.store.chatQuery('sessions', { ids: [session] });
-            const here = now && now.tree === tree ? now : null;
-            const current = await this.store.chatQuery('currentChat', { session, tree });
-            if (target !== null) {
-                if (here?.at !== target) records.push({ kind: 'pointerMove', session, user, target });
-            } else {
-                if (here === null || here.at !== null) records.push({ kind: 'pointerRoot', session, user, tree, time: this.now() });
-                records.push({ kind: 'greetingChoice', session, user, tree, index: 0 });
-            }
-            if (current !== null) records.push({ kind: 'currentChat', session, user, tree });
-            const name = await freeName(chatNameAt(await this.owner(tree), this.now()), n => this.nameTaken(tree, n, { session }));
-            records.push({ kind: 'conversationName', session, user, tree, name });
-            await this.store.commit(records);
-            return { ok: true, name };
-        });
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
      * @param {string | null} p.name
      * @param {Record<string, any>[]} p.messages
@@ -2990,28 +2778,6 @@ export class ChatEngine {
         const made = await this.createBookmark({ tree, node_id: last, name, suggested: true, actor });
         if (!made.ok) return made;
         return { ok: true, bookmark: made.bookmark, name: made.name, node_ids: pathNodeIds };
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {string} p.name
-     * @param {{ session: string | null, identifier: string }} [p.own]
-     * @returns {Promise<{ bookmark: bigint } | { session: string, derived?: true } | null>}
-     */
-    async resolveChatName({ tree, name, own }) {
-        const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [name] });
-        if (state !== null && state !== 'deleted') return { session: name };
-        const rows = (await this.store.chatQuery('chatsNamed', { name, limit: 64 })).filter((/** @type {any} */ r) => r.tree === tree);
-        if (rows.length > 1) return null;
-        if (rows.length === 1) {
-            if (rows[0].bookmark !== null) return { bookmark: rows[0].bookmark };
-            const [s] = await this.store.chatQuery('sessions', { ids: [rows[0].session] });
-            return s ? { session: s.key, derived: true } : null;
-        }
-        if (own && name === await this.conversationName(own.session, own.identifier, tree)) return { session: own.identifier, derived: true };
-        const session = await this.sessionNamed(name);
-        return session === null ? null : { session };
     }
 
     /**
@@ -3115,7 +2881,6 @@ export class ChatEngine {
                     if (value !== undefined) r.value = !variable && key === WORLD_INFO ? await link(value, records) : value;
                     records.push(r);
                 }
-                await this.claimConversation(records, tree, actor, { user, session });
                 await this.store.commit(records);
             });
             return { ok: true };
@@ -3373,43 +3138,48 @@ export class ChatEngine {
     }
 
     /**
+     * The rows of a tree's list (`engine/src/store/recent_history.rs` `listed`): its tips, and its bookmarks at messages no
+     * tip shows. A row shows a message (`at`; null for a bookmark at the tree's root) and the bookmark naming it, if any.
      * @param {bigint} tree
-     * @param {{ bookmark: bigint | null, session: bigint | null, at: bigint | null, key?: [bigint, bigint] }[]} items
+     * @param {{ kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[]} items
      * @param {boolean} withMetadata
+     * @returns {Promise<ListRow[]>}
      */
     async listRows(tree, items, withMetadata) {
-        const bookmarks = items.filter(i => i.bookmark !== null).map(i => /** @type {bigint} */ (i.bookmark));
+        const bookmarks = [...new Set(items.flatMap(i => (i.bookmark === null ? [] : [i.bookmark])))];
         const marks = new Map((bookmarks.length ? await this.store.chatQuery('bookmarks', { ids: bookmarks }) : []).filter(Boolean).map(b => [b.id, b]));
-        const sessionIds = items.filter(i => i.session !== null).map(i => /** @type {bigint} */ (i.session));
-        const sessionRows = sessionIds.length ? await this.store.chatQuery('sessions', { ids: sessionIds }) : [];
-        const ats = items.map(i => i.at).filter(a => a !== null);
+        const ats = items.flatMap(i => [i.message, i.split]).filter(a => a !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (ats));
         const ids = [...stored.keys()];
         const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)))).map((d, i) => [ids[i], d]));
         const rows = [];
-        let si = 0;
         for (const item of items) {
-            const m = item.at === null ? undefined : stored.get(item.at);
-            const count = await this.store.chatQuery('messageCount', { tree, ...(item.at === null ? {} : { at: item.at }) });
-            /** @type {Record<string, any>} */
-            const row = {};
-            if (item.bookmark !== null) {
-                const b = marks.get(item.bookmark);
-                Object.assign(row, { bookmark: String(item.bookmark), session: null, name: b?.name ?? null });
-            } else {
-                const s = sessionRows[si++];
-                Object.assign(row, { bookmark: null, session: s?.key ?? null, name: s?.name ?? null });
+            const m = item.message === null ? undefined : stored.get(item.message);
+            if (item.message !== null && !m) continue;
+            const count = await this.store.chatQuery('messageCount', { tree, ...(item.message === null ? {} : { at: item.message }) });
+            let split = null;
+            if (item.kind === 'group') {
+                const at = item.split === null ? undefined : stored.get(item.split);
+                const number = item.split === null ? null : (await this.store.chatQuery('messageCount', { tree, at: item.split })).count - 1;
+                split = { node_id: at ? this.externalId(at) : null, number };
             }
-            row.position = item.key ? listCursor(item.key) : null;
-            Object.assign(row, {
+            /** @type {ListRow} */
+            const row = {
+                kind: item.kind,
                 tree,
                 at: m ? this.externalId(m) : null,
+                bookmark: item.bookmark === null ? null : String(item.bookmark),
+                name: item.bookmark === null ? null : marks.get(item.bookmark)?.name ?? null,
+                split,
+                others: item.kind === 'group' ? Math.max(0, item.leaves - 1) : 0,
+                group: item.kind === 'group' ? JSON.stringify({ tree: String(tree), split: item.split === null ? null : String(item.split) }) : null,
+                position: listCursor(item.key),
                 message_count: count.count,
                 count_estimate: count.estimate,
-                last_mes: m ? decoded.get(item.at)?.mes || null : null,
+                last_mes: m ? decoded.get(/** @type {bigint} */ (item.message))?.mes || null : null,
                 last_activity: m ? m.time : null,
-            });
-            if (withMetadata) row.chat_metadata = await this.metadata(tree, item.at, row.session);
+            };
+            if (withMetadata) row.chat_metadata = await this.metadata(tree, item.message, null);
             rows.push(row);
         }
         return rows;
@@ -3418,35 +3188,31 @@ export class ChatEngine {
     /**
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string} [p.session]
      * @param {string} [p.after]
      * @param {number} p.limit
      * @param {boolean} [p.withMetadata]
      */
-    async chatList({ tree, session, after, limit, withMetadata = false }) {
-        return this.searchChatList({ tree, search: '', session, after, limit, withMetadata });
+    async chatList({ tree, after, limit, withMetadata = false }) {
+        return this.searchChatList({ tree, search: '', after, limit, withMetadata });
     }
 
     /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string} p.search
-     * @param {string} [p.session]
-     * @param {string} [p.after]
+     * @param {string} [p.after] a row's `position`: the rows after it
      * @param {number} p.limit
      * @param {boolean} [p.withMetadata]
      * @param {string} [p.scanCursor]
      * @param {number} [p.scanBytes]
      */
-    async searchChatList({ tree, search, session, after, limit, withMetadata = false, scanCursor, scanBytes }) {
-        const sid = await this.sessionId(session);
-        const from = after === undefined ? undefined : /^(\d+):(\d+)$/.exec(after);
+    async searchChatList({ tree, search, after, limit, withMetadata = false, scanCursor, scanBytes }) {
+        const from = after === undefined ? undefined : LIST_CURSOR.exec(after);
         if (from === null) throw new Error('invalid cursor');
         if (scanCursor !== undefined && !/^m\d+$/.test(scanCursor)) throw new Error('invalid scan cursor');
         const page = await this.store.chatSearchList({
             tree, clauses: searchClauses(search), limit,
-            ...(sid === null ? {} : { session: sid }),
-            ...(from === undefined ? {} : { after: [BigInt(from[1]), BigInt(from[2])] }),
+            ...(from === undefined ? {} : { after: [BigInt(from[1]), BigInt(from[2]), BigInt(from[3])] }),
             ...(search.trim() ? { scan: true } : {}),
             ...(scanCursor === undefined ? {} : { scanBelow: BigInt(scanCursor.slice(1)) }),
             ...(scanBytes === undefined ? {} : { scanBytes }),
@@ -3461,12 +3227,58 @@ export class ChatEngine {
     }
 
     /**
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {Actor} p.actor
+     * The first bookmark at each message, if any.
+     * @param {bigint[]} ids
+     * @returns {Promise<(bigint | null)[]>}
      */
-    newChat({ tree, actor }) {
-        return this.chooseCardGreeting({ tree, greeting: null, actor });
+    async bookmarkAt(ids) {
+        const out = [];
+        for (const message of ids) out.push((await this.store.chatQuery('bookmarksAt', { message }))[0] ?? null);
+        return out;
+    }
+
+    /**
+     * Rows (`listRows`) for messages of a tree, each as where tabs are, named by a bookmark at it if any.
+     * @param {bigint} tree
+     * @param {string[]} nodeIds
+     * @param {boolean} [withMetadata]
+     */
+    async messageRows(tree, nodeIds, withMetadata = false) {
+        const ids = /** @type {bigint[]} */ ((await this.messageIds(nodeIds)).filter(id => id !== null));
+        const owned = [...(await this.stored(ids)).values()].filter(m => m.owner === tree).map(m => m.id);
+        const marks = await this.bookmarkAt(owned);
+        return this.listRows(tree, owned.map((message, i) => ({ kind: /** @type {const} */ ('at'), message, split: null, leaves: 0, bookmark: marks[i], key: /** @type {[bigint, bigint, bigint]} */ ([0n, 0n, 0n]) })), withMetadata);
+    }
+
+    /**
+     * Every tree's tips (`recentHistory`) as rows (`listRows`), the latest activity first, each with its tree.
+     * @param {object} p
+     * @param {string | null} [p.before] the `next` of the page before
+     * @param {number} p.limit
+     * @param {boolean} [p.withMetadata]
+     * @returns {Promise<{ rows: ListRow[], next: string | null }>}
+     */
+    async recentRows({ before = null, limit, withMetadata = false }) {
+        const page = await this.store.chatQuery('recentHistory', { limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
+        const pageEntries = page.slice(0, limit);
+        const marks = await this.bookmarkAt(pageEntries.map((/** @type {any} */ e) => e.message));
+        const rows = [];
+        for (const [i, e] of pageEntries.entries()) {
+            const [row] = await this.listRows(e.tree, [{ kind: e.kind, message: e.message, split: e.split, leaves: e.leaves, bookmark: marks[i], key: [e.activity, 0n, e.message] }], withMetadata);
+            if (row) rows.push({ ...row, position: e.cursor.toString('base64url') });
+        }
+        return { rows, next: page.length > limit ? pageEntries[pageEntries.length - 1].cursor.toString('base64url') : null };
+    }
+
+    /**
+     * Deletes what only the line ending at a message holds: from the message below where it splits off to that message.
+     * @param {EditRequest & { node_id: string }} p `node_id`: the line's tip
+     */
+    deleteLine(p) {
+        return this.edit(p, async () => {
+            const s = await this.messageOf(p.tree, p.node_id);
+            return s ? { roots: [await this.store.chatQuery('lineStart', { at: s.id })] } : { ok: false, reason: 'unknown node' };
+        });
     }
 
     /**
@@ -3484,48 +3296,16 @@ export class ChatEngine {
     }
 
     /**
+     * Recent history (`engine/src/store/recent_history.rs`): a page of entries, the latest activity first. An entry is a
+     * message tabs are at (`at`), or a group of the leaves that split off at one message (`group`), shown as its latest leaf.
      * @param {object} p
-     * @param {bigint} [p.before]
-     * @param {number} p.limit
-     * @param {boolean} [p.withMetadata]
-     */
-    async recentConversations({ before, limit, withMetadata = false }) {
-        const page = await this.store.chatQuery('conversations', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
-        const rows = [];
-        for (const e of page.slice(0, limit)) {
-            let at;
-            if (e.bookmark !== null) {
-                const [b] = await this.store.chatQuery('bookmarks', { ids: [e.bookmark] });
-                at = b?.at ?? null;
-            } else {
-                const where = await this.store.chatQuery('sessionInTree', { session: e.session, tree: e.tree });
-                at = where?.at ?? null;
-            }
-            const [row] = await this.listRows(e.tree, [{ bookmark: e.bookmark, session: e.bookmark === null ? e.session : null, at }], withMetadata);
-            if (row.bookmark === null && row.session === null) continue;
-            rows.push({ ...row, position: e.position, id: e.bookmark === null ? await this.conversationName(row.session, row.session, e.tree) : await this.bookmarkChatId(e.tree, e.bookmark), name: e.bookmark === null ? null : row.name });
-        }
-        return { rows, more: page.length > limit };
-    }
-
-    /**
-     * Recent history (`engine/src/store/recent_history.rs`): a page of entries, the latest activity first. An entry is where a
-     * chat is (`at`), or a group of the leaves it left that split off at one message (`group`), shown as its latest leaf.
-     * @param {object} p
-     * @param {{ tree: bigint, actor: Actor } | null} p.of the chat the actor's session shows in the tree; null: every chat
+     * @param {bigint | null} p.tree the tree's entries; null: every tree's
      * @param {string | null} [p.before] the `next` of the page before
      * @param {number} p.limit
      * @returns {Promise<{ entries: HistoryEntry[], next: string | null }>}
      */
-    async recentHistory({ of, before = null, limit }) {
-        let chat = {};
-        if (of !== null) {
-            const session = await this.sessionId(of.actor.session ?? undefined);
-            if (session === null) return { entries: [], next: null };
-            const bookmark = await this.store.chatQuery('currentChat', { session, tree: of.tree });
-            chat = bookmark === null ? { session, tree: of.tree } : { bookmark };
-        }
-        const page = await this.store.chatQuery('recentHistory', { ...chat, limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
+    async recentHistory({ tree, before = null, limit }) {
+        const page = await this.store.chatQuery('recentHistory', { ...(tree === null ? {} : { tree }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
         const pageEntries = page.slice(0, limit);
         return { entries: await this.historyEntries(pageEntries), next: page.length > limit ? pageEntries[pageEntries.length - 1].cursor.toString('base64url') : null };
     }
@@ -3539,9 +3319,8 @@ export class ChatEngine {
      * @returns {Promise<{ leaves: HistoryMessage[], next: string | null }>}
      */
     async historyLeaves({ group, before = null, limit }) {
-        const { tree, bookmark, session, split } = JSON.parse(group);
-        const chat = bookmark === null ? { session: BigInt(session), tree: BigInt(tree) } : { bookmark: BigInt(bookmark) };
-        const page = await this.store.chatQuery('historyLeaves', { ...chat, ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
+        const { tree, split } = JSON.parse(group);
+        const page = await this.store.chatQuery('historyLeaves', { tree: BigInt(tree), ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
         /** @type {{ cursor: Buffer, message: bigint }[]} */
         const pageLeaves = page.slice(0, limit);
         const messages = await this.historyMessages(pageLeaves.map(t => t.message));
@@ -3576,15 +3355,10 @@ export class ChatEngine {
      */
     async historyEntries(rows) {
         const messages = await this.historyMessages(rows.flatMap(r => (r.split === null ? [r.message] : [r.message, r.split])));
-        const sessionIds = [...new Set(rows.flatMap(r => (r.session === null ? [] : [r.session])))];
-        const sessionRows = sessionIds.length ? await this.store.chatQuery('sessions', { ids: sessionIds }) : [];
-        const keys = new Map(sessionIds.map((id, i) => [id, sessionRows[i]?.key ?? null]));
         const out = [];
         for (const r of rows) {
             const message = messages.get(r.message);
-            const sessionKey = r.session === null ? null : keys.get(r.session) ?? null;
-            if (!message || (r.session !== null && sessionKey === null)) continue;
-            const [name] = await this.chatIdsOf(r.tree, [{ bookmark: r.bookmark, session: sessionKey }]);
+            if (!message) continue;
             let split = null;
             if (r.kind === 'group') {
                 const at = r.split === null ? null : messages.get(r.split);
@@ -3595,11 +3369,10 @@ export class ChatEngine {
             out.push({
                 kind: r.kind,
                 tree: r.tree,
-                chat: { bookmark: r.bookmark === null ? null : String(r.bookmark), session: sessionKey, name },
                 message,
                 split,
                 leaves: r.leaves,
-                group: r.kind === 'group' ? JSON.stringify({ tree: String(r.tree), bookmark: r.bookmark === null ? null : String(r.bookmark), session: r.session === null ? null : String(r.session), split: r.split === null ? null : String(r.split) }) : null,
+                group: r.kind === 'group' ? JSON.stringify({ tree: String(r.tree), split: r.split === null ? null : String(r.split) }) : null,
             });
         }
         return out;
@@ -3687,7 +3460,7 @@ export class ChatEngine {
             else {
                 if (change.name !== undefined && change.name !== b.name) {
                     if (change.name === null || change.name.trim() === '') return { ok: false, reason: 'a chat needs a name' };
-                    if (await this.nameTaken(tree, change.name, { bookmark: b.id })) return { ok: false, reason: 'name taken' };
+                    if (await this.nameTaken(tree, change.name, b.id)) return { ok: false, reason: 'name taken' };
                     name = change.name;
                     records.push({ kind: 'positionName', id: b.id, ...(name === null ? {} : { name }) });
                 }
@@ -3791,9 +3564,11 @@ export class ChatEngine {
     }
 }
 
+const LIST_CURSOR = /^(\d+):(\d+):(\d+)$/;
+
 /**
- * @param {[bigint, bigint]} key
+ * @param {[bigint, bigint, bigint]} key
  */
 function listCursor(key) {
-    return `${key[0]}:${key[1]}`;
+    return key.join(':');
 }

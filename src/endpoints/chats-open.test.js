@@ -15,7 +15,7 @@ const { router } = await import('./chats.js');
 const { router: tokenizersRouter } = await import('./tokenizers-current.js');
 const { router: avatarsRouter } = await import('./avatars.js');
 const { writeAllSettings, readSettingsAtPaths } = await import('../settings-store.js');
-const { newSessionKey, chatNameAt, sessionTime } = await import('../chat-engine.js');
+const { newSessionKey } = await import('../chat-engine.js');
 const { SESSION_HEADER } = await import('../request-session.js');
 const { TYPE } = await import('../library-engine.js');
 const { convertedUser, writeLibraryCard, seedMessages, sessionPath, treeOf, namedChat } = await import('../../tests/converted-user.fixture.js');
@@ -61,7 +61,6 @@ async function open(body, tab) {
 
 const message = (mes, extra = {}) => ({ name: 'Rex', is_user: false, mes, send_date: 1, extra, ...extra });
 
-const conversationOf = (/** @type {string | null} */ character, /** @type {string} */ tab) => chatNameAt({ group: character === null, name: character ?? '' }, /** @type {number} */ (sessionTime(tab)));
 
 /**
  * @param {Record<string, any>} owner
@@ -71,15 +70,7 @@ const conversationOf = (/** @type {string | null} */ character, /** @type {strin
  */
 async function saveWholeChat(owner, name, chat) {
     const tab = newSessionKey();
-    if (!owner.group) {
-        await namedChat(user.store, owner, name, chat.slice(1), { session: tab, metadata: chat[0].chat_metadata });
-        return tab;
-    }
-    const res = await fetch(`${base}/api/chats/group/save`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab },
-        body: JSON.stringify({ id: name, group_id: owner.group, chat }),
-    });
-    assert.equal(res.status, 200, `saving ${name}`);
+    await namedChat(user.store, owner, name, chat.slice(1), { session: tab, metadata: chat[0].chat_metadata });
     return tab;
 }
 
@@ -94,7 +85,6 @@ test('opens an unchatted card on its greeting, writing only last opened', async 
     await writeCharacter('Fresh.png', 'Fresh', 'Hello there.');
     const first = await open({ avatar_url: 'Fresh.png' });
     assert.equal(first.status, 200);
-    assert.match(first.body.chat, /^Fresh - \d{4}-\d{2}-\d{2}@\d{2}h\d{2}m\d{2}s\d{3}ms$/);
     assert.deepEqual(first.body.messages, []);
     assert.equal(first.body.first_message_swipes.swipes[0].mes, 'Hello there.');
     assert.equal(fs.existsSync(path.join(directories.chats, 'Fresh')), false, 'no chat folder is created');
@@ -102,33 +92,27 @@ test('opens an unchatted card on its greeting, writing only last opened', async 
     assert.equal(typeof first.body.settings_hash, 'number', 'the new settings hash comes with a write');
     const again = await open({ avatar_url: 'Fresh.png' });
     assert.equal(again.body.settings_hash, undefined, 'opening it again writes nothing');
-    assert.equal(again.body.chat, first.body.chat);
 });
 
-test('opens a character on its current, named or new chat', async () => {
+test('opens a character where the tab is, after going to a message, or fresh', async () => {
     await writeCharacter('Rex.png', 'Rex', 'Hi.');
     const owner = { avatar: 'Rex.png' };
     const older = await saveWholeChat(owner, 'older', [{ chat_metadata: { note: 'old' } }, message('Hi, before.'), message('older reply')]);
     const newer = await saveWholeChat(owner, 'newer', [{ chat_metadata: { note: 'new' } }, message('Hi.'), message('newer reply')]);
 
     const onPointer = await open({ avatar_url: 'Rex.png' }, older);
-    assert.equal(onPointer.body.chat, conversationOf('Rex', older));
     assert.deepEqual(onPointer.body.messages.map(m => m.mes), ['Hi, before.', 'older reply']);
     assert.equal(onPointer.body.chat_metadata.note, 'old');
 
     const stale = await open({ avatar_url: 'Rex.png' }, newSessionKey());
     assert.deepEqual(stale.body.messages.map(m => m.mes).at(-1), 'newer reply', 'the most recently active bookmark');
 
-    const named = await open({ avatar_url: 'Rex.png', chat: 'older' }, newer);
-    assert.deepEqual(named.body.messages.map(m => m.mes), ['Hi, before.', 'older reply']);
-    assert.equal(named.body.chat, conversationOf('Rex', newer));
-    assert.deepEqual((await sessionPath(user.store, owner, newer)).map(m => m.mes), ['Hi.', 'newer reply']);
-    const switched = await open({ avatar_url: 'Rex.png', chat: 'older', make_current: true }, newer);
-    assert.deepEqual((await sessionPath(user.store, owner, newer)).map(m => m.mes), ['Hi, before.', 'older reply']);
-    assert.equal(switched.body.chat, 'older');
+    const olderEnd = onPointer.body.messages.at(-1).node_id;
+    const went = await open({ avatar_url: 'Rex.png', go_to: olderEnd }, newer);
+    assert.deepEqual(went.body.messages.map(m => m.mes), ['Hi, before.', 'older reply']);
+    assert.deepEqual((await sessionPath(user.store, owner, newer)).map(m => m.mes), ['Hi, before.', 'older reply'], 'the tab went there');
 
     const fresh = await open({ avatar_url: 'Rex.png', fresh: true }, newer);
-    assert.equal(fresh.body.chat, switched.body.chat);
     assert.deepEqual(fresh.body.messages, []);
     assert.deepEqual((await sessionPath(user.store, owner, newer)).map(m => m.mes), ['Hi, before.', 'older reply']);
 });
@@ -140,10 +124,6 @@ test('opens a character on its last choices without a current chat', async () =>
     await seedMessages(user.store, { avatar: 'Ivy.png' }, firstMessageId, [{ name: 'User', is_user: true, mes: 'Hi Ivy', send_date: 2, extra: {} }]);
     const opened = await open({ avatar_url: 'Ivy.png' });
     assert.deepEqual(opened.body.messages.map(m => m.mes), ['Hey.', 'Hi Ivy']);
-    const tree = await treeOf(user.store, { avatar: 'Ivy.png' });
-    const session = await user.store.chats.resolveSession({ tree, user: 'u', header: 'none' });
-    assert.equal(opened.body.chat, await user.store.chats.conversationName(session.session, session.identifier, tree));
-    assert.match(opened.body.chat, /^Ivy - \d{4}-/);
 
     await user.store.chats.appendMessages({
         tree: await treeOf(user.store, { avatar: 'Ivy.png' }), treeSpeaker: null, after: firstMessageId,
@@ -155,22 +135,18 @@ test('opens a character on its last choices without a current chat', async () =>
     assert.deepEqual(otherOwner.body.stored_sends, [], 'another owner\'s key is not this one\'s');
 });
 
-test('opens a group on its current or named chat', async () => {
+test('opens a group where the tab is, or after going to a message', async () => {
     await user.store.lib.writeGroup({ id: 'g1', name: 'Band', members: ['Rex.png'] });
     const c1 = newSessionKey();
-    await user.store.chats.newChat({ tree: await treeOf(user.store, { group: 'g1' }), actor: { user: 'u', session: c1 } });
-    await user.store.chats.nameSession({ session: c1, name: 'c1', actor: { user: 'u', session: c1 } });
-    await saveWholeChat({ group: 'g1' }, 'c2', [{ chat_metadata: {} }, message('group says')]);
+    await user.store.chats.goTo({ tree: await treeOf(user.store, { group: 'g1' }), node_id: null, actor: { user: 'u', session: c1 } });
+    const c2 = await saveWholeChat({ group: 'g1' }, 'c2', [{ chat_metadata: {} }, message('group says')]);
     const current = await open({ group_id: 'g1' }, c1);
-    assert.equal(current.body.chat, conversationOf(null, c1));
     assert.deepEqual(current.body.messages, [], 'a chat with no messages yet');
     assert.deepEqual(readSettingsAtPaths(directories, ['active_character', 'active_group']), { active_character: null, active_group: 'g1' });
 
-    const named = await open({ group_id: 'g1', chat: 'c2' }, c1);
-    assert.deepEqual(named.body.messages.map(m => m.mes), ['group says']);
-    const switched = await open({ group_id: 'g1', chat: 'c2', make_current: true }, c1);
+    const end = (await sessionPath(user.store, { group: 'g1' }, c2)).at(-1)?.node_id;
+    const switched = await open({ group_id: 'g1', go_to: end }, c1);
     assert.deepEqual(switched.body.messages.map(m => m.mes), ['group says']);
-    assert.equal(switched.body.chat, 'c2');
     assert.ok(switched.body.date_last_chat > 5);
 });
 
@@ -182,7 +158,7 @@ test('includes the whole group only when the page asks', async () => {
     assert.equal(opened.body.group.id, 'g2');
     assert.equal(opened.body.group.name, 'Duo');
     assert.deepEqual(opened.body.group.members, ['Rex.png']);
-    assert.equal(opened.body.group.chat_id, opened.body.chat);
+    assert.equal(opened.body.group.chat_id, undefined);
     assert.deepEqual(opened.body.group.chats, opened.body.chats);
     assert.equal((await open({ group_id: 'g2' }, tab)).body.group, undefined);
 });
@@ -338,7 +314,7 @@ test('opens a new group chat with every member\'s greetings as swipes', async ()
     await writeCharacter('Lu.png', 'Lu', 'Lu here.');
     await user.store.lib.writeGroup({ id: 'g-fresh', name: 'Fresh band', members: ['Quiet.png', 'Mo.png', 'Lu.png'] });
     const tab = newSessionKey();
-    await user.store.chats.startChat({ tree: await treeOf(user.store, { group: 'g-fresh' }), actor: { user: 'u', session: tab } });
+    await user.store.chats.goTo({ tree: await treeOf(user.store, { group: 'g-fresh' }), node_id: null, actor: { user: 'u', session: tab } });
     const opened = await open({ group_id: 'g-fresh' }, tab);
     assert.equal(opened.body.group_openings, undefined);
     const { first_message_swipes } = opened.body;
@@ -357,7 +333,7 @@ test('picks a group greeting by id and character, never text', async () => {
     await writeCharacter('Out.png', 'Out', 'Hi.');
     await user.store.lib.writeGroup({ id: 'g-chosen', name: 'Chosen band', members: ['Pip.png', 'Pop.png'] });
     const tab = newSessionKey();
-    await user.store.chats.startChat({ tree: await treeOf(user.store, { group: 'g-chosen' }), actor: { user: 'u', session: tab } });
+    await user.store.chats.goTo({ tree: await treeOf(user.store, { group: 'g-chosen' }), node_id: null, actor: { user: 'u', session: tab } });
     const choose = async (/** @type {Record<string, unknown>} */ body) => {
         const res = await fetch(`${base}/api/chats/first-message/choose`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', ...body }) });
         return res.status;

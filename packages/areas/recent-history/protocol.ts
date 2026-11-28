@@ -3,7 +3,7 @@ import type { ActionSchemas, ChatOwner } from '@st/protocol';
 
 export const VIEW = 'recentHistory.list';
 
-// `chat`: the chat the tab shows; `all`: every chat of the user's, merged by time.
+// `chat`: the tips of the character's or group's tree the tab shows; `all`: every tree's, merged by time.
 export const OF = ['chat', 'all'] as const;
 export type Of = (typeof OF)[number];
 
@@ -15,10 +15,10 @@ export type Message = {
     date: string | number | null;
 };
 
-// `name`: the chat's id, as the chat list names it.
+// `name`: the character's or group's name.
 export type Chat = { owner: ChatOwner; name: string };
 
-// Where a chat is now (`split` null), or a group of the places where its lines ended that split off at one message,
+// A message tabs are at now (`split` null), or a group of the places where lines ended that split off at one message,
 // shown as the latest of them; `split` names that message by its number in the chat, or the chat's start. `others`:
 // how many more places the group has; `leaves`: those, read while the group is expanded.
 export type Entry = {

@@ -3,7 +3,6 @@ import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
 const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
 const POSITION_KEY = 'st:tab-position';
-const CHATS_KEY = 'st:tab-chats';
 const OLD_DEVICE_KEY = 'st:device-session';
 
 /** @type {string | null} */
@@ -111,40 +110,6 @@ function setPosition(position) {
     write(globalThis.sessionStorage, POSITION_KEY, position ? JSON.stringify({ length: position.length, cursor: position.cursor }) : null);
 }
 
-/**
- * @returns {Record<string, string>}
- */
-export function tabChats() {
-    try {
-        const c = JSON.parse(read(globalThis.sessionStorage, CHATS_KEY) ?? '{}');
-        return c && typeof c === 'object' ? c : {};
-    } catch {
-        return {};
-    }
-}
-
-/**
- * @param {{ avatar?: string, group?: string }} tree
- */
-function treeKey(tree) {
-    return typeof tree?.group === 'string' ? `g:${tree.group}` : typeof tree?.avatar === 'string' ? `a:${tree.avatar}` : null;
-}
-
-/**
- * @param {{ tree: { avatar?: string, group?: string }, bookmark: string | null }[]} changes
- * @param {boolean} [replace]
- */
-function setChats(changes, replace = false) {
-    const chats = replace ? {} : tabChats();
-    for (const { tree, bookmark } of changes) {
-        const k = treeKey(tree);
-        if (k === null) continue;
-        if (bookmark === null) delete chats[k];
-        else chats[k] = bookmark;
-    }
-    write(globalThis.sessionStorage, CHATS_KEY, JSON.stringify(chats));
-}
-
 /** @type {(() => void) | null} */
 let releaseLock = null;
 
@@ -190,10 +155,7 @@ function setSession(session, { keepPosition = false, follow = true } = {}) {
     inMemory = session;
     write(globalThis.sessionStorage, TAB_KEY, session ?? '');
     if (session === before) return;
-    if (!keepPosition) {
-        setPosition(null);
-        setChats([], true);
-    }
+    if (!keepPosition) setPosition(null);
     holdLock(session);
     if (ready && follow && session !== null) reconnect();
 }
@@ -261,13 +223,12 @@ export function observeSessionHeaders(scope = globalThis) {
  */
 async function forkFrom(from, newToken = false) {
     const { length, cursor } = tabPosition();
-    const chats = Object.entries(tabChats()).map(([k, bookmark]) => ({ tree: k.startsWith('g:') ? { group: k.slice(2) } : { avatar: k.slice(2) }, bookmark }));
     let session = null;
     try {
         const response = await globalThis.fetch('/api/chats/session/fork', {
             method: 'POST',
             headers: requestHeaders(),
-            body: JSON.stringify({ from, length, cursor, chats }),
+            body: JSON.stringify({ from, length, cursor }),
         });
         if (response.ok) session = (await response.json()).session ?? null;
         else if (response.status !== 404) throw new Error(`The session fork answered ${response.status}`);
@@ -434,12 +395,6 @@ function takeSessionFrame(message) {
         }
         case 'views':
             newPage?.views(message.views);
-            return true;
-        case 'session-chats':
-            setChats(message.chats ?? []);
-            return true;
-        case 'current-chat':
-            setChats([{ tree: message.tree, bookmark: message.bookmark ?? null }]);
             return true;
         case 'session-position':
             if (message.position) setPosition(message.position);

@@ -86,7 +86,7 @@ test('rejects a store from before greeting ids until converted', async () => {
         expect(await stores.oldFormatLine({ root })).toContain('convert-greeting-links-exact.mjs');
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-greeting-links-exact.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Openings that held a greeting whose text differs from theirs in whitespace, and hold it no more: 0.');
         expect(await stores.oldFormatLine({ root })).toContain('convert-recent-history.mjs');
-        expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Steps of 2000 moves: 3.');
+        expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Steps of 2000 moves or bookmarks: 4.');
         expect(await stores.oldFormatLine({ root })).toContain('convert-stored-names.mjs');
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-stored-names.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toMatch(/^Users: 1 \(0 already converted, 1 backed up before converting\)\.( [A-Z][a-z ]+: \d+\.)+\n$/);
         expect(await stores.oldFormatLine({ root })).toBeNull();
@@ -189,7 +189,7 @@ test('adds the links to a store converted by the first script version', async ()
         expect(await stores.oldFormatLine({ root })).toContain('convert-greeting-links-exact.mjs');
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-greeting-links-exact.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Openings that held a greeting whose text differs from theirs in whitespace, and hold it no more: 0.');
         expect(await stores.oldFormatLine({ root })).toContain('convert-recent-history.mjs');
-        expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Steps of 2000 moves: 3.');
+        expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Steps of 2000 moves or bookmarks: 4.');
         expect(await stores.oldFormatLine({ root })).toContain('convert-stored-names.mjs');
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-stored-names.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toMatch(/^Users: 1 \(0 already converted, 1 backed up before converting\)\.( [A-Z][a-z ]+: \d+\.)+\n$/);
         expect(await stores.oldFormatLine({ root })).toBeNull();

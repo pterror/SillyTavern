@@ -43,7 +43,7 @@ test('replaces the open chat in one write', async ({ page }) => {
     const avatar = await createCharacter(page, 'NewChat');
     await openCharacter(page, avatar);
 
-    await page.evaluate(async (avatar) => {
+    const old = await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
         const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
@@ -53,8 +53,7 @@ test('replaces the open chat in one write', async ({ page }) => {
             method: 'POST', headers,
             body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [{ name: 'User', is_user: true, mes: 'Old chat.', send_date: new Date().toISOString(), extra: {} }] }),
         })).json();
-        await fetch('/api/chats/label', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, node_id: appended.node_ids[0], label: 'Old chat' }) });
-        await fetch('/api/characters/chat', { method: 'POST', headers, body: JSON.stringify({ avatar, chat: 'Old chat' }) });
+        return appended.node_ids[0];
     }, avatar);
     await page.reload();
     await testSetup.awaitST({ page });
@@ -65,7 +64,7 @@ test('replaces the open chat in one write', async ({ page }) => {
     const writes = [];
     page.on('request', (request) => {
         const path = new URL(request.url()).pathname;
-        if (request.method() === 'POST' && ['/api/chats/new', '/api/chats/delete', '/api/characters/chat'].includes(path)) writes.push(path);
+        if (request.method() === 'POST' && ['/api/chats/new', '/api/chats/delete'].includes(path)) writes.push(path);
     });
     await page.evaluate(async () => {
         const { doNewChat } = await import('/script.js');
@@ -77,8 +76,8 @@ test('replaces the open chat in one write', async ({ page }) => {
     const chats = await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const response = await fetch('/api/characters/chats', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, simple: true }) });
-        return (await response.json()).map(chat => chat.file_name);
+        const response = await fetch('/api/characters/chats', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
+        return (await response.json()).map(chat => chat.node_id);
     }, avatar);
-    expect(chats).not.toContain('Old chat.jsonl');
+    expect(chats).not.toContain(old);
 });

@@ -79,18 +79,17 @@ try {
     await send('r1', ['u2', 'r3']);
     await send('r2', ['u3', 'r4']);
     await go('r3');
-    await go('r2');
+    await send('u1', ['r5']);
     await send(null, ['a'], { user: 'default-user', session: OTHER }, amy);
 
     await act('chat.open', { avatar: 'rex.png' });
-    const chatName = await store.chats.compatChatId(SESSION, SESSION, rex);
     const entriesOf = (/** @type {any} */ view) => view.entries.map((/** @type {any} */ e) => [e.message.text, e.split, e.others]);
 
     const one = await act('recentHistory.open', { of: 'chat' });
     assert.equal(one.of, 'chat');
-    assert.deepEqual(entriesOf(one), [['r2', null, 0], ['r3', { number: 1 }, 1]], 'where the chat is, then the lines it left off message 1, the swipes of the last message not among them');
-    assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: chatName });
-    assert.equal(one.entries[0].message.nodeId, id.r2);
+    assert.deepEqual(entriesOf(one), [['r5', null, 0], ['r3', { number: 1 }, 1]], 'where the tab is, then the lines it left off message 1, the swipes of the last message not among them');
+    assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: 'Rex' });
+    assert.equal(one.entries[0].message.nodeId, id.r5);
     assert.equal(one.more, false);
 
     const expanded = await act('recentHistory.expand', { id: one.entries[1].id, open: true });
@@ -99,7 +98,7 @@ try {
     const all = await act('recentHistory.open', { of: 'all' });
     assert.deepEqual(all.entries.map((/** @type {any} */ e) => [e.chat.owner, e.message.text]), [
         [{ avatar: 'amy.png' }, 'a'],
-        [{ avatar: 'rex.png' }, 'r2'],
+        [{ avatar: 'rex.png' }, 'r5'],
         [{ avatar: 'rex.png' }, 'r3'],
     ]);
 
@@ -122,17 +121,17 @@ try {
         }
     }
 
-    const before = await store.chats.recentHistory({ of: null, limit: 100 });
+    const before = await store.chats.recentHistory({ tree: null, limit: 100 });
 
     await stores.closeUserStores();
     fs.rmSync(path.join(root, stores.STORE_DIR, stores.RECENT_HISTORY));
     assert.match(await stores.oldFormatLine({ root }) ?? '', /convert-recent-history\.mjs/);
     const run = () => execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' });
-    assert.match(run(), /Users: 1 \(0 already converted\)\. Steps of 2000 moves: 3\./);
+    assert.match(run(), /Users: 1 \(0 already converted\)\. Steps of 2000 moves or bookmarks: 4\./);
     assert.match(run(), /Users: 1 \(1 already converted\)/);
     assert.equal(await stores.oldFormatLine({ root }), null);
     store = await stores.userStore(directories, 'default-user');
-    assert.deepEqual(await store.chats.recentHistory({ of: null, limit: 100 }), before, 'the conversion builds from the moves kept what they built');
+    assert.deepEqual(await store.chats.recentHistory({ tree: null, limit: 100 }), before, 'the conversion builds from the moves kept what they built');
     console.log('recent history: ok');
 } finally {
     await stores.closeUserStores();

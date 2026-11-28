@@ -1,4 +1,4 @@
-import { create_save, getCurrentChatId, menu_type, saveCharacterField, settingsValueStored } from '../script.js';
+import { create_save, getCurrentChatDetails, menu_type, saveCharacterField, settingsValueStored } from '../script.js';
 import { chat_metadata } from './chat-state.js';
 import { charactersStore } from './character-store.js';
 import { character_world_link, resolveCharacterWorldLink } from './character-world-link.js';
@@ -250,7 +250,7 @@ async function assignLorebookToChat({ shiftKey, altKey }) {
     }
     const template = $(await renderTemplateAsync('chatLorebook'));
     const worldSelect = template.find('select');
-    template.find('.chat_name').text(getCurrentChatId());
+    template.find('.chat_name').text(getCurrentChatDetails().characterName);
     for (const worldName of worldNames()) {
         worldSelect.append(new Option(worldName, worldName, false, selectedName === worldName));
     }
