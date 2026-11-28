@@ -29,4 +29,7 @@ const AUTO_SAVE_EDITS = Object.freeze(['power_user.auto_save_msg_edits']);
 /** Whether deleting a message or a swipe asks first. */
 const CONFIRM_DELETE = Object.freeze(['power_user.confirm_message_delete']);
 
-export const PAGE_SETTINGS = Object.freeze([...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether swiping on the chat swipes its last message. */
+const GESTURES = Object.freeze(['power_user.gestures']);
+
+export const PAGE_SETTINGS = Object.freeze([...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

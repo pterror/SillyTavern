@@ -32,6 +32,7 @@ import {
     power_user,
     send_on_enter_options,
     sendOnEnter,
+    swipeGestures,
 } from './power-user.js';
 
 import { selected_group, is_group_generating, openGroupById } from './group-chats.js';
@@ -653,7 +654,7 @@ export function initRossMods() {
 
     // Swipe gestures (see: https://www.npmjs.com/package/swiped-events)
     document.addEventListener('swiped-left', function (e) {
-        if (power_user.gestures === false) {
+        if (!swipeGestures()) {
             return;
         }
         if (Popup.util.isPopupOpen()) {
@@ -674,7 +675,7 @@ export function initRossMods() {
         }
     });
     document.addEventListener('swiped-right', function (e) {
-        if (power_user.gestures === false) {
+        if (!swipeGestures()) {
             return;
         }
         if (Popup.util.isPopupOpen()) {
