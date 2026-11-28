@@ -12,8 +12,8 @@ the word the UI uses.
 
 - **One source of truth.** The world's changes are the only source; the current state, the index (names to entries,
   mentions, what refers to an entry) and every view are derived and never written by hand. Derived data may be stored
-  as an index, never as a second source of truth. Collaboration is "architecturally supported, not necessarily
-  everything all at once" (owner).
+  as an index, never as a second source of truth. The architecture supports collaboration, though not
+  necessarily all of it at once.
 - **Entries.** Everything in a world is an entry: a place, a person, an event, a rule, a group, the world itself. An
   entry's id is stable across renames and moves. Fields are open; a kind is a set of fields used together, never a
   type an entry must have. A new entry exists at once, blank.
@@ -81,8 +81,7 @@ relation** inside each cell, an **order**, and cards or rows.
   line with an ellipsis, never a fade) and relations line. An entry that relations of the grouping kind target is a
   **region**, headed by its own card and holding its sources' cards, filling whole rows then a **"+N more"** tile. An
   entry with several targets appears in each region. Drawing stops where it would repeat. The top of a cell is its
-  entries with no strong relation of the grouping kind. The card doesn't follow the character card's layout ("there
-  is zero fucking reason for lorebook ui to mirror character card ui", owner, 2026-11-03).
+  entries with no strong relation of the grouping kind. The card doesn't follow the character card's layout.
 - **Moving**: a card's menu has **Move to…**, **Also put in…** and **Take out of [group]**. Dragging a card changes the
   relations that define where it is, with a label showing the change and "Alt: keep both"; dropping between cards
   sets its place. Alt+arrows move a card within its group.
@@ -112,8 +111,8 @@ and a sentence whose parts are edited by clicking them: **Comes in** when it's b
 **Goes** (before or after the description or examples, top or bottom of the note, or N messages up, with a role);
 **Order among entries in the same place**; **+ More** adds the rest of upstream's fields as sentences when set.
 
-Every setting of an entry is editable on the overview: "editable. on the overview. doesn't mean visible for all
-entries everywhere" (owner). Its full settings open in place; cards stay minimal.
+Every setting of an entry is editable on the overview, which doesn't mean visible for every entry everywhere. Its
+full settings open in place; cards stay minimal.
 
 ## Screens
 
@@ -130,9 +129,9 @@ entries everywhere" (owner). Its full settings open in place; cards stay minimal
   what points at it, one section per kind, then mentions; **+ New entry** with the relation it will get. The header
   holds Look, In the prompt and ⋯ (Move to another world, Delete).
 - **Preview**: a place to try text against the worlds: type text or pick messages and see which entries come up, what
-  brought each up and what the budget cut, drawn in their looks. Its sample text is kept per world. "ideally available
-  in parallel (= when editing) but shouldnt take up space when the user doesnt need it" (owner).
-- **Two tabs editing one entry**: "conflict dialog, bonus points for diffs" (owner).
+  brought each up and what the budget cut, drawn in their looks. Its sample text is kept per world. It is available
+  alongside editing, and takes no space when it isn't needed.
+- **Two tabs editing one entry**: a conflict dialog, preferably with diffs.
 
 ## Compatibility
 
@@ -153,5 +152,5 @@ drawer (`public/scripts/world-info.js`) and everything only it uses are removed 
 ## Open questions
 
 - Whether the "+N more" tile is a stop in reading order (it is now).
-- What a filtered region shows when entries in it match but its own entry doesn't (the owner's). Until decided, the
+- What a filtered region shows when entries in it match but its own entry doesn't. Until decided, the
   results are plain cards in the search's order.

@@ -49,8 +49,7 @@ The launcher's install step, per platform:
 ## Packages
 
 Per platform, the launcher in the platform's usual form; each fetches the current version on first run (or carries
-it, for offline installs). Which platforms: "up to you :) ideally all platforms (including mobile) + all relevant
-arches" (owner, 2026-10-03T09:04:50).
+it, for offline installs). The platforms are all of them, mobile included, on every relevant architecture.
 
 | Platform | Form |
 |---|---|
@@ -78,9 +77,8 @@ native modules, prebuilt and tested on that platform.
 
 ## Changes to our own data formats
 
-"while there are no users, migrations should be hard cutovers" (owner, 2026-10-02T10:30:07); "remember we only
-support migrations from upstream" (owner, 2026-10-29T08:07:03). How our own formats change once there are users is not
-decided.
+While there are no users, a change to our own formats is a hard cutover. The only migrations supported are from
+upstream. How our own formats change once there are users is not decided.
 
 ## Also
 

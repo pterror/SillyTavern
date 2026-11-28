@@ -1,9 +1,9 @@
 # Settings
 
-How a setting's value is found is decided (the cascade). Which settings exist and where they are shown is not: the
-settings redesign is a backlog item. The cascade is content over the version store (`state-model.md`).
+A setting's value is found by the cascade. Which settings exist and where they are shown is open: the settings
+redesign is a backlog item. The cascade is content over the version store (`state-model.md`).
 
-## The cascade (decided)
+## The cascade
 
 A setting's value is the first statement found along a path of places, most specific first, else the setting's
 default. How statements combine is part of the setting's schema: first wins (the default), merge field by field,
@@ -23,10 +23,9 @@ Default order, closest first:
 7. **user**
 
 Then the default: the value when no level states one; it can't be moved or switched off. There is no level for guests
-or drafts ("multiplayer guests: no such thing", "drafts: tf", owner, 2026-10-17).
+or drafts.
 
-- **No level is barred from any setting.** "what's per what: incorrect mental model" (owner, 2026-10-17). A theme can
-  be stated per chat and per character, presets per device. A schema's order is only that setting's default order.
+- **No level is barred from any setting.** A theme can be stated per chat and per character, presets per device. A schema's order is only that setting's default order.
 - **Every level keeps history the same way.** Statements at every level are changes in the version store, a tab's and
   a device's under nodes of their own, so all undo and branch alike. Latest never holds a setting.
 - **A statement can be rules**: first-match conditions over where it is read (the card and its tags, the persona, the
@@ -34,13 +33,12 @@ or drafts ("multiplayer guests: no such thing", "drafts: tf", owner, 2026-10-17)
 
 ### The order is a setting
 
-"the critical part" (owner). The order is the settings `order/<name>` (a list of levels, closest first) and
+The order is the settings `order/<name>` (a list of levels, closest first) and
 `on/<name>` (which are on), each statable at any level, for one setting or for every setting under a name prefix
 (`order/generation/`, `order/`). "On this phone, my settings win over chats" is a device statement of the order; "never
 let chats change my theme" is an `on/` statement at device or user level.
 
-- A level switched off keeps its place: "ideally with the ability to toggle some off too i guess but preserve
-  position" (owner). A toggle never edits the list, so switching a level on returns it to the same position.
+- A level switched off keeps its place. A toggle never edits the list, so switching a level on returns it to the same position.
 - An id in a stated order that is not a level stays in the list and does nothing, so a level an extension adds later
   takes effect where it was placed. A level the list leaves out goes after the listed ones, in the shipped order.
 - `order/` and `on/` resolve themselves: start from the shipped order, read them along it, read them again along the
@@ -79,13 +77,12 @@ store keeps an index of the bookmarks matching a declared filter, not one per me
 - Cost: a constant number of reads per resolved setting (one per place on its order, plus the order's own reads);
   nothing is per device, session or row.
 
-## The level slider (owner)
+## The level slider
 
-Each panel has one level range slider ("level. slider.", owner, 2026-10-26). The panel shows the settings resolved
+Each panel has one level range slider. The panel shows the settings resolved
 from the levels inside the range; the top handle is where edits go; each field carries a stripe in the color of the
 level its value comes from, as theme variables, and the slider's positions are labelled so color is never the only
-cue. The owner agreed to Okabe–Ito colors for default (none), preset (green), you (blue), character (orange) and chat
-(purple).
+cue. The colors are Okabe–Ito: default (none), preset (green), you (blue), character (orange) and chat (purple).
 
 ## What's wrong with today's settings
 
@@ -104,14 +101,12 @@ Inventory of the four drawers (about 570 controls), as input to the redesign:
   options, bypass status check, relaxed API URLs.
 - **Bundles holding the wrong things**: the theme holds behaviour toggles; a chat completion preset holds connection
   settings; a context template holds global switches.
-- **Hidden or dead**: Advanced Mode hides about 40 settings ("vastly simplify options with advanced mode toggle
-  (defaulting to off)", owner, 2026-09-11); several controls have no reader; appearance choices have no preview.
+- **Hidden or dead**: Advanced Mode hides about 40 settings; several controls have no reader; appearance choices have no preview.
 
-Decided: Lab Mode and Zen Sliders are dropped ("allow values out of range": fields accept any value; sliders cover the
-usual range).
+Lab Mode and Zen Sliders are dropped: fields accept any value; sliders cover the usual range.
 
 ## Open questions
 
 - Whether "preset" is a level. The level slider's levels are default · preset · you · character · chat; the cascade's
   default order has no preset level and has tab, bookmarks, world and device, which the slider doesn't. Which levels
-  the slider covers, and the colors of the levels the owner's scheme doesn't name, follow from that.
+  the slider covers, and the colors of the levels the color scheme doesn't name, follow from that.

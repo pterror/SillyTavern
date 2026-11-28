@@ -1,7 +1,6 @@
 # State model
 
-The model the app is being rebuilt on. Agreed with the owner in parts (marked decided); none of it is built. Settings,
-which this model carries, are in `settings.md`.
+The model the app is being rebuilt on; none of it is built. Settings, which this model carries, are in `settings.md`.
 
 ## The model
 
@@ -11,7 +10,7 @@ else is content built from those: chats and messages, the turn, the prompt, lore
 every extension. An extension and a built-in feature are the same kind of module with the same powers. Neither the
 core nor the host modules know any roleplay word.
 
-Decided: modules are Lua, run by LuaJIT on the server and compiled to JavaScript on the page; pure-computation
+Modules are Lua, run by LuaJIT on the server and compiled to JavaScript on the page; pure-computation
 libraries (regex, Unicode, tokenizers, zip, PDF) are wasm. The app is a thin client: the server owns domain logic and
 derived data, and a page caches and renders.
 
@@ -64,7 +63,7 @@ store:narrow{ nodes, components, entities, mode } -> a narrower store reference
 - A chat is a node, a message is a child node, a swipe is a sibling. A value changed at a message holds at that node
   and under it only, so swipes, branches and undo come from the store for every module alike.
 
-### Entities, components, relations (decided)
+### Entities, components, relations
 
 What modules see of the store is entities, components and relations with optional schemas, not raw keys and not SQL;
 the ordered key-value storage underneath stays. A key and its value are one entity with one free-form component.
@@ -75,7 +74,7 @@ the ordered key-value storage underneath stays. A key and its value are one enti
 - Messages refer to their speaker's entity; a rename renames it everywhere and is itself a change in history.
   Upstream's imported messages keep the name upstream stored until something names an entity.
 
-### Queries (decided)
+### Queries
 
 A query is a condition in `cond` data form, with the store's operators: `has`, `is`, `=`, comparisons, `in`, `to` (a
 relation holds an id), `words` (text search), and `all` / `any` / `not`. An operator a module defines is checked by
@@ -83,7 +82,7 @@ that module over what the store's part found, so one condition can be partly ind
 view filters, the character list, tags, saved views, extension scope and settings rules are all this one kind of
 condition on the same indexes.
 
-### Indexes (decided)
+### Indexes
 
 A schema declares indexes on its component's fields (ordered, composite, relation, text, computed); the store keeps
 them, and a write costs only the indexes declared on what it changes. A query can't ask for an index; a query no
@@ -94,7 +93,7 @@ its chat (or account), and a read at a node filters those rows by ancestry. No c
 a read pays for its own chat's other branches in its range. A schema version that adds an index comes into force after
 the store builds it in one pass.
 
-### Schemas (decided)
+### Schemas
 
 Schemas are content and optional; a component without one is any table. Stored data is never rewritten for a schema:
 a value keeps the shape it was written in, and the schema's `reads` function gives readers the current shape. The only
@@ -133,7 +132,7 @@ durable release list. Quotas are charged per reference (`accounts`), so a module
 ## Capabilities and grants (host)
 
 - `grant` mints narrowed references (a net for given hosts, a folder, a picked file) from prompts the host draws where
-  no module's display reaches. Decided: the host's own screens (prompts, grants with revoke, secret entry) are a
+  no module's display reaches. The host's own screens (prompts, grants with revoke, secret entry) are a
   host-drawn modal over everything.
 - A module's manifest lists its needs, each with whether it runs without it and why, in its own words. Installing shows
   one review of every need; nothing is granted without the person's answer. Decisions are kept by package hash, so an
@@ -143,10 +142,10 @@ durable release list. Quotas are charged per reference (`accounts`), so a module
 - The text saying what a grant allows comes from the host module that mints it; a module's own words are shown apart.
 - `net:only(test)` narrows a net by the resolved address, pinned against DNS rebinding.
 - An admin's ceiling is what that person's grant holds: a grant above it can't be minted.
-- Switching a provider mid-session is a forwarder whose target can change. Decided: a connection is which adapter
+- Switching a provider mid-session is a forwarder whose target can change. A connection is which adapter
   module holds which key.
 
-## Extensions (decided: option D)
+## Extensions
 
 What the person installs applies to every chat; a card can bring its own. Hooks are not in the core.
 
@@ -159,7 +158,7 @@ What the person installs applies to every chat; a card can bring its own. Hooks 
   as a need node, which grant answers for that node's install. An edge to another install's node is a dependency,
   reviewed by the need nodes behind it.
 - Custom code is an opaque node reached through the references it holds. Changing what it decides inside takes
-  replacing the node or patching its source (the owner: a non-issue).
+  replacing the node or patching its source.
 - Order: every transform, a card's or the person's, declares "after" and "before" as conditions over other
   transforms, in one constraint graph. The person's first-match rules add to or replace any transform's constraints.
   No ordering rule ships. A cycle refuses the composition and names each constraint and who made it; a tie goes by
@@ -181,16 +180,14 @@ What the person installs applies to every chat; a card can bring its own. Hooks 
 - Classic extensions are removed (`3c14df094`); a feature from one comes back only as a module. Vectors and the data
   bank, summarize, gallery, expressions, image generation, captioning, TTS and translate are to be installed from a
   catalogue of official modules, not shipped in every install.
-- A card's lorebooks: an embedded one stays embedded ("also ideally embedded lorebook (if present) should also stay as
-  standalone embedded", owner, 2026-09-12); linked ones are separate ("objectively linked lbs should be separate
-  otherwise they wouldn't be fucking linked", 2026-09-13).
+- A card's lorebooks: an embedded one stays embedded; linked ones are separate.
 - Editors are modules that write data that libraries read; there is no language in the core.
 - Kept honest by: the core's tests use toy modules, not the roleplay ones; CI starts the app with each module removed
   in turn and checks the rest works. A feature that can't be removed, or needs a special case in the core, is a
   missing extension point.
 - Pasting a link, dropping a file and "Import" are one lookup: whichever module handles that input.
 
-## Accounts (decided)
+## Accounts
 
 Accounts share one store. Each account is a node under a shared base node; content shared between accounts (a card
 imported by two people, a common library) sits above the account nodes, copy-on-write. Privacy is the capability
@@ -203,7 +200,7 @@ renewed by any request and expiring after inactivity, no page timer), a home nod
 and its quotas. An admin is the ceiling on what an account can be granted. Settings snapshots become settings history.
 An admin's edits to another user reach that user's open tabs at once.
 
-## Store integrity (decided requirements)
+## Store integrity
 
 A checksum on every page or record, verified on read; copy-on-write and append-style writes; a write-ahead log with
 checksums, a torn write rolled back on open; background scrubbing; page-level backups, so only damaged pages are
@@ -211,15 +208,15 @@ restored. The engine has the first three (`engine/CONTRACT.md`); it has no scrub
 
 ## Open questions
 
-- How a page operation reaches a module's export. Decided rule: one HTTP endpoint per operation, never a combined
+- How a page operation reaches a module's export. The rule: one HTTP endpoint per operation, never a combined
   dispatch; the earlier draft's single `page:on(action)` handler and the `message.actions` slot's `{ type = "run" }`
   action broke it and are dropped.
-- Whether an action's answer and a watch may both deliver a change to the same tab. Decided rule: nothing is sent
+- Whether an action's answer and a watch may both deliver a change to the same tab. The rule: nothing is sent
   twice; the earlier draft relied on cursors to drop duplicates.
 - Which UI slots exist and where each is drawn, and whether the person reviews the app's own piece at first start.
-  Decided of the display: ordinary module UI uses an allowlisted display API, and a module gets a framed area only when
+  Of the display: ordinary module UI uses an allowlisted display API, and a module gets a framed area only when
   it needs a DOM library not adapted to it; the display has one rich-text constructor that takes HTML or markdown and
-  sanitizes it in the host ("should be its own constructor or something no?", owner), and every other element takes
+  sanitizes it in the host, and every other element takes
   plain text.
 - What keeps the store nodes of every tab and device ever seen from piling up.
 - What a multiplayer chat sees: as a child of the base node, it doesn't see either account's edits of shared content.
@@ -227,7 +224,6 @@ restored. The engine has the first three (`engine/CONTRACT.md`); it has no scrub
 - Where accounts' identity data lives, and how an account is created, removed, moved or merged.
 - Whether secrets must also be encrypted on disk.
 - Whether the site downloaders (`src/endpoints/content-manager.js`) become input-handling modules or an interface of
-  their own ("idk if there should be an 'import source' interface", owner, 2026-10-27).
-- Which sites the app contacts, and when. The rule proposed for it was answered "sounds arbitrary", "defer vs
-  disable?" and "why" (owner, 2026-10-27).
+  their own.
+- Which sites the app contacts, and when.
 - Whether grant's review may offer less than a need asks, and whether risk texts have tiers.

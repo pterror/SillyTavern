@@ -38,8 +38,7 @@ world files and card books; a bookmark's is an entity of its own). A thing's oth
 
 `sanitizeDeclaration` is the only way into a stored look. A declaration outside the limits is not stored, and the edit
 answers each refused one with why. Values are printable ASCII with no `\`, `;`, `{`, `}`, `!`, `@`, `<`, `>`, backtick
-or comment outside strings; strings only in `url()` and `font-family`; at most 2,048 characters. `url()` is allowed:
-banning it is "arbitrary and bad" (owner, 2026-11-03).
+or comment outside strings; strings only in `url()` and `font-family`; at most 2,048 characters. `url()` is allowed.
 
 Allowed, each with its own words and functions: colors (`color`, `background-color`, text fill, decoration and stroke
 colors); `background-image` (gradients, `url()`), `background-clip` and the background's size, position and repeat;
@@ -113,11 +112,11 @@ tabs are pushed theirs.
 
 ## Open questions
 
-- Marks of what the next reply will bring up ("also perhaps temporary 'will be brought up as of next message' too",
-  owner, 2026-11-08), and of the unsent message: whether, and how without a request per keystroke.
+- Temporary marks of what the next reply will bring up, and of the unsent message: whether, and how without a request
+  per keystroke.
 - How a mark of a reply other than the latest is drawn on the Look screen (`earlierReply` state has no control).
 - A picture of their own for entries, worlds and bookmarks.
 - Removing a font from a world, and removing font or image files nothing lists.
 - Names in a `<select>`'s options, a `title`, slash command suggestions, the saved-view picker's label and a group's
   name field are drawn plain.
-- The font picker: mockup options first (owner).
+- The font picker: mockup options first.

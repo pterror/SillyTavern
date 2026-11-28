@@ -85,8 +85,7 @@ a chat's book is its own, the character's is the card's), and a prompt preset na
 
 - The system prompt is an entry in the preset's book: `first in prompt` by default, always; an imported story string
   or prompt order places it where it has it.
-- **Notes are prompt parts, any number** (decided: "single author's note feels restrictive", "ANs are the wrong mental
-  model", owner). A note is a prompt part (text, a position or depth, a role, an optional condition), the same shape as
+- **Notes are prompt parts, any number**. A note is a prompt part (text, a position or depth, a role, an optional condition), the same shape as
   a constant lorebook entry. The notes are one setting, merged by note id along the cascade (`settings.md`): the chat,
   pinned bookmarks, the character and the card; a nearer place changes or switches off one note by id. A note stops
   applying by a statement at a later message switching it off (that branch only), or by its condition ("for N

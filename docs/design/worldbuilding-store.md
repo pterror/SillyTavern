@@ -187,6 +187,5 @@ run with the server stopped:
 - `scripts/convert-lorebooks-to-worldbuilding.mjs`: rewrites relations to name targets by entity id, puts every entry
   in its world's order, indexes relations, keys and names, and sets each entry's names offer state.
 - `scripts/convert-card-lorebook-copies.mjs`: deletes every world made from a character's own lorebook by upstream's
-  "Import Card Lore", whatever edits it has had since ("EVERY lorebook that was converted from an embedded one MUST go
-  IRREGARDLESS of edits", owner, 2026-11-10). Such a world is told by the `originalData` upstream wrote into it, so a
+  "Import Card Lore", whatever edits it has had since. Such a world is told by the `originalData` upstream wrote into it, so a
   world upstream duplicated or re-imported from one goes too. No write takes such a world again.
