@@ -167,7 +167,7 @@ test.describe('greeting list after a save', () => {
         await page.evaluate(async () => {
             const { swipe } = await import('/script.js');
             const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
-            await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: 13 });
+            await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(0, 13) });
         });
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[13], { timeout: 10000 });
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 13, expected_hash: hashGreetingText(g[13]) });

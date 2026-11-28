@@ -29,8 +29,11 @@ export type Listed = {
     cards: ListedCard[];
     /** the card a new greeting is added to */
     addsTo: string | null;
-    /** the open chat's openings, each the card greeting it is or null, when the list is of a card the chat offers */
-    firstMessageSwipes: ({ avatar: string; id: number } | null)[] | null;
+    /**
+     * the open chat's openings, each with its node id (null for a card greeting no stored opening holds) and the card
+     * greeting it is or null, when the list is of a card the chat offers
+     */
+    firstMessageSwipes: { nodeId: string | null; greeting: { avatar: string; id: number } | null }[] | null;
 };
 
 export type Ports = {
@@ -140,7 +143,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
         return { avatar: card.avatar, id: greeting!.id, position, hash: hash(card.greetings[position]!) };
     };
     return listed.swipes.map((a, index) => {
-        const at = listed.firstMessageSwipes?.findIndex((swipe) => sameGreeting(swipe, a.greeting)) ?? -1;
+        const inChat = listed.firstMessageSwipes?.find((swipe) => sameGreeting(swipe.greeting, a.greeting));
         return {
             id: a.id,
             index,
@@ -150,7 +153,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
             date: a.date,
             nodeId: a.nodeId,
             card: cardGreetingRefOf(a.greeting),
-            firstMessageSwipe: at >= 0 ? at : null,
+            inChat: inChat === undefined ? null : { nodeId: inChat.nodeId },
             macros: a.macros ?? null,
             authorship: a.authorship ?? null,
         };

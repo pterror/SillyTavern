@@ -5,7 +5,7 @@ import { getCurrentCharacter,
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
 import { _setChatIntegrity, asShown, lineSentFrom, showLine, showLineFrom, takeFirstMessage, takeShownLine } from './chat-store.js';
-import { keepNearSibling } from './near-siblings.js';
+import { keepNearSibling, nameOf, siblingAt } from './near-siblings.js';
 import { isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
 import { _snapshotMessages } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
@@ -102,7 +102,8 @@ export async function movesAnswered() {
  * Goes to a sibling of message `mesId`: the one at `index` among its siblings, the stored message `node_id`, the
  * message `message` (`nameOf`), or the sibling `beside` a message on a side. With `shown`, the page shows it at once,
  * as pending until the server answers; otherwise once the server answers. The page then shows the line the server
- * answers with from `mesId` down. A refusal says why, and shows the line the tab shows when the server answers with it,
+ * answers with from `mesId` down; for a `message` it didn't show at once, which may be none of `mesId`'s siblings, the
+ * whole line. A refusal says why, and shows the line the tab shows when the server answers with it,
  * else what the page showed before.
  * @param {number} mesId
  * @param {{ index: number } | { node_id: string } | { message: object } | { beside: { of: object, side: import('./near-siblings.js').Side } }} sibling
@@ -121,7 +122,8 @@ export async function goToSibling(mesId, sibling, { shown } = {}) {
     unconfirmed ??= { before: chat.slice(), moves: [] };
     unconfirmed.moves.push(move);
     const target = 'index' in sibling ? { sibling: { parent, index: sibling.index } } : sibling;
-    const reply = sending.then(() => askSwitch('/api/chats/message/select', { ...owner, ...target, leaving: box.leaving }));
+    const whole = 'message' in sibling && !shown;
+    const reply = sending.then(() => askSwitch('/api/chats/message/select', { ...owner, ...target, ...(whole ? { with_ancestry: true } : {}), leaving: box.leaving }));
     sending = reply;
     const done = reply.then(r => answered(owner, move, r));
     taken = done;
@@ -150,7 +152,7 @@ async function answered(owner, move, reply) {
         move.answer = made;
         chatBoxLeft(made.left);
         takeMacroValues(owner, made.macro_values);
-        takeChatLinks(made.links);
+        takeChatLinks(made.links, { replace: Array.isArray(made.ancestry) });
     } else {
         if ('refusal' in reply && reply.refusal?.shown) move.shown = reply.refusal.shown;
         noticeSwitchNotSaved('chatMove' in reply ? { rejected: 'error' } : reply);
@@ -177,12 +179,41 @@ async function answered(owner, move, reply) {
     const answer = last.answer;
     if ('avatar_url' in owner) _setChatIntegrity(null);
     await takeStateFrom(answer);
-    showLine([...last.above, ...[answer.message, ...(answer.messages ?? [])].map(m => asShown(owner, m))]);
+    const whole = Array.isArray(answer.ancestry) && answer.ancestry.length > 0;
+    const reached = [...(whole ? answer.ancestry : [answer.message]), ...(answer.messages ?? [])].map(m => asShown(owner, m));
+    showLine(whole ? reached.map((m, i) => (i < last.above.length && last.above[i].node_id === m.node_id ? last.above[i] : m)) : [...last.above, ...reached]);
     if (last.mesId === 0) await takeFirstMessage(owner, answer, { render: false });
     last.box.arrive(answer.draft);
     _snapshotMessages();
     refreshSwipeButtons(true);
     return made !== null;
+}
+
+/**
+ * The message at `index` among message `mesId`'s siblings: from the siblings the page holds, else as the server has them
+ * @param {number} mesId
+ * @param {number} index
+ * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar: string } | null>} as `nameOf` names it; null
+ *   when there is none there, or the server can't say
+ */
+export async function siblingNameAt(mesId, index) {
+    const owner = openChat();
+    const message = /** @type {ChatMessage | undefined} */ (chat[mesId]);
+    const opening = mesId === 0;
+    if (!owner || !message || (!opening && !isStoredNodeId(message.node_id))) return null;
+    const held = siblingAt(owner, message, index);
+    if (held !== undefined) return held && nameOf(owner, held);
+    const response = await fetch(opening ? '/api/chats/first-message/swipes' : '/api/chats/swipes', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ ...(opening ? owner : { node_id: message.node_id }), offset: index, limit: 1 }),
+    }).catch(() => null);
+    if (response === null || !response.ok) return null;
+    const there = (await response.json())?.swipes?.[0];
+    if (!there) return null;
+    if (isStoredNodeId(there.node_id)) return { node_id: there.node_id };
+    const greeting = there.greeting;
+    return Number.isInteger(greeting?.id) && typeof greeting?.avatar === 'string' ? { greeting_id: greeting.id, avatar: greeting.avatar } : null;
 }
 
 /**
@@ -192,18 +223,8 @@ async function answered(owner, move, reply) {
  * @returns {Promise<string|null>} null for a card greeting no stored opening holds, or when the server can't say
  */
 export async function siblingNodeIdAt(mesId, index) {
-    const owner = openChat();
-    const message = /** @type {ChatMessage | undefined} */ (chat[mesId]);
-    const opening = mesId === 0;
-    if (!owner || (!opening && !isStoredNodeId(message?.node_id))) return null;
-    const response = await fetch(opening ? '/api/chats/first-message/swipes' : '/api/chats/swipes', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ ...(opening ? owner : { node_id: message.node_id }), offset: index, limit: 1 }),
-    }).catch(() => null);
-    if (response === null || !response.ok) return null;
-    const nodeId = (await response.json())?.swipes?.[0]?.node_id;
-    return isStoredNodeId(nodeId) ? nodeId : null;
+    const name = await siblingNameAt(mesId, index);
+    return name !== null && 'node_id' in name ? name.node_id : null;
 }
 
 /**

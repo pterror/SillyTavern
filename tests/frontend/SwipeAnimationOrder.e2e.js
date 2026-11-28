@@ -73,7 +73,7 @@ async function swipeSampled(page, swipeId, duration = 400) {
         // @ts-ignore
         const current = stTest.context().siblingsOf(stTest.context().chat[0]).index;
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-        await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId, forceDuration: duration });
+        await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(0, swipeId), forceDuration: duration });
         await new Promise(resolve => setTimeout(resolve, 100));
         running = false;
         return frames;

@@ -119,7 +119,7 @@ async function swipeTo(page, mesId, swipeId, { responds = true } = {}) {
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
         // @ts-ignore
         const current = stTest.context().siblingsOf(stTest.context().chat[mesId]).index;
-        await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: mesId, forceSwipeId: swipeId });
+        await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: mesId, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(mesId, swipeId) });
     }, { mesId, swipeId });
     const response = await switchReply;
     return response ? { status: response.status(), body: await response.json().catch(() => null) } : null;

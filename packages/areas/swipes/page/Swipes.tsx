@@ -42,7 +42,8 @@ export type OldPage = {
     date(value: string | number): string;
     tokenizer(): Record<string, unknown> | null;
     cantGo(mesId: number): string | null;
-    go(mesId: number, index: number): Promise<void>;
+    /** to: the message to show, by its node id, or for a card greeting no stored opening holds by the greeting */
+    go(mesId: number, to: { nodeId: string | null; card: { avatar: string; id: number } | null }): Promise<void>;
     remove(mesId: number, index: number): Promise<void>;
     confirmRemove(): boolean;
     copy(text: string): Promise<void>;
@@ -411,7 +412,7 @@ function Dialog(props: {
     const cannotGoReason = (item: Item, index: number): string | null => {
         if (greetingsList) {
             if (list()?.chatOpen !== true) return t('Open a chat with this character first.');
-            if (item.firstMessageSwipe === null) return t('The chat can’t show this greeting.');
+            if (item.inChat === null) return t('The chat can’t show this greeting.');
             return null;
         }
         if (index === current()) return t('Already shown in the chat.');
@@ -424,8 +425,8 @@ function Dialog(props: {
             return;
         }
         props.onClose();
-        if (greetingsList) await props.old.go(0, item.firstMessageSwipe!);
-        else await props.old.go(mesId!, index);
+        if (greetingsList) await props.old.go(0, { nodeId: item.inChat!.nodeId, card: item.card });
+        else await props.old.go(mesId!, { nodeId: item.nodeId, card: item.card });
     };
     const cardOf = (avatar: string | undefined) => list()?.cards.find((card) => card.avatar === avatar);
     const isCardRow = (item: Item) => item.card !== null && cardOf(item.card.avatar) !== undefined;

@@ -160,6 +160,19 @@ export function heldSibling(owner, message, to) {
 }
 
 /**
+ * @param {ChatOwner} owner
+ * @param {Record<string, any>} message
+ * @param {number} index
+ * @returns {Record<string, any> | null | undefined} a copy of its sibling at `index`, while the page holds its siblings
+ *   as they are at its place; null when there is none there; undefined when the page doesn't hold them
+ */
+export function siblingAt(owner, message, index) {
+    const list = siblingListOf(owner, message);
+    if (list === undefined) return undefined;
+    return list[index] === undefined ? null : structuredClone(list[index]);
+}
+
+/**
  * The line under a sibling, once the page holds it: read when it isn't being read
  * @param {ChatOwner} owner
  * @param {Record<string, any>} sibling as `nearSibling` gave it

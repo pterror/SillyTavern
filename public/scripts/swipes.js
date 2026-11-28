@@ -13,7 +13,9 @@ import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { applyServerGreetings, deleteSwipe, isMessageSwipeable, isSwipingAllowed, messageIdOf, swipe, updateSwipeCounter } from '/script.js';
-import { placeAmongSiblings, siblingsOf } from './chat-store.js';
+import { currentChatOwner, placeAmongSiblings, siblingsOf } from './chat-store.js';
+import { heldSibling, nameOf } from './near-siblings.js';
+import { siblingNameAt } from './node-navigation.js';
 import { chat } from '/scripts/chat-state.js';
 
 /**
@@ -48,15 +50,15 @@ export function canJumpToSwipeForMessage(messageId) {
 
 /**
  * @param {number} messageId
- * @param {number} index
+ * @param {{ node_id: string } | { greeting_id: number, avatar: string }} to a sibling of it, as `nameOf` names it
  */
-async function go(messageId, index) {
+async function go(messageId, to) {
     const message = chat[messageId];
-    if (!message) return;
-    const currentSwipeId = siblingsOf(message).index;
-    if (index === currentSwipeId) return;
-    const direction = index > currentSwipeId ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-    await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: messageId, forceSwipeId: index });
+    const owner = currentChatOwner();
+    if (!message || !owner || JSON.stringify(nameOf(owner, message)) === JSON.stringify(to)) return;
+    const index = heldSibling(owner, message, to)?.sibling.sibling_index;
+    const direction = Number.isInteger(index) && index < siblingsOf(message).index ? SWIPE_DIRECTION.LEFT : SWIPE_DIRECTION.RIGHT;
+    await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: messageId, forceSibling: to });
 }
 
 /**
@@ -85,7 +87,10 @@ export const swipesOldPage = {
     date: value => timestampToMoment(value).format('lll'),
     tokenizer: () => getTokenizerState(),
     cantGo,
-    go,
+    async go(messageId, to) {
+        if (to.nodeId !== null) await go(messageId, { node_id: to.nodeId });
+        else if (to.card !== null) await go(messageId, { greeting_id: to.card.id, avatar: to.card.avatar });
+    },
     confirmRemove: () => power_user.confirm_message_delete,
     async remove(messageId, index) {
         await deleteSwipe(index, messageId, { ask: true });
@@ -151,7 +156,12 @@ export function initSwipePicker() {
                 toastr.warning(why);
                 return '';
             }
-            await go(messageId, number - 1);
+            const to = await siblingNameAt(messageId, number - 1);
+            if (to === null) {
+                toastr.warning(t`No such swipe.`);
+                return '';
+            }
+            await go(messageId, to);
             return '';
         },
         namedArgumentList: [
