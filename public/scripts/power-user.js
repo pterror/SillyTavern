@@ -91,6 +91,7 @@ const STREAM_FADE_IN = 'power_user.stream_fade_in';
 const SEND_ON_ENTER = 'power_user.send_on_enter';
 const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
+const GESTURES = 'power_user.gestures';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -244,7 +245,6 @@ export const power_user = {
     noShadows: false,
     theme: 'Default (Dark) 1.7.1',
 
-    gestures: true,
     auto_scroll_chat_to_bottom: true,
     request_token_probabilities: false,
     show_group_chat_queue: false,
@@ -1819,7 +1819,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#hotkey_overlay').prop('checked', power_user.hotkey_overlay !== false);
     $('#trim_spaces').prop('checked', power_user.trim_spaces);
     showQuickButtons();
-    $('#gestures-checkbox').prop('checked', power_user.gestures);
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
@@ -2922,6 +2921,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether swiping on the chat swipes its last message */
+export function swipeGestures() {
+    return pageBoolean(GESTURES, true);
+}
+
 /** @returns {boolean} whether deleting a message or a swipe asks first */
 export function confirmsDelete() {
     return pageBoolean(CONFIRM_DELETE, true);
@@ -3447,10 +3451,7 @@ jQuery(() => {
 
     updateRandomSortRerollVisibility();
 
-    $('#gestures-checkbox').on('change', function () {
-        power_user.gestures = !!$('#gestures-checkbox').prop('checked');
-        saveSettingsDebounced('power_user.gestures');
-    });
+    bindPageControl(GESTURES, '#gestures-checkbox', true, { event: 'change' });
 
     $('#auto_swipe').on('input', function () {
         setViewState(AUTO_SWIPE, !!$(this).prop('checked'));
