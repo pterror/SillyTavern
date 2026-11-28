@@ -83,6 +83,7 @@ import {
     mediaVolume,
     streamFadesIn,
     streamingFps,
+    continuesOnSend,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -2239,7 +2240,7 @@ async function sendTextareaMessage(pressed) {
     // message was sent from a character (not the user or the system).
     const textareaText = pressed ? pressed.text : chatBoxText();
     const lastMessage = chat[chat.length - 1];
-    if (power_user.continue_on_send &&
+    if (continuesOnSend() &&
         !hasPendingFileAttachment() &&
         !textareaText &&
         !selected_group &&

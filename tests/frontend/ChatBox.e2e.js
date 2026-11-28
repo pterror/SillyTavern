@@ -216,8 +216,7 @@ test.describe('chat box', () => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.send_on_enter = 1;
+            (await import('/scripts/view-state.js')).setViewState('power_user.send_on_enter', 1);
         });
         await chatBox(page).click();
         await page.keyboard.type('one');
@@ -240,8 +239,7 @@ test.describe('chat box', () => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.send_on_enter = 1;
+            (await import('/scripts/view-state.js')).setViewState('power_user.send_on_enter', 1);
         });
         await chatBox(page).click();
         await page.keyboard.type('/setvar key=chatBoxRan yes');

@@ -31,6 +31,7 @@ import { charactersStore } from './character-store.js';
 import {
     power_user,
     send_on_enter_options,
+    sendOnEnter,
 } from './power-user.js';
 
 import { selected_group, is_group_generating, openGroupById } from './group-chats.js';
@@ -121,11 +122,7 @@ export function isMobile() {
 }
 
 export function shouldSendOnEnter() {
-    if (!power_user) {
-        return false;
-    }
-
-    switch (power_user.send_on_enter) {
+    switch (sendOnEnter()) {
         case send_on_enter_options.DISABLED:
             return false;
         case send_on_enter_options.AUTO:

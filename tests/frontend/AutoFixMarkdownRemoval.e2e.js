@@ -85,7 +85,7 @@ test.describe('removed Auto-fix Markdown setting', () => {
         await page.evaluate(async () => {
             const { saveSettings } = await import('/script.js');
             const { power_user } = await import('/scripts/power-user.js');
-            power_user.quick_continue = !power_user.quick_continue;
+            power_user.trim_spaces = !power_user.trim_spaces;
             await saveSettings();
         });
         expect(await storedAutoFix(page)).toEqual({ has: false, value: undefined });

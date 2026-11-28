@@ -20,4 +20,7 @@ const EXTERNAL_MEDIA = Object.freeze(['power_user.forbid_external_media', 'power
 /** How a streamed reply is drawn: how often, smoothly, and fading in. */
 const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed', 'power_user.stream_fade_in']);
 
-export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING]);
+/** What Enter and an empty send do, and whether Continue and Impersonate have buttons by the chat box. */
+const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_on_send', 'power_user.quick_continue', 'power_user.quick_impersonate']);
+
+export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
