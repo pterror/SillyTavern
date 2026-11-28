@@ -23,7 +23,7 @@ import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer, bringChatForward } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
-import { power_user, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
+import { externalMediaForbidden, power_user, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getRandomSortSeed } from './random-sort.js';
 import { characterRepository, buildCharacterQuery } from './character-repository.js';
@@ -1133,7 +1133,7 @@ function publishGroupEditor() {
         auto: is_group_automode_enabled,
         lore: String(chat_metadata.world_info ?? ''),
         media: groupMediaPreference(openGroupId),
-        mediaGlobal: !power_user.forbid_external_media,
+        mediaGlobal: !externalMediaForbidden(),
         activeChat: Boolean(openGroupId && openGroupId === selected_group),
         customAvatar: isValidImageUrl(group?.avatar_url ?? draftAvatar?.avatar_url),
         avatar: getGroupAvatarView(group ?? draftAvatar),

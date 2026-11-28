@@ -85,6 +85,7 @@ const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
 const AUTO_CONTINUE = 'power_user.auto_continue';
 const MEDIA_VOLUME = 'power_user.media_volume';
 const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
+const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
 const AUTO_SWIPE = 'power_user.auto_swipe';
 const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
 const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
@@ -329,10 +330,7 @@ export const power_user = {
     compact_input_area: true,
     auto_connect: false,
     auto_load_chat: false,
-    forbid_external_media: true,
     forbid_linked_lorebooks: true,
-    external_media_allowed_overrides: [],
-    external_media_forbidden_overrides: [],
     always_allow_custom_css: false,
     pin_styles: true,
     click_to_edit: false,
@@ -1884,7 +1882,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#reduced_motion').prop('checked', power_user.reduced_motion);
     $('#auto-connect-checkbox').prop('checked', power_user.auto_connect);
     $('#auto-load-chat-checkbox').prop('checked', power_user.auto_load_chat);
-    $('#forbid_external_media').prop('checked', power_user.forbid_external_media);
+    $('#forbid_external_media').prop('checked', externalMediaForbidden());
     $('#forbid_linked_lorebooks').prop('checked', power_user.forbid_linked_lorebooks);
     $('#always_allow_custom_css').prop('checked', power_user.always_allow_custom_css);
     $('#pin_styles').prop('checked', power_user.pin_styles);
@@ -2885,6 +2883,11 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/** @returns {boolean} whether media from other sites is hidden where no character or group says otherwise */
+export function externalMediaForbidden() {
+    return viewState(EXTERNAL_MEDIA_FORBIDDEN, true) !== false;
+}
+
 /** @returns {number} the volume media in the chat starts at, from 0 to 1 */
 export function mediaVolume() {
     return Math.max(0, Math.min(100, Number(viewState(MEDIA_VOLUME, 50)) || 0)) / 100;
@@ -3824,10 +3827,10 @@ jQuery(() => {
     });
 
     $('#forbid_external_media').on('input', function () {
-        power_user.forbid_external_media = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.forbid_external_media');
+        setViewState(EXTERNAL_MEDIA_FORBIDDEN, !!$(this).prop('checked'));
         reloadCurrentChat();
     });
+    watchViewState(EXTERNAL_MEDIA_FORBIDDEN, () => $('#forbid_external_media').prop('checked', externalMediaForbidden()));
 
     $('#forbid_linked_lorebooks').on('input', function () {
         power_user.forbid_linked_lorebooks = !!$(this).prop('checked');

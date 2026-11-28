@@ -14,4 +14,7 @@ const AUTO_CONTINUE = Object.freeze(['power_user.auto_continue']);
 /** The volume media in the chat starts at, and whether it plays as it is shown. */
 const MEDIA = Object.freeze(['power_user.media_volume', 'power_user.media_autoplay']);
 
-export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA]);
+/** Whether media from other sites is shown: everywhere, and for the characters and groups listed. */
+const EXTERNAL_MEDIA = Object.freeze(['power_user.forbid_external_media', 'power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides']);
+
+export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA]);
