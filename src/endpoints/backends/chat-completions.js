@@ -71,7 +71,7 @@ import { buildChatCompletionPrompt } from '../../prompt/chat-prompt.js';
 import { generateTurnOf } from '../../page-writes.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
-import { attachStoredReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
+import { attachReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
 import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
@@ -84,7 +84,7 @@ import {
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../../vertex-ai-auth.js';
 import { getCookieSecret } from '../../users.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
-import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeStoredReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
+import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
@@ -455,7 +455,7 @@ async function sendClaudeRequest(request, response, persist, warnings = null, on
                 : '';
             if (persist) {
                 const persisted = await persistAssistantReply(persist, persistedText, { data: reply });
-                attachStoredReply(reply, persisted);
+                attachReply(reply, persisted);
             }
             if (warnings?.length) reply.warnings = warnings;
 
@@ -819,7 +819,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, responseText ?? '', { data: reply });
-                attachStoredReply(reply, persisted);
+                attachReply(reply, persisted);
             }
             if (warnings?.length) reply.warnings = warnings;
 
@@ -916,7 +916,7 @@ async function sendAI21Request(request, response, persist, warnings = null, onDi
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1025,7 +1025,7 @@ async function sendMistralAIRequest(request, response, persist, warnings = null,
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1157,7 +1157,7 @@ async function sendCohereRequest(request, response, persist, warnings = null, on
                     ? generateResponseJson.message.content.filter(block => block?.type === 'text').map(block => block.text ?? '').join('')
                     : '';
                 const persisted = await persistAssistantReply(persist, contentText || generateResponseJson?.message?.tool_plan || '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1294,7 +1294,7 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1422,7 +1422,7 @@ async function sendXaiRequest(request, response, persist, warnings = null, onDis
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1547,7 +1547,7 @@ async function sendAimlapiRequest(request, response, persist, warnings = null, o
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1680,7 +1680,7 @@ async function sendElectronHubRequest(request, response, persist, warnings = nul
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1804,7 +1804,7 @@ async function sendChutesRequest(request, response, persist, warnings = null, on
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -1909,7 +1909,7 @@ async function sendMinimaxRequest(request, response, persist, warnings = null, o
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, generateResponseJson?.choices?.[0]?.message?.content ?? '', { data: generateResponseJson });
-                attachStoredReply(generateResponseJson, persisted);
+                attachReply(generateResponseJson, persisted);
             }
             if (warnings?.length) generateResponseJson.warnings = warnings;
 
@@ -2022,7 +2022,7 @@ async function sendAzureOpenAIRequest(request, response, persist, warnings = nul
 
             if (persist) {
                 const persisted = await persistAssistantReply(persist, json?.choices?.[0]?.message?.content ?? '', { data: json });
-                attachStoredReply(json, persisted);
+                attachReply(json, persisted);
             }
             if (warnings?.length) json.warnings = warnings;
 
@@ -2793,7 +2793,7 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
 
     if (persist && choices.text) {
         const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
-        const frame = encodeStoredReplyFrame(persisted, persist);
+        const frame = encodeReplyFrame(persisted, persist);
         if (frame) writer.write(frame);
     }
 
@@ -2923,7 +2923,7 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
     if (toolCalls.length === 0 || isGenerationStopped(response)) {
         if (choices.text) {
             const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
-            const frame = encodeStoredReplyFrame(persisted, persist);
+            const frame = encodeReplyFrame(persisted, persist);
             if (frame) writer.write(frame);
         }
         writer.end();
@@ -3712,7 +3712,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                     warnings.push(unreadableReplyWarning(json, `openai|${request.body.chat_completion_source}`));
                 }
                 const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data: json });
-                attachStoredReply(json, persisted);
+                attachReply(json, persisted);
             }
             if (warnings?.length) json.warnings = warnings;
 

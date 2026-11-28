@@ -322,10 +322,9 @@ export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
     streamingProcessor, abortController, setAbortController, kobold_horde_model, generation_started,
-    _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, applyStoredReply, showStoredAlternatives,
-    stampReplyNode, beginSwipeReply, isReplyGenerating, discardStreamedReply,
+    _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, takeReply, showStoppedReply,
+    beginSwipeReply, isReplyGenerating, discardStreamedReply,
 } from './scripts/generation.js';
-import { takeStoredReply } from './scripts/llamacpp-compact-stream.js';
 import { takeTextCounts } from './scripts/text-counts.js';
 import { tokenCount } from './scripts/token-count.js';
 export {
@@ -3585,10 +3584,8 @@ export class StreamingProcessor {
         /** @type {{node_id: string, pending_tool_calls: any[]}?} */
         this.toolCallHandoff = null;
         this.toolCallAborted = false;
-        /** @type {string?} */
-        this.assistantNodeId = null;
-        /** @type {import('./scripts/generation-request.js').FinishedReply?} the reply as the server finished it, when it isn't stored */
-        this.finishedReply = null;
+        /** @type {import('./scripts/generation-request.js').ReplyAnswer?} */
+        this.reply = null;
         /** @type {unknown} */
         this.adoptedStored = null;
         // Initialize reasoning in its own handler
@@ -3760,7 +3757,6 @@ export class StreamingProcessor {
         await this.reasoningHandler.finish(messageId);
         if (this.isMessageGone) return;
 
-        const storedReply = this.type !== 'impersonate' ? takeStoredReply(this.assistantNodeId) : null;
         saveLogprobsForActiveMessage(this.messageLogprobs.filter(Boolean), this.continueMessage);
 
         // Store reasoning signature for models that support multi-turn context
@@ -3771,31 +3767,24 @@ export class StreamingProcessor {
             message = chat[messageId];
         }
 
-        if (unlockUI && this.type !== 'impersonate' && isStoredNodeId(this.assistantNodeId)) {
-            stampReplyNode(messageId, /** @type {string} */ (this.assistantNodeId));
-            message = chat[messageId];
-        }
+        const storedMessage = this.type !== 'impersonate' ? takeReply(messageId, this.reply, { received: true, stamp: unlockUI }) : null;
 
         if (unlockUI) {
             this.markUIGenStopped();
         }
 
         if (this.type !== 'impersonate') {
-            const storedMessage = applyStoredReply(messageId, storedReply, { received: true }) ? showStoredAlternatives(messageId, storedReply?.alternatives) : null;
             if (storedMessage) {
                 message = storedMessage;
                 updateMessageBlock(messageId, storedMessage);
                 if (Array.isArray(storedMessage.extra?.media) && storedMessage.extra.media.length) appendMediaToMessage(storedMessage, $(this.messageDom));
             }
-            if (isStoredNodeId(chat[messageId]?.node_id) && chat[messageId].node_id === this.assistantNodeId) {
-                markStoredAs(chat[messageId].node_id, chat[messageId]);
-            }
             await eventSource.emit(event_types.MESSAGE_RECEIVED, this.messageId, this.type);
             await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
         } else {
-            if (this.finishedReply) {
+            if (this.reply && !isStoredNodeId(this.reply.node_id)) {
                 writeChatBox(cleanUpMessage({
-                    getMessage: this.finishedReply.mes,
+                    getMessage: this.reply.mes,
                     isImpersonate: true,
                     isContinue: false,
                     displayIncompleteSentences: false,
@@ -3817,7 +3806,7 @@ export class StreamingProcessor {
         if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
-        await finishStreamedReplyPersistence({ assistantNodeId: this.assistantNodeId, shown: () => !this.isMessageGone });
+        await finishStreamedReplyPersistence({ reply: this.reply, shown: () => !this.isMessageGone });
 
         playMessageSound();
     }
@@ -3901,8 +3890,7 @@ export class StreamingProcessor {
                 this.toolCalls = toolCalls;
                 this.toolCallHandoff = state?.toolCallHandoff ?? this.toolCallHandoff;
                 this.toolCallAborted = state?.toolCallAborted ?? this.toolCallAborted;
-                this.assistantNodeId = state?.assistantNodeId ?? this.assistantNodeId;
-                this.finishedReply = state?.finished ?? this.finishedReply;
+                this.reply = state?.reply ?? this.reply;
                 if (state?.stored && state.stored !== this.adoptedStored) {
                     this.adoptedStored = state.stored;
                     adoptStored(state.stored);
@@ -4448,7 +4436,10 @@ export async function resolveClientToolHandoffLoop(initialData, owner) {
 }
 
 onStoppedReply(stop => {
-    if (stop && isStoredNodeId(stop.node_id)) void reloadCurrentChat();
+    if (!stop || !isStoredNodeId(stop.reply?.node_id)) return;
+    void showStoppedReply(stop.reply).then(shown => {
+        if (!shown) return reloadCurrentChat();
+    });
 });
 
 /**
@@ -4570,7 +4561,7 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
                     result = data?.content?.find(x => x.type === 'tool_use')?.input;
                     break;
                 case chat_completion_sources.PERPLEXITY:
-                    result = tryParse(typeof data?.assistant_message?.mes === 'string' ? data.assistant_message.mes : text);
+                    result = tryParse(typeof data?.reply?.mes === 'string' ? data.reply.mes : text);
                     if (!result && returnInvalidJson) {
                         return text;
                     }
@@ -4782,7 +4773,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
  * @property {string} type Type of generation
  * @property {string} getMessage Generated message
  */
-export async function saveReply({ type, getMessage, fromStreaming = false, title = '', reasoning = '', reasoningSignature = null, storedReply = null, storedNodeId = null }) {
+export async function saveReply({ type, getMessage, fromStreaming = false, title = '', reasoning = '', reasoningSignature = null, reply = null }) {
     let lastMessage = chat[chat.length - 1];
     const lastMesId = chat.length - 1;
 
@@ -4812,9 +4803,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         });
         lastMessage = chat[lastMesId];
         const chat_id = lastMesId;
-        if (storedNodeId !== null) stampReplyNode(chat_id, storedNodeId);
-        applyStoredReply(chat_id, storedReply, { received: !fromStreaming });
-        if (storedNodeId !== null) markStoredAs(storedNodeId, chat[chat_id]);
+        takeReply(chat_id, reply, { received: !fromStreaming });
         !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
         addOneMessage(chat[chat_id], { type: 'swipe' });
         !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
@@ -4831,9 +4820,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         });
         lastMessage = chat[lastMesId];
         const chat_id = lastMesId;
-        if (storedNodeId !== null) stampReplyNode(chat_id, storedNodeId);
-        applyStoredReply(chat_id, storedReply, { received: !fromStreaming });
-        if (storedNodeId !== null) markStoredAs(storedNodeId, chat[chat_id]);
+        takeReply(chat_id, reply, { received: !fromStreaming });
         !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
         addOneMessage(chat[chat_id], { type: 'swipe' });
         !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
@@ -4851,9 +4838,7 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         });
         lastMessage = chat[lastMesId];
         const chat_id = lastMesId;
-        if (storedNodeId !== null) stampReplyNode(chat_id, storedNodeId);
-        applyStoredReply(chat_id, storedReply, { received: !fromStreaming });
-        if (storedNodeId !== null) markStoredAs(storedNodeId, chat[chat_id]);
+        takeReply(chat_id, reply, { received: !fromStreaming });
         !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
         addOneMessage(chat[chat_id], { type: 'swipe' });
         !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
@@ -4884,16 +4869,12 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         }
 
         const chat_id = (chat.length - 1);
-        if (storedNodeId !== null) stampReplyNode(chat_id, storedNodeId);
-        applyStoredReply(chat_id, storedReply, { received: !fromStreaming });
-        if (storedNodeId !== null) markStoredAs(storedNodeId, chat[chat_id]);
+        takeReply(chat_id, reply, { received: !fromStreaming });
 
         !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
         addOneMessage(chat[chat_id]);
         !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
     }
-
-    if (storedReply) showStoredAlternatives(chat.length - 1, storedReply.alternatives);
 
     return { type, getMessage };
 }

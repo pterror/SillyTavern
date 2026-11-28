@@ -10,7 +10,6 @@ export const FRAME_SENTINEL = 0xFF;
 export const FRAME_TYPE_INDEX = 0x01;
 export const FRAME_TYPE_PROBABILITIES = 0x02;
 export const FRAME_TYPE_REASONING = 0x03;
-export const FRAME_TYPE_ASSISTANT_NODE_ID = 0x04;
 export const FRAME_TYPE_TOOL_CALL_DELTA = 0x05;
 export const FRAME_TYPE_IMAGE = 0x06;
 export const FRAME_TYPE_THOUGHT_SIGNATURE = 0x07;
@@ -67,10 +66,6 @@ export function encodeReasoningFrame(text) {
     return encodeLengthPrefixedTextFrame(FRAME_TYPE_REASONING, text);
 }
 
-export function encodeAssistantNodeIdFrame(nodeId) {
-    return encodeLengthPrefixedTextFrame(FRAME_TYPE_ASSISTANT_NODE_ID, nodeId);
-}
-
 export function encodeThoughtSignatureFrame(signature) {
     return encodeLengthPrefixedTextFrame(FRAME_TYPE_THOUGHT_SIGNATURE, signature);
 }
@@ -97,27 +92,15 @@ export function encodeControlFrame(data) {
 }
 
 /**
- * @param {{node_id: string, mes?: string, extra?: object, alternatives?: object[], links?: object}|{mes: string, extra: object}|null} persisted
- *   without `node_id`, a reply that isn't stored, sent as `finished_reply`
+ * The stream's answer about its reply: the reply (`ReplyAnswer`), with what wasn't saved of it
+ * @param {import('../../assistant-reply-persist.js').ReplyAnswer|null} persisted
  * @param {object|null|undefined} persist
  * @returns {Buffer|null}
  */
-export function encodeStoredReplyFrame(persisted, persist) {
-    if (persisted && !('node_id' in persisted)) {
-        return encodeControlFrame({ finished_reply: { mes: persisted.mes, extra: persisted.extra } });
-    }
-    if (persisted) {
-        const itemizationWarning = takeItemizationNotSaved(persist);
-        const frames = [];
-        if (typeof persisted.mes === 'string') {
-            frames.push(encodeControlFrame({ stored_reply: { node_id: persisted.node_id, mes: persisted.mes, extra: persisted.extra ?? {}, ...(persisted.alternatives?.length ? { alternatives: persisted.alternatives } : {}), ...(persisted.links ? { links: persisted.links } : {}), ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) } }));
-        }
-        frames.push(encodeAssistantNodeIdFrame(persisted.node_id));
-        if (itemizationWarning) frames.push(encodeControlFrame({ warnings: [itemizationWarning] }));
-        return frames.length === 1 ? frames[0] : Buffer.concat(frames);
-    }
-    const warning = takeReplyNotSaved(persist);
-    return warning ? encodeControlFrame({ warnings: [warning] }) : null;
+export function encodeReplyFrame(persisted, persist) {
+    const warnings = [persisted ? takeItemizationNotSaved(persist) : takeReplyNotSaved(persist)].filter(Boolean);
+    if (!persisted && !warnings.length) return null;
+    return encodeControlFrame({ ...(persisted ? { reply: persisted } : {}), ...(warnings.length ? { warnings } : {}) });
 }
 
 /**
@@ -466,7 +449,7 @@ export async function pipeLlamaCppCompactStream(upstreamResponse, response, pers
             if (persist && choices.text) {
                 persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() })
                     .then(persisted => {
-                        const frame = encodeStoredReplyFrame(persisted, persist);
+                        const frame = encodeReplyFrame(persisted, persist);
                         if (frame) writer.write(frame);
                     })
                     .catch(error => console.error('Failed to persist streamed llama.cpp assistant reply:', error))

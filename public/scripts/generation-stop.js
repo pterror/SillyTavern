@@ -9,11 +9,8 @@ let streamId = null;
 
 /**
  * @typedef {object} StopResult
- * @property {'stopped'|'finished'|'stopping'|'unknown'} state
- * @property {string|null} [mes]
- * @property {string|null} [node_id]
- * @property {Record<string, any>|null} [extra]
- * @property {import('./llamacpp-compact-stream.js').StoredAlternative[]} [alternatives]
+ * @property {'stopped'|'finished'|'stopping'|'discarded'|'unknown'} state
+ * @property {import('./generation-request.js').ReplyAnswer|null} [reply] the reply stored, once it is
  */
 
 function newId() {

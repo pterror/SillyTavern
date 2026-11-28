@@ -14,6 +14,7 @@ const STOP_WAIT_MS = 15000;
  * @property {Array<() => void>} flushHooks
  * @property {Array<() => void|Promise<void>>} aborts
  * @property {{mes: string, node_id: string, extra?: object, alternatives?: {node_id: string, mes: string, extra: object}[]}|null} persisted
+ *   the reply stored, as the generation answers with it (`ReplyAnswer`)
  * @property {(() => Promise<void>)|null} removePersisted removes what `persisted` stored
  * @property {Set<Promise<unknown>>} persists the storings of the reply under way
  * @property {{pending: object, text: string, reason: string, warning: object}|null} [unsaved]
@@ -213,7 +214,8 @@ async function settledInTime(entry) {
 /**
  * @param {string} id
  * @param {string|undefined} handle
- * @returns {Promise<{state: 'unknown'} | {state: 'stopped'|'finished'|'stopping', mes: string|null, node_id: string|null, extra: object|null}>}
+ * @returns {Promise<{state: 'unknown'} | {state: 'stopped'|'finished'|'stopping'|'discarded', reply: StopEntry['persisted']}>} reply: the
+ *   generation's answer about its reply (`ReplyAnswer`), once stored
  */
 export async function stopGenerationById(id, handle) {
     const entry = entries.get(id);
@@ -222,9 +224,9 @@ export async function stopGenerationById(id, handle) {
     }
     await halt(entry, { flush: true });
     const timedOut = await settledInTime(entry);
-    if (entry.discarded) return { state: 'discarded', mes: null, node_id: null, extra: null };
+    if (entry.discarded) return { state: 'discarded', reply: null };
     const state = timedOut ? 'stopping' : (entry.stopped ? 'stopped' : 'finished');
-    return { state, mes: entry.persisted?.mes ?? null, node_id: entry.persisted?.node_id ?? null, extra: entry.persisted?.extra ?? null, ...(entry.persisted?.alternatives?.length ? { alternatives: entry.persisted.alternatives } : {}) };
+    return { state, reply: entry.persisted ?? null };
 }
 
 /**

@@ -200,8 +200,8 @@ function decodeCompactStream(bytes) {
     for (const event of events) {
         if ('content' in event) {
             text += event.content;
-        } else if ('assistantNodeId' in event) {
-            assistantNodeId = event.assistantNodeId;
+        } else if (typeof event.control?.reply?.node_id === 'string') {
+            assistantNodeId = event.control.reply.node_id;
         }
     }
     return { text, assistantNodeId };
@@ -333,7 +333,7 @@ async function run() {
 
         assert.equal(status, 200);
         assert.equal(data.results?.[0]?.text, 'Rex says hello back.', 'the real Kobold response body reaches the client byte-for-byte unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');
@@ -391,7 +391,7 @@ async function run() {
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'Kobold\'s raw-action stream now declares the same compact binary wire format every other raw-action streaming path uses');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, sseTokens.join(''), 'the decoded compact stream reconstructs the exact text, accumulated across every real {"token": "..."} SSE chunk');
-        assert.ok(decoded.assistantNodeId, 'the assistant_node_id frame was sent as the final frame');
+        assert.ok(decoded.assistantNodeId, 'the reply frame was sent as the final frame');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamBranch);
@@ -400,7 +400,7 @@ async function run() {
         const [, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(assistantMsg.mes, sseTokens.join(''), 'the assistant reply was accumulated from the real SSE stream (via forwardAndPersistCompactStream()) and persisted correctly');
         assert.equal(assistantMsg.is_user, false);
-        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s assistant_node_id frame is the exact node the reply actually landed on');
+        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the reply actually landed on');
         assert.equal(assistantMsg.name, 'Rex');
 
         const sseChunks = ['Rex ', 'streams ', 'a ', 'reply.'];

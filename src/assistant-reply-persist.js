@@ -6,7 +6,7 @@ import { finishReply, finishUnstoredReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
-import { countMessagesLater } from './message-count-service.js';
+import { countMessagesLater, countedFirstMessageState } from './message-count-service.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 
 /**
@@ -185,21 +185,31 @@ async function removeStoredReply(pending, stored) {
 }
 
 /** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
-/** @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, alternatives?: StoredAlternative[], links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[]}} StoredReply */
+/**
+ * @typedef {object} ShownBelowReply the line the tab shows below the reply's parent, which the page shows in place of its
+ *   own from there down; with `below` null, the whole line, with the opening the session shows (`first_message` and
+ *   the rest of `countedFirstMessageState`), when the reply is an opening or the line no longer has its parent
+ * @property {string | null} below
+ * @property {Record<string, any>[]} messages
+ */
 
 /**
- * @param {object} body
- * @param {StoredReply|UnstoredReply|null} persisted
+ * @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, alternatives?: StoredAlternative[], links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[], shown?: ShownBelowReply}} StoredReply
+ *   links and macro_values: those of the messages it carries and the message sent
  */
-export function attachStoredReply(body, persisted) {
-    if (!persisted || !body || typeof body !== 'object') return;
-    if (!('node_id' in persisted)) {
-        body.assistant_message = { mes: persisted.mes, extra: persisted.extra };
-        return;
-    }
-    body.assistant_node_id = persisted.node_id;
-    body.assistant_message = { mes: persisted.mes, extra: persisted.extra, ...(persisted.alternatives?.length ? { alternatives: persisted.alternatives } : {}), ...(persisted.macro_values ? { macro_values: persisted.macro_values } : {}) };
-    if (persisted.links) body.assistant_links = persisted.links;
+
+/**
+ * @typedef {StoredReply | UnstoredReply} ReplyAnswer what a generation answers about its reply, the same on each path it
+ *   answers on: a whole answer's `reply`, a stream's `reply` control frame (`encodeReplyFrame`), a stop's and a store
+ *   again's `reply`
+ */
+
+/**
+ * @param {object} body a whole answer
+ * @param {ReplyAnswer|null} persisted
+ */
+export function attachReply(body, persisted) {
+    if (persisted && body && typeof body === 'object') /** @type {Record<string, unknown>} */ (body).reply = persisted;
 }
 
 /**
@@ -297,7 +307,52 @@ async function persistReply(pending, generatedText) {
     if (!result || 'error' in result) return result;
     const replyMessage = await pending.chat.store.chats.displayedMessage(pending.chat.tree, result.node_id);
     const stored = replyMessage ? { ...result, mes: replyMessage.mes, extra: replyMessage.extra ?? {} } : result;
-    return withReplyMacros(pending, await withReplyLinks(pending, await withReplyCounts(pending, stored)));
+    const counted = await withReplyCounts(pending, stored);
+    return withReplyMacros(pending, await withReplyLinks(pending, await withShownLine(pending, counted)));
+}
+
+/**
+ * @param {any} pending
+ * @param {StoredReply} reply
+ * @returns {Promise<StoredReply>}
+ */
+async function withShownLine(pending, reply) {
+    try {
+        return { ...reply, shown: await shownBelowReply(pending, reply) };
+    } catch (error) {
+        console.warn('Could not read the line the tab shows below the stored reply:', error);
+        return reply;
+    }
+}
+
+/**
+ * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, pageContext?: unknown }} pending
+ * @param {StoredReply} reply
+ * @returns {Promise<ShownBelowReply>}
+ */
+async function shownBelowReply(pending, reply) {
+    const { chat } = pending;
+    const { chats } = chat.store;
+    const actor = chat.session.reader();
+    const s = await chats.messageOf(chat.tree, reply.node_id);
+    const parent = s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
+    const line = await chats.lineBelow({ tree: chat.tree, below: parent, actor });
+    const messages = line.messages.map(m => (m.node_id === reply.node_id ? { ...m, mes: reply.mes, extra: reply.extra } : m));
+    const directories = pending.directories ?? chat.directories;
+    if (line.below !== null || !directories) return { below: line.below, messages };
+    const owner = chat.groupId ? { groupId: chat.groupId } : { avatar: chat.avatar };
+    const opening = await countedFirstMessageState(directories, { store: chat.store, tree: chat.tree, actor, owner, pageContext: pending.pageContext });
+    return { ...opening, below: null, messages };
+}
+
+/**
+ * @param {StoredReply} reply
+ * @param {string | null | undefined} sentNodeId
+ * @returns {string[]} the stored messages the reply's answer carries, and the message sent
+ */
+function carriedIds(reply, sentNodeId) {
+    const ids = [...(typeof sentNodeId === 'string' ? [sentNodeId] : []), ...(reply.shown?.messages ?? []).map(m => m.node_id), reply.node_id];
+    return [...new Set(ids.filter(id => typeof id === 'string'))];
 }
 
 /**
@@ -311,8 +366,8 @@ async function withReplyMacros(pending, reply) {
     if (!directories) return reply;
     try {
         const { chat } = pending;
-        const ids = [reply.node_id, ...(typeof pending.sentNodeId === 'string' ? [pending.sentNodeId] : [])];
-        const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)))).filter(Boolean));
+        const shown = new Map((reply.shown?.messages ?? []).map(m => [m.node_id, m]));
+        const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(carriedIds(reply, pending.sentNodeId).map(id => shown.get(id) ?? chat.store.chats.displayedMessage(chat.tree, id)))).filter(Boolean));
         const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id, pageContext: pending.pageContext };
         const values = await sentMacroValues(directories, owner, { messages });
         return values ? { ...reply, macro_values: values } : reply;
@@ -333,7 +388,7 @@ async function withReplyLinks(pending, reply) {
     if (!directories) return reply;
     try {
         const { storedChatLinks } = await import('./chat-links.js');
-        const links = await storedChatLinks(directories, pending.chat, [...(typeof pending.sentNodeId === 'string' ? [pending.sentNodeId] : []), reply.node_id]);
+        const links = await storedChatLinks(directories, pending.chat, carriedIds(reply, pending.sentNodeId));
         return links ? { ...reply, links } : reply;
     } catch (error) {
         console.warn('Could not link the stored reply:', error);

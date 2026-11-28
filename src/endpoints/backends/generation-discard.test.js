@@ -178,7 +178,7 @@ async function startReply({ base, avatar, until = (/** @type {{ text: string }} 
     const take = (events) => {
         for (const event of events) {
             if ('content' in event) streamed.text += event.content;
-            else if ('assistantNodeId' in event) streamed.nodeId = event.assistantNodeId;
+            else if (typeof event.control?.reply?.node_id === 'string') streamed.nodeId = event.control.reply.node_id;
         }
     };
     const readOne = async () => {
@@ -234,7 +234,7 @@ async function discardMidStream({ label, router, settings, format, avatar }) {
         assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${label}: the message sent is stored, nothing of the reply`);
 
         const stop = await (await post(base, `/generate/stop/${id}`)).json();
-        assert.deepEqual(stop, { state: 'discarded', mes: null, node_id: null, extra: null }, `${label}: a stop after the discard stores nothing`);
+        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${label}: a stop after the discard stores nothing`);
         assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${label}: still nothing of the reply`);
     } finally {
         backend.server.close();
@@ -260,7 +260,7 @@ async function run() {
             const discard = await (await discarding).json();
             await drain();
             assert.deepEqual(discard, { state: 'discarded' }, `${order}: the discard answers discarded`);
-            assert.equal(stop.node_id, null, `${order}: the stop answers with no stored reply`);
+            assert.equal(stop.reply, null, `${order}: the stop answers with no stored reply`);
             assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${order}: nothing of the reply is stored`);
         } finally {
             backend.server.close();

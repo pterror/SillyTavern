@@ -114,14 +114,15 @@ function frame(type, body) {
  */
 function failStoreInStream(bytes, generationId) {
     for (let at = bytes.length - 6; at >= 0; at--) {
-        if (bytes[at] !== 0xFF || bytes[at + 1] !== 0x04) continue;
+        if (bytes[at] !== 0xFF || bytes[at + 1] !== 0x08) continue;
         const length = bytes.readUInt32BE(at + 2);
         if (at + 6 + length !== bytes.length) continue;
-        const nodeId = bytes.subarray(at + 6).toString('utf-8');
+        const nodeId = JSON.parse(bytes.subarray(at + 6).toString('utf-8')).reply?.node_id;
+        if (typeof nodeId !== 'string') continue;
         const warning = { warnings: [{ kind: 'reply-not-saved', key: generationId, generation_id: generationId, reason: 'disk is full', message: 'This reply wasn\'t saved (disk is full).' }] };
         return { body: Buffer.concat([bytes.subarray(0, at), frame(0x08, Buffer.from(JSON.stringify(warning)))]), nodeId };
     }
-    throw new Error('the stream had no node frame at its end');
+    throw new Error('the stream had no reply frame at its end');
 }
 
 for (const streaming of [true, false]) {
@@ -150,8 +151,8 @@ for (const streaming of [true, false]) {
                     await route.fulfill({ response, body });
                 } else {
                     const data = await response.json();
-                    realNodeId = data.assistant_node_id;
-                    delete data.assistant_node_id;
+                    realNodeId = data.reply.node_id;
+                    delete data.reply;
                     data.warnings = [{ kind: 'reply-not-saved', key: generationId, generation_id: generationId, reason: 'disk is full', message: 'This reply wasn\'t saved (disk is full).' }];
                     await route.fulfill({ response, json: data });
                 }
@@ -192,7 +193,7 @@ for (const streaming of [true, false]) {
             const retries = [];
             await page.route('**/api/generation/store/*', async (route) => {
                 retries.push(new URL(route.request().url()).pathname);
-                await route.fulfill({ json: { state: 'saved', node_id: realNodeId, mes: REPLY } });
+                await route.fulfill({ json: { state: 'saved', reply: { node_id: realNodeId, mes: REPLY, extra: {} } } });
             });
             await notice.getByRole('button', { name: 'Save it again' }).click();
             await expect(page.locator('.toast-success', { hasText: 'saved now' })).toBeVisible();

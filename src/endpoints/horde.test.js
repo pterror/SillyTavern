@@ -300,7 +300,7 @@ async function run() {
                 if (value.length === 2 && value[0] === 0xFF && value[1] === 0x09) sawKeepalive = true;
                 for (const event of decoder.push(value)) {
                     if ('content' in event) text += event.content;
-                    else if ('assistantNodeId' in event) assistantNodeId = event.assistantNodeId;
+                    else if (typeof event.control?.reply?.node_id === 'string') assistantNodeId = event.control.reply.node_id;
                 }
             }
             for (const event of decoder.flush()) {
@@ -309,7 +309,7 @@ async function run() {
 
             assert.ok(sawKeepalive, 'at least one real 0x09 keepalive frame was received while waiting on the still-processing polls');
             assert.equal(text, 'Rex says hello back.', 'the real completed generation text was received as content frame(s)');
-            assert.ok(assistantNodeId, 'an assistant_node_id frame was received - real server-side persistence happened');
+            assert.ok(assistantNodeId, 'a reply frame was received - real server-side persistence happened');
             assert.ok(fakeCoordinator.calls.status >= 4, 'the server polled Horde\'s own status endpoint internally, not the client');
 
             const branchAfter = await loadBranch(user.store, { avatar }, branchName);
@@ -391,7 +391,7 @@ async function run() {
                 if (done) break;
                 for (const event of decoder.push(value)) {
                     if ('content' in event) text += event.content;
-                    else if ('assistantNodeId' in event) assistantNodeId = event.assistantNodeId;
+                    else if (typeof event.control?.reply?.node_id === 'string') assistantNodeId = event.control.reply.node_id;
                 }
             }
 
@@ -443,12 +443,12 @@ async function run() {
                 if (done) break;
                 for (const event of decoder.push(value)) {
                     if ('content' in event) text += event.content;
-                    else if ('assistantNodeId' in event) assistantNodeId = event.assistantNodeId;
+                    else if (typeof event.control?.reply?.node_id === 'string') assistantNodeId = event.control.reply.node_id;
                 }
             }
 
             assert.equal(text, '', 'no content was emitted for a cancelled generation');
-            assert.equal(assistantNodeId, null, 'no assistant_node_id frame was emitted for a cancelled generation');
+            assert.equal(assistantNodeId, null, 'no reply frame was emitted for a cancelled generation');
 
             const statusCallsAtCancel = fakeCoordinator.calls.status;
             await new Promise(resolve => setTimeout(resolve, 150));
@@ -511,7 +511,7 @@ async function run() {
                 if (done) break;
                 for (const event of decoder.push(value)) {
                     if ('content' in event) text += event.content;
-                    else if ('assistantNodeId' in event) assistantNodeId = event.assistantNodeId;
+                    else if (typeof event.control?.reply?.node_id === 'string') assistantNodeId = event.control.reply.node_id;
                 }
             }
             assert.equal(text, 'Still here after you left.', 'a resume call after disconnect gets the eventual result');

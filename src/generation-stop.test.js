@@ -78,7 +78,7 @@ test('a stop racing a discard answers with no stored reply, whichever comes firs
             ? [stopGenerationById(id, 'u'), discardGenerationById(id, 'u')]
             : [discardGenerationById(id, 'u'), stopGenerationById(id, 'u')];
         const [stop, discard] = first === 'stop' ? [await a, await b] : [await b, await a];
-        assert.deepEqual(stop, { state: 'discarded', mes: null, node_id: null, extra: null }, `${first} first: the stop`);
+        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${first} first: the stop`);
         assert.deepEqual(discard, { state: 'discarded' }, `${first} first: the discard`);
     }
 });

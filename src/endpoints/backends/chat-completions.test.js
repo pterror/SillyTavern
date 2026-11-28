@@ -382,10 +382,10 @@ async function run() {
             assert.equal(reasoning, expectedReasoning, 'every reasoning frame reassembles, in order, to the expected reasoning text');
         }
 
-        const nodeIdEventIndex = events.findIndex(event => 'assistantNodeId' in event);
-        assert.notEqual(nodeIdEventIndex, -1, 'the compact stream carries an assistantNodeId frame');
-        assert.equal(nodeIdEventIndex, events.length - 1, 'the assistantNodeId frame is the LAST decoded event - persistence only completes once the full text is known');
-        return events[nodeIdEventIndex].assistantNodeId;
+        const nodeIdEventIndex = events.findIndex(event => typeof event.control?.reply?.node_id === 'string');
+        assert.notEqual(nodeIdEventIndex, -1, 'the compact stream carries a reply frame');
+        assert.equal(nodeIdEventIndex, events.length - 1, 'the reply frame is the LAST decoded event - persistence only completes once the full text is known');
+        return events[nodeIdEventIndex].control.reply.node_id;
     }
 
     function decodeCompactToolStream(bodyBytes) {
@@ -393,12 +393,12 @@ async function run() {
         const events = [...decoder.push(new Uint8Array(bodyBytes)), ...decoder.flush()];
         const content = events.filter(event => 'content' in event).map(event => event.content).join('');
         const toolCallDeltas = events.filter(event => 'toolCallDelta' in event).map(event => event.toolCallDelta);
-        const controlEvents = events.filter(event => 'control' in event).map(event => event.control);
-        const assistantNodeIdEvent = events.find(event => 'assistantNodeId' in event);
+        const controlEvents = events.filter(event => 'control' in event && !event.control?.reply).map(event => event.control);
+        const replyEvent = events.find(event => typeof event.control?.reply?.node_id === 'string');
         return {
             content, toolCallDeltas,
             control: controlEvents.length ? controlEvents[controlEvents.length - 1] : null,
-            assistantNodeId: assistantNodeIdEvent ? assistantNodeIdEvent.assistantNodeId : null,
+            assistantNodeId: replyEvent ? replyEvent.control.reply.node_id : null,
         };
     }
 
@@ -545,7 +545,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         assert.equal(data.choices?.[0]?.message?.content, 'Rex says hello back.', 'response body reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');
@@ -589,7 +589,7 @@ async function run() {
                 entries: [{ ref, reason: 'key', step: 1, keys: [{ key: 'lantern', in: [{ node: userMsg.node_id, spans: [[13, 20]], of: getStringHash(userMsg.mes) }] }], via: [], position: 0, depth: null, role: null }],
                 cut: [],
             }, 'the reply is stored with what came up for it, the match placed in the user message stored in the same request');
-            assert.deepEqual(data.assistant_message.extra.activations, reply.extra.activations, 'and the answer carries the same record, so the page needs no other request');
+            assert.deepEqual(data.reply.extra.activations, reply.extra.activations, 'and the answer carries the same record, so the page needs no other request');
             assert.equal(userMsg.extra?.activations, undefined, 'only the reply carries a record');
         } finally {
             fakeBackend.server.close();
@@ -666,7 +666,7 @@ async function run() {
                 [{ is_user: true, mes: 'Instruct question, Rex?' }, { is_user: false, mes: 'Rex answers as an instruct model.' }],
                 'the user message and the reply are both stored when the answer returns',
             );
-            assert.equal(data.assistant_node_id, branchAfter.branch.leaf_id, 'the answer names the node the reply is stored at');
+            assert.equal(data.reply?.node_id, branchAfter.branch.leaf_id, 'the answer names the node the reply is stored at');
         } finally {
             fakeBackend.server.close();
             writeAllSettings(directories, buildSettingsFixture());
@@ -704,7 +704,7 @@ async function run() {
         const { status, data } = reply;
         assert.equal(status, 200);
         assert.equal(data.unexpected_field, 'Secret unreadable reply.', 'the answer still reaches the page unchanged');
-        assert.equal(data.assistant_node_id, undefined, 'nothing was stored, so no node is named');
+        assert.equal(data.reply?.node_id, undefined, 'nothing was stored, so no node is named');
         assert.deepEqual(
             data.warnings?.filter(w => w.kind === 'unreadable-reply').map(w => w.message),
             ['The reply came back in a format SillyTavern can\'t read, so it wasn\'t saved.'],
@@ -1115,7 +1115,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         const { prompt_summary: promptSummary, ...body } = data;
-        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'I think you should go north.' } }], assistant_message: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
+        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'I think you should go north.' } }], reply: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
         assert.equal(typeof promptSummary?.itemization?.total, 'number', 'the counts of the prompt sent come with it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
@@ -1145,7 +1145,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         const { prompt_summary: promptSummary, ...body } = data;
-        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'Meta/background result.' } }], assistant_message: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
+        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'Meta/background result.' } }], reply: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
         assert.equal(typeof promptSummary?.itemization?.total, 'number', 'the counts of the prompt sent come with it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
@@ -1181,7 +1181,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         assert.equal(data.choices?.[0]?.message?.content, 'Greetings, traveler!', 'the generated text still reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, swipeBranch);
         assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'the branch is now positioned on a DIFFERENT node - the new alternative');
@@ -1219,7 +1219,7 @@ async function run() {
         pointBackendAt(fakeBackend.url);
 
         const app = buildTestApp();
-        const { status } = await postGenerate(app, {
+        const { status, data } = await postGenerate(app, {
             owner_id: ownerId, character_avatar: avatar, node_id: swipedNodeId,
             type: 'regenerate', is_swipe: true, stream: false,
         });
@@ -1228,6 +1228,11 @@ async function run() {
         assert.equal(status, 200);
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, regenBranch);
         assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'regenerate also produced a sibling alternative, now selected as current');
+        assert.deepEqual(
+            { below: data.reply?.shown?.below, messages: data.reply?.shown?.messages.map((/** @type {any} */ m) => [m.node_id, m.mes, m.sibling_index, m.sibling_count]) },
+            { below: branchBefore.messages.at(-2).node_id, messages: [[branchAfter.branch.leaf_id, 'A completely new reply.', 1, 2]] },
+            'the answer carries the line the tab now shows below the regenerated reply\'s parent',
+        );
         const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
         assert.equal(swipes.total, 2, 'regenerate did not chain a child - the original message still has exactly one real sibling');
     }
@@ -1259,7 +1264,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         assert.equal(data.choices?.[0]?.message?.content, 'there was a brave adventurer.', 'the generated text still reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, continueBranch);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no new node (user or assistant) was created - continue only edits the existing leaf');
@@ -1303,7 +1308,7 @@ async function run() {
         const newLeaf = branchAfter.messages[branchAfter.messages.length - 1];
         assert.equal(newLeaf.mes, 'Wait, actually - tell me about dragons instead. And elves too.');
         assert.equal(newLeaf.is_user, true);
-        assert.equal(data.assistant_node_id, branchAfter.branch.leaf_id);
+        assert.equal(data.reply?.node_id, branchAfter.branch.leaf_id);
 
         const originalNode = (await user.store.chats.swipes({ node_id: originalLeafId })).swipes.find(a => a.node_id === originalLeafId);
         assert.equal(originalNode.mes, 'Once upon a time,', 'the assistant message before it is unchanged');
@@ -1380,7 +1385,7 @@ async function run() {
 
         assert.equal(status, 200, 'the group raw-action generation succeeds');
         assert.equal(data.choices?.[0]?.message?.content, 'All systems nominal, Captain.', 'response body reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfterGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
         assert.equal(branchAfterGroup.messages.length, messageCountBeforeGroup + 2, 'both the user message and the assistant reply were persisted under the GROUP\'s own owner_id');
@@ -1560,7 +1565,7 @@ async function run() {
         const events = [...decoder.push(new Uint8Array(bodyBytes)), ...decoder.flush()];
         const content = events.filter(event => 'content' in event).map(event => event.content).join('');
         assert.equal(content, fakeBackend.expectedText, 'a non-raw-action stream is now also re-encoded into the compact binary wire format');
-        assert.equal(events.some(event => 'assistantNodeId' in event), false, 'nothing is persisted for a non-raw-action stream, so no assistant_node_id frame is emitted');
+        assert.equal(events.some(event => typeof event.control?.reply?.node_id === 'string'), false, 'nothing is persisted for a non-raw-action stream, so no reply frame is emitted');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'nothing was persisted onto any tree for a non-raw-action stream');
@@ -1595,11 +1600,13 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.deepEqual(assistant_links.messages[assistant_node_id]?.links, [], 'the reply\'s links come with it');
             assert.deepEqual(rest, { choices: [{ message: { content: claudeContent[0].text ?? '' } }], content: claudeContent }, 'the client-facing reply shape is exactly this function\'s own pre-existing (unmodified) content[0]-only wrapping');
-            const storedReply = assistant_message;
+            const { shown, ...storedReply } = assistant_message;
+            assert.deepEqual(shown.messages.map((/** @type {any} */ m) => m.node_id), [assistant_node_id], 'the answer carries the line the tab shows below the reply\'s parent: the reply');
+            assert.equal(typeof shown.below, 'string');
             const { token_count: tokenCount, token_count_hash: countHash, text_token_count: textTokenCount, ...storedExtra } = storedReply.extra;
             assert.equal(typeof countHash, 'number', 'the count names the text it counts');
             assert.deepEqual({ ...storedReply, extra: storedExtra }, {
@@ -1781,7 +1788,7 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -1854,7 +1861,7 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -1937,7 +1944,7 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2012,7 +2019,7 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2120,7 +2127,7 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2208,7 +2215,7 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2283,7 +2290,7 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2358,7 +2365,7 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2433,7 +2440,7 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2508,7 +2515,7 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, ...rest } = data;
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
@@ -2718,7 +2725,7 @@ async function run() {
 
         assert.equal(status, 200);
         assert.equal(data.choices?.[0]?.message?.content, 'No tools here.');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
         assert.ok(capturedBody, 'the fake backend actually received a request');
         assert.equal(capturedBody.tools, undefined, 'no `tools` field is sent when no tools are advertised');
         assert.equal(capturedBody.tool_choice, undefined);
@@ -2853,7 +2860,7 @@ async function run() {
         assert.equal(callCount, 2, 'the loop resumed and called the backend again after the result was submitted');
         assert.equal(status2, 200);
         assert.equal(data2.choices?.[0]?.message?.content, 'It is currently 3pm where you are.');
-        assert.equal(typeof data2.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data2.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const secondRequestDump = JSON.stringify(requestBodies[1].messages);
         assert.ok(secondRequestDump.includes('get_local_time'), 'second request history includes the tool call by name');
@@ -3143,7 +3150,7 @@ async function run() {
         ], 'the real tool_calls delta is forwarded as a 0x05 frame');
         assert.equal(decoded.content, '', 'no further content chunk after the round was aborted');
         assert.deepEqual(decoded.control, { tool_call_aborted: true }, 'a tool_call_aborted control frame was sent - an aborted round is NOT a hand-off');
-        assert.equal(decoded.assistantNodeId, null, 'nothing was persisted, so no assistant_node_id frame either');
+        assert.equal(decoded.assistantNodeId, null, 'nothing was persisted, so no reply frame either');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, toolBranch);
         assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'only the user\'s own message was persisted - no tool-invocation node, no assistant reply');
@@ -3208,7 +3215,7 @@ async function run() {
 
         assert.equal(status2, 200, 'the tool_result follow-up completes normally');
         assert.equal(data2.choices?.[0]?.message?.content, 'General Kenobi! (checked: sunny in Swiptown)');
-        assert.equal(typeof data2.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back');
+        assert.equal(typeof data2.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back');
         assert.equal(callCount, 2, 'backend called twice: once producing the tool call, once with the final swipe text');
         assert.ok(JSON.stringify(requestBodies[1].messages).includes('Sunny in Swiptown'), 'the second request\'s history goes through the tool-call turn');
 

@@ -10,7 +10,7 @@ import '../fetch-patch.js';
 const { router } = await import('./itemized-prompts.js');
 const { persistAssistantReply } = await import('../assistant-reply-persist.js');
 const { openGenerationStop, closeGenerationStop, stopGenerationById } = await import('../generation-stop.js');
-const { encodeStoredReplyFrame } = await import('./backends/llamacpp-compact-stream.js');
+const { encodeReplyFrame } = await import('./backends/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../chat-engine.js');
 const ITEMIZED_PROMPT_FLAG = 'has_itemized_prompt';
 const { RequestSession } = await import('../request-session.js');
@@ -101,9 +101,9 @@ describe('recording and reading one message', () => {
         await counting.promise;
         const stopped = await stopGenerationById(entry.id, user.user.profile.handle);
         assert.equal(stopped.state, 'stopped');
-        assert.equal(stopped.mes, 'already saved');
-        assert.ok(stopped.node_id);
-        assert.equal((await finished)?.node_id, stopped.node_id);
+        assert.equal(stopped.reply?.mes, 'already saved');
+        assert.ok(stopped.reply?.node_id);
+        assert.equal((await finished)?.node_id, stopped.reply?.node_id);
         assert.equal(entry.aborts.length, 0);
     });
 
@@ -131,10 +131,9 @@ describe('recording and reading one message', () => {
         const persisted = await persistAssistantReply(pending, 'kept anyway');
         assert.ok(persisted?.node_id);
         assert.deepEqual(pending.warnings.map(w => w.kind), ['itemization-not-saved']);
-        const withWarning = encodeStoredReplyFrame(persisted, pending);
-        const nodeOnly = encodeStoredReplyFrame(persisted, null);
-        assert.ok(withWarning.length > nodeOnly.length && withWarning.subarray(0, nodeOnly.length).equals(nodeOnly));
-        assert.ok(withWarning.includes(Buffer.from('itemization-not-saved')));
+        const frame = encodeReplyFrame(persisted, pending);
+        assert.ok(frame?.includes(Buffer.from(persisted.node_id)));
+        assert.ok(frame?.includes(Buffer.from('itemization-not-saved')));
     });
 
     test('keeps the reply and reports an itemization that failed to build', async () => {

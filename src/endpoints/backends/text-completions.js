@@ -13,7 +13,7 @@ import {
 import { forEachBodyText, forwardFetchResponse, trimV1, getConfigValue, pickKeys } from '../../util.js';
 import { setAdditionalHeaders } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
-import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeStoredReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
+import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { resolveTextGenBackend } from '../../textgen-backend-resolve.js';
 import { readSettingsFor, settingsContextOf } from '../../settings-reads.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
@@ -30,7 +30,7 @@ import { generateTurnOf, textCompletionQuietInput } from '../../page-writes.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
-import { attachStoredReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
+import { attachReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
@@ -51,7 +51,7 @@ export const router = express.Router();
  * `persist` (`pendingAssistantPersist`, see the `/generate` route below) is OPTIONAL: when set, this
  * accumulates `json.response` into a running buffer and persists it via `persistAssistantReply()`
  * once the stream ends (or the client disconnects early - whatever was generated so far is still a
- * real, if partial, reply, not nothing), writing the resulting `assistant_node_id` frame last, same
+ * real, if partial, reply, not nothing), writing its `reply` control frame (`encodeReplyFrame`) last, same
  * as `forwardAndPersistCompactStream()`.
  * @param {Response} jsonStream JSON stream
  * @param {import('express').Request} request Express request
@@ -92,7 +92,7 @@ async function parseOllamaStream(jsonStream, request, response, persist, warning
             if (persist && accumulatedText) {
                 persistAssistantReply(persist, accumulatedText)
                     .then(persisted => {
-                        const frame = encodeStoredReplyFrame(persisted, persist);
+                        const frame = encodeReplyFrame(persisted, persist);
                         if (frame) writer.write(frame);
                     })
                     .catch(error => console.error('Failed to persist streamed Ollama assistant reply:', error))
@@ -282,7 +282,7 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
 
     if (persist && choices.text) {
         const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
-        const frame = encodeStoredReplyFrame(persisted, persist);
+        const frame = encodeReplyFrame(persisted, persist);
         if (frame) safeWrite(frame);
     }
 
@@ -812,7 +812,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                         warnings.push(unreadableReplyWarning(data, `textgenerationwebui|${apiType}`));
                     }
                     const persisted = await persistAssistantReply(pendingAssistantPersist, generatedText ?? '', { data: answered });
-                    attachStoredReply(data, persisted);
+                    attachReply(data, persisted);
                 }
 
                 if (warnings.length) {

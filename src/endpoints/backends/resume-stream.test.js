@@ -172,7 +172,7 @@ async function run() {
     function applyEvents(events) {
         for (const event of events) {
             if ('content' in event) text += event.content;
-            else if ('assistantNodeId' in event) assistantNodeId = event.assistantNodeId;
+            else if (typeof event.control?.reply?.node_id === 'string') assistantNodeId = event.control.reply.node_id;
         }
     }
 
@@ -225,7 +225,7 @@ async function run() {
     }
 
     assert.equal(text, expectedText, 'the resumed stream, spliced into the same decoder, reconstructs the exact complete text with nothing lost or duplicated across the disconnect/resume boundary');
-    assert.ok(assistantNodeId, 'the assistant_node_id frame was received via the resume response - the generation completed and persisted for real, and the client learned about it through the resumed connection');
+    assert.ok(assistantNodeId, 'the reply frame was received via the resume response - the generation completed and persisted for real, and the client learned about it through the resumed connection');
 
     const branchAfter = await waitFor(async () => {
         const messages = await sessionPath(user.store, { avatar }, branchBefore.session);

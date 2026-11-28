@@ -17,7 +17,7 @@ import {
     createBackpressureWriter,
     detachFromResponse,
     encodeContent,
-    encodeStoredReplyFrame,
+    encodeReplyFrame,
     encodeControlFrame,
     KEEPALIVE_INTERVAL_MS,
     writeStoredMessagesFrame,
@@ -387,7 +387,7 @@ async function streamHordeGeneration({ response, jobId, agent, rawActionPersist,
                         if (rawActionPersist.finish) rawActionPersist.finish.model = workerInfo.model ?? '';
                     }
                     const persisted = await persistAssistantReply(rawActionPersist, text);
-                    const frame = encodeStoredReplyFrame(persisted, rawActionPersist);
+                    const frame = encodeReplyFrame(persisted, rawActionPersist);
                     if (frame) writer.write(frame);
                 } catch (error) {
                     console.error(`Failed to persist Horde raw-action assistant reply for task ${jobId}:`, error);

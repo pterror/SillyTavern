@@ -400,8 +400,8 @@ async function run() {
                 currentIndex = event.index;
             } else if ('reasoning' in event) {
                 reasoning += event.reasoning;
-            } else if ('assistantNodeId' in event) {
-                assistantNodeId = event.assistantNodeId;
+            } else if (typeof event.control?.reply?.node_id === 'string') {
+                assistantNodeId = event.control.reply.node_id;
             } else if ('control' in event && event.control?.itemization) {
                 itemization = event.control.itemization;
             } else if ('control' in event && event.control?.warnings) {
@@ -437,7 +437,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         assert.equal(data.choices?.[0]?.text, 'Rex says hello back.', 'response body reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');
@@ -509,10 +509,10 @@ async function run() {
             [{ is_user: true, mes: `Question for ${chatName}?` }, { is_user: false, mes: replyText }],
             'the user message and the reply are both stored when the answer returns',
         );
-        assert.equal(data.assistant_node_id, branchAfter.branch.leaf_id, 'the answer names the node the reply is stored at');
+        assert.equal(data.reply?.node_id, branchAfter.branch.leaf_id, 'the answer names the node the reply is stored at');
     }
 
-    await nonStreamReplyCase('llama.cpp, non-streaming: `content` reply stored, assistant_node_id in the answer', async () => {
+    await nonStreamReplyCase('llama.cpp, non-streaming: `content` reply stored, its node named in the answer', async () => {
         const backend = await startFakeBackend((req, res, body) => {
             const json = (value) => {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -535,7 +535,7 @@ async function run() {
     });
 
     {
-        await nonStreamReplyCase('text-completion OpenRouter, non-streaming: `choices[0].message.content` reply stored, assistant_node_id in the answer', async () => {
+        await nonStreamReplyCase('text-completion OpenRouter, non-streaming: `choices[0].message.content` reply stored, its node named in the answer', async () => {
             const backend = await startFakeBackend((req, res) => {
                 const json = (value) => {
                     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -600,7 +600,7 @@ async function run() {
         const { status, data } = reply;
         assert.equal(status, 200);
         assert.equal(data.unexpected_field, 'Secret unreadable reply.', 'the answer still reaches the page unchanged');
-        assert.equal(data.assistant_node_id, undefined, 'nothing was stored, so no node is named');
+        assert.equal(data.reply?.node_id, undefined, 'nothing was stored, so no node is named');
         assert.deepEqual(
             data.warnings?.filter(w => w.kind === 'unreadable-reply').map(w => w.message),
             ['The reply came back in a format SillyTavern can\'t read, so it wasn\'t saved.'],
@@ -813,7 +813,7 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], assistant_message: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
+        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], reply: { mes: 'I think you should go north.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for is_impersonate: true');
@@ -841,7 +841,7 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], assistant_message: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
+        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], reply: { mes: 'Meta/background result.', extra: {} } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for type: \'quiet\'');
@@ -877,7 +877,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         assert.equal(data.choices?.[0]?.text, 'Greetings, traveler!', 'the generated text still reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, swipeBranch);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'a swipe replaces the leaf position - it does not add DEPTH to the default path');
@@ -957,7 +957,7 @@ async function run() {
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
         assert.equal(data.choices?.[0]?.text, ' there was a brave adventurer.', 'the generated text still reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, continueBranch);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no new node (user or assistant) was created - continue only edits the existing leaf');
@@ -1001,7 +1001,7 @@ async function run() {
         const newLeaf = branchAfter.messages[branchAfter.messages.length - 1];
         assert.equal(newLeaf.is_user, true);
         assert.equal(newLeaf.mes, 'Wait, actually - tell me about dragons instead. And elves too.', 'the reply is stored as the continuation of the user message');
-        assert.equal(body.assistant_node_id, branchAfter.branch.leaf_id, 'the page is told where the reply was stored');
+        assert.equal(body.reply?.node_id, branchAfter.branch.leaf_id, 'the page is told where the reply was stored');
 
         const originalNode = (await user.store.chats.swipes({ node_id: originalLeafId })).swipes.find(a => a.node_id === originalLeafId);
         assert.equal(originalNode.mes, 'Once upon a time,', 'the assistant message before it is unchanged');
@@ -1086,7 +1086,7 @@ async function run() {
 
         assert.equal(status, 200, 'the group raw-action generation succeeds');
         assert.equal(data.choices?.[0]?.text, 'All systems nominal, Captain.', 'response body reaches the client unmodified');
-        assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfterGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
         assert.equal(branchAfterGroup.messages.length, messageCountBeforeGroup + 2, 'both the user message and the assistant reply were persisted under the GROUP\'s own owner_id');
@@ -1125,7 +1125,7 @@ async function run() {
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'the general raw-action streaming path now declares the compact binary wire format');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, 'Rex says hello back, streamed.', 'the decoded compact stream reconstructs the exact text, accumulated across every SSE chunk - not just the last chunk');
-        assert.ok(decoded.assistantNodeId, 'the assistant_node_id frame was sent as the final frame');
+        assert.ok(decoded.assistantNodeId, 'the reply frame was sent as the final frame');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamBranch);
@@ -1137,7 +1137,7 @@ async function run() {
         assert.equal(assistantMsg.mes, 'Rex says hello back, streamed.', 'the persisted tree message matches the decoded compact-stream text exactly');
         assert.equal(assistantMsg.is_user, false);
         assert.equal(assistantMsg.name, 'Rex');
-        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s assistant_node_id frame is the exact node the reply actually landed on');
+        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the reply actually landed on');
     }
 
     {
@@ -1172,7 +1172,7 @@ async function run() {
             return branch.branch.leaf_id !== swipedNodeId ? branch : null;
         });
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Greetings, traveler, streamed!');
-        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s assistant_node_id frame is the exact node the swipe actually landed on');
+        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the swipe actually landed on');
         const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
         assert.equal(swipes.total, 2, 'the streamed swipe produced a real sibling alternative, not a chained child');
         assert.ok(swipes.swipes.some(a => a.mes === 'Hello there, streaming swipe test!'), 'the original swiped message is unchanged');
@@ -1204,7 +1204,7 @@ async function run() {
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, ' there was a brave, streamed adventurer.', 'the decoded compact stream reconstructs the exact continued text');
-        assert.equal(decoded.assistantNodeId, leafBefore, 'a continue edits in place - the node id sent in the compact stream\'s assistant_node_id frame is the SAME node it started at, not a new one');
+        assert.equal(decoded.assistantNodeId, leafBefore, 'a continue edits in place - the node id sent in the compact stream\'s reply frame is the SAME node it started at, not a new one');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamContinueBranch);
@@ -1249,7 +1249,7 @@ async function run() {
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'Ollama\'s raw-action stream now declares the same compact binary wire format as every other backend');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, ollamaChunks.join(''), 'the compact-format content frames reaching the client are exactly the concatenated Ollama chunks, with no empty trailing frame for the final done:true sentinel');
-        assert.ok(decoded.assistantNodeId, 'the assistant_node_id frame was sent as the final frame');
+        assert.ok(decoded.assistantNodeId, 'the reply frame was sent as the final frame');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, ollamaBranch);
@@ -1260,7 +1260,7 @@ async function run() {
         assert.equal(assistantMsg.mes, 'Hello from Ollama, streamed.', 'the full text, accumulated across every Ollama JSON-lines chunk, was persisted');
         assert.equal(assistantMsg.is_user, false);
         assert.equal(assistantMsg.name, 'Rex');
-        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s assistant_node_id frame is the exact node the reply actually landed on');
+        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the reply actually landed on');
     }
 
     {
@@ -1326,7 +1326,7 @@ async function run() {
         assert.equal(headers.get('x-st-stream-format'), 'compact-v1', 'a non-raw-action stream is now also re-encoded into the compact binary wire format');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, 'This is a plain legacy stream.');
-        assert.equal(decoded.assistantNodeId, null, 'nothing is persisted for a non-raw-action stream, so no assistant_node_id frame is emitted');
+        assert.equal(decoded.assistantNodeId, null, 'nothing is persisted for a non-raw-action stream, so no reply frame is emitted');
     }
 
     {
