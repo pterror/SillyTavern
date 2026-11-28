@@ -9,7 +9,8 @@ import tls from 'node:tls';
  * connection made (fetch, name lookups, and TCP and TLS connections), and writes each one to the file
  * `ST_E2E_REJECTED_LOG` names, which fails the test that made it (`frontend/fixtures.js`). The page's own requests are
  * kept in there too. The default API, AI Horde, which every new account and every page's status check asks, is
- * answered as it is when it can't be reached, and isn't counted: a test that wants replies connects a local mock.
+ * answered by a stand-in for a working Horde with one text model (`HORDE_MODEL`), and isn't counted; a request to a
+ * Horde route the stand-in doesn't answer is refused like any other. A test that wants replies connects a local mock.
  */
 
 /**
@@ -33,8 +34,25 @@ const REJECTED_CODE = 'E2E_NOT_LOOPBACK';
 
 const log = process.env.ST_E2E_REJECTED_LOG;
 
-/** @param {URL} url */
-const isUnreachableHorde = url => url.hostname === 'aihorde.net' || url.href === 'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json';
+/** The one text model the Horde stand-in serves */
+export const HORDE_MODEL = 'e2e/Horde-Model';
+
+const HORDE_ANSWERS = Object.freeze({
+    'https://aihorde.net/api/v2/status/heartbeat': { message: 'OK' },
+    'https://aihorde.net/api/v2/status/models?type=text': [{ name: HORDE_MODEL, count: 1, performance: 10, queued: 0, jobs: 0, eta: 0, type: 'text' }],
+    'https://aihorde.net/api/v2/workers?type=text': [{ name: 'e2e worker', id: 'e2e-worker', type: 'text', online: true, trusted: true, models: [HORDE_MODEL], max_context_length: 4096, max_length: 512, performance: '10 tokens per second' }],
+    'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json': {},
+});
+
+/**
+ * @param {URL} url
+ * @param {RequestInit | undefined} init
+ * @returns {Response | null} what a working Horde answers, for the requests the stand-in serves
+ */
+function hordeAnswer(url, init) {
+    if ((init?.method ?? 'GET').toUpperCase() !== 'GET' || !Object.hasOwn(HORDE_ANSWERS, url.href)) return null;
+    return Response.json(HORDE_ANSWERS[/** @type {keyof typeof HORDE_ANSWERS} */ (url.href)]);
+}
 
 /** @param {string} target */
 function rejected(target) {
@@ -46,7 +64,8 @@ if (log) {
     const realFetch = globalThis.fetch;
     globalThis.fetch = async function loopbackFetch(input, init) {
         const url = new URL(input instanceof Request ? input.url : String(input));
-        if (isUnreachableHorde(url)) throw new TypeError('fetch failed', { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.hostname}`), { code: 'ENOTFOUND' }) });
+        const horde = hordeAnswer(url, input instanceof Request ? { method: input.method } : init);
+        if (horde) return horde;
         if (leavesMachine(url)) throw new TypeError('fetch failed', { cause: rejected(url.origin) });
         return realFetch(input, init);
     };
@@ -73,7 +92,6 @@ if (log) {
      */
     const lookupError = hostname => {
         if (isLoopbackHost(hostname)) return null;
-        if (hostname === 'aihorde.net') return Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND' });
         return rejected(hostname);
     };
     const lookup = dns.lookup;
