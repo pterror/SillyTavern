@@ -93,6 +93,7 @@ const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
 const GESTURES = 'power_user.gestures';
 const AUTO_SCROLL = 'power_user.auto_scroll_chat_to_bottom';
+const GROUP_CHAT_QUEUE = 'power_user.show_group_chat_queue';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -247,7 +248,6 @@ export const power_user = {
     theme: 'Default (Dark) 1.7.1',
 
     request_token_probabilities: false,
-    show_group_chat_queue: false,
     allow_name1_display: false,
     allow_name2_display: false,
     hotswap_enabled: true,
@@ -1834,7 +1834,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
 
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
-    $('#show_group_chat_queue').prop('checked', power_user.show_group_chat_queue);
     $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
@@ -2920,6 +2919,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether a group chat shows who speaks next */
+export function showsGroupChatQueue() {
+    return pageBoolean(GROUP_CHAT_QUEUE, false);
+}
+
 /** @returns {boolean} whether the chat scrolls to its end as messages arrive */
 export function autoScrollsChat() {
     return pageBoolean(AUTO_SCROLL, true);
@@ -3488,10 +3492,7 @@ jQuery(() => {
         saveSettingsDebounced('power_user.request_token_probabilities');
     });
 
-    $('#show_group_chat_queue').on('input', function () {
-        power_user.show_group_chat_queue = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.show_group_chat_queue');
-    });
+    bindPageControl(GROUP_CHAT_QUEUE, '#show_group_chat_queue', false);
 
     bindPageControl(AUTO_SCROLL, '#auto_scroll_chat_to_bottom', true);
 

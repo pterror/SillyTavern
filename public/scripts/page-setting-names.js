@@ -35,4 +35,7 @@ const GESTURES = Object.freeze(['power_user.gestures']);
 /** Whether the chat scrolls to its end as messages arrive. */
 const AUTO_SCROLL = Object.freeze(['power_user.auto_scroll_chat_to_bottom']);
 
-export const PAGE_SETTINGS = Object.freeze([...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether a group chat shows who speaks next. */
+const GROUP_CHAT_QUEUE = Object.freeze(['power_user.show_group_chat_queue']);
+
+export const PAGE_SETTINGS = Object.freeze([...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
