@@ -17,6 +17,7 @@ import {
     extension_prompt_roles,
     deleteMessage,
     getMessageDeletionStartId,
+    showCut,
 } from '../script.js';
 import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
@@ -32,7 +33,7 @@ import {
 } from './group-chats.js';
 import { groups } from './group-store.js';
 import {
-    chatOpCut,
+    cutRangeOf,
 } from './chat-store.js';
 import {
     loadInstructMode,
@@ -2725,15 +2726,8 @@ async function doMesCut(args, text) {
 
     const messagesToCut = chat.slice(range.start, range.end + 1);
     let cutText = '';
-
-    if (messagesToCut.length > 0) {
-        const firstMessageId = getMessageDeletionStartId(range.start, deleteToolCalls);
-        try {
-            await chatOpCut(firstMessageId, range.end);
-        } catch (error) {
-            console.error('Could not remove the cut message range from the tree:', error);
-        }
-    }
+    const cut = messagesToCut.length > 0 ? cutRangeOf(getMessageDeletionStartId(range.start, deleteToolCalls), range.end) : null;
+    const before = chat.slice();
 
     for (const message of messagesToCut) {
         const mesIDToCut = chat.indexOf(message);
@@ -2755,6 +2749,7 @@ async function doMesCut(args, text) {
         setEditedMessageId(mesIDToCut);
         await deleteMessage(mesIDToCut, null, false, deleteToolCalls, false);
     }
+    if (cut !== null) await showCut(cut, before);
 
     return cutText;
 }

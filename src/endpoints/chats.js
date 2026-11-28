@@ -953,7 +953,7 @@ router.post('/message/graft', validateAvatarUrlMiddleware, async function (reque
             sendKey: typeof request.body.send_key === 'string' ? request.body.send_key : null, actor: chat.session.actor(), writer: chat.writer?.() ?? null,
         });
         chat.session.setHeaders(response, { moved: result.ok });
-        return response.status(result.ok ? 200 : 409).send({ ...result, message_counts: result.ok ? await storedMessageCounts(request, chat, [result.node_id]) : undefined, macro_values: result.ok ? await storedMessageMacros(request, chat, [result.node_id]) : undefined, authorship: result.ok ? await storedAuthorship(chat, [result.node_id]) : undefined, links: result.ok ? await storedChatLinks(request.user.directories, chat, [result.node_id]) : undefined });
+        return response.status(result.ok ? 200 : 409).send({ ...result, authorship: result.ok ? await storedAuthorship(chat, [result.node_id]) : undefined, shown: result.ok ? await shownLine(request, response, chat, after) : undefined });
     } catch (error) {
         console.error('Error grafting message:', error);
         return response.status(500).send({ error: true });
@@ -970,7 +970,7 @@ router.post('/message/cut', validateAvatarUrlMiddleware, async function (request
         const preview = request.body.preview === true;
         const result = await chat.store.chats.cutFromPath({ tree: chat.tree, first, last, actor: chat.session.actor(), preview, confirm: request.body.confirm });
         chat.session.setHeaders(response, { moved: result.ok && !preview });
-        return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, ...await chatEndFields(response, chat) } : result);
+        return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, shown: await shownLine(request, response, chat, request.body.below) } : result);
     } catch (error) {
         console.error('Error cutting messages:', error);
         return response.status(500).send({ error: true });
@@ -1052,25 +1052,30 @@ async function besideOf(given, chat) {
 }
 
 /**
- * The line the tab shows, from its opening down, for a page to show in place of its own: what a refused move answers
- * with
+ * The line the tab shows, for a page to show in place of its own: what a write that changes it answers with, and a
+ * refused move. Below `below` when the line has it (`below` then names it), else from its opening (`below` null, with
+ * the opening the session shows).
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
+ * @param {unknown} [below] the message the page shows above what the write changed
  */
-async function shownLine(request, response, chat) {
+async function shownLine(request, response, chat, below) {
     const { chats } = chat.store;
     const reader = chat.session.reader();
     const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, reader), session: reader.session });
-    const messages = loaded?.messages ?? [];
+    const line = loaded?.messages ?? [];
+    const at = typeof below === 'string' && below !== '' ? line.findIndex(m => m.node_id === below) : -1;
+    const messages = line.slice(at + 1);
     const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, reader.session);
     return {
+        below: at < 0 ? null : below,
         messages,
         ...await shapeSent(request, chat, { messages }),
         chat_metadata: metadata,
-        links: await chatLinks(request.user.directories, chat, messages, { adding: false, metadata }),
+        links: await chatLinks(request.user.directories, chat, messages, { adding: at >= 0, metadata }),
         ...await chatEndFields(response, chat),
-        ...await firstMessageStateForPage(request, chat),
+        ...(at < 0 ? await firstMessageStateForPage(request, chat) : {}),
     };
 }
 

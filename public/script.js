@@ -294,6 +294,11 @@ import {
     placeAmongSiblings,
     isDraftSibling,
     showLineFrom,
+    showChanged,
+    showLine,
+    lineSentFrom,
+    takeShownLine,
+    cutRangeOf,
 } from './scripts/chat-store.js';
 export {
     updateMessage,
@@ -311,7 +316,7 @@ export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFi
 import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacroScope, chatMacroScope, cancelDebouncedMetadataSave } from './scripts/metadata-store.js';
 export { openChatMacroScope };
 export { saveMetadata };
-import { switchToNode, goToSibling, siblingNodeIdAt, showChanged, movesUnconfirmed, movesAnswered, lineSentFrom } from './scripts/node-navigation.js';
+import { switchToNode, goToSibling, siblingNodeIdAt, movesUnconfirmed, movesAnswered } from './scripts/node-navigation.js';
 import { forgetNearSiblings, holdNearSiblings, nameOf, nearSibling } from './scripts/near-siblings.js';
 export { switchToNode };
 import {
@@ -2061,14 +2066,8 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
 
     const firstMessageId = getMessageDeletionStartId(id, deleteToolCalls);
     const messageIds = Array.from({ length: id - firstMessageId + 1 }, (_, index) => id - index);
-
-    if (persist) {
-        const cut = await chatOpCut(firstMessageId, id, { ask: askConfirmation }).catch(error => {
-            console.error('Could not remove the deleted message(s) from the tree:', error);
-            return null;
-        });
-        if (cut === false) return;
-    }
+    const range = persist ? cutRangeOf(firstMessageId, id) : null;
+    const before = chat.slice();
 
     if (this_edit_mes_id !== undefined && messageIds.includes(Number(this_edit_mes_id))) {
         closeMessageEditor();
@@ -2089,6 +2088,29 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
     refreshSwipeButtons();
 
     await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
+    if (range !== null) await showCut(range, before, { ask: askConfirmation });
+}
+
+/**
+ * Cuts `range` out of the tree, the page showing the line without it already: the page then shows the line the tab
+ * shows now, or, when the cut is called off or fails, `before` again.
+ * @param {import('./scripts/chat-store.js').CutRange} range
+ * @param {ChatMessage[]} before the line the page showed before the cut
+ * @param {{ ask?: boolean }} options
+ */
+export async function showCut(range, before, { ask = false } = {}) {
+    const shown = await chatOpCut(range, { ask }).catch(error => {
+        console.error('Could not remove the deleted message(s) from the tree:', error);
+        return false;
+    });
+    const owner = currentChatOwner();
+    if (shown === false || !owner) {
+        showLine(before);
+        return;
+    }
+    if (!await takeShownLine(owner, shown)) await reloadCurrentChat();
+    const kept = new Set(chat.map(m => m.node_id));
+    forgetStored(before.map(m => m.node_id).filter(nodeId => isStoredNodeId(nodeId) && !kept.has(nodeId)));
 }
 
 const reloadChatMutex = new SimpleMutex(reloadCurrentChatUnsafe);
@@ -4178,12 +4200,12 @@ export async function sendMessageAsUser(messageText, insertAt = null, compact = 
 
     if (typeof insertAt === 'number' && insertAt >= 0 && insertAt <= chat.length) {
         chat.splice(insertAt, 0, message);
+        showChanged(insertAt);
         recordSend({ key: storeRefOf(message), kind: 'graft' });
         if (!skipTreePersistence) {
             const nodeId = await chatOpGraft(insertAt, { silent: true }).catch(() => null);
             if (!isStoredNodeId(nodeId)) keepFailedSend({ key: storeRefOf(message), kind: 'graft' });
         }
-        await reloadCurrentChat();
     } else {
         chat.push(message);
         const chat_id = (chat.length - 1);
@@ -10395,13 +10417,9 @@ jQuery(async function () {
             $(this).prop('checked', false);
         });
 
-        const cut = this_del_mes >= 0
-            ? await chatOpCut(this_del_mes, chat.length - 1, { ask: true }).catch(error => {
-                console.error('Could not cut the conversation back:', error);
-                return null;
-            })
-            : null;
-        if (this_del_mes >= 0 && cut !== false) {
+        const range = this_del_mes >= 0 ? cutRangeOf(this_del_mes, chat.length - 1) : null;
+        const before = chat.slice();
+        if (this_del_mes >= 0) {
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').remove();
             chatElement.find(`.mes[mesid="${this_del_mes}"]`).remove();
             chat.length = this_del_mes;
@@ -10411,13 +10429,14 @@ jQuery(async function () {
             await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
             chatElement.find('.mes').removeClass('last_mes');
             chatElement.find('.mes').last().addClass('last_mes');
-        } else if (this_del_mes < 0) {
+        } else {
             console.log('this_del_mes is not >= 0, not deleting');
         }
 
         showSwipeButtons();
         this_del_mes = -1;
         is_delete_mode = false;
+        if (range !== null) await showCut(range, before, { ask: true });
     });
 
     $('#main_api').on('change', async function () {

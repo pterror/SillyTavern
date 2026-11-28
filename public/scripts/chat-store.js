@@ -1,4 +1,4 @@
-import { getCurrentCharacter, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
+import { getCurrentCharacter, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating, addOneMessage, chatElement, reloadCurrentChat } from '../script.js';
 import { eventSource, event_types } from './events.js';
 import { firstMessageView } from './first-message-view.js';
 import { chat, chat_metadata } from './chat-state.js';
@@ -552,6 +552,94 @@ export function showLineFrom(mesId, messages) {
     for (const message of chat.slice(mesId)) {
         if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
     }
+}
+
+/**
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {Record<string, any>} message a message the server sent
+ * @returns {Record<string, any>} a card greeting no stored opening holds named as the page names it
+ */
+export function asShown(owner, message) {
+    if (message.node_id != null) return message;
+    const shown = { ...message, node_id: unstoredGreetingNodeId(message, 'avatar_url' in owner ? owner.avatar_url : null) };
+    delete shown.greeting;
+    return shown;
+}
+
+/**
+ * @param {ChatMessage} message
+ * @returns {Record<string, any>} it as the server sends it, with its place among its siblings
+ */
+function asSent(message) {
+    const { index, count } = siblingsOf(message);
+    return { ...message, sibling_index: index, sibling_count: count };
+}
+
+/**
+ * @param {number} mesId
+ * @returns {import('./near-siblings.js').NearLine} the line the page shows from message `mesId` down, as the server sends
+ *   it
+ */
+export function lineSentFrom(mesId) {
+    return chat.slice(mesId).map(asSent);
+}
+
+/**
+ * The page shows `messages` as its line: those it holds as they are, those the server sent (`sibling_index`) taken
+ * from what it sent. What changed is drawn again.
+ * @param {Record<string, any>[]} messages
+ */
+export function showLine(messages) {
+    let from = 0;
+    while (from < messages.length && from < chat.length && messages[from] === chat[from]) from++;
+    if (from === messages.length && from === chat.length) return;
+    const drawn = chat.slice(from).map(m => JSON.stringify(m));
+    forgetStored(chat.slice(from).map(m => m.node_id).filter(isStoredNodeId));
+    const sent = new Set(messages.slice(from).filter(m => 'sibling_index' in m));
+    const next = /** @type {ChatMessage[]} */ (messages.slice(from).map(m => (sent.has(m) ? takeSiblingPlace(m) : m)));
+    chat.splice(from, chat.length - from, ...next);
+    for (const message of next) {
+        if (isStoredNodeId(message.node_id) && !messages.includes(message)) markStoredAs(message.node_id, message);
+    }
+    const same = drawn.length === next.length && next.every((m, i) => JSON.stringify(m) === drawn[i]);
+    showChanged(same ? chat.length : from);
+}
+
+/**
+ * Draws the chat again from message `mesId` down, the message itself in its element
+ * @param {number} mesId
+ */
+export function showChanged(mesId) {
+    if (mesId < chat.length && chatElement.children('.mes').filter(`[mesid="${mesId}"]`).length) {
+        addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
+        void redisplayChat({ startIndex: mesId + 1 });
+    } else {
+        void redisplayChat({ startIndex: mesId });
+    }
+    updateViewMessageIds();
+    refreshSwipeButtons(true);
+}
+
+/**
+ * The page shows the line a write's answer says the tab shows now (`shown`: the messages below `below`, or with `below`
+ * null the whole line and the opening), in place of its own from there down.
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {any} shown
+ * @returns {Promise<boolean>} false when the page shows no message `below`
+ */
+export async function takeShownLine(owner, shown) {
+    const below = typeof shown?.below === 'string' ? chat.findIndex(m => m.node_id === shown.below) : -1;
+    if (typeof shown?.below === 'string' && below < 0) return false;
+    takeMacroValues(owner, shown.macro_values);
+    takeChatLinks(shown.links, { replace: below < 0 });
+    if (shown.chat_metadata) (await import('./metadata-store.js')).takeServerState(shown.chat_metadata);
+    showLine([...chat.slice(0, below + 1), ...(Array.isArray(shown.messages) ? shown.messages : []).map(m => asShown(owner, m))]);
+    if (below < 0) {
+        await takeFirstMessage(owner, shown, { render: false });
+        showChanged(0);
+    }
+    chatBoxFollowCut(shown.draft);
+    return true;
 }
 
 /**
@@ -1144,9 +1232,9 @@ export async function chatOpGraft(mesId, { silent = false } = {}) {
         content: _messageContent(msg),
         send_key: sendKey,
     }, silent);
-    updateMessage(mesId, { node_id: result.node_id });
-    _markMessageSaved(mesId, result.node_id);
     if (sendKey !== undefined) _sendStoredListener(sendKey);
+    const owner = _currentOwner();
+    if (owner && !await takeShownLine(owner, result.shown)) await reloadCurrentChat();
     return result.node_id;
 }
 
@@ -1195,46 +1283,36 @@ async function _applyConfirmed(path, body, ticket, ask) {
 }
 
 /**
+ * @typedef {{ first_node_id: string, last_node_id: string, below: string | null }} CutRange the stored messages a cut of
+ *   the line starts and ends on, and the message above them (null for none)
+ */
+
+/**
  * @param {number} firstMesId
  * @param {number} lastMesId
- * @param {{ ask?: boolean }} [options]
- * @returns {Promise<boolean | null>}
+ * @returns {CutRange | null} the stored messages of the line from `firstMesId` to `lastMesId`; null when none is stored
  */
-export async function chatOpCut(firstMesId, lastMesId, { ask = false } = {}) {
+export function cutRangeOf(firstMesId, lastMesId) {
     let from = firstMesId;
     let to = lastMesId;
     while (from <= to && !isStoredNodeId(_chatAt(from)?.node_id)) from++;
     while (to >= from && !isStoredNodeId(_chatAt(to)?.node_id)) to--;
     if (from > to) return null;
-    const first = _chatAt(from)?.node_id;
-    const last = _chatAt(to)?.node_id;
-    const body = { first_node_id: first, last_node_id: last };
-    const ticket = await _editConfirm('/api/chats/message/cut', body, ask);
-    if (!ticket) return false;
-    const chatWrite = await _applyConfirmed('/api/chats/message/cut', body, ticket, ask);
-    if (!chatWrite) return false;
-    forgetStored(chat.slice(from, to + 1).map(m => m.node_id));
-    _takeCopies(chatWrite.copied, to + 1);
-    chatBoxFollowCut(chatWrite.draft);
-    return true;
+    const above = from > 0 ? _chatAt(from - 1)?.node_id : null;
+    return { first_node_id: /** @type {string} */ (_chatAt(from)?.node_id), last_node_id: /** @type {string} */ (_chatAt(to)?.node_id), below: isStoredNodeId(above) ? above : null };
 }
 
 /**
- * @param {unknown} copied
- * @param {number} from
+ * Cuts a range of the tab's line out of the tree.
+ * @param {CutRange} range
+ * @param {{ ask?: boolean }} [options]
+ * @returns {Promise<any | false>} the line the tab shows now (`takeShownLine`); false when the person called it off
  */
-function _takeCopies(copied, from) {
-    if (!copied || typeof copied !== 'object') return;
-    const copies = /** @type {Record<string, unknown>} */ (copied);
-    for (let i = from; i < chat.length; i++) {
-        const old = chat[i]?.node_id;
-        const copy = old == null ? undefined : copies[old];
-        if (typeof copy !== 'string' || old == null) continue;
-        const stored = _messageSnapshots.get(old);
-        updateMessage(i, { node_id: copy });
-        forgetStored([old]);
-        if (stored !== undefined) markStoredAs(copy, { ...stored, node_id: copy });
-    }
+export async function chatOpCut(range, { ask = false } = {}) {
+    const ticket = await _editConfirm('/api/chats/message/cut', range, ask);
+    if (!ticket) return false;
+    const chatWrite = await _applyConfirmed('/api/chats/message/cut', range, ticket, ask);
+    return chatWrite ? chatWrite.shown : false;
 }
 
 /**

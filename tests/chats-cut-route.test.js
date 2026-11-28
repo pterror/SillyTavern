@@ -53,15 +53,17 @@ async function sessionMessages() {
 }
 
 describe('POST /api/chats/message/cut', () => {
-    test('cuts from the session path and asks before dropping a bookmark', async () => {
+    test('cuts from the session path, answers with the line below the message named, and asks before dropping a bookmark', async () => {
         const [g, u1, b1, u2, b2] = await fixture.seedMessages(user.store, { avatar: 'Bob.png' }, null, ['g', 'u1', 'b1', 'u2', 'b2'].map(msg), { session: SESSION });
         await fixture.seedMessages(user.store, { avatar: 'Bob.png' }, u2, [msg('b2x')], { session: '0190a1b2-0000-7000-8000-00000000beef' });
-        const cut = await post('/api/chats/message/cut', { first_node_id: b1, last_node_id: b1 });
+        const cut = await post('/api/chats/message/cut', { first_node_id: b1, last_node_id: b1, below: u1 });
         expect(cut.status).toBe(200);
         expect(Object.keys(cut.data.copied)).toEqual([u2]);
         const after = await sessionMessages();
         expect(after.texts).toEqual(['g', 'u1', 'u2', 'b2']);
         expect(after.ids).toEqual([g, u1, cut.data.copied[u2], b2]);
+        expect(cut.data.shown.below).toBe(u1);
+        expect(cut.data.shown.messages.map((/** @type {any} */ m) => [m.node_id, m.mes])).toEqual([[cut.data.copied[u2], 'u2'], [b2, 'b2']]);
 
         const tree = await fixture.treeOf(user.store, { avatar: 'Bob.png' });
         const made = /** @type {any} */ (await user.store.chats.createBookmark({ tree, node_id: b2, name: 'At b2', actor: { user: 'u', session: SESSION } }));
@@ -74,7 +76,10 @@ describe('POST /api/chats/message/cut', () => {
         expect(rejected.data.reason).toBe('confirm');
         expect((await sessionMessages()).texts).toEqual(['g', 'u1', 'u2', 'b2']);
         const confirm = { bookmarks: preview.data.drops.bookmarks.map((/** @type {any} */ b) => b.id), changes: [] };
-        expect((await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2, confirm })).status).toBe(200);
+        const confirmed = await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2, confirm, below: 'a message the line no longer has' });
+        expect(confirmed.status).toBe(200);
         expect((await sessionMessages()).texts).toEqual(['g', 'u1', 'u2']);
+        expect(confirmed.data.shown.below).toBe(null);
+        expect(confirmed.data.shown.messages.map((/** @type {any} */ m) => m.mes)).toEqual(['g', 'u1', 'u2']);
     });
 });

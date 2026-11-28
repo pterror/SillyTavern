@@ -14,7 +14,7 @@ import { changeOps, changesSince } from './state-sync.js';
 import { composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
 import { writeChatBox } from './chat-box.js';
 import { isFailedSend, keepFailedSend, wasSendStored } from './failed-sends.js';
-import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner, siblingsOf, placeAmongSiblings } from './chat-store.js';
+import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner, siblingsOf, placeAmongSiblings, showChanged } from './chat-store.js';
 import { takeMacroValues } from './macro-values.js';
 import { takeChatLinks } from './chat-links.js';
 import { hasPendingFileAttachment } from './chats.js';
@@ -681,6 +681,8 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
     const lastMessage = /** @type {ChatMessage | undefined} */ (chat[chat.length - 1]);
     const lastMessageIndex = chat.length - 1;
+    /** @type {{ message: ChatMessage, at: number, parent: unknown } | null} the reply the page stopped showing to generate another, under `parent` */
+    let regenerated = null;
 
     let textareaText;
     if (type !== 'regenerate' && type !== 'swipe' && type !== 'quiet' && !isImpersonate && !depth) {
@@ -689,6 +691,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
     } else {
         textareaText = '';
         if (lastMessage?.is_user !== true && type !== 'quiet' && type !== 'swipe' && !isImpersonate && !depth && chat.length) {
+            regenerated = { message: /** @type {ChatMessage} */ (lastMessage), at: chat.length - 1, parent: chat[chat.length - 2]?.node_id };
             forgetStored([chat[chat.length - 1]?.node_id]);
             chat.length = chat.length - 1;
             await removeLastMessage();
@@ -854,7 +857,17 @@ async function generateOnce(type, options = {}, pendingSends = []) {
     /** @type {string} */
     let connection = '';
     let continuedText = '';
-    return finishGenerating().then(onSuccess, onError);
+    return finishGenerating().then(onSuccess, onError).finally(showRegeneratedUnlessReplaced);
+
+    /**
+     * The reply a regenerate stopped showing is still the one the tab shows when no other reply took its place.
+     */
+    function showRegeneratedUnlessReplaced() {
+        if (regenerated === null || chat.length !== regenerated.at || chat[regenerated.at - 1]?.node_id !== regenerated.parent) return;
+        chat.push(regenerated.message);
+        if (isStoredNodeId(regenerated.message.node_id)) markStoredAs(regenerated.message.node_id, regenerated.message);
+        showChanged(regenerated.at);
+    }
 
     /**
      * @param {any} data

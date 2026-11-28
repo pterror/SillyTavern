@@ -186,4 +186,68 @@ test.describe('immediate chat moves', () => {
         expect(await boxText(page)).toBe('typed on the way');
         expect(await page.evaluate(async () => (await import('/scripts/chat-box.js')).leavingChatBox()?.[0]?.owner)).toEqual({ message: branch });
     });
+
+    test('shows a deleted message gone at once, then the line the server answers with', async ({ page }) => {
+        test.setTimeout(90000);
+        const { avatar } = await twoSwipes(page, mock.url);
+        const texts = () => page.locator('#chat .mes .mes_text');
+        await expect(texts()).toHaveText(['Hello.', 'hello', 'second reply']);
+        const held = await holdResponses(page, '**/api/chats/message/cut');
+        await page.evaluate(() => { void import('/script.js').then(script => script.deleteMessage(1)); });
+        await expect.poll(() => held.arrived).toBe(true);
+        await expect(texts()).toHaveText(['Hello.', 'second reply']);
+
+        const cut = page.waitForResponse(r => r.url().endsWith('/api/chats/message/cut') && !r.request().postDataJSON().preview);
+        held.respond('continue');
+        const shown = (await (await cut).json()).shown;
+        expect(shown.messages.map((/** @type {any} */ m) => m.mes)).toEqual(['second reply']);
+        await expect.poll(() => page.evaluate(() => stTest.context().chat.map(m => m.node_id))).toEqual([await page.evaluate(() => stTest.context().chat[0].node_id), shown.messages[0].node_id]);
+        await expect(texts()).toHaveText(['Hello.', 'second reply']);
+        await page.reload();
+        await openCharacter(page, avatar);
+        await expect(texts()).toHaveText(['Hello.', 'second reply']);
+    });
+
+    test('shows a deleted message again when the cut fails', async ({ page }) => {
+        test.setTimeout(90000);
+        await twoSwipes(page, mock.url);
+        const texts = () => page.locator('#chat .mes .mes_text');
+        const held = await holdResponses(page, '**/api/chats/message/cut');
+        await page.evaluate(() => { void import('/script.js').then(script => script.deleteMessage(1)); });
+        await expect.poll(() => held.arrived).toBe(true);
+        await expect(texts()).toHaveText(['Hello.', 'second reply']);
+
+        held.respond('reject');
+        await expect(texts()).toHaveText(['Hello.', 'hello', 'second reply']);
+        expect(await page.evaluate(() => stTest.context().chat.map(m => m.mes))).toEqual(['Hello.', 'hello', 'second reply']);
+    });
+
+    test('shows an inserted message at once, then the line the server answers with', async ({ page }) => {
+        test.setTimeout(90000);
+        const { name } = await twoSwipes(page, mock.url);
+        const texts = () => page.locator('#chat .mes .mes_text');
+        const held = await holdResponses(page, '**/api/chats/message/graft');
+        await page.evaluate((name) => { void stTest.context().executeSlashCommandsWithOptions(`/sendas name="${name}" at=2 inserted`); }, name);
+        await expect.poll(() => held.arrived).toBe(true);
+        await expect(texts()).toHaveText(['Hello.', 'hello', 'inserted', 'second reply']);
+
+        held.respond('continue');
+        await expect.poll(() => page.evaluate(() => typeof stTest.context().chat[2].node_id)).toBe('string');
+        await expect(texts()).toHaveText(['Hello.', 'hello', 'inserted', 'second reply']);
+        expect(await page.evaluate(() => stTest.context().chat.map(m => m.node_id).every(id => typeof id === 'string'))).toBe(true);
+    });
+
+    test('shows the reply again when its regeneration fails', async ({ page }) => {
+        test.setTimeout(90000);
+        await twoSwipes(page, mock.url);
+        const texts = () => page.locator('#chat .mes .mes_text');
+        const held = await holdResponses(page, '**/api/generation/generate');
+        await page.evaluate(() => { void import('/script.js').then(script => script.Generate('regenerate').catch(() => {})); });
+        await expect.poll(() => held.arrived).toBe(true);
+        await expect(texts()).toHaveText(['Hello.', 'hello']);
+
+        held.respond('reject');
+        await expect(texts()).toHaveText(['Hello.', 'hello', 'second reply']);
+        expect(await page.evaluate(() => stTest.context().chat.map(m => m.mes))).toEqual(['Hello.', 'hello', 'second reply']);
+    });
 });

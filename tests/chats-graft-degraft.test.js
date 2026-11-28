@@ -63,7 +63,7 @@ function sessionMessages(avatar) {
 }
 
 describe('POST /api/chats/message/graft', () => {
-    test('inserts a node between two adjacent nodes and returns its id', async () => {
+    test('inserts a node between two adjacent nodes and returns its id, with the line below the one it follows', async () => {
         const { avatar, ids: [n0, n1] } = await seedChain();
 
         const res = await postJson('/api/chats/message/graft', {
@@ -76,6 +76,9 @@ describe('POST /api/chats/message/graft', () => {
         expect(res.body.node_id).not.toBe(n0);
         expect(res.body.node_id).not.toBe(n1);
         expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'grafted', 'm1', 'm2']);
+        expect(res.body.shown.below).toBe(n0);
+        expect(res.body.shown.messages.map((/** @type {any} */ m) => m.mes)).toEqual(['grafted', 'm1', 'm2']);
+        expect(res.body.shown.messages[0].node_id).toBe(res.body.node_id);
     });
 
     test('returns 400 when after_node_id is missing', async () => {
