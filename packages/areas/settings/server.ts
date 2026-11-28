@@ -21,13 +21,14 @@ import type { ModelLists, ModelRecord } from './model-limits.ts';
 const FULL: LevelRange = { from: 'default', to: 'character' };
 
 export type Ports = {
+    // `context`: the tab the settings are read for, whose places (tab, device, line) the cascade reads besides the owner's.
     view(
-        user: User,
+        context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
     ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string> }>;
     write(
-        user: User,
+        context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
         entries: [path: string, value: unknown][],
@@ -36,8 +37,8 @@ export type Ports = {
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
     // A tab's view state: settings under `view/`, stated at the tab's place unless their order says otherwise.
-    viewState(user: User, session: string, name: string): Promise<unknown>;
-    setViewState(user: User, session: string, name: string, value: unknown): Promise<void>;
+    viewState(context: ViewContext, name: string): Promise<unknown>;
+    setViewState(context: ViewContext, name: string, value: unknown): Promise<void>;
 };
 
 const RANGE_STATE = 'view/settings/range';
@@ -161,18 +162,18 @@ const isLevel = (value: string): value is Exclude<Level, 'default'> =>
 // `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes. The
 // range is the tab's view state.
 export function settingsArea(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
-    const tabRange = async (user: User, session: string): Promise<LevelRange> => {
-        const stated = await ports.viewState(user, session, RANGE_STATE);
+    const tabRange = async (context: ViewContext): Promise<LevelRange> => {
+        const stated = await ports.viewState(context, RANGE_STATE);
         return isRange(stated) ? stated : DEFAULT_RANGE;
     };
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
-        const range = await tabRange(context.user, context.session);
+        const range = await tabRange(context);
         const [settingsView, whole] = await Promise.all([
-            ports.view(context.user, owner, range),
-            ports.view(context.user, owner, FULL),
+            ports.view(context, owner, range),
+            ports.view(context, owner, FULL),
         ]);
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
@@ -215,8 +216,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const field = fieldAt(path);
                 if (!field) return { rejected: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
-                const range = await tabRange(context.user, context.session);
-                const settingsView = await ports.view(context.user, owner, range);
+                const range = await tabRange(context);
+                const settingsView = await ports.view(context, owner, range);
                 const ranges = rangesFor(settingsView.settings, (source) => ports.models(context.user, source));
                 const error = errorOf(
                     field,
@@ -232,69 +233,67 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[path, value]];
                 if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
-                await ports.write(context.user, owner, range, entries);
+                await ports.write(context, owner, range, entries);
                 return changed;
             },
             'settings.unset': async (context, { path }) => {
                 if (!fieldAt(path)) return { rejected: `Unknown setting: ${path}` };
-                const range = await tabRange(context.user, context.session);
+                const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be removed.' };
-                await ports.write(context.user, await ownerOf(context), range, [[path, undefined]]);
+                await ports.write(context, await ownerOf(context), range, [[path, undefined]]);
                 return changed;
             },
             'settings.reset': async (context, { path }) => {
                 const field = fieldAt(path);
                 if (!field) return { rejected: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
-                const range = await tabRange(context.user, context.session);
+                const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Already at the default.' };
-                await ports.write(context.user, owner, range, [
-                    [path, structuredClone(valueAt(ports.defaults(), path))],
-                ]);
+                await ports.write(context, owner, range, [[path, structuredClone(valueAt(ports.defaults(), path))]]);
                 return changed;
             },
             'settings.fitContext': async (context, { size }) => {
                 const owner = await ownerOf(context);
-                const range = await tabRange(context.user, context.session);
+                const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 if (size > LIMITS.context.unlocked.max)
                     return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
                 const entries: [string, unknown][] = [['max_context', size]];
                 if (size > LIMITS.context.locked.max) entries.push(['power_user.max_context_unlocked', true]);
-                await ports.write(context.user, owner, range, entries);
+                await ports.write(context, owner, range, entries);
                 return changed;
             },
             'settings.neutralize': async (context) => {
                 const owner = await ownerOf(context);
-                const range = await tabRange(context.user, context.session);
+                const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
-                const settingsView = await ports.view(context.user, owner, range);
+                const settingsView = await ports.view(context, owner, range);
                 const neutral = neutralOf(textAt(settingsView.settings, 'textgenerationwebui_settings.type'));
                 const entries = Object.entries(neutral).map(([key, value]): [string, unknown] => [
                     `textgenerationwebui_settings.${key}`,
                     value,
                 ]);
-                await ports.write(context.user, owner, range, entries);
+                await ports.write(context, owner, range, entries);
                 return changed;
             },
             'settings.samplers': async (context, change) => {
-                const own = await ports.view(context.user, null, DEFAULT_RANGE);
+                const own = await ports.view(context, null, DEFAULT_RANGE);
                 const backend = change.backend ?? textAt(own.settings, 'textgenerationwebui_settings.type');
                 const selects = samplerSelectsOf(own.settings);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
-                await ports.write(context.user, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
+                await ports.write(context, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
                 return changed;
             },
             'settings.samplers.reset': async (context, { backend }) => {
-                const own = await ports.view(context.user, null, DEFAULT_RANGE);
+                const own = await ports.view(context, null, DEFAULT_RANGE);
                 const selects = samplerSelectsOf(own.settings);
                 delete selects[backend ?? textAt(own.settings, 'textgenerationwebui_settings.type')];
-                await ports.write(context.user, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
+                await ports.write(context, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
                 return changed;
             },
             'settings.samplers.import': async (context, byBackend) => {
-                const own = await ports.view(context.user, null, DEFAULT_RANGE);
+                const own = await ports.view(context, null, DEFAULT_RANGE);
                 const selects = samplerSelectsOf(own.settings);
                 let taken = false;
                 for (const [backend, select] of Object.entries(byBackend)) {
@@ -305,13 +304,13 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     };
                     taken = true;
                 }
-                if (taken) await ports.write(context.user, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
+                if (taken) await ports.write(context, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
                 return changed;
             },
             'settings.range': async (context, range) => {
                 if (LEVELS.indexOf(range.from) > LEVELS.indexOf(range.to))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
-                await ports.setViewState(context.user, context.session, RANGE_STATE, range);
+                await ports.setViewState(context, RANGE_STATE, range);
                 return { changed: [VIEW, ...followRange] };
             },
         },

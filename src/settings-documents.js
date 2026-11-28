@@ -8,8 +8,9 @@ import path from 'node:path';
  * @property {() => import('./settings-model/settings-compat.js').UserModel} model
  * @property {(context: import('./settings-document.js').SettingsView) => Record<string, any>} settingsFor
  * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string> }} view
- * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
- *   the places a request reads, besides the user's; with no tree, the tab's line is the session's
+ * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
+ *   the places a request reads, besides the user's; with no tree, the tab's line is the session's; `world`, the world
+ *   of the settings' subject when it isn't the line's
  * @property {(places: import('./settings-cascade.js').Place[], names: string[], prefixes?: string[]) => Record<string, Answer>} resolve
  *   the settings named, and every setting stated under the prefixes, at the places given and the user's
  * @property {(places: import('./settings-cascade.js').Place[], name: string, value: unknown, options: StateOptions) => Promise<Answer>} state

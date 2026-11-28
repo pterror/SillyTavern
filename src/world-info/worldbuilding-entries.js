@@ -287,7 +287,8 @@ function characterLabel(entity) {
 /**
  * @typedef {object} EntryPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
- * @property {(user: import('@st/server-ui').User) => Promise<import('./references.js').References>} referencesOf
+ * @property {(context: import('@st/server-ui').ViewContext, book: bigint) => Promise<import('./references.js').References>} referencesOf
+ *   matches with the settings as they resolve for the tab and the book
  * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<{ counts: number[], key: string } | null>} countTokens
  */
 
@@ -326,15 +327,15 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
     /**
      * The run of pages of what mentions the entry: the page at `from`, then each page after the one before, looking
      * through at most `checks` entries in all; the run ends at the page that reaches it.
-     * @param {import('@st/server-ui').User} user
+     * @param {import('@st/server-ui').ViewContext} context
      * @param {bigint} book
      * @param {bigint} entry
      * @param {import('@st/worldbuilding/server').PagesRun} run
      * @param {number} checks
      * @returns {Promise<import('@st/worldbuilding/protocol').MentionedIn>}
      */
-    const mentionsOf = async (user, book, entry, { from, pages }, checks) => {
-        const references = await referencesOf(user);
+    const mentionsOf = async (context, book, entry, { from, pages }, checks) => {
+        const references = await referencesOf(context, book);
         /** @type {{ cursor: string | null, found: { entry: bigint, text: string, span: [number, number] | undefined }[], next: string | null, lookedThrough: number, stoppedForBound: boolean }[]} */
         const referencePages = [];
         /** @type {string | null} */
@@ -350,7 +351,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             cursor = page.next;
         }
         const sources = referencePages.flatMap(page => page.found.map(found => found.entry));
-        const lib = await libOf(user);
+        const lib = await libOf(context.user);
         /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
         const labels = sources.length === 0 ? [] : await lib.store.worldQuery('worldbuildingLabels', { book, entities: sources });
         const pictures = await picturesOf(lib, book, sources);
@@ -419,7 +420,8 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 };
             });
         },
-        async readEntry(user, book, entry, { mentions, mentionChecks, textLinkReads }) {
+        async readEntry(context, book, entry, { mentions, mentionChecks, textLinkReads }) {
+            const { user } = context;
             const lib = await libOf(user);
             const [b, e] = [BigInt(book), BigInt(entry)];
             const entryContent = await lib.store.worldQuery('worldbuildingEntry', { book: b, entry: e });
@@ -429,7 +431,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const asWorld = stored && form ? entryAsWorld(stored, form.form) : {};
             const { settings, differs } = entrySettingsOf(asWorld);
             const counted = await countTokens(user, [entryContent.text]);
-            const found = (await (await referencesOf(user)).links(b, e, entryContent.text, { maxReads: textLinkReads })) ?? { links: [], complete: true };
+            const found = (await (await referencesOf(context, b)).links(b, e, entryContent.text, { maxReads: textLinkReads })) ?? { links: [], complete: true };
             const linked = [...new Set(found.links.map(link => link.entry))];
             const linkedPictures = new Map((await picturesOf(lib, b, linked)).map((picture, i) => [linked[i], picture]));
             return {
@@ -443,7 +445,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 tokens: counted?.counts[0] ?? null,
                 tokensKey: counted?.key ?? null,
                 characterFilter: await characterFilterView(lib, asWorld),
-                mentionedIn: await mentionsOf(user, b, e, mentions, mentionChecks),
+                mentionedIn: await mentionsOf(context, b, e, mentions, mentionChecks),
             };
         },
         async findCharacters(user, { query, limit }) {

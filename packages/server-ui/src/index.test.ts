@@ -113,9 +113,9 @@ async function send(session: string, type: string, payload: unknown, user = 'ali
 }
 
 const pushes = { a1: [] as ViewPush[], a2: [] as ViewPush[], b1: [] as ViewPush[] };
-ui.attach(alice, sessions.a1, (push) => pushes.a1.push(push));
-ui.attach(alice, sessions.a2, (push) => pushes.a2.push(push));
-ui.attach(bob, sessions.b1, (push) => pushes.b1.push(push));
+ui.attach(alice, sessions.a1, null, (push) => pushes.a1.push(push));
+ui.attach(alice, sessions.a2, null, (push) => pushes.a2.push(push));
+ui.attach(bob, sessions.b1, null, (push) => pushes.b1.push(push));
 
 test("answers changed views and pushes them to the user's other tabs", async () => {
     const opened = await send(sessions.a1, 'view.open', { key: 'count' });
@@ -134,7 +134,7 @@ test("answers changed views and pushes them to the user's other tabs", async () 
 test('answers a view opened by an action in the same request', async () => {
     const fresh = '00000000-0000-4000-8000-000000000009';
     const heard: ViewPush[] = [];
-    const stop = ui.attach(bob, fresh, (push) => heard.push(push));
+    const stop = ui.attach(bob, fresh, null, (push) => heard.push(push));
     expect((await send(fresh, 'count.add', { by: 1 }, 'bob')).body).toEqual({ ok: true, views: [] });
     const countShow = await send(fresh, 'count.show', {}, 'bob');
     expect(countShow.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 1 } }] });
@@ -168,10 +168,10 @@ test('responds to a rejection with its reason', async () => {
 test("answers a chat switch with the chat's views without pushing", async () => {
     pushes.a1.length = 0;
     pushes.a2.length = 0;
-    expect(await ui.showChat(alice, sessions.a1, { tree: '7' })).toMatchObject([
+    expect(await ui.showChat(alice, sessions.a1, null, { tree: '7' })).toMatchObject([
         { key: 'count', value: { chat: '7' } },
     ]);
-    expect(await ui.showChat(alice, sessions.a1, { tree: '7' })).toEqual([]);
+    expect(await ui.showChat(alice, sessions.a1, null, { tree: '7' })).toEqual([]);
     expect(pushes.a1).toEqual([]);
     expect(pushes.a2).toEqual([]);
 });
@@ -199,9 +199,9 @@ test("answers the chat's views without a chat after closing it", async () => {
 });
 
 test('pushes a chat move only to its tab', async () => {
-    await ui.showChat(alice, sessions.a1, { tree: '8' });
+    await ui.showChat(alice, sessions.a1, null, { tree: '8' });
     await send(sessions.a2, 'view.open', { key: 'count' });
-    await ui.showChat(alice, sessions.a2, { tree: '9' });
+    await ui.showChat(alice, sessions.a2, null, { tree: '9' });
     pushes.a1.length = 0;
     pushes.a2.length = 0;
     await ui.chatMoved(alice, sessions.a1);
@@ -387,8 +387,8 @@ test("tells areas when a tab's last stream closes", async () => {
             chatOf: async () => null,
         },
     );
-    const first = told.attach(alice, sessions.a1, () => {});
-    const second = told.attach(alice, sessions.a1, () => {});
+    const first = told.attach(alice, sessions.a1, null, () => {});
+    const second = told.attach(alice, sessions.a1, null, () => {});
     first();
     expect(closed).toEqual([]);
     second();
@@ -401,10 +401,10 @@ test('treats a session taken over by another user as a new tab', () => {
         [defineArea({ schemas: {}, views: {}, actions: {}, sessionClosed: (session) => void closed.push(session) })],
         { userOf: () => alice, chatOf: async () => null },
     );
-    told.attach(alice, sessions.a1, () => {});
-    told.attach(alice, sessions.a1, () => {});
+    told.attach(alice, sessions.a1, null, () => {});
+    told.attach(alice, sessions.a1, null, () => {});
     expect(closed).toEqual([]);
-    const stop = told.attach(bob, sessions.a1, () => {});
+    const stop = told.attach(bob, sessions.a1, null, () => {});
     expect(closed).toEqual([sessions.a1]);
     stop();
     expect(closed).toEqual([sessions.a1, sessions.a1]);

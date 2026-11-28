@@ -120,12 +120,13 @@ export function importRisuSprites(directories, data, avatarFileName = null) {
  * Imports the lorebooks a Chub card links to and adds them to the character's additional books. Runs after the
  * character is written, so there is always a character to link them to.
  * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./settings-reads.js').SettingsContext} settingsContext what whether linked lorebooks are fetched resolves in
  * @param {string} avatar The written character.
  * @param {any} card The character's card.
  * @returns {Promise<string[]>} The character's additional books after, or [] when none was imported.
  */
-export async function importChubRelatedLorebooks(directories, avatar, card) {
-    if (!isLinkedLorebookFetchAllowed(directories)) return [];
+export async function importChubRelatedLorebooks(directories, settingsContext, avatar, card) {
+    if (!isLinkedLorebookFetchAllowed(directories, settingsContext)) return [];
     /** @type {string[]} */
     const paths = (card?.data?.extensions?.chub?.related_lorebooks ?? []).map((/** @type {any} */ entry) => entry?.path).filter(Boolean);
     /** @type {string[]} */

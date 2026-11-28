@@ -43,6 +43,7 @@ function stand(total: number, groupLeaves = 0) {
     const context = (chat: boolean): ActionContext => ({
         user,
         session: 's',
+        device: null,
         chat: chat ? { tree: '7' } : null,
         upload: null,
     });

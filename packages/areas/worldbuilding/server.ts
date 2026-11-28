@@ -353,7 +353,8 @@ export type Ports = {
         changes: RelationChange[],
         loopCheckLimit: number,
     ): Promise<RelationChangeOutcome>;
-    readEntry(user: User, book: string, entry: string, entryRequest: EntryRequest): Promise<EntryContent>;
+    // `context`: the tab the entry is read for, whose settings (with the entry's world's) its links are matched with.
+    readEntry(context: ViewContext, book: string, entry: string, entryRequest: EntryRequest): Promise<EntryContent>;
     readKeyEntries(
         user: User,
         query: { book: string; entry: string; key: string; limit: number },
@@ -886,7 +887,7 @@ export function worldbuildingArea(ports: Ports) {
         if (!open) return NO_ENTRY;
         const { book, openEntry } = open;
         const { generation, ...mentions } = openEntry.mentions;
-        const entryContent = await ports.readEntry(context.user, book, openEntry.entry, {
+        const entryContent = await ports.readEntry(context, book, openEntry.entry, {
             mentions,
             mentionChecks: MENTION_CHECKS_PER_REQUEST,
             textLinkReads: TEXT_LINK_READS_PER_REQUEST,

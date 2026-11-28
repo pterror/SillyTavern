@@ -14,6 +14,7 @@ const { emptyUser } = await import('../../tests/converted-user.fixture.js');
 const user = await emptyUser('st-worldbuilding-entries-test-');
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
+const tab = { user: uiUser, session: 's', device: null, chat: null };
 const who = { user: uiUser, session: 's' };
 /**
  * An edit made against the entry as it is now
@@ -102,7 +103,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     const [first, second] = [(ids.get('1')), /** @type {string} */ (ids.get('2'))];
     const B = String(book);
 
-    let entryContent = await ports.readEntry(uiUser, B, first, FIRST);
+    let entryContent = await ports.readEntry(tab, B, first, FIRST);
     assert.ok(entryContent && !entryContent.deleted);
     assert.deepEqual(entryContent.label, { thing: first, text: 'Varro', labelKind: 'name' });
     assert.deepEqual(entryContent.keys, [{ text: 'Ilse', isName: false, alsoBringsUp: 1 }, { text: 'Varro', isName: true, alsoBringsUp: 0 }]);
@@ -128,24 +129,24 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(await ports.readKeyEntries(uiUser, { book: B, entry: first, key: 'Varro', limit: 5 }), { entries: [], more: false });
     assert.equal(await ports.readKeyEntries(uiUser, { book: '424242', entry: first, key: 'Ilse', limit: 5 }), null);
     assert.equal(await edit(B, first, { change: 'setKeyAs', key: 'Ilse', as: 'name' }), 'ok');
-    let linked = await ports.readEntry(uiUser, B, second, FIRST);
+    let linked = await ports.readEntry(tab, B, second, FIRST);
     assert.ok(linked && !linked.deleted);
     assert.deepEqual(linked.links, [{ entry: first, from: 9, to: 13, picture: '/stored-images/p1' }, { entry: first, from: 14, to: 19, picture: '/stored-images/p1' }], 'every name links where it is written, with the picture of what it names');
     assert.equal(await edit(B, first, { change: 'addKeys', keys: ['Ilse Varro'], as: 'name' }), 'ok');
-    linked = await ports.readEntry(uiUser, B, second, FIRST);
+    linked = await ports.readEntry(tab, B, second, FIRST);
     assert.ok(linked && !linked.deleted);
     assert.deepEqual(linked.links, [{ entry: first, from: 9, to: 19, picture: '/stored-images/p1' }], 'of names written over each other, the longest that starts first links');
     assert.equal(await edit(B, first, { change: 'removeKey', key: 'Ilse Varro' }), 'ok');
     assert.equal(await edit(B, first, { change: 'setKeyAs', key: 'Ilse', as: 'trigger' }), 'ok');
 
     assert.equal(await edit(B, second, { change: 'addKeys', keys: ['The Lantern House'], as: 'name' }), 'ok');
-    entryContent = await ports.readEntry(uiUser, B, second, FIRST);
+    entryContent = await ports.readEntry(tab, B, second, FIRST);
     assert.ok(entryContent && !entryContent.deleted);
     assert.deepEqual(entryContent.label, { thing: second, text: 'The Lantern House', labelKind: 'name' });
     assert.equal(await edit(B, second, { change: 'removeKey', key: 'Ilse' }), 'ok');
-    assert.deepEqual(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).keys[0], { text: 'Ilse', isName: false, alsoBringsUp: 0 });
+    assert.deepEqual(/** @type {any} */ (await ports.readEntry(tab, B, first, FIRST)).keys[0], { text: 'Ilse', isName: false, alsoBringsUp: 0 });
     assert.equal(await edit(B, first, { change: 'settings', fields: { depth: 4 } }), 'ok');
-    assert.equal(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).settingsDifferFromDefaults, false);
+    assert.equal(/** @type {any} */ (await ports.readEntry(tab, B, first, FIRST)).settingsDifferFromDefaults, false);
     assert.deepEqual(await edit(B, first, { change: 'setKeyAs', key: 'nope', as: 'name' }), { rejected: 'That entry has no such key.' });
     assert.equal(await edit(String(other), first, { change: 'text', text: '' }), 'no entry');
     assert.equal(await edit(B, first, { change: 'text', text: 'Varro keeps the lamp.' }), 'ok');
@@ -159,7 +160,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(newest.extensions.names, ['Saltmarrow']);
     assert.deepEqual(newest.extensions.relations.map((/** @type {any} */ r) => [r.kind, r.target]), [[IN, 2]]);
     assert.equal(newest.probability, 100, 'a new entry has upstream\'s fields at their defaults');
-    const createdEntryView = await ports.readEntry(uiUser, B, made.entry, FIRST);
+    const createdEntryView = await ports.readEntry(tab, B, made.entry, FIRST);
     assert.ok(createdEntryView && !createdEntryView.deleted);
     assert.deepEqual(createdEntryView.relations.map(r => [r.kind, r.targetEntry, r.target?.text]), [['1', second, 'The Lantern House']]);
     assert.deepEqual(await ports.createEntry(who, B, { after: null, name: null, relation: { kind: '9', target: second } }, 100), { rejected: 'This world has no such relation kind.' });
@@ -167,26 +168,26 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     const deleted = await ports.deleteEntry(who, B, second);
     assert.ok(typeof deleted === 'object' && 'label' in deleted);
     assert.deepEqual(deleted.label, { thing: second, text: 'The Lantern House', labelKind: 'name' });
-    assert.deepEqual(await ports.readEntry(uiUser, B, second, FIRST), { deleted: true });
+    assert.deepEqual(await ports.readEntry(tab, B, second, FIRST), { deleted: true });
     assert.equal(await ports.deleteEntry(who, B, second), 'no entry');
     const restored = await ports.restoreEntry(who, B, second);
     assert.ok(typeof restored === 'object' && 'unreachableLoops' in restored);
     await lib.books.jobs.settled();
-    const back = await ports.readEntry(uiUser, B, second, FIRST);
+    const back = await ports.readEntry(tab, B, second, FIRST);
     assert.ok(back && !back.deleted);
     assert.deepEqual(back.keys.map(k => [k.text, k.alsoBringsUp]), [['house', 0], ['The Lantern House', 0]]);
     assert.equal(await ports.restoreEntry(who, B, second), 'no entry');
     await edit(B, first, { change: 'addKeys', keys: ['house'], as: 'trigger' });
-    assert.deepEqual(/** @type {any} */ (await ports.readEntry(uiUser, B, second, FIRST)).keys[0], { text: 'house', isName: false, alsoBringsUp: 1 }, 'a restored entry\'s keys count again');
+    assert.deepEqual(/** @type {any} */ (await ports.readEntry(tab, B, second, FIRST)).keys[0], { text: 'house', isName: false, alsoBringsUp: 1 }, 'a restored entry\'s keys count again');
 
     const moved = await ports.moveEntryToWorld(who, B, first, String(other));
     assert.ok(typeof moved === 'object' && 'entry' in moved);
-    assert.equal(await ports.readEntry(uiUser, B, first, FIRST).then(r => r && 'deleted' in r && r.deleted), true);
-    const there = await ports.readEntry(uiUser, String(other), moved.entry, FIRST);
+    assert.equal(await ports.readEntry(tab, B, first, FIRST).then(r => r && 'deleted' in r && r.deleted), true);
+    const there = await ports.readEntry(tab, String(other), moved.entry, FIRST);
     assert.ok(there && !there.deleted);
     assert.equal(there.text, 'Varro keeps the lamp.');
     assert.deepEqual(await ports.moveEntryToWorld(who, B, first, String(other)), 'no entry');
-    assert.equal(await ports.readEntry(uiUser, B, '424242', FIRST), null);
+    assert.equal(await ports.readEntry(tab, B, '424242', FIRST), null);
 });
 
 test('reads entry mentions as pages from a cursor', async () => {
@@ -195,13 +196,13 @@ test('reads entry mentions as pages from a cursor', async () => {
     await lib.books.write('Mentioned', { entries: { 1: { uid: 1, key: ['Ilse'], comment: '', content: 'Ilse.', displayIndex: 0, extensions: { names: ['Ilse'] } }, ...sources } });
     const { id: book } = /** @type {{ id: bigint }} */ (await lib.books.find('Mentioned'));
     const ilse = String((await lib.books.storedEntries(book)).find(({ entity }) => entity.key.endsWith(':1'))?.entity.id);
-    const run = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(null, 30))).mentionedIn.pages;
+    const run = /** @type {any} */ (await ports.readEntry(tab, String(book), ilse, entryRequest(null, 30))).mentionedIn.pages;
     assert.equal(run.length, Math.ceil(many / MENTIONS_PER_PAGE));
     assert.equal(run.reduce((/** @type {number} */ sum, /** @type {any} */ page) => sum + page.entries.length, 0), many);
     assert.equal(run[0].cursor, null);
     for (let at = 1; at < run.length; at++) assert.equal(run[at].cursor, run[at - 1].next, 'each page is read from where the one before ends');
     assert.equal(run.at(-1).next, null);
-    const later = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(run[0].next, 1))).mentionedIn.pages;
+    const later = /** @type {any} */ (await ports.readEntry(tab, String(book), ilse, entryRequest(run[0].next, 1))).mentionedIn.pages;
     assert.deepEqual(later, [run[1]]);
 });
 
@@ -211,11 +212,11 @@ test('bounds a mention page run by MENTION_CHECKS_PER_REQUEST', async () => {
     await lib.books.write('Far', { entries: { 1: { uid: 1, key: ['Ilse'], comment: '', content: 'Ilse.', displayIndex: 0, extensions: { names: ['Ilse'] } }, ...sources } });
     const { id: book } = /** @type {{ id: bigint }} */ (await lib.books.find('Far'));
     const ilse = String((await lib.books.storedEntries(book)).find(({ entity }) => entity.key.endsWith(':1'))?.entity.id);
-    const run = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(null, 3))).mentionedIn.pages;
+    const run = /** @type {any} */ (await ports.readEntry(tab, String(book), ilse, entryRequest(null, 3))).mentionedIn.pages;
     assert.equal(run.length, 1, 'the run ends at the page that stopped for the bound');
     assert.deepEqual([run[0].entries, run[0].lookedThrough, run[0].stoppedForBound], [[], MENTION_CHECKS_PER_REQUEST, true]);
     assert.notEqual(run[0].next, null);
-    const further = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(run[0].next, 3))).mentionedIn.pages;
+    const further = /** @type {any} */ (await ports.readEntry(tab, String(book), ilse, entryRequest(run[0].next, 3))).mentionedIn.pages;
     assert.equal(further.length, 1);
     assert.equal(further[0].entries.length, 1);
     assert.deepEqual([further[0].lookedThrough, further[0].stoppedForBound, further[0].next], [others, false, null]);
@@ -237,7 +238,7 @@ test('stores the character filter in upstream form', async () => {
         assert.equal(await edit(B, E, { change: 'characterFilter', filter }), 'ok');
     }
     assert.deepEqual(asWorld(await lib.books.entryIn(book, entity.id)).characterFilter, { isExclude: true, names: ['Gone', 'Wren'], tags: [npc] });
-    const entryContent = /** @type {any} */ (await ports.readEntry(uiUser, B, E, FIRST));
+    const entryContent = /** @type {any} */ (await ports.readEntry(tab, B, E, FIRST));
     assert.equal(entryContent.characterFilter.exclude, true);
     assert.deepEqual(entryContent.characterFilter.characters.map((/** @type {any} */ c) => [c.key, c.named?.text ?? null]), [['Gone', null], ['Wren', 'Wren']]);
     assert.deepEqual(entryContent.characterFilter.tags, [{ key: npc, named: npcNamed }]);
@@ -265,8 +266,8 @@ test('merges an edit against an older version', async () => {
     const E = String(entity.id);
     const tab = (/** @type {string} */ session) => ({ user: uiUser, session });
     const [one, two] = [tab('one'), tab('two')];
-    const version = async () => /** @type {any} */ (await ports.readEntry(uiUser, B, E, FIRST)).version;
-    const entry = async () => /** @type {any} */ (await ports.readEntry(uiUser, B, E, FIRST));
+    const version = async () => /** @type {any} */ (await ports.readEntry(tab, B, E, FIRST)).version;
+    const entry = async () => /** @type {any} */ (await ports.readEntry(tab, B, E, FIRST));
 
     let v0 = await version();
     assert.equal(await ports.editEntry(one, B, E, { change: 'text', text: 'Ilse keeps the old lamp by the door. She sleeps late.' }, v0), 'ok');

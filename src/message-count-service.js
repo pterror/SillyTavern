@@ -70,7 +70,7 @@ async function openCounting(directories, settingsContext) {
         return null;
     }
     if (!state) return null;
-    const opened = await openTokenizer(state, directories);
+    const opened = await openTokenizer(state, directories, { settingsContext });
     return countingWith(await opened.storedCounter(), state.api, await countingKey(state, opened), opened.writeTokenCounts);
 }
 

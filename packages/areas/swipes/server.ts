@@ -1,7 +1,7 @@
 import { actions, COUNTS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS } from './protocol.ts';
 import type { CardView, GreetingOp, Item, ListView, Target, TokenizerState, Authorship } from './protocol.ts';
 import { defineArea, patch } from '@st/server-ui';
-import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import type { ActionContext, ActionResult, ViewContext } from '@st/server-ui';
 
 export type Swipe = {
     /** its node id; an unstored card greeting's as the page names it */
@@ -39,10 +39,11 @@ export type Listed = {
 export type Ports = {
     list(context: ViewContext, target: Target): Promise<Listed | null>;
     hash(text: string): number;
+    // `context`: the tab the texts are counted for, whose settings the tokenizer reads.
     counts: {
-        stored(user: User, tokenizer: TokenizerState, texts: string[]): Promise<(number | null)[]>;
+        stored(context: ViewContext, tokenizer: TokenizerState, texts: string[]): Promise<(number | null)[]>;
         count(
-            user: User,
+            context: ViewContext,
             tokenizer: TokenizerState,
             texts: string[],
             each: (index: number, count: number | null) => boolean,
@@ -214,14 +215,14 @@ export function swipesArea(ports: Ports) {
         yield view;
     }
 
-    const countMisses = async (user: User, session: string, openList: OpenList, texts: string[]) => {
+    const countMisses = async (context: ViewContext, openList: OpenList, texts: string[]) => {
         const tokenizer = openList.tokenizer;
         if (!tokenizer) return;
-        await ports.counts.count(user, tokenizer, texts, (index, count) => {
+        await ports.counts.count(context, tokenizer, texts, (index, count) => {
             const text = texts[index];
             if (text !== undefined && typeof count === 'number') openList.tokenCounts.set(text, count);
             openList.tell();
-            return openLists.get(session) === openList;
+            return openLists.get(context.session) === openList;
         });
     };
 
@@ -246,7 +247,7 @@ export function swipesArea(ports: Ports) {
             (text) => !openList.tokenCounts.has(text) && !openList.textsBeingCounted.has(text),
         );
         if (unknown.length > 0) {
-            const stored = await ports.counts.stored(context.user, openList.tokenizer, unknown);
+            const stored = await ports.counts.stored(context, openList.tokenizer, unknown);
             const misses: string[] = [];
             unknown.forEach((text, i) => {
                 const count = stored[i];
@@ -260,7 +261,7 @@ export function swipesArea(ports: Ports) {
                 misses.sort((a, b) => (distanceOf.get(a) ?? 0) - (distanceOf.get(b) ?? 0));
                 const before = openList.counting ?? Promise.resolve();
                 const counting = before
-                    .then(() => countMisses(context.user, context.session, openList, misses))
+                    .then(() => countMisses(context, openList, misses))
                     .catch((error: unknown) => console.error('[swipes] counting failed:', error))
                     .finally(() => {
                         if (openList.counting === counting) openList.counting = null;

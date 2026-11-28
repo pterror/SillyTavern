@@ -462,7 +462,7 @@ async function open(directories, handle) {
                 const [at] = pointer?.at ? await store.chats.messageIds([pointer.at]) : [null];
                 if (pointer) line = { tree: pointer.tree, at: at ?? null };
             }
-            const places = await readPlaces(store, current, { session: context.session, device: context.device, line, avatar: context.avatar, groupId: context.groupId });
+            const places = await readPlaces(store, current, { session: context.session, device: context.device, line, avatar: context.avatar, groupId: context.groupId, world: context.world ?? null });
             await loadBundlesOf(levelBundles, places);
             return places;
         },

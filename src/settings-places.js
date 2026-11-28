@@ -24,6 +24,8 @@ const LINK = '\u0001';
  * @property {{ tree: bigint, at: bigint | null } | null} [line]
  * @property {string | null} [avatar]
  * @property {string | null} [groupId]
+ * @property {bigint | null} [world] the world the settings' subject belongs to (an entry's or a world's), when it is
+ *   not the chat's or the character's
  */
 
 /**
@@ -88,7 +90,7 @@ function chatWorld(state) {
  * @returns {Promise<Place[]>}
  */
 export async function readPlaces({ lib, chats }, model, context) {
-    const { session = null, device = null, line = null, avatar = null, groupId = null } = context;
+    const { session = null, device = null, line = null, avatar = null, groupId = null, world: subjectWorld = null } = context;
     const [tab, deviceEntity, state, marks] = await Promise.all([
         session && session !== 'none' ? lib.entity(TYPE.tabView, session) : null,
         device ? lib.entity(TYPE.device, device) : null,
@@ -107,7 +109,7 @@ export async function readPlaces({ lib, chats }, model, context) {
     if (groupId) {
         for (const id of await groupsOf(lib, levels, groupId, avatar, card)) places.push({ level: 'character', id, ...levels[id] });
     }
-    let world = chatWorld(state);
+    let world = subjectWorld ?? chatWorld(state);
     if (world === null && card?.link?.book) world = card.link.book;
     if (world !== null) {
         const [book] = await lib.entities([world]);

@@ -21,6 +21,7 @@ import { loadRegistryTokenizer, loadTokenizerFile, loadTokenizerFunctions } from
 import { getConfigValue, isValidUrl, trimV1 } from '../util.js';
 import { unreachableCode, warnBackendUnreachable } from '../backend-unreachable.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
+import { settingsContextOf } from '../settings-reads.js';
 
 /**
  * @typedef { (req: import('express').Request, res: import('express').Response) => Promise<any> } TokenizationHandler
@@ -1308,7 +1309,7 @@ async function resolveOpenAIRouteRequest(req) {
         return null;
     }
     if (state) {
-        return resolveChatCompletionTokenizer(state.model, state.source, { url: state.url, directories: req.user?.directories });
+        return resolveChatCompletionTokenizer(state.model, state.source, { url: state.url, directories: req.user?.directories, settingsContext: req.user ? await settingsContextOf(req.user.directories, { request: req }) : {} });
     }
     const queryModel = String(req.query.model || '');
     const named = OPENAI_ROUTE_NAMED_TOKENIZERS.find(id => TOKENIZER_TYPE_KEYS[id] === queryModel);

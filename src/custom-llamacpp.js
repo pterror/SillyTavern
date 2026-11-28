@@ -1,6 +1,6 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { mergeObjectWithYaml, trimV1 } from './util.js';
-import { readUserSettings } from './settings-reads.js';
+import { readSettingsFor } from './settings-reads.js';
 import { readSecret, SECRET_KEYS } from './endpoints/secrets.js';
 import { fetchTextgenStatus, knownModelName } from './backend-status.js';
 import { logBackendFailure } from './backend-unreachable.js';
@@ -101,17 +101,18 @@ export function customEndpointHeaders(directories, includeHeaders) {
 /**
  * @param {string|undefined} url
  * @param {import('./users.js').UserDirectoryList|undefined} directories
- * @param {string} [includeHeaders]
+ * @param {string} [includeHeaders] read from the settings, as they resolve in `settingsContext`, when not given
+ * @param {import('./settings-reads.js').SettingsContext} [settingsContext]
  * @returns {Promise<CustomLlamaCppEndpoint|null>}
  */
-export async function resolveCustomLlamaCppEndpoint(url, directories, includeHeaders = undefined) {
+export async function resolveCustomLlamaCppEndpoint(url, directories, includeHeaders = undefined, settingsContext = {}) {
     if (typeof url !== 'string' || !url) {
         return null;
     }
     let headerText = includeHeaders;
     if (headerText === undefined) {
         const saved = directories
-            ? readUserSettings(directories, ['oai_settings.custom_include_headers'])['oai_settings.custom_include_headers']
+            ? readSettingsFor(directories, settingsContext, ['oai_settings.custom_include_headers'])['oai_settings.custom_include_headers']
             : undefined;
         headerText = typeof saved === 'string' ? saved : '';
         if (headerText.includes('{{')) {

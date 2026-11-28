@@ -8,7 +8,10 @@ import { getConfigValue, color, mapWithConcurrency } from './util.js';
 import { ProgressLog } from './progress-log.js';
 import { DEFAULT_USER, UPLOADS_DIRECTORY } from './constants.js';
 import { getUserDirectories } from './users.js';
-import { readUserSettings } from './settings-reads.js';
+import { readSettingsFor } from './settings-reads.js';
+
+/** A scan of the import folder has no tab, device or chat: its settings are the user's. */
+const SCAN_SETTINGS = Object.freeze({});
 import { copyCharacterFile } from './local-import-copy.js';
 import { importCharacterFileHeadless, buildPngImportData, buildJsonImportData, mintCharacterId } from './endpoints/characters.js';
 import { userStore } from './user-stores.js';
@@ -158,7 +161,7 @@ function withPerHashLock(state, hash, fn) {
 
 function readTagImportSetting(directories) {
     try {
-        const val = readUserSettings(directories, ['power_user.tag_import_setting'])['power_user.tag_import_setting'];
+        const val = readSettingsFor(directories, SCAN_SETTINGS, ['power_user.tag_import_setting'])['power_user.tag_import_setting'];
         if (val === 2) return 2;
         if (val === 4) return 4;
     } catch { /* use default */ }
@@ -337,7 +340,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     }
                     importedCharacterId = `${pngName}.png`;
                     state.scanProgress?.add();
-                    importChubRelatedLorebooks(directories, importedCharacterId, JSON.parse(data)).catch(err => {
+                    importChubRelatedLorebooks(directories, SCAN_SETTINGS, importedCharacterId, JSON.parse(data)).catch(err => {
                         console.error(`[local-import] Importing the lorebooks ${sourcePath} links to failed:`, err);
                     });
                     if (tagImportSetting !== 2) {

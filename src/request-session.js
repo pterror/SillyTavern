@@ -8,12 +8,19 @@ export const DEVICE_HEADER = 'X-ST-Device';
 const DEVICE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
+ * @param {unknown} value
+ * @returns {string | null} the value, when it is a device id
+ */
+export function deviceIdOf(value) {
+    return typeof value === 'string' && DEVICE.test(value) ? value : null;
+}
+
+/**
  * @param {{ get(name: string): string | undefined }} req
  * @returns {string | null} the browser's device id, when the request names one
  */
 export function deviceHeaderOf(req) {
-    const value = req.get(DEVICE_HEADER);
-    return value !== undefined && DEVICE.test(value) ? value : null;
+    return deviceIdOf(req.get(DEVICE_HEADER));
 }
 
 /**

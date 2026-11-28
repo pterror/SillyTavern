@@ -5,7 +5,7 @@ import { PREVIEW_VIEW } from './protocol.ts';
 import { activationsArea } from './server.ts';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
-const tab = (session: string): ActionContext => ({ user, session, chat: null, upload: null });
+const tab = (session: string): ActionContext => ({ user, session, device: null, chat: null, upload: null });
 
 test("a preview's answer carries the preview of the message, in the tab that asked", async () => {
     const area = activationsArea({

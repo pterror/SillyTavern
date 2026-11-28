@@ -184,6 +184,7 @@ export function estimateResolution(basis) {
  * @property {string} [url]
  * @property {import('./users.js').UserDirectoryList} [directories]
  * @property {string} [customIncludeHeaders]
+ * @property {import('./settings-reads.js').SettingsContext} [settingsContext] what the headers are read in, when not given
  * @property {import('./llamacpp-props.js').LlamaCppPropsCheck} [llamaCppProps]
  * @property {import('./token-count-store.js').StoredEncoder} [storedEncoder]
  */
@@ -196,7 +197,7 @@ export function estimateResolution(basis) {
  */
 export async function resolveChatCompletionTokenizer(model, source = undefined, deps = {}) {
     if (source === CHAT_COMPLETION_SOURCES.CUSTOM) {
-        const endpoint = await resolveCustomLlamaCppEndpoint(deps.url, deps.directories, deps.customIncludeHeaders);
+        const endpoint = await resolveCustomLlamaCppEndpoint(deps.url, deps.directories, deps.customIncludeHeaders, deps.settingsContext);
         if (endpoint) {
             return customLlamaCppResolution(endpoint, String(model ?? ''), deps);
         }

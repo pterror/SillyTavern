@@ -36,7 +36,7 @@ function world() {
         return out;
     };
     const ports: Ports = {
-        async view(_user, _owner, range) {
+        async view(_context, _owner, range) {
             const inRange = LEVELS.slice(LEVELS.indexOf(range.from), LEVELS.indexOf(range.to) + 1);
             const flat: Record<string, unknown> = {};
             const sources: Record<string, string> = {};
@@ -48,7 +48,7 @@ function world() {
             }
             return { settings: nest(flat), sources };
         },
-        async write(_user, owner, range, entries) {
+        async write(_context, owner, range, entries) {
             batches.push(entries.length);
             for (const [path, value] of entries) {
                 writes.push({ owner, range, path, value });
@@ -68,6 +68,7 @@ function world() {
     const context = (session = 's1', chat: { tree: string } | null = { tree: 'cara' }): ActionContext => ({
         user,
         session,
+        device: null,
         chat,
         upload: null,
     });
@@ -79,8 +80,8 @@ function world() {
 function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
     const states = new Map<string, unknown>();
     return {
-        viewState: async (_user, session, name) => states.get(`${session} ${name}`),
-        setViewState: async (_user, session, name, value) => {
+        viewState: async ({ session }, name) => states.get(`${session} ${name}`),
+        setViewState: async ({ session }, name, value) => {
             states.set(`${session} ${name}`, value);
         },
     };
@@ -318,11 +319,11 @@ test("resends dependent views when a tab's range changes", async () => {
         },
         { followRange: ['presets'] },
     );
-    const context: ActionContext = { user, session: 's1', chat: null, upload: null };
-    expect(await area.tabRange(user, 's1')).toEqual({ from: 'default', to: 'user' });
+    const context: ActionContext = { user, session: 's1', device: null, chat: null, upload: null };
+    expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'user' });
     expect(await area.actions['settings.range']!(context, { from: 'default', to: 'character' })).toEqual({
         changed: ['settings', 'presets'],
     });
-    expect(await area.tabRange(user, 's1')).toEqual({ from: 'default', to: 'character' });
-    expect(await area.tabRange(user, 's2')).toEqual({ from: 'default', to: 'user' });
+    expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'character' });
+    expect(await area.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
 });

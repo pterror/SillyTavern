@@ -17,7 +17,7 @@ import { userStore } from '../user-stores.js';
 import { TYPE } from '../library-codes.js';
 import { avatarImage, linkWithAvatar } from '../character-avatars.js';
 import { writeBackground, writePersonaImage } from '../image-entities.js';
-import { readUserSettings } from '../settings-reads.js';
+import { readSettingsFor } from '../settings-reads.js';
 import { FILES_ASIDE, legacySettingsPath, settingsDirPath } from '../settings-store.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
@@ -473,11 +473,12 @@ function getContentLog(contentLogPath) {
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories
+ * @param {import('../settings-reads.js').SettingsContext} settingsContext
  * @returns {boolean}
  */
-export function isLinkedLorebookFetchAllowed(directories) {
+export function isLinkedLorebookFetchAllowed(directories, settingsContext) {
     const key = 'power_user.forbid_linked_lorebooks';
-    return readUserSettings(directories, [key])[key] === false;
+    return readSettingsFor(directories, settingsContext, [key])[key] === false;
 }
 
 export async function downloadChubLorebook(id) {

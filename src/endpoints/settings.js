@@ -26,8 +26,8 @@ import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import { settingsTexts, shownTextCounts, textCounts } from '../text-token-counts.js';
-import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { deviceHeaderOf, sessionHeaderOf } from '../request-session.js';
+import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
+import { deviceHeaderOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { deviceSeen } from '../settings-places.js';
 import { VIEW_PREFIX } from '../settings-schemas.js';
@@ -542,23 +542,9 @@ router.post('/state', storeRoute('stating a setting', async (request, response) 
     if (typeof name !== 'string' || name === '') return response.status(400).send({ error: 'name is a setting name' });
     if (level !== undefined && (typeof level !== 'string' || !['user', ...LEVELS].includes(level))) return response.status(400).send({ error: `no level ${level}` });
     if (place !== undefined && typeof place !== 'string') return response.status(400).send({ error: 'place is a place id' });
-    const { directories } = request.user;
-    const document = settingsDocumentOf(directories);
-    if (!document) return response.status(503).send({ error: 'The settings aren\'t open' });
-    const owner = ownerOfBody(request);
-    const session = sessionHeaderOf(request) ?? null;
-    const device = deviceHeaderOf(request);
-    const { chats } = await requestStore(request);
-    const pointer = session && session !== 'none' ? await chats.pointer(session) : null;
-    const context = await settingsContextOf(directories, { ...owner, request });
+    if (!settingsDocumentOf(request.user.directories)) return response.status(503).send({ error: 'The settings aren\'t open' });
     try {
-        const answer = await document.state(context.places ?? [], name, value, {
-            level, place, session, device, ...owner,
-            actor: { user: request.user.profile.handle, session: session === 'none' ? null : session },
-            line: pointer,
-            userAgent: request.get('User-Agent') ?? '',
-        });
-        response.send({ value: answer });
+        response.send({ value: await stateSettingFor(request, name, value, { level, place, ...ownerOfBody(request) }) });
     } catch (error) {
         if (/^no .* place|needs the/.test(String(error?.message))) return response.status(400).send({ error: error.message });
         throw error;
