@@ -5,6 +5,9 @@ const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
 const POSITION_KEY = 'st:tab-position';
 const OLD_DEVICE_KEY = 'st:device-session';
+// The session this tab's last page held when it went away. The next page of the same tab (a reload, or the tab
+// restored) finds it and waits for that page's lock instead of taking the session for another tab's.
+const LEFT_KEY = 'st:tab-left';
 
 /** @type {string | null} */
 let inMemory = null;
@@ -410,6 +413,30 @@ function takeSessionFrame(message) {
  * @param {() => Record<string, string>} headers
  * @returns {Promise<void>}
  */
+/**
+ * A page going away lets go of its session's lock and leaves word for the next page of the same tab; one the browser
+ * keeps to show again (the back-forward cache) takes the lock again when shown, and forks if another tab took the
+ * session meanwhile.
+ */
+function watchPageLife() {
+    globalThis.addEventListener?.('pagehide', () => {
+        const session = tabSession();
+        if (session !== null) write(globalThis.sessionStorage, LEFT_KEY, session);
+        releaseLock?.();
+        releaseLock = null;
+    });
+    globalThis.addEventListener?.('pageshow', (/** @type {{ persisted?: boolean }} */ event) => {
+        if (!event.persisted) return;
+        write(globalThis.sessionStorage, LEFT_KEY, null);
+        void (async () => {
+            const session = tabSession();
+            if (session !== null && await lockHeld(session)) await forkFrom(session);
+            else holdLock(session);
+            if (ready && tabSession() === session) reconnect();
+        })();
+    });
+}
+
 export function prepareTabSession(headers) {
     requestHeaders = headers;
     preparing ??= (async () => {
@@ -417,7 +444,10 @@ export function prepareTabSession(headers) {
         tabToken();
         watchSharedToken();
         const stored = tabSession();
-        if (stored !== null && await lockHeld(stored)) await forkFrom(stored);
+        const sameTab = stored !== null && read(globalThis.sessionStorage, LEFT_KEY) === stored;
+        write(globalThis.sessionStorage, LEFT_KEY, null);
+        watchPageLife();
+        if (stored !== null && !sameTab && await lockHeld(stored)) await forkFrom(stored);
         else holdLock(stored);
         if (typeof EventSource !== 'undefined') {
             await new Promise(resolve => {

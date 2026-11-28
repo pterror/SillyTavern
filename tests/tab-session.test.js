@@ -155,6 +155,23 @@ describe('tab session', () => {
         expect(ourLocks).toEqual(['st-session:fork-of-s3']);
     });
 
+    test('keeps its session on a reload that finds the page before it still holding it', async () => {
+        globalThis.sessionStorage.setItem('st:tab-session', 's6');
+        globalThis.sessionStorage.setItem('st:tab-left', 's6');
+        othersLocks = ['st-session:s6'];
+        const tab = await load();
+        const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
+        await tick();
+        await tick();
+        expect(forks).toEqual([]);
+        expect(lastStream().url.searchParams.get('session')).toBe('s6');
+        lastStream().send({ type: 'session', session: 's6', held: false, position: null });
+        await ready;
+        expect(tab.sessionHeaderValue()).toBe('s6');
+        expect(ourLocks).toEqual(['st-session:s6']);
+        expect(globalThis.sessionStorage.getItem('st:tab-left')).toBeFalsy();
+    });
+
     test('loads with a session of its own when the fork fails', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's5');
         globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 5, cursor: 4 }));
