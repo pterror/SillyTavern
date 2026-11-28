@@ -87,8 +87,9 @@ async function writeCharacter(owner, avatar, name) {
  */
 async function chatsOf(store, owner) {
     const tree = await treeOf(store, owner);
-    const page = await store.chats.bookmarks({ tree, limit: 500 });
-    return Promise.all(page.rows.map(async (/** @type {any} */ b) => (await store.chats.load({ tree, at: b.at }))?.messages ?? []));
+    const [page, marks] = [await store.chats.chatList({ tree, limit: 500 }), await store.chats.bookmarks({ tree, limit: 500 })];
+    const ends = [...page.rows.map((/** @type {any} */ r) => r.at), ...marks.rows.map((/** @type {any} */ b) => b.at)];
+    return Promise.all([...new Set(ends)].map(async at => (await store.chats.load({ tree, at }))?.messages ?? []));
 }
 
 /**
@@ -135,7 +136,7 @@ test('an imported group chat is stored with its reasoning split off', async () =
         { chat_metadata: {} },
         { name: 'Kai', is_user: false, mes: '<think>Plan.</think>Hey all.', original_avatar: 'kai.png', send_date: 1, extra: {} },
     ]));
-    assert.equal(typeof data.res, 'string');
+    assert.equal(typeof data.node_id, 'string');
     const [chat] = await chatsOf(user.store, { group: 'party' });
     assert.deepEqual(split(chat[0]), { mes: 'Hey all.', reasoning: 'Plan.', type: 'parsed' });
 });

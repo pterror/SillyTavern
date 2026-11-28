@@ -134,7 +134,6 @@ jest.unstable_mockModule('../public/script.js', () => ({
     saveMetadata: jest.fn(),
     deactivateSendButtons: jest.fn(),
     activateSendButtons: jest.fn(),
-    getCurrentChatId: jest.fn(),
     setCharacterSettingsOverrides: jest.fn(),
     system_avatar: '',
     setExternalAbortController: jest.fn(),
@@ -209,7 +208,7 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
-    _setCurrentTarget: jest.fn(),
+    _setChatIntegrity: jest.fn(),
     takeFirstMessageSwipes: jest.fn(),
     updateMessage: jest.fn(),
 }));
@@ -323,24 +322,10 @@ function addResidentCharacter(avatar, name = avatar) {
 
 describe('validateGroup()', () => {
     const SAVE_URL = '/api/groups/save-partial';
-    const FIND_URL = '/api/characters/find';
     const originalFetch = globalThis.fetch;
-    /** @type {Record<string, string[]>} */
-    let idsByName;
-    /** @type {number|null} */
-    let findFailStatus;
 
     beforeEach(() => {
-        idsByName = {};
-        findFailStatus = null;
-        globalThis.fetch = jest.fn(async (url, options) => {
-            if (url === FIND_URL) {
-                if (findFailStatus !== null) return { ok: false, status: findFailStatus };
-                const { name } = JSON.parse(options.body);
-                return { ok: true, status: 200, json: async () => ({ ids: idsByName[name] ?? [], capped: false }) };
-            }
-            return { ok: true, status: 200 };
-        });
+        globalThis.fetch = jest.fn(async () => ({ ok: true, status: 200 }));
     });
 
     afterEach(() => {
@@ -355,31 +340,6 @@ describe('validateGroup()', () => {
 
         expect(existsMock).not.toHaveBeenCalled();
         expect(group.members).toEqual(['alice.png']);
-    });
-
-    test('keeps an uncached legacy display-name member the server finds by name', async () => {
-        existsMock.mockResolvedValue({ 'Bob': false });
-        idsByName = { 'Bob': ['bob-real.png'] };
-        getMock.mockResolvedValue({ avatar: 'bob-real.png', name: 'Bob' });
-        const group = { id: 'g1', members: ['Bob'], chats: [] };
-
-        await validateGroup(group);
-
-        const findCalls = globalThis.fetch.mock.calls.filter(([url]) => url === FIND_URL);
-        expect(findCalls.map(([, options]) => JSON.parse(options.body))).toEqual([{ name: 'Bob', allowAvatar: false, insensitive: false }]);
-        expect(group.members).toEqual(['Bob']);
-        expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
-    });
-
-    test('leaves members unchanged when the name lookup for a missing member fails', async () => {
-        existsMock.mockResolvedValue({ 'Bob': false });
-        findFailStatus = 500;
-        const group = { id: 'g1', members: ['Bob'], chats: [] };
-
-        await validateGroup(group);
-
-        expect(group.members).toEqual(['Bob']);
-        expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
     });
 
     test('keeps and warns about a member exists() reports missing', async () => {

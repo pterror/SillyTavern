@@ -2,12 +2,10 @@ import {
     getCurrentCharacter,
     getSelectionState,
     system_message_types,
-    openCharacterChat,
     characterAvatar,
     characterThumbnail,
     updateMessage,
     hydrateSwipes,
-    switchToNode,
     isStoredNodeId,
     isProvisionalNodeId,
     takeOpenedChat,
@@ -17,6 +15,9 @@ import {
     firstMessageForRequest,
     messageIdOf,
     updateMessageBookmarkButton,
+    openChatAt,
+    openChatOwner,
+    showOpenedCharacterChat,
 } from '../script.js';
 import { getCharacters } from './character-list.js';
 import { chat_metadata, chat } from './chat-state.js';
@@ -27,10 +28,9 @@ import {
     DEFAULT_AUTO_MODE_DELAY,
     group_activation_strategy,
     group_generation_mode,
-    groupsStore,
     openGroupById,
-    openGroupChat,
     selected_group,
+    showOpenedGroupChat,
 } from './group-chats.js';
 import { getLastMessageId } from './macros.js';
 import { Popup } from './popup.js';
@@ -40,48 +40,12 @@ import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsPro
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { characterTagIds, saveGroupDraftTags } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
-import { compressRequest } from './request-compression.js';
 import { t } from './i18n.js';
 
 import {
     isTrueBoolean,
 } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
-
-const bookmarkNameToken = 'Bookmark #';
-
-/**
- * The names of the open character's or group's chats: each chat's label, or its compat id when it has none.
- * @returns {Promise<string[]>}
- */
-async function getExistingChatNames() {
-    const character = getCurrentCharacter();
-    if (!selected_group && !character) {
-        return [];
-    }
-
-    const response = selected_group
-        ? await fetch('/api/chats/search', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ query: '', group_id: selected_group }),
-        })
-        : await fetch('/api/characters/chats', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: character.avatar, simple: true }),
-        });
-
-    if (response.ok) {
-        const data = await response.json();
-        if (!Array.isArray(data)) {
-            return [];
-        }
-        return data.map(x => x.label ?? String(x.file_name).replace(/\.jsonl$/, ''));
-    }
-
-    return [];
-}
 
 async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
     const suggestion = await fetch('/api/chats/bookmark-name', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(_labelOwner()) });
@@ -103,22 +67,6 @@ async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
     return name;
 }
 
-function getMainChatName() {
-    if (chat_metadata) {
-        if (chat_metadata.main_chat) {
-            return chat_metadata.main_chat;
-        } else if (selected_group) {
-            // groups didn't support bookmarks before chat metadata was introduced
-            return null;
-        } else if (getCurrentCharacter().chat && getCurrentCharacter().chat.includes(bookmarkNameToken)) {
-            const tokenIndex = getCurrentCharacter().chat.lastIndexOf(bookmarkNameToken);
-            chat_metadata.main_chat = getCurrentCharacter().chat.substring(0, tokenIndex).trim();
-            return chat_metadata.main_chat;
-        }
-    }
-    return null;
-}
-
 export function showBookmarksButtons() {
     try {
         if (selected_group) {
@@ -126,19 +74,7 @@ export function showBookmarksButtons() {
         } else {
             $('#option_convert_to_group').show();
         }
-
-        if (chat_metadata.main_chat) {
-            // In bookmark chat
-            $('#option_back_to_main').show();
-        } else if (!selected_group && !getCurrentCharacter().chat) {
-            // No chat recorded on character
-            $('#option_back_to_main').hide();
-        } else {
-            // In main chat
-            $('#option_back_to_main').hide();
-        }
     } catch {
-        $('#option_back_to_main').hide();
         $('#option_convert_to_group').hide();
     }
 }
@@ -149,10 +85,10 @@ function _labelOwner() {
 
 /**
  * @typedef {object} MadeBookmark
- * @property {string} id The bookmark's chat id (its label).
+ * @property {string} bookmark The bookmark's id.
  * @property {string} label The name the bookmark got.
- * @property {string[]} [chats] A group's chats, the bookmark among them.
- * @property {import('../script.js').OpenedChat} [opened] With `open`: the bookmark, opened.
+ * @property {string} node_id The message it names.
+ * @property {import('../script.js').OpenedChat} [opened] With `open`: the chat after the tab went to its message.
  */
 
 /**
@@ -197,14 +133,13 @@ async function requestBookmark(mesId, { label, nodeId = null, unique = false, al
     }
     const madeBookmark = await response.json();
     adoptStored(madeBookmark.stored);
-    if (selected_group && Array.isArray(madeBookmark.chats)) groupsStore.update(selected_group, { chats: madeBookmark.chats });
     if (madeBookmark.opened) takeOpenedChat(owner, madeBookmark.opened);
     else if (open) chatOpenRejected(owner);
     return madeBookmark;
 }
 
 export async function createBranch(mesId, { swipeId = null } = {}) {
-    return (await makeBranch(mesId, { swipeId }))?.id ?? undefined;
+    return (await makeBranch(mesId, { swipeId }))?.label ?? undefined;
 }
 
 /**
@@ -258,7 +193,7 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
         if (chat[mesId] === lastMes || chat[mesId]?.node_id === lastMes.node_id) {
             const extra = typeof lastMes.extra === 'object' ? { ...lastMes.extra } : {};
             const branches = Array.isArray(extra.branches) ? [...extra.branches] : [];
-            if (!branches.includes(madeBookmark.id)) branches.push(madeBookmark.id);
+            if (!branches.includes(madeBookmark.label)) branches.push(madeBookmark.label);
             extra.branches = branches;
             updateMessage(mesId, { extra });
         }
@@ -311,33 +246,17 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
         }
 
         const extra = typeof chat[mesId]?.extra === 'object' ? { ...chat[mesId].extra } : {};
-        extra.bookmark_link = madeBookmark.id;
+        extra.bookmark_link = madeBookmark.label;
         const updated = updateMessage(mesId, { extra });
         if (updated) updateMessageBookmarkButton(updated, $(`#chat .mes[mesid="${mesId}"]`));
         toastr.success('Bookmarked. It shows up in the chat list.', 'Bookmark', { timeOut: 6000 });
-        return madeBookmark.id;
+        return madeBookmark.label;
     }
 
     toastr.warning('That message isn\'t saved yet. Try again once it is.', 'Bookmark');
     return null;
 }
 
-
-async function backToMainChat() {
-    const mainChatName = getMainChatName();
-    const allChats = await getExistingChatNames();
-
-    if (allChats.includes(mainChatName)) {
-        if (selected_group) {
-            await openGroupChat(selected_group, mainChatName);
-        } else {
-            await openCharacterChat(mainChatName);
-        }
-        return mainChatName;
-    }
-
-    return null;
-}
 
 export async function convertSoloToGroupChat() {
     if (selected_group) {
@@ -365,14 +284,7 @@ export async function convertSoloToGroupChat() {
     const favChecked = normalizeFav(character.fav);
     /** @type {ChatMetadata} */
     const metadata = Object.assign({}, chat_metadata);
-    delete metadata.main_chat;
-    /** @type {ChatHeader} */
-    const chatHeader = {
-        chat_metadata: metadata,
-        user_name: 'unused',
-        character_name: 'unused',
-    };
-    /** @type {Omit<Group, 'id' | 'chat_id' | 'chats'>} */
+    /** @type {Omit<Group, 'id'>} */
     const groupCreateModel = {
         name: name,
         members: members,
@@ -407,42 +319,36 @@ export async function convertSoloToGroupChat() {
     // Update chars list
     await getCharacters();
 
-    for (let index = 0; index < groupChat.length; index++) {
-        const message = groupChat[index];
-
+    const messages = groupChat.map(message => {
         delete message.node_id;
-        if (Array.isArray(message.swipe_info)) {
-            message.swipe_info = message.swipe_info.map(info =>
-                (info && typeof info === 'object') ? { ...info, node_id: undefined } : info);
+        if (!message.is_user && !message.is_system && message.extra?.type !== system_message_types.NARRATOR && message.force_avatar === undefined) {
+            if (!message.extra || typeof message.extra !== 'object') {
+                message.extra = {};
+            }
+            message.name = character.name;
+            message.original_avatar = character.avatar;
+            Object.assign(message, characterAvatar(character));
         }
-
-        // Skip messages we don't care about
-        if (message.is_user || message.is_system || message.extra?.type === system_message_types.NARRATOR || message.force_avatar !== undefined) {
-            continue;
-        }
-
-        if (!message.extra || typeof message.extra !== 'object') {
-            message.extra = {};
-        }
-
-        // Set force fields for solo character
-        message.name = character.name;
-        message.original_avatar = character.avatar;
-        Object.assign(message, characterAvatar(character));
-    }
-
-    // Save group chat
-    const createChatRequest = await compressRequest({
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: group.chat_id, group_id: group.id, chat: [chatHeader, ...groupChat] }),
+        return message;
     });
-    const createChatResponse = await fetch('/api/chats/group/save', createChatRequest);
 
-    if (!createChatResponse.ok) {
-        console.error('Group chat creation unsuccessful');
-        toastr.error('Group chat creation unsuccessful');
-        return;
+    if (messages.length) {
+        const [opening, ...rest] = messages;
+        const copied = await fetch('/api/chats/message/append', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({
+                group_id: group.id,
+                first_message: { refs: ['opening'], messages: [opening] },
+                messages: rest,
+                page_metadata: { ref: 'metadata', target: null, set: metadata, unset: [] },
+            }),
+        });
+        if (!copied.ok) {
+            console.error('Group chat creation unsuccessful');
+            toastr.error('Group chat creation unsuccessful');
+            return;
+        }
     }
 
     // Click on the freshly selected group to open it
@@ -470,15 +376,14 @@ async function branchChat(mesId, { swipeId = null } = {}) {
  * @returns {Promise<string|null>}
  */
 async function openBranch(made) {
-    if (!made?.id) {
+    if (!made?.label) {
         return null;
     }
-    if (selected_group) {
-        await openGroupChat(selected_group, made.id, { opened: made.opened ?? null });
-    } else {
-        await openCharacterChat(made.id, { opened: made.opened ?? null });
+    if (made.opened) {
+        if (selected_group) await showOpenedGroupChat(selected_group, made.opened);
+        else await showOpenedCharacterChat(made.opened);
     }
-    return made.id;
+    return made.label;
 }
 
 /**
@@ -601,17 +506,13 @@ function registerBookmarksSlashCommands() {
             if (!validateMessageId(mesId, 'Open Checkpoint')) return '';
 
             const checkPointName = chat[mesId].extra?.bookmark_link;
-            if (!checkPointName) {
+            const owner = openChatOwner();
+            if (!checkPointName || !owner || !isStoredNodeId(chat[mesId].node_id)) {
                 toastr.warning('No checkpoint is linked to the selected message', 'Open Checkpoint');
                 return '';
             }
 
-            if (selected_group) {
-                await openGroupChat(selected_group, checkPointName);
-            } else {
-                await openCharacterChat(checkPointName);
-            }
-
+            await openChatAt(owner, chat[mesId].node_id);
             return checkPointName;
         },
         unnamedArgumentList: [
@@ -628,24 +529,6 @@ function registerBookmarksSlashCommands() {
         <div>
             Use <code>/checkpoint-get</code> if you want to make sure that the selected message has a checkpoint.
         </div>`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'checkpoint-exit',
-        returns: 'The name of the chat exited to. Returns an empty string if not in a checkpoint chat.',
-        callback: async () => {
-            const mainChat = await backToMainChat();
-            return mainChat ?? '';
-        },
-        helpString: 'Exit the checkpoint chat.<br />If not in a checkpoint chat, returns empty string.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'checkpoint-parent',
-        returns: 'Name of the parent chat for this checkpoint',
-        callback: async () => {
-            const mainChatName = getMainChatName();
-            return mainChatName ?? '';
-        },
-        helpString: 'Get the name of the parent chat for this checkpoint.<br />If not in a checkpoint chat, returns empty string.',
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'checkpoint-get',
@@ -701,7 +584,6 @@ function registerBookmarksSlashCommands() {
 }
 
 export function initBookmarks() {
-    $('#option_back_to_main').on('click', backToMainChat);
     $('#option_convert_to_group').on('click', convertSoloToGroupChat);
 
     $(document).on('click', '.mes_bookmark_add', function (e) {
@@ -710,25 +592,11 @@ export function initBookmarks() {
     });
 
     $(document).on('click', '.select_chat_block', async function () {
-        const nodeId = $(this).attr('node_id');
-        const target = $(this).attr('file_name');
-
-        if (!target) {
-            return;
-        }
-
-        if (nodeId && await switchToNode(nodeId)) {
-            $('#shadow_select_chat_popup').css('display', 'none');
-            return;
-        }
-
-        if (selected_group) {
-            await openGroupChat(selected_group, target);
-        } else {
-            await openCharacterChat(target);
-        }
-
-        $('#shadow_select_chat_popup').css('display', 'none');
+        /** @type {import('../script.js').ChatListRow|undefined} */
+        const listed = $(this).data('row');
+        const owner = openChatOwner();
+        if (!listed || !owner) return;
+        if (await openChatAt(owner, listed.node_id)) $('#shadow_select_chat_popup').css('display', 'none');
     });
 
     registerBookmarksSlashCommands();

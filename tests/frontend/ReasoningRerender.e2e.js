@@ -41,8 +41,8 @@ async function openCharacter(page, avatar) {
 async function reopenChat(page) {
     await page.evaluate(async () => {
         // @ts-ignore
-        const { openCharacterChat, getCurrentChatId } = await import('/script.js');
-        await openCharacterChat(getCurrentChatId());
+        const { reloadCurrentChat } = await import('/script.js');
+        await reloadCurrentChat();
     });
 }
 

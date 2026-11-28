@@ -113,11 +113,9 @@ describe('tab session', () => {
         expect(lastStream().url.searchParams.get('session')).toBeNull();
         const token = lastStream().url.searchParams.get('token');
         lastStream().send({ type: 'session', session: 's1', held: false, position: { length: 3, cursor: 2 } });
-        lastStream().send({ type: 'session-chats', chats: [{ tree: { avatar: 'cara.png' }, bookmark: '9' }] });
         await ready;
         expect(tab.sessionHeaderValue()).toBe('s1');
         expect(tab.tabPosition()).toEqual({ length: 3, cursor: 2 });
-        expect(tab.tabChats()).toEqual({ 'a:cara.png': '9' });
         expect(ourLocks).toEqual(['st-session:s1']);
         lastStream().onopen();
         lastStream().onerror();
@@ -144,18 +142,16 @@ describe('tab session', () => {
     test('forks the session of a duplicated tab', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's3');
         globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 5, cursor: 4 }));
-        globalThis.sessionStorage.setItem('st:tab-chats', JSON.stringify({ 'g:g1': '7' }));
         othersLocks = ['st-session:s3'];
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
         await tick();
-        expect(forks).toEqual([{ from: 's3', length: 5, cursor: 4, chats: [{ tree: { group: 'g1' }, bookmark: '7' }] }]);
+        expect(forks).toEqual([{ from: 's3', length: 5, cursor: 4 }]);
         expect(lastStream().url.searchParams.get('session')).toBe('fork-of-s3');
         lastStream().send({ type: 'session', session: 'fork-of-s3', held: false, position: { length: 5, cursor: 4 } });
         await ready;
         expect(tab.sessionHeaderValue()).toBe('fork-of-s3');
-        expect(tab.tabChats()).toEqual({ 'g:g1': '7' });
         expect(ourLocks).toEqual(['st-session:fork-of-s3']);
     });
 
@@ -170,25 +166,21 @@ describe('tab session', () => {
         await tick();
         await tick();
         expect(first.closed).toBe(true);
-        expect(forks).toEqual([{ from: 's4', length: 2, cursor: 2, chats: [] }]);
+        expect(forks).toEqual([{ from: 's4', length: 2, cursor: 2 }]);
         expect(lastStream().url.searchParams.get('session')).toBe('fork-of-s4');
         lastStream().send({ type: 'session', session: 'fork-of-s4', held: false, position: { length: 2, cursor: 2 } });
         await ready;
         expect(tab.sessionHeaderValue()).toBe('fork-of-s4');
     });
 
-    test('keeps its place as the session moves and switches chats', async () => {
+    test('keeps its place as the session moves', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
         lastStream().send({ type: 'session', session: 's5', held: false, position: null });
         await ready;
         lastStream().send({ type: 'session-position', position: { length: 4, cursor: 3 } });
-        lastStream().send({ type: 'current-chat', tree: { avatar: 'ivy.png' }, bookmark: '12' });
-        lastStream().send({ type: 'current-chat', tree: { avatar: 'ivy.png' }, bookmark: null });
-        lastStream().send({ type: 'current-chat', tree: { group: 'g2' }, bookmark: '3' });
         expect(tab.tabPosition()).toEqual({ length: 4, cursor: 3 });
-        expect(tab.tabChats()).toEqual({ 'g:g2': '3' });
         lastStream().send({ type: 'tags-changed' });
         /** @type {any[]} */
         const got = [];
@@ -303,7 +295,7 @@ describe('tabs sharing a token without Web Locks', () => {
         await tick();
         await tick();
         expect(channels[0].posted.length).toBe(1);
-        expect(forks).toEqual([{ from: 's9', length: 2, cursor: 2, chats: [] }]);
+        expect(forks).toEqual([{ from: 's9', length: 2, cursor: 2 }]);
         expect(tab.tabToken()).not.toBe('tok-9tok-9');
         expect(tab.tabSession()).toBe('fork-of-s9');
         expect(lastStream().url.searchParams.get('session')).toBe('fork-of-s9');

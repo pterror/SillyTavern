@@ -4,7 +4,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: node scripts/convert-recent-history.mjs --data-root <data folder>\nRun it with the server stopped (the store has no lock against a second process), before the server runs this engine. It builds recent history from the moves each session kept; run again, it builds the same. A store it has converted is marked and skipped after.';
+const USAGE = 'Usage: node scripts/convert-recent-history.mjs --data-root <data folder>\nRun it with the server stopped (the store has no lock against a second process), before the server runs this engine. It builds recent history from the moves each tab kept, and lists each bookmark; run again, it builds the same. A store it has converted is marked and skipped after.';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--data-root');
@@ -49,4 +49,4 @@ for (const handle of users) {
     fs.writeFileSync(marker, '');
 }
 
-console.log(`Users: ${users.length} (${skipped} already converted). Steps of ${STEP} moves: ${steps}.`);
+console.log(`Users: ${users.length} (${skipped} already converted). Steps of ${STEP} moves or bookmarks: ${steps}.`);

@@ -1,5 +1,5 @@
 import { DiffMatchPatch, DOMPurify, localforage } from '../lib.js';
-import { getCurrentChatId, messageIdOf, reloadCurrentChat } from '../script.js';
+import { getSelectionState, messageIdOf, reloadCurrentChat } from '../script.js';
 import { chat } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { event_types, eventSource } from './events.js';
@@ -349,7 +349,7 @@ export function initItemizedPrompts() {
     registerDebugFunction('clearPrompts', 'Delete itemized prompts', 'Deletes every stored prompt breakdown.', async () => {
         await clearItemizedPrompts();
         toastr.info('Itemized prompts deleted.');
-        if (getCurrentChatId()) {
+        if (getSelectionState().type !== 'none') {
             await reloadCurrentChat();
         }
     });

@@ -214,11 +214,7 @@ describe('group hash cache hits', () => {
         const file = await readGroupFile(created.id);
         expect(cachedGroupRecord(created.id).group).toEqual(batched);
         expect(batched).toMatchObject({ ...file, id: created.id, fav: true, tag_ids: ['tag-a'] });
-        expect(file.chat_id).toBeUndefined();
-        expect(file.chats).toBeUndefined();
-        expect(typeof batched.chat_id).toBe('string');
-        expect(Array.isArray(batched.chats)).toBe(true);
-        expect(groupContentFingerprint(batched)).toEqual(groupContentFingerprint({ ...file, chat_id: batched.chat_id, chats: batched.chats }));
+        expect(groupContentFingerprint(batched)).toEqual(groupContentFingerprint(file));
     }, 30000);
 });
 
@@ -234,7 +230,7 @@ function changedValue(value) {
 describe('group hash cache misses', () => {
     const FIELDS = [
         'name', 'members', 'allow_self_responses', 'activation_strategy', 'generation_mode', 'disabled_members',
-        'fav', 'chat_id', 'chats', 'auto_mode_delay', 'generation_mode_join_prefix', 'generation_mode_join_suffix',
+        'fav', 'auto_mode_delay', 'generation_mode_join_prefix', 'generation_mode_join_suffix',
     ];
 
     test('lists every non-identity group field in FIELDS', async () => {

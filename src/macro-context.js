@@ -4,7 +4,6 @@ import { recordStored } from './stored-messages.js';
 
 /**
  * @typedef {object} PageMacroContext
- * @property {string} [chatId]
  * @property {string} [input]
  * @property {number|null} [firstDisplayedMessageId]
  * @property {boolean} [isMobile]
@@ -37,7 +36,6 @@ export function readPageMacroContext(body) {
     if (!body || typeof body !== 'object') return {};
     const sentContext = /** @type {Record<string, any>} */ (body);
     return {
-        ...(typeof sentContext.chatId === 'string' ? { chatId: sentContext.chatId } : {}),
         ...(typeof sentContext.input === 'string' ? { input: sentContext.input } : {}),
         ...(typeof sentContext.firstDisplayedMessageId === 'number' ? { firstDisplayedMessageId: sentContext.firstDisplayedMessageId } : {}),
         ...(typeof sentContext.isMobile === 'boolean' ? { isMobile: sentContext.isMobile } : {}),
@@ -64,7 +62,6 @@ export function generationMacroContext({ powerUser, extensionSettings, mainApi, 
     extensionSettings.variables.global ??= {};
     return {
         globalVariables: extensionSettings.variables.global,
-        chatId: pageContext.chatId,
         mainApi,
         maxContextTokens: maxContext,
         maxResponseTokens: maxResponse,

@@ -52,8 +52,8 @@ async function seedReply(page, avatar) {
             ] }),
         });
         if (!response.ok) throw new Error(`append failed: ${response.status}`);
-        const { openCharacterChat, getCurrentChatId } = await import('/script.js');
-        await openCharacterChat(getCurrentChatId());
+        const { reloadCurrentChat } = await import('/script.js');
+        await reloadCurrentChat();
     }, avatar);
     await expect(page.locator('#chat .mes')).toHaveCount(3);
 }

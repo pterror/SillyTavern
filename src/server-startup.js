@@ -39,7 +39,6 @@ import { router as koboldRouter } from './endpoints/backends/kobold.js';
 import { router as textCompletionsRouter } from './endpoints/backends/text-completions.js';
 import { router as generationRouter } from './endpoints/generation.js';
 import { router as dataMaidRouter } from './endpoints/data-maid.js';
-import { router as backupsRouter } from './endpoints/backups.js';
 import { readingPerRequest } from './user-stores.js';
 
 /**
@@ -112,7 +111,6 @@ export function setupPrivateEndpoints(app) {
     app.post('/api/backends/chat-completions/status', rememberModelLists);
     app.use('/api/backends/chat-completions', chatCompletionsRouter);
     app.use('/api/data-maid', dataMaidRouter);
-    app.use('/api/backups', backupsRouter);
 }
 
 /**

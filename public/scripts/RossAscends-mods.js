@@ -19,7 +19,6 @@ import {
     readSavedPanelOpenStates,
     isSwipingAllowed,
     cardToGreetingsModel,
-    getCurrentChatId,
     canEditMessage,
     editMessage,
     messageIdOf,
@@ -246,7 +245,7 @@ function knownCardCounts() {
     if (menu_type === 'create') return null;
     const avatar = String($('#avatar_url_pole').val() ?? '');
     if (editedCardCounts?.avatar === avatar) return editedCardCounts;
-    const opened = chatOpenPart('card_token_counts', getCurrentChatId());
+    const opened = chatOpenPart('card_token_counts');
     const part = savedCardCounts?.avatar === avatar ? savedCardCounts : (opened?.avatar === avatar ? opened : null);
     if (!part) return null;
     const card = charactersStore.get(avatar);

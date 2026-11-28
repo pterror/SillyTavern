@@ -120,8 +120,6 @@ describe('non-digit group ids', () => {
 
         const newChat = await post('/api/chats/new', { group_id: 'legacy-group' }, withTab);
         expect(newChat.status).toBe(200);
-        const listed = await post('/api/groups/batch', { ids: ['legacy-group'] }, withTab);
-        expect(listed.body[0].chats).toContain(newChat.body.chat_id);
 
         const batch = await post('/api/groups/batch', { ids: ['legacy-group'] });
         expect(batch.status).toBe(200);
@@ -154,7 +152,6 @@ describe('numeric group ids', () => {
 
         const newChat = await post('/api/chats/new', { group_id: created.id }, withTab);
         expect(newChat.status).toBe(200);
-        expect((await post('/api/groups/batch', { ids: [id] }, withTab)).body[0].chats).toContain(newChat.body.chat_id);
 
         const batch = await post('/api/groups/batch', { ids: [id] });
         expect(batch.status).toBe(200);

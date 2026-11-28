@@ -398,24 +398,6 @@ pub fn history_step(view: &View, s: u64, back: bool) -> Result<Js, StoreError> {
     })
 }
 
-pub fn current_chat(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {
-    Ok(sessions::current_chat(view, s, tree)?.map_or(Js::Null, Js::Big))
-}
-
-pub fn current_chats(
-    view: &View,
-    s: u64,
-    after: Option<u64>,
-    limit: usize,
-) -> Result<Js, StoreError> {
-    Ok(Js::Arr(
-        sessions::current_chats(view, s, after, limit)?
-            .into_iter()
-            .map(|(t, b)| Js::Obj(vec![("tree", Js::Big(t)), ("bookmark", opt_big(b))]))
-            .collect(),
-    ))
-}
-
 pub fn greeting_choice(view: &View, s: u64, tree: u64, card: Option<u64>) -> Result<Js, StoreError> {
     Ok(sessions::greeting_choice(view, s, tree, card)?.map_or(Js::Null, |i| Js::Num(i as f64)))
 }
@@ -720,25 +702,6 @@ pub fn draft(view: &View, o: super::drafts::Owner) -> Result<Js, StoreError> {
     Ok(super::drafts::draft(view, o)?.map_or(Js::Null, Js::Text))
 }
 
-pub fn conversation_name(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {
-    Ok(sessions::convo_name(view, s, tree)?.map_or(Js::Null, Js::Text))
-}
-
-pub fn chats_named(view: &View, name: &[u8], limit: usize) -> Result<Js, StoreError> {
-    Ok(Js::Arr(
-        chat::chats_named(view, name, limit)?
-            .into_iter()
-            .map(|(tree, which, holder)| {
-                Js::Obj(vec![
-                    ("tree", Js::Big(tree)),
-                    ("bookmark", if which == 0 { Js::Big(holder) } else { Js::Null }),
-                    ("session", if which == 1 { Js::Big(holder) } else { Js::Null }),
-                ])
-            })
-            .collect(),
-    ))
-}
-
 pub fn bookmarks_named(view: &View, tree: u64, name: &[u8]) -> Result<Js, StoreError> {
     Ok(Js::Arr(
         chat::bookmarks_named(view, tree, name)?
@@ -746,6 +709,24 @@ pub fn bookmarks_named(view: &View, tree: u64, name: &[u8]) -> Result<Js, StoreE
             .map(Js::Big)
             .collect(),
     ))
+}
+
+/// The first message of the part of the line ending at `at` that only that line holds: going up from `at`, it stops
+/// below a message with another reply, a bookmark, or a tip of its own.
+pub fn line_start(view: &View, at: u64) -> Result<Js, StoreError> {
+    use super::order::{self, List};
+    chat::require_message(view, at)?;
+    let mut cur = at;
+    while let Some((_, Some(p))) = chat::message_entry(view, cur)? {
+        if order::count(view, List::children(p))? > 1
+            || !chat::bookmarks_at(view, p)?.is_empty()
+            || super::recent_history::is_tip(view, p)?
+        {
+            break;
+        }
+        cur = p;
+    }
+    Ok(Js::Big(cur))
 }
 
 pub fn branch_end(
@@ -999,74 +980,53 @@ pub fn local_import_paths(
     ))
 }
 
-fn convo_js(view: &View, c: sessions::Convo) -> Result<Option<Vec<(&'static str, Js)>>, StoreError> {
-    Ok(match c {
-        sessions::Convo::Bookmark(b) => chat::bookmark_tree(view, b)?.map(|t| {
-            vec![("bookmark", Js::Big(b)), ("session", Js::Null), ("tree", Js::Big(t))]
-        }),
-        sessions::Convo::Session(s, t) => Some(vec![
-            ("bookmark", Js::Null),
-            ("session", Js::Big(s)),
-            ("tree", Js::Big(t)),
-        ]),
-    })
-}
-
 pub fn recent_history(
     view: &View,
-    chat: Option<sessions::Convo>,
+    tree: Option<u64>,
     before: Option<&[u8]>,
     limit: usize,
 ) -> Result<Js, StoreError> {
     let mut out = Vec::new();
-    for (cursor, e) in super::recent_history::entries(view, chat, before, limit)? {
-        let (c, fields) = match e {
-            super::recent_history::Entry::At { chat, at, activity } => (
-                chat,
-                vec![
-                    ("kind", Js::Text(b"at".to_vec())),
-                    ("message", Js::Big(at)),
-                    ("activity", Js::Big(activity)),
-                    ("split", Js::Null),
-                    ("leaves", Js::Num(0.0)),
-                ],
-            ),
+    for (cursor, e) in super::recent_history::entries(view, tree, before, limit)? {
+        out.push(Js::Obj(match e {
+            super::recent_history::Entry::At { tree, at, activity } => vec![
+                ("tree", Js::Big(tree)),
+                ("cursor", Js::Bytes(cursor)),
+                ("kind", Js::Text(b"at".to_vec())),
+                ("message", Js::Big(at)),
+                ("activity", Js::Big(activity)),
+                ("split", Js::Null),
+                ("leaves", Js::Num(0.0)),
+            ],
             super::recent_history::Entry::Group {
-                chat,
+                tree,
                 split,
                 latest,
                 activity,
                 leaves,
-            } => (
-                chat,
-                vec![
-                    ("kind", Js::Text(b"group".to_vec())),
-                    ("message", Js::Big(latest)),
-                    ("activity", Js::Big(activity)),
-                    ("split", opt_big(split)),
-                    ("leaves", Js::Num(leaves as f64)),
-                ],
-            ),
-        };
-        let Some(mut obj) = convo_js(view, c)? else {
-            continue;
-        };
-        obj.push(("cursor", Js::Bytes(cursor)));
-        obj.extend(fields);
-        out.push(Js::Obj(obj));
+            } => vec![
+                ("tree", Js::Big(tree)),
+                ("cursor", Js::Bytes(cursor)),
+                ("kind", Js::Text(b"group".to_vec())),
+                ("message", Js::Big(latest)),
+                ("activity", Js::Big(activity)),
+                ("split", opt_big(split)),
+                ("leaves", Js::Num(leaves as f64)),
+            ],
+        }));
     }
     Ok(Js::Arr(out))
 }
 
 pub fn history_leaves(
     view: &View,
-    chat: sessions::Convo,
+    tree: u64,
     split: Option<u64>,
     before: Option<&[u8]>,
     limit: usize,
 ) -> Result<Js, StoreError> {
     Ok(Js::Arr(
-        super::recent_history::group_leaves(view, chat, split, before, limit)?
+        super::recent_history::group_leaves(view, tree, split, before, limit)?
             .into_iter()
             .map(|(cursor, m, activity)| {
                 Js::Obj(vec![

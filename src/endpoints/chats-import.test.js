@@ -73,10 +73,19 @@ async function bookmarksOf(owner) {
     const out = [];
     for (let after; ;) {
         const page = await user.store.chats.bookmarks({ tree, after, limit: 500 });
-        for (const b of page.rows) out.push({ id: await user.store.chats.bookmarkChatId(tree, b.id), name: b.name, messages: (await user.store.chats.load({ tree, at: b.at }))?.messages ?? [] });
+        for (const b of page.rows) out.push({ name: b.name, at: b.at });
         if (!page.more) return out;
         after = page.rows[page.rows.length - 1].id;
     }
+}
+
+/**
+ * @param {{ avatar?: string, group?: string }} owner
+ */
+async function linesOf(owner) {
+    const tree = await treeOf(user.store, owner);
+    const rows = (await user.store.chats.chatList({ tree, limit: 500 })).rows;
+    return Promise.all(rows.map(async r => ({ at: r.at, messages: (await user.store.chats.load({ tree, at: r.at }))?.messages ?? [] })));
 }
 
 function upload(text) {
@@ -96,8 +105,9 @@ test('stores an imported chat in the tree without a chat file', async () => {
     const { status, data } = await postJson('/api/chats/import', { avatar_url: 'nia.png', file_type: 'jsonl', character_name: 'Nia', user_name: 'User' }, { 'X-Test-Upload': file['X-Test-Upload'] });
     assert.equal(status, 200);
     assert.equal(data.res, true);
-    const id = data.fileNames[0].replace(/\.jsonl$/, '');
-    assert.deepEqual((await bookmarksOf({ avatar: 'nia.png' })).find(b => b.id === id)?.messages.map(m => m.mes), ['Imported hello.']);
+    const [end] = data.node_ids;
+    assert.deepEqual((await linesOf({ avatar: 'nia.png' })).find(l => l.at === end)?.messages.map(m => m.mes), ['Imported hello.'], 'its line is listed');
+    assert.deepEqual(await bookmarksOf({ avatar: 'nia.png' }), [], 'no bookmark is made');
     assert.equal(fs.existsSync(path.join(directories.chats, 'nia')), false, 'no chat folder or file');
     assert.equal(fs.existsSync(path.join(directories.uploads, file.name)), false, 'the upload is removed');
 });

@@ -2,7 +2,6 @@ import { DOMPurify } from '../lib.js';
 import {
     addCopyToCodeBlocks,
     appendMediaToMessage,
-    getCurrentChatId,
     getCurrentCharacter,
     getSelectionState,
     name2,
@@ -298,8 +297,7 @@ async function onFileAttach(fileList) {
     $('#file_form').removeClass('displayNone');
 
     // Reset form on chat change (if not on a welcome screen)
-    const currentChatId = getCurrentChatId();
-    if (currentChatId) {
+    if (getSelectionState().type !== 'none') {
         eventSource.once(event_types.CHAT_CHANGED, () => {
             $('#file_form').trigger('reset');
         });

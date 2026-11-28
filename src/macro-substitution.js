@@ -51,7 +51,6 @@ import { parseTimestamp } from './timestamps.js';
  * @property {ChatMessage[]} [chat]
  * @property {object} [chatMetadata]
  * @property {object} [globalVariables]
- * @property {string} [chatId]
  * @property {string} [currentInput]
  * @property {number|null} [firstDisplayedMessageId]
  * @property {string[]} [bannedWordsSink]
@@ -152,7 +151,6 @@ export function buildEnv(content, context) {
         state: {
             chat: context.chat,
             chatMetadata,
-            chatId: context.chatId,
             variables: {
                 local: createVariableScope(() => (localVariables.variables ??= {})),
                 global: createVariableScope(() => globalVariables),

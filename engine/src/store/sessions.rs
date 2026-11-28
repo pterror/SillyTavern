@@ -480,7 +480,6 @@ pub fn convo_active(view: &View, out: &mut Out, c: Convo, pos: u64) -> Result<()
 }
 
 pub fn convo_deleted(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError> {
-    super::recent_history::chat_deleted(view, out, c)?;
     let at = convo_at_key(c);
     if let Some([old]) = get_vals::<1>(view, &at)? {
         out.del(convo_order_key(old, c));
@@ -1459,7 +1458,7 @@ pub fn message_deleted(
         Some(p) => Some(p),
         None => newest_root_but(view, tree, m)?,
     };
-    super::recent_history::message_deleted(view, out, m, parent, to)?;
+    super::recent_history::message_deleted(view, out, tree, m, parent, to)?;
     let sp = key::id(SESSIONS_AT, m);
     for (k, _) in view.scan(&sp, &key::prefix_end(&sp), usize::MAX)? {
         let mut at = sp.len();

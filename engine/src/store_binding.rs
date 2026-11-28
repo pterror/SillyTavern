@@ -417,17 +417,6 @@ fn opt_buffer(o: &Object, name: &str) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// A chat: `bookmark`, or `session` and `tree`; none when it names neither.
-fn opt_convo(o: &Object) -> Result<Option<crate::store::sessions::Convo>> {
-    use crate::store::sessions::Convo;
-    match (opt_integer(o, "bookmark")?, opt_integer(o, "session")?, opt_integer(o, "tree")?) {
-        (Some(b), None, _) => Ok(Some(Convo::Bookmark(b))),
-        (None, Some(s), Some(t)) => Ok(Some(Convo::Session(s, t))),
-        (None, None, _) => Ok(None),
-        _ => Err(invalid("a chat is a bookmark, or a session and a tree".into())),
-    }
-}
-
 fn byte_list(o: &Object, name: &str) -> Result<Vec<Vec<u8>>> {
     let list: Vec<Unknown> = o
         .get(name)?
@@ -2009,24 +1998,26 @@ impl Snapshot {
         })
     }
 
+    /// A tree's list (`recent_history::listed`), searched: `hits` the rows that match, `scanned` those whose messages'
+    /// text matches past the index; a row's `key` is its place in the list, `next` the row to go on after.
     #[napi(
         ts_args_type = "query: object",
-        ts_return_type = "Promise<{ hits: { bookmark: bigint | null, session: bigint | null, at: bigint | null, key: [bigint, bigint] }[], scanned: { bookmark: bigint | null, session: bigint | null, at: bigint | null, key: [bigint, bigint] }[], more: boolean, next?: [bigint, bigint], exact: boolean, scan?: bigint }>"
+        ts_return_type = "Promise<{ hits: { kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[], scanned: { kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[], more: boolean, next?: [bigint, bigint, bigint], exact: boolean, scan?: bigint }>"
     )]
     pub fn chat_search_list<'env>(&self, env: &'env Env, query: Object) -> Result<Object<'env>> {
         use crate::store::chat_query::Js;
         use crate::store::chat_search::{self, ListScan, ListStart, SCAN_BYTES};
+        use crate::store::recent_history::{Entry, Listed};
         let tree = req_integer(&query, "tree")?;
         let limit = req_integer(&query, "limit")? as usize;
-        let session = opt_integer(&query, "session")?;
         let after = match query.get::<Vec<Unknown>>("after")? {
             None => None,
-            Some(pair) => {
-                let mut it = pair.into_iter();
-                let (Some(tk), Some(b), None) = (it.next(), it.next(), it.next()) else {
-                    return Err(invalid("after is [timeKey, bookmark]".into()));
+            Some(key) => {
+                let mut it = key.into_iter();
+                let (Some(a), Some(k), Some(x), None) = (it.next(), it.next(), it.next(), it.next()) else {
+                    return Err(invalid("after is a row's key".into()));
                 };
-                Some((integer("after", tk)?, integer("after", b)?))
+                Some((integer("after", a)?, integer("after", k)?, integer("after", x)?))
             }
         };
         let clauses = clauses_from_js(&query, Scope::LIBRARY)?;
@@ -2041,18 +2032,28 @@ impl Snapshot {
             Some(m) => ListStart::ScanBelow(m),
             None => ListStart::Items { after },
         };
+        let key_js = |(a, k, x): (u64, u64, u64)| Js::Arr(vec![Js::Big(a), Js::Big(k), Js::Big(x)]);
         self.reading(env, move |s| {
-            let p = s.chat_search_list(tree, &clauses, session, start, limit, scan)?;
+            let p = s.chat_search_list(tree, &clauses, start, limit, scan)?;
             let items = |items: Vec<chat_search::Item>| {
                 Js::Arr(
                     items
                         .into_iter()
                         .map(|h| {
+                            let (kind, split, leaves): (&[u8], Js, f64) = match h.listed {
+                                Listed::Tip(Entry::At { .. }) => (b"at", Js::Null, 0.0),
+                                Listed::Tip(Entry::Group { split, leaves, .. }) => {
+                                    (b"group", split.map_or(Js::Null, Js::Big), leaves as f64)
+                                }
+                                Listed::Bookmark { .. } => (b"bookmark", Js::Null, 0.0),
+                            };
                             Js::Obj(vec![
+                                ("kind", Js::Text(kind.to_vec())),
+                                ("message", h.at().map_or(Js::Null, Js::Big)),
+                                ("split", split),
+                                ("leaves", Js::Num(leaves)),
                                 ("bookmark", h.bookmark.map_or(Js::Null, Js::Big)),
-                                ("session", h.session.map_or(Js::Null, Js::Big)),
-                                ("at", h.at.map_or(Js::Null, Js::Big)),
-                                ("key", Js::Arr(vec![Js::Big(h.key.0), Js::Big(h.key.1)])),
+                                ("key", key_js(h.listed.key())),
                             ])
                         })
                         .collect(),
@@ -2067,8 +2068,8 @@ impl Snapshot {
             if let Some(c) = p.scan {
                 o.push(("scan", Js::Big(c)));
             }
-            if let Some((tk, b)) = p.next {
-                o.push(("next", Js::Arr(vec![Js::Big(tk), Js::Big(b)])));
+            if let Some(k) = p.next {
+                o.push(("next", key_js(k)));
             }
             Ok(JsTree(Js::Obj(o)))
         })
@@ -2664,6 +2665,10 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 .map(JsTree)
             })
         }
+        "lineStart" => {
+            let at = req_integer(a, "at")?;
+            Box::new(move |s| s.chat_query(|v| cr::line_start(v, at)).map(JsTree))
+        }
         "rootGroup" => {
             let tree = req_integer(a, "tree")?;
             let group = req_integer(a, "group")?;
@@ -2746,34 +2751,6 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let ses = req_integer(a, "session")?;
             let back: bool = a.get("back")?.unwrap_or(false);
             Box::new(move |s| s.chat_query(|v| cr::history_step(v, ses, back)).map(JsTree))
-        }
-        "currentChat" => {
-            let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_query(|v| cr::current_chat(v, ses, tree)).map(JsTree))
-        }
-        "conversationName" => {
-            let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_query(|v| cr::conversation_name(v, ses, tree)).map(JsTree))
-        }
-        "chatsNamed" => {
-            let name = string(
-                "name",
-                a.get::<Unknown>("name")?
-                    .ok_or_else(|| invalid("chatsNamed needs a name".into()))?,
-            )?;
-            let limit = limit(a)?;
-            Box::new(move |s| s.chat_query(|v| cr::chats_named(v, &name, limit)).map(JsTree))
-        }
-        "currentChats" => {
-            let (ses, after, limit) = (
-                req_integer(a, "session")?,
-                opt_integer(a, "after")?,
-                limit(a)?,
-            );
-            Box::new(move |s| {
-                s.chat_query(|v| cr::current_chats(v, ses, after, limit))
-                    .map(JsTree)
-            })
         }
         "draft" => {
             use crate::store::drafts::Owner;
@@ -3026,17 +3003,17 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             })
         }
         "recentHistory" => {
-            let (chat, before, limit) = (opt_convo(a)?, opt_buffer(a, "before")?, limit(a)?);
+            let (tree, before, limit) = (opt_integer(a, "tree")?, opt_buffer(a, "before")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_query(|v| cr::recent_history(v, chat, before.as_deref(), limit))
+                s.chat_query(|v| cr::recent_history(v, tree, before.as_deref(), limit))
                     .map(JsTree)
             })
         }
         "historyLeaves" => {
-            let chat = opt_convo(a)?.ok_or_else(|| invalid("historyLeaves needs a chat".into()))?;
+            let tree = req_integer(a, "tree")?;
             let (split, before, limit) = (opt_integer(a, "split")?, opt_buffer(a, "before")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_query(|v| cr::history_leaves(v, chat, split, before.as_deref(), limit))
+                s.chat_query(|v| cr::history_leaves(v, tree, split, before.as_deref(), limit))
                     .map(JsTree)
             })
         }

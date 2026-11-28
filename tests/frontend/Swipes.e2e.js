@@ -773,12 +773,12 @@ test.describe('swipe list on a phone', () => {
             const response = await fetch('/api/chats/import', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
             return response.json();
         }, avatar);
-        expect(opened.fileNames).toHaveLength(1);
+        expect(opened.node_ids).toHaveLength(1);
         await openCharacter(page, avatar, { switchMenu: false });
-        await page.evaluate(async (file) => {
-            const { openCharacterChat } = await import('/script.js');
-            await openCharacterChat(file.replace(/\.jsonl$/, ''));
-        }, opened.fileNames[0]);
+        await page.evaluate(async ({ avatar, end }) => {
+            const { openChatAt } = await import('/script.js');
+            await openChatAt({ avatar_url: avatar }, end);
+        }, { avatar, end: opened.node_ids[0] });
         await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toContainText('/3000', { timeout: 60000 });
         const open = await timeOpen(page, 3000);
         await page.keyboard.press('Escape');

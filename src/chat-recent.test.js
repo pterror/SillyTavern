@@ -7,7 +7,7 @@ import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
-const { ChatEngine, chatNameAt, sessionTime } = await import('./chat-engine.js');
+const { ChatEngine } = await import('./chat-engine.js');
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-recent-test-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -24,62 +24,40 @@ const msg = (/** @type {string} */ mes) => ({ name: 'Someone', is_user: false, i
 
 let n = 0;
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: orders recent chats by last meaningful activity`, async () => {
+    test(`${kind}: lists every tree's tips and its tree's bookmarks, the latest first`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, people);
         let clock = 1_760_090_000_000;
         chats.now = () => (clock += 1000);
         const send = async (/** @type {bigint} */ tree, /** @type {string | null} */ after, /** @type {string} */ text, actor = a) =>
             (await chats.appendMessages({ tree, treeSpeaker: cast[Number(tree) - 1], after, contents: [msg(text)], actor })).node_ids[0];
-        const ids = async (/** @type {object} */ page) => (await chats.recentConversations(page)).rows.map((/** @type {any} */ r) => r.id);
+        const recent = async (/** @type {any} */ page) => (await chats.recentRows(page)).rows.map(r => [r.tree, r.last_mes, r.name]);
 
-        assert.deepEqual(await ids({ limit: 10 }), []);
+        assert.deepEqual(await recent({ limit: 10 }), []);
 
         const one = await send(1n, null, 'one');
         const two = await send(2n, null, 'two', b);
         await send(3n, null, 'three');
-        const s = (/** @type {any} */ actor, /** @type {bigint} */ tree) => chatNameAt({ group: false, name: `Char${tree}` }, /** @type {number} */ (sessionTime(actor.session)));
-        assert.deepEqual(await ids({ limit: 10 }), [s(a, 3n), s(b, 2n), s(a, 1n)]);
+        assert.deepEqual(await recent({ limit: 10 }), [[3n, 'three', null], [2n, 'two', null], [1n, 'one', null]]);
 
-        const [top] = (await chats.recentConversations({ limit: 1 })).rows;
-        assert.equal(top.name, null);
-        assert.equal(top.tree, 3n);
-        assert.equal(top.last_mes, 'three');
-        assert.equal(top.message_count, 1);
-        const stored = (await chats.stored(await chats.messageIds([top.at]))).values().next().value;
-        assert.equal(top.last_activity, stored.time);
+        const first = await chats.recentRows({ limit: 2 });
+        const rest = await chats.recentRows({ limit: 2, before: first.next });
+        assert.deepEqual([...first.rows, ...rest.rows].map(r => r.last_mes), ['three', 'two', 'one']);
+        assert.equal(rest.next, null);
 
-        const first = await chats.recentConversations({ limit: 2 });
-        assert.equal(first.more, true);
-        const rest = await chats.recentConversations({ limit: 2, before: first.rows[1].position });
-        assert.deepEqual([first.rows, rest.rows].flat().map((/** @type {any} */ r) => r.id), [s(a, 3n), s(b, 2n), s(a, 1n)]);
-        assert.equal(rest.more, false);
+        await send(2n, two, 'two-reply', a);
+        assert.deepEqual(await recent({ limit: 10 }), [[2n, 'two-reply', null], [3n, 'three', null], [2n, 'two', null], [1n, 'one', null]], 'another tab\'s place in a tree stays listed at its own activity');
 
         const made = /** @type {any} */ (await chats.createBookmark({ tree: 1n, node_id: one, name: 'Mark', actor: a }));
-        assert.deepEqual(await ids({ limit: 10 }), [s(a, 1n), s(a, 3n), s(b, 2n)]);
-
-        await chats.setCurrentChat({ tree: 1n, bookmark: String(made.bookmark), actor: a });
-        assert.deepEqual(await ids({ limit: 10 }), [s(a, 3n), s(b, 2n)]);
-
+        assert.deepEqual((await chats.recentRows({ limit: 10 })).rows.find(r => r.tree === 1n)?.name, 'Mark', 'a tip shows the bookmark at its message');
         const reply = await send(1n, one, 'one-reply');
-        const rows = (await chats.recentConversations({ limit: 10 })).rows;
-        assert.deepEqual(rows.map((/** @type {any} */ r) => r.id), ['Mark', s(a, 3n), s(b, 2n)]);
-        assert.equal(rows[0].name, 'Mark');
-        assert.equal(rows[0].at, reply);
-        assert.equal(rows[0].last_mes, 'one-reply');
-        assert.equal(rows[0].message_count, 2);
-        assert.equal(rows[1].name, null);
+        const list = (await chats.chatList({ tree: 1n, limit: 10 })).rows;
+        assert.deepEqual(list.map(r => [r.kind, r.last_mes, r.name]), [['at', 'one-reply', 'Mark']], 'the bookmark followed the reply; a bookmark a tip shows is that tip');
+        assert.equal(list[0].at, reply);
 
-        await chats.setCurrentChat({ tree: 1n, bookmark: String(made.bookmark), actor: b });
-        await send(2n, two, 'two-reply', b);
-        assert.deepEqual(await ids({ limit: 10 }), [s(b, 2n), 'Mark', s(a, 3n)]);
-        await send(1n, reply, 'one-again', b);
-        assert.deepEqual(await ids({ limit: 10 }), ['Mark', s(b, 2n), s(a, 3n)]);
-
+        await chats.goTo({ tree: 1n, node_id: null, actor: a });
+        assert.deepEqual((await chats.chatList({ tree: 1n, limit: 10 })).rows.map(r => [r.kind, r.last_mes]), [['group', 'one-reply']], 'starting over keeps the line listed');
         assert.deepEqual(await chats.changeBookmark({ tree: 1n, bookmark: String(made.bookmark), change: { delete: true } }), { ok: true });
-        assert.deepEqual(await ids({ limit: 10 }), [s(b, 2n), s(a, 3n)]);
-        assert.deepEqual(await chats.deleteSession(b.session), { ok: true });
-        assert.deepEqual(await ids({ limit: 10 }), [s(a, 3n)]);
         await store.close();
     });
 

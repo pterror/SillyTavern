@@ -10,7 +10,6 @@ import { settingsContextOf } from './settings-reads.js';
  * @property {string | null} [groupId]
  * @property {Record<string, any>} [metadata]
  * @property {string | null} at
- * @property {string} chatId
  * @property {() => Promise<Record<string, any> | null>} card
  */
 
@@ -23,7 +22,7 @@ async function openedCardCounts(request, opened, partRequest) {
     if (opened.avatar === null) return null;
     const card = await opened.card();
     if (!card) return null;
-    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, chatId: opened.chatId, sentPageContext: partRequest?.page_macro_context });
+    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, sentPageContext: partRequest?.page_macro_context });
 }
 
 /**

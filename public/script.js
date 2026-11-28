@@ -55,12 +55,11 @@ import {
     select_group_chats,
     regenerateGroup,
     group_generation_id,
-    getGroupChat,
     createNewGroupChat,
     getGroupAvatar,
-    deleteGroupChat,
-    renameGroupChat,
     importGroupChat,
+    openGroupById,
+    openGroupConversation,
     getGroupCharacterCardsLazy,
     showOpenedGroupChat,
     groupListsUi,
@@ -142,7 +141,6 @@ import {
     isElementInViewport,
     copyText,
     escapeHtml,
-    equalsIgnoreCaseAndAccents,
     importFromExternalUrl,
     clamp,
     shakeElement,
@@ -281,7 +279,7 @@ import {
     isComposedSlot,
     chatOpStoreComposed,
     followSameSwipe,
-    _setCurrentTarget,
+    _setChatIntegrity,
     setStoreRef,
     storeRefOf,
     adoptStored,
@@ -331,7 +329,6 @@ export {
     isReplyGenerating,
 };
 import { MacroEngine } from './scripts/macros/engine/MacroEngine.js';
-import { addChatBackupsBrowser } from './scripts/chat-backups.js';
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
 import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker, openSwipes } from './scripts/swipes.js';
 import { activationsOldPage, initLoreMarks, loreMarks, updateLoreMark } from './scripts/activations.js';
@@ -1031,28 +1028,38 @@ async function getClientVersion() {
     }
 }
 
-export function getCurrentChatId() {
-    const selection = getSelectionState();
-    if (selection.type === 'group') {
-        return groupsStore.get(selection.groupId)?.chat_id;
-    } else if (selection.type === 'character') {
-        return getCurrentCharacter()?.chat;
-    }
-}
-
 /**
  * @returns {import('./scripts/failed-sends.js').ChatOwner|null}
  */
 function getCurrentChatContext() {
     const selection = getSelectionState();
-    const chatId = getCurrentChatId() ?? '';
     if (selection.type === 'group') {
-        return { type: 'group', id: selection.groupId, chatId };
+        return { type: 'group', id: selection.groupId };
     }
     if (selection.type === 'character') {
-        return { type: 'character', id: selection.avatar, chatId };
+        return { type: 'character', id: selection.avatar };
     }
     return null;
+}
+
+/**
+ * The character or group whose chat is open, as requests name it.
+ * @returns {{ avatar_url: string } | { group_id: string } | null}
+ */
+export function openChatOwner() {
+    const selection = getSelectionState();
+    if (selection.type === 'group') return { group_id: selection.groupId };
+    if (selection.type === 'character') return { avatar_url: selection.avatar };
+    return null;
+}
+
+/**
+ * The stored message the open chat's line ends at.
+ * @returns {string|null}
+ */
+export function openLineEnd() {
+    const nodeId = chat.at(-1)?.node_id;
+    return isStoredNodeId(nodeId) ? nodeId : null;
 }
 
 
@@ -1108,7 +1115,6 @@ export const ANIMATION_DURATION_DEFAULT = 125;
 export let animation_duration = ANIMATION_DURATION_DEFAULT;
 let animation_easing = 'ease-in-out';
 let popup_type = '';
-let chat_file_for_del = '';
 export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
@@ -1285,8 +1291,8 @@ async function firstLoadInit() {
     initStandaloneMode();
     addDOMPurifyHooks();
     setMacroContextHeader(() => {
-        const { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageMacroContext();
-        return { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType, persona: user_avatar };
+        const { firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageMacroContext();
+        return { firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType, persona: user_avatar };
     });
     onMacroValuesChanged(textSettingsChanged);
     initMessageText({
@@ -1599,9 +1605,9 @@ export async function selectCharacterByAvatar(avatar, { switchMenu = true, toast
         let entity = charactersStore.get(avatar);
         if (!entity) {
             try {
-                opened = await requestChatOpen({ avatar_url: avatar, chat: null, make_current: false, fresh: false, with_character: true });
+                opened = await requestChatOpen({ avatar_url: avatar, with_character: true });
                 if (opened.character) {
-                    entity = charactersStore.get(avatar) ?? charactersStore.create({ ...opened.character, chat: opened.character.chat ? String(opened.character.chat) : '', shallow: false })?.entity;
+                    entity = charactersStore.get(avatar) ?? charactersStore.create({ ...opened.character, shallow: false })?.entity;
                 }
             } catch (error) {
                 if (error?.status !== 404) {
@@ -1635,85 +1641,141 @@ export async function selectCharacterByAvatar(avatar, { switchMenu = true, toast
 }
 
 
-async function delChat(chatfile) {
-    const name = chatfile.replace('.jsonl', '');
-    const avatar = getCurrentCharacter().avatar;
-    const isCurrent = name === getCurrentCharacter().chat;
+/**
+ * A row of the chat list (`/api/chats/search`, `/api/chats/recent`): the message its line ends at, or a bookmark.
+ * @typedef {{ node_id: string|null, bookmark?: string|null, kind?: 'at'|'group'|'bookmark', label?: string|null }} ChatListRow
+ */
+
+/**
+ * Deletes a row of the chat list (`/api/chats/delete`): what only its line holds, or a bookmark at a message no tip
+ * shows. When it is the open character's or group's, the chat opens again where the tab is.
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {ChatListRow} row
+ * @returns {Promise<boolean>}
+ */
+export async function deleteChatListRow(owner, row) {
+    const own = JSON.stringify(owner) === JSON.stringify(openChatOwner());
     const response = await fetch('/api/chats/delete', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
-            chatfile: chatfile,
-            avatar_url: avatar,
-            ...(isCurrent ? { open: true, ...chatOpenAsk({ avatar_url: avatar }) } : {}),
+            ...owner,
+            node_id: row.node_id ?? undefined,
+            bookmark: row.bookmark ?? undefined,
+            kind: row.kind,
+            ...(own ? { open: true, ...chatOpenAsk(owner) } : {}),
         }),
     });
-    if (response.ok !== true && isCurrent) chatOpenRejected({ avatar_url: avatar });
-    if (response.ok === true) {
-        const deletion = await response.json().catch(() => null);
-        if (isCurrent) {
+    if (!response.ok) {
+        if (own) chatOpenRejected(owner);
+        return false;
+    }
+    const deletion = await response.json().catch(() => null);
+    if (own) {
+        const opened = deletion?.opened ? takeOpenedChat(owner, deletion.opened) : null;
+        if ('group_id' in owner) {
+            await showOpenedGroupChat(owner.group_id, opened);
+        } else {
             setChatMetadata({});
             _resetMetadataSaveSnapshot();
             await clearChat({ clearData: true });
-            const opened = deletion?.opened ? takeOpenedChat({ avatar_url: avatar }, deletion.opened) : null;
             await openCharacterConversation({ opened });
         }
-        await eventSource.emit(event_types.CHAT_DELETED, name);
     }
+    await eventSource.emit(event_types.CHAT_DELETED, row.node_id);
+    return true;
 }
 
 /**
- * Deletes a character chat by its name.
- * @param {string} avatar The character's avatar
- * @param {string} fileName Name of the chat file to delete (without .jsonl extension)
- * @returns {Promise<void>} A promise that resolves when the chat is deleted.
+ * Names a row of the chat list: renames its bookmark, or bookmarks its message.
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {ChatListRow} row
+ * @param {string} name
+ * @returns {Promise<boolean>}
  */
-export async function deleteCharacterChatByName(avatar, fileName) {
-    const character = charactersStore.get(avatar);
-    if (!character) {
-        console.warn(`Character ${avatar} not found.`);
-        return;
-    }
-
-    const response = await fetch('/api/chats/delete', {
+export async function nameChatListRow(owner, row, name) {
+    const response = await fetch('/api/chats/rename', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({
-            chatfile: `${fileName}.jsonl`,
-            avatar_url: character.avatar,
-        }),
+        body: JSON.stringify({ ...owner, node_id: row.node_id ?? undefined, bookmark: row.bookmark ?? undefined, name: name.trim() }),
     });
-
-    if (!response.ok) {
-        console.error('Failed to delete chat for character.');
-        return;
-    }
-
-    await eventSource.emit(event_types.CHAT_DELETED, fileName);
+    if (!response.ok) return false;
+    await eventSource.emit(event_types.CHAT_RENAMED, { ...owner, node_id: row.node_id, name: name.trim() });
+    return true;
 }
 
-async function pointToFreshChat(replace = null) {
-    _setCurrentTarget('', null);
-    await openCharacterConversation({ fresh: true });
-    const firstMessageNodeId = chat[0]?.node_id;
-    const storedNodeId = isStoredNodeId(firstMessageNodeId) ? firstMessageNodeId : '';
-    let current = getCurrentChatId() ?? '';
+/**
+ * The tab goes to a message of a character's or group's tree (`ChatEngine.goTo`), and the chat shows the line it
+ * lands on.
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {string|null} nodeId null: the tree's opening
+ * @returns {Promise<boolean>} whether the chat shows it
+ */
+export async function openChatAt(owner, nodeId) {
+    if (nodeId !== null && JSON.stringify(owner) === JSON.stringify(openChatOwner())) return switchToNode(nodeId);
+    if ('group_id' in owner) {
+        if (String(selected_group) !== owner.group_id) {
+            if (nodeId === null) return openGroupById(owner.group_id).then(() => true);
+            const went = await fetch('/api/chats/message/select', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...owner, node_id: nodeId }) });
+            if (!went.ok) return false;
+            await openGroupById(owner.group_id);
+            return true;
+        }
+        await clearChat({ clearData: true });
+        await openGroupConversation(owner.group_id, { goTo: nodeId });
+        return true;
+    }
+    if (getCurrentCharacter()?.avatar !== owner.avatar_url) {
+        if (nodeId !== null) {
+            const went = await fetch('/api/chats/message/select', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...owner, node_id: nodeId }) });
+            if (!went.ok) return false;
+        }
+        return selectCharacterByAvatar(owner.avatar_url);
+    }
+    await clearChat({ clearData: true });
+    setChatMetadata({});
+    _resetMetadataSaveSnapshot();
+    await openCharacterConversation({ goTo: nodeId });
+    return true;
+}
+
+/**
+ * Draws the open character's chat as an action that opened it answered.
+ * @param {OpenedChat} opened the answer, taken on with takeOpenedChat()
+ */
+export async function showOpenedCharacterChat(opened) {
+    await clearChat({ clearData: true });
+    setChatMetadata({});
+    _resetMetadataSaveSnapshot();
+    await openCharacterConversation({ opened });
+}
+
+/**
+ * Starts the open character's chat over from its opening (`/api/chats/new`): nothing is created. With `deleteLine`,
+ * what only the line ending at that message holds is deleted first.
+ * @param {string|null} [deleteLine]
+ */
+async function pointToFreshChat(deleteLine = null) {
+    _setChatIntegrity(null);
+    const owner = { avatar_url: getCurrentCharacter().avatar };
+    /** @type {OpenedChat|null} */
+    let opened = null;
     try {
         const response = await fetch('/api/chats/new', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: getCurrentCharacter().avatar, chat: storedNodeId, ...(replace ? { replace } : {}) }),
+            body: JSON.stringify({ ...owner, ...(deleteLine ? { delete_line: deleteLine } : {}), ...chatOpenAsk(owner) }),
         });
         if (!response.ok) throw new Error(String(response.status));
         const newChat = await response.json();
-        if (typeof newChat.chat === 'string') current = newChat.chat;
-        arriveChatBox({ avatar_url: getCurrentCharacter().avatar }, newChat.draft);
-        for (const name of newChat.deleted ?? []) await eventSource.emit(event_types.CHAT_DELETED, name);
+        if (newChat.opened) opened = takeOpenedChat(owner, newChat.opened);
+        if (deleteLine) await eventSource.emit(event_types.CHAT_DELETED, deleteLine);
     } catch (error) {
+        chatOpenRejected(owner);
         console.error('Failed to start the new chat', error);
         toastr.error(t`Failed to save active chat.`);
     }
-    _setCurrentTarget(current, chat_metadata.integrity ?? null);
+    await openCharacterConversation({ opened });
 }
 
 export async function showMoreMessages(messagesToLoad = null) {
@@ -2096,15 +2158,15 @@ async function reloadCurrentChatUnsafe() {
 
     const selection = getSelectionState();
     if (selection.type === 'group') {
-        await getGroupChat(selection.groupId, true);
+        await openGroupConversation(selection.groupId, { reload: true });
     } else if (selection.type === 'character') {
-        await openCharacterConversation({ chat: getCurrentCharacter().chat || null });
+        await openCharacterConversation();
     } else {
         resetChatState();
         restoreNeutralChat();
         await getCharacters();
         await printMessages();
-        await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+        await eventSource.emit(event_types.CHAT_CHANGED);
     }
 
     refreshSwipeButtons();
@@ -5805,12 +5867,10 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 
 /**
  * @typedef {object} OpenedChat
- * @property {string} chat
  * @property {ChatMetadata} chat_metadata
  * @property {ChatMessage[]} messages
  * @property {import('./scripts/chat-store.js').FirstMessageSwipesResponse|null} first_message_swipes
  * @property {import('./scripts/chat-store.js').FirstMessageSwipesResponse|null} unstored_greetings
- * @property {string[]} [chats]
  * @property {number} [date_last_chat]
  * @property {Group} [group] The whole group, when the open asked `with_group`.
  * @property {Character} [character] The whole card, when the open asked `with_character`.
@@ -5828,7 +5888,8 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  */
 
 /**
- * @param {{ avatar_url?: string, group_id?: string, chat?: string|null, make_current?: boolean, fresh?: boolean, with_group?: boolean, with_character?: boolean }} body
+ * @param {{ avatar_url?: string, group_id?: string, go_to?: string|null, fresh?: boolean, with_group?: boolean, with_character?: boolean }} body
+ *   `go_to`: the tab goes to that message first (null: the tree's opening)
  * @returns {Promise<OpenedChat>}
  */
 export async function requestChatOpen(body) {
@@ -5891,7 +5952,7 @@ export function takeOpenedChat(body, openedChat) {
     arriveChatBox(chatBoxChatOf(body), openedChat.draft);
     if (openedChat.group) cacheGroup(openedChat.group);
     if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), openedChat.greeting_selected ?? null);
-    takeChatOpenParts(openedChat.chat, openedChat.parts);
+    takeChatOpenParts(openedChat.parts);
     takeViews(openedChat.ui_views);
     if (openedChat.nameStyles) setNameStyles(CHAT_NAME_STYLES, openedChat.nameStyles);
     takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, openedChat.macro_values);
@@ -5907,13 +5968,15 @@ export function takeOpenedChat(body, openedChat) {
 
 
 /**
- * @param {{ chat?: string|null, makeCurrent?: boolean, fresh?: boolean, opened?: OpenedChat|null }} [options]
+ * Opens the character's chat where the tab is; with `goTo`, after the tab goes to that message (null: the tree's
+ * opening).
+ * @param {{ goTo?: string|null, fresh?: boolean, opened?: OpenedChat|null }} [options]
  */
-async function openCharacterConversation({ chat: requested = null, makeCurrent = false, fresh = false, opened = null } = {}) {
+async function openCharacterConversation({ goTo, fresh = false, opened = null } = {}) {
     /** @type {OpenedChat|null} */
     let openedChat = opened;
     try {
-        openedChat ??= await requestChatOpen({ avatar_url: getCurrentCharacter().avatar, chat: requested, make_current: makeCurrent, fresh });
+        openedChat ??= await requestChatOpen({ avatar_url: getCurrentCharacter().avatar, ...(goTo === undefined ? {} : { go_to: goTo }), fresh });
     } catch (error) {
         console.error('Could not open the chat:', error);
         toastr.error(t`The chat could not be opened. Check the server connection and try again.`, t`Chat not opened`);
@@ -5922,7 +5985,6 @@ async function openCharacterConversation({ chat: requested = null, makeCurrent =
     }
 
     setChatMetadata(openedChat.chat_metadata ?? {});
-    _setCurrentTarget(openedChat.chat, chat_metadata.integrity ?? null);
     _resetMetadataSaveSnapshot();
     chat.splice(0, chat.length, ...openedChat.messages);
     chat.forEach(ensureMessageMediaIsArray);
@@ -5952,47 +6014,13 @@ async function getChatResult({ firstMessage = null } = {}) {
     await printMessages();
     select_selected_character(character.avatar);
 
-    await eventSource.emit(event_types.CHAT_CHANGED, (getCurrentChatId()));
+    await eventSource.emit(event_types.CHAT_CHANGED);
 
     if (chat.length === 1) {
         const chat_id = (chat.length - 1);
         await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, 'first_message');
         await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, 'first_message');
     }
-}
-
-/**
- * @param {string} avatar
- * @param {string} chat
- * @returns {Promise<{ chat: string } | false>}
- */
-async function saveActiveChat(avatar, chat) {
-    try {
-        const response = await fetch('/api/characters/chat', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar, chat }),
-        });
-        if (!response.ok) throw new Error(String(response.status));
-        /** @type {{ chat: string }} */
-        const savedChat = await response.json();
-        return savedChat;
-    } catch (error) {
-        console.error('Failed to save active chat', error);
-        toastr.error(t`Failed to save active chat.`);
-        return false;
-    }
-}
-
-/**
- * @param {string} file_name
- * @param {{ opened?: OpenedChat|null }} [options]
- */
-export async function openCharacterChat(file_name, { opened = null } = {}) {
-    await clearChat({ clearData: true });
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-    await openCharacterConversation({ chat: file_name, makeCurrent: true, opened });
 }
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
@@ -7073,15 +7101,9 @@ async function messageEditDone(div) {
 }
 
 /**
- * Fetches the metadata of all past chats related to a specific character based on its avatar URL.
- * The function sends a POST request to the server to retrieve all chats for the character. It then
- * processes the received data, sorts it by the file name, and returns the sorted data.
- *
+ * The rows of a character's chat list (`/api/characters/chats`): its tree's tips and bookmarks, the latest first.
  * @param {string|null} [avatar=null] - The character's avatar. When null or undefined, the current character.
- *
- * @returns {Promise<Array>} - An array containing metadata of all past chats of the character, sorted
- * in descending order by file name. Returns an empty array if the fetch request is unsuccessful or the
- * response is an object with an `error` property set to `true`.
+ * @returns {Promise<Array>} empty when the server can't answer
  */
 export async function getPastCharacterChats(avatar = null) {
     const character = charactersStore.get(avatar ?? this_avatar);
@@ -7102,8 +7124,7 @@ export async function getPastCharacterChats(avatar = null) {
         return [];
     }
 
-    const chats = Object.values(data);
-    return chats.sort((a, b) => a.file_name.localeCompare(b.file_name)).reverse();
+    return Array.isArray(data) ? data : [];
 }
 
 /**
@@ -7111,14 +7132,13 @@ export async function getPastCharacterChats(avatar = null) {
  */
 export function getCurrentChatDetails() {
     if (!getCurrentCharacter() && !selected_group) {
-        return { sessionName: '', group: null, characterName: '', avatarImgURL: '' };
+        return { group: null, characterName: '', avatarImgURL: '' };
     }
 
     const group = selected_group ? groupsStore.get(selected_group) : null;
-    const currentChat = selected_group ? group?.chat_id : getCurrentCharacter().chat;
     const displayName = selected_group ? group?.name : getCurrentCharacter().name;
     const avatarImg = selected_group ? group?.avatar_url : characterThumbnail(getCurrentCharacter());
-    return { sessionName: currentChat, group: group, characterName: displayName, avatarImgURL: avatarImg };
+    return { group: group, characterName: displayName, avatarImgURL: avatarImg };
 }
 
 /**
@@ -7126,21 +7146,20 @@ export function getCurrentChatDetails() {
  * The function first fetches the chats, processes them, and then displays them in
  * the HTML. It also has a built-in search functionality that allows filtering the
  * displayed chats based on a search query.
- * @param {string[]} hightlightNames - An array of chat names to highlight
+ * @param {(string|null)[]} highlighted - The messages whose rows to highlight
  */
-export async function displayPastChats(hightlightNames = []) {
+export async function displayPastChats(highlighted = []) {
     $('#select_chat_div').empty();
     $('#select_chat_search').val('').off('input');
 
     const chatDetails = getCurrentChatDetails();
-    const currentChat = chatDetails.sessionName;
-    const displayName = chatDetails.characterName;
+    const current = openLineEnd();
     const avatarImg = chatDetails.avatarImgURL;
 
-    await displayChats('', currentChat, displayName, avatarImg, selected_group, hightlightNames);
+    await displayChats('', current, avatarImg, selected_group, highlighted);
 
     const debouncedDisplay = debounce((searchQuery) => {
-        displayChats(searchQuery, currentChat, displayName, avatarImg, selected_group, []);
+        displayChats(searchQuery, current, avatarImg, selected_group, []);
     });
 
     // Define the search input listener
@@ -7153,14 +7172,19 @@ export async function displayPastChats(hightlightNames = []) {
         const textSearchElement = $('#select_chat_search');
         textSearchElement.trigger('click').trigger('focus').trigger('select');
     }, 200);
-
-    addChatBackupsBrowser();
 }
 
 const CHAT_PICKER_PAGE = 50;
 let chatPickerList = 0;
 
-async function displayChats(searchQuery, currentChat, displayName, avatarImg, selected_group, highlightNames) {
+/**
+ * @param {string} searchQuery
+ * @param {string|null} current the message the open chat's line ends at
+ * @param {string} avatarImg
+ * @param {string|null} selected_group
+ * @param {(string|null)[]} highlighted
+ */
+async function displayChats(searchQuery, current, avatarImg, selected_group, highlighted) {
     const list = ++chatPickerList;
     const $chatDiv = $('#select_chat_div');
     const $chatTemplate = $('#past_chat_template .select_chat_block_wrapper');
@@ -7169,7 +7193,7 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
     let cursor = null;
     /** @type {string|null} */
     let scanCursor = null;
-    const listedFileNames = new Set();
+    const listedRows = new Set();
     let reading = false;
     let ended = false;
 
@@ -7196,29 +7220,26 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             if (list !== chatPickerList) return;
             if (page.nameStyles) (cursor || scanCursor ? addNameStyles : setNameStyles)(CHATS_NAME_STYLES, page.nameStyles);
             for (const chat of page.results) {
-                if (listedFileNames.has(chat.file_name)) continue;
-                listedFileNames.add(chat.file_name);
-                const isSelected = currentChat === chat.file_name;
+                if (listedRows.has(chat.position)) continue;
+                listedRows.add(chat.position);
                 const template = $chatTemplate.clone();
-                template.find('.select_chat_block').attr('file_name', chat.file_name).attr('chat_label', chat.label ?? '');
-                if (chat.node_id) {
-                    template.find('.select_chat_block').attr('node_id', chat.node_id);
-                }
+                const block = template.find('.select_chat_block');
+                block.data('row', { node_id: chat.node_id, bookmark: chat.bookmark ?? null, kind: chat.kind, label: chat.label ?? null });
+                if (chat.node_id) block.attr('node_id', chat.node_id);
                 template.find('.avatar img').attr('src', avatarImg);
-                drawName(template.find('.select_chat_block_filename'), chat.thing, chat.label ?? chat.file_name);
-                template.find('.chat_file_size').text(chat.file_size ? `(${chat.file_size},` : '(');
+                drawName(template.find('.select_chat_block_filename'), chat.thing, chat.label ?? '');
+                template.find('.chat_file_size').text(chat.others ? (chat.split ? t`(+${chat.others} other tries from message ${chat.split.number},` : t`(+${chat.others} other tries from the start,`) : '(');
                 template.find('.chat_messages_num').text(`${chat.message_count} 💬)`);
                 template.find('.select_chat_block_mes').text(chat.preview_message);
-                template.find('.PastChat_cross').attr('file_name', chat.file_name);
                 template.find('.chat_messages_date').text(chat.last_mes ? timestampToMoment(chat.last_mes).format('lll') : '');
 
-                if (isSelected) {
-                    template.find('.select_chat_block').attr('highlight', String(true));
+                if (current !== null && current === chat.node_id) {
+                    block.attr('highlight', String(true));
                 }
 
                 $chatDiv.append(template);
 
-                if (Array.isArray(highlightNames) && highlightNames.includes(chat.file_name)) {
+                if (Array.isArray(highlighted) && chat.node_id !== null && highlighted.includes(chat.node_id)) {
                     const templateOffset = template.offset().top - template.parent().offset().top;
                     $chatDiv.scrollTop(templateOffset);
                     flashHighlight(template, debounce_timeout.extended);
@@ -7734,7 +7755,6 @@ export async function setCharacterSettingsOverrides() {
     }
 
     const metadata = chat_metadata;
-    const chatId = getCurrentChatId();
     const initial = {
         scenario: metadata.scenario || '', examples: metadata.mes_example || '', system_prompt: metadata.system_prompt || '',
     };
@@ -7744,7 +7764,7 @@ export async function setCharacterSettingsOverrides() {
         scope: () => scope, placeholder: placeholders[field], editorClass: expanded
             ? 'expanded_editor_text macro_preview_content mes_text' : 'text_box_editor macro_preview_content mes_text',
     }));
-    if (!changes || chat_metadata !== metadata || getCurrentChatId() !== chatId) return;
+    if (!changes || chat_metadata !== metadata) return;
     if (Object.keys(initial).every(key => initial[key] === changes[key])) return;
     metadata.scenario = changes.scenario;
     metadata.mes_example = changes.examples;
@@ -8078,10 +8098,11 @@ export async function importCharacterChat(formData, { refresh = true } = {}) {
         if (data.error) {
             toastr.error(typeof data.message === 'string' ? data.message : t`The chat could not be imported.`, t`Import failed`, { timeOut: 0, extendedTimeOut: 0 });
         }
-        if ((data.res || data.fileNames?.length) && refresh) {
-            await displayPastChats();
+        const imported = Array.isArray(data.node_ids) ? data.node_ids : [];
+        if (imported.length && refresh) {
+            await displayPastChats(imported);
         }
-        return data?.fileNames || [];
+        return imported;
     }
 
     return [];
@@ -10043,119 +10064,34 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         return;
     }
 
+    const deleteLine = deleteCurrentChat ? openLineEnd() : null;
     await clearChat({ clearData: true });
-
-    chat_file_for_del = getCurrentChatDetails()?.sessionName;
 
     if (deleteCurrentChat && !selected_group) {
         charactersStore.update(getCurrentCharacter().avatar, { date_last_chat: Date.now() });
     }
 
     if (selected_group) {
-        await createNewGroupChat(selected_group, { replace: deleteCurrentChat ? chat_file_for_del : null });
+        await createNewGroupChat(selected_group, { deleteLine });
     } else {
         setChatMetadata({});
         _resetMetadataSaveSnapshot();
-        await pointToFreshChat(deleteCurrentChat ? chat_file_for_del : null);
+        await pointToFreshChat(deleteLine);
     }
 }
 
 /**
- * Renames a group or character chat.
- * @param {object} param Parameters for renaming chat
- * @param {string} [param.characterAvatar] Character avatar (identity) to rename chat for
- * @param {string} [param.groupId] Group ID to rename chat for
- * @param {string} param.oldFileName Old name of the chat (no JSONL extension)
- * @param {string} param.newFileName New name for the chat (no JSONL extension)
- * @param {boolean} [param.loader=true] Whether to show loader during the operation
+ * Names the line the open chat shows: bookmarks the message it ends at, or renames the bookmark there.
+ * @param {string} name
+ * @returns {Promise<boolean>}
  */
-export async function renameGroupOrCharacterChat({ characterAvatar, groupId, oldFileName, newFileName, loader: showLoader }) {
-    const currentChatId = getCurrentChatId();
-    const avatarUrl = characterAvatar;
-    const body = {
-        is_group: !!groupId,
-        ...(groupId ? { group_id: groupId } : {}),
-        avatar_url: avatarUrl,
-        original_file: `${oldFileName}.jsonl`,
-        renamed_file: `${newFileName.trim()}.jsonl`,
-    };
-
-    if (body.original_file === body.renamed_file) {
-        console.debug('Chat rename cancelled, old and new names are the same');
-        return;
-    }
-    if (equalsIgnoreCaseAndAccents(body.original_file, body.renamed_file)) {
-        toastr.warning(t`Name not accepted, as it is the same as before (ignoring case and accents).`, t`Rename Chat`);
-        return;
-    }
-
-    const loaderHandle = showLoader ? loader.show({
-        slug: 'chat-rename',
-        title: t`Rename Chat`,
-        message: t`Renaming chat…`,
-        toastMode: loader.ToastMode.STATIC,
-    }) : null;
-
-    try {
-        const response = await fetch('/api/chats/rename', {
-            method: 'POST',
-            body: JSON.stringify(body),
-            headers: getRequestHeaders(),
-        });
-
-        if (!response.ok) {
-            throw new Error('Unsuccessful request.');
-        }
-
-        const data = await response.json();
-
-        if (data.error) {
-            throw new Error('Server returned an error.');
-        }
-
-        if (data.sanitizedFileName) {
-            newFileName = data.sanitizedFileName;
-        }
-
-        const idChanged = newFileName !== oldFileName;
-        if (idChanged && groupId) {
-            await renameGroupChat(groupId, oldFileName, newFileName);
-        } else if (idChanged && avatarUrl !== undefined && avatarUrl === this_avatar && charactersStore.get(avatarUrl)?.chat === oldFileName) {
-            _setCurrentTarget(newFileName, chat_metadata.integrity);
-            await fetch('/api/characters/merge-attributes', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ avatar: avatarUrl, chat: newFileName }),
-            });
-        }
-
-        if (currentChatId) {
-            await reloadCurrentChat();
-        }
-
-        const eventData = { avatarId: body.avatar_url, groupId, oldFileName: body.original_file, newFileName: body.renamed_file };
-        await eventSource.emit(event_types.CHAT_RENAMED, eventData);
-    } catch {
-        await delay(500);
-        await callGenericPopup('An error has occurred. Chat was not renamed.', POPUP_TYPE.TEXT);
-    } finally {
-        await loaderHandle?.hide();
-    }
-}
-
-/**
- * Renames the currently selected chat.
- * @param {string} oldFileName Old name of the chat (no JSONL extension)
- * @param {string} newName New name for the chat (no JSONL extension)
- */
-export async function renameChat(oldFileName, newName) {
-    return await renameGroupOrCharacterChat({
-        characterAvatar: this_avatar,
-        groupId: selected_group,
-        oldFileName: oldFileName,
-        newFileName: newName,
-        loader: true,
-    });
+export async function nameOpenLine(name) {
+    const owner = openChatOwner();
+    const end = openLineEnd();
+    if (!owner || end === null) return false;
+    const named = await nameChatListRow(owner, { node_id: end }, name);
+    if (named) await reloadCurrentChat();
+    return named;
 }
 
 /**
@@ -10182,30 +10118,13 @@ export async function closeCurrentChat() {
         $('#rm_button_selected_ch').children('h2').text('');
         closeRightMenu('rm_ch_create_block');
         select_rm_characters();
-        await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+        await eventSource.emit(event_types.CHAT_CHANGED);
         return true;
     } else {
         toastr.info(t`Please stop the message generation first.`);
         return false;
     }
 }
-
-/**
- * Forces the update of a character's stored active-chat pointer.
- * @param {string} avatar The character's avatar
- * @param {string} newName New pointer value (a node id, a legacy chat name, or '' to clear it - "no active chat" is a valid state)
- * @returns {Promise<void>}
- */
-export async function updateRemoteChatName(avatar, newName) {
-    const character = charactersStore.get(avatar);
-    if (!character) {
-        console.warn(`Character not found: ${avatar}`);
-        return;
-    }
-    const savedChat = await saveActiveChat(character.avatar, newName);
-    if (savedChat) charactersStore.update(character.avatar, { chat: savedChat.chat });
-}
-
 
 function doCharListDisplaySwitch() {
     power_user.charListGrid = !power_user.charListGrid;
@@ -10290,8 +10209,6 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
 
     const data = await response.json();
     const okAvatars = new Set((data.results ?? []).filter(entry => entry.ok).map(entry => entry.avatar_url));
-    /** @type {Map<string, string[]>} */
-    const deletedChats = new Map((data.results ?? []).filter(entry => entry.ok).map(entry => [entry.avatar_url, Array.isArray(entry.chats) ? entry.chats : []]));
 
     for (const character of characters) {
         if (!okAvatars.has(character.avatar)) {
@@ -10302,12 +10219,6 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         accountStorage.removeItem(`mediaWarningShown:${character.avatar}`);
         removeEntityTags(character.avatar);
         select_rm_info('char_delete', character.name);
-
-        if (deleteChats) {
-            for (const name of deletedChats.get(character.avatar) ?? []) {
-                await eventSource.emit(event_types.CHAT_DELETED, name);
-            }
-        }
 
         await eventSource.emit(event_types.CHARACTER_DELETED, { character: character });
         removedCharacters.push({ avatar: character.avatar, entity: character });
@@ -10340,7 +10251,7 @@ export async function removeCharacterFromUI(removedCharacters = []) {
         removeCharacterListRow(avatar);
     }
     await printMessages();
-    await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+    await eventSource.emit(event_types.CHAT_CHANGED);
 }
 
 /**
@@ -10610,91 +10521,31 @@ jQuery(async function () {
         }
     });
 
-    /**
-     * Deleting a chat that isn't the one currently loaded only removes its row from the already-open modal, rather than a full refetch-and-rebuild. Deleting the *active* chat still needs the full-refresh path.
-     * @param {string} chatFile - The name of the chat file to delete.
-     * @param {object} group - The group object if the chat is part of a group.
-     * @param {boolean} [fromSlashCommand=false] - Whether the deletion was triggered from a slash command.
-     * @param {JQuery<HTMLElement>} [row] - The modal row element for this chat, if deleting from an open modal.
-     * @returns {Promise<void>}
-     */
-    async function handleDeleteChat(chatFile, group, fromSlashCommand = false, row = null) {
-        const isActiveChat = group
-            ? groupsStore.get(group)?.chat_id === chatFile
-            : getCurrentCharacter()?.chat === chatFile;
-
-        if (row && row.length && !isActiveChat && !fromSlashCommand) {
-            const loaderHandle = loader.show({
-                slug: 'chat-delete',
-                title: t`Remove saved position`,
-                message: t`Removing saved position…`,
-                toastMode: loader.ToastMode.STATIC,
-            });
-
-            try {
-                if (group) {
-                    await deleteGroupChat(group, chatFile);
-                } else {
-                    await delChat(`${chatFile}.jsonl`);
-                }
-            } catch (error) {
-                loaderHandle.hide();
-                throw error;
-            }
-
-            row.remove();
-            await loaderHandle.hide();
-            return;
-        }
-
-        // Close past chat popup.
-        $('#select_chat_cross').trigger('click');
-
-        const loaderHandle = loader.show({
-            slug: 'chat-delete',
-            title: t`Remove saved position`,
-            message: t`Removing saved position…`,
-            toastMode: loader.ToastMode.STATIC,
-        });
-
-        try {
-            if (group) {
-                await deleteGroupChat(group, chatFile);
-            } else {
-                await delChat(`${chatFile}.jsonl`);
-            }
-        } catch (error) {
-            loaderHandle.hide();
-            throw error;
-        }
-
-        if (fromSlashCommand) {  // When called from `/delchat` command, don't re-open the history view.
-            $('#options').hide();  // Hide option popup menu.
-            await loaderHandle.hide();
-        } else {  // Open the history view again after 2 seconds (delay to avoid edge cases for deleting last chat).
-            setTimeout(async function () {
-                $('#option_select_chat').trigger('click');
-                $('#options').hide();  // Hide option popup menu.
-                await loaderHandle.hide();
-            }, 2000);
-        }
-    }
-
     $(document).on('click', '.PastChat_cross', async function (e, { fromSlashCommand = false } = {}) {
         e.stopPropagation();
-        const deleteFileName = $(this).attr('file_name');
         const row = $(this).closest('.select_chat_block_wrapper');
+        const owner = openChatOwner();
+        /** @type {ChatListRow|undefined} */
+        const listed = row.find('.select_chat_block').data('row');
+        if (!owner || !listed) return;
 
-        // Skip confirmation if called from a slash command.
-        if (fromSlashCommand) {
-            await handleDeleteChat(deleteFileName, selected_group, true);
-            return;
+        if (!fromSlashCommand) {
+            const result = await callGenericPopup('<h3>' + t`Delete this line?` + '</h3><p>' + t`The messages only this line holds, from where it splits off, are deleted.` + '</p>', POPUP_TYPE.CONFIRM);
+            if (result !== POPUP_RESULT.AFFIRMATIVE) return;
         }
-
-        const result = await callGenericPopup('<h3>' + t`Remove this saved position?` + '</h3><p>' + t`Messages will be kept.` + '</p>', POPUP_TYPE.CONFIRM);
-        if (result === POPUP_RESULT.AFFIRMATIVE) {
-            await handleDeleteChat(deleteFileName, selected_group, false, row);
+        const loaderHandle = loader.show({
+            slug: 'chat-delete',
+            title: t`Delete line`,
+            message: t`Deleting the line…`,
+            toastMode: loader.ToastMode.STATIC,
+        });
+        try {
+            if (await deleteChatListRow(owner, listed)) row.remove();
+            else toastr.error(t`The line could not be deleted.`);
+        } finally {
+            await loaderHandle.hide();
         }
+        if (fromSlashCommand) $('#options').hide();
     });
 
     attachActions(document.getElementById('dialogue_popup_input'), {
@@ -10995,8 +10846,11 @@ jQuery(async function () {
     $(document).on('click', '.renameChatButton', async function (e) {
         e.stopPropagation();
         const block = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block');
-        const chatId = block.attr('file_name');
-        const oldLabel = block.attr('chat_label') ?? '';
+        /** @type {ChatListRow|undefined} */
+        const listed = block.data('row');
+        const owner = openChatOwner();
+        if (!listed || !owner) return;
+        const oldLabel = listed.label ?? '';
 
         const popupText = await renderTemplateAsync('chatRename');
         const newName = await callGenericPopup(popupText, POPUP_TYPE.INPUT, oldLabel);
@@ -11006,53 +10860,40 @@ jQuery(async function () {
             return;
         }
 
-        await renameChat(chatId, newName);
+        if (!await nameChatListRow(owner, listed, newName)) {
+            await callGenericPopup(t`An error has occurred. The line was not named.`, POPUP_TYPE.TEXT);
+            return;
+        }
 
         await delay(250);
         $('#option_select_chat').trigger('click');
         $('#options').hide();
     });
 
-    $(document).on('click', '.exportChatButton, .exportRawChatButton', async function (e) {
+    $(document).on('click', '.exportChatButton', async function (e) {
         e.stopPropagation();
-        const format = $(this).data('format') || 'txt';
         const block = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block');
-        const chatId = block.attr('file_name');
-        const filename = block.attr('chat_label') || chatId;
-        console.log(`exporting ${filename} in ${format} format`);
-
-        const body = {
-            is_group: !!selected_group,
-            ...(selected_group ? { group_id: selected_group } : {}),
-            avatar_url: getCurrentCharacter()?.avatar,
-            file: `${chatId}.jsonl`,
-            exportfilename: `${filename}.${format}`,
-            format: format,
-        };
-        console.log(body);
+        /** @type {ChatListRow|undefined} */
+        const listed = block.data('row');
+        const owner = openChatOwner();
+        if (!listed?.node_id || !owner) return;
+        const exportfilename = `${listed.label || `${getCurrentChatDetails().characterName} - ${listed.node_id}`}.txt`;
         try {
             const response = await fetch('/api/chats/export', {
                 method: 'POST',
-                body: JSON.stringify(body),
+                body: JSON.stringify({ ...owner, node_id: listed.node_id, exportfilename }),
                 headers: getRequestHeaders(),
             });
             const data = await response.json();
             if (!response.ok) {
-                // display error message
-                console.log(data.message);
                 await delay(250);
                 toastr.error(`Error: ${data.message}`);
                 return;
-            } else {
-                const mimeType = format == 'txt' ? 'text/plain' : 'application/octet-stream';
-                // success, handle response data
-                console.log(data);
-                await delay(250);
-                toastr.success(data.message);
-                download(data.result, body.exportfilename, mimeType);
             }
+            await delay(250);
+            toastr.success(data.message);
+            download(data.result, exportfilename, 'text/plain');
         } catch (error) {
-            // display error message
             console.log(`An error has occurred: ${error.message}`);
             await delay(250);
             toastr.error(`Error: ${error.message}`);
@@ -11558,7 +11399,7 @@ jQuery(async function () {
             return;
         }
 
-        const importedFileNames = [];
+        const importedEnds = [];
 
         for (const file of targetElement.files) {
             const ext = file.name.match(/\.(\w+)$/);
@@ -11581,10 +11422,13 @@ jQuery(async function () {
 
             const importFn = selected_group ? importGroupChat : importCharacterChat;
             const result = await importFn(formData, { refresh: false });
-            importedFileNames.push(...result);
+            importedEnds.push(...result);
         }
 
-        await displayPastChats(importedFileNames);
+        const owner = openChatOwner();
+        const last = importedEnds.at(-1);
+        if (owner && typeof last === 'string') await openChatAt(owner, last);
+        await displayPastChats(importedEnds);
 
         targetElement.value = '';
     });
@@ -11853,9 +11697,9 @@ jQuery(async function () {
                             defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
                         });
 
-                    const currentChatFile = getCurrentCharacter().chat;
                     async function postReplace() {
-                        await openCharacterChat(currentChatFile);
+                        await clearChat({ clearData: true });
+                        await openCharacterConversation();
                     }
 
                     switch (result) {
