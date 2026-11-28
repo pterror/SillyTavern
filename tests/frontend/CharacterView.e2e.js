@@ -136,8 +136,7 @@ test.describe('character view', () => {
          * @param {string[]} names
          */
         async function makeTags(page, names) {
-            const stamp = Date.now().toString(36);
-            const ids = names.map(name => `viewpill-${name}-${stamp}`);
+            const ids = names.map(name => `viewpill-${name}`);
             await page.evaluate(async (ids) => {
                 const headers = window['stTest'].context().getRequestHeaders();
                 for (const id of ids) {

@@ -40,8 +40,7 @@ async function openCharacter(page, avatar) {
 
 test('replaces the open chat in one write', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `NewChat-${stamp}`);
+    const avatar = await createCharacter(page, 'NewChat');
     await openCharacter(page, avatar);
 
     await page.evaluate(async (avatar) => {

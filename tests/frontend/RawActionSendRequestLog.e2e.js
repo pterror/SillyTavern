@@ -185,16 +185,15 @@ test.describe('raw-action send request log', () => {
     });
 
     test('skips browser prompt assembly for a llama.cpp send', async ({ page }) => {
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const greeting = `Hello from the greeting ${stamp}.`;
-        const avatar = await createCharacter(page, `RawActionLog-${stamp}`, greeting);
+        const greeting = 'Hello from the greeting.';
+        const avatar = await createCharacter(page, 'RawActionLog', greeting);
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
         await page.waitForTimeout(SETTLE_MS);
 
         const browser = recordApiRequests(page);
         const sends = [];
-        for (const [i, text] of [`First question ${stamp}?`, `Second question ${stamp}?`].entries()) {
+        for (const [i, text] of ['First question?', 'Second question?'].entries()) {
             const browserFrom = browser.length;
             const mockFrom = mock.log.length;
             await send(page, text, 2 * i + 2);
@@ -228,8 +227,7 @@ test.describe('raw-action send request log', () => {
 
     for (const streaming of [false, true]) {
         test(`stores each user message once across two ${streaming ? 'streaming' : 'non-streaming'} llama.cpp sends`, async ({ page }) => {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `RawActionTwice-${stamp}`, `Hello from the greeting ${stamp}.`);
+            const avatar = await createCharacter(page, 'RawActionTwice', 'Hello from the greeting.');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await setStreaming(page, streaming);
@@ -240,9 +238,9 @@ test.describe('raw-action send request log', () => {
             page.on('response', (response) => {
                 if (new URL(response.url()).pathname === '/api/generation/generate') streamed.push(response.headers()['x-st-stream-format'] === 'compact-v1');
             });
-            const first = `First question ${stamp}?`;
+            const first = 'First question?';
             await send(page, first, 2);
-            await send(page, `Second question ${stamp}?`, 4);
+            await send(page, 'Second question?', 4);
             await page.waitForTimeout(SETTLE_MS);
 
             expect(streamed).toEqual([streaming, streaming]);
@@ -271,20 +269,19 @@ test.describe('raw-action send request log', () => {
         test(`stores the first user message once after a failed ${streaming ? 'streaming' : 'non-streaming'} llama.cpp send`, async ({ page }) => {
             const failing = await startMockLlamaCpp({ completion: n => (n === 1 ? null : { content: `Mock reply ${n}.` }) });
             try {
-                const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-                const avatar = await createCharacter(page, `RawActionError-${stamp}`, `Hello from the greeting ${stamp}.`);
+                const avatar = await createCharacter(page, 'RawActionError', 'Hello from the greeting.');
                 await openCharacter(page, avatar);
                 await connectLlamaCpp(page, failing.url);
                 await setStreaming(page, streaming);
                 await page.waitForTimeout(SETTLE_MS);
 
-                const first = `First question ${stamp}?`;
+                const first = 'First question?';
                 await chatBox(page).fill(first);
                 await page.locator('#send_but').click();
                 await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText(first, { timeout: 30000 });
                 await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
                 await page.waitForTimeout(SETTLE_MS);
-                await send(page, `Second question ${stamp}?`, 3);
+                await send(page, 'Second question?', 3);
                 await page.waitForTimeout(SETTLE_MS);
 
                 const stored = await page.evaluate(async (first) => {
@@ -326,8 +323,7 @@ test.describe('raw-action send request log', () => {
     }));
     for (const sender of senders) {
         test(`adopts the stored user message from an error response (${sender.name})`, async ({ page }) => {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `RawActionAdopt-${stamp}`, `Hello from the greeting ${stamp}.`);
+            const avatar = await createCharacter(page, 'RawActionAdopt', 'Hello from the greeting.');
             await openCharacter(page, avatar);
 
             const ref = await page.evaluate(async () => {
@@ -337,7 +333,7 @@ test.describe('raw-action send request log', () => {
                 return storeRefOf(message);
             });
             expect(typeof ref).toBe('string');
-            const stored = [{ ref, node_id: `adopted-${stamp}` }];
+            const stored = [{ ref, node_id: 'adopted' }];
             await page.route(sender.url, async (route) => {
                 const reply = sender.respond(stored);
                 await route.fulfill({
@@ -382,15 +378,14 @@ test.describe('raw-action send request log', () => {
 
     for (const [name, action] of [['a second click cancels it', 'click'], ['Enter keeps it queued', 'enter']]) {
         test(`marks a send in the gap as queued (${name})`, async ({ page }) => {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `RawActionQueued-${stamp}`, `Hello from the greeting ${stamp}.`);
+            const avatar = await createCharacter(page, 'RawActionQueued', 'Hello from the greeting.');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await setStreaming(page, true);
             await page.waitForTimeout(SETTLE_MS);
-            await sendAndHoldGap(page, `First question ${stamp}?`);
+            await sendAndHoldGap(page, 'First question?');
 
-            const second = `Second question ${stamp}?`;
+            const second = 'Second question?';
             await chatBox(page).fill(second);
             await page.locator('#send_but').click();
             expect(await isQueued(page)).toBe(true);
@@ -417,16 +412,15 @@ test.describe('raw-action send request log', () => {
     }
 
     test('cancels a queued send on chat change and keeps its text as a draft', async ({ page }) => {
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const avatar = await createCharacter(page, `RawActionQueuedA-${stamp}`, `Hello from the greeting ${stamp}.`);
-        const other = await createCharacter(page, `RawActionQueuedB-${stamp}`, `Hello from the other greeting ${stamp}.`);
+        const avatar = await createCharacter(page, 'RawActionQueuedA', 'Hello from the greeting.');
+        const other = await createCharacter(page, 'RawActionQueuedB', 'Hello from the other greeting.');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
         await setStreaming(page, true);
         await page.waitForTimeout(SETTLE_MS);
-        await sendAndHoldGap(page, `First question ${stamp}?`);
+        await sendAndHoldGap(page, 'First question?');
 
-        const second = `Second question ${stamp}?`;
+        const second = 'Second question?';
         await chatBox(page).fill(second);
         await page.locator('#send_but').click();
         expect(await isQueued(page)).toBe(true);
@@ -448,17 +442,16 @@ test.describe('raw-action send request log', () => {
     test('ignores Enter during a generation', async ({ page }) => {
         const slow = await startMockLlamaCpp({ streamDelayMs: 3000 });
         try {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `RawActionEnterDuring-${stamp}`, `Hello from the greeting ${stamp}.`);
+            const avatar = await createCharacter(page, 'RawActionEnterDuring', 'Hello from the greeting.');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, slow.url);
             await setStreaming(page, true);
             await page.waitForTimeout(SETTLE_MS);
 
-            await chatBox(page).fill(`First question ${stamp}?`);
+            await chatBox(page).fill('First question?');
             await page.locator('#send_but').click();
             await expect(page.locator('body')).toHaveAttribute('data-generating', 'true', { timeout: 10000 });
-            const second = `Second question ${stamp}?`;
+            const second = 'Second question?';
             await chatBox(page).fill(second);
             await chatBox(page).press('Enter');
             expect(await isQueued(page)).toBe(false);

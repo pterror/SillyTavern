@@ -82,10 +82,8 @@ async function createCharacter(page, name) {
     }, name);
 }
 
-/**
- * @returns {number}
- */
-const leadingSortOrder = () => -Date.now();
+/** ahead of the seed's tags */
+const LEADING_SORT_ORDER = -1000;
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -131,11 +129,10 @@ test.describe('tag filter bar', () => {
     test.setTimeout(180000);
 
     test('shows used tags and hides unused ones', async ({ browser, page }) => {
-        const stamp = `bar-used-${Date.now()}`;
-        const [used, unused] = [`${stamp}-used`, `${stamp}-unused`];
+        const [used, unused] = ['bar-used', 'bar-unused'];
         await elsewhere(browser, async (other) => {
-            await createTags(other, [used, unused], leadingSortOrder());
-            const card = await createCharacter(other, `TagFilterBar-${stamp}`);
+            await createTags(other, [used, unused], LEADING_SORT_ORDER);
+            const card = await createCharacter(other, 'TagFilterBar');
             await api(other, '/api/tags/assign', { id: card, tagId: used });
         });
         const usageRequests = [];
@@ -151,11 +148,10 @@ test.describe('tag filter bar', () => {
     });
 
     test('shows a tag used in another tab without refetching unchanged pages', async ({ browser, page }) => {
-        const stamp = `bar-live-${Date.now()}`;
-        const [a, b] = [`${stamp}-a`, `${stamp}-b`];
+        const [a, b] = ['bar-live-a', 'bar-live-b'];
         const card = await elsewhere(browser, async (other) => {
-            await createTags(other, [a, b], leadingSortOrder());
-            const card = await createCharacter(other, `TagFilterBarLive-${stamp}`);
+            await createTags(other, [a, b], LEADING_SORT_ORDER);
+            const card = await createCharacter(other, 'TagFilterBarLive');
             await api(other, '/api/tags/assign', { id: card, tagId: a });
             return card;
         });
@@ -174,7 +170,7 @@ test.describe('tag filter bar', () => {
             return queryBody?.filter?.used === true && typeof queryBody.ifHash === 'string' && queryBody.ifHash.length > 0;
         }, { timeout: 30000 });
         const other = await elsewhere(browser, async (other) => {
-            const second = await createCharacter(other, `TagFilterBarLive2-${stamp}`);
+            const second = await createCharacter(other, 'TagFilterBarLive2');
             await api(other, '/api/tags/assign', { id: second, tagId: b });
             return second;
         });
@@ -183,11 +179,10 @@ test.describe('tag filter bar', () => {
     });
 
     test('reaches every used tag in server order', async ({ browser, page }) => {
-        const stamp = `bar-more-${Date.now()}`;
-        const ids = Array.from({ length: 60 }, (_, i) => `${stamp}-${pad(i)}`);
+        const ids = Array.from({ length: 60 }, (_, i) => `bar-more-${pad(i)}`);
         await elsewhere(browser, async (other) => {
-            await createTags(other, ids, leadingSortOrder());
-            const card = await createCharacter(other, `TagFilterBarMore-${stamp}`);
+            await createTags(other, ids, LEADING_SORT_ORDER);
+            const card = await createCharacter(other, 'TagFilterBarMore');
             for (const tagId of ids) await api(other, '/api/tags/assign', { id: card, tagId });
         });
         await loadApp(page);
@@ -202,11 +197,10 @@ test.describe('tag filter bar', () => {
     });
 
     test('keeps a saved filter when fetches fail', async ({ browser, page }) => {
-        const stamp = `bar-fail-${Date.now()}`;
-        const [used, unused] = [`${stamp}-used`, `${stamp}-unused`];
+        const [used, unused] = ['bar-fail-used', 'bar-fail-unused'];
         await elsewhere(browser, async (other) => {
-            await createTags(other, [used, unused], leadingSortOrder());
-            const card = await createCharacter(other, `TagFilterBarFail-${stamp}`);
+            await createTags(other, [used, unused], LEADING_SORT_ORDER);
+            const card = await createCharacter(other, 'TagFilterBarFail');
             await api(other, '/api/tags/assign', { id: card, tagId: used });
         });
         await loadApp(page);
@@ -240,9 +234,8 @@ test.describe('tag filter bar', () => {
     });
 
     test('removes a saved filter on a deleted tag with a warning', async ({ browser, page }) => {
-        const stamp = `bar-gone-${Date.now()}`;
-        const [kept, deleted] = [`${stamp}-kept`, `${stamp}-deleted`];
-        await elsewhere(browser, other => createTags(other, [kept, deleted], leadingSortOrder()));
+        const [kept, deleted] = ['bar-gone-kept', 'bar-gone-deleted'];
+        await elsewhere(browser, other => createTags(other, [kept, deleted], LEADING_SORT_ORDER));
         await loadApp(page);
         await openBar(page);
 
@@ -269,11 +262,10 @@ test.describe('tag filter bar', () => {
     });
 
     test('opens and closes a folder whose tag is not rendered', async ({ browser, page }) => {
-        const stamp = `bar-folder-${Date.now()}`;
-        const ids = Array.from({ length: 51 }, (_, i) => `${stamp}-${pad(i)}`);
-        const folder = `${stamp}-folder`;
+        const ids = Array.from({ length: 51 }, (_, i) => `bar-folder-${pad(i)}`);
+        const folder = 'bar-folder';
         const card = await elsewhere(browser, async (other) => {
-            const first = leadingSortOrder();
+            const first = LEADING_SORT_ORDER;
             await createTags(other, ids, first);
             await other.evaluate(async ({ folder, sort_order }) => {
                 const headers = window['stTest'].context().getRequestHeaders();
@@ -281,7 +273,7 @@ test.describe('tag filter bar', () => {
                 const response = await fetch('/api/tags/create', { method: 'POST', headers, body: JSON.stringify({ tag }) });
                 if (!response.ok) throw new Error(`create -> ${response.status}`);
             }, { folder, sort_order: first + 100 });
-            const card = await createCharacter(other, `TagFilterBarFolder-${stamp}`);
+            const card = await createCharacter(other, 'TagFilterBarFolder');
             for (const tagId of [...ids, folder]) await api(other, '/api/tags/assign', { id: card, tagId });
             return card;
         });
@@ -302,11 +294,10 @@ test.describe('tag filter bar', () => {
     });
 
     test('keeps a filtered tag name until the filter is cleared', async ({ browser, page }) => {
-        const stamp = `bar-name-${Date.now()}`;
-        const tag = `${stamp}-tag`;
+        const tag = 'bar-name-tag';
         await elsewhere(browser, async (other) => {
-            await createTags(other, [tag], leadingSortOrder());
-            const card = await createCharacter(other, `TagFilterBarName-${stamp}`);
+            await createTags(other, [tag], LEADING_SORT_ORDER);
+            const card = await createCharacter(other, 'TagFilterBarName');
             await api(other, '/api/tags/assign', { id: card, tagId: tag });
         });
         await loadApp(page);

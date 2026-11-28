@@ -55,13 +55,6 @@ test.describe('occlusion library', () => {
         await testSetup.awaitST({ page });
     });
 
-    test.afterEach(async ({ page }) => {
-        await page.evaluate(() => {
-            window.__occlusion?.dispose();
-            document.getElementById('occlusionRoot')?.remove();
-        });
-    });
-
     test('cuts the window behind with rounded corners only where covered', async ({ page }) => {
         await sandbox(page);
         expect(await stateOf(page, 'winA')).toBe('cut');

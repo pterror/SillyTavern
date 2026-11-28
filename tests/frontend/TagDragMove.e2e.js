@@ -144,15 +144,14 @@ test.describe('tag drag in Manage Tags', () => {
     test.setTimeout(180000);
 
     test('keeps handle focus and sends one intent per keyboard move', async ({ browser, page }) => {
-        const stamp = `dragk${Date.now()}`;
-        const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);
+        const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async other => {
             await createTag(other, a, 9501);
             await createTag(other, b, 9502);
             await createTag(other, c, 9503);
         });
         await loadApp(page);
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', 'drag');
         await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
         const writes = recordTagWrites(page);
         const handle = page.locator(`.tag_view_item[id="${c}"] .drag-handle`);
@@ -174,14 +173,13 @@ test.describe('tag drag in Manage Tags', () => {
     });
 
     test('cancels a drag on Escape without closing or saving', async ({ browser, page }) => {
-        const stamp = `dragx${Date.now()}`;
-        const [a, b] = ['a', 'b'].map(letter => `${stamp}-${letter}`);
+        const [a, b] = ['a', 'b'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async other => {
             await createTag(other, a, 9601);
             await createTag(other, b, 9602);
         });
         await loadApp(page);
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', 'drag');
         await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
         const writes = recordTagWrites(page);
         const from = await page.locator(`.tag_view_item[id="${b}"] .drag-handle`).boundingBox();
@@ -200,8 +198,7 @@ test.describe('tag drag in Manage Tags', () => {
     });
 
     test('sends one move in Manual mode and keeps unseen tags', async ({ browser, page }) => {
-        const stamp = `dragm${Date.now()}`;
-        const [a, b, c, z] = ['a', 'b', 'c', 'z'].map(letter => `${stamp}-${letter}`);
+        const [a, b, c, z] = ['a', 'b', 'c', 'z'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9001);
             await createTag(other, b, 9002);
@@ -211,7 +208,7 @@ test.describe('tag drag in Manage Tags', () => {
         await cutOffTagChanges(page);
         await elsewhere(browser, other => createTag(other, z, 9004));
 
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', 'drag');
         await expect.poll(() => visibleOrder(page)).toEqual([a, b, c, z]);
         const writes = recordTagWrites(page);
 
@@ -226,8 +223,7 @@ test.describe('tag drag in Manage Tags', () => {
     });
 
     test('reverts and explains a rejected move', async ({ browser, page }) => {
-        const stamp = `dragr${Date.now()}`;
-        const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);
+        const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9201);
             await createTag(other, b, 9202);
@@ -236,7 +232,7 @@ test.describe('tag drag in Manage Tags', () => {
         await loadApp(page);
         await cutOffTagChanges(page);
 
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', 'drag');
         await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
         await elsewhere(browser, other => api(other, '/api/tags/delete', { id: b }).then(() => {}));
 
@@ -249,8 +245,7 @@ test.describe('tag drag in Manage Tags', () => {
     });
 
     test('reverts and reports a failed move', async ({ browser, page }) => {
-        const stamp = `dragf${Date.now()}`;
-        const [a, b] = ['a', 'b'].map(letter => `${stamp}-${letter}`);
+        const [a, b] = ['a', 'b'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9301);
             await createTag(other, b, 9302);
@@ -258,7 +253,7 @@ test.describe('tag drag in Manage Tags', () => {
         await loadApp(page);
         await page.route('**/api/tags/move', route => route.fulfill({ status: 500 }));
 
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', 'drag');
         await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
 
         await drag(page, b, a);
@@ -269,8 +264,7 @@ test.describe('tag drag in Manage Tags', () => {
     });
 
     test('sends one reorder from Alphabetical mode and switches to Manual', async ({ browser, page }) => {
-        const stamp = `draga${Date.now()}`;
-        const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);
+        const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9403);
             await createTag(other, b, 9401);
@@ -278,7 +272,7 @@ test.describe('tag drag in Manage Tags', () => {
         });
         await loadApp(page);
 
-        await openTagManagement(page, 'alphabetical', stamp);
+        await openTagManagement(page, 'alphabetical', 'drag');
         await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
         const writes = recordTagWrites(page);
 

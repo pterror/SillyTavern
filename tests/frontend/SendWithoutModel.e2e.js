@@ -13,7 +13,7 @@ test('stores a message sent with no model once', async ({ page }) => {
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
         await connectLlamaCpp(page, model.url);
         model.state.failCompletion = true;
-        const text = `sent with no reply ${Date.now()}`;
+        const text = 'sent with no reply';
         await chatBox(page).click();
         await page.keyboard.type(text);
         const generate = page.waitForResponse(response => response.url().endsWith('/api/generation/generate'));

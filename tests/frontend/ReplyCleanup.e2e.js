@@ -129,11 +129,10 @@ function lastReply(page) {
 
 for (const streaming of [true, false]) {
     test(`stores and shows a reply without stopping strings or incomplete sentences (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp(() => `Ahoy ${stamp}, what a colour. Then half\n###E`);
+        const mock = await startLlamaCpp(() => 'Ahoy, what a colour. Then half\n###E');
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Tidy-${stamp}`);
+            const avatar = await createCharacter(page, 'Tidy');
             await openCharacter(page, avatar);
             await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
             await connectLlamaCpp(page, mock.url);
@@ -148,7 +147,7 @@ for (const streaming of [true, false]) {
             }, streaming);
             await page.waitForTimeout(2500);
 
-            await chatBox(page).fill(`Say something ${stamp}.`);
+            await chatBox(page).fill('Say something.');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
@@ -158,11 +157,11 @@ for (const streaming of [true, false]) {
                 return typeof chat[chat.length - 1]?.node_id === 'string';
             }), { timeout: 10000 }).toBe(true);
 
-            const text = `Ahoy ${stamp}, what a colour.`;
+            const text = 'Ahoy, what a colour.';
             const want = { mes: text, renderedText: text, stored: { mes: text, api: 'llamacpp', model: MODEL } };
             await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
 
-            const other = await createCharacter(page, `Other-${stamp}`);
+            const other = await createCharacter(page, 'Other');
             await openCharacter(page, other);
             await openCharacter(page, avatar);
             await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });

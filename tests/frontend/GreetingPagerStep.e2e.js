@@ -49,9 +49,8 @@ test.describe('greeting pager number box', () => {
      * @returns {Promise<string[]>}
      */
     async function open(page) {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const g = Array.from({ length: 4 }, (_, i) => `Greeting ${i} ${s}`);
-        await openCharacter(page, await createCharacter(page, `Step-${s}`, g));
+        const g = Array.from({ length: 4 }, (_, i) => `Greeting ${i}`);
+        await openCharacter(page, await createCharacter(page, 'Step', g));
         await openInfoTab(page, 'greeting');
         return g;
     }

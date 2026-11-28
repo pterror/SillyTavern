@@ -29,7 +29,7 @@ const heading = (/** @type {import('@playwright/test').Page} */ page) => page.lo
 
 test('renames the character and past messages on Enter', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const name = `Renamer-${Date.now()}`;
+    const name = 'Renamer';
     await createAndOpen(page, name);
     await expect(heading(page)).toHaveText(name);
     await expect(page.locator('#character_rename_inline')).toBeVisible();

@@ -84,32 +84,27 @@ test.describe('cached character list pages', () => {
         await openCharacterManagementDrawer(page);
     });
 
-    test.afterEach(async ({ page }) => {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-    });
-
     test('rerenders a cached page that changed on the server', async ({ page }) => {
-        const stamp = Date.now();
-        const first = await createCharacter(page, `Swap${stamp} First`);
-        await setSearchTerm(page, `Swap${stamp}`);
-        await expect(rowName(page, first)).toHaveText(`Swap${stamp} First`);
-        await waitForCachedPage(page, `Swap${stamp}`);
+        const first = await createCharacter(page, 'Swap First');
+        await setSearchTerm(page, 'Swap');
+        await expect(rowName(page, first)).toHaveText('Swap First');
+        await waitForCachedPage(page, 'Swap');
 
         const headers = await page.evaluate(() => window['stTest'].context().getRequestHeaders({ omitContentType: true }));
         const origin = new URL(page.url()).origin;
         await page.goto('about:blank');
-        const created = await page.context().request.post(`${origin}/api/characters/create`, { headers, multipart: { ch_name: `Swap${stamp} Later` } });
+        const created = await page.context().request.post(`${origin}/api/characters/create`, { headers, multipart: { ch_name: 'Swap Later' } });
         expect(created.ok()).toBe(true);
         const later = await created.text();
 
         const held = await holdPageQueries(page);
         await testSetup.awaitST({ page });
         await openCharacterManagementDrawer(page);
-        await expect(rowName(page, first)).toHaveText(`Swap${stamp} First`);
+        await expect(rowName(page, first)).toHaveText('Swap First');
         await expect(rowName(page, later)).toHaveCount(0);
         held.release();
         await page.unrouteAll({ behavior: 'ignoreErrors' });
-        await expect(rowName(page, later)).toHaveText(`Swap${stamp} Later`);
-        await expect(rowName(page, first)).toHaveText(`Swap${stamp} First`);
+        await expect(rowName(page, later)).toHaveText('Swap Later');
+        await expect(rowName(page, first)).toHaveText('Swap First');
     });
 });

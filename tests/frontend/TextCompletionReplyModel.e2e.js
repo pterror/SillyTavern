@@ -38,11 +38,10 @@ function startCompletionsServer() {
 for (const type of ['koboldcpp', 'generic']) {
     test(`records the backend model on a reply (${type})`, async ({ page }) => {
         test.setTimeout(90000);
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startCompletionsServer();
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `ReplyModel-${type}-${stamp}`);
+            const avatar = await createCharacter(page, `ReplyModel-${type}`);
             await openCharacter(page, avatar);
 
             if (!(await page.locator('#main_api').isVisible())) {
@@ -61,7 +60,7 @@ for (const type of ['koboldcpp', 'generic']) {
             await page.evaluate(async () => { stTest.context().textCompletionSettings.streaming = false; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); });
             await page.waitForTimeout(2500);
 
-            await chatBox(page).fill(`Question ${stamp}`);
+            await chatBox(page).fill('Question');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('A reply.', { timeout: 30000 });
 

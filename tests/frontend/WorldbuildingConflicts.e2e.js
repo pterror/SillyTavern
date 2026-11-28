@@ -1,8 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld, openWorld } from './worlds.js';
+import { makeWorld, openWorld } from './worlds.js';
 
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const SHOTS = process.env.WB_SHOTS ?? null;
 
 const ENTRIES = {
@@ -119,7 +118,7 @@ test.describe('two tabs on one entry', () => {
     ];
     for (const { choice, kept, choose } of cases) {
         test(`asks which to keep for the same change in both (${choice})`, async ({ page }) => {
-            const name = unique('Conflict');
+            const name = 'Conflict';
             await makeWorld(page, name, ENTRIES);
             await openEntry(page);
             const other = await secondTab(page, name);
@@ -139,12 +138,11 @@ test.describe('two tabs on one entry', () => {
             await expect(pane(other).locator('.wb-text')).toHaveText(kept);
             await expect(pane(page).locator('.wb-text')).toHaveText(kept);
             await other.close();
-            await deleteWorld(page, name);
         });
     }
 
     test('keeps a closed tab\'s unresolved text for the next tab', async ({ page }) => {
-        const name = unique('Closed');
+        const name = 'Closed';
         await makeWorld(page, name, ENTRIES);
         await openEntry(page);
         const other = await secondTab(page, name);
@@ -167,6 +165,5 @@ test.describe('two tabs on one entry', () => {
         await openWorld(page, name);
         await openEntry(page);
         await expect(page.locator('dialog[open]')).toHaveCount(0);
-        await deleteWorld(page, name);
     });
 });

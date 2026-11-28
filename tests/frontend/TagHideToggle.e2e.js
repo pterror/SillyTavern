@@ -85,7 +85,7 @@ test.describe('Manage Tags hide toggle', () => {
     test.setTimeout(180000);
 
     test('stores a toggle with one edit and notifies extensions', async ({ browser, page }) => {
-        const id = `hide-stored-${Date.now()}`;
+        const id = 'hide-stored';
         await createTag(browser, id);
         await loadApp(page);
 
@@ -113,7 +113,7 @@ test.describe('Manage Tags hide toggle', () => {
     });
 
     test('reverts and reports a toggle the server could not store', async ({ browser, page }) => {
-        const id = `hide-failed-${Date.now()}`;
+        const id = 'hide-failed';
         await createTag(browser, id);
         await loadApp(page);
 
@@ -131,7 +131,7 @@ test.describe('Manage Tags hide toggle', () => {
     });
 
     test('notifies extensions of a stored rename', async ({ browser, page }) => {
-        const id = `hide-rename-${Date.now()}`;
+        const id = 'hide-rename';
         await createTag(browser, id);
         await loadApp(page);
 

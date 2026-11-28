@@ -3,11 +3,10 @@ import { testSetup, chatBox } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
 test('applies a setting changed just before a send to the reply', async ({ page }) => {
-    const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const mock = await startLlamaCpp({ reply: () => `Warm reply ${s}.` });
+    const mock = await startLlamaCpp({ reply: () => 'Warm reply.' });
     try {
         await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, `Ride ${s}`, `Greeting ${s}`);
+        const avatar = await createCharacter(page, 'Ride', 'Greeting');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
 
@@ -23,9 +22,9 @@ test('applies a setting changed just before a send to the reply', async ({ page 
             context.textCompletionSettings.temp = 0.37;
             context.saveSettingsDebounced('textgenerationwebui_settings.temp');
         });
-        await chatBox(page).fill(`Hello ${s}`);
+        await chatBox(page).fill('Hello there');
         await page.locator('#send_but').click();
-        await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText(`Warm reply ${s}`, { timeout: 30000 });
+        await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Warm reply', { timeout: 30000 });
         await page.waitForTimeout(2500);
 
         expect(sent.map(request => request.path)).toEqual(['/api/generation/generate']);

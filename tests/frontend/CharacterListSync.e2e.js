@@ -37,21 +37,11 @@ async function setGalleryFullscreen(page, on) {
  * @param {import('@playwright/test').Page} page
  */
 async function coverListWithCharacterInfo(page) {
-    drawerSettingsChanged = true;
     await setStackedDrawers(page, true);
     await setGalleryFullscreen(page, false);
     await page.locator('#rm_button_create').click();
     await expect.poll(() => listShowing(page)).toBe(false);
 }
-
-let drawerSettingsChanged = false;
-
-test.afterEach(async ({ page }) => {
-    if (!drawerSettingsChanged) return;
-    drawerSettingsChanged = false;
-    await setGalleryFullscreen(page, true);
-    await setStackedDrawers(page, false);
-});
 
 const STREAM_ROUTE = /\/api\/characters\/changes\/stream(\?|$)/;
 const TAB_SESSION = '0190a1b2-0000-7000-8000-00000000e2e1';
@@ -199,7 +189,7 @@ test.describe('change message ({}) on /changes/stream', () => {
     });
 
     test('updates an active search on a local character edit without a stream message', async ({ page }) => {
-        const name = `Localedit${Date.now()}`;
+        const name = 'Localedit';
         const term = `${name}match`;
         await page.evaluate(async name => {
             const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
@@ -305,9 +295,7 @@ test.describe('character list becoming visible', () => {
     }
 
     test('handles a change message at once while partly covered by character info', async ({ page }) => {
-        drawerSettingsChanged = true;
         await setStackedDrawers(page, true);
-        await setGalleryFullscreen(page, true);
         await page.locator('#rm_button_create').click();
         await expect.poll(() => page.locator('#char-info-panel').evaluate(el => el.classList.contains('openDrawer'))).toBe(true);
         await waitForQuiet(log);
@@ -453,7 +441,7 @@ test.describe('visible page re-render', () => {
     });
 
     test('keeps scroll position on a change message with a search term', async ({ page }) => {
-        const term = `Scrollkeep${Date.now()}`;
+        const term = 'Scrollkeep';
         await createCharacters(page, term);
         await page.reload();
         await awaitAppReady(page);
@@ -474,7 +462,7 @@ test.describe('visible page re-render', () => {
     });
 
     test('keeps scroll position on refreshCharacterListCurrentPage()', async ({ page }) => {
-        const term = `Scrollkeep${Date.now()}`;
+        const term = 'Scrollkeep';
         await createCharacters(page, term);
         await page.reload();
         await awaitAppReady(page);
@@ -516,7 +504,7 @@ test.describe('background refresh', () => {
         await page.setViewportSize({ width: 1400, height: 400 });
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
-        term = `Pagekeep${Date.now()}`;
+        term = 'Pagekeep';
         avatars = await page.evaluate(async ({ term, count, size }) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders({ omitContentType: true });
@@ -643,7 +631,7 @@ test.describe('background refresh', () => {
 
     test('keeps page and scroll when a sync drops a filter on a deleted tag', async ({ page }) => {
         const from = await toPage2Scrolled(page);
-        const staleTagId = `stale-${Date.now()}`;
+        const staleTagId = 'stale';
         await page.evaluate(async (staleTagId) => {
             const { entitiesFilter } = await import('/scripts/character-list.js');
             const { FILTER_TYPES } = await import('/scripts/filters.js');
@@ -696,7 +684,7 @@ test.describe('background refresh', () => {
 
         await page.evaluate(async (name) => {
             const { executeSlashCommandsWithOptions } = window['stTest'].context();
-            await executeSlashCommandsWithOptions(`/tag-add name="${name}" Keeptag${Date.now()}`);
+            await executeSlashCommandsWithOptions(`/tag-add name="${name}" Keeptag`);
         }, `${term} 00`);
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);

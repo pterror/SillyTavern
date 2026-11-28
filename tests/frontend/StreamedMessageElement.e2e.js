@@ -22,7 +22,7 @@ function replyOf(words) {
  * @returns {Promise<string>} the character's avatar
  */
 async function openStreamingChat(page, mockUrl, prefix) {
-    const avatar = await createCharacter(page, `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+    const avatar = await createCharacter(page, prefix);
     await openCharacter(page, avatar);
     await connectLlamaCpp(page, mockUrl);
     await page.evaluate(async () => {

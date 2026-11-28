@@ -173,11 +173,10 @@ test.describe('tag restore assignments', () => {
     test.setTimeout(180000);
 
     test('keeps a tag another tab gave a stale card', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const kept = await createTag(setup, `stale-kept-${stamp}`);
-            const added = await createTag(setup, `stale-added-${stamp}`);
-            const card = await createCharacter(setup, `TagRestoreStale-${stamp}`);
+            const kept = await createTag(setup, 'stale-kept');
+            const added = await createTag(setup, 'stale-added');
+            const card = await createCharacter(setup, 'TagRestoreStale');
             return { kept, added, card };
         });
 
@@ -194,7 +193,7 @@ test.describe('tag restore assignments', () => {
         await openTagManagement(page);
         expect(await residentTagsOf(page, fixture.card)).toEqual([]);
         await restoreBackup(page, {
-            tags: [tagDefinition(fixture.added, `stale-added-${stamp}`)],
+            tags: [tagDefinition(fixture.added, 'stale-added')],
             tag_map: { [fixture.card]: [fixture.added] },
         });
 
@@ -204,19 +203,18 @@ test.describe('tag restore assignments', () => {
     });
 
     test('reports every unassigned key and tag', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const added = await createTag(setup, `report-added-${stamp}`);
-            const card = await createCharacter(setup, `TagRestoreReport-${stamp}`);
+            const added = await createTag(setup, 'report-added');
+            const card = await createCharacter(setup, 'TagRestoreReport');
             return { added, card };
         });
 
         await loadApp(page);
         await openTagManagement(page);
-        const missingKey = `TagRestoreMissing-${stamp}.png`;
-        const undefinedTag = `tag-restore-undefined-${stamp}`;
+        const missingKey = 'TagRestoreMissing.png';
+        const undefinedTag = 'tag-restore-undefined';
         await restoreBackup(page, {
-            tags: [tagDefinition(fixture.added, `report-added-${stamp}`)],
+            tags: [tagDefinition(fixture.added, 'report-added')],
             tag_map: { [fixture.card]: [fixture.added, undefinedTag], [missingKey]: [fixture.added] },
         });
 
@@ -232,10 +230,9 @@ test.describe('tag restore definitions', () => {
     test.setTimeout(180000);
 
     test('stores a tag only the backup has', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const card = await withSetupPage(browser, setup => createCharacter(setup, `TagRestoreNewTag-${stamp}`));
-        const id = `tag-restore-new-${stamp}`;
-        const name = `new-${stamp}`;
+        const card = await withSetupPage(browser, setup => createCharacter(setup, 'TagRestoreNewTag'));
+        const id = 'tag-restore-new';
+        const name = 'new';
 
         await loadApp(page);
         await cacheCharacters(page, [card]);

@@ -8,9 +8,8 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 
 for (const command of ['/send', '/sendas name=Bob', '/sys', '/comment']) {
     test(`shows a message the server fails to store as not saved (${command})`, async ({ page }) => {
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, `AppendFailure-${stamp}`);
+        const avatar = await createCharacter(page, 'AppendFailure');
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
@@ -18,7 +17,7 @@ for (const command of ['/send', '/sendas name=Bob', '/sys', '/comment']) {
         });
 
         await page.route('**/api/chats/message/append', route => route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":"refused"}' }));
-        const text = `Sent ${stamp}`;
+        const text = 'Sent';
         await page.evaluate(async (script) => {
             // @ts-ignore
             await stTest.context().executeSlashCommandsWithOptions(script);

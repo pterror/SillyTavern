@@ -6,8 +6,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
@@ -56,7 +54,7 @@ async function openNewGroup(page, members) {
     const id = await page.evaluate(async (members) => {
         // @ts-ignore
         const ctx = stTest.context();
-        const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: `Group ${Date.now()}`, members }) });
+        const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: 'Group', members }) });
         if (!response.ok) throw new Error(`group create failed: ${response.status}`);
         return String((await response.json()).id);
     }, members);
@@ -135,9 +133,8 @@ test.describe('swipe switch errors', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('asks to reload on a build mismatch without writing', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `Stale-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'Stale', g);
         await openCharacter(page, avatar);
         await page.evaluate(() => document.querySelector('meta[name="st-build"]')?.setAttribute('content', 'a build before the server\'s'));
         /** @type {string[]} */
@@ -155,7 +152,7 @@ test.describe('swipe switch errors', () => {
         expect(await swipeTo(page, 0, 1, { responds: false })).toBeNull();
         await expect.poll(() => messageAndSwipe(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
         await chatBox(page).click();
-        await page.keyboard.type(`typed ${s}`);
+        await page.keyboard.type('typed');
         const sent = await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
@@ -170,9 +167,8 @@ test.describe('swipe switch errors', () => {
     });
 
     test('explains a greeting deleted in another tab', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `Gone-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'Gone', g);
         await openCharacter(page, avatar);
         const other = await otherTab(page);
         expect(describeReply(await post(other, '/api/characters/greetings/delete', { avatar_url: avatar, greeting_id: 2, expected_hash: hashGreetingText(g[2]) }))).toBe('200');
@@ -185,12 +181,11 @@ test.describe('swipe switch errors', () => {
     });
 
     test('explains a greeting edited in another tab', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `Changed-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'Changed', g);
         await openCharacter(page, avatar);
         const other = await otherTab(page);
-        expect(describeReply(await post(other, '/api/characters/greetings/edit', { avatar_url: avatar, greeting_id: 1, expected_hash: hashGreetingText(g[1]), text: `One edited ${s}` }))).toBe('200');
+        expect(describeReply(await post(other, '/api/characters/greetings/edit', { avatar_url: avatar, greeting_id: 1, expected_hash: hashGreetingText(g[1]), text: 'One edited' }))).toBe('200');
         await other.close();
 
         const switchReply = await swipeTo(page, 0, 1);
@@ -200,9 +195,8 @@ test.describe('swipe switch errors', () => {
     });
 
     test('explains a group member removed in another tab', async ({ page }) => {
-        const s = stamp();
-        const ann = await createCharacter(page, `MemberAnn-${s}`, [`Ann ${s}`]);
-        const bo = await createCharacter(page, `MemberBo-${s}`, [`Bo ${s}`]);
+        const ann = await createCharacter(page, 'MemberAnn', ['Ann']);
+        const bo = await createCharacter(page, 'MemberBo', ['Bo']);
         const groupId = await openNewGroup(page, [ann, bo]);
         const other = await otherTab(page);
         expect(describeReply(await post(other, '/api/groups/members', { id: groupId, op: 'remove', avatar: bo }))).toBe('200');
@@ -214,17 +208,16 @@ test.describe('swipe switch errors', () => {
     });
 
     test('explains a swipe deleted in another tab', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `ReplyGone-${s}`, [`Hello ${s}`]);
+        const avatar = await createCharacter(page, 'ReplyGone', ['Hello']);
         await openCharacter(page, avatar);
-        await page.evaluate(async (s) => {
+        await page.evaluate(async () => {
             // @ts-ignore
             const { executeSlashCommandsWithOptions: run } = stTest.context();
-            await run(`/send hi ${s}`);
-            await run(`/sendas name={{char}} first ${s}`);
-            await run(`/addswipe switch=true second ${s}`);
-        }, s);
-        await expect.poll(() => messageAndSwipe(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
+            await run('/send hi');
+            await run('/sendas name={{char}} first');
+            await run('/addswipe switch=true second');
+        });
+        await expect.poll(() => messageAndSwipe(page, 2)).toEqual({ mes: 'second', swipe_id: 1 });
         const first = await page.evaluate(() => {
             // @ts-ignore
             return stTest.context().chat[2].swipe_info[0].node_id;
@@ -238,13 +231,12 @@ test.describe('swipe switch errors', () => {
         const switchReply = await swipeTo(page, 2, 0);
         expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
         await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted. The message is back as it was.');
-        expect(await messageAndSwipe(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
+        expect(await messageAndSwipe(page, 2)).toEqual({ mes: 'second', swipe_id: 1 });
     });
 
     test('explains an unreachable server', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `Unreached-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'Unreached', g);
         await openCharacter(page, avatar);
         await page.route('**/api/chats/first-message/choose', route => route.abort('connectionrefused'));
 
@@ -258,22 +250,21 @@ test.describe('greeting macros', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('stores a {{user}} greeting chosen after a persona change with its macros', async ({ page }) => {
-        const s = stamp();
-        const g = [`Hi {{user}} ${s}`, `{{char}} waves at {{user}} ${s}`];
-        const avatar = await createCharacter(page, `RawMacros-${s}`, g);
+        const g = ['Hi {{user}}', '{{char}} waves at {{user}}'];
+        const avatar = await createCharacter(page, 'RawMacros', g);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             const { setUserName } = await import('/script.js');
-            setUserName(`Someone else ${Date.now()}`);
+            setUserName('Someone else');
         });
 
         const switchReply = await swipeTo(page, 0, 1);
         expect(switchReply?.status).toBe(200);
         expect((await messageAndSwipe(page, 0)).mes).toBe(g[1]);
-        await page.evaluate(async (s) => {
+        await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions(`/send hi ${s}`);
-        }, s);
+            await stTest.context().executeSlashCommandsWithOptions('/send hi');
+        });
         const stored = await page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();

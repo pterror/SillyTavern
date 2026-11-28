@@ -111,7 +111,7 @@ test.describe('thumbnails', () => {
 
     test('loads each character list avatar from the server-sent URL', async ({ page }) => {
         const seen = thumbnailResponses(page);
-        const avatar = await createCharacter(page, `!Thumb-${Date.now()}`);
+        const avatar = await createCharacter(page, '!Thumb');
         await page.evaluate(async () => {
             // @ts-ignore
             await stTest.context().getCharacters();
@@ -133,7 +133,7 @@ test.describe('thumbnails', () => {
     });
 
     test('updates a replaced avatar everywhere without a reload', async ({ page }) => {
-        const avatar = await createCharacter(page, `Replace-${Date.now()}`);
+        const avatar = await createCharacter(page, 'Replace');
         await openCharacterManagementDrawer(page);
         await page.evaluate(async (avatar) => {
             // @ts-ignore
@@ -158,7 +158,7 @@ test.describe('thumbnails', () => {
     });
 
     test('updates a recropped avatar everywhere without a reload', async ({ page }) => {
-        const avatar = await createCharacter(page, `Recrop-${Date.now()}`);
+        const avatar = await createCharacter(page, 'Recrop');
         await openCharacter(page, avatar);
         const image = solidPng(200, 100, 30);
         const thumbnail = () => page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar);

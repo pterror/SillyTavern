@@ -3,7 +3,7 @@ import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.
 
 test('opens a created character without searching the list', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const name = `Opened-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const name = 'Opened';
     await openCharacterManagementDrawer(page);
     await page.locator('#rm_button_create').click();
     await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
@@ -19,18 +19,10 @@ test('opens a created character without searching the list', async ({ page }) =>
     // @ts-ignore
     await page.evaluate(() => $('#create_button').click());
     const avatar = await (await createResponse).text();
-    try {
-        await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'editcharacter');
-        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
-        // @ts-ignore
-        await expect.poll(() => page.evaluate(() => stTest.context().name2)).toBe(name);
-        await expect(page.locator('#toast-container .toast', { hasText: 'Character Created' })).toHaveCount(0);
-        expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
-    } finally {
-        await page.evaluate(async (avatarUrl) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatarUrl, delete_chats: true }) });
-        }, avatar);
-    }
+    await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'editcharacter');
+    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
+    // @ts-ignore
+    await expect.poll(() => page.evaluate(() => stTest.context().name2)).toBe(name);
+    await expect(page.locator('#toast-container .toast', { hasText: 'Character Created' })).toHaveCount(0);
+    expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
 });

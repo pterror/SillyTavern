@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteCharacter, deleteWorld, makeCharacter, makeWorld } from './worlds.js';
-
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
+import { deleteWorld, makeCharacter, makeWorld } from './worlds.js';
 
 /**
  * Renames the shown world from its name on the world's page.
@@ -22,95 +20,82 @@ test.describe('world links', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('moves character, chat and persona links on a rename', async ({ page }) => {
-        const before = unique('Linked');
-        const after = unique('Renamed');
-        const avatar = await makeCharacter(page, unique('Linker'));
-        try {
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('/script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await makeWorld(page, before);
-            await page.evaluate(async (name) => {
-                const { charUpdatePrimaryWorld, setChatWorld } = await import('/scripts/world-links.js');
-                const { getOrCreatePersonaDescriptor, user_avatar } = await import('/scripts/personas.js');
-                const { personaStore } = await import('/scripts/power-user.js');
-                await charUpdatePrimaryWorld(name);
-                await setChatWorld(name);
-                getOrCreatePersonaDescriptor();
-                personaStore.update(user_avatar, { lorebook: name });
-            }, before);
-            await renameCurrentWorld(page, after);
-            await expect.poll(() => page.evaluate(async () => {
-                const { chat_metadata } = await import('/scripts/chat-state.js');
-                const { getPersonaDescriptionLorebook } = await import('/scripts/personas.js');
-                return [String($('#character_world').val()), chat_metadata.world_info, getPersonaDescriptionLorebook()];
-            })).toEqual([after, after, after]);
-            const stored = await page.evaluate(async (avatar) => {
-                const { getRequestHeaders } = await import('/scripts/request-headers.js');
-                const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
-                return (await response.json()).data?.extensions?.world;
-            }, avatar);
-            expect(stored).toBe(after);
-        } finally {
-            await deleteWorld(page, after);
-            await deleteCharacter(page, avatar);
-        }
+        const before = 'Linked';
+        const after = 'Renamed';
+        const avatar = await makeCharacter(page, 'Linker');
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('/script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await makeWorld(page, before);
+        await page.evaluate(async (name) => {
+            const { charUpdatePrimaryWorld, setChatWorld } = await import('/scripts/world-links.js');
+            const { getOrCreatePersonaDescriptor, user_avatar } = await import('/scripts/personas.js');
+            const { personaStore } = await import('/scripts/power-user.js');
+            await charUpdatePrimaryWorld(name);
+            await setChatWorld(name);
+            getOrCreatePersonaDescriptor();
+            personaStore.update(user_avatar, { lorebook: name });
+        }, before);
+        await renameCurrentWorld(page, after);
+        await expect.poll(() => page.evaluate(async () => {
+            const { chat_metadata } = await import('/scripts/chat-state.js');
+            const { getPersonaDescriptionLorebook } = await import('/scripts/personas.js');
+            return [String($('#character_world').val()), chat_metadata.world_info, getPersonaDescriptionLorebook()];
+        })).toEqual([after, after, after]);
+        const stored = await page.evaluate(async (avatar) => {
+            const { getRequestHeaders } = await import('/scripts/request-headers.js');
+            const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
+            return (await response.json()).data?.extensions?.world;
+        }, avatar);
+        expect(stored).toBe(after);
     });
 
     test('unlinks the world from the character and chat on delete', async ({ page }) => {
-        const name = unique('Gone');
-        const avatar = await makeCharacter(page, unique('Unlinker'));
-        try {
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('/script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await makeWorld(page, name);
-            await page.evaluate(async (name) => {
-                const { charUpdatePrimaryWorld, setChatWorld } = await import('/scripts/world-links.js');
-                await charUpdatePrimaryWorld(name);
-                await setChatWorld(name);
-            }, name);
-            await expect(page.locator('#world_button')).toHaveClass(/\bworld_set\b/);
-            await deleteWorld(page, name);
-            await expect(page.locator('#world_button')).not.toHaveClass(/\bworld_set\b/);
-            await expect(page.locator('#world_button')).not.toHaveClass(/\bwarning\b/);
-            await expect.poll(() => page.evaluate(async () => {
-                const { chat_metadata } = await import('/scripts/chat-state.js');
-                return [String($('#character_world').val()), chat_metadata.world_info ?? null];
-            })).toEqual(['', null]);
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        const name = 'Gone';
+        const avatar = await makeCharacter(page, 'Unlinker');
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('/script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await makeWorld(page, name);
+        await page.evaluate(async (name) => {
+            const { charUpdatePrimaryWorld, setChatWorld } = await import('/scripts/world-links.js');
+            await charUpdatePrimaryWorld(name);
+            await setChatWorld(name);
+        }, name);
+        await expect(page.locator('#world_button')).toHaveClass(/\bworld_set\b/);
+        await deleteWorld(page, name);
+        await expect(page.locator('#world_button')).not.toHaveClass(/\bworld_set\b/);
+        await expect(page.locator('#world_button')).not.toHaveClass(/\bwarning\b/);
+        await expect.poll(() => page.evaluate(async () => {
+            const { chat_metadata } = await import('/scripts/chat-state.js');
+            return [String($('#character_world').val()), chat_metadata.world_info ?? null];
+        })).toEqual(['', null]);
     });
 
     test('opens a character lorebook from the character panel', async ({ page }) => {
-        const avatar = await makeCharacter(page, unique('Keeper'), {
+        const avatar = await makeCharacter(page, 'Keeper', {
             character_book: { name: 'Keeper book', extensions: {}, entries: [{ id: 0, keys: ['lighthouse'], content: 'The keeper is Ida.', enabled: true, insertion_order: 0, extensions: {} }] },
         });
-        try {
-            await testSetup.awaitST({ page });
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('/script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-            const pane = page.locator('#Worldbuilding');
-            await expect(pane.locator('h1.wb-landing-name')).toHaveText('Keeper book');
-            await pane.locator('.wb-card-open', { hasText: 'The keeper is Ida.' }).click();
-            await pane.getByRole('textbox', { name: 'Content' }).dblclick();
-            await pane.locator('.cm-content').click();
-            await page.keyboard.press('Control+End');
-            await page.keyboard.type(' She trims the wick.');
-            await page.keyboard.press('Escape');
-            await expect.poll(() => page.evaluate(async (avatar) => {
-                const { getRequestHeaders } = await import('/scripts/request-headers.js');
-                const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
-                return (await response.json()).data?.character_book?.entries?.[0]?.content;
-            }, avatar)).toBe('The keeper is Ida. She trims the wick.');
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        await testSetup.awaitST({ page });
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('/script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
+        const pane = page.locator('#Worldbuilding');
+        await expect(pane.locator('h1.wb-landing-name')).toHaveText('Keeper book');
+        await pane.locator('.wb-card-open', { hasText: 'The keeper is Ida.' }).click();
+        await pane.getByRole('textbox', { name: 'Content' }).dblclick();
+        await pane.locator('.cm-content').click();
+        await page.keyboard.press('Control+End');
+        await page.keyboard.type(' She trims the wick.');
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.evaluate(async (avatar) => {
+            const { getRequestHeaders } = await import('/scripts/request-headers.js');
+            const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
+            return (await response.json()).data?.character_book?.entries?.[0]?.content;
+        }, avatar)).toBe('The keeper is Ida. She trims the wick.');
     });
 });

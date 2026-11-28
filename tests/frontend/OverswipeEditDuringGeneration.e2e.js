@@ -8,10 +8,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 
 const MODEL = 'overswipe-edit-model';
 
-/**
- * @param {string} stamp
- */
-function startLlamaCpp(stamp) {
+function startLlamaCpp() {
     let n = 0;
     const server = http.createServer((req, res) => {
         let body = '';
@@ -29,7 +26,7 @@ function startLlamaCpp(stamp) {
                 return json({ tokens: content.split(/(?=\s)/).filter(Boolean).map((_, i) => 100 + i) });
             }
             if (path === '/completion') {
-                const text = `Reply number ${++n} ${stamp}.`;
+                const text = `Reply number ${++n}.`;
                 if (JSON.parse(body || '{}').stream === false) {
                     setTimeout(() => json({ content: text, stop: true, model: MODEL, tokens_predicted: 6, tokens_evaluated: 10 }), 800);
                     return;
@@ -138,13 +135,12 @@ function storedSwipes(page, mesId) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {{ url: string }} mock
- * @param {string} stamp
  * @param {boolean} streaming
  * @param {(page: import('@playwright/test').Page) => Promise<void>} [beforeSend]
  */
-async function chatWithOneReply(page, mock, stamp, streaming, beforeSend) {
+async function chatWithOneReply(page, mock, streaming, beforeSend) {
     await testSetup.awaitST({ page });
-    const avatar = await createCharacter(page, `Editor-${stamp}`);
+    const avatar = await createCharacter(page, 'Editor');
     await openCharacter(page, avatar);
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
     await connectLlamaCpp(page, mock.url);
@@ -152,7 +148,7 @@ async function chatWithOneReply(page, mock, stamp, streaming, beforeSend) {
     await page.evaluate(async (streaming) => { stTest.context().textCompletionSettings.streaming = streaming; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); }, streaming);
     await page.waitForTimeout(2500);
     if (beforeSend) await beforeSend(page);
-    await chatBox(page).fill(`Question ${stamp}`);
+    await chatBox(page).fill('Question');
     await page.locator('#send_but').click();
     await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
     await settled(page);
@@ -161,13 +157,12 @@ async function chatWithOneReply(page, mock, stamp, streaming, beforeSend) {
 
 test('rejects an overswipe edit while its reply streams', async ({ page }) => {
     test.setTimeout(120000);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const mock = await startLlamaCpp(stamp);
+    const mock = await startLlamaCpp();
     try {
-        await chatWithOneReply(page, mock, stamp, true);
+        await chatWithOneReply(page, mock, true);
         // @ts-ignore
         await page.evaluate(() => { stTest.context().powerUserSettings.click_to_edit = true; });
-        expect(await storedSwipes(page, 2)).toEqual([`Reply number 1 ${stamp}.`]);
+        expect(await storedSwipes(page, 2)).toEqual(['Reply number 1.']);
 
         await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
         await expect.poll(() => page.locator('#chat .mes[mesid="2"] .mes_text').textContent(), { timeout: 30000 }).toMatch(/^\s*Reply(?! number 1)/);
@@ -178,7 +173,7 @@ test('rejects an overswipe edit while its reply streams', async ({ page }) => {
             await page.locator('#chat .mes[mesid="2"] .mes_edit_done').click();
         }
         await settled(page);
-        expect.soft(await storedSwipes(page, 2)).toEqual([`Reply number 1 ${stamp}.`, `Reply number 2 ${stamp}.`]);
+        expect.soft(await storedSwipes(page, 2)).toEqual(['Reply number 1.', 'Reply number 2.']);
         expect.soft(opened, 'the editor opened on the message being generated').toBe(0);
     } finally {
         await mock.close();
@@ -188,10 +183,9 @@ test('rejects an overswipe edit while its reply streams', async ({ page }) => {
 for (const streaming of [true, false]) {
     test(`lands an extension's edit on the arrived overswipe reply (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         test.setTimeout(120000);
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp(stamp);
+        const mock = await startLlamaCpp();
         try {
-            await chatWithOneReply(page, mock, stamp, streaming);
+            await chatWithOneReply(page, mock, streaming);
             await page.evaluate(() => {
                 // @ts-ignore
                 const ctx = stTest.context();
@@ -207,7 +201,7 @@ for (const streaming of [true, false]) {
             await expect.poll(() => page.evaluate(() => stTest.context().chat[2]?.swipes?.length), { timeout: 30000 }).toBe(2);
             await settled(page);
             await expect.poll(() => storedSwipes(page, 2), { timeout: 10000 })
-                .toEqual([`Reply number 1 ${stamp}.`, `Reply number 2 ${stamp}. (edited)`]);
+                .toEqual(['Reply number 1.', 'Reply number 2. (edited)']);
         } finally {
             await mock.close();
         }

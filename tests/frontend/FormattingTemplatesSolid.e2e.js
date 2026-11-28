@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('syncs a linked pair selection to another tab without cascading actions', async ({ page, context }) => {
-    const name = `Paired-${Date.now()}`;
+    const name = 'Paired';
     await page.evaluate(async name => {
         const { getPresetManager } = await import('/scripts/preset-manager.js');
         for (const suffix of ['', '-other']) {
@@ -77,7 +77,7 @@ test('syncs a linked pair selection to another tab without cascading actions', a
 });
 
 test('preserves metadata and global fields across context edits', async ({ page }) => {
-    const name = `Context-${Date.now()}`;
+    const name = 'Edited context';
     const panel = page.locator('#context_template_presets .st-presets');
     await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
         name, story_string: 'Original story', story_string_position: 1, always_force_name2: false, single_line: true,
@@ -117,7 +117,7 @@ test('preserves metadata and global fields across context edits', async ({ page 
 });
 
 test('migrates an embedded prompt from an unnamed instruct file', async ({ page }) => {
-    const name = `Instruct-${Date.now()}`;
+    const name = 'Unnamed instruct';
     const panel = page.locator('#instruct_template_presets .st-presets');
     await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
         input_sequence: 'Imported user', output_sequence: 'Imported assistant', system_prompt: 'Embedded prompt',

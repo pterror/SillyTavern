@@ -83,9 +83,8 @@ test.describe('tag unloading', () => {
     test.setTimeout(120000);
 
     test('unloads tags shown in Manage Tags once it closes', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const listedTag = `letgo-shown-${stamp}`;
-        const carried = `letgo-carried-${stamp}`;
+        const listedTag = 'letgo-shown';
+        const carried = 'letgo-carried';
         const context = await browser.newContext();
         let avatar;
         try {
@@ -93,7 +92,7 @@ test.describe('tag unloading', () => {
             await loadApp(setup);
             await createTag(setup, listedTag);
             await createTag(setup, carried);
-            avatar = await createCharacter(setup, `TagLetGo-${stamp}`);
+            avatar = await createCharacter(setup, 'TagLetGo');
             await api(setup, '/api/tags/assign', { id: avatar, tagId: carried });
         } finally {
             await context.close();
@@ -105,7 +104,7 @@ test.describe('tag unloading', () => {
         }, avatar);
         await expect.poll(() => holds(page, carried)).toBe(true);
 
-        await openTagManagementOn(page, `letgo-shown-${stamp}`);
+        await openTagManagementOn(page, 'letgo-shown');
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${listedTag}"]`)).toBeVisible();
         expect(await holds(page, listedTag)).toBe(true);
 
@@ -116,8 +115,7 @@ test.describe('tag unloading', () => {
     });
 
     test('keeps a tag that has a filter', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const id = `letgo-filter-${stamp}`;
+        const id = 'letgo-filter';
         const context = await browser.newContext();
         try {
             const setup = await context.newPage();

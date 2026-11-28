@@ -95,8 +95,6 @@ async function otherSessionOp(page, op, body) {
     expect(status).toBe(200);
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 test.describe('greeting list after a save', () => {
     test.beforeEach(testSetup.awaitST);
 
@@ -106,13 +104,12 @@ test.describe('greeting list after a save', () => {
      * @param {boolean} popup
      */
     async function afterRemoteDelete(page, name, popup) {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
-        const avatar = await createCharacter(page, `${name}-${s}`, g);
+        const g = ['Zero', 'One', 'Two', 'Three'];
+        const avatar = await createCharacter(page, name, g);
         await openCharacter(page, avatar);
         if (popup) await openGreetingsList(page, 4);
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 3, expected_hash: hashGreetingText(g[3]) });
-        return { s, g, avatar };
+        return { g, avatar };
     }
 
     /**
@@ -126,7 +123,7 @@ test.describe('greeting list after a save', () => {
     }
 
     test('resolves macros in the edited current greeting', async ({ page }) => {
-        const name = `GreetingMacros-${stamp()}`;
+        const name = 'GreetingMacros';
         const avatar = await createCharacter(page, name, ['Hello']);
         await openCharacter(page, avatar);
         const text = 'Hi {{user}}, I am {{char}}.';
@@ -136,20 +133,19 @@ test.describe('greeting list after a save', () => {
     });
 
     test('shows another session\'s delete after a sidebar pager edit', async ({ page }) => {
-        const { s, g, avatar } = await afterRemoteDelete(page, 'ServerListPager', false);
+        const { g, avatar } = await afterRemoteDelete(page, 'ServerListPager', false);
         const saved = await page.evaluate(async (text) => {
             const { saveGreetingField } = await import('/script.js');
             return saveGreetingField(text);
-        }, `Zero edited ${s}`);
+        }, 'Zero edited');
         expect(saved).toBe(true);
-        expect(await storedModel(page, avatar)).toEqual({ greetings: [`Zero edited ${s}`, g[1], g[2]], defaultIndex: 0 });
+        expect(await storedModel(page, avatar)).toEqual({ greetings: ['Zero edited', g[1], g[2]], defaultIndex: 0 });
         await expectPageMatchesServerList(page, avatar);
     });
 
     test('shows the stored default for a deleted greeting beyond the loaded window', async ({ page }) => {
-        const s = stamp();
-        const name = `SlotWindow-${s}`;
-        const g = Array.from({ length: 14 }, (_, i) => `Greeting ${i} ${s}`);
+        const name = 'SlotWindow';
+        const g = Array.from({ length: 14 }, (_, i) => `Greeting ${i}`);
         const avatar = await createCharacter(page, name, g);
         const stored = await page.evaluate(async ({ avatar, name, texts }) => {
             // @ts-ignore
@@ -187,9 +183,8 @@ test.describe('greeting list after a save', () => {
     });
 
     test('keeps typed text and targets its own greeting while the list moves', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `RowOwnHashFocused-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'RowOwnHashFocused', g);
         await openCharacter(page, avatar);
         await openGreetingsList(page, 3);
         const row = greetingRow(page, g[1]);

@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { cardFieldEditor, chatBox, openInfoTab, testSetup } from './frontent-test-utils.js';
 
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {boolean} on
@@ -40,7 +38,7 @@ async function chatWithUserMessage(page, text) {
  * @param {import('@playwright/test').Page} page
  */
 async function createCharacter(page) {
-    const name = unique('Counted');
+    const name = 'Counted';
     await page.locator('#rightNavDrawerIcon').click();
     await page.locator('#rm_button_create').click();
     await page.locator('#character_name_pole').fill(name);
@@ -193,7 +191,6 @@ test.describe('an editor keeps its layout', () => {
     });
 
     test('while the keys of its tools are shown', async ({ page }) => {
-        await setAutoSave(page, false);
         await chatBox(page).focus();
         await expectHoldingKeysMovesNothing(page, page.locator('#form_sheld'), page.locator('#chat_box .chat-editor-toolbar'));
 
@@ -211,7 +208,6 @@ test.describe('an editor keeps its layout', () => {
     });
 
     test('while an edit of a character field starts and ends', async ({ page }) => {
-        await setAutoSave(page, false);
         await createCharacter(page);
         for (const [tab, id] of [['description', 'description_textarea'], ['greeting', 'greeting_field']]) {
             await openInfoTab(page, tab);
@@ -235,7 +231,6 @@ test.describe('an editor keeps its layout', () => {
         await cardFieldEditor(page, 'description_textarea').focus();
         const root = page.locator('#rm_ch_create_block');
         await expectCountChangeMovesNothing(page, root, '/api/characters/merge-attributes', page.locator('#charInfoTab_description .character_field_count'));
-        await setAutoSave(page, false);
     });
 
     test('while the count of a prompt text box changes', async ({ page }) => {

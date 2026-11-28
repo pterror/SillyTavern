@@ -18,18 +18,6 @@ function fetchStoredCharacter(page, avatar) {
     }, avatar);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function deleteCharacter(page, avatar) {
-    await page.evaluate(async (avatarUrl) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatarUrl, delete_chats: true }) });
-    }, avatar);
-}
-
 async function typeGreeting(page, text) {
     const toggle = page.locator('.field_edit_toggle[data-for="greeting_field"]');
     if (await toggle.isVisible()) await toggle.click();
@@ -42,18 +30,17 @@ test.describe('character creation greetings', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('creates the first and an added greeting', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const name = `NewGreeter-${s}`;
+        const name = 'NewGreeter';
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
         await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
         await page.locator('#character_name_pole').fill(name);
         await openInfoTab(page, 'greeting');
 
-        await typeGreeting(page, `First ${s}`);
-        await expect(page.locator('#greeting_field')).toHaveValue(`First ${s}`);
+        await typeGreeting(page, 'First greeting');
+        await expect(page.locator('#greeting_field')).toHaveValue('First greeting');
         await page.locator('.greeting-pager-add').click();
-        await typeGreeting(page, `Second ${s}`);
+        await typeGreeting(page, 'Second greeting');
         await expect(page.locator('.greeting-pager-total')).toHaveText('/2');
 
         const createResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
@@ -62,24 +49,19 @@ test.describe('character creation greetings', () => {
             $('#create_button').click();
         });
         const avatar = await (await createResponse).text();
-        try {
-            const stored = await fetchStoredCharacter(page, avatar);
-            expect(stored.data.first_mes).toBe(`First ${s}`);
-            expect(stored.data.alternate_greetings).toEqual([`Second ${s}`]);
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        const stored = await fetchStoredCharacter(page, avatar);
+        expect(stored.data.first_mes).toBe('First greeting');
+        expect(stored.data.alternate_greetings).toEqual(['Second greeting']);
     });
 
     test('stores and shows tags picked in the create form', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
-        await page.locator('#character_name_pole').fill(`Tagged-${s}`);
+        await page.locator('#character_name_pole').fill('Tagged');
         await page.locator('#tagInput').click();
-        await page.locator('#tagInput').fill(`tag-${s}`);
+        await page.locator('#tagInput').fill('tag-new');
         await page.locator('.st-autocomplete-menu:visible [role="option"]').first().click();
-        const tag = page.locator('#tagList .tag', { hasText: `tag-${s}` });
+        const tag = page.locator('#tagList .tag', { hasText: 'tag-new' });
         await expect(tag).toHaveCount(1);
         const tagId = await tag.getAttribute('id');
 
@@ -91,27 +73,22 @@ test.describe('character creation greetings', () => {
         });
         expect((await createRequest).postData()).toContain(tagId);
         const avatar = await (await createResponse).text();
-        try {
-            await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-            await expect(page.locator('#tagList .tag', { hasText: `tag-${s}` })).toHaveCount(1);
-            await page.reload();
-            await testSetup.awaitST({ page });
-            await openCharacterManagementDrawer(page);
-            await expect(page.locator(`.character_select[data-avatar="${avatar}"] .tag`, { hasText: `tag-${s}` }).first()).toBeVisible({ timeout: 10000 });
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
+        await expect(page.locator('#tagList .tag', { hasText: 'tag-new' })).toHaveCount(1);
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await openCharacterManagementDrawer(page);
+        await expect(page.locator(`.character_select[data-avatar="${avatar}"] .tag`, { hasText: 'tag-new' }).first()).toBeVisible({ timeout: 10000 });
     });
 
     test('adds the first greeting in the inline editor', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
-        await page.locator('#character_name_pole').fill(`InlineFirst-${s}`);
+        await page.locator('#character_name_pole').fill('InlineFirst');
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-add').click();
         await page.locator('#charInfoTab_greeting .cm-content').click();
-        await page.keyboard.type(`First ${s}`);
+        await page.keyboard.type('First greeting');
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
         await expect(page.locator('.greeting-pager-total')).toHaveText('/1');
         const createResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
@@ -124,53 +101,43 @@ test.describe('character creation greetings', () => {
         const createResponse2 = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
-        await page.locator('#character_name_pole').fill(`InlineLater-${s}`);
+        await page.locator('#character_name_pole').fill('InlineLater');
         await page.evaluate(() => {
             // @ts-ignore
             $('#create_button').click();
         });
         const avatar2 = await (await createResponse2).text();
-        try {
-            const first = await fetchStoredCharacter(page, avatar);
-            expect(first.data.first_mes).toBe(`First ${s}`);
-            expect(first.data.alternate_greetings).toEqual([]);
+        const first = await fetchStoredCharacter(page, avatar);
+        expect(first.data.first_mes).toBe('First greeting');
+        expect(first.data.alternate_greetings).toEqual([]);
 
-            await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar2, { timeout: 10000 });
-            await openInfoTab(page, 'greeting');
-            await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-            await page.locator('#charInfoTab_greeting .cm-content').click();
-            await page.keyboard.type(`Later ${s}`);
-            await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-            await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/, { timeout: 10000 });
-            await expect.poll(async () => (await fetchStoredCharacter(page, avatar2)).data.first_mes, { timeout: 10000 }).toBe(`Later ${s}`);
-        } finally {
-            await deleteCharacter(page, avatar);
-            await deleteCharacter(page, avatar2);
-        }
+        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar2, { timeout: 10000 });
+        await openInfoTab(page, 'greeting');
+        await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
+        await page.locator('#charInfoTab_greeting .cm-content').click();
+        await page.keyboard.type('Later greeting');
+        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
+        await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/, { timeout: 10000 });
+        await expect.poll(async () => (await fetchStoredCharacter(page, avatar2)).data.first_mes, { timeout: 10000 }).toBe('Later greeting');
     });
 
     test('shows the first greeting in the new empty chat', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
-        await page.locator('#character_name_pole').fill(`EmptyThenGreeted-${s}`);
+        await page.locator('#character_name_pole').fill('EmptyThenGreeted');
         const createResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
         await page.evaluate(() => {
             // @ts-ignore
             $('#create_button').click();
         });
         const avatar = await (await createResponse).text();
-        try {
-            await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-            await expect(page.locator('#chat .mes')).toHaveCount(0);
-            await openInfoTab(page, 'greeting');
-            await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-            await page.locator('#charInfoTab_greeting .cm-content').click();
-            await page.keyboard.type(`Hello ${s}`);
-            await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-            await expect(page.locator('#chat .mes .mes_text')).toHaveText([`Hello ${s}`], { timeout: 10000 });
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
+        await expect(page.locator('#chat .mes')).toHaveCount(0);
+        await openInfoTab(page, 'greeting');
+        await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
+        await page.locator('#charInfoTab_greeting .cm-content').click();
+        await page.keyboard.type('Hello there');
+        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
+        await expect(page.locator('#chat .mes .mes_text')).toHaveText(['Hello there'], { timeout: 10000 });
     });
 });

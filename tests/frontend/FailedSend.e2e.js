@@ -121,14 +121,13 @@ test.describe('unstored send', () => {
 
     test('keeps the message across reload and saves it once on "Save it again"', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const avatar = await createCharacter(page, `FailedSend-${stamp}`);
+        const avatar = await createCharacter(page, 'FailedSend');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
 
         await page.route('**/api/generation/generate', route => route.abort('connectionreset'));
         await page.route('**/api/chats/message/append', route => route.abort('connectionreset'));
-        const text = `When do we leave ${stamp}?`;
+        const text = 'When do we leave?';
         await chatBox(page).fill(text);
         await page.locator('#send_but').click();
 
@@ -161,8 +160,7 @@ test.describe('unstored send', () => {
 
     test('merges a late store into the stored message without a notice', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const avatar = await createCharacter(page, `FailedSendStored-${stamp}`);
+        const avatar = await createCharacter(page, 'FailedSendStored');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
 
@@ -170,7 +168,7 @@ test.describe('unstored send', () => {
             await route.fetch();
             await route.abort('connectionreset');
         });
-        const text = `Stored after all ${stamp}`;
+        const text = 'Stored after all';
         const appended = page.waitForResponse(response => new URL(response.url()).pathname === '/api/chats/message/append');
         await chatBox(page).fill(text);
         await page.locator('#send_but').click();
@@ -185,13 +183,12 @@ test.describe('unstored send', () => {
 
     test('restores a message reloaded mid-send unless the server stored it', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const avatar = await createCharacter(page, `FailedSendReload-${stamp}`);
+        const avatar = await createCharacter(page, 'FailedSendReload');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
 
         await page.route('**/api/generation/generate', () => new Promise(() => {}));
-        const lost = `Lost in flight ${stamp}`;
+        const lost = 'Lost in flight';
         await chatBox(page).fill(lost);
         await page.locator('#send_but').click();
         await expect(page.locator('#chat .mes .mes_text', { hasText: lost })).toHaveCount(1);
@@ -207,7 +204,7 @@ test.describe('unstored send', () => {
             await route.fetch();
             await new Promise(() => {});
         });
-        const stored = `Stored in flight ${stamp}`;
+        const stored = 'Stored in flight';
         await chatBox(page).fill(stored);
         await page.locator('#send_but').click();
         await expect.poll(() => page.evaluate(async ({ avatar, stored }) => {
@@ -226,14 +223,13 @@ test.describe('unstored send', () => {
 
     test('shows a moved message at the end and sends it as a reply', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const avatar = await createCharacter(page, `FailedSendMoved-${stamp}`);
+        const avatar = await createCharacter(page, 'FailedSendMoved');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
 
         await page.route('**/api/generation/generate', route => route.abort('connectionreset'));
         await page.route('**/api/chats/message/append', route => route.abort('connectionreset'));
-        const text = `Late message ${stamp}`;
+        const text = 'Late message';
         await chatBox(page).fill(text);
         await page.locator('#send_but').click();
         await expect(notice(page, 'Message not saved')).toBeVisible({ timeout: 15000 });

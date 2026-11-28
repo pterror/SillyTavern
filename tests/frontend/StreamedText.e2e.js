@@ -38,7 +38,7 @@ test.describe('streamed reply', () => {
         let streaming = true;
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Streamed-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+            const avatar = await createCharacter(page, 'Streamed');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await page.evaluate(async () => {

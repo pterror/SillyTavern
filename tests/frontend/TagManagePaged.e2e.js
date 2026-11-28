@@ -152,12 +152,12 @@ test.describe('paged Manage Tags', () => {
     test.setTimeout(180000);
 
     test('reaches every tag by scrolling in server order', async ({ browser, page }) => {
-        const stamp = `paged${Date.now()}`;
-        const ids = Array.from({ length: 350 }, (_, i) => `${stamp}-${pad(i)}`);
+        const prefix = 'paged';
+        const ids = Array.from({ length: 350 }, (_, i) => `${prefix}-${pad(i)}`);
         await elsewhere(browser, other => createTags(other, ids, 20000));
         await loadApp(page);
 
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', prefix);
         await expect(row(page, ids[0])).toBeVisible();
         expect((await visibleOrder(page)).length).toBeLessThanOrEqual(MAX_ROWS);
         await expect(row(page, ids[349])).toHaveCount(0);
@@ -175,28 +175,28 @@ test.describe('paged Manage Tags', () => {
     });
 
     test('finds a tag past the first page by search', async ({ browser, page }) => {
-        const stamp = `pages${Date.now()}`;
-        const ids = Array.from({ length: 230 }, (_, i) => `${stamp}-${pad(i)}`);
+        const prefix = 'pages';
+        const ids = Array.from({ length: 230 }, (_, i) => `${prefix}-${pad(i)}`);
         const manual = [...ids].reverse();
         const fixture = await elsewhere(browser, async (other) => {
             await createTags(other, manual, 30000);
-            const card = await createCharacter(other, `TagManagePaged-${stamp}`);
+            const card = await createCharacter(other, 'TagManagePaged');
             await api(other, '/api/tags/assign', { id: card, tagId: ids[200] });
             return { card };
         });
         expect(fixture.card).toBeTruthy();
         await loadApp(page);
 
-        await openTagManagement(page, 'manual', `${stamp}-217`);
+        await openTagManagement(page, 'manual', `${prefix}-217`);
         await expect.poll(() => visibleOrder(page)).toEqual([ids[217]]);
 
         for (const mode of /** @type {const} */ (['manual', 'alphabetical', 'by_entries'])) {
             const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
-                && response.request().postDataJSON()?.filter?.contains === stamp && response.request().postDataJSON()?.sort?.field === mode);
+                && response.request().postDataJSON()?.filter?.contains === prefix && response.request().postDataJSON()?.sort?.field === mode);
             await chooseTagSort(page, mode);
-            await page.locator('#tag_view_search').fill(stamp);
+            await page.locator('#tag_view_search').fill(prefix);
             await responded;
-            const { rows } = await api(page, '/api/tags/query', { filter: { contains: stamp }, sort: { field: mode }, pageSize: 100 });
+            const { rows } = await api(page, '/api/tags/query', { filter: { contains: prefix }, sort: { field: mode }, pageSize: 100 });
             const pageIds = rows.map(tag => tag.id);
             expect(pageIds.length).toBe(100);
             await expect.poll(async () => (await visibleOrder(page)).slice(0, 100), { message: mode }).toEqual(pageIds);
@@ -205,20 +205,20 @@ test.describe('paged Manage Tags', () => {
     });
 
     test('shows server usage counts that follow changes elsewhere', async ({ browser, page }) => {
-        const stamp = `pagec${Date.now()}`;
-        const [a, b] = [`${stamp}-a`, `${stamp}-b`];
+        const prefix = 'pagec';
+        const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 40000));
         await loadApp(page);
         const counter = (/** @type {string} */ id) => row(page, id).locator('.tag_view_counter_value');
 
         await page.route('**/api/tags/assignment-changes', route => route.fulfill({ status: 500 }));
         const card = await elsewhere(browser, async (other) => {
-            const card = await createCharacter(other, `TagManagePagedCount-${stamp}`);
+            const card = await createCharacter(other, 'TagManagePagedCount');
             await api(other, '/api/tags/assign', { id: card, tagId: a });
             return card;
         });
 
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', prefix);
         await expect(counter(a)).toHaveText('1');
         await expect(counter(b)).toHaveText('0');
 
@@ -228,25 +228,25 @@ test.describe('paged Manage Tags', () => {
     });
 
     test('inserts a tag made in another tab at its place', async ({ browser, page }) => {
-        const stamp = `pageo${Date.now()}`;
-        const [a, c] = [`${stamp}-a`, `${stamp}-c`];
+        const prefix = 'pageo';
+        const [a, c] = [`${prefix}-a`, `${prefix}-c`];
         await elsewhere(browser, other => createTags(other, [a, c], 50000));
         await loadApp(page);
 
-        await openTagManagement(page, 'alphabetical', stamp);
+        await openTagManagement(page, 'alphabetical', prefix);
         await expect.poll(() => visibleOrder(page)).toEqual([a, c]);
 
-        await elsewhere(browser, other => createTags(other, [`${stamp}-b`], 50010));
-        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, `${stamp}-b`, c]);
+        await elsewhere(browser, other => createTags(other, [`${prefix}-b`], 50010));
+        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, `${prefix}-b`, c]);
     });
 
     test('keeps a new tag in view with a server-picked name', async ({ browser, page }) => {
-        const stamp = `pagen${Date.now()}`;
-        const [a, b] = [`${stamp}-a`, `${stamp}-b`];
+        const prefix = 'pagen';
+        const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 60000));
         await loadApp(page);
 
-        await openTagManagement(page, 'manual', stamp);
+        await openTagManagement(page, 'manual', prefix);
         await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
 
         /** @type {any[]} */
@@ -273,23 +273,23 @@ test.describe('paged Manage Tags', () => {
         expect(stored.map(tag => tag.name).sort()).toEqual([...newNames].sort());
         expect(stored.every(tag => typeof tag.sort_order === 'number')).toBe(true);
 
-        await page.locator('#tag_view_search').fill(`${stamp}-a`);
+        await page.locator('#tag_view_search').fill(`${prefix}-a`);
         await expect.poll(() => visibleOrder(page)).toEqual([a]);
     });
 
     test('shows empty, failed and pending states', async ({ browser, page }) => {
-        const stamp = `pagef${Date.now()}`;
-        const [a, b] = [`${stamp}-a`, `${stamp}-b`];
+        const prefix = 'pagef';
+        const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 80000));
         await loadApp(page);
         const status = page.locator('#tag_view_list .tag_view_list_status');
 
-        await openTagManagement(page, 'manual', `${stamp}-nothing-has-this`);
+        await openTagManagement(page, 'manual', `${prefix}-nothing-has-this`);
         await expect(status).toHaveText('No tags match the search.');
         await expect.poll(() => visibleOrder(page)).toEqual([]);
 
         await page.route('**/api/tags/query', route => route.fulfill({ status: 500 }));
-        await page.locator('#tag_view_search').fill(stamp);
+        await page.locator('#tag_view_search').fill(prefix);
         await expect(status).toContainText('The tags could not be loaded.');
         await page.unroute('**/api/tags/query');
         await status.locator('.menu_button').click();
@@ -300,7 +300,7 @@ test.describe('paged Manage Tags', () => {
             cutShort++;
             return route.fulfill({ json: { rows: [], cursor: 'a-cursor-the-server-never-made', more: true, counts: {}, approximate: [] } });
         });
-        await page.locator('#tag_view_search').fill(`${stamp}-`);
+        await page.locator('#tag_view_search').fill(`${prefix}-`);
         await expect(status).toContainText('No tag found yet among the ones looked at so far.', { timeout: 30000 });
         expect(cutShort).toBe(6);
         await page.waitForTimeout(1500);
@@ -311,23 +311,23 @@ test.describe('paged Manage Tags', () => {
     });
 
     test('keeps a renamed tag in view', async ({ browser, page }) => {
-        const stamp = `pager${Date.now()}`;
-        const ids = Array.from({ length: 130 }, (_, i) => `${stamp}-${pad(i)}`);
+        const prefix = 'pager';
+        const ids = Array.from({ length: 130 }, (_, i) => `${prefix}-${pad(i)}`);
         await elsewhere(browser, other => createTags(other, ids, 70000));
         await loadApp(page);
 
-        await openTagManagement(page, 'alphabetical', stamp);
+        await openTagManagement(page, 'alphabetical', prefix);
         await expect(row(page, ids[0])).toBeVisible();
         await expect(row(page, ids[129])).toHaveCount(0);
 
         const name = row(page, ids[0]).locator('.tag_view_name');
         await name.click();
-        await name.fill(`zzzz renamed ${stamp.slice(0, 3)}`);
+        await name.fill('zzzz renamed');
         await name.press('Enter');
 
         await expect(row(page, ids[0])).toHaveClass(/tag_view_item_pinned/, { timeout: 30000 });
-        await expect(name).toHaveText(`zzzz renamed ${stamp.slice(0, 3)}`);
+        await expect(name).toHaveText('zzzz renamed');
         expect((await visibleOrder(page)).slice(0, 2)).toEqual([ids[0], ids[1]]);
-        expect((await api(page, '/api/tags/by-ids', { ids: [ids[0]] })).tags[0].name).toBe(`zzzz renamed ${stamp.slice(0, 3)}`);
+        expect((await api(page, '/api/tags/by-ids', { ids: [ids[0]] })).tags[0].name).toBe('zzzz renamed');
     });
 });

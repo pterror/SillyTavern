@@ -70,19 +70,16 @@ async function firstMessage(page) {
     });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 test.describe('card greeting edit in chat', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('stores the edit as a first message and keeps offering the card greeting', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `ChatEditsFirstMessage-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'ChatEditsFirstMessage', g);
         await openCharacter(page, avatar);
         expect((await firstMessage(page)).node_id.startsWith('card:')).toBe(true);
 
-        const edited = `Zero edited in chat ${s}`;
+        const edited = 'Zero edited in chat';
         await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
         await page.locator('.mes_editor .cm-content').fill(edited);
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
@@ -140,53 +137,47 @@ const notices = page => page.evaluate(() => document.querySelector('#toast-conta
 
 test.describe('unstored card greeting save', () => {
     test.beforeEach(testSetup.awaitST);
-    test.afterEach(async ({ page }) => {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-        await saveWhileTyping(page, false);
-    });
 
     test('keeps autosaving into the first message its first save stored', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `TypingSaves-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'TypingSaves', g);
         await openCharacter(page, avatar);
         await showFirstMessage(page, 1);
         await saveWhileTyping(page, true);
 
         const stored = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/message/select', { timeout: 10000 });
         await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
-        await page.locator('.mes_editor .cm-content').fill(`One edited ${s}`);
+        await page.locator('.mes_editor .cm-content').fill('One edited');
         expect((await stored).ok()).toBe(true);
         await expect.poll(async () => (await firstMessage(page)).node_id.startsWith('card:'), { timeout: 10000 }).toBe(false);
         const edited = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/message/edit', { timeout: 10000 });
-        await page.locator('.mes_editor .cm-content').fill(`One edited twice ${s}`);
+        await page.locator('.mes_editor .cm-content').fill('One edited twice');
         expect((await edited).ok()).toBe(true);
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
 
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`One edited twice ${s}`, { timeout: 10000 });
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('One edited twice', { timeout: 10000 });
         await expect.poll(() => storedFirstMessages(page, avatar), { timeout: 10000 }).toEqual([
             { stored: false, mes: g[0] },
             { stored: false, mes: g[1] },
-            { stored: true, mes: `One edited twice ${s}` },
+            { stored: true, mes: 'One edited twice' },
             { stored: false, mes: g[2] },
         ]);
         expect(await notices(page)).not.toContain('Not saved');
         const now = await firstMessage(page);
-        expect(now.mes).toBe(`One edited twice ${s}`);
-        expect(now.swipes).toEqual([g[0], g[1], `One edited twice ${s}`, g[2]]);
+        expect(now.mes).toBe('One edited twice');
+        expect(now.swipes).toEqual([g[0], g[1], 'One edited twice', g[2]]);
 
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
         const reloaded = await firstMessage(page);
         expect(reloaded.node_id).toBe(now.node_id);
-        expect(reloaded.swipes).toEqual([g[0], g[1], `One edited twice ${s}`, g[2]]);
+        expect(reloaded.swipes).toEqual([g[0], g[1], 'One edited twice', g[2]]);
     });
 
     test('saves text typed while the first message is being stored', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `TypedMeanwhile-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'TypedMeanwhile', g);
         await openCharacter(page, avatar);
         await saveWhileTyping(page, true);
         /** @type {() => void} */
@@ -200,30 +191,29 @@ test.describe('unstored card greeting save', () => {
         });
 
         await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
-        await page.locator('.mes_editor .cm-content').fill(`Zero edited ${s}`);
+        await page.locator('.mes_editor .cm-content').fill('Zero edited');
         await expect.poll(() => selectSent, { timeout: 10000 }).toBe(true);
-        await page.locator('.mes_editor .cm-content').fill(`Zero edited more ${s}`);
+        await page.locator('.mes_editor .cm-content').fill('Zero edited more');
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
         respond();
 
         await expect.poll(() => storedFirstMessages(page, avatar), { timeout: 10000 }).toEqual([
             { stored: false, mes: g[0] },
-            { stored: true, mes: `Zero edited more ${s}` },
+            { stored: true, mes: 'Zero edited more' },
             { stored: false, mes: g[1] },
         ]);
-        await expect.poll(async () => (await firstMessage(page)).swipes, { timeout: 10000 }).toEqual([g[0], `Zero edited more ${s}`, g[1]]);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Zero edited more ${s}`);
+        await expect.poll(async () => (await firstMessage(page)).swipes, { timeout: 10000 }).toEqual([g[0], 'Zero edited more', g[1]]);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Zero edited more');
     });
 
     test('shows the card greeting with a notice when the store fails', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `EditRefused-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'EditRefused', g);
         await openCharacter(page, avatar);
         await page.route('**/api/chats/message/select', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":true}' }));
 
         await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
-        await page.locator('.mes_editor .cm-content').fill(`Zero edited ${s}`);
+        await page.locator('.mes_editor .cm-content').fill('Zero edited');
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
 
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('Not saved');
@@ -243,9 +233,8 @@ test.describe('/hide over an unstored greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('stores the first message as hidden across reload', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `HideFirstMessage-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'HideFirstMessage', g);
         await openCharacter(page, avatar);
         expect((await firstMessage(page)).node_id.startsWith('card:')).toBe(true);
 

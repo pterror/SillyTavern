@@ -20,7 +20,7 @@ test('saves settings on a change but not on page load', async ({ page }) => {
     await page.evaluate(() => {
         // @ts-ignore
         const { powerUserSettings, saveSettingsDebounced } = stTest.context();
-        powerUserSettings.main_text_color = powerUserSettings.main_text_color === 'rgb(1, 2, 3)' ? 'rgb(3, 2, 1)' : 'rgb(1, 2, 3)';
+        powerUserSettings.main_text_color = 'rgb(1, 2, 3)';
         saveSettingsDebounced('power_user.main_text_color');
     });
     await expect.poll(() => saves.length, { timeout: 10000 }).toBe(1);
@@ -33,36 +33,22 @@ test('stores theme colors and settings when a theme is applied', async ({ page }
         // @ts-ignore
         await stTest.context().executeSlashCommandsWithOptions(command);
     }, command);
-    const before = await page.evaluate(() => {
+    await run('/theme Azure');
+    // @ts-ignore
+    expect(await page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe('rgba(171, 198, 223, 1)');
+    for (const key of ['theme', 'main_text_color', 'blur_strength']) await awaitPowerUserSettingStored(page, key);
+    await page.reload();
+    await testSetup.awaitST({ page });
+    const after = await page.evaluate(() => {
         // @ts-ignore
         const { theme, main_text_color, blur_strength } = stTest.context().powerUserSettings;
         return { theme, main_text_color, blur_strength };
     });
-    await run('/theme Azure');
-    try {
-        // @ts-ignore
-        expect(await page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe('rgba(171, 198, 223, 1)');
-        for (const key of ['theme', 'main_text_color', 'blur_strength']) await awaitPowerUserSettingStored(page, key);
-        await page.reload();
-        await testSetup.awaitST({ page });
-        const after = await page.evaluate(() => {
-            // @ts-ignore
-            const { theme, main_text_color, blur_strength } = stTest.context().powerUserSettings;
-            return { theme, main_text_color, blur_strength };
-        });
-        expect(after).toEqual({ theme: 'Azure', main_text_color: 'rgba(171, 198, 223, 1)', blur_strength: 11 });
-    } finally {
-        await run(`/theme ${before.theme}`);
-        for (const key of ['theme', 'main_text_color', 'blur_strength']) await awaitPowerUserSettingStored(page, key);
-    }
+    expect(after).toEqual({ theme: 'Azure', main_text_color: 'rgba(171, 198, 223, 1)', blur_strength: 11 });
 });
 
 test('shows stored colors after a reload', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const before = await page.evaluate(() => {
-        // @ts-ignore
-        return stTest.context().powerUserSettings.main_text_color;
-    });
     const color = 'rgba(12, 34, 56, 1)';
     await page.evaluate((color) => {
         // @ts-ignore
@@ -71,17 +57,7 @@ test('shows stored colors after a reload', async ({ page }) => {
         saveSettingsDebounced('power_user.main_text_color');
     }, color);
     await awaitPowerUserSettingStored(page, 'main_text_color');
-    try {
-        await page.reload();
-        await testSetup.awaitST({ page });
-        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(color);
-    } finally {
-        await page.evaluate((color) => {
-            // @ts-ignore
-            const { powerUserSettings, saveSettingsDebounced } = stTest.context();
-            powerUserSettings.main_text_color = color;
-            saveSettingsDebounced('power_user.main_text_color');
-        }, before);
-        await awaitPowerUserSettingStored(page, 'main_text_color');
-    }
+    await page.reload();
+    await testSetup.awaitST({ page });
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(color);
 });

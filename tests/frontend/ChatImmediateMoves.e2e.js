@@ -10,7 +10,7 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
  */
 async function twoSwipes(page, url) {
     await testSetup.awaitST({ page });
-    const name = `ChatMovesAtOnce-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const name = 'ChatMovesAtOnce';
     const avatar = await createCharacter(page, name);
     await openCharacter(page, avatar);
     await connectLlamaCpp(page, url);
@@ -57,8 +57,7 @@ test.describe('immediate chat moves', () => {
     test.beforeEach(async () => {
         mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.` });
     });
-    test.afterEach(async ({ page }) => {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
+    test.afterEach(async () => {
         await mock.close();
     });
 

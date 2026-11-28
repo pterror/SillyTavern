@@ -22,7 +22,7 @@ async function open(page) {
 test('persists system prompt content and extension data without a native selector', async ({ page, context }) => {
     const panel = await open(page);
     await expect(page.locator('#sysprompt_select, select[data-preset-manager-for=sysprompt]')).toHaveCount(0);
-    const name = `System-${Date.now()}`;
+    const name = 'System';
     await page.evaluate(async name => {
         const { getPresetManager } = await import('/scripts/preset-manager.js');
         await getPresetManager('sysprompt').savePreset(name, {

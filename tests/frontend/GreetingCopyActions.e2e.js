@@ -96,15 +96,12 @@ async function expectEditorInFront(page) {
     }), { timeout: 10000 }).toBe('editor');
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 test.describe('greeting copy actions', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('keeps a duplicate greeting field open and unsaved with a link', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `Same-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'Same', g);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await pageTo(page, 2);
@@ -128,20 +125,19 @@ test.describe('greeting copy actions', () => {
     });
 
     test('keeps a duplicate greeting open and unsaved in the create form', async ({ page }) => {
-        const s = stamp();
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
         await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
         await openInfoTab(page, 'greeting');
         await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-        await fillCardField(page, 'greeting_field', `First ${s}`);
+        await fillCardField(page, 'greeting_field', 'First');
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
         await page.locator('.greeting-pager-add').click();
-        await fillCardField(page, 'greeting_field', `First ${s}`);
+        await fillCardField(page, 'greeting_field', 'First');
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
         await expect(page.locator('#greeting_same_note')).toHaveText('Same as greeting 1');
         await expect(page.locator('#charInfoTab_greeting')).toHaveClass(/field_editing/);
-        await fillCardField(page, 'greeting_field', `Second ${s}`);
+        await fillCardField(page, 'greeting_field', 'Second');
         await expect(page.locator('#greeting_same_note')).toBeHidden();
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
         await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/);
@@ -149,9 +145,8 @@ test.describe('greeting copy actions', () => {
     });
 
     test('links the pager and chat through "Use in chat" and "Show in character info"', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `Copy-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'Copy', g);
         await openCharacter(page, avatar);
         expect(await displayedText(page)).toBe(g[0]);
         await openInfoTab(page, 'greeting');
@@ -189,9 +184,8 @@ test.describe('greeting copy actions', () => {
     });
 
     test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `ListSame-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'ListSame', g);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();

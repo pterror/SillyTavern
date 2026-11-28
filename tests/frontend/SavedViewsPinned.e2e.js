@@ -59,21 +59,20 @@ test.describe('saved view pinning', () => {
     test('pins the first page of an opened saved view until it is deleted', async ({ page }) => {
         await loadApp(page);
         await openCharacterManagementDrawer(page);
-        const stamp = Date.now();
-        const avatar = await createCharacter(page, `Pinned${stamp}`);
+        const avatar = await createCharacter(page, 'Pinned');
 
         await openSearchBar(page);
-        await page.locator('#character_search_bar').fill(`Pinned${stamp}`);
+        await page.locator('#character_search_bar').fill('Pinned');
         await expect(row(page, avatar)).toBeVisible();
         await page.locator('#character_view_picker').click();
-        await page.locator('.view_picker_save input').fill(`Pinned view ${stamp}`);
+        await page.locator('.view_picker_save input').fill('Pinned view');
         await page.locator('.view_picker_save .menu_button').click();
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText(`Pinned view ${stamp}`);
+        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Pinned view');
         await expect(page.locator('#character_view_picker')).toHaveAttribute('data-view-id', /.+/);
         const id = await page.locator('#character_view_picker').getAttribute('data-view-id');
         await expect.poll(() => pinnedKeys(page, `view:${id}`)).toHaveLength(1);
         const [key] = await pinnedKeys(page, `view:${id}`);
-        expect(key).toContain(`Pinned${stamp}`);
+        expect(key).toContain('Pinned');
 
         /** @type {(() => void)[]} */
         const waiting = [];
@@ -84,7 +83,7 @@ test.describe('saved view pinning', () => {
         });
         await testSetup.awaitST({ page });
         await openCharacterManagementDrawer(page);
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText(`Pinned view ${stamp}`);
+        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Pinned view');
         await expect(row(page, avatar)).toBeVisible();
         for (const resolve of waiting.splice(0)) resolve();
         await page.unrouteAll({ behavior: 'ignoreErrors' });

@@ -39,10 +39,10 @@ for (const { layout, width, height } of [
                     const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
                     if (!response.ok) throw new Error(`create failed: ${response.status}`);
                 }
-            }, { count: CHARACTER_COUNT, prefix: `Scroll${Date.now()}` });
+            }, { count: CHARACTER_COUNT, prefix: 'Scroll' });
             await page.reload();
             await awaitAppReady(page);
-            await setStackedDrawers(page, stacked);
+            if (stacked) await setStackedDrawers(page, true);
             await openCharacterManagementDrawer(page);
             await expect.poll(() => page.locator('#rm_print_characters_block .character_select').count()).toBeGreaterThan(CHARACTER_COUNT);
             await page.waitForTimeout(500);

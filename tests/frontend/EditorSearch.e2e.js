@@ -11,7 +11,7 @@ async function editScenario(page, scenario) {
         // @ts-ignore
         const ctx = stTest.context();
         const form = new FormData();
-        form.append('ch_name', `Search-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+        form.append('ch_name', 'Search');
         form.append('first_mes', 'Greeting');
         form.append('scenario', scenario);
         const headers = ctx.getRequestHeaders();
@@ -35,27 +35,8 @@ const editor = (/** @type {import('@playwright/test').Page} */ page) => page.loc
 const text = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#scenario_pole').inputValue();
 const panel = (/** @type {import('@playwright/test').Page} */ page) => editor(page).locator('.live-presets');
 
-/** @param {import('@playwright/test').Page} page */
-async function clearPresets(page) {
-    await page.evaluate(async () => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const call = (/** @type {string} */ action, /** @type {object} */ body) => fetch(`/api/editor-presets/${action}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) }).then(r => r.json());
-        const store = await call('get', {});
-        for (const preset of store.presets) await call('delete-preset', { id: preset.id });
-        for (const list of store.lists) await call('delete-list', { id: list.id });
-    });
-}
-
 test.describe('editor find and replace', () => {
     test.beforeEach(testSetup.awaitST);
-    test.beforeEach(async ({ page }) => clearPresets(page));
-    test.afterEach(async ({ page }) => {
-        await clearPresets(page);
-        await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.editor_toolbar = [];
-        });
-    });
 
     test('opens on Ctrl+F and undoes replace all at once', async ({ page }) => {
         await editScenario(page, 'a cat and a cat');

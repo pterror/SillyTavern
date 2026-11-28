@@ -5,7 +5,7 @@ import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.
  * @param {import('@playwright/test').Page} page
  */
 async function openNewCharacter(page) {
-    const name = `TagAssignStaleReload-${Date.now()}`;
+    const name = 'TagAssignStaleReload';
     await openCharacterManagementDrawer(page);
     await page.locator('#rm_button_create').click();
     await page.locator('#character_name_pole').fill(name);

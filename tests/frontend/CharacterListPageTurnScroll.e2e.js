@@ -9,7 +9,7 @@ import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.
 async function showOwnCharacters(page, n, perPage) {
     await page.evaluate(async ({ n, perPage }) => {
         const { getRequestHeaders } = await import('./script.js');
-        const prefix = `PageTurn-${Date.now()}`;
+        const prefix = 'PageTurn';
         const tagId = `${prefix}-tag`;
         const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         await post('/api/tags/create', { tag: { id: tagId, name: tagId, folder_type: 'NONE', is_hidden_on_character_card: false, color: '', color2: '', create_date: 1 } });

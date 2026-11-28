@@ -105,8 +105,7 @@ test.describe('generation stop', () => {
         const mock = await startSlowLlamaCpp();
         try {
             await testSetup.awaitST({ page });
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `Stop-${stamp}`);
+            const avatar = await createCharacter(page, 'Stop');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             // @ts-ignore
@@ -118,7 +117,7 @@ test.describe('generation stop', () => {
                 if (new URL(request.url()).pathname.includes('/generate/stop/')) stopRequests.push(request.url());
             });
 
-            await chatBox(page).fill(`Tell me a long story ${stamp}.`);
+            await chatBox(page).fill('Tell me a long story.');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('piece2', { timeout: 30000 });
 
@@ -165,8 +164,7 @@ test.describe('generation stop', () => {
         const mock = await startSlowLlamaCpp();
         try {
             await testSetup.awaitST({ page });
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `StopNS-${stamp}`);
+            const avatar = await createCharacter(page, 'StopNS');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await page.evaluate(async () => {
@@ -184,7 +182,7 @@ test.describe('generation stop', () => {
                 await route.fulfill({ response }).catch(() => { });
             });
 
-            await chatBox(page).fill(`Say something ${stamp}.`);
+            await chatBox(page).fill('Say something.');
             await page.locator('#send_but').click();
             await expect.poll(() => serverResponded, { timeout: 30000 }).toBe(true);
             await page.locator('#mes_stop').click();
@@ -207,15 +205,14 @@ test.describe('streaming display', () => {
         const mock = await startSlowLlamaCpp({ pieces: 1, delayMs: 4000 });
         try {
             await testSetup.awaitST({ page });
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `OneChunk-${stamp}`);
+            const avatar = await createCharacter(page, 'OneChunk');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             // @ts-ignore
             await page.evaluate(async () => { stTest.context().textCompletionSettings.streaming = true; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); });
             await page.waitForTimeout(2500);
 
-            await chatBox(page).fill(`Say one thing ${stamp}.`);
+            await chatBox(page).fill('Say one thing.');
             await page.locator('#send_but').click();
             await expect.poll(() => mock.state.written, { timeout: 30000 }).toBe(1);
 

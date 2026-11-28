@@ -49,16 +49,13 @@ function displayedText(page) {
     });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 test.describe('current card greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('keeps the last paged greeting after fast paging and reload', async ({ page }) => {
         test.setTimeout(90000);
-        const s = stamp();
-        const g = Array.from({ length: 7 }, (_, i) => `Greeting ${i} ${s}`);
-        const avatar = await createCharacter(page, `Pager-${s}`, g);
+        const g = Array.from({ length: 7 }, (_, i) => `Greeting ${i}`);
+        const avatar = await createCharacter(page, 'Pager', g);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         const input = page.locator('.greeting-pager-input');

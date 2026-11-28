@@ -1,8 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
+import { makeWorld } from './worlds.js';
 
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const SHOTS = process.env.WB_SHOTS ?? null;
 
 const TITLES = ['Saltmarrow', 'The Lantern House', 'Ilse Varro', 'The Tidegate', 'Harbormaster Quell', 'Season of fog'];
@@ -21,10 +20,8 @@ const bar = (/** @type {import('@playwright/test').Page} */ page) => page.locato
 
 /** @param {import('@playwright/test').Page} page */
 async function openCoast(page) {
-    const name = unique('Cards');
-    await makeWorld(page, name, ENTRIES);
+    await makeWorld(page, 'Cards', ENTRIES);
     await expect(pane(page).locator('.wb-card')).toHaveCount(TITLES.length);
-    return name;
 }
 
 /**
@@ -44,7 +41,7 @@ test.describe('selecting cards', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('shows checkboxes on hover and on every card while selecting', async ({ page }) => {
-        const name = await openCoast(page);
+        await openCoast(page);
         await expect(box(page, 'Ilse Varro')).toHaveCSS('opacity', '0');
         await card(page, 'Ilse Varro').hover();
         await expect(box(page, 'Ilse Varro')).toHaveCSS('opacity', '1');
@@ -57,11 +54,10 @@ test.describe('selecting cards', () => {
         await box(page, 'Ilse Varro').click();
         await expect(bar(page)).toHaveCount(0);
         await expect(box(page, 'Saltmarrow')).toHaveCSS('opacity', '0');
-        await deleteWorld(page, name);
     });
 
     test('selects with Shift-click and Ctrl-click without opening the card', async ({ page }) => {
-        const name = await openCoast(page);
+        await openCoast(page);
         await box(page, 'The Lantern House').click();
         await clickCard(page, 'Harbormaster Quell', ['Shift']);
         await expect(bar(page)).toContainText('4 selected');
@@ -75,11 +71,10 @@ test.describe('selecting cards', () => {
         await expect(bar(page)).toContainText('4 selected');
         await expect(box(page, 'Season of fog')).toBeChecked();
         await expect(pane(page).locator('.wb-entry')).toHaveCount(0);
-        await deleteWorld(page, name);
     });
 
     test('selects all matching cards with Ctrl+A and clears with Escape', async ({ page }) => {
-        const name = await openCoast(page);
+        await openCoast(page);
         await pane(page).locator('.wb-landing-name').first().hover();
         await page.keyboard.press('ControlOrMeta+a');
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching`);
@@ -87,11 +82,10 @@ test.describe('selecting cards', () => {
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching except 1`);
         await page.keyboard.press('Escape');
         await expect(bar(page)).toHaveCount(0);
-        await deleteWorld(page, name);
     });
 
     test('bulk-deletes the selected cards and restores them on Undo', async ({ page }) => {
-        const name = await openCoast(page);
+        await openCoast(page);
         await clickCard(page, 'Ilse Varro', ['ControlOrMeta']);
         await clickCard(page, 'The Tidegate', ['ControlOrMeta']);
         await bar(page).getByRole('button', { name: 'Delete' }).click();
@@ -105,18 +99,16 @@ test.describe('selecting cards', () => {
         await expect(card(page, 'Ilse Varro')).toHaveCount(1);
         await expect(card(page, 'The Tidegate')).toHaveCount(1);
         await expect(pane(page).locator('.wb-card')).toHaveCount(TITLES.length);
-        await deleteWorld(page, name);
     });
 
     test('names a single deleted card and restores it on Undo', async ({ page }) => {
-        const name = await openCoast(page);
+        await openCoast(page);
         await box(page, 'Season of fog').click();
         await bar(page).getByRole('button', { name: 'Delete' }).click();
         await page.locator('dialog[open] .popup-button-ok').click();
         await expect(card(page, 'Season of fog')).toHaveCount(0);
         await toast(page).filter({ hasText: 'Deleted Season of fog' }).getByRole('button', { name: 'Undo' }).click();
         await expect(card(page, 'Season of fog')).toHaveCount(1);
-        await deleteWorld(page, name);
     });
 
 });
@@ -126,7 +118,7 @@ test.describe('selecting cards by touch', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('toggles tap selection from the view bar', async ({ page }) => {
-        const name = await openCoast(page);
+        await openCoast(page);
         const select = pane(page).locator('.wb-vtabs').getByRole('button', { name: 'Select', exact: true });
         await select.tap();
         await expect(select).toHaveAttribute('aria-pressed', 'true');
@@ -142,6 +134,5 @@ test.describe('selecting cards by touch', () => {
         await expect(select).toHaveAttribute('aria-pressed', 'false');
         await card(page, 'Ilse Varro').locator('.wb-card-open').tap();
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro');
-        await deleteWorld(page, name);
     });
 });

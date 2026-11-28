@@ -2,8 +2,6 @@ import { test, expect } from './fixtures.js';
 import { chatBox, pasteInto, testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
@@ -76,13 +74,11 @@ test.describe('chat box', () => {
         await chatBox(page).click();
         await page.keyboard.type('Hello *there*');
         expect(await boxText(page)).toBe('Hello *there*');
-        await emptyBox(page);
     });
 
     test('renders text and placeholder as message text', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
-        await emptyBox(page);
         const style = (/** @type {string} */ selector) => page.locator(selector).first().evaluate((element) => {
             const { fontSize, textAlign } = getComputedStyle(element);
             return { fontSize, textAlign };
@@ -94,7 +90,6 @@ test.describe('chat box', () => {
         await chatBox(page).click();
         await page.keyboard.type('typed');
         expect(await style('#chat_box .cm-content')).toEqual({ fontSize: message.fontSize, textAlign: 'start' });
-        await emptyBox(page);
     });
 
     test('runs every toolbar command on its text', async ({ page }) => {
@@ -106,29 +101,20 @@ test.describe('chat box', () => {
         await page.locator('#chat_box .chat-editor-toolbar button[data-tool="bold"]').click();
         await page.keyboard.type('loud');
         expect(await boxText(page)).toBe('**loud**');
-        await emptyBox(page);
     });
 
     test('makes the selection inline code on Ctrl+E', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
-        const setKeys = on => page.evaluate(async (on) => {
+        await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
-            const was = power_user.enable_md_hotkeys;
-            power_user.enable_md_hotkeys = on;
-            return was;
-        }, on);
-        const was = await setKeys(true);
-        try {
-            await chatBox(page).click();
-            await page.keyboard.type('loud');
-            await page.keyboard.press('Control+a');
-            await page.keyboard.press('Control+e');
-            expect(await boxText(page)).toBe('`loud`');
-        } finally {
-            await setKeys(was);
-            await emptyBox(page);
-        }
+            power_user.enable_md_hotkeys = true;
+        });
+        await chatBox(page).click();
+        await page.keyboard.type('loud');
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Control+e');
+        expect(await boxText(page)).toBe('`loud`');
     });
 
     test('switches a paste with the picker', async ({ page }) => {
@@ -143,7 +129,6 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toContain('<b>bold</b>');
         await page.keyboard.press('Control+Alt+v');
         expect(await boxText(page)).toBe('Hello bold.');
-        await emptyBox(page);
     });
 
     test('describes the macro at the cursor', async ({ page }) => {
@@ -158,7 +143,6 @@ test.describe('chat box', () => {
         await page.keyboard.press('Home');
         await expect(tooltip).toHaveCount(0);
         expect(await page.locator('#chat_box').boundingBox()).toEqual(area);
-        await emptyBox(page);
     });
 
     test('shows typed macro values and toggles them with Ctrl+Shift+M', async ({ page }) => {
@@ -177,7 +161,6 @@ test.describe('chat box', () => {
         await page.keyboard.press('End');
         await expect(pill).toHaveCount(1);
         expect(await boxText(page)).toBe('Hi {{char}} and');
-        await emptyBox(page);
     });
 
     test('enables spellcheck', async ({ page }) => {
@@ -194,7 +177,6 @@ test.describe('chat box', () => {
         await page.keyboard.press('Home');
         await page.keyboard.press('Shift+Delete');
         expect(await boxText(page)).toBe('bc');
-        await emptyBox(page);
     });
 
     test('opens find and replace on Ctrl+F', async ({ page }) => {
@@ -209,7 +191,6 @@ test.describe('chat box', () => {
         await search.locator('input[name="replace"]').fill('dog');
         await search.locator('button[name="replaceAll"]').click();
         expect(await boxText(page)).toBe('a dog and a dog');
-        await emptyBox(page);
     });
 
     test('rerenders at once when a text setting changes', async ({ page }) => {
@@ -229,7 +210,6 @@ test.describe('chat box', () => {
         await expect(page.locator('#chat_box .cm-content')).toContainText('<b>loud</b>');
         await showTags(false);
         await expect(bold).toHaveCount(1);
-        await emptyBox(page);
     });
 
     test('sends on Enter and adds a line on Shift+Enter', async ({ page }) => {
@@ -281,7 +261,6 @@ test.describe('chat box', () => {
         });
         await expect(chatBox(page)).toHaveText('written by a command');
         expect(await boxText(page)).toBe('written by a command');
-        await emptyBox(page);
     });
 
     test('suggests slash commands, macros and mentions', async ({ page }) => {
@@ -299,7 +278,6 @@ test.describe('chat box', () => {
         await page.keyboard.type('hi @');
         await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
         await page.keyboard.press('Escape');
-        await emptyBox(page);
     });
 
 });
@@ -307,8 +285,8 @@ test.describe('chat box', () => {
 test.describe('chat box drafts', () => {
     test('keeps a draft per chat across reloads', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const first = await createCharacter(page, `Draft A ${stamp()}`);
-        const second = await createCharacter(page, `Draft B ${stamp()}`);
+        const first = await createCharacter(page, 'Draft A');
+        const second = await createCharacter(page, 'Draft B');
         await openCharacter(page, first);
         await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
         await chatBox(page).click();

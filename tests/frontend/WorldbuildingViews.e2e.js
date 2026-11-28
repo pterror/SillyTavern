@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
-
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
+import { makeWorld } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -46,7 +44,7 @@ test.describe('world views', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('edits cells and bulk-changes a range of checkboxes', async ({ page }) => {
-        const name = unique('Rows');
+        const name = 'Rows';
         await page.setViewportSize({ width: 1280, height: 900 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });
         await tab(page, 'Prompt order').click();
@@ -89,6 +87,5 @@ test.describe('world views', () => {
         await expect(row(page, 'Season of fog')).toBeVisible();
         await expect(pane(page).locator('.wb-tr[data-entry]')).toHaveCount(1);
         await tab(page, 'Places').click();
-        await deleteWorld(page, name);
     });
 });

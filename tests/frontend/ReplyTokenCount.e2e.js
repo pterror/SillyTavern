@@ -71,21 +71,19 @@ async function expectStoredCountVisible(page, mesId, counted) {
 }
 
 test.describe('streamed reply token count', () => {
-    /** @param {string} s */
-    const words = (s) => `Streamed reply ${s} has a good many words in it, one after another.`;
+    const words = 'Streamed reply has a good many words in it, one after another.';
 
     test('shows the stored count for a sent message reply', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp({ reply: () => words(s), delayMs: 1500, pieceDelayMs: 20 });
+        const mock = await startLlamaCpp({ reply: () => words, delayMs: 1500, pieceDelayMs: 20 });
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Stream count ${s}`, `Greeting ${s}`);
+            const avatar = await createCharacter(page, 'Stream count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, true);
 
             const counted = countRequestTexts(page);
-            await chatBox(page).fill(`Hello ${s}`);
+            await chatBox(page).fill('Hello');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('one after another', { timeout: 30000 });
             await expectStoredCountVisible(page, 2, counted);
@@ -95,16 +93,15 @@ test.describe('streamed reply token count', () => {
     });
 
     test('shows the stored count after a swipe and a continue', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp({ reply: n => `${words(s)} Take ${n}.`, delayMs: 1500, pieceDelayMs: 20 });
+        const mock = await startLlamaCpp({ reply: n => `${words} Take ${n}.`, delayMs: 1500, pieceDelayMs: 20 });
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Swipe count ${s}`, `Greeting ${s}`);
+            const avatar = await createCharacter(page, 'Swipe count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, true);
 
-            await chatBox(page).fill(`Hello ${s}`);
+            await chatBox(page).fill('Hello');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Take 1.', { timeout: 30000 });
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
@@ -127,18 +124,17 @@ test.describe('streamed reply token count', () => {
     });
 
     test('shows the stored count for a reply stopped early', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ');
-        const mock = await startLlamaCpp({ reply: () => `Stopped ${s} ${long}`, delayMs: 1500, pieceDelayMs: 50 });
+        const mock = await startLlamaCpp({ reply: () => `Stopped ${long}`, delayMs: 1500, pieceDelayMs: 50 });
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Stop count ${s}`, `Greeting ${s}`);
+            const avatar = await createCharacter(page, 'Stop count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, true);
 
             const counted = countRequestTexts(page);
-            await chatBox(page).fill(`Hello ${s}`);
+            await chatBox(page).fill('Hello');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('word5', { timeout: 30000 });
             await page.locator('#mes_stop').click();
@@ -151,18 +147,17 @@ test.describe('streamed reply token count', () => {
     });
 
     test('shows the stored count for a group member reply', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp({ reply: () => words(s), delayMs: 1500, pieceDelayMs: 20 });
+        const mock = await startLlamaCpp({ reply: () => words, delayMs: 1500, pieceDelayMs: 20 });
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Group count ${s}`, `Greeting ${s}`);
+            const avatar = await createCharacter(page, 'Group count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, true);
             const groupId = await page.evaluate(async (members) => {
                 // @ts-ignore
                 const context = stTest.context();
-                const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: `Count group ${Date.now()}`, members }) });
+                const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Count group', members }) });
                 if (!response.ok) throw new Error(`group create failed: ${response.status}`);
                 const id = String((await response.json()).id);
                 const { openGroupById } = await import('/scripts/group-chats.js');
@@ -173,7 +168,7 @@ test.describe('streamed reply token count', () => {
             await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
 
             const counted = countRequestTexts(page);
-            await chatBox(page).fill(`Hello ${s}`);
+            await chatBox(page).fill('Hello');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('one after another', { timeout: 30000 });
             await expectStoredCountVisible(page, 2, counted);

@@ -44,7 +44,7 @@ async function createCharacters(page, prefix, n) {
 async function showInBulkMode(page, avatars) {
     await page.evaluate(async (avatars) => {
         const { getRequestHeaders } = await import('./script.js');
-        const tagId = `bulk-${Date.now()}-${Math.random()}`;
+        const tagId = 'bulk';
         const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         await post('/api/tags/create', { tag: { id: tagId, name: tagId, folder_type: 'NONE', is_hidden_on_character_card: false, color: '', color2: '', create_date: 1 } });
         for (const avatar of avatars) await post('/api/tags/assign', { id: avatar, tagId });
@@ -99,8 +99,8 @@ test.describe('bulk edit', () => {
     });
 
     test('selects every page with select all', async ({ page }) => {
-        const stamp = `BulkAll${Date.now()}`;
-        const avatars = await createCharacters(page, stamp, 12);
+        const prefix = 'BulkAll';
+        const avatars = await createCharacters(page, prefix, 12);
         await showInBulkMode(page, avatars);
 
         await page.locator('#bulkSelectAllButton').click();
@@ -118,8 +118,8 @@ test.describe('bulk edit', () => {
     });
 
     test('favorites a shift-click range across pages', async ({ page }) => {
-        const stamp = `BulkRange${Date.now()}`;
-        const avatars = await createCharacters(page, stamp, 12);
+        const prefix = 'BulkRange';
+        const avatars = await createCharacters(page, prefix, 12);
         await showInBulkMode(page, avatars);
 
         const positions = await page.locator('#rm_print_characters_block .character_select').evaluateAll(rows => rows.map(row => [row.getAttribute('data-avatar'), Number(row.getAttribute('data-list-position'))]));
@@ -155,28 +155,28 @@ test.describe('bulk edit', () => {
     });
 
     test('clears the selection on another search', async ({ page }) => {
-        const stamp = `BulkClear${Date.now()}`;
-        const avatars = await createCharacters(page, stamp, 6);
+        const prefix = 'BulkClear';
+        const avatars = await createCharacters(page, prefix, 6);
         await showInBulkMode(page, avatars);
 
         await page.locator('#bulkSelectAllButton').click();
         await expect(page.locator('#bulkSelectedCount')).toHaveText('~6');
         if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
-        await page.locator('#character_search_bar').fill(`${stamp} 0`);
+        await page.locator('#character_search_bar').fill(`${prefix} 0`);
         await expect(page.locator('#bulkSelectedCount')).toHaveText('0');
         await expect(selectedRows(page)).toHaveCount(0);
     });
 
     test('asks only about existing personas when converting', async ({ page }) => {
-        const stamp = `BulkPersona${Date.now()}`;
-        const avatars = await createCharacters(page, stamp, 5);
+        const prefix = 'BulkPersona';
+        const avatars = await createCharacters(page, prefix, 5);
         await showInBulkMode(page, avatars);
-        await page.evaluate(async (stamp) => {
+        await page.evaluate(async (prefix) => {
             const { personaStore } = await import('./scripts/power-user.js');
             for (const i of ['01', '03']) {
-                personaStore.create(`${stamp} ${i} (Persona).png`, { name: `${stamp} ${i}`, description: 'old', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [] });
+                personaStore.create(`${prefix} ${i} (Persona).png`, { name: `${prefix} ${i}`, description: 'old', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [] });
             }
-        }, stamp);
+        }, prefix);
 
         await page.locator('#bulkSelectAllButton').click();
         const converting = page.evaluate(async () => {
@@ -189,37 +189,37 @@ test.describe('bulk edit', () => {
         await ask.getByText('Overwrite all', { exact: true }).click();
         await converting;
 
-        const stored = await page.evaluate(async (stamp) => {
+        const stored = await page.evaluate(async (prefix) => {
             const { personaStore } = await import('./scripts/power-user.js');
-            return ['00', '01', '02', '03', '04'].map(i => personaStore.has(`${stamp} ${i} (Persona).png`) && personaStore.get(`${stamp} ${i} (Persona).png`).description !== 'old');
-        }, stamp);
+            return ['00', '01', '02', '03', '04'].map(i => personaStore.has(`${prefix} ${i} (Persona).png`) && personaStore.get(`${prefix} ${i} (Persona).png`).description !== 'old');
+        }, prefix);
         expect(stored).toEqual([true, true, true, true, true]);
         await expect(page.locator('dialog[open]', { hasText: 'already exists as a persona' })).toHaveCount(0);
     });
 
     test('skips an existing persona and converts the rest', async ({ page }) => {
-        const stamp = `BulkSkip${Date.now()}`;
-        const avatars = await createCharacters(page, stamp, 3);
+        const prefix = 'BulkSkip';
+        const avatars = await createCharacters(page, prefix, 3);
         await showInBulkMode(page, avatars);
-        await page.evaluate(async (stamp) => {
+        await page.evaluate(async (prefix) => {
             const { personaStore } = await import('./scripts/power-user.js');
-            personaStore.create(`${stamp} 01 (Persona).png`, { name: `${stamp} 01`, description: 'old', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [] });
-        }, stamp);
+            personaStore.create(`${prefix} 01 (Persona).png`, { name: `${prefix} 01`, description: 'old', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [] });
+        }, prefix);
 
         await page.locator('#bulkSelectAllButton').click();
         const converting = page.evaluate(async () => {
             const { characterGroupOverlay } = await import('./script.js');
             await characterGroupOverlay.handleContextMenuPersona();
         });
-        const ask = page.locator('dialog[open]', { hasText: `${stamp} 01 already exists as a persona` });
+        const ask = page.locator('dialog[open]', { hasText: `${prefix} 01 already exists as a persona` });
         await expect(ask).toBeVisible();
         await ask.getByText('Skip', { exact: true }).click();
         await converting;
 
-        const descriptions = await page.evaluate(async (stamp) => {
+        const descriptions = await page.evaluate(async (prefix) => {
             const { personaStore } = await import('./scripts/power-user.js');
-            return ['00', '01', '02'].map(i => personaStore.get(`${stamp} ${i} (Persona).png`)?.description ?? null);
-        }, stamp);
+            return ['00', '01', '02'].map(i => personaStore.get(`${prefix} ${i} (Persona).png`)?.description ?? null);
+        }, prefix);
         expect(descriptions[1]).toBe('old');
         expect(descriptions[0]).not.toBeNull();
         expect(descriptions[2]).not.toBeNull();

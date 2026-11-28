@@ -67,18 +67,17 @@ test.describe('tag rendered without its definition', () => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
-        const stamp = `${Date.now()}`;
-        const avatar = await createUncachedCharacter(page, `0000 TagRowDefinition ${stamp}`);
-        await createTag(page, `uncached-${stamp}`, `Uncached ${stamp}`);
-        await api(page, '/api/tags/assign', { id: avatar, tagId: `uncached-${stamp}` });
+        const avatar = await createUncachedCharacter(page, '0000 TagRowDefinition');
+        await createTag(page, 'uncached', 'Uncached');
+        await api(page, '/api/tags/assign', { id: avatar, tagId: 'uncached' });
         const cachedTag = await page.evaluate(async (id) => {
             const { tagsStore } = await import('./scripts/tags.js');
             return tagsStore.has(id);
-        }, `uncached-${stamp}`);
+        }, 'uncached');
         expect(cachedTag).toBe(false);
 
         const byIdsRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/tags/by-ids'
-            && request.postDataJSON()?.ids?.includes(`uncached-${stamp}`));
+            && request.postDataJSON()?.ids?.includes('uncached'));
         await openCharacterManagementDrawer(page);
         await page.evaluate(async () => {
             const { printCharacters } = await import('./scripts/character-list.js');
@@ -86,7 +85,7 @@ test.describe('tag rendered without its definition', () => {
         });
         await byIdsRequest;
         const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
-        await expect(row.locator('.tag')).toHaveText([`Uncached ${stamp}`]);
+        await expect(row.locator('.tag')).toHaveText(['Uncached']);
     });
 });
 
@@ -94,8 +93,7 @@ test.describe('unloaded visible row', () => {
     test('shows tags assigned or merged elsewhere', async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
-        const stamp = `${Date.now()}`;
-        const name = `0000 TagRowUncached ${stamp}`;
+        const name = '0000 TagRowUncached';
         const avatar = await createUncachedCharacter(page, name);
 
         await openCharacterManagementDrawer(page);
@@ -111,17 +109,17 @@ test.describe('unloaded visible row', () => {
         }, avatar);
         expect(isCached).toBe(false);
 
-        await createTag(page, `rowtag-${stamp}`, `RowTag ${stamp}`);
-        await createTag(page, `target-${stamp}`, `Target ${stamp}`);
-        await api(page, '/api/tags/assign', { id: avatar, tagId: `rowtag-${stamp}` });
+        await createTag(page, 'rowtag', 'RowTag');
+        await createTag(page, 'target', 'Target');
+        await api(page, '/api/tags/assign', { id: avatar, tagId: 'rowtag' });
         await takeInEntityTagChanges(page);
-        await expect(row.locator('.tag')).toHaveText([`RowTag ${stamp}`]);
+        await expect(row.locator('.tag')).toHaveText(['RowTag']);
 
-        await api(page, '/api/tags/delete', { id: `rowtag-${stamp}`, mergeInto: `target-${stamp}` });
+        await api(page, '/api/tags/delete', { id: 'rowtag', mergeInto: 'target' });
         await page.evaluate(async () => {
             const { onTagsChanged } = await import('./scripts/tags.js');
             onTagsChanged();
         });
-        await expect(row.locator('.tag')).toHaveText([`Target ${stamp}`]);
+        await expect(row.locator('.tag')).toHaveText(['Target']);
     });
 });

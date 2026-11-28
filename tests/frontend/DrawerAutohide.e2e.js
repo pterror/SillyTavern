@@ -23,10 +23,6 @@ test.describe('fullscreen drawer autohide', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test.afterEach(async ({ page }) => {
-        await setStackedDrawers(page, false);
-    });
-
     test('hides the gallery when the chat splits its middle', async ({ page }) => {
         await setStackedDrawers(page, true);
         await page.locator('#rightNavDrawerIcon').click();

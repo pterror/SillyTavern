@@ -4,8 +4,6 @@ import { testSetup, openCharacterManagementDrawer, openInfoTab } from './fronten
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
@@ -117,8 +115,7 @@ test.describe('swipe list', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('opens at the current swipe from the counter', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `Alt-${s}`, [`Hello *there* ${s}.`, `Second **bold** ${s}.`, `Third ${s}.`]);
+        const avatar = await createCharacter(page, 'Alt', ['Hello *there*.', 'Second **bold**.', 'Third.']);
         await openCharacter(page, avatar);
         await swipeGo(page, 3);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(2);
@@ -136,12 +133,11 @@ test.describe('swipe list', () => {
         await rows(page).nth(0).locator('.swipe-go').click();
         await expect(list(page)).toBeHidden();
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(0);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText(`Hello there ${s}.`);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Hello there.');
     });
 
     test('selects a swipe by number and goes there on Go or Enter', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltSelect-${s}`, Array.from({ length: 40 }, (_, i) => `Swipe ${i + 1} ${s}.`));
+        const avatar = await createCharacter(page, 'AltSelect', Array.from({ length: 40 }, (_, i) => `Swipe ${i + 1}.`));
         await openCharacter(page, avatar);
         await swipeGo(page, 40);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(39);
@@ -175,9 +171,8 @@ test.describe('swipe list', () => {
     });
 
     test('searches swipes on the server and marks matches', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltSearch-${s}`, Array.from({ length: 60 }, (_, n) =>
-            `Alternative ${n} ${s}.${n === 30 ? ' A red Lighthouse.' : n % 10 === 0 && n > 0 ? ' A lighthouse.' : ''}`));
+        const avatar = await createCharacter(page, 'AltSearch', Array.from({ length: 60 }, (_, n) =>
+            `Alternative ${n}.${n === 30 ? ' A red Lighthouse.' : n % 10 === 0 && n > 0 ? ' A lighthouse.' : ''}`));
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             // @ts-ignore
@@ -209,8 +204,7 @@ test.describe('swipe list', () => {
     });
 
     test('keeps the current swipe centred while the list renders', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltPlace-${s}`, Array.from({ length: 60 }, (_, n) => n % 3 === 0 ? longGreeting(n) : `Short ${n} ${s}.`));
+        const avatar = await createCharacter(page, 'AltPlace', Array.from({ length: 60 }, (_, n) => n % 3 === 0 ? longGreeting(n) : `Short ${n}.`));
         await openCharacter(page, avatar);
         await swipeGo(page, 56);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(55);
@@ -250,9 +244,8 @@ test.describe('swipe list', () => {
     });
 
     test('edits a greeting at the clicked word', async ({ page }) => {
-        const s = stamp();
-        const g = [`Alpha bravo charlie ${s}.`, `Read [the guide](https://example.com/guide) first ${s}.`];
-        const avatar = await createCharacter(page, `AltClickEdit-${s}`, g);
+        const g = ['Alpha bravo charlie.', 'Read [the guide](https://example.com/guide) first.'];
+        const avatar = await createCharacter(page, 'AltClickEdit', g);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
@@ -305,9 +298,8 @@ test.describe('swipe list', () => {
     });
 
     test('edits, reorders, sets the default and removes greetings', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
-        const avatar = await createCharacter(page, `AltGreet-${s}`, g);
+        const g = ['Zero', 'One', 'Two', 'Three'];
+        const avatar = await createCharacter(page, 'AltGreet', g);
         await openCharacterManagementDrawer(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
@@ -316,11 +308,11 @@ test.describe('swipe list', () => {
         await expect(list(page).locator('.swipes-title')).toHaveText('Greetings');
 
         await rows(page).nth(1).locator('.swipe-edit').click();
-        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill(`One *edited* ${s}`);
+        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill('One *edited*');
         await rows(page).nth(1).getByRole('button', { name: 'Save' }).click();
         await expect(rows(page).nth(1).locator('.swipe-text em')).toHaveText('edited');
-        expect((await storedModel(page, avatar)).greetings).toEqual([g[0], `One *edited* ${s}`, g[2], g[3]]);
-        await expect.poll(async () => (await pageModel(page, avatar)).greetings[1]).toBe(`One *edited* ${s}`);
+        expect((await storedModel(page, avatar)).greetings).toEqual([g[0], 'One *edited*', g[2], g[3]]);
+        await expect.poll(async () => (await pageModel(page, avatar)).greetings[1]).toBe('One *edited*');
 
         const handle = rows(page).nth(3).locator('.swipe-drag');
         const target = await rows(page).nth(0).boundingBox();
@@ -330,10 +322,10 @@ test.describe('swipe list', () => {
         await page.mouse.down();
         await page.mouse.move(target.x + 30, target.y + 5, { steps: 8 });
         await page.mouse.up();
-        await expect(rows(page).nth(0).locator('.swipe-text')).toContainText(`Three ${s}`);
-        expect((await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], `One *edited* ${s}`, g[2]]);
+        await expect(rows(page).nth(0).locator('.swipe-text')).toContainText('Three');
+        expect((await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], 'One *edited*', g[2]]);
         await rows(page).nth(0).locator('.swipe-drag').press('ArrowDown');
-        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText(`Three ${s}`);
+        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText('Three');
 
         await rows(page).nth(3).locator('.swipe-default').click();
         await expect.poll(async () => (await storedModel(page, avatar)).defaultIndex).toBe(3);
@@ -349,16 +341,15 @@ test.describe('swipe list', () => {
         await expect.poll(() => pageModel(page, avatar)).toEqual(stored);
         await expect(page.locator('.greeting-pager-total')).toHaveText('/3');
 
-        await list(page).locator('.swipes-add textarea').fill(`Four ${s}`);
+        await list(page).locator('.swipes-add textarea').fill('Four');
         await list(page).locator('.swipes-add').getByRole('button', { name: 'Add' }).click();
         await expect(rows(page)).toHaveCount(4);
-        expect((await storedModel(page, avatar)).greetings[3]).toBe(`Four ${s}`);
+        expect((await storedModel(page, avatar)).greetings[3]).toBe('Four');
     });
 
     test('adds a greeting from the box at the list bottom', async ({ page }) => {
-        const s = stamp();
-        const one = await createCharacter(page, `AltOne-${s}`, [`Only ${s}`]);
-        const avatar = await createCharacter(page, `AltBox-${s}`, Array.from({ length: 12 }, (_, i) => longGreeting(i)));
+        const one = await createCharacter(page, 'AltOne', ['Only']);
+        const avatar = await createCharacter(page, 'AltBox', Array.from({ length: 12 }, (_, i) => longGreeting(i)));
         await openCharacterManagementDrawer(page);
         await openCharacter(page, one);
         await openInfoTab(page, 'greeting');
@@ -385,20 +376,20 @@ test.describe('swipe list', () => {
         await expect(add).toBeDisabled();
         const scrolled = () => list(page).locator('.swipes-list').evaluate(el => el.scrollTop);
         expect(await scrolled()).toBe(0);
-        await box.fill(`Ctrl ${s}`);
+        await box.fill('Ctrl');
         await box.press('Control+Enter');
         await expect(rows(page)).toHaveCount(13);
         await expect(box).toHaveValue('');
         expect(await scrolled()).toBe(0);
         await expect(page.locator('dialog.popup')).toHaveCount(0);
-        await box.fill(`Button ${s}`);
+        await box.fill('Button');
         await add.click();
         await expect(rows(page)).toHaveCount(14);
         await expect(box).toHaveValue('');
         await expect(list(page).locator('.swipes-place')).toHaveText('14 greetings');
-        expect((await storedModel(page, avatar)).greetings.slice(12)).toEqual([`Ctrl ${s}`, `Button ${s}`]);
+        expect((await storedModel(page, avatar)).greetings.slice(12)).toEqual(['Ctrl', 'Button']);
 
-        await box.fill(`Dropped ${s}`);
+        await box.fill('Dropped');
         await box.press('Escape');
         await expect(box).toHaveValue('');
         await expect(list(page)).toBeVisible();
@@ -407,8 +398,7 @@ test.describe('swipe list', () => {
     });
 
     test('keeps the typed text when the server rejects an edit', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltRefused-${s}`, [`Zero ${s}`, `One ${s}`]);
+        const avatar = await createCharacter(page, 'AltRefused', ['Zero', 'One']);
         await openCharacterManagementDrawer(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
@@ -420,21 +410,20 @@ test.describe('swipe list', () => {
             return route.continue({ postData: JSON.stringify({ ...body, payload: { ...body.payload, hash: 1 } }) });
         });
         await rows(page).nth(1).locator('.swipe-edit').click();
-        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill(`One typed ${s}`);
+        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill('One typed');
         await rows(page).nth(1).getByRole('button', { name: 'Save' }).click();
         await expect(list(page).locator('.swipes-notice')).not.toBeEmpty();
-        await expect(rows(page).nth(1).locator('.swipe-editor .cm-content')).toHaveText(`One typed ${s}`);
-        expect((await storedModel(page, avatar)).greetings).toEqual([`Zero ${s}`, `One ${s}`]);
+        await expect(rows(page).nth(1).locator('.swipe-editor .cm-content')).toHaveText('One typed');
+        expect((await storedModel(page, avatar)).greetings).toEqual(['Zero', 'One']);
     });
 
     test('applies concurrent operations on one card in order', async ({ page }) => {
-        const s = stamp();
-        const g = Array.from({ length: 6 }, (_, i) => `G${i} ${s}`);
-        const avatar = await createCharacter(page, `AltQueue-${s}`, g);
+        const g = Array.from({ length: 6 }, (_, i) => `G${i}`);
+        const avatar = await createCharacter(page, 'AltQueue', g);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(6);
-        const operations = await page.evaluate(async ({ g, s, avatar }) => {
+        const operations = await page.evaluate(async ({ g, avatar }) => {
             const { getStringHash } = await import('/scripts/utils.js');
             const hash = (/** @type {string} */ text) => getStringHash(JSON.stringify(text));
             // @ts-ignore
@@ -444,16 +433,15 @@ test.describe('swipe list', () => {
                 .then(text => JSON.parse(text.split('\n')[0]));
             const card = await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json();
             const { ids } = card.card_greetings;
-            return Promise.all(g.map((text, k) => send({ op: 'edit', avatar, id: ids[k], hash: hash(text), text: `${text} edited ${s}` })));
-        }, { g, s, avatar });
+            return Promise.all(g.map((text, k) => send({ op: 'edit', avatar, id: ids[k], hash: hash(text), text: `${text} edited` })));
+        }, { g, avatar });
         expect(operations.map(a => a.ok)).toEqual(g.map(() => true));
-        expect((await storedModel(page, avatar)).greetings).toEqual(g.map(text => `${text} edited ${s}`));
+        expect((await storedModel(page, avatar)).greetings).toEqual(g.map(text => `${text} edited`));
     });
 
     test('shows the card controls on greetings from the first message', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `SwipesGreetingCard-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'SwipesGreetingCard', g);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(3);
@@ -472,33 +460,32 @@ test.describe('swipe list', () => {
             .some(face => face.family.includes('Font Awesome 6 Free') && face.weight === '400' && face.status === 'loaded'))).toBe(true);
 
         await rows(page).nth(1).locator('.swipe-edit').click();
-        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill(`One edited ${s}`);
+        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill('One edited');
         await rows(page).nth(1).getByRole('button', { name: 'Save' }).click();
-        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([g[0], `One edited ${s}`, g[2]]);
-        await expect(list(page).locator('li.swipe .swipe-text')).toContainText([g[0], `One edited ${s}`, g[2]]);
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([g[0], 'One edited', g[2]]);
+        await expect(list(page).locator('li.swipe .swipe-text')).toContainText([g[0], 'One edited', g[2]]);
 
         await rows(page).nth(2).locator('.swipe-default').click();
         await expect.poll(async () => (await storedModel(page, avatar)).defaultIndex).toBe(2);
 
         await rows(page).nth(0).locator('.swipe-drag').press('End');
-        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([`One edited ${s}`, g[2], g[0]]);
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
 
-        await list(page).locator('.swipes-add textarea').fill(`Three ${s}`);
+        await list(page).locator('.swipes-add textarea').fill('Three');
         await list(page).locator('.swipes-add textarea').press('Control+Enter');
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toHaveLength(4);
 
-        await list(page).locator('li.swipe', { hasText: `Three ${s}` }).locator('.swipe-delete-greeting').click();
+        await list(page).locator('li.swipe', { hasText: 'Three' }).locator('.swipe-delete-greeting').click();
         await page.locator('dialog.popup:not(.swipes) .popup-button-ok').click();
-        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([`One edited ${s}`, g[2], g[0]]);
-        await expect.poll(async () => (await pageModel(page, avatar)).greetings).toEqual([`One edited ${s}`, g[2], g[0]]);
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
+        await expect.poll(async () => (await pageModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
     });
 
     test('stores a swipe on an unstored greeting as its own greeting', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`];
-        const avatar = await createCharacter(page, `AltAddSwipe-${s}`, g);
+        const g = ['Zero', 'One'];
+        const avatar = await createCharacter(page, 'AltAddSwipe', g);
         await openCharacter(page, avatar);
-        const added = `Added ${s}`;
+        const added = 'Added';
         await page.evaluate(async (text) => {
             // @ts-ignore
             await stTest.context().SlashCommandParser.commands['addswipe'].callback({ quiet: 'true' }, text);
@@ -527,15 +514,14 @@ test.describe('swipe list', () => {
             const id = card.card_greetings.ids[card.card_greetings.texts.indexOf(old)];
             const response = await fetch('/api/characters/greetings/edit', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, greeting_id: id, expected_hash: hash, text }) });
             return response.status;
-        }, { avatar, old: g[0], text: `Zero edited ${s}`, hash: hashGreetingText(g[0]) });
+        }, { avatar, old: g[0], text: 'Zero edited', hash: hashGreetingText(g[0]) });
         expect(status).toBe(200);
-        expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: [`Zero edited ${s}`, added, g[1]] });
+        expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: ['Zero edited', added, g[1]] });
     });
 
     test('shows a greeting in the chat of its character', async ({ page }) => {
-        const s = stamp();
-        const g = [`Morning ${s}.`, `Evening ${s}.`, `Night ${s}.`];
-        const avatar = await createCharacter(page, `AltShow-${s}`, g);
+        const g = ['Morning.', 'Evening.', 'Night.'];
+        const avatar = await createCharacter(page, 'AltShow', g);
         await openCharacterManagementDrawer(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
@@ -543,9 +529,9 @@ test.describe('swipe list', () => {
         await expect(rows(page)).toHaveCount(3);
         await rows(page).nth(2).locator('.swipe-go').click();
         await expect(list(page)).toBeHidden();
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText(`Night ${s}.`);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Night.');
 
-        const other = await createCharacter(page, `AltOther-${s}`, [`Other ${s}.`]);
+        const other = await createCharacter(page, 'AltOther', ['Other.']);
         await openCharacter(page, other);
         await page.evaluate(async (avatar) => {
             const { newUi } = await import('/scripts/new-ui-page.js');
@@ -556,12 +542,11 @@ test.describe('swipe list', () => {
         await expect(go).toHaveAttribute('aria-disabled', 'true');
         await go.dispatchEvent('click');
         await expect(list(page).locator('.swipes-notice')).toContainText('Open a chat with this character');
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText(`Other ${s}.`);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Other.');
     });
 
     test('shows the cached list at once after a reload', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltKept-${s}`, [`A ${s}.`, `B ${s}.`]);
+        const avatar = await createCharacter(page, 'AltKept', ['A.', 'B.']);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
@@ -586,7 +571,7 @@ test.describe('swipe list', () => {
         });
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
-        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText(`B ${s}.`);
+        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText('B.');
         release();
     });
 
@@ -597,8 +582,7 @@ test.describe('swipe list', () => {
         });
         await page.reload();
         await testSetup.awaitST({ page });
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltNoDb-${s}`, [`A ${s}.`, `B ${s}.`]);
+        const avatar = await createCharacter(page, 'AltNoDb', ['A.', 'B.']);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
@@ -608,8 +592,7 @@ test.describe('swipe list', () => {
     });
 
     test('shows the last loaded list at once when reopened', async ({ page }) => {
-        const s = stamp();
-        const avatar = await createCharacter(page, `AltCache-${s}`, [`A ${s}.`, `B ${s}.`]);
+        const avatar = await createCharacter(page, 'AltCache', ['A.', 'B.']);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
@@ -624,7 +607,7 @@ test.describe('swipe list', () => {
         });
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
-        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText(`B ${s}.`);
+        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText('B.');
         release();
     });
 });
@@ -635,15 +618,14 @@ test.describe('swipe list on a phone', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('opens on tap with finger-sized controls', async ({ page }) => {
-        const s = stamp();
-        await createCharacter(page, `AltTap-${s}`, [`First ${s}.`, `Second ${s}.`]);
+        await createCharacter(page, 'AltTap', ['First.', 'Second.']);
         await page.evaluate(async (name) => {
             // @ts-ignore
             await stTest.context().getCharacters();
             // @ts-ignore
             await stTest.context().executeSlashCommandsWithOptions(`/go ${name}`);
-        }, `AltTap-${s}`);
-        await expect(page.locator('#chat .mes[mesid="0"]')).toContainText(`First ${s}.`, { timeout: 15000 });
+        }, 'AltTap');
+        await expect(page.locator('#chat .mes[mesid="0"]')).toContainText('First.', { timeout: 15000 });
         const editor = page.locator('#charInfoHolder > .drawer-toggle .drawer-icon');
         if (await page.locator('div#delete_button').isVisible()) await editor.tap();
         await expect(page.locator('div#delete_button')).toBeHidden();
@@ -748,9 +730,8 @@ test.describe('swipe list on a phone', () => {
 
     test('opens and searches 1,000 long greetings within budget', async ({ page }) => {
         test.setTimeout(240000);
-        const s = stamp();
-        const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i) + (i === 700 ? ` A beacon ${s}.` : ''));
-        const avatar = await createCharacter(page, `AltBudget-${s}`, greetings);
+        const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i) + (i === 700 ? ' A beacon.' : ''));
+        const avatar = await createCharacter(page, 'AltBudget', greetings);
         await openCharacter(page, avatar, { switchMenu: false });
         await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toContainText('/1000', { timeout: 30000 });
         const responded = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.open');
@@ -765,7 +746,7 @@ test.describe('swipe list on a phone', () => {
         expect(first.items.map((/** @type {any} */ i) => i.index)).toContain(first.current);
         expect(parts.map((/** @type {any} */ p) => p.items.length)).toEqual([...parts.map((/** @type {any} */ p) => p.items.length)].sort((a, b) => a - b));
         expect(parts.at(-1).items).toHaveLength(1000);
-        const search = await timeSearch(page, `beacon ${s}`, 1);
+        const search = await timeSearch(page, 'beacon', 1);
         console.log(`[budget] 1000 greetings: current drawn ${Math.round(open.current)} ms (with ${open.rowsThen} rows), all ${Math.round(open.all)} ms, search first ${Math.round(search.first)} ms, done ${Math.round(search.done)} ms (CPU 4x)`);
         expect(open.current).toBeLessThan(CURRENT_MS);
         expect(open.all).toBeLessThan(OPEN_1000_MS);
@@ -774,13 +755,12 @@ test.describe('swipe list on a phone', () => {
 
     test('opens 3,000 swipes within budget', async ({ page }) => {
         test.setTimeout(300000);
-        const s = stamp();
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i));
-        const avatar = await createCharacter(page, `AltBudget3k-${s}`, greetings);
-        const opened = await page.evaluate(async ({ avatar, s }) => {
+        const avatar = await createCharacter(page, 'AltBudget3k', greetings);
+        const opened = await page.evaluate(async (avatar) => {
             // @ts-ignore
             const context = stTest.context();
-            const swipes = Array.from({ length: 2000 }, (_, i) => `Stored opening ${i} ${s}. *It was a quiet night.* "Hello," says the keeper. ${'The tide comes in slowly, wave over wave. '.repeat(20)}`);
+            const swipes = Array.from({ length: 2000 }, (_, i) => `Stored opening ${i}. *It was a quiet night.* "Hello," says the keeper. ${'The tide comes in slowly, wave over wave. '.repeat(20)}`);
             const header = { user_name: 'User', character_name: 'Keeper', chat_metadata: {} };
             const first = { name: 'Keeper', is_user: false, send_date: Date.now(), mes: swipes[0], swipes, swipe_id: 0, swipe_info: swipes.map(() => ({ send_date: Date.now(), extra: {} })) };
             const file = new File([`${JSON.stringify(header)}\n${JSON.stringify(first)}`], 'opening.jsonl');
@@ -792,7 +772,7 @@ test.describe('swipe list on a phone', () => {
             form.set('user_name', 'User');
             const response = await fetch('/api/chats/import', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
             return response.json();
-        }, { avatar, s });
+        }, avatar);
         expect(opened.fileNames).toHaveLength(1);
         await openCharacter(page, avatar, { switchMenu: false });
         await page.evaluate(async (file) => {
@@ -805,7 +785,7 @@ test.describe('swipe list on a phone', () => {
         await expect(list(page)).toBeHidden();
         const reopen = await timeOpen(page, 3000);
         const searched = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.search');
-        const search = await timeSearch(page, `Stored opening 1999 ${s}`, 1);
+        const search = await timeSearch(page, 'Stored opening 1999', 1);
         const steps = (await (await searched).text()).trim().split('\n').map(line => JSON.parse(line).views.find((/** @type {any} */ v) => v.key === 'swipes.matches'));
         const checked = steps.map((/** @type {any} */ v) => (v.value ?? v.patch).checked);
         expect(checked.length).toBeGreaterThan(1);

@@ -103,10 +103,6 @@ async function connectLlamaCpp(page, url, streaming) {
     await page.waitForTimeout(2500);
 }
 
-function stamp() {
-    return `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-}
-
 test.describe('quiet generation and backend errors', () => {
     /** @type {{ url: string, state: { prompts: string[], reject: boolean }, close: () => Promise<void> }} */
     let mock;
@@ -116,7 +112,7 @@ test.describe('quiet generation and backend errors', () => {
 
     test('wraps the /sysgen instruction in template turns in instruct mode', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, `SysgenInstruct-${stamp()}`);
+        const avatar = await createCharacter(page, 'SysgenInstruct');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url, false);
         await page.evaluate(async () => {
@@ -133,30 +129,21 @@ test.describe('quiet generation and backend errors', () => {
             const { saveSettings } = await import('/script.js');
             await saveSettings();
         });
-        try {
-            const before = mock.state.prompts.length;
-            await page.evaluate(async () => {
-                // @ts-ignore
-                await stTest.context().executeSlashCommandsWithOptions('/sysgen Describe the weather in one word.');
-            });
-            await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
-            const prompt = mock.state.prompts.at(-1);
-            expect(prompt).toMatch(/<start_of_turn>(user|system)\n[^<]*Describe the weather in one word\.[^<]*<end_of_turn>/);
-            expect(prompt.trimEnd()).toMatch(/<start_of_turn>model(\n.*)?$/);
-        } finally {
-            await page.evaluate(async () => {
-                // @ts-ignore
-                stTest.context().powerUserSettings.instruct.enabled = false;
-                const { saveSettings } = await import('/script.js');
-                await saveSettings();
-            });
-        }
+        const before = mock.state.prompts.length;
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().executeSlashCommandsWithOptions('/sysgen Describe the weather in one word.');
+        });
+        await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
+        const prompt = mock.state.prompts.at(-1);
+        expect(prompt).toMatch(/<start_of_turn>(user|system)\n[^<]*Describe the weather in one word\.[^<]*<end_of_turn>/);
+        expect(prompt.trimEnd()).toMatch(/<start_of_turn>model(\n.*)?$/);
     });
 
     for (const streaming of [true, false]) {
         test(`shows one error toast when the backend drops the connection (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Refused-${stamp()}`);
+            const avatar = await createCharacter(page, 'Refused');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url, streaming);
             mock.state.reject = true;

@@ -103,7 +103,7 @@ test.describe('Swipe animation order', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('slides old text out and new text in on a greeting swipe', async ({ page }) => {
-        const avatar = await createCharacter(page, `SwipeOrder ${Date.now()}`);
+        const avatar = await createCharacter(page, 'SwipeOrder');
         await openCharacter(page, avatar);
         expect(await page.evaluate(() => {
             // @ts-ignore
@@ -120,7 +120,7 @@ test.describe('Swipe animation order', () => {
     });
 
     test('updates the following messages once at the swap', async ({ page }) => {
-        const avatar = await createCharacter(page, `SwipeOrderCont ${Date.now()}`);
+        const avatar = await createCharacter(page, 'SwipeOrderCont');
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             // @ts-ignore
@@ -149,7 +149,7 @@ test.describe('Swipe animation order', () => {
     });
 
     test('ends on the right text after fast swipes and an overswipe', async ({ page }) => {
-        const avatar = await createCharacter(page, `SwipeOrderFast ${Date.now()}`);
+        const avatar = await createCharacter(page, 'SwipeOrderFast');
         await openCharacter(page, avatar);
         for (const id of [1, 2, 3]) {
             await swipeSampled(page, id, 30);

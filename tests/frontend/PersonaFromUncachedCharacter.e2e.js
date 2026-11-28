@@ -55,7 +55,7 @@ test.describe('convertCharacterToPersona', () => {
 
     test('converts an uncached character with its description', async ({ page }) => {
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
-        const name = `PersonaUncached ${Date.now()}`;
+        const name = 'PersonaUncached';
         const avatar = await createCharacter(page, name, 'A quiet librarian.');
         const isCached = await page.evaluate(async (avatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');

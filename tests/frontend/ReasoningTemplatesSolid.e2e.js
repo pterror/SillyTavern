@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('persists reasoning template edits and syncs them to another tab', async ({ page, context }) => {
-    const name = `Reasoning-${Date.now()}`;
+    const name = 'Reasoning';
     const panel = page.locator('#reasoning_template_presets .st-presets');
     await page.locator('#reasoning_auto_parse').setChecked(true);
     await page.locator('#reasoning_auto_expand').setChecked(true);
@@ -90,7 +90,7 @@ test('persists reasoning template edits and syncs them to another tab', async ({
 });
 
 test('applies a slash-selected reasoning template before the next command', async ({ page }) => {
-    const name = `SlashReasoning-${Date.now()}`;
+    const name = 'SlashReasoning';
     const result = await page.evaluate(async name => {
         const { getPresetManager } = await import('/scripts/preset-manager.js');
         const { executeSlashCommandsWithOptions } = await import('/scripts/slash-commands.js');

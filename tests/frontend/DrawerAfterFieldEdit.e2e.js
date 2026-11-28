@@ -21,7 +21,7 @@ async function openNewCharacter(page) {
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
-    }, `EditEnded-${Date.now()}`);
+    }, 'EditEnded');
     await page.locator('#charInfoDrawerIcon').click();
     await page.evaluate(async (avatar) => {
         await window['stTest'].context().getCharacters();
@@ -45,10 +45,6 @@ test.describe('stacked drawers after a field edit', () => {
     test.beforeEach(async ({ page }) => {
         await awaitAppReady(page);
         await page.setViewportSize({ width: 1400, height: 900 });
-    });
-
-    test.afterEach(async ({ page }) => {
-        await setStackedDrawers(page, false);
     });
 
     test('brings character management over info after a confirmed edit (DR12)', async ({ page }) => {

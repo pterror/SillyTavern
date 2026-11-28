@@ -61,8 +61,6 @@ async function storedModel(page, avatar) {
     return cardToGreetingsModel(card);
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} nestedText
@@ -99,10 +97,9 @@ test.describe('nested greeting save in CHARACTER_EDITED', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('finishes both saves with the nested one last', async ({ page }) => {
-        const s = stamp();
-        const [g0, g1] = [`Zero ${s}`, `One ${s}`];
-        const [outerText, nestedText] = [`Zero outer ${s}`, `Zero nested ${s}`];
-        const avatar = await createCharacter(page, `NestedPager-${s}`, [g0, g1]);
+        const [g0, g1] = ['Zero', 'One'];
+        const [outerText, nestedText] = ['Zero outer', 'Zero nested'];
+        const avatar = await createCharacter(page, 'NestedPager', [g0, g1]);
         await openCharacter(page, avatar);
 
         expect(await saveWithNestedListenerSave(page, nestedText, outerText)).toEqual({ outer: 'done', nested: 'done' });

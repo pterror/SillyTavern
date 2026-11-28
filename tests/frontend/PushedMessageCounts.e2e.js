@@ -90,10 +90,9 @@ function generating(page) {
 }
 
 test('pushes server counts after the response, newest first', async ({ page }) => {
-    const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const { mock, avatar } = await setUp(page, `Pushed ${s}`);
+    const { mock, avatar } = await setUp(page, 'Pushed');
     try {
-        const texts = Array.from({ length: 8 }, (_, i) => `Message ${i} of ${s} has some words in it`);
+        const texts = Array.from({ length: 8 }, (_, i) => `Message ${i} has some words in it`);
         mock.state.tokenizeDelayMs = 700;
         mock.log.length = 0;
         const requested = countRequests(page);
@@ -117,11 +116,10 @@ test('pushes server counts after the response, newest first', async ({ page }) =
 });
 
 test('ignores a pushed count for another tokenizer or text', async ({ page }) => {
-    const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const { mock, avatar } = await setUp(page, `Stale ${s}`);
+    const { mock, avatar } = await setUp(page, 'Stale');
     try {
         mock.state.tokenizeDelayMs = 3000;
-        await appendMessages(page, avatar, [`Only message of ${s} with words`]);
+        await appendMessages(page, avatar, ['Only message with words']);
         await reopenChat(page);
         await expect(counter(page, 1)).toHaveText('…');
         await page.evaluate(async () => {
@@ -143,10 +141,9 @@ test('ignores a pushed count for another tokenizer or text', async ({ page }) =>
 });
 
 test('shows a pending count during an edit and none after a failure', async ({ page }) => {
-    const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const { mock, avatar } = await setUp(page, `Edit ${s}`);
+    const { mock, avatar } = await setUp(page, 'Edit');
     try {
-        await appendMessages(page, avatar, [`Edited message of ${s}`]);
+        await appendMessages(page, avatar, ['Edited message']);
         await reopenChat(page);
         await expect(counter(page, 1)).toHaveText(/^\d+t$/, { timeout: 15000 });
         const before = await counter(page, 1).textContent();
@@ -159,7 +156,7 @@ test('shows a pending count during an edit and none after a failure', async ({ p
             await route.continue();
         });
         await page.locator('#chat .mes[mesid="1"] .mes_edit').click();
-        await page.locator('.mes_editor .cm-content').fill(`Edited message of ${s}, now with many more words than it had before`);
+        await page.locator('.mes_editor .cm-content').fill('Edited message, now with many more words than it had before');
         await page.locator('#chat .mes[mesid="1"] .mes_edit_done').click();
         await expect(counter(page, 1)).toHaveText('…');
         release();
@@ -169,9 +166,9 @@ test('shows a pending count during an edit and none after a failure', async ({ p
 
         await page.route('**/api/chats/message/edit', route => route.abort());
         await page.locator('#chat .mes[mesid="1"] .mes_edit').click();
-        await page.locator('.mes_editor .cm-content').fill(`A failed edit of ${s}`);
+        await page.locator('.mes_editor .cm-content').fill('A failed edit');
         await page.locator('#chat .mes[mesid="1"] .mes_edit_done').click();
-        await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText(`A failed edit of ${s}`);
+        await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('A failed edit');
         await expect(counter(page, 1)).toHaveText('', { timeout: 15000 });
     } finally {
         await mock.close();
@@ -179,14 +176,13 @@ test('shows a pending count during an edit and none after a failure', async ({ p
 });
 
 test('counts a message stored by a failed generation without requesting', async ({ page }) => {
-    const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const { mock } = await setUp(page, `Failed ${s}`);
+    const { mock } = await setUp(page, 'Failed');
     try {
         mock.state.failCompletion = true;
         const requested = countRequests(page);
-        await chatBox(page).fill(`Hello ${s}, this will fail`);
+        await chatBox(page).fill('Hello, this will fail');
         await page.locator('#send_but').click();
-        await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText(`Hello ${s}`);
+        await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Hello');
         await expect.poll(() => page.evaluate(() => {
             // @ts-ignore
             return typeof stTest.context().chat[1]?.node_id === 'string';
@@ -199,10 +195,9 @@ test('counts a message stored by a failed generation without requesting', async 
 });
 
 test('recounts visible messages with a swapped-in model\'s tokenizer', async ({ page }) => {
-    const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const { mock, avatar } = await setUp(page, `Swap ${s}`);
+    const { mock, avatar } = await setUp(page, 'Swap');
     try {
-        await appendMessages(page, avatar, [`Swapped model counts ${s} these words`]);
+        await appendMessages(page, avatar, ['Swapped model counts these words']);
         await reopenChat(page);
         await expect(counter(page, 1)).toHaveText(/^\d+t$/, { timeout: 15000 });
         const first = Number((await counter(page, 1).textContent())?.replace('t', ''));
@@ -222,15 +217,14 @@ test('recounts visible messages with a swapped-in model\'s tokenizer', async ({ 
 
 for (const inGroup of [false]) {
     test(`counts a sent message while its reply streams${inGroup ? ' (group)' : ''}`, async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
-        const { mock, avatar } = await setUp(page, `Streaming ${s}`, { streaming: true, mockOptions: { reply: () => `Reply ${s} ${long}`, delayMs: 500, pieceDelayMs: 150 } });
+        const { mock, avatar } = await setUp(page, 'Streaming', { streaming: true, mockOptions: { reply: () => `Reply ${long}`, delayMs: 500, pieceDelayMs: 150 } });
         try {
             if (inGroup) {
                 await page.evaluate(async (members) => {
                     // @ts-ignore
                     const context = stTest.context();
-                    const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: `Streaming group ${Date.now()}`, members }) });
+                    const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Streaming group', members }) });
                     if (!response.ok) throw new Error(`group create failed: ${response.status}`);
                     const { openGroupById } = await import('/scripts/group-chats.js');
                     await openGroupById(String((await response.json()).id));
@@ -238,7 +232,7 @@ for (const inGroup of [false]) {
                 await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
             }
             const requested = countRequests(page);
-            await chatBox(page).fill(`Hello ${s}, a message with a few words`);
+            await chatBox(page).fill('Hello, a message with a few words');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('word1', { timeout: 15000 });
             await expect(counter(page, 1)).toHaveText(/^\d+t$/, { timeout: 5000 });

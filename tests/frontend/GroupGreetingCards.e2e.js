@@ -5,8 +5,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
@@ -138,12 +136,11 @@ test.describe('group chat greeting cards', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('shows and reuses a member\'s greeting by its id', async ({ page }) => {
-        const s = stamp();
-        const ann = [`Ann zero ${s}`, `Ann one ${s}`];
-        const bo = [`Bo zero ${s}`, `Bo one ${s}`];
-        const annAvatar = await createCharacter(page, `InfoAnn-${s}`, ann);
-        const boAvatar = await createCharacter(page, `InfoBo-${s}`, bo);
-        await openNewGroup(page, `GroupInfo-${s}`, [annAvatar, boAvatar]);
+        const ann = ['Ann zero', 'Ann one'];
+        const bo = ['Bo zero', 'Bo one'];
+        const annAvatar = await createCharacter(page, 'InfoAnn', ann);
+        const boAvatar = await createCharacter(page, 'InfoBo', bo);
+        await openNewGroup(page, 'GroupInfo', [annAvatar, boAvatar]);
         await swipeTo(page, 3);
         await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
 

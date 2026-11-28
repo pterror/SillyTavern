@@ -46,14 +46,7 @@ test.describe('Chat icon in the drawer bar', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test.afterEach(async ({ page }) => {
-        await setStackedDrawers(page, false);
-        await setDrawerBarPosition(page, 'top');
-        await setDrawerBarMobilePosition(page, 'top');
-    });
-
     test('appears first in the bar only with stacked drawers', async ({ page }) => {
-        await setStackedDrawers(page, false);
         await expect(chatIcon(page)).toBeHidden();
 
         await setStackedDrawers(page, true);
@@ -117,11 +110,6 @@ test.describe('Chat icon in the drawer bar, mobile', () => {
 
     test.beforeEach(async ({ page }) => {
         await awaitAppReady(page);
-    });
-
-    test.afterEach(async ({ page }) => {
-        await setStackedDrawers(page, false);
-        await setDrawerBarMobilePosition(page, 'top');
     });
 
     test('appears in the bar at the top and the bottom', async ({ page }) => {

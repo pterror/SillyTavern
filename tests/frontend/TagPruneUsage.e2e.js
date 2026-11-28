@@ -89,7 +89,7 @@ test.describe('tag prune', () => {
     });
 
     test('reports partial failure when a later batch fails', async ({ browser, page }) => {
-        const id = await withSetupPage(browser, setup => createTag(setup, `partial-${Date.now()}`));
+        const id = await withSetupPage(browser, setup => createTag(setup, 'partial'));
         await loadApp(page);
         await openTagManagement(page);
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toBeVisible();

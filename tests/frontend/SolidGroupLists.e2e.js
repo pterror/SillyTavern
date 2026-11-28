@@ -41,12 +41,12 @@ test('shares member pages and actions with a disposable Solid popout', async ({ 
         const avatars = [];
         for (let index = 0; index < 7; index++) {
             const form = new FormData();
-            form.set('ch_name', `Solid member ${Date.now()} ${index}`);
+            form.set('ch_name', `Solid member ${index}`);
             const response = await fetch('/api/characters/create', { method: 'POST', headers: window['stTest'].context().getRequestHeaders({ omitContentType: true }), body: form });
             if (!response.ok) throw new Error(`create: ${response.status}`);
             avatars.push(await response.text());
         }
-        const tagId = `solid-group-tag-${Date.now()}`;
+        const tagId = 'solid-group-tag';
         for (const [path, body] of [
             ['/api/tags/create', { tag: { id: tagId, name: 'Member tag', folder_type: 'NONE', is_hidden_on_character_card: false } }],
             ['/api/tags/assign', { id: avatars[5], tagId }],

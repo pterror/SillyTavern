@@ -61,8 +61,7 @@ test.describe('loaded tags', () => {
     test.setTimeout(180000);
 
     test('fetches no tag list at boot', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const ids = Array.from({ length: 300 }, (_, i) => `boot-cached-${stamp}-${i}`);
+        const ids = Array.from({ length: 300 }, (_, i) => `boot-cached-${i}`);
         const context = await browser.newContext();
         let avatar;
         try {
@@ -73,7 +72,7 @@ test.describe('loaded tags', () => {
                     tag: { id, name: id, folder_type: 'NONE', sort_order: 9000000 + i + j, is_hidden_on_character_card: false, create_date: 1 },
                 })));
             }
-            avatar = await createCharacter(setup, `TagBootCached-${stamp}`);
+            avatar = await createCharacter(setup, 'TagBootCached');
             await api(setup, '/api/tags/assign', { id: avatar, tagId: ids[7] });
             await api(setup, '/api/tags/assign', { id: avatar, tagId: ids[42] });
         } finally {

@@ -109,12 +109,11 @@ test.describe('rejected tag save', () => {
     test.setTimeout(180000);
 
     test('drops a tag merged elsewhere and picks up the merge target', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const deleted = await createTag(setup, `tag-refused-deleted-${stamp}`, `deleted-${stamp}`);
-            const card = await createCharacter(setup, `TagRejectedResync-${stamp}`);
+            const deleted = await createTag(setup, 'tag-refused-deleted', 'deleted');
+            const card = await createCharacter(setup, 'TagRejectedResync');
             await api(setup, '/api/tags/assign', { id: card, tagId: deleted });
-            return { deleted, card, target: `tag-refused-target-${stamp}` };
+            return { deleted, card, target: 'tag-refused-target' };
         });
 
         await loadApp(page);
@@ -122,7 +121,7 @@ test.describe('rejected tag save', () => {
         await openTagManagement(page);
         expect(await pageCharacterTagIds(page, fixture.card)).toEqual([fixture.deleted]);
 
-        await createTag(page, fixture.target, `target-${stamp}`);
+        await createTag(page, fixture.target, 'target');
         await api(page, '/api/tags/delete', { id: fixture.deleted, mergeInto: fixture.target });
         expect(await pageTag(page, fixture.target)).toBeNull();
 
@@ -138,12 +137,11 @@ test.describe('rejected tag save', () => {
         await expect(page.locator(`.tag[id="${fixture.deleted}"]`)).toHaveCount(0);
         await expect.poll(() => pageCharacterTagIds(page, fixture.card), { timeout: 30000 }).toEqual([fixture.target]);
         await expect.poll(() => pageTag(page, fixture.target), { timeout: 30000 })
-            .toEqual(expect.objectContaining({ name: `target-${stamp}` }));
+            .toEqual(expect.objectContaining({ name: 'target' }));
     });
 
     test('takes the stored copy of a duplicate create', async ({ page }) => {
-        const stamp = Date.now();
-        const storedName = `stored-${stamp}`;
+        const storedName = 'stored';
 
         await loadApp(page);
         await openTagManagement(page);

@@ -3,12 +3,6 @@ import { testSetup } from './frontent-test-utils.js';
 
 test.describe('live editor focus checks', () => {
     test.beforeEach(testSetup.awaitST);
-    test.afterEach(async ({ page }) => {
-        await page.evaluate(() => {
-            // @ts-ignore
-            window.liveEditorTest?.editor.destroy();
-        });
-    });
 
     test('keeps the chat in place as an edited message grows', async ({ page }) => {
         await page.evaluate(async () => {
@@ -38,6 +32,5 @@ test.describe('live editor focus checks', () => {
         for (let i = 0; i < 8; i++) await page.keyboard.press('Enter');
         await page.waitForTimeout(100);
         expect(await chat.evaluate(el => el.scrollTop)).toBe(before);
-        await firstMes.locator('.mes_edit_cancel').click();
     });
 });

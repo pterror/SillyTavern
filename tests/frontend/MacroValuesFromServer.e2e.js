@@ -21,7 +21,7 @@ async function openWithDescription(page, description, notes = '') {
         const { saveSettings } = await import('/script.js');
         await saveSettings();
         const form = new FormData();
-        form.set('ch_name', `Macro values ${Date.now()}`);
+        form.set('ch_name', 'Macro values');
         form.set('first_mes', 'Hello.');
         form.set('description', description);
         form.set('creator_notes', notes);

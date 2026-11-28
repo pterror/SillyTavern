@@ -3,13 +3,13 @@ import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.
 
 test('shows a truncated tag name in full on hover', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const long = `A tag with a very long name that cannot fit in the row ${Date.now()}`;
-    const short = `short-${Date.now()}`;
+    const long = 'A tag with a very long name that cannot fit in the row';
+    const short = 'short';
     await page.evaluate(async ({ long, short }) => {
         const { getRequestHeaders } = await import('./script.js');
         const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         const form = new FormData();
-        form.append('ch_name', `Tooltip-${Date.now()}`);
+        form.append('ch_name', 'Tooltip');
         const headers = getRequestHeaders();
         delete headers['Content-Type'];
         const avatar = (await (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text()).trim();

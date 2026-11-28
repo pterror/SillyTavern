@@ -85,7 +85,7 @@ test.describe('empty reasoning block', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('persists when added and saved empty in the message editor', async ({ page }) => {
-        const avatar = await createCharacter(page, `EmptyBlock-${Date.now()}`);
+        const avatar = await createCharacter(page, 'EmptyBlock');
         await openCharacter(page, avatar);
         await seedReply(page, avatar);
         expect(await blockState(page, avatar)).toEqual(NONE);
@@ -117,7 +117,7 @@ test.describe('empty reasoning block', () => {
     });
 
     test('persists when set to nothing with /reasoning-set', async ({ page }) => {
-        const avatar = await createCharacter(page, `EmptyBlockCmd-${Date.now()}`);
+        const avatar = await createCharacter(page, 'EmptyBlockCmd');
         await openCharacter(page, avatar);
         await seedReply(page, avatar);
 

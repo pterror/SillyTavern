@@ -67,7 +67,7 @@ test.describe('backgrounds', () => {
 
     test('lists the backgrounds put in a folder', async ({ page }) => {
         await openDrawer(page);
-        const folder = `E2E folder ${Date.now()}`;
+        const folder = 'E2E folder';
         await page.locator('#bg_add_folder_button').click();
         await dialog(page).locator('.popup-input').fill(folder);
         await dialog(page).locator('.popup-button-ok').click();
