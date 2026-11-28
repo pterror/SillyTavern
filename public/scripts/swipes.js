@@ -1,6 +1,6 @@
 import { SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
 import { t } from './i18n.js';
-import { power_user } from './power-user.js';
+import { confirmsDelete, power_user } from './power-user.js';
 import { getTokenizerState } from './tokenizers.js';
 import { copyText, timestampToMoment } from './utils.js';
 import { swipeEditor, swipeReader, chatMacroValues } from './message-text.js';
@@ -91,7 +91,7 @@ export const swipesOldPage = {
         if (to.nodeId !== null) await go(messageId, { node_id: to.nodeId });
         else if (to.card !== null) await go(messageId, { greeting_id: to.card.id, avatar: to.card.avatar });
     },
-    confirmRemove: () => power_user.confirm_message_delete,
+    confirmRemove: confirmsDelete,
     async remove(messageId, index) {
         await deleteSwipe(index, messageId, { ask: true });
     },

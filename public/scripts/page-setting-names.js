@@ -26,4 +26,7 @@ const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_
 /** Whether an edit of a message or a card's field saves itself as it is typed. */
 const AUTO_SAVE_EDITS = Object.freeze(['power_user.auto_save_msg_edits']);
 
-export const PAGE_SETTINGS = Object.freeze([...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether deleting a message or a swipe asks first. */
+const CONFIRM_DELETE = Object.freeze(['power_user.confirm_message_delete']);
+
+export const PAGE_SETTINGS = Object.freeze([...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
