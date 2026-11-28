@@ -86,6 +86,7 @@ import {
     continuesOnSend,
     autoSavesEdits,
     confirmsDelete,
+    autoScrollsChat,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -3097,7 +3098,7 @@ let requestId = null;
  * @param {boolean} [options.waitForFrame] If true, waits for the animation frame before scrolling
  */
 export function scrollChatToBottom({ waitForFrame } = {}) {
-    if (!power_user.auto_scroll_chat_to_bottom) {
+    if (!autoScrollsChat()) {
         return;
     }
 

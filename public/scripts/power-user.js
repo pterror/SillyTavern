@@ -92,6 +92,7 @@ const SEND_ON_ENTER = 'power_user.send_on_enter';
 const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
 const GESTURES = 'power_user.gestures';
+const AUTO_SCROLL = 'power_user.auto_scroll_chat_to_bottom';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -245,7 +246,6 @@ export const power_user = {
     noShadows: false,
     theme: 'Default (Dark) 1.7.1',
 
-    auto_scroll_chat_to_bottom: true,
     request_token_probabilities: false,
     show_group_chat_queue: false,
     allow_name1_display: false,
@@ -1835,7 +1835,6 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
     $('#show_group_chat_queue').prop('checked', power_user.show_group_chat_queue);
-    $('#auto_scroll_chat_to_bottom').prop('checked', power_user.auto_scroll_chat_to_bottom);
     $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
@@ -2921,6 +2920,11 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
+/** @returns {boolean} whether the chat scrolls to its end as messages arrive */
+export function autoScrollsChat() {
+    return pageBoolean(AUTO_SCROLL, true);
+}
+
 /** @returns {boolean} whether swiping on the chat swipes its last message */
 export function swipeGestures() {
     return pageBoolean(GESTURES, true);
@@ -3489,10 +3493,7 @@ jQuery(() => {
         saveSettingsDebounced('power_user.show_group_chat_queue');
     });
 
-    $('#auto_scroll_chat_to_bottom').on('input', function () {
-        power_user.auto_scroll_chat_to_bottom = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_scroll_chat_to_bottom');
-    });
+    bindPageControl(AUTO_SCROLL, '#auto_scroll_chat_to_bottom', true);
 
     $('#tokenizer').on('change', function () {
         const value = $(this).find(':selected').val();
