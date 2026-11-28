@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
+import { HORDE_MODEL } from '../e2e-loopback-only.js';
 
 test.describe('loopback guard', () => {
     test('rejects and reports a request from the page', async ({ page, pastLoopback }) => {
@@ -20,14 +21,16 @@ test.describe('loopback guard', () => {
         expect(pastLoopback.take()).toEqual(['the server asked for https://api.chub.ai']);
     });
 
-    test('answers the default API as unreachable without reporting', async ({ page, pastLoopback }) => {
+    test('answers the default API as a working Horde without reporting', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
-        const reached = await page.evaluate(async () => {
+        const answered = await page.evaluate(async () => {
             // @ts-ignore
-            const response = await fetch('/api/horde/status', { method: 'POST', headers: stTest.context().getRequestHeaders({ omitContentType: true }) });
-            return response.ok;
+            const headers = stTest.context().getRequestHeaders();
+            const status = await (await fetch('/api/horde/status', { method: 'POST', headers })).json();
+            const models = await (await fetch('/api/horde/text-models', { method: 'POST', headers, body: JSON.stringify({ force: true }) })).json();
+            return { status, models: models.map((/** @type {{ name: string }} */ model) => model.name) };
         });
-        expect(reached).toBe(false);
+        expect(answered).toEqual({ status: { ok: true }, models: [HORDE_MODEL] });
         expect(pastLoopback.take()).toEqual([]);
     });
 });
