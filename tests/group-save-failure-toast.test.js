@@ -35,6 +35,9 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     power_user: { sort_order: 'asc', sort_field: 'name' },
     sortEntitiesList: jest.fn(),
     invalidateGroupsFuseIndex: jest.fn(),
+    externalMediaForbidden: () => true,
+    showsGroupChatQueue: () => false,
+    auxiliaryField: () => 'character_version',
 }));
 
 jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({
