@@ -90,7 +90,6 @@ import {
     autoSelectsInput,
     holdShowsKeys,
     markdownHotkeys,
-    editorToolbar,
     applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
@@ -1377,7 +1376,7 @@ async function firstLoadInit() {
     });
     initChatEditors({
         hotkeys: markdownHotkeys,
-        toolbarChoice: editorToolbar,
+        toolbarChoice: () => (Array.isArray(power_user.editor_toolbar) ? power_user.editor_toolbar : []),
         uploadImage: uploadEditorImage,
         person: (macroName, speaker) => macroPerson(macroName, { name: speaker }),
         t,

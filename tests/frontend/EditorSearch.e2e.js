@@ -17,7 +17,8 @@ async function editScenario(page, scenario) {
         const headers = ctx.getRequestHeaders();
         delete headers['Content-Type'];
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        (await import('/scripts/view-state.js')).setViewState('power_user.editor_toolbar', ['bold', 'find', 'presets']);
+        const { power_user } = await import('/scripts/power-user.js');
+        power_user.editor_toolbar = ['bold', 'find', 'presets'];
         return (await response.text()).trim();
     }, scenario);
     await page.evaluate(async (avatar) => {
