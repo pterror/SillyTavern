@@ -83,6 +83,8 @@ import { PAGE_SETTINGS } from './page-setting-names.js';
 const MESSAGE_SOUND = 'power_user.play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
 const AUTO_CONTINUE = 'power_user.auto_continue';
+const MEDIA_VOLUME = 'power_user.media_volume';
+const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
 const AUTO_SWIPE = 'power_user.auto_swipe';
 const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
 const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
@@ -157,8 +159,6 @@ export const power_user = {
     chat_width_max: 120,
     show_card_avatar_urls: false,
     auto_save_msg_edits: false,
-    media_volume: 50,
-    media_autoplay: false,
     confirm_message_delete: true,
 
     sort_field: 'name',
@@ -1816,9 +1816,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
     $('#show_card_avatar_urls').prop('checked', power_user.show_card_avatar_urls);
     $('#auto_save_msg_edits').prop('checked', power_user.auto_save_msg_edits);
-    $('#media_volume').val(power_user.media_volume);
-    $('#media_volume_counter').val(power_user.media_volume);
-    $('#media_autoplay').prop('checked', power_user.media_autoplay);
+    showMedia();
     $('#allow_name1_display').prop('checked', power_user.allow_name1_display);
     $('#allow_name2_display').prop('checked', power_user.allow_name2_display);
     //$("#removeXML").prop("checked", power_user.removeXML);
@@ -2887,6 +2885,22 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/** @returns {number} the volume media in the chat starts at, from 0 to 1 */
+export function mediaVolume() {
+    return Math.max(0, Math.min(100, Number(viewState(MEDIA_VOLUME, 50)) || 0)) / 100;
+}
+
+/** @returns {boolean} whether media in the chat plays as it is shown */
+export function mediaAutoplay() {
+    return viewState(MEDIA_AUTOPLAY, false) === true;
+}
+
+function showMedia() {
+    $('#media_volume').val(Math.round(mediaVolume() * 100));
+    $('#media_volume_counter').val(Math.round(mediaVolume() * 100));
+    $('#media_autoplay').prop('checked', mediaAutoplay());
+}
+
 /**
  * @returns {{ enabled: boolean, allow_chat_completions: boolean, target_length: number }} when a reply is continued
  *   on its own: while it is shorter than the target length, in tokens
@@ -3356,15 +3370,16 @@ jQuery(() => {
     watchViewState(MESSAGE_SOUND_UNFOCUSED, value => $('#play_sound_unfocused').prop('checked', value !== false));
 
     $('#media_volume').on('input', function () {
-        power_user.media_volume = Math.max(0, Math.min(100, Number($(this).val()) || 0));
-        $('#media_volume_counter').val(power_user.media_volume);
-        saveSettingsDebounced('power_user.media_volume');
+        const volume = Math.max(0, Math.min(100, Number($(this).val()) || 0));
+        $('#media_volume_counter').val(volume);
+        setViewState(MEDIA_VOLUME, volume);
     });
 
     $('#media_autoplay').on('input', function () {
-        power_user.media_autoplay = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.media_autoplay');
+        setViewState(MEDIA_AUTOPLAY, !!$(this).prop('checked'));
     });
+    watchViewState(MEDIA_VOLUME, showMedia);
+    watchViewState(MEDIA_AUTOPLAY, showMedia);
 
     $('#auto_save_msg_edits').on('input', function () {
         power_user.auto_save_msg_edits = !!$(this).prop('checked');
