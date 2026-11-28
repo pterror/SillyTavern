@@ -22,10 +22,10 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
   may need other libraries' interfaces handed to it, but it is never a fragment that works only as part of one whole.
   No library is designed for the app or named for one of its features; a feature of the app is a use of general
   libraries.
-- Libraries are user content, and user content is libraries: a card, a world, a preset and a feature are each code,
-  a library like any other. The person's library, at the scale above, is a library of libraries, kept in the store
-  with history and installed, shared, versioned, edited and replaced alike, whoever wrote them. The ones described
-  here are content like any other. A file in another format (a card PNG, a lorebook JSON) is read into a library.
+- Libraries are user content, kept in the person's library beside their data and installed, shared, versioned,
+  edited, forked and replaced alike, whoever wrote them; the ones described here are content like any other. Data
+  keeps its own format (a CCv2 card is a CCv2 card); what does something with it, such as holding a conversation
+  with a card, is code: a library the person can replace or fork.
 - Everything is hackable: any piece of any program can be replaced, wrapped or read by the person running it.
 - A library's API is its code: its exports, their names and their types. The API is the mental model: what a person
   thinks in is what the API offers. Anything else that presents the API (a command line, HTTP, a UI) is derived from
@@ -183,7 +183,7 @@ its code; a command line, a script or another part holding a reference calls the
 ## The app
 
 The app is a composition like any other program, of the same libraries any program can use. A card, an extension or
-the person changes it by replacing or wrapping any piece of it, at any depth. A card is a library; it names the
+the person changes it by replacing or wrapping any piece of it, at any depth. A library names the
 libraries it depends on by hash. Every removable feature installs from a catalogue of libraries.
 
 ## Why this meets the criteria
