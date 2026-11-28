@@ -65,6 +65,8 @@ test('loads older chats a page at a time', async ({ page }) => {
         accountStorage.setItem('recentChatsSettings', JSON.stringify({ maxDisplayed: 2, collapsedDisplayed: 1 }));
         await (await import('/script.js')).closeCurrentChat();
     });
+    await page.locator('#rightNavDrawerIcon').click();
+    await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
     const names = () => page.locator('#chat .welcomePanel .recentChat:not(.hidden)').evaluateAll(els => els.map(el => el.getAttribute('data-avatar')));
     const older = page.locator('#chat .welcomePanel button.loadOlderChats');
     await expect(page.locator('#chat .welcomePanel .recentChat')).toHaveCount(2, { timeout: 15000 });
