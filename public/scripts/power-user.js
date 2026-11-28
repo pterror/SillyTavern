@@ -89,6 +89,7 @@ const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
 const STREAMING_FPS = 'power_user.streaming_fps';
 const STREAM_FADE_IN = 'power_user.stream_fade_in';
 const SEND_ON_ENTER = 'power_user.send_on_enter';
+const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -212,7 +213,6 @@ export const power_user = {
     chat_width: 50,
     chat_width_max: 120,
     show_card_avatar_urls: false,
-    auto_save_msg_edits: false,
     confirm_message_delete: true,
 
     sort_field: 'name',
@@ -1856,7 +1856,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
     $('#show_card_avatar_urls').prop('checked', power_user.show_card_avatar_urls);
-    $('#auto_save_msg_edits').prop('checked', power_user.auto_save_msg_edits);
     showMedia();
     $('#allow_name1_display').prop('checked', power_user.allow_name1_display);
     $('#allow_name2_display').prop('checked', power_user.allow_name2_display);
@@ -2919,6 +2918,11 @@ export function flushEphemeralStoppingStrings() {
     EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
+/** @returns {boolean} whether an edit of a message or a field saves itself as it is typed */
+export function autoSavesEdits() {
+    return pageBoolean(AUTO_SAVE_EDITS, false);
+}
+
 /** @returns {number} one of send_on_enter_options */
 export function sendOnEnter() {
     return pageNumber(SEND_ON_ENTER, send_on_enter_options.AUTO);
@@ -3435,10 +3439,7 @@ jQuery(() => {
     watchViewState(MEDIA_VOLUME, showMedia);
     watchViewState(MEDIA_AUTOPLAY, showMedia);
 
-    $('#auto_save_msg_edits').on('input', function () {
-        power_user.auto_save_msg_edits = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_save_msg_edits');
-    });
+    bindPageControl(AUTO_SAVE_EDITS, '#auto_save_msg_edits', false);
 
     updateRandomSortRerollVisibility();
 

@@ -22,8 +22,7 @@ const TEXT = [
 async function editedMessage(page) {
     await page.evaluate(async () => {
         // @ts-ignore
-        const { power_user } = await import('/scripts/power-user.js');
-        power_user.auto_save_msg_edits = false;
+        (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', false);
         // @ts-ignore
         await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
     });

@@ -16,7 +16,8 @@ import { textCount } from './text-count.js';
  * @property {() => import('./macro-values.js').MacroScope} macroScope
  * @property {(styleScope: string) => string} notesStyleScope the scope a card's creator's notes limit their styles to,
  *   given the element they are previewed in
- * @property {{ auto_save_msg_edits: boolean, click_to_edit: boolean }} power_user
+ * @property {{ click_to_edit: boolean }} power_user
+ * @property {() => boolean} autoSavesEdits whether an edit saves itself as it is typed
  * @property {(strings: TemplateStringsArray, ...values: any[]) => string} t
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {number} autoSaveTimeout
@@ -307,7 +308,7 @@ function fieldEdited(id, text) {
     activeEdit.userText = text;
     writeDraft(id, text, activeEdit.original);
     refreshCharInfoTabDimming();
-    if (deps.power_user.auto_save_msg_edits) scheduleAutoSave(id);
+    if (deps.autoSavesEdits()) scheduleAutoSave(id);
     publishField(id);
     deps.onEdited?.(id);
 }
@@ -531,7 +532,7 @@ function cancelEdit() {
     if (!activeEdit || activeEdit.saving) {
         return;
     }
-    if (!deps.power_user.auto_save_msg_edits) {
+    if (!deps.autoSavesEdits()) {
         putValue(activeEdit.id, activeEdit.original);
         clearDraft(activeEdit.id);
     }
@@ -541,7 +542,7 @@ function cancelEdit() {
 let askingToDiscard = false;
 
 async function escapeEdit() {
-    if (deps.power_user.auto_save_msg_edits) {
+    if (deps.autoSavesEdits()) {
         void confirmEdit();
         return;
     }

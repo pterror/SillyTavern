@@ -23,4 +23,7 @@ const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_
 /** What Enter and an empty send do, and whether Continue and Impersonate have buttons by the chat box. */
 const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_on_send', 'power_user.quick_continue', 'power_user.quick_impersonate']);
 
-export const PAGE_SETTINGS = Object.freeze([...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+/** Whether an edit of a message or a card's field saves itself as it is typed. */
+const AUTO_SAVE_EDITS = Object.freeze(['power_user.auto_save_msg_edits']);
+
+export const PAGE_SETTINGS = Object.freeze([...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

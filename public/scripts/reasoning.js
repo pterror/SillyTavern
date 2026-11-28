@@ -14,7 +14,7 @@ import { getCurrentLocale, t, translate } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
 import { getChatCompletionModel } from './chat-completion-settings.js';
 import { Popup } from './popup.js';
-import { performFuzzySearch, power_user, streamFadesIn } from './power-user.js';
+import { autoSavesEdits, performFuzzySearch, power_user, streamFadesIn } from './power-user.js';
 import { getPresetManager } from './preset-manager.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
@@ -1145,7 +1145,7 @@ function setReasoningEventHandlers() {
             speaker,
             initial: reasoning,
             edited: () => {
-                if (power_user.auto_save_msg_edits) autosave();
+                if (autoSavesEdits()) autosave();
             },
             save: async (now) => {
                 const current = chat[messageId];
