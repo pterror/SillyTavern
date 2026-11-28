@@ -459,6 +459,19 @@ test('takes server-owned fields from a newly selected preset', async () => {
     assert.equal(document.settings.oai_settings.temp_openai, 0.7);
 });
 
+test('a setting the page states by name is kept when the page saves the object holding it', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { pageWrite } = await import('./settings-hash.js');
+    const directories = seedUser('stated-by-name');
+    await openSettingsDocument(directories, 'stated-by-name');
+    const document = settingsDocumentOf(directories);
+    assert.equal(document.resolve([], ['power_user.play_sound_unfocused'])['power_user.play_sound_unfocused'].value, true);
+    await document.state([], 'power_user.play_message_sound', true, { actor: null, line: null, session: null, device: null, avatar: null, groupId: null });
+    const sent = pageWrite('power_user', { ...settingsStore.readAllSettings(directories).power_user, play_message_sound: false }, document.settings);
+    await settingsStore.writeSettingsKeys(directories, { power_user: sent?.value });
+    assert.equal(document.resolve([], ['power_user.play_message_sound'])['power_user.play_message_sound'].value, true);
+});
+
 test('imports upstream books before converting upstream settings', async () => {
     const { userStore } = await import('./user-stores.js');
     const { UPSTREAM_CHAR_LORE_META, upstreamImportPending } = await import('./upstream-import.js');

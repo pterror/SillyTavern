@@ -31,6 +31,7 @@ import { deviceHeaderOf, deviceIdOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
 import { VIEW_PREFIX } from '../settings-schemas.js';
+import { PAGE_SETTINGS } from '../../public/scripts/page-setting-names.js';
 import { wholeCharacter } from './characters.js';
 
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
@@ -469,7 +470,7 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     if (device) deviceSeen(lib, device, request.get('User-Agent') ?? '').catch(error => console.error('Could not mark the device seen:', error));
     const filled = JSON.stringify(await withCharLore(lib, JSON.parse(settings)), null, 4);
     const document = settingsDocumentOf(directories);
-    const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [], [VIEW_PREFIX]) : {};
+    const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [...PAGE_SETTINGS], [VIEW_PREFIX]) : {};
     const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings))).catch((error) => {
         console.error('Could not count the shown texts:', error);
         return null;
