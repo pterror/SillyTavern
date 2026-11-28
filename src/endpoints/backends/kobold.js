@@ -83,7 +83,7 @@ export async function buildRawActionKoboldRequest(directories, {
         anchorNodeId = nodeId;
     }
 
-    const tokenizer = await koboldTokenizer(directories, { request, settingsContext: settingsContextOf({ avatar: characterAvatar, groupId, chat, nodeId }), isHorde: Boolean(macroExtras.isHorde), tokenizerOptions });
+    const tokenizer = await koboldTokenizer(directories, { request, settingsContext: await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId }), isHorde: Boolean(macroExtras.isHorde), tokenizerOptions });
     const { encodeTokens, countTokens, koboldFlags } = tokenizer;
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
@@ -247,7 +247,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
             };
             chat.session.actor();
         } else {
-            pendingAssistantPersist = unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
+            pendingAssistantPersist = unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
         }
 
         request.body = built.params;

@@ -221,7 +221,7 @@ export async function buildRawActionNovelRequest(directories, {
         anchorNodeId = nodeId;
     }
 
-    const settingsContext = settingsContextOf({ avatar: characterAvatar, groupId, chat, nodeId });
+    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const { nai_settings: naiSettings = {} } = readSettingsFor(directories, settingsContext, ['nai_settings']);
     const tokenizer = await novelTokenizer(directories, { request, settingsContext, tokenizerOptions });
     const { encodeTokens, countTokens, encodeTokensByType, novelTokenizerType } = tokenizer;
@@ -378,7 +378,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
             };
             chat.session.actor();
         } else {
-            pendingAssistantPersist = unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
+            pendingAssistantPersist = unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
         }
 
         req.body = built.params;

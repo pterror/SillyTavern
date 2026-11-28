@@ -66,7 +66,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
         const refs = [...firstMessage.refs, ...(pushed?.refs ?? [])];
         if (!pushed && waitForReply) {
             const metadata = body?.page_metadata && typeof body.page_metadata === 'object' ? body.page_metadata : null;
-            const writer = chat.writer?.() ?? null;
+            const writer = (await chat.writer?.()) ?? null;
             const messages = await Promise.all(contents.map(content => authoredContent(null, content, writer)));
             chat.pendingFirstMessage = { refs: firstMessage.refs, messages, variables: null, metadata, record: stored => recordStored(response, stored) };
             nodeId = null;
@@ -74,7 +74,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
             const made = await store.chats.appendMessages({
                 tree, treeSpeaker, after: null, contents,
                 sendKeys: refs.map(ref => ref || null), actor: session.actor(),
-                draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null,
+                draftSent: chat.draftSent ?? null, writer: (await chat.writer?.()) ?? null,
             });
             if (!made.ok || made.node_ids.length !== contents.length) return fail(made.reason ?? 'the opening could not be stored');
             for (const [i, id] of made.node_ids.entries()) recordStored(response, { ref: refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
@@ -88,7 +88,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
         if (typeof nodeId !== 'string' || nodeId === '') return fail('there is no stored message for them to follow');
         const appended = await store.chats.appendMessages({
             tree, treeSpeaker, after: nodeId, contents: pushed.messages.map(storedForm), sendKeys: pushed.refs.map(ref => ref || null), actor: session.actor(),
-            draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null,
+            draftSent: chat.draftSent ?? null, writer: (await chat.writer?.()) ?? null,
         });
         if (!appended.ok || appended.node_ids.length !== pushed.messages.length) return fail(appended.reason ?? 'the messages could not be stored');
         for (const [i, id] of appended.node_ids.entries()) recordStored(response, { ref: pushed.refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
@@ -151,7 +151,7 @@ export async function generateTurnOf(response, chat, body) {
     const written = await applyPageWrites(response, chat, body, { waitForReply: true });
     if (!written) return null;
     const sent = sentUserMessageOf(body);
-    const message = sent ? await authoredContent(null, storedForm(sent.content), chat.writer?.() ?? null) : null;
+    const message = sent ? await authoredContent(null, storedForm(sent.content), (await chat.writer?.()) ?? null) : null;
     return {
         nodeId: written.nodeId,
         userMessageText: sent?.text,

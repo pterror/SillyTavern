@@ -260,9 +260,9 @@ async function buildRawActionHordePayload(request, response) {
             countText: built.countText,
             finish: await readReplyFinishSettings(directories, { mainApi: 'koboldhorde', avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2 }),
         }
-        : unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
+        : unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
 
-    const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, settingsContextOf({ avatar: characterAvatar, groupId, chat, nodeId }), ['horde_settings']);
+    const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request }), ['horde_settings']);
     return { body: hordeJobOf(built.params.prompt, built.params, hordeSettings), rawActionPersist };
 }
 

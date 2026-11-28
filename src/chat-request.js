@@ -1,5 +1,5 @@
 import { requestStore } from './user-stores.js';
-import { requestSession } from './request-session.js';
+import { deviceHeaderOf, requestSession } from './request-session.js';
 import { draftOwnerOf } from './chat-drafts.js';
 import { baseOf } from './draft-merge.js';
 import { messageWriter } from './message-writer.js';
@@ -10,6 +10,7 @@ import { messageWriter } from './message-writer.js';
  * @property {bigint} tree
  * @property {import('./chat-codec.js').Speaker | null} treeSpeaker
  * @property {import('./request-session.js').RequestSession} session
+ * @property {string | null} device the browser's device id, as the request names it
  * @property {import('./chat-engine.js').StateOp[]} [replyChanges]
  * @property {string | null} avatar the character whose tree it is; null for a group's
  * @property {string | null} groupId the group whose tree it is; null for a character's
@@ -19,7 +20,7 @@ import { messageWriter } from './message-writer.js';
  * @property {({ owner: import('./chat-drafts.js').DraftOwner } & import('./chat-engine.js').DraftSave) | null} [draftSent]
  *   the draft whose text the request's action took, with the changes it was written with: the write that stores what it
  *   sent takes that text out of the draft
- * @property {(origin?: 'model' | 'person' | 'upstream') => import('./message-authorship.js').MessageWriter} [writer] who
+ * @property {(origin?: 'model' | 'person' | 'upstream') => Promise<import('./message-authorship.js').MessageWriter>} [writer] who
  *   the request's writes of messages are by: a person's by default
  */
 
@@ -39,7 +40,7 @@ export async function chatContext(request, { avatar, group }) {
     const session = await requestSession(store.chats, request, tree);
     const replyChanges = request.body?.reply_changes;
     /** @type {ChatContext} */
-    const chat = { store, tree, treeSpeaker, session, avatar: groupId === null ? name : null, groupId, directories: request.user?.directories, ...(Array.isArray(replyChanges) ? { replyChanges } : {}) };
+    const chat = { store, tree, treeSpeaker, session, device: deviceHeaderOf(request), avatar: groupId === null ? name : null, groupId, directories: request.user?.directories, ...(Array.isArray(replyChanges) ? { replyChanges } : {}) };
     chat.writer = origin => messageWriter(request, chat, origin);
     const sent = request.body?.draft_sent;
     if (sent !== undefined) {

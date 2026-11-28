@@ -58,7 +58,7 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
     if (!pending) {
         return store.chats.appendMessages({ tree, treeSpeaker, after: null, contents, sendKeys, changes, actor: session.actor(), draftSent, writer });
     }
-    const person = chat.writer?.() ?? null;
+    const person = (await chat.writer?.()) ?? null;
     const continued = replaced
         ? await authoredContent(await authoredContent(null, /** @type {Record<string, any>} */ (pending.messages.at(-1)), person), storedForm(replaced), writer)
         : null;

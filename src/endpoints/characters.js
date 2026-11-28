@@ -593,7 +593,7 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
                 const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, { replacement: sanitizeSafeCharacterReplacements });
                 const chatText = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);
                 const [header, ...lines] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
-                const messages = splitImportedReasoning(lines, readReasoningFormat(request.user.directories, { avatar }));
+                const messages = splitImportedReasoning(lines, await readReasoningFormat(request.user.directories, { avatar }));
                 const saved = await store.chats.importChat({
                     tree: /** @type {bigint} */ (tree), treeSpeaker, name: chatName, messages, metadata: header?.chat_metadata, actor,
                 });

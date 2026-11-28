@@ -80,7 +80,7 @@ export async function previewContext(request, body = request.body ?? {}, { withC
  */
 export async function macroContextOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null, pageContext: sentPageContext }, { namesOnly = false } = {}) {
     const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly });
-    const settingsContext = settingsContextOf({ avatar, groupId, chat, nodeId: at });
+    const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
     const {
         power_user: powerUser = {}, extension_settings: extensionSettings = {}, oai_settings: oaiSettings = {},
         username, user_avatar: userAvatar, main_api: mainApi = 'textgenerationwebui', ...limits

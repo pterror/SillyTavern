@@ -429,7 +429,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
         throw new Error('node_id is required (pass null explicitly for a brand-new, empty conversation)');
     }
 
-    const settingsContext = settingsContextOf({ avatar: characterAvatar, groupId, chat, nodeId });
+    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const backend = resolveTextGenBackend(directories, settingsContext);
 
     if (characterAvatar) {
@@ -634,7 +634,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                 };
                 chat.session.actor();
             } else {
-                pendingAssistantPersist = unstoredReply(readReasoningFormat(request.user.directories, { avatar: characterAvatar, groupId }));
+                pendingAssistantPersist = unstoredReply(await readReasoningFormat(request.user.directories, { avatar: characterAvatar, groupId }));
             }
 
             request.body = { ...built.params, stream: built.stream, api_type: built.backend.type, api_server: built.backend.serverUrl };

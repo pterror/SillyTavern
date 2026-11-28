@@ -3,7 +3,7 @@ import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
-import { resolveField } from '../settings-cascade.js';
+import { resolveField, statedBundleAlong } from '../settings-cascade.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { bindingFromUpstream, bindingToUpstream, templateFromUpstream, templateKey } from './templates.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
@@ -446,14 +446,13 @@ export function userConnections(model) {
     return model.entities.filter(e => e.type === TYPE.connection && (!sources || sources.has(e.key)));
 }
 
-/** @typedef {{ level: 'character', name?: 'character' | 'group' | 'chat', bundles?: Record<string, string>, overrides?: Record<string, unknown> }} ContextLevel */
-
 /**
  * @param {UserModel} model
- * @param {{ bundles: BundleFiles, extrasApiKey?: string, levels?: ContextLevel[] }} options
+ * @param {{ bundles: BundleFiles, extrasApiKey?: string, places?: import('../settings-cascade.js').Place[] }} options
+ *   places: every place but the user's, at the levels of the cascade
  * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string> }}
  */
-export function assemble(model, { bundles, extrasApiKey, levels: closer = [] }) {
+export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) {
     /** @type {string[]} */
     const warnings = [];
     /** @type {Record<string, any>} */
@@ -473,31 +472,26 @@ export function assemble(model, { bundles, extrasApiKey, levels: closer = [] }) 
     /** @type {import('../settings-cascade.js').Catalog} */
     const catalog = {
         groupOf: field => (field.includes('/') ? field.slice(0, field.indexOf('/')) : Object.values(TEXT_PRESET_LENGTH_KEYS).includes(field) && family ? `preset.${family}` : null),
-        kindOf: field => (field.startsWith('theme/') ? 'appearance' : 'generation'),
         bundle: (ref, group) => bundleFields(bundles, group, ref),
         profile: () => undefined,
     };
-    const levels = [...closer, user, { level: 'default' }];
-    const stating = [...closer, user];
-    const statedFor = (/** @type {string} */ group) => stating
-        .filter(l => group !== 'theme' || l === user)
-        .map(l => l.bundles?.[group])
-        .find(ref => ref !== undefined);
+    const userPlace = { level: 'user', bundles: user.bundles, overrides: user.overrides };
+    const stating = [...closer, userPlace];
     /** @type {Record<string, string>} */
     const sources = {};
-    /** @param {import('../settings-cascade.js').Resolution} r */
+    /** @param {{ index: number, from: string }} r */
     const sourceOf = (r) => {
-        const level = levels[r.index];
-        if (level === user) return r.from === 'bundle' ? 'preset' : 'user';
-        return /** @type {ContextLevel} */ (level).name ?? 'character';
+        const place = stating[r.index];
+        if (place === userPlace) return r.from === 'bundle' ? 'preset' : 'user';
+        return place.level === 'character' && place.id?.startsWith('group:') ? 'group' : place.level;
     };
     /**
      * @param {string} id
      * @param {string} [path]
      */
     const resolved = (id, path) => {
-        const r = resolveField(levels, id, catalog);
-        if (path && r.from !== 'none' && !isAppDefault(r.value)) sources[path] = sourceOf(r);
+        const r = resolveField(stating, id, catalog);
+        if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r);
         return r.value;
     };
     const layoutPaths = new Map(fields.map(([group, field, path]) => [`${group}/${field}`, path]));
@@ -522,22 +516,23 @@ export function assemble(model, { bundles, extrasApiKey, levels: closer = [] }) 
         if (value !== undefined && !isAppDefault(value)) put(settings, path, structuredClone(value));
     }
     for (const [group, path] of selections) {
-        const ref = statedFor(group);
-        if (ref === undefined) continue;
-        put(settings, path, bundleName(group, ref));
-        const by = stating.filter(l => group !== 'theme' || l === user).find(l => l.bundles?.[group] !== undefined);
-        sources[path] = by === user ? 'user' : /** @type {ContextLevel} */ (by).name ?? 'character';
+        const chosen = statedBundleAlong(stating, group, catalog);
+        if (chosen === null) continue;
+        put(settings, path, bundleName(group, chosen.ref));
+        sources[path] = sourceOf({ index: chosen.index, from: 'override' });
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
         const value = resolved(setting, setting);
         if (value !== undefined && !isAppDefault(value)) settings[setting] = value;
     }
 
-    for (const [path, value] of Object.entries(user.overrides)) {
-        if (path.includes('/') || path.startsWith('ext:') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
-        put(settings, path, structuredClone(value));
+    for (const path of new Set(stating.flatMap(place => Object.keys(place.overrides ?? {})))) {
+        if (path.includes('/') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
+        const value = resolved(path, path.startsWith('ext:') ? undefined : path);
+        if (value === undefined) continue;
+        if (path === 'ext:variables') settings.extension_settings.variables = structuredClone(value);
+        else if (!path.startsWith('ext:')) put(settings, path, structuredClone(value));
     }
-    if (user.overrides['ext:variables']) settings.extension_settings.variables = structuredClone(user.overrides['ext:variables']);
 
     const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
     settings.proxies = proxies;

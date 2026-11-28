@@ -76,9 +76,9 @@ export const router = express.Router();
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {{ needsOwner?: boolean }} [options] False for a reply to given text, which a character only names.
- * @returns {{ avatar: string|null, groupId: string|null, api: keyof typeof GENERATORS }|null} Null when it answered the request.
+ * @returns {Promise<{ avatar: string|null, groupId: string|null, api: keyof typeof GENERATORS }|null>} Null when it answered the request.
  */
-function generationTarget(request, response, { needsOwner = true } = {}) {
+async function generationTarget(request, response, { needsOwner = true } = {}) {
     const body = request.body;
     const avatar = typeof body?.character_avatar === 'string' && body.character_avatar !== '' ? body.character_avatar : null;
     const groupId = typeof body?.group_id === 'string' && body.group_id !== '' ? body.group_id : null;
@@ -86,7 +86,7 @@ function generationTarget(request, response, { needsOwner = true } = {}) {
         response.status(400).send({ error: { message: 'A generation needs a character or a group.' } });
         return null;
     }
-    const { main_api: api } = readSettingsFor(request.user.directories, settingsContextOf({ avatar, groupId }), ['main_api']);
+    const { main_api: api } = readSettingsFor(request.user.directories, await settingsContextOf(request.user.directories, { avatar, groupId, request }), ['main_api']);
     if (!Object.hasOwn(GENERATORS, api)) {
         response.status(400).send({ error: { message: 'No API is chosen to generate with: choose one in API Connections.' } });
         return null;
@@ -98,14 +98,14 @@ function generationTarget(request, response, { needsOwner = true } = {}) {
 const applyCarriedSettings = carriedSettings('nothing was generated');
 
 router.post('/generate', requireSessionHeader, applyCarriedSettings, async function (request, response) {
-    const target = generationTarget(request, response);
+    const target = await generationTarget(request, response);
     if (!target) return;
     request.body.owner_id = target.groupId ?? target.avatar;
     return GENERATORS[target.api](request, response);
 });
 
 router.post('/prompt', requireSessionHeader, applyCarriedSettings, async function (request, response) {
-    const target = generationTarget(request, response);
+    const target = await generationTarget(request, response);
     if (!target) return;
     const { avatar, groupId, api } = target;
     const body = request.body;
@@ -170,13 +170,13 @@ const RAW_REQUESTS = Object.freeze({
 });
 
 router.post('/raw', applyCarriedSettings, async function (request, response) {
-    const target = generationTarget(request, response, { needsOwner: false });
+    const target = await generationTarget(request, response, { needsOwner: false });
     if (!target) return;
     const { avatar, groupId, api } = target;
     const body = request.body;
     const directories = request.user.directories;
     try {
-        const settingsContext = settingsContextOf({ avatar, groupId });
+        const settingsContext = await settingsContextOf(directories, { avatar, groupId, request });
         const macroContext = await previewContext(request, { avatar_url: avatar ?? undefined, group_id: groupId ?? undefined, page_macro_context: body.page_macro_context }, { withChat: false });
         const { power_user: powerUser = {} } = readSettingsFor(directories, settingsContext, ['power_user']);
         const prompt = rawPrompt(api, {
@@ -190,7 +190,7 @@ router.post('/raw', applyCarriedSettings, async function (request, response) {
         const made = await RAW_REQUESTS[api](directories, { request, settingsContext, prompt, macroContext, responseLength, jsonSchema: body.json_schema ?? null });
         writeBack(directories, made.tokenCountRows).catch(error => console.error('Failed to store token counts:', error));
         request.body = made.body;
-        response.locals.unstoredReply = unstoredReply(readReasoningFormat(directories, { avatar, groupId }));
+        response.locals.unstoredReply = unstoredReply(await readReasoningFormat(directories, { avatar, groupId }));
         return GENERATORS[api](request, response);
     } catch (error) {
         console.error('Could not make the raw generation:', error);

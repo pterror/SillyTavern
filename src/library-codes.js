@@ -2,7 +2,7 @@ export const TYPE = Object.freeze({
     character: 0, group: 1, tag: 2, book: 3, ownedBook: 4, entry: 5, tree: 6, viewList: 7, view: 8, condition: 9, range: 10,
     user: 11, samplerPreset: 12, template: 13, chatPrompt: 14, chatPromptOrder: 15, biasList: 16, biasEntry: 17,
     connection: 18, connectionProfile: 19, proxy: 20, persona: 21, theme: 22, quickReplySet: 23, quickReply: 24,
-    regexScript: 25, regexPreset: 26, globalVariable: 27, dataBankFile: 28, modelTemplateBinding: 29,
+    regexScript: 25, regexPreset: 26, globalVariable: 27, dataBankFile: 28, modelTemplateBinding: 29, bookmarkSettings: 30,
     movingUiPreset: 31, serverHistory: 32, movingUiLayout: 33, device: 34, background: 35, personaImage: 36,
     userImage: 37, tabView: 38, nameStyle: 39,
 });
@@ -40,6 +40,10 @@ export const NAME_STYLE_FIELD = '\u0001nameStyle';
 export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
+
+// Chat state keys holding a statement at a message: a setting's value, or the bundle a group's setting is read from.
+export const CHAT_SETTING = 'setting:';
+export const CHAT_BUNDLE = 'bundle:';
 
 /**
  * @param {string} name

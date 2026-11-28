@@ -6,7 +6,7 @@ import { textEdit } from './text-edit.js';
 import { baseOf, draftAfterSend, mergeDraft } from './draft-merge.js';
 import { META, TOP, decodeMessage, encodeMessage, messageRecords, speakerIdOf } from './chat-codec.js';
 import { avatarRefString, resolveAvatars, withoutResolvedAvatar } from './avatar-refs.js';
-import { TYPE } from './library-codes.js';
+import { CHAT_BUNDLE, CHAT_SETTING, TYPE } from './library-codes.js';
 import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
 import { jsonHash } from '../public/scripts/hash-utils.js';
 import { bookKey } from './world-info-keys.js';
@@ -2815,6 +2815,30 @@ export class ChatEngine {
     }
 
     /**
+     * Takes back the statements a message itself makes for the keys, so what is stated above it holds under it again.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {string} p.at the message
+     * @param {string[]} p.keys
+     * @param {Actor} p.actor
+     * @returns {Promise<{ ok: true } | { ok: false, reason: 'unknown message' }>}
+     */
+    revertStatements({ tree, at, keys, actor }) {
+        return this.serialized(tree, async () => {
+            const [message] = await this.messageIds([at]);
+            if (message === null) return { ok: false, reason: 'unknown message' };
+            const taken = (await this.store.chatQuery('activeChanges', { message })).filter((/** @type {{ key: unknown }} */ c) => typeof c.key === 'string' && keys.includes(c.key));
+            if (taken.length === 0) return { ok: true };
+            const records = [];
+            const { user, session } = await this.actorIds(actor, records);
+            const time = this.now();
+            for (const c of taken) records.push({ kind: 'stateRevert', id: this.next.change++, reverts: c.id, time, author: AUTHOR.user, user, ...(session === null ? {} : { session }) });
+            await this.store.commit(records);
+            return { ok: true };
+        });
+    }
+
+    /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.at
@@ -2943,6 +2967,7 @@ export class ChatEngine {
         /** @type {Record<string, unknown>} */
         const out = {};
         for (const e of state) {
+            if (!e.variable && (e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_BUNDLE))) continue;
             if (e.variable) {
                 if (!out.variables || typeof out.variables !== 'object') out.variables = {};
                 /** @type {Record<string, unknown>} */ (out.variables)[e.field] = JSON.parse(e.json);

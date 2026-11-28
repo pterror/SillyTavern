@@ -44,7 +44,7 @@ const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinki
 export async function readReplyFinishSettings(directories, { mainApi, source = null, model = null, avatar = null, groupId = null, name1 = '', name2 = '' }) {
     const paths = ['power_user', 'oai_settings.show_thoughts', 'oai_settings.continue_postfix'];
     /** @type {any} */
-    const settings = readSettingsFor(directories, settingsContextOf({ avatar, groupId }), paths);
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar, groupId }), paths);
     const powerUser = settings.power_user ?? {};
     const macroContext = { name1, name2 };
 
@@ -411,12 +411,12 @@ export function finishUnstoredReply(pending, generatedText) {
 /**
  * The reasoning format the owner's settings split stored text with.
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {{avatar?: string|null, groupId?: string|null}} owner
- * @returns {ReasoningFormat}
+ * @param {{ avatar?: string | null, groupId?: string | null, request?: { get(name: string): string | undefined } | null }} owner
+ * @returns {Promise<ReasoningFormat>}
  */
-export function readReasoningFormat(directories, { avatar = null, groupId = null }) {
+export async function readReasoningFormat(directories, { avatar = null, groupId = null, request = null }) {
     /** @type {any} */
-    const settings = readSettingsFor(directories, settingsContextOf({ avatar, groupId }), ['power_user']);
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar, groupId, request }), ['power_user']);
     return reasoningFormatOf(settings.power_user ?? {});
 }
 

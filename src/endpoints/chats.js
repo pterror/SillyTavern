@@ -790,7 +790,7 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
         const edit = { node_id: nodeId, content: request.body.content, patch: request.body.patch, unset: request.body.unset, finished: request.body.typing !== true && request.body.reply_pending !== true };
         const before = await chat.store.chats.messageOf(chat.tree, nodeId);
-        const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits: [edit], actor: chat.session.actor(), writer: chat.writer?.() ?? null });
+        const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits: [edit], actor: chat.session.actor(), writer: (await chat.writer?.()) ?? null });
         const rejected = result.rejected[0];
         if (rejected) return response.status(409).send({ ok: false, ...rejected });
         if (result.sameTextSwipes[0]) {
@@ -810,7 +810,7 @@ router.post('/message/edit-batch', validateAvatarUrlMiddleware, async function (
         if (!edits) return response.status(400).send({ error: 'edits is required' });
         const chat = await chatOf(request);
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
-        const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits, actor: chat.session.actor(), writer: chat.writer?.() ?? null });
+        const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits, actor: chat.session.actor(), writer: (await chat.writer?.()) ?? null });
         const ok = result.rejected.length === 0;
         const rejectedIds = new Set(result.rejected.map(r => r.node_id));
         const edited = edits.map(e => e?.node_id).filter(id => !rejectedIds.has(id));
@@ -845,7 +845,7 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
             if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, after, same) });
         }
         const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
-        const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null });
+        const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: (await chat.writer?.()) ?? null });
         chat.session.setHeaders(response, { moved: result.ok });
         return response.status(result.ok ? 200 : 409).send({ ...result, draft: result.ok ? await draftWithMacros(request, chat, await endDraft(chat)) : undefined, message_counts: result.ok ? await storedMessageCounts(request, chat, result.node_ids) : undefined, macro_values: result.ok ? await storedMessageMacros(request, chat, result.node_ids) : undefined, authorship: result.ok ? await storedAuthorship(chat, result.node_ids) : undefined, links: result.ok ? await storedChatLinks(request.user.directories, chat, result.node_ids) : undefined });
     } catch (error) {
@@ -931,7 +931,7 @@ router.post('/message/swipe', validateAvatarUrlMiddleware, async function (reque
         }
         try {
             if (firstMessage || s?.parent === null) {
-                const added = await chats.addFirstMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: chat.writer?.() ?? null, keep: chat.session.actor().session ?? undefined });
+                const added = await chats.addFirstMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: (await chat.writer?.()) ?? null, keep: chat.session.actor().session ?? undefined });
                 return response.send({ ...added, ...await firstMessageStateForPage(request, chat) });
             }
             const [parent] = await chats.externalIds([(s?.parent)]);
@@ -939,7 +939,7 @@ router.post('/message/swipe', validateAvatarUrlMiddleware, async function (reque
             /** @type {import('../chat-engine.js').InsertPosition} */
             let next = insertAt;
             for (const content of contents) {
-                const added = await chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: parent, contents: [content], insertAt: next, actor, writer: chat.writer?.() ?? null });
+                const added = await chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: parent, contents: [content], insertAt: next, actor, writer: (await chat.writer?.()) ?? null });
                 if (!added.ok) return response.status(409).send(added);
                 nodeIds.push(added.node_ids[0]);
                 if (!('last' in next)) next = { after: added.node_ids[0] };
@@ -965,7 +965,7 @@ router.post('/message/graft', validateAvatarUrlMiddleware, async function (reque
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
         const result = await chat.store.chats.graftMessage({
             tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, before, content: storedForm(request.body.content),
-            sendKey: typeof request.body.send_key === 'string' ? request.body.send_key : null, actor: chat.session.actor(), writer: chat.writer?.() ?? null,
+            sendKey: typeof request.body.send_key === 'string' ? request.body.send_key : null, actor: chat.session.actor(), writer: (await chat.writer?.()) ?? null,
         });
         chat.session.setHeaders(response, { moved: result.ok });
         return response.status(result.ok ? 200 : 409).send({ ...result, authorship: result.ok ? await storedAuthorship(chat, [result.node_id]) : undefined, shown: result.ok ? await shownLine(request, response, chat, after) : undefined });
@@ -1213,7 +1213,7 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
             const there = await chats.stateAt({ tree: chat.tree, at, session: actor.session });
             return response.status(409).send({ ok: false, reason: merged.reason, state: there && 'state' in there ? there.state : {} });
         }
-        const counts = await textCounts(request.user.directories, settingsContextOf({ avatar: body.avatar_url ?? null, groupId: body.group_id ?? null }), chatTexts(set)).catch((error) => {
+        const counts = await textCounts(request.user.directories, await settingsContextOf(request.user.directories, { avatar: body.avatar_url ?? null, groupId: body.group_id ?? null, request }), chatTexts(set)).catch((error) => {
             console.error('Could not count the chat\'s texts:', error);
             return null;
         });
@@ -1261,7 +1261,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
 async function importChatText(request, chat, chatText) {
     const lines = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
     const header = lines.length && !('mes' in lines[0]) ? lines.shift() : null;
-    const messages = splitImportedReasoning(lines, readReasoningFormat(request.user.directories, { avatar: chat.avatar, groupId: chat.groupId }));
+    const messages = splitImportedReasoning(lines, await readReasoningFormat(request.user.directories, { avatar: chat.avatar, groupId: chat.groupId }));
     const actor = chat.session.actor();
     const imported = await chat.store.chats.importChat({
         tree: chat.tree, treeSpeaker: chat.treeSpeaker, name: null, messages, metadata: header?.chat_metadata, actor, bookmark: false,

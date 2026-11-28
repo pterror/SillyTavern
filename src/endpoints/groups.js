@@ -189,7 +189,7 @@ router.post('/save-partial', validateGroupIdBody, async (request, response) => {
     } catch (error) {
         return sendGroupSaveFailed(response, id, error);
     }
-    const counts = await textCounts(request.user.directories, settingsContextOf({ groupId: id }), groupTexts(safeProps)).catch((error) => {
+    const counts = await textCounts(request.user.directories, await settingsContextOf(request.user.directories, { groupId: id, request }), groupTexts(safeProps)).catch((error) => {
         console.error('Could not count the group\'s texts:', error);
         return null;
     });

@@ -6,8 +6,11 @@ import path from 'node:path';
  * @property {(next: Record<string, any>) => Promise<void>} replace
  * @property {() => Promise<void>} reset
  * @property {() => import('./settings-model/settings-compat.js').UserModel} model
- * @property {(context: { avatar?: string | null, groupId?: string | null }) => Record<string, any>} settingsFor
- * @property {(context: { avatar?: string | null, groupId?: string | null }, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string> }} view
+ * @property {(context: import('./settings-document.js').SettingsView) => Record<string, any>} settingsFor
+ * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string> }} view
+ * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
+ *   the places a request reads, besides the user's; with no tree, the tab's line is the session's
+ * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }) => Promise<void>} statePlace
  * @property {(context: { avatar?: string | null, groupId?: string | null }, range: { from: string, to: string }, saved: Record<string, any>) => Promise<void>} saveIn
  * @property {(context: { avatar?: string | null, groupId?: string | null }, range: { from: string, to: string }, path: string, value: unknown) => Promise<void>} writeAt
  * @property {(context: { avatar?: string | null, groupId?: string | null }, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<void>} writeAll

@@ -3,6 +3,18 @@ import { newSessionKey } from './chat-engine.js';
 export const SESSION_HEADER = 'X-ST-Session';
 export const SESSION_MOVED_HEADER = 'X-ST-Session-Moved';
 export const SESSION_DELETED_HEADER = 'X-ST-Session-Deleted';
+export const DEVICE_HEADER = 'X-ST-Device';
+
+const DEVICE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * @param {{ get(name: string): string | undefined }} req
+ * @returns {string | null} the browser's device id, when the request names one
+ */
+export function deviceHeaderOf(req) {
+    const value = req.get(DEVICE_HEADER);
+    return value !== undefined && DEVICE.test(value) ? value : null;
+}
 
 /**
  * @param {{ get(name: string): string | undefined }} req

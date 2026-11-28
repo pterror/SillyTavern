@@ -2520,7 +2520,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
         anchorNodeId = nodeId;
     }
 
-    const settingsContext = settingsContextOf({ avatar: characterAvatar, groupId, chat, nodeId });
+    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const { oai_settings: savedSettings = {} } = readSettingsFor(directories, settingsContext, ['oai_settings']);
 
     const mediaInliningEnabled = Boolean(savedSettings.media_inlining);
@@ -3018,7 +3018,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
         after = replaced.parent === null ? null : (await chats.externalIds([replaced.parent]))[0];
     }
     const appendResult = await chats.appendMessages({
-        tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [toolTurnContent], actor: chat.session.actor(), writer: chat.writer?.('model') ?? null,
+        tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [toolTurnContent], actor: chat.session.actor(), writer: (await chat.writer?.('model')) ?? null,
     });
     if (!appendResult.ok || !appendResult.node_ids?.length) {
         console.error('Failed to persist tool invocation turn:', appendResult.reason);
@@ -3202,7 +3202,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                     };
                 }
             } else {
-                pendingAssistantPersist = unstoredReply(readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
+                pendingAssistantPersist = unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
             }
 
             request.body = { ...built.params, stream: !isToolResult && Boolean(built.params.stream), chat_completion_source: built.settings.chat_completion_source };

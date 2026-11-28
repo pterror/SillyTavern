@@ -198,7 +198,7 @@ async function runImport(store, directories) {
         } else if (groupMetadata) {
             metadata = groupMetadata.metadata;
         }
-        const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), readReasoningFormat(directories, owner));
+        const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), await readReasoningFormat(directories, owner));
         const imported = await store.chats.importChat({
             tree, treeSpeaker, name, messages, metadata, actor,
         });
