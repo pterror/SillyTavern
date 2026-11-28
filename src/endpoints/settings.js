@@ -72,6 +72,16 @@ export function triggerAutoSave(handle, directories) {
 }
 
 /**
+ * Drops a user's autosave: a waiting one never runs.
+ * @param {string} handle User handle
+ */
+export function cancelAutoSave(handle) {
+    const entry = AUTOSAVES.get(handle);
+    if (entry?.timer) clearTimeout(entry.timer);
+    AUTOSAVES.delete(handle);
+}
+
+/**
  * Settings as the page and backups read them: upstream's `world_info.charLore` filled in from the characters' links
  * (no settings file holds it), when any character has extra links. The settings hashes leave it out.
  * @param {import('../library-engine.js').LibraryEngine} lib

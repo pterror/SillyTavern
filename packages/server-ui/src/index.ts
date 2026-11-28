@@ -117,6 +117,8 @@ export type Ui = {
     chatMoved(user: User, session: string): Promise<void>;
     changed(user: User, keys: string[]): Promise<void>;
     changedFor(user: User, session: string, keys: string[]): Promise<void>;
+    // Forgets the user's tabs, as for a user whose account is closed: the next with their folder starts with none.
+    closeUser(user: User): void;
 };
 
 export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
@@ -419,6 +421,13 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     return {
         router,
         queryRouter,
+        closeUser(user) {
+            for (const [session, tab] of [...tabs]) {
+                if (tab.user.directories.root !== user.directories.root) continue;
+                tabs.delete(session);
+                for (const area of areas) area.sessionClosed(session);
+            }
+        },
         attach(user, session, push) {
             const tab = tabOf(user, session);
             tab.streams.add(push);

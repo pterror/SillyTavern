@@ -67,7 +67,7 @@ async function cardPng(/** @type {string} */ name) {
 }
 
 describe('user created at runtime', () => {
-    test('picks up dropped PNGs until deleted', async () => {
+    test('picks up dropped PNGs until deleted, which closes its store', async () => {
         const codes = await import('../src/library-codes.js');
         const { getUserDirectories } = await import('../src/users.js');
         process.chdir(dataRoot);
@@ -80,8 +80,11 @@ describe('user created at runtime', () => {
         await until(async () => (await store.lib.ids(codes.TYPE.character, ['Dropped.png']))[0] !== null);
 
         expect((await post('/api/users/delete', { handle: 'newcomer' })).status).toBe(204);
+        await expect(stores.userStore(directories, 'newcomer')).rejects.toBeInstanceOf(stores.UserStoreClosedError);
         fs.writeFileSync(path.join(directories.characters, 'After.png'), await cardPng('After'));
         await new Promise(resolve => setTimeout(resolve, 1200));
-        expect((await store.lib.ids(codes.TYPE.character, ['After.png']))[0]).toBeNull();
+        stores.admitUserStore(directories);
+        const reopened = await stores.userStore(directories, 'newcomer');
+        expect((await reopened.lib.ids(codes.TYPE.character, ['After.png']))[0]).toBeNull();
     });
 });

@@ -70,15 +70,14 @@ import { keepOldStatsFiles } from './old-stats-file.js';
 import { checkForNewContent } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
 import { ServerStartup, setupPrivateEndpoints } from './server-startup.js';
-import { diskCache, dropStoppedRuns, startDroppedWatch, stopDroppedWatches } from './endpoints/characters.js';
-import { OldFormatError, assertConverted, closeUserStores, resumeStoreWork, setStoreEngine } from './user-stores.js';
-import { openSettingsDocument } from './settings-document.js';
+import { diskCache, stopDroppedWatches } from './endpoints/characters.js';
+import { OldFormatError, assertConverted, closeUserStores, setStoreEngine } from './user-stores.js';
+import { resumeAccounts } from './user-accounts.js';
 import { initializeLocalImportScan, disposeLocalImportScan } from './local-import-scan.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
 import { wasBrowserRecentlyConnected } from './browser-presence.js';
 import { ensureEngine, EngineFetchError } from '../engine/fetch.js';
 import { loadEngine, getEngine, EngineLoadError } from '../engine/load.js';
-import { resumeUpstreamImport } from './upstream-import.js';
 
 // Work around a node v20.0.0, v20.1.0, and v20.2.0 bug. The issue was fixed in v20.3.0.
 // https://github.com/nodejs/node/issues/47822#issuecomment-1564708870
@@ -533,14 +532,7 @@ async function postSetupTasks(result) {
     setupLogLevel();
     serverEvents.emit(EVENT_NAMES.SERVER_STARTED, { url: browserLaunchUrl });
 
-    resumeStoreWork(await getUserDirectoriesList(), async (store, directories) => {
-        const userDirectories = /** @type {import('./users.js').UserDirectoryList} */ (directories);
-        await openSettingsDocument(userDirectories, path.basename(userDirectories.root));
-        await dropStoppedRuns(store.lib);
-        startDroppedWatch(userDirectories).first
-            .then(() => resumeUpstreamImport(store, userDirectories))
-            .catch(err => console.error(color.red('[upstream-import] Importing the upstream data failed:'), err));
-    })
+    resumeAccounts(await getUserDirectoriesList())
         .catch(err => console.error(color.red('[user-stores] Resuming the stores\' work failed:'), err));
 }
 

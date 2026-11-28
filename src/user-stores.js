@@ -71,6 +71,10 @@ const open = new Map();
 /** @type {Map<string, any>} */
 const openedHere = new Map();
 const createdHere = new Set();
+/** Roots whose account was closed (`closeUserStore`): their store is not opened again until `admitUserStore`. */
+const closed = new Set();
+
+export class UserStoreClosedError extends Error {}
 
 /** @type {((opened: { lib: any, events: EventEmitter, root: string, handle: string }) => void)[]} */
 const openedListeners = [];
@@ -142,6 +146,7 @@ export async function assertConverted(directoriesList) {
  */
 export function userStore(directories, handle = path.basename(directories.root)) {
     const key = path.resolve(directories.root);
+    if (closed.has(key)) return Promise.reject(new UserStoreClosedError(`the account at ${key} is closed`));
     let found = open.get(key);
     if (!found) {
         found = openStore(key, handle);
@@ -219,6 +224,7 @@ export function engineStoreHere(directories) {
     const key = path.resolve(directories.root);
     const found = openedHere.get(key);
     if (found) return found;
+    if (closed.has(key)) throw new UserStoreClosedError(`the account at ${key} is closed`);
     const dir = path.join(key, STORE_DIR);
     if (!open.has(key)) {
         if (!fs.existsSync(dir)) dropNamedThumbnails(key);
@@ -232,6 +238,44 @@ export function engineStoreHere(directories) {
     }
     openedHere.set(key, store);
     return store;
+}
+
+/**
+ * Closes one account's store for good: its `events` say 'close' first, so what serves the account from it ends, and
+ * from then on it is not opened, until `admitUserStore` is called for the same root.
+ * @param {{ root: string }} directories
+ */
+export async function closeUserStore(directories) {
+    const key = path.resolve(directories.root);
+    closed.add(key);
+    const found = open.get(key);
+    open.delete(key);
+    const here = openedHere.get(key);
+    openedHere.delete(key);
+    createdHere.delete(key);
+    if (found) {
+        /** @type {UserStore | null} */
+        let store = null;
+        try {
+            store = await found;
+        } catch {
+            // A store that failed to open has nothing to close.
+        }
+        if (store) {
+            store.events.emit('close');
+            await store.tokens.idle?.();
+            await store.lib.close();
+        }
+    }
+    if (here) await here.close();
+}
+
+/**
+ * Lets the store at a root closed by `closeUserStore` be opened again, for an account made there anew.
+ * @param {{ root: string }} directories
+ */
+export function admitUserStore(directories) {
+    closed.delete(path.resolve(directories.root));
 }
 
 export async function closeUserStores() {

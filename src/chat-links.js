@@ -171,6 +171,16 @@ export function resolveChatLinkNameStyles(resolve) {
 }
 
 /**
+ * Forgets the links tracked for the sessions of the user whose folder is `root`, as for an account closed.
+ * @param {string} root
+ */
+export function forgetChatLinks(root) {
+    for (const [session, sessionLinks] of [...trackedBySession]) {
+        if (sessionLinks.directories.root === root) trackedBySession.delete(session);
+    }
+}
+
+/**
  * @param {string} session
  * @param {TrackedLinks} sessionLinks
  */
