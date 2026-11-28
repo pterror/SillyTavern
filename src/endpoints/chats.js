@@ -1260,6 +1260,7 @@ function listedRow(r) {
         ...(r.bookmark !== null ? { thing: `bookmark-${r.bookmark}` } : {}),
         split: r.split === null ? null : { number: r.split.number },
         others: r.others,
+        group: r.group,
         message_count: r.message_count,
         last_mes: r.last_activity ?? '',
         preview_message: getPreviewMessage(r.last_mes ?? undefined),
@@ -1318,6 +1319,37 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
         return response.status(500).json({ error: 'Search failed' });
     }
 });
+
+/**
+ * The other leaves a folded row of the chat list holds (`ChatEngine.historyLeaves`), the latest first, as rows: `group`
+ * is the row's, `before` the `cursor` of the page before.
+ */
+router.post('/leaves', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const group = typeof request.body?.group === 'string' ? request.body.group : '';
+        const shown = typeof request.body?.shown === 'string' ? request.body.shown : null;
+        const before = typeof request.body?.before === 'string' && /^[\w-]+$/.test(request.body.before) ? request.body.before : null;
+        if (!group) return response.sendStatus(400);
+        const chat = await chatOf(request);
+        if (!chat) return response.sendStatus(404);
+        let parsed;
+        try {
+            parsed = JSON.parse(group);
+        } catch {
+            return response.sendStatus(400);
+        }
+        if (String(parsed?.tree) !== String(chat.tree)) return response.sendStatus(400);
+        const page = await chat.store.chats.historyLeaves({ group, before, limit: LEAVES_PAGE });
+        const ids = page.leaves.map(l => l.node_id).filter(id => id !== shown);
+        const rows = await chat.store.chats.messageRows(chat.tree, ids);
+        return response.send({ results: rows.map(listedRow), cursor: page.next });
+    } catch (error) {
+        console.error('Error reading a row\'s folded lines:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+const LEAVES_PAGE = 50;
 
 const RECENT_MAX = 1000;
 
