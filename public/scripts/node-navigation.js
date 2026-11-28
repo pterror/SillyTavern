@@ -1,12 +1,13 @@
 import { takeMacroValues } from './macro-values.js';
 import { getCurrentCharacter,
-    redisplayChat, updateViewMessageIds, refreshSwipeButtons,
+    redisplayChat, updateViewMessageIds, refreshSwipeButtons, addOneMessage, chatElement,
 } from '../script.js';
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
-import { _setChatIntegrity, showLineFrom, takeFirstMessage } from './chat-store.js';
+import { _setChatIntegrity, showLineFrom, siblingsOf, takeFirstMessage, takeSiblingPlace } from './chat-store.js';
+import { keepNearSibling } from './near-siblings.js';
 import { isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from './node-identity.js';
-import { _snapshotMessages } from './generation.js';
+import { _snapshotMessages, forgetStored, markStoredAs } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
 import { t } from './i18n.js';
@@ -57,38 +58,166 @@ function switchNotSavedText(why) {
 }
 
 /**
- * Goes to a sibling of message `mesId`: the one at `index` among its siblings, or the stored message `node_id`. The
- * page shows the line the server answers with from `mesId` down; a refusal leaves the page as it was and says why.
+ * @typedef {object} Move a move to a sibling, made at once and confirmed by the server's answer
+ * @property {number} mesId the message moved from
+ * @property {ChatMessage[]} above the messages above it as the page showed them when the move was made
+ * @property {import('./chat-box.js').ChatBoxMove} box
+ * @property {any} [answer] the server's, once it made the move
+ */
+
+/**
+ * The moves made since the page last showed what the server answered, in the order made, and the messages the page
+ * showed before the first. Each is sent once the one before it is answered, so the server makes them in that order.
+ * @type {{ before: ChatMessage[], moves: Move[] } | null}
+ */
+let unconfirmed = null;
+
+/** @type {Promise<unknown>} */
+let sending = Promise.resolve();
+
+/**
+ * @returns {boolean} whether a move the page shows is still to be answered
+ */
+export function movesUnconfirmed() {
+    return unconfirmed !== null;
+}
+
+/**
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {Record<string, any>} message a message the server sent
+ * @returns {Record<string, any>} a card greeting no stored opening holds named as the page names it
+ */
+function asShown(owner, message) {
+    if (message.node_id != null) return message;
+    const shown = { ...message, node_id: unstoredGreetingNodeId(message, 'avatar_url' in owner ? owner.avatar_url : null) };
+    delete shown.greeting;
+    return shown;
+}
+
+/**
+ * @param {ChatMessage} message
+ * @returns {Record<string, any>} it as the server sends it, with its place among its siblings
+ */
+function asSent(message) {
+    const { index, count } = siblingsOf(message);
+    return { ...message, sibling_index: index, sibling_count: count };
+}
+
+/**
+ * @param {number} mesId
+ * @returns {import('./near-siblings.js').NearLine} the line the page shows from message `mesId` down, as the server sends
+ *   it
+ */
+export function lineSentFrom(mesId) {
+    return chat.slice(mesId).map(asSent);
+}
+
+/**
+ * The page shows `messages` as its line: those it holds as they are, those the server sent (`sibling_index`) taken
+ * from what it sent. What changed is drawn again.
+ * @param {Record<string, any>[]} messages
+ */
+function showLine(messages) {
+    let from = 0;
+    while (from < messages.length && from < chat.length && messages[from] === chat[from]) from++;
+    if (from === messages.length && from === chat.length) return;
+    const drawn = chat.slice(from).map(m => JSON.stringify(m));
+    forgetStored(chat.slice(from).map(m => m.node_id).filter(isStoredNodeId));
+    const sent = new Set(messages.slice(from).filter(m => 'sibling_index' in m));
+    const next = /** @type {ChatMessage[]} */ (messages.slice(from).map(m => (sent.has(m) ? takeSiblingPlace(m) : m)));
+    chat.splice(from, chat.length - from, ...next);
+    for (const message of next) {
+        if (isStoredNodeId(message.node_id) && !messages.includes(message)) markStoredAs(message.node_id, message);
+    }
+    const same = drawn.length === next.length && next.every((m, i) => JSON.stringify(m) === drawn[i]);
+    showChanged(same ? chat.length : from);
+}
+
+/**
+ * Draws the chat again from message `mesId` down, the message itself in its element
+ * @param {number} mesId
+ */
+export function showChanged(mesId) {
+    if (mesId < chat.length && chatElement.children('.mes').filter(`[mesid="${mesId}"]`).length) {
+        addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
+        void redisplayChat({ startIndex: mesId + 1 });
+    } else {
+        void redisplayChat({ startIndex: mesId });
+    }
+    updateViewMessageIds();
+    refreshSwipeButtons(true);
+}
+
+/**
+ * Goes to a sibling of message `mesId`: the one at `index` among its siblings, or the stored message `node_id`. With
+ * `shown`, the page shows it at once, as pending until the server answers; otherwise once the server answers. The
+ * page then shows the line the server answers with from `mesId` down; a refusal shows what the page showed before
+ * and says why.
  * @param {number} mesId
  * @param {{ index: number } | { node_id: string }} sibling
- * @returns {Promise<boolean>} whether the page shows the sibling
+ * @param {{ shown?: { line: import('./near-siblings.js').NearLine, side?: import('./near-siblings.js').Side } }} [options]
+ *   the sibling and its line, as the page holds them, and the side of the message it is on
+ * @returns {Promise<boolean>} whether the page shows the sibling, or with `shown` the move pending
  */
-export async function goToSibling(mesId, sibling) {
+export async function goToSibling(mesId, sibling, { shown } = {}) {
     const owner = openChat();
     const parent = mesId === 0 ? null : chat[mesId - 1]?.node_id;
     if (!owner || (parent !== null && !isStoredNodeId(parent))) return false;
-    const move = moveChatBox({ chat: owner, owner: null });
+    const box = moveChatBox({ chat: owner, owner: null });
+    /** @type {Move} */
+    const move = { mesId, above: chat.slice(0, mesId), box };
+    unconfirmed ??= { before: chat.slice(), moves: [] };
+    unconfirmed.moves.push(move);
     const target = 'node_id' in sibling ? { node_id: sibling.node_id } : { sibling: { parent, index: sibling.index } };
-    const reply = await askSwitch('/api/chats/message/select', { ...owner, ...target, leaving: move.leaving });
-    if (!('chatMove' in reply) || !reply.chatMove.message) {
-        move.undo();
+    const reply = sending.then(() => askSwitch('/api/chats/message/select', { ...owner, ...target, leaving: box.leaving }));
+    sending = reply;
+    if (!shown) return answered(owner, move, await reply);
+    const left = lineSentFrom(mesId);
+    showLine([...move.above, ...shown.line.map(m => asShown(owner, m))]);
+    if (shown.side) keepNearSibling(owner, chat[mesId], shown.side, left);
+    void reply.then(r => answered(owner, move, r));
+    return true;
+}
+
+/**
+ * Takes the server's answer to a move. Once the last move made is answered, the page shows what the last one the server
+ * made answered with, or, when it made none, what it showed before them.
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @param {Move} move
+ * @param {import('./switch-outcome.js').SwitchOutcome} reply
+ * @returns {Promise<boolean>} whether the server made the move
+ */
+async function answered(owner, move, reply) {
+    const made = 'chatMove' in reply && reply.chatMove.message ? reply.chatMove : null;
+    if (made) {
+        move.answer = made;
+        chatBoxLeft(made.left);
+        takeMacroValues(owner, made.macro_values);
+        takeChatLinks(made.links);
+    } else {
         noticeSwitchNotSaved('chatMove' in reply ? { rejected: 'error' } : reply);
+    }
+    const chain = unconfirmed;
+    if (chain?.moves.at(-1) !== move) return made !== null;
+    unconfirmed = null;
+    const last = chain.moves.findLast(m => m.answer !== undefined);
+    for (const m of [...chain.moves].reverse()) {
+        if (m === last) break;
+        m.box.undo();
+    }
+    if (!last) {
+        showLine(chain.before);
         return false;
     }
-    const answer = reply.chatMove;
-    chatBoxLeft(answer.left);
-    takeMacroValues(owner, answer.macro_values);
-    takeChatLinks(answer.links);
+    const answer = last.answer;
     if ('avatar_url' in owner) _setChatIntegrity(null);
     await takeStateFrom(answer);
-    const reached = answer.message.node_id == null
-        ? { ...answer.message, node_id: unstoredGreetingNodeId(answer.message, 'avatar_url' in owner ? owner.avatar_url : null) }
-        : answer.message;
-    showLineFrom(mesId, [reached, ...(answer.messages ?? [])]);
-    if (mesId === 0) await takeFirstMessage(owner, answer, { render: false });
-    move.arrive(answer.draft);
+    showLine([...last.above, ...[answer.message, ...(answer.messages ?? [])].map(m => asShown(owner, m))]);
+    if (last.mesId === 0) await takeFirstMessage(owner, answer, { render: false });
+    last.box.arrive(answer.draft);
     _snapshotMessages();
-    return true;
+    refreshSwipeButtons(true);
+    return made !== null;
 }
 
 /**

@@ -69,4 +69,21 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 3, actor: a }), { ok: false, reason: 'unknown node' });
         await store.close();
     });
+
+    test(`${kind}: the siblings beside a message come with the lines a move there shows`, async () => {
+        const { store, chats, t, id, send } = await fresh(engine);
+        await send(null, ['Greeting 1', 'u1', 'b1', 'u2', 'b3']);
+        await send('u1', ['b2']);
+        const lines = (/** @type {any} */ near) => near && Object.fromEntries(['before', 'after'].map(side => [side, near[side]?.map((/** @type {any} */ m) => [m.mes, m.sibling_index, m.sibling_count]) ?? null]));
+
+        const [b2, opening, gone] = await chats.nearSiblings({ tree: t, of: [{ node_id: id.b2 }, { node_id: id['Greeting 1'] }, { node_id: '0190a1b2-0000-7000-8000-00000000dead' }], actor: a });
+        assert.deepEqual(lines(b2), { before: [['b1', 0, 2], ['u2', 0, 1], ['b3', 0, 1]], after: null }, 'the line under a sibling is the one that ended there');
+        assert.deepEqual(lines(opening), { before: [['Greeting 3', 2, 3]], after: [['Greeting 2', 1, 3]] }, 'card greetings no opening holds are siblings, and left goes round');
+        assert.equal(gone, null);
+
+        const [greeting] = await chats.nearSiblings({ tree: t, of: [{ greeting: { card: t, id: 7 } }], actor: a });
+        assert.deepEqual(lines(greeting), { before: [['Greeting 1', 0, 3], ['u1', 0, 1], ['b2', 1, 2]], after: [['Greeting 3', 2, 3]] });
+        assert.equal(greeting?.after?.[0].greeting?.id, 9);
+        await store.close();
+    });
 }

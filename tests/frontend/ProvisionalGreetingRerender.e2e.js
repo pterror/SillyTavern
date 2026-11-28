@@ -140,7 +140,7 @@ async function showSwipe(page, swipeId, text) {
  */
 function recordChatWrites(page) {
     const writes = [];
-    const reads = ['/api/chats/first-message/swipes', '/api/chats/first-message/state'];
+    const reads = ['/api/chats/first-message/swipes', '/api/chats/first-message/state', '/api/chats/near-siblings'];
     page.on('request', (request) => {
         if (request.method() !== 'POST') return;
         const path = new URL(request.url()).pathname;
