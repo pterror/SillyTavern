@@ -43,9 +43,10 @@ export function activationsArea(ports: Ports) {
                 open.delete(context.session);
                 return { changed: [VIEW] };
             },
+            // The answer carries the preview, which the page reads once it is answered.
             'activations.preview': async (context, { message }) => {
                 previewed.set(context.session, message);
-                return { changed: [PREVIEW_VIEW] };
+                return { changed: [], opensViews: [PREVIEW_VIEW] };
             },
         },
     });
