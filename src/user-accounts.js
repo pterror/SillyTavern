@@ -7,7 +7,7 @@ import { forgetChatLinks } from './chat-links.js';
 import { forgetModelLists } from './model-lists.js';
 import { openSettingsDocument } from './settings-document.js';
 import { setSettingsDocument } from './settings-documents.js';
-import { resumeUpstreamImport, upstreamImportSettled } from './upstream-import.js';
+import { expectUpstreamImport, resumeUpstreamImport, upstreamImportSettled } from './upstream-import.js';
 import { admitUserStore, closeUserStore, resumeStoreWork } from './user-stores.js';
 import { ui } from './ui-wiring.js';
 import { color } from './util.js';
@@ -19,14 +19,21 @@ import { color } from './util.js';
  * @returns {Promise<void>}
  */
 export function resumeAccounts(directoriesList) {
-    for (const directories of directoriesList) admitUserStore(directories);
+    /** @type {Map<string, (imported: Promise<unknown>) => void>} */
+    const importing = new Map();
+    for (const directories of directoriesList) {
+        admitUserStore(directories);
+        expectUpstreamImport(directories.root, new Promise(resolve => importing.set(directories.root, resolve)));
+    }
     return resumeStoreWork(directoriesList, async (store, directories) => {
         const userDirectories = /** @type {import('./users.js').UserDirectoryList} */ (directories);
         await openSettingsDocument(userDirectories, path.basename(userDirectories.root));
         await dropStoppedRuns(store.lib);
-        startDroppedWatch(userDirectories).first
+        importing.get(directories.root)?.(startDroppedWatch(userDirectories).first
             .then(() => resumeUpstreamImport(store, userDirectories))
-            .catch(err => console.error(color.red('[upstream-import] Importing the upstream data failed:'), err));
+            .catch(err => console.error(color.red('[upstream-import] Importing the upstream data failed:'), err)));
+    }).finally(() => {
+        for (const resolve of importing.values()) resolve(Promise.resolve());
     });
 }
 
