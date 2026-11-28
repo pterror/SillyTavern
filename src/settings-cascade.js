@@ -1,130 +1,272 @@
-export const LEVELS = Object.freeze(['tab', 'chat', 'character', 'device', 'user', 'default']);
+/** The shipped order of the places a setting is read at, closest first (docs/design/settings.md, The cascade). */
+export const LEVELS = Object.freeze(['tab', 'chat', 'bookmarks', 'character', 'world', 'device', 'user']);
 
-export const ORDER_FIELD = 'levelOrder';
-
-export const KIND_LEVELS = Object.freeze({
-    appearance: Object.freeze(['tab', 'device', 'user', 'default']),
-    background: LEVELS,
-    generation: Object.freeze(['tab', 'chat', 'character', 'user', 'default']),
-    browser: Object.freeze(['tab', 'chat', 'character', 'device', 'user', 'default']),
-});
+export const ORDER_PREFIX = 'order/';
+export const ON_PREFIX = 'on/';
 
 /**
- * @typedef {object} LevelStatements
+ * One place's statements. A level can have several places, given closest first: the bookmarks above a position,
+ * nearest first; in a group, the speaking character, then its groups.
+ * @typedef {object} Place
  * @property {string} level
+ * @property {string} [id] which place of its level, as the answer names it
  * @property {Record<string, unknown>} [overrides]
  * @property {Record<string, string>} [bundles]
  * @property {string} [profile]
  */
 
 /**
+ * How statements of one setting combine, closest first: `first` wins (the default), `merge` field by field, `union`
+ * of lists (each `{ items, minus }` or a plain list), a pure function of the values, or `all`, every place's value
+ * with where it came from, for the reading module to apply.
+ * @typedef {'first' | 'merge' | 'union' | 'all' | ((values: unknown[]) => unknown)} Combine
+ */
+
+/**
+ * @typedef {object} Schema
+ * @property {readonly string[]} [order] the setting's default order; LEVELS when absent
+ * @property {Combine} [combine]
+ * @property {unknown} [default] the value when no place states one
+ * @property {(stored: unknown) => unknown} [reads] turns a stored value of an older shape into the current one
+ * @property {'user' | 'first'} [editsAt] where an edit of a value no place states goes: the user level, or the first
+ *   level of the setting's order that is on
+ */
+
+/**
  * @typedef {object} Catalog
  * @property {(field: string) => string | null} groupOf
- * @property {(field: string) => keyof typeof KIND_LEVELS} kindOf
  * @property {(ref: string, group: string) => Record<string, unknown> | undefined} bundle
  * @property {(ref: string) => Record<string, string> | undefined} profile
+ * @property {(field: string) => Schema | undefined} [schemaOf]
+ */
+
+/**
+ * @typedef {object} OrderStep
+ * @property {string[]} order the levels, closest first
+ * @property {Record<string, boolean>} on a level mapped to false is off
+ */
+
+/**
+ * @typedef {object} Order
+ * @property {string[]} order
+ * @property {Record<string, boolean>} on
+ * @property {OrderStep[]} steps each order read, from the shipped one
+ * @property {OrderStep[] | null} cycle the orders that repeat, when the last step is a repeat and not a fixed point
  */
 
 /**
  * @typedef {object} Resolution
  * @property {unknown} value
- * @property {number} index
- * @property {'override' | 'bundle' | 'none'} from
+ * @property {number} index the supplying place's index in the places given; -1 for the default or none
+ * @property {string} level the supplying level, `default`, or `none`
+ * @property {string} [place] the supplying place's id
+ * @property {'override' | 'bundle' | 'default' | 'none'} from
  * @property {string} [bundle]
+ * @property {{ value: unknown, index: number, level: string, place?: string, from: 'override' | 'bundle', bundle?: string }[]} [all]
+ * @property {Order} order
  */
 
 /**
- * @param {LevelStatements} level
+ * @param {Place} place
  * @param {string} group
  * @param {Catalog} catalog
  * @returns {string | undefined}
  */
-export function statedBundle(level, group, catalog) {
-    const direct = level.bundles?.[group];
+export function statedBundle(place, group, catalog) {
+    const direct = place.bundles?.[group];
     if (direct !== undefined) return direct;
-    return level.profile !== undefined ? catalog.profile(level.profile)?.[group] : undefined;
+    return place.profile !== undefined ? catalog.profile(place.profile)?.[group] : undefined;
 }
 
 /**
- * @param {LevelStatements} level
+ * @param {Place} place
  * @param {string} field
  * @param {Catalog} catalog
- * @returns {Omit<Resolution, 'index'> | null}
+ * @returns {{ value: unknown, from: 'override' | 'bundle', bundle?: string } | null}
  */
-function statedAt(level, field, catalog) {
-    if (level.overrides && Object.hasOwn(level.overrides, field)) {
-        return { value: level.overrides[field], from: 'override' };
+function statedAt(place, field, catalog) {
+    const reads = catalog.schemaOf?.(field)?.reads ?? (value => value);
+    if (place.overrides && Object.hasOwn(place.overrides, field)) {
+        return { value: reads(place.overrides[field]), from: 'override' };
     }
     const group = catalog.groupOf(field);
     if (group === null) return null;
-    const ref = statedBundle(level, group, catalog);
+    const ref = statedBundle(place, group, catalog);
     if (ref === undefined) return null;
     const fields = catalog.bundle(ref, group);
     if (!fields || !Object.hasOwn(fields, field)) return null;
-    return { value: fields[field], from: 'bundle', bundle: ref };
+    return { value: reads(fields[field]), from: 'bundle', bundle: ref };
 }
 
 /**
- * @param {LevelStatements[]} levels
+ * The names a setting's order or switches are stated under, most specific first: `order/a/b`, `order/a/`, `order/`.
+ * @param {string} prefix
  * @param {string} field
- * @param {Catalog} catalog
- * @returns {number[]}
  */
-export function levelOrder(levels, field, catalog) {
-    const allowed = KIND_LEVELS[catalog.kindOf(field)] ?? LEVELS;
-    const stated = [`${ORDER_FIELD}:${field}`, ORDER_FIELD]
-        .map(orderField => resolveIn(levels, levels.map((_, i) => i), orderField, catalog))
-        .find(r => r.from !== 'none');
-    const order = Array.isArray(stated?.value) ? /** @type {string[]} */ (stated.value) : LEVELS;
-    const rank = (/** @type {string} */ name) => {
-        const at = order.indexOf(name);
-        return at === -1 ? order.length + LEVELS.indexOf(name) : at;
-    };
-    return levels
-        .map((level, index) => ({ level, index }))
-        .filter(({ level }) => allowed.includes(level.level))
-        .sort((a, b) => rank(a.level.level) - rank(b.level.level) || a.index - b.index)
+function namesOf(prefix, field) {
+    const names = [`${prefix}${field}`];
+    const parts = field.split('/');
+    for (let end = parts.length - 1; end >= 1; end--) names.push(`${prefix}${parts.slice(0, end).join('/')}/`);
+    names.push(prefix);
+    return names;
+}
+
+/**
+ * @param {Place[]} places
+ * @param {OrderStep} step
+ * @returns {number[]} the places' indexes in the step's order, skipping places at levels that are off
+ */
+function placesIn(places, step) {
+    const rank = (/** @type {string} */ level) => step.order.indexOf(level);
+    return places
+        .map((place, index) => ({ place, index }))
+        .filter(({ place }) => rank(place.level) !== -1 && step.on[place.level] !== false)
+        .sort((a, b) => rank(a.place.level) - rank(b.place.level) || a.index - b.index)
         .map(({ index }) => index);
 }
 
 /**
- * @param {LevelStatements[]} levels
- * @param {number[]} order
- * @param {string} field
+ * @param {Place[]} places
+ * @param {number[]} along
+ * @param {string[]} names most specific first: at each place, the first one stated wins
  * @param {Catalog} catalog
- * @returns {Resolution}
  */
-function resolveIn(levels, order, field, catalog) {
-    for (const index of order) {
-        const stated = statedAt(levels[index], field, catalog);
-        if (stated) return { ...stated, index };
+function firstStated(places, along, names, catalog) {
+    for (const index of along) {
+        for (const name of names) {
+            const stated = statedAt(places[index], name, catalog);
+            if (stated) return stated.value;
+        }
     }
-    return { value: undefined, index: -1, from: 'none' };
+    return undefined;
 }
 
 /**
- * @param {LevelStatements[]} levels
+ * @param {unknown} stated
+ * @param {readonly string[]} shipped
+ * @returns {string[]}
+ */
+function orderFrom(stated, shipped) {
+    const listed = Array.isArray(stated) ? stated.filter(id => typeof id === 'string') : [];
+    const levels = [...new Set(listed.filter(id => shipped.includes(id)))];
+    return [...levels, ...shipped.filter(level => !levels.includes(level))];
+}
+
+/**
+ * @param {unknown} stated
+ * @returns {Record<string, boolean>}
+ */
+function switchesFrom(stated) {
+    if (!stated || typeof stated !== 'object' || Array.isArray(stated)) return {};
+    return Object.fromEntries(Object.entries(stated).filter(([, on]) => typeof on === 'boolean'));
+}
+
+/**
+ * The order a setting is read in: `order/<name>` and `on/<name>` (or a prefix of the name), read along the shipped
+ * order, then along the order that gives, until it stops changing. An order that comes back without being a fixed
+ * point ends the reading at its first repeat.
+ * @param {Place[]} places
+ * @param {string} field
+ * @param {Catalog} catalog
+ * @returns {Order}
+ */
+export function orderOf(places, field, catalog) {
+    const shipped = catalog.schemaOf?.(field)?.order ?? LEVELS;
+    const orderNames = namesOf(ORDER_PREFIX, field);
+    const onNames = namesOf(ON_PREFIX, field);
+    /** @type {OrderStep} */
+    let step = { order: [...shipped], on: {} };
+    const steps = [step];
+    const keyOf = (/** @type {OrderStep} */ s) => JSON.stringify([s.order, Object.entries(s.on).sort()]);
+    const seen = [keyOf(step)];
+    for (;;) {
+        const along = placesIn(places, step);
+        /** @type {OrderStep} */
+        const next = {
+            order: orderFrom(firstStated(places, along, orderNames, catalog), shipped),
+            on: switchesFrom(firstStated(places, along, onNames, catalog)),
+        };
+        const key = keyOf(next);
+        if (key === seen[seen.length - 1]) return { ...step, steps, cycle: null };
+        steps.push(next);
+        const repeat = seen.indexOf(key);
+        if (repeat !== -1) return { ...next, steps, cycle: steps.slice(repeat, -1) };
+        seen.push(key);
+        step = next;
+    }
+}
+
+/**
+ * @param {Record<string, unknown>[]} values closest first
+ */
+function merged(values) {
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const value of [...values].reverse()) {
+        if (value && typeof value === 'object' && !Array.isArray(value)) Object.assign(out, value);
+    }
+    return out;
+}
+
+/**
+ * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
  * @returns {Resolution}
  */
-export function resolveField(levels, field, catalog) {
-    return resolveIn(levels, levelOrder(levels, field, catalog), field, catalog);
+export function resolveField(places, field, catalog) {
+    const schema = catalog.schemaOf?.(field);
+    const order = orderOf(places, field, catalog);
+    const along = placesIn(places, order);
+    const where = (/** @type {number} */ index) => ({ index, level: places[index].level, ...(places[index].id === undefined ? {} : { place: places[index].id }) });
+    const all = along.flatMap(index => {
+        const stated = statedAt(places[index], field, catalog);
+        return stated ? [{ ...stated, ...where(index) }] : [];
+    });
+    const combine = schema?.combine ?? 'first';
+    const fallback = Object.hasOwn(schema ?? {}, 'default')
+        ? { value: structuredClone(schema?.default), index: -1, level: 'default', from: /** @type {const} */ ('default') }
+        : { value: undefined, index: -1, level: 'none', from: /** @type {const} */ ('none') };
+    if (all.length === 0) return { ...fallback, order, ...(combine === 'all' ? { all: [] } : {}) };
+    const [closest] = all;
+    const top = { index: closest.index, level: closest.level, ...(closest.place === undefined ? {} : { place: closest.place }), from: closest.from, ...(closest.bundle === undefined ? {} : { bundle: closest.bundle }), order };
+    const values = all.map(s => s.value);
+    const withDefault = fallback.from === 'default' ? [...values, fallback.value] : values;
+    if (combine === 'first') return { ...top, value: closest.value };
+    if (combine === 'all') return { ...top, value: closest.value, all };
+    if (combine === 'merge') return { ...top, value: merged(/** @type {Record<string, unknown>[]} */ (withDefault)) };
+    if (combine === 'union') return { ...top, value: combineList(withDefault.map(v => (Array.isArray(v) ? { items: v } : /** @type {ListStatement} */ (v)))) };
+    return { ...top, value: combine(withDefault) };
 }
 
 /**
- * @param {LevelStatements[]} levels
+ * The bundle of a group the closest place states, along the order of the setting named as the group.
+ * @param {Place[]} places
+ * @param {string} group
+ * @param {Catalog} catalog
+ * @returns {{ ref: string, index: number } | null}
+ */
+export function statedBundleAlong(places, group, catalog) {
+    for (const index of placesIn(places, orderOf(places, group, catalog))) {
+        const ref = statedBundle(places[index], group, catalog);
+        if (ref !== undefined) return { ref, index };
+    }
+    return null;
+}
+
+/**
+ * @param {Place[]} places
  * @param {number} index
  * @param {string} field
  * @param {Catalog} catalog
  * @returns {Resolution}
  */
-export function resolveWithout(levels, index, field, catalog) {
-    const without = levels.map((level, i) => {
-        if (i !== index || !level.overrides || !Object.hasOwn(level.overrides, field)) return level;
-        const overrides = { ...level.overrides };
+export function resolveWithout(places, index, field, catalog) {
+    const without = places.map((place, i) => {
+        if (i !== index || !place.overrides || !Object.hasOwn(place.overrides, field)) return place;
+        const overrides = { ...place.overrides };
         delete overrides[field];
-        return { ...level, overrides };
+        return { ...place, overrides };
     });
     return resolveField(without, field, catalog);
 }
@@ -132,59 +274,39 @@ export function resolveWithout(levels, index, field, catalog) {
 /** @typedef {{ op: 'set', index: number, field: string, value: unknown } | { op: 'delete', index: number, field: string }} OverrideChange */
 
 /**
- * @param {LevelStatements[]} levels
+ * The change an edit makes: at the place given, else at the place supplying the value, else where the setting's
+ * schema says an edit of an unstated value goes. A value equal to what the place would inherit deletes its statement.
+ * @param {Place[]} places
  * @param {string} field
  * @param {unknown} value
  * @param {Catalog} catalog
  * @param {number} [at]
  * @returns {OverrideChange | null}
  */
-export function editField(levels, field, value, catalog, at) {
+export function editField(places, field, value, catalog, at) {
     let index = at;
     if (index === undefined) {
-        const supplying = resolveField(levels, field, catalog).index;
-        index = supplying === -1 || levels[supplying].level === 'default'
-            ? levels.findIndex(level => level.level === 'user')
-            : supplying;
+        const resolved = resolveField(places, field, catalog);
+        index = resolved.index !== -1 ? resolved.index : unstatedEditPlace(places, field, catalog, resolved.order);
     }
-    if (index < 0 || levels[index].level === 'default') throw new Error('the default level is not edited');
-    const level = levels[index];
-    const has = Boolean(level.overrides && Object.hasOwn(level.overrides, field));
-    const otherwise = resolveWithout(levels, index, field, catalog);
+    if (index < 0 || index >= places.length) throw new Error(`no place to state ${field} at`);
+    const place = places[index];
+    const has = Boolean(place.overrides && Object.hasOwn(place.overrides, field));
+    const otherwise = resolveWithout(places, index, field, catalog);
     if (sameValue(otherwise.value, value)) return has ? { op: 'delete', index, field } : null;
-    if (has && sameValue(level.overrides[field], value)) return null;
+    if (has && sameValue(place.overrides?.[field], value)) return null;
     return { op: 'set', index, field, value };
 }
 
 /**
- * @param {LevelStatements} level
- * @param {string} group
+ * @param {Place[]} places
+ * @param {string} field
  * @param {Catalog} catalog
- * @returns {{ bundle: string, fields: Record<string, unknown>, drop: string[] } | null}
+ * @param {Order} order
  */
-export function foldIntoBundle(level, group, catalog) {
-    const bundle = statedBundle(level, group, catalog);
-    if (bundle === undefined) return null;
-    const bundleValues = catalog.bundle(bundle, group) ?? {};
-    /** @type {Record<string, unknown>} */
-    const fields = {};
-    const drop = [];
-    for (const [field, value] of Object.entries(level.overrides ?? {})) {
-        if (catalog.groupOf(field) !== group) continue;
-        drop.push(field);
-        if (!sameValue(bundleValues[field], value)) fields[field] = value;
-    }
-    return { bundle, fields, drop };
-}
-
-/**
- * @param {LevelStatements} level
- * @param {string} group
- * @param {Catalog} catalog
- * @returns {string[]}
- */
-export function resetGroup(level, group, catalog) {
-    return Object.keys(level.overrides ?? {}).filter(field => catalog.groupOf(field) === group);
+function unstatedEditPlace(places, field, catalog, order) {
+    if (catalog.schemaOf?.(field)?.editsAt !== 'first') return places.findIndex(place => place.level === 'user');
+    return placesIn(places, order)[0] ?? -1;
 }
 
 /**
@@ -194,18 +316,18 @@ export function resetGroup(level, group, catalog) {
  */
 
 /**
- * @param {ListStatement[]} statements
+ * @param {ListStatement[]} statements closest first
  * @returns {string[]}
  */
 export function combineList(statements) {
     /** @type {string[]} */
     const out = [];
     for (const statement of [...statements].reverse()) {
-        for (const item of statement.minus ?? []) {
+        for (const item of statement?.minus ?? []) {
             const at = out.indexOf(item);
             if (at !== -1) out.splice(at, 1);
         }
-        for (const item of statement.items ?? []) {
+        for (const item of statement?.items ?? []) {
             if (!out.includes(item)) out.push(item);
         }
     }

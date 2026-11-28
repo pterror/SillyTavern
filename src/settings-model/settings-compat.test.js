@@ -210,15 +210,19 @@ test('drops the "Tags as folders" setting', () => {
     assert.deepEqual(unitOfPath(['power_user', 'bogus_folders']), { kind: 'ignored', path: 'power_user.bogus_folders' });
 });
 
-test('orders closer context levels before the user', () => {
+test('reads every setting at the closer places before the user’s', () => {
     const model = JSON.parse(JSON.stringify(importUpstream(structuredClone(SHIPPED), { bundles: shippedBundles, newKey: keys() })));
     const userTemp = assemble(model, { bundles: shippedBundles }).settings.oai_settings.temp_openai;
     const character = { level: 'character', bundles: { theme: 'Azure' }, overrides: { 'preset.openai/temperature': 1.25 } };
     const group = { level: 'character', bundles: { 'preset.openai': 'openai:Default' }, overrides: { 'preset.openai/temperature': 0.1, 'preset.openai/top_p': 0.5 } };
-    const { settings } = assemble(model, { bundles: shippedBundles, levels: [character, group] });
+    const { settings, sources } = assemble(model, { bundles: shippedBundles, places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);
     assert.equal(settings.oai_settings.preset_settings_openai, 'Default');
-    assert.equal(settings.power_user.theme, SHIPPED.power_user.theme);
+    assert.equal(settings.power_user.theme, 'Azure');
+    assert.equal(sources['power_user.theme'], 'character');
     assert.notEqual(userTemp, 1.25);
+    const shown = assemble(model, { bundles: shippedBundles, places: [{ level: 'device', overrides: { 'power_user.chat_display': 1 } }] });
+    assert.equal(shown.settings.power_user.chat_display, 1);
+    assert.equal(shown.sources['power_user.chat_display'], 'device');
 });

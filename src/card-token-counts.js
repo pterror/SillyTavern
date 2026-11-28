@@ -21,7 +21,7 @@ export async function cardTokenCounts(request, { avatar, card, at = null, sentPa
     const pageContext = sentPageContext && typeof sentPageContext === 'object' ? sentPageContext : {};
     const rawTexts = cardTokenTexts(card, cardToGreetingsModel(card).greetings);
     const filled = await withSafeMacrosFilled(request, { avatar_url: avatar, at, page_macro_context: pageContext }, rawTexts);
-    const counted = count ? await count(filled) : await countWithConnection(request.user.directories, settingsContextOf({ avatar }), filled);
+    const counted = count ? await count(filled) : await countWithConnection(request.user.directories, await settingsContextOf(request.user.directories, { avatar, request }), filled);
     if (!counted) return null;
     return { avatar, counts: counted.counts, tokenizer: counted.tokenizer, key: counted.key, ...(counted.warnings ? { warnings: counted.warnings } : {}) };
 }
@@ -33,6 +33,6 @@ export async function cardTokenCounts(request, { avatar, card, at = null, sentPa
  */
 export async function greetingTokenCount(request, avatar, text) {
     const [filled] = await withSafeMacrosFilled(request, { avatar_url: avatar, page_macro_context: {} }, [text.replace(/\r\n?/g, '\n')]);
-    const counted = await countWithConnection(request.user.directories, settingsContextOf({ avatar }), [filled]);
+    const counted = await countWithConnection(request.user.directories, await settingsContextOf(request.user.directories, { avatar, request }), [filled]);
     return counted ? { avatar, text, count: counted.counts[0], tokenizer: counted.tokenizer, key: counted.key } : null;
 }

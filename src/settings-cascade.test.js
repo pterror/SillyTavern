@@ -1,133 +1,174 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ORDER_FIELD, combineList, editField, foldIntoBundle, levelOrder, resetGroup, resolveField } from './settings-cascade.js';
+import { LEVELS, editField, orderOf, resolveField } from './settings-cascade.js';
 
 /** @type {Record<string, Record<string, unknown>>} */
 const BUNDLES = {
     'preset:P': { temp: 1.0, top_p: 0.9, rep_pen: 1.1 },
     'preset:Q': { temp: 0.5, top_p: 0.5 },
     'instruct:ChatML': { input_sequence: '<|im_start|>user' },
-    'theme:Dark': { blur: 10, font_scale: 1 },
 };
 /** @type {Record<string, Record<string, string>>} */
 const PROFILES = { 'profile:Work': { preset: 'preset:Q', instruct: 'instruct:ChatML' } };
-const GROUPS = { temp: 'preset', top_p: 'preset', rep_pen: 'preset', input_sequence: 'instruct', blur: 'theme', font_scale: 'theme' };
-const KINDS = { blur: 'appearance', font_scale: 'appearance', background: 'background', tts_voice: 'browser' };
+const GROUPS = { temp: 'preset', top_p: 'preset', rep_pen: 'preset', input_sequence: 'instruct' };
+
+/** @type {Record<string, import('./settings-cascade.js').Schema>} */
+const SCHEMAS = {
+    'view/tab': { editsAt: 'first', default: 'notes' },
+    books: { combine: 'union' },
+    look: { combine: 'merge', default: { a: 0, b: 0, c: 0 } },
+    voices: { combine: 'all' },
+    width: { reads: stored => (typeof stored === 'string' ? Number.parseInt(stored, 10) : stored) },
+};
 
 /** @type {import('./settings-cascade.js').Catalog} */
 const catalog = {
     groupOf: field => GROUPS[field] ?? null,
-    kindOf: field => /** @type {any} */ (KINDS[field] ?? 'generation'),
     bundle: ref => BUNDLES[ref],
     profile: ref => PROFILES[ref],
+    schemaOf: field => SCHEMAS[field],
 };
 
 /**
- * @param {Partial<Record<string, Omit<import('./settings-cascade.js').LevelStatements, 'level'>>>} stated
+ * @param {Partial<Record<string, Omit<import('./settings-cascade.js').Place, 'level'>>>} stated
+ * @returns {import('./settings-cascade.js').Place[]}
  */
-function levels(stated) {
-    return ['tab', 'chat', 'character', 'device', 'user', 'default'].map(level => ({ level, ...stated[level] }));
+function places(stated) {
+    return LEVELS.map(level => ({ level, ...stated[level] }));
 }
 
-test('takes a field from the closest level that states it', () => {
-    const ls = levels({ user: { overrides: { temp: 0.7 } }, chat: { overrides: { temp: 0.2 } } });
-    assert.deepEqual(resolveField(ls, 'temp', catalog), { value: 0.2, from: 'override', index: 1 });
+const at = (/** @type {import('./settings-cascade.js').Place[]} */ ps, /** @type {string} */ level) => ps.findIndex(p => p.level === level);
+
+test('every level can state any setting, and the closest one wins', () => {
+    for (const level of LEVELS) {
+        const r = resolveField(places({ [level]: { overrides: { temp: 0.2 } }, user: { overrides: { temp: level === 'user' ? 0.2 : 0.9 } } }), 'temp', catalog);
+        assert.equal(r.value, 0.2);
+        assert.equal(r.level, level);
+    }
 });
 
-test('prefers a closer bundle over a farther field override', () => {
-    const ls = levels({ character: { bundles: { preset: 'preset:Q' } }, user: { overrides: { temp: 0.7 } } });
-    assert.deepEqual(resolveField(ls, 'temp', catalog), { value: 0.5, from: 'bundle', bundle: 'preset:Q', index: 2 });
-});
-
-test('keeps the farther bundle for fields a closer override skips', () => {
-    const ls = levels({ character: { overrides: { temp: 0.3 } }, user: { bundles: { preset: 'preset:P' } } });
-    assert.equal(resolveField(ls, 'temp', catalog).value, 0.3);
-    assert.deepEqual(resolveField(ls, 'top_p', catalog), { value: 0.9, from: 'bundle', bundle: 'preset:P', index: 4 });
-});
-
-test('prefers an override over the bundle at the same level', () => {
-    const ls = levels({ user: { bundles: { preset: 'preset:P' }, overrides: { temp: 0.8 } } });
-    assert.equal(resolveField(ls, 'temp', catalog).value, 0.8);
-});
-
-test('falls through a bundle without the field', () => {
-    const ls = levels({ character: { bundles: { preset: 'preset:Q' } }, user: { bundles: { preset: 'preset:P' } } });
-    assert.deepEqual(resolveField(ls, 'rep_pen', catalog), { value: 1.1, from: 'bundle', bundle: 'preset:P', index: 4 });
-});
-
-test('prefers a direct statement over the profile bundle at its level', () => {
-    const viaProfile = levels({ user: { profile: 'profile:Work' } });
-    assert.equal(resolveField(viaProfile, 'temp', catalog).value, 0.5);
-    assert.equal(resolveField(viaProfile, 'input_sequence', catalog).value, '<|im_start|>user');
-    const direct = levels({ user: { profile: 'profile:Work', bundles: { preset: 'preset:P' } } });
-    assert.equal(resolveField(direct, 'temp', catalog).value, 1.0);
-});
-
-test('skips levels a field kind may not use', () => {
-    const ls = levels({ chat: { overrides: { blur: 0 } }, character: { bundles: { theme: 'theme:Dark' } }, device: { overrides: { blur: 4 } } });
-    assert.deepEqual(resolveField(ls, 'blur', catalog), { value: 4, from: 'override', index: 3 });
-    const generation = levels({ device: { overrides: { temp: 0.1 } }, user: { overrides: { temp: 0.6 } } });
-    assert.equal(resolveField(generation, 'temp', catalog).value, 0.6);
-    assert.equal(resolveField(levels({ chat: { overrides: { background: 'b.png' } } }), 'background', catalog).value, 'b.png');
-    assert.equal(resolveField(levels({ device: { overrides: { tts_voice: 'v' } } }), 'tts_voice', catalog).value, 'v');
-});
-
-test('reads the order as a setting per level or per field', () => {
-    const order = ['tab', 'device', 'user', 'chat', 'character', 'default'];
-    const everyField = levels({ device: { overrides: { [ORDER_FIELD]: order } }, chat: { overrides: { temp: 0.2 } }, user: { overrides: { temp: 0.9 } } });
-    assert.equal(resolveField(everyField, 'temp', catalog).value, 0.9);
-    const oneField = levels({
-        user: { overrides: { [`${ORDER_FIELD}:temp`]: order, temp: 0.9, top_p: 0.4 } },
-        character: { overrides: { temp: 0.2, top_p: 0.1 } },
-    });
-    assert.equal(resolveField(oneField, 'temp', catalog).value, 0.9);
-    assert.equal(resolveField(oneField, 'top_p', catalog).value, 0.1);
-});
-
-test('puts the speaking character before the group', () => {
-    const ls = [
-        { level: 'tab' }, { level: 'chat' },
-        { level: 'character', overrides: { temp: 0.3 } },
-        { level: 'character', overrides: { temp: 0.6, top_p: 0.2 } },
-        { level: 'device' }, { level: 'user' }, { level: 'default' },
+test('the answer names the level and place that supplied the value', () => {
+    const ps = [
+        { level: 'chat' },
+        { level: 'bookmarks', id: 'b1' },
+        { level: 'bookmarks', id: 'b2', overrides: { temp: 0.4 } },
+        { level: 'character', id: 'character:a.png', overrides: { temp: 0.3 } },
+        { level: 'user', bundles: { preset: 'preset:P' } },
     ];
-    assert.equal(resolveField(ls, 'temp', catalog).value, 0.3);
-    assert.equal(resolveField(ls, 'top_p', catalog).value, 0.2);
-    assert.deepEqual(levelOrder(ls, 'temp', catalog), [0, 1, 2, 3, 5, 6]);
+    const r = resolveField(ps, 'temp', catalog);
+    assert.deepEqual([r.value, r.level, r.place, r.from, r.index], [0.4, 'bookmarks', 'b2', 'override', 2]);
+    const fromBundle = resolveField(ps, 'rep_pen', catalog);
+    assert.deepEqual([fromBundle.value, fromBundle.level, fromBundle.from, fromBundle.bundle], [1.1, 'user', 'bundle', 'preset:P']);
+    const none = resolveField(ps, 'nothing', catalog);
+    assert.deepEqual([none.value, none.level, none.from, none.index], [undefined, 'none', 'none', -1]);
+    const byDefault = resolveField(ps, 'view/tab', catalog);
+    assert.deepEqual([byDefault.value, byDefault.level, byDefault.from], ['notes', 'default', 'default']);
 });
 
-test('resolves to nothing when nothing is stated', () => {
-    assert.deepEqual(resolveField(levels({}), 'temp', catalog), { value: undefined, index: -1, from: 'none' });
+test('a closer bundle beats a farther override; an override beats its own level’s bundle; a profile names bundles', () => {
+    assert.equal(resolveField(places({ character: { bundles: { preset: 'preset:Q' } }, user: { overrides: { temp: 0.7 } } }), 'temp', catalog).value, 0.5);
+    assert.equal(resolveField(places({ user: { bundles: { preset: 'preset:P' }, overrides: { temp: 0.8 } } }), 'temp', catalog).value, 0.8);
+    assert.equal(resolveField(places({ character: { bundles: { preset: 'preset:Q' } }, user: { bundles: { preset: 'preset:P' } } }), 'rep_pen', catalog).value, 1.1);
+    assert.equal(resolveField(places({ user: { profile: 'profile:Work' } }), 'input_sequence', catalog).value, '<|im_start|>user');
 });
 
-test('writes an edit to the supplying level or the user', () => {
-    const ls = levels({ character: { overrides: { temp: 0.3 } }, default: { overrides: { top_p: 1 } } });
-    assert.deepEqual(editField(ls, 'temp', 0.4, catalog), { op: 'set', index: 2, field: 'temp', value: 0.4 });
-    assert.deepEqual(editField(ls, 'top_p', 0.5, catalog), { op: 'set', index: 4, field: 'top_p', value: 0.5 });
-    const bundled = levels({ chat: { bundles: { preset: 'preset:P' } } });
-    assert.deepEqual(editField(bundled, 'temp', 0.4, catalog), { op: 'set', index: 1, field: 'temp', value: 0.4 });
-    assert.deepEqual(editField(ls, 'temp', 0.4, catalog, 4), { op: 'set', index: 4, field: 'temp', value: 0.4 });
-    assert.throws(() => editField(ls, 'temp', 0.4, catalog, 5));
+test('order/ states the order for one setting or a prefix; the most specific name at the closest place wins', () => {
+    const userFirst = ['user', 'tab'];
+    const ps = places({
+        device: { overrides: { 'order/generation/': userFirst } },
+        chat: { overrides: { 'generation/temp': 0.2, 'look/x': 1 } },
+        user: { overrides: { 'generation/temp': 0.9, 'look/x': 2 } },
+    });
+    const r = resolveField(ps, 'generation/temp', catalog);
+    assert.equal(r.value, 0.9);
+    assert.deepEqual(r.order.order, ['user', 'tab', 'chat', 'bookmarks', 'character', 'world', 'device']);
+    assert.equal(resolveField(ps, 'look/x', catalog).value, 1);
+    const specific = places({ device: { overrides: { 'order/generation/temp': ['chat'], 'order/generation/': userFirst } }, chat: { overrides: { 'generation/temp': 0.2 } }, user: { overrides: { 'generation/temp': 0.9 } } });
+    assert.equal(resolveField(specific, 'generation/temp', catalog).value, 0.2);
 });
 
-test('deletes an override equal to the inherited value', () => {
-    const ls = levels({ chat: { overrides: { temp: 0.3 } }, user: { bundles: { preset: 'preset:P' } } });
-    assert.deepEqual(editField(ls, 'temp', 1.0, catalog), { op: 'delete', index: 1, field: 'temp' });
-    assert.equal(editField(ls, 'top_p', 0.9, catalog, 1), null);
-    assert.equal(editField(ls, 'temp', 0.3, catalog), null);
+test('an id that is no level stays in the order and does nothing; unlisted levels follow in the shipped order', () => {
+    const o = orderOf(places({ user: { overrides: { 'order/': ['someday', 'device', 'chat'] } } }), 'temp', catalog);
+    assert.deepEqual(o.order, ['device', 'chat', 'tab', 'bookmarks', 'character', 'world', 'user']);
 });
 
-test('folds level overrides into the preset on save and drops them on reset', () => {
-    const user = { level: 'user', bundles: { preset: 'preset:P' }, overrides: { temp: 0.8, top_p: 0.9, input_sequence: 'x' } };
-    assert.deepEqual(foldIntoBundle(user, 'preset', catalog), { bundle: 'preset:P', fields: { temp: 0.8 }, drop: ['temp', 'top_p'] });
-    assert.equal(foldIntoBundle({ level: 'chat', overrides: { temp: 1 } }, 'preset', catalog), null);
-    assert.deepEqual(resetGroup(user, 'preset', catalog), ['temp', 'top_p']);
+test('on/ switches a level off without moving it; switched on again it is where it was', () => {
+    const order = ['user', 'chat'];
+    const off = places({ device: { overrides: { 'order/': order, 'on/theme': { user: false } } }, chat: { overrides: { theme: 'chat' } }, user: { overrides: { theme: 'mine' } } });
+    const r = resolveField(off, 'theme', catalog);
+    assert.equal(r.value, 'chat');
+    assert.equal(r.order.order[0], 'user');
+    const back = places({ device: { overrides: { 'order/': order, 'on/theme': { user: true } } }, chat: { overrides: { theme: 'chat' } }, user: { overrides: { theme: 'mine' } } });
+    assert.equal(resolveField(back, 'theme', catalog).value, 'mine');
 });
 
-test('merges combined lists with closer removals', () => {
-    const chat = { items: ['chat-book'], minus: ['global-b'] };
-    const character = { items: ['char-book', 'global-a'] };
-    const user = { items: ['global-a', 'global-b'] };
-    assert.deepEqual(combineList([chat, character, user]), ['global-a', 'char-book', 'chat-book']);
+test('order/ resolves itself to a fixed point, read again along each order it gives', () => {
+    const ps = places({
+        chat: { overrides: { 'order/': ['tab', 'device', 'user'] } },
+        device: { overrides: { 'order/': ['device', 'user', 'chat'] } },
+        user: { overrides: { temp: 1 } },
+    });
+    const o = orderOf(ps, 'temp', catalog);
+    assert.deepEqual(o.order.slice(0, 3), ['device', 'user', 'chat']);
+    assert.equal(o.steps.length, 3);
+    assert.equal(o.cycle, null);
+});
+
+test('an order that repeats without being a fixed point stops at its first repeat, and names the cycle', () => {
+    const ps = places({
+        chat: { overrides: { 'order/': ['device'] } },
+        device: { overrides: { 'order/': ['chat'] } },
+    });
+    const o = orderOf(ps, 'temp', catalog);
+    assert.deepEqual(o.order[0], 'device');
+    assert.ok(o.cycle);
+    assert.deepEqual(o.cycle.map(s => s.order[0]), ['device', 'chat']);
+    assert.deepEqual(o.steps.map(s => s.order[0]), ['tab', 'device', 'chat', 'device']);
+});
+
+test('on/ for the order’s own levels resolves along the same fixed point', () => {
+    const ps = places({
+        chat: { overrides: { 'on/': { device: false }, x: 'chat' } },
+        device: { overrides: { 'order/': ['device'], 'on/': { chat: false }, x: 'device' } },
+    });
+    const o = orderOf(ps, 'x', catalog);
+    assert.deepEqual(o.on, { device: false });
+    assert.equal(o.order[0], 'tab');
+    assert.equal(o.cycle, null);
+    assert.equal(resolveField(ps, 'x', catalog).value, 'chat');
+});
+
+test('statements combine as the schema says', () => {
+    const ps = places({
+        chat: { overrides: { books: { items: ['chat-book'], minus: ['global-b'] }, look: { a: 1 }, voices: 'v1' } },
+        character: { overrides: { books: ['char-book', 'global-a'], look: { a: 2, b: 2 } } },
+        user: { overrides: { books: ['global-a', 'global-b'], voices: 'v2' } },
+    });
+    assert.deepEqual(resolveField(ps, 'books', catalog).value, ['global-a', 'char-book', 'chat-book']);
+    assert.deepEqual(resolveField(ps, 'look', catalog).value, { a: 1, b: 2, c: 0 });
+    assert.deepEqual(resolveField(ps, 'voices', catalog).all?.map(s => [s.value, s.level]), [['v1', 'chat'], ['v2', 'user']]);
+});
+
+test('a schema’s reads turns a stored older shape into the current one, leaving the statement as stored', () => {
+    const ps = places({ device: { overrides: { width: '320' } } });
+    assert.equal(resolveField(ps, 'width', catalog).value, 320);
+    assert.equal(ps[at(ps, 'device')].overrides?.width, '320');
+});
+
+test('an edit goes to the place given, the supplying place, or where the schema sends an unstated one', () => {
+    const ps = places({ character: { overrides: { temp: 0.3 } } });
+    assert.deepEqual(editField(ps, 'temp', 0.4, catalog), { op: 'set', index: at(ps, 'character'), field: 'temp', value: 0.4 });
+    assert.deepEqual(editField(ps, 'top_p', 0.5, catalog), { op: 'set', index: at(ps, 'user'), field: 'top_p', value: 0.5 });
+    assert.deepEqual(editField(ps, 'view/tab', 'greeting', catalog), { op: 'set', index: at(ps, 'tab'), field: 'view/tab', value: 'greeting' });
+    const tabOff = places({ user: { overrides: { 'on/view/': { tab: false } } } });
+    assert.equal(editField(tabOff, 'view/tab', 'greeting', catalog)?.index, at(tabOff, 'chat'));
+    assert.deepEqual(editField(ps, 'temp', 0.4, catalog, at(ps, 'device')), { op: 'set', index: at(ps, 'device'), field: 'temp', value: 0.4 });
+});
+
+test('an edit to what the place would inherit removes its statement', () => {
+    const ps = places({ chat: { overrides: { temp: 0.3 } }, user: { bundles: { preset: 'preset:P' } } });
+    assert.deepEqual(editField(ps, 'temp', 1.0, catalog), { op: 'delete', index: at(ps, 'chat'), field: 'temp' });
+    assert.equal(editField(ps, 'top_p', 0.9, catalog, at(ps, 'chat')), null);
+    assert.equal(editField(ps, 'temp', 0.3, catalog), null);
 });

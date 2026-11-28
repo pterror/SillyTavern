@@ -31,7 +31,7 @@ async function openedCardCounts(request, opened, partRequest) {
  */
 async function openedTextCounts(request, opened) {
     const [group] = opened.groupId ? await (await requestStore(request)).lib.groups([opened.groupId]) : [null];
-    return shownTextCounts(request.user.directories, settingsContextOf({ avatar: opened.avatar, groupId: opened.groupId }), [...chatTexts(opened.metadata), ...groupTexts(group)]);
+    return shownTextCounts(request.user.directories, await settingsContextOf(request.user.directories, { avatar: opened.avatar, groupId: opened.groupId, request }), [...chatTexts(opened.metadata), ...groupTexts(group)]);
 }
 
 /** @type {Record<string, (request: import('express').Request, opened: OpenedChat, partRequest: any) => Promise<unknown>>} */

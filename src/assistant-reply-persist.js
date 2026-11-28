@@ -535,7 +535,7 @@ async function storeReply(pending, generatedText) {
     }
     const { store, tree, treeSpeaker, session } = chat;
     const changes = [...(Array.isArray(chat.replyChanges) ? chat.replyChanges : []), REPLIED];
-    const writer = chat.writer?.('model') ?? MODEL;
+    const writer = (await chat.writer?.('model')) ?? MODEL;
 
     const times = generationTimes(pending);
     const finished = finishReply(pending, generatedText, pending.completion);

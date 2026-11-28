@@ -214,7 +214,7 @@ export async function countForPage(store, counting, sources, { pushStored = fals
  * @returns {Promise<Record<string, CountRecord>>}
  */
 async function countFor(directories, store, owner, sources, options) {
-    const context = settingsContextOf({ avatar: owner.avatar ?? null, groupId: owner.groupId ?? null });
+    const context = await settingsContextOf(directories, { avatar: owner.avatar ?? null, groupId: owner.groupId ?? null });
     if (!messageCountsEnabled(directories, context)) return {};
     const counting = await openCounting(directories, context);
     return counting ? countForPage(store, counting, { avatar: owner.avatar ?? null, ...sources }, options) : {};

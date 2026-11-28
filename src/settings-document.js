@@ -23,10 +23,16 @@ import { SERVER_OWNED_PATHS } from './settings-hash.js';
 import { LIMITS } from '@st/settings/protocol';
 import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
 import { modelListOf, modelListsVersion } from './model-lists.js';
+import { readPlaces, writePlace } from './settings-places.js';
 
 
 /** @type {Map<string, Promise<void>>} */
 const opening = new Map();
+
+/**
+ * What a view is read for: the places read for it (`placesOf`), or only its character and group.
+ * @typedef {{ avatar?: string | null, groupId?: string | null, places?: import('./settings-cascade.js').Place[] }} SettingsView
+ */
 
 export const LEVEL_POSITIONS = Object.freeze(['default', 'preset', 'user', 'group', 'character']);
 
@@ -201,15 +207,23 @@ async function open(directories, handle) {
 
     /** @type {Map<string, Record<string, unknown> | undefined>} */
     let levelBundles = new Map();
+    /**
+     * @param {Map<string, Record<string, unknown> | undefined>} into
+     * @param {Iterable<{ bundles?: Record<string, string> }>} places
+     */
+    const loadBundlesOf = async (into, places) => {
+        for (const place of places) {
+            for (const [group, ref] of Object.entries(place.bundles ?? {})) {
+                const name = group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1);
+                const key = `${group}\u0000${name}`;
+                if (!into.has(key)) into.set(key, await bundleFileFromStore(lib, group, name, userConnections(current)));
+            }
+        }
+    };
     const loadLevelBundles = async () => {
         /** @type {Map<string, Record<string, unknown> | undefined>} */
         const loaded = new Map();
-        for (const level of Object.values(current.statements.levels ?? {})) {
-            for (const [group, ref] of Object.entries(level.bundles ?? {})) {
-                const name = group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1);
-                loaded.set(`${group}\u0000${name}`, await bundleFileFromStore(lib, group, name, userConnections(current)));
-            }
-        }
+        await loadBundlesOf(loaded, Object.values(current.statements.levels ?? {}));
         levelBundles = loaded;
         contexts.clear();
     };
@@ -323,21 +337,35 @@ async function open(directories, handle) {
     const writeAt = (/** @type {{ avatar?: string | null, groupId?: string | null }} */ context, /** @type {{ from: string, to: string }} */ range, /** @type {string} */ path, /** @type {unknown} */ value) => writeAll(context, range, [[path, value]]);
 
     /**
-     * @param {{ avatar?: string | null, groupId?: string | null }} context
+     * The places a view reads besides the user's: those the context was read with, else its character and group.
+     * The range keeps a character or group place when it reaches that slider level; the other levels have no slider
+     * position, and are kept when the range reaches the character level.
+     * @param {SettingsView} context
+     * @param {Set<string>} levels
+     * @returns {import('./settings-cascade.js').Place[]}
+     */
+    const placesIn = (context, levels) => {
+        const places = context.places ?? /** @type {const} */ ([[context.avatar ? `character:${context.avatar}` : '', 'character'], [context.groupId ? `group:${context.groupId}` : '', 'group']])
+            .filter(([id]) => id && current.statements.levels?.[id])
+            .map(([id]) => ({ level: 'character', id, ...current.statements.levels?.[id] }));
+        return places.filter(place => {
+            if (place.level !== 'character') return levels.has('character');
+            return levels.has(place.id?.startsWith('group:') ? 'group' : 'character');
+        });
+    };
+    const VIEWS_KEPT = 64;
+
+    /**
+     * @param {SettingsView} context
      * @param {{ from: string, to: string }} range
      * @returns {{ settings: Record<string, any>, sources: Record<string, string> }}
      */
     const assembledView = (context, range) => {
         const levels = new Set(levelsIn(range));
-        const closer = /** @type {[string, 'character' | 'group'][]} */ ([
-            [context.avatar ? `character:${context.avatar}` : '', 'character'],
-            [context.groupId ? `group:${context.groupId}` : '', 'group'],
-        ])
-            .filter(([key, name]) => key && levels.has(name) && current.statements.levels?.[key])
-            .map(([key, name]) => ({ level: /** @type {'character'} */ ('character'), name, ...current.statements.levels?.[key] }));
+        const closer = placesIn(context, levels);
         const whole = levels.has('preset') && levels.has('user');
         if (closer.length === 0 && whole) return { settings: document.settings, sources: userSources() };
-        const key = `${context.avatar ?? ''}\u0000${context.groupId ?? ''}\u0000${range.from}\u0000${range.to}`;
+        const key = JSON.stringify([range.from, range.to, closer]);
         let found = contexts.get(key);
         if (!found) {
             const user = {
@@ -345,8 +373,9 @@ async function open(directories, handle) {
                 bundles: levels.has('preset') ? current.user.bundles : {},
                 overrides: levels.has('user') ? current.user.overrides : {},
             };
-            const assembled = assemble({ ...current, user }, { bundles: allBundles, extrasApiKey: extrasKey(), levels: closer });
+            const assembled = assemble({ ...current, user }, { bundles: allBundles, extrasApiKey: extrasKey(), places: closer });
             found = { settings: assembled.settings, sources: assembled.sources };
+            if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
         }
         return found;
@@ -401,6 +430,43 @@ async function open(directories, handle) {
                 current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
                 userSourcesMemo = null;
                 await loadLevelBundles();
+            });
+            writing = run.catch(() => {});
+            return run;
+        },
+        async placesOf(context) {
+            let line = null;
+            if (context.tree) {
+                const [at] = context.nodeId ? await store.chats.messageIds([context.nodeId]) : [null];
+                line = { tree: BigInt(context.tree), at: at ?? null };
+            } else if (context.session && context.session !== 'none') {
+                const pointer = await store.chats.pointer(context.session);
+                const [at] = pointer?.at ? await store.chats.messageIds([pointer.at]) : [null];
+                if (pointer) line = { tree: pointer.tree, at: at ?? null };
+            }
+            const places = await readPlaces(store, current, { session: context.session, device: context.device, line, avatar: context.avatar, groupId: context.groupId });
+            await loadBundlesOf(levelBundles, places);
+            return places;
+        },
+        async statePlace(place, change, options) {
+            if (place.level === 'character') return document.writeLevel(/** @type {string} */ (place.id), change);
+            if (place.level !== 'user') return writePlace(store, place, change, options);
+            const run = writing.then(async () => {
+                const user = { ...current.user, bundles: { ...current.user.bundles }, overrides: { ...current.user.overrides } };
+                for (const [group, ref] of Object.entries(change.bundles ?? {})) {
+                    if (ref === null) delete user.bundles[group];
+                    else user.bundles[group] = ref;
+                }
+                for (const [field, value] of Object.entries(change.set ?? {})) user.overrides[field] = value;
+                for (const field of change.delete ?? []) delete user.overrides[field];
+                const nextModel = { ...current, user };
+                const written = await writeUserModel(lib, handle, nextModel, { previous: current });
+                for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
+                current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
+                userBundles = await statedBundleFiles(lib, current);
+                userSourcesMemo = null;
+                contexts.clear();
+                if (settled === latest) document.settings = assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).settings;
             });
             writing = run.catch(() => {});
             return run;

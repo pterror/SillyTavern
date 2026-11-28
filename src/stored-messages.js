@@ -82,7 +82,7 @@ export async function storeUserMessage(response, { chat, anchorNodeId, message, 
     const { store, tree, treeSpeaker, session } = chat;
     const contents = [storedForm(/** @type {Record<string, any>} */ (message))];
     const sendKeys = [typeof ref === 'string' ? ref : null];
-    const writer = chat.writer?.() ?? null;
+    const writer = (await chat.writer?.()) ?? null;
     const appendResult = anchorNodeId === null
         ? await appendUnderStart(chat, { contents, sendKeys, writer })
         : await store.chats.appendMessages({ tree, treeSpeaker, after: anchorNodeId, contents, sendKeys, actor: session.actor(), draftSent: chat.draftSent ?? null, writer });

@@ -10,11 +10,11 @@ import { readSettingsFor, settingsContextOf } from './settings-reads.js';
  * @param {import('express').Request} request
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {'model' | 'person' | 'upstream'} [origin]
- * @returns {import('./message-authorship.js').MessageWriter}
+ * @returns {Promise<import('./message-authorship.js').MessageWriter>}
  */
-export function messageWriter(request, chat, origin = 'person') {
+export async function messageWriter(request, chat, origin = 'person') {
     const directories = request.user.directories;
-    const { user_avatar: avatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContextOf({ avatar: chat.avatar, groupId: chat.groupId, chat }), ['user_avatar']));
+    const { user_avatar: avatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { avatar: chat.avatar, groupId: chat.groupId, chat }), ['user_avatar']));
     const persona = readPageMacroContext(pageContextOf(request)).persona ?? (typeof avatar === 'string' && avatar !== '' ? avatar : null);
     return {
         origin,

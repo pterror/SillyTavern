@@ -220,6 +220,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
 } = {}) {
     void isImpersonate; void isContinue;
 
+    const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat: chatContext, nodeId });
     const {
         oai_settings: savedOaiSettings = /** @type {OaiSettingsShape} */ ({}),
         power_user: powerUser = /** @type {PowerUserSettingsShape} */ ({}),
@@ -227,7 +228,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         extension_settings: extensionSettings = {},
         username,
         user_avatar: userAvatar,
-    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, world_info_settings?: WorldInfoSettingsShape, extension_settings?: Record<string, any>, username?: string, user_avatar?: string, }} */ (readSettingsFor(directories, settingsContextOf({ avatar, groupId, chat: chatContext, nodeId }), [
+    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, world_info_settings?: WorldInfoSettingsShape, extension_settings?: Record<string, any>, username?: string, user_avatar?: string, }} */ (readSettingsFor(directories, settingsContext, [
         'oai_settings', 'power_user', 'world_info_settings', 'extension_settings', 'username', 'user_avatar',
     ]));
     const withDefaults = /** @type {OaiSettingsShape} */ (chatCompletionSettingsWithDefaults(savedOaiSettings));
@@ -329,7 +330,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     /** @type {() => object|null} */
     let countingTokenizer = () => null;
     if (!tokenHandler) {
-        const tokenizerState = /** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContextOf({ avatar, groupId, chat: chatContext, nodeId }), 'openai', { model: model ?? null }));
+        const tokenizerState = /** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, 'openai', { model: model ?? null }));
         const resolved = await resolveTokenizer(
             tokenizerState,
             { directories, customIncludeHeaders: substituteParams(oaiSettings.custom_include_headers, macroContext), llamaCppProps },

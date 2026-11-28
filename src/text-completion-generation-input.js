@@ -232,7 +232,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         throw new Error(`resolveTextCompletionGenerationInput: unsupported mainApi '${mainApi}' (koboldhorde is deliberately not supported here - see module doc comment)`);
     }
 
-    const settingsContext = settingsContextOf({ avatar, groupId, chat: chatContext, nodeId });
+    const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat: chatContext, nodeId });
     const {
         power_user: powerUser = {},
         world_info_settings: worldInfoSettings = {},
