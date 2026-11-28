@@ -22,6 +22,8 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
   may need other libraries' interfaces handed to it, but it is never a fragment that works only as part of one whole.
   No library is designed for the app or named for one of its features; a feature of the app is a use of general
   libraries.
+- Libraries are user content: installed, shared, versioned, edited and replaced the way a card is, whoever wrote them.
+  The ones described here are content like any other.
 - Everything is hackable: any piece of any program can be replaced, wrapped or read by the person running it.
 - A library's API is its code: its exports, their names and their types. The API is the mental model: what a person
   thinks in is what the API offers. Anything else that presents the API (a command line, HTTP, a UI) is derived from
@@ -72,7 +74,7 @@ Everything runs native first with a wasm fallback, on every platform including m
 
 ## Libraries
 
-Each is a library like any other, used by whatever program needs it.
+User content like any other library, used by whatever program needs it.
 
 ### Grant
 
@@ -89,7 +91,7 @@ ceiling for the users they admin.
 
 ### Engine
 
-Storage in Rust, our own. It appends opaque records to a log in group commits, gives each a permanent position, and
+Storage in Rust. It appends opaque records to a log in group commits, gives each a permanent position, and
 keeps a sorted keyspace of derived entries whose values can be folded on read (counts, maxima, maps). It checksums
 every record and block and verifies them on read, recovers from crashes and torn writes, cleans the log, scrubs in
 the background, backs up page by page, takes a lock so one process opens a store, encrypts at rest when the user turns
