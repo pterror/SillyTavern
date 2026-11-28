@@ -1,6 +1,7 @@
 import { SlashCommandParser } from '../SlashCommandParser.js';
 import { SlashCommand } from '../SlashCommand.js';
 import { Generate, deleteCharacter, duplicateCharacter, getCurrentCharacter, characterThumbnail, replaceDisplayedImage, is_send_press, reloadCurrentChat, renameCharacter, chatOpCut, selectCharacterByAvatar, select_selected_character } from '../../../script.js';
+import { currentChatOwner, cutRangeOf, takeShownLine } from '../../chat-store.js';
 import { characterSaved, getCharacters, getOneCharacter } from '../../character-list.js';
 import { chat } from '../../chat-state.js';
 import { getRequestHeaders } from '../../request-headers.js';
@@ -466,14 +467,16 @@ async function deleteMessagesByNameCallback(_, name) {
     let deleted = 0;
     for (const [first, last] of runs.reverse()) {
         console.debug(`/delname: Deleting messages #${first}-#${last}`);
-        const cut = await chatOpCut(first, last).catch(error => {
+        const range = cutRangeOf(first, last);
+        const owner = currentChatOwner();
+        const shown = range === null || !owner ? false : await chatOpCut(range).catch(error => {
             console.error('/delname: the messages were not deleted', error);
             return false;
         });
-        if (cut !== false) deleted += last - first + 1;
+        if (shown === false || !owner) continue;
+        deleted += last - first + 1;
+        if (!await takeShownLine(owner, shown)) await reloadCurrentChat();
     }
-
-    await reloadCurrentChat();
 
     toastr.info(t`Deleted ${deleted} messages from ${name}`);
     return '';

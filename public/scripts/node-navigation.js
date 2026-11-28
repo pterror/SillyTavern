@@ -1,13 +1,13 @@
 import { takeMacroValues } from './macro-values.js';
 import { getCurrentCharacter,
-    redisplayChat, updateViewMessageIds, refreshSwipeButtons, addOneMessage, chatElement,
+    redisplayChat, updateViewMessageIds, refreshSwipeButtons,
 } from '../script.js';
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
-import { _setChatIntegrity, showLineFrom, siblingsOf, takeFirstMessage, takeSiblingPlace } from './chat-store.js';
+import { _setChatIntegrity, asShown, lineSentFrom, showLine, showLineFrom, takeFirstMessage, takeShownLine } from './chat-store.js';
 import { keepNearSibling } from './near-siblings.js';
-import { isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from './node-identity.js';
-import { _snapshotMessages, forgetStored, markStoredAs } from './generation.js';
+import { isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
+import { _snapshotMessages } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
 import { t } from './i18n.js';
@@ -99,72 +99,6 @@ export async function movesAnswered() {
 }
 
 /**
- * @param {{ avatar_url: string } | { group_id: string }} owner
- * @param {Record<string, any>} message a message the server sent
- * @returns {Record<string, any>} a card greeting no stored opening holds named as the page names it
- */
-function asShown(owner, message) {
-    if (message.node_id != null) return message;
-    const shown = { ...message, node_id: unstoredGreetingNodeId(message, 'avatar_url' in owner ? owner.avatar_url : null) };
-    delete shown.greeting;
-    return shown;
-}
-
-/**
- * @param {ChatMessage} message
- * @returns {Record<string, any>} it as the server sends it, with its place among its siblings
- */
-function asSent(message) {
-    const { index, count } = siblingsOf(message);
-    return { ...message, sibling_index: index, sibling_count: count };
-}
-
-/**
- * @param {number} mesId
- * @returns {import('./near-siblings.js').NearLine} the line the page shows from message `mesId` down, as the server sends
- *   it
- */
-export function lineSentFrom(mesId) {
-    return chat.slice(mesId).map(asSent);
-}
-
-/**
- * The page shows `messages` as its line: those it holds as they are, those the server sent (`sibling_index`) taken
- * from what it sent. What changed is drawn again.
- * @param {Record<string, any>[]} messages
- */
-function showLine(messages) {
-    let from = 0;
-    while (from < messages.length && from < chat.length && messages[from] === chat[from]) from++;
-    if (from === messages.length && from === chat.length) return;
-    const drawn = chat.slice(from).map(m => JSON.stringify(m));
-    forgetStored(chat.slice(from).map(m => m.node_id).filter(isStoredNodeId));
-    const sent = new Set(messages.slice(from).filter(m => 'sibling_index' in m));
-    const next = /** @type {ChatMessage[]} */ (messages.slice(from).map(m => (sent.has(m) ? takeSiblingPlace(m) : m)));
-    chat.splice(from, chat.length - from, ...next);
-    for (const message of next) {
-        if (isStoredNodeId(message.node_id) && !messages.includes(message)) markStoredAs(message.node_id, message);
-    }
-    const same = drawn.length === next.length && next.every((m, i) => JSON.stringify(m) === drawn[i]);
-    showChanged(same ? chat.length : from);
-}
-
-/**
- * Draws the chat again from message `mesId` down, the message itself in its element
- * @param {number} mesId
- */
-export function showChanged(mesId) {
-    if (mesId < chat.length && chatElement.children('.mes').filter(`[mesid="${mesId}"]`).length) {
-        addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
-        void redisplayChat({ startIndex: mesId + 1 });
-    } else {
-        void redisplayChat({ startIndex: mesId });
-    }
-    updateViewMessageIds();
-    refreshSwipeButtons(true);
-}
-
-/**
  * Goes to a sibling of message `mesId`: the one at `index` among its siblings, the stored message `node_id`, the
  * message `message` (`nameOf`), or the sibling `beside` a message on a side. With `shown`, the page shows it at once,
  * as pending until the server answers; otherwise once the server answers. The page then shows the line the server
@@ -229,15 +163,9 @@ async function answered(owner, move, reply) {
         return false;
     }
     if (last.shown !== undefined) {
-        const now = last.shown;
-        takeMacroValues(owner, now.macro_values);
-        takeChatLinks(now.links, { replace: true });
         if ('avatar_url' in owner) _setChatIntegrity(null);
-        await takeStateFrom(now);
-        showLine((now.messages ?? []).map((/** @type {Record<string, any>} */ m) => asShown(owner, m)));
-        await takeFirstMessage(owner, now, { render: false });
-        showChanged(0);
-        last.box.arrive(now.draft);
+        await takeShownLine(owner, last.shown);
+        last.box.arrive(last.shown.draft);
         _snapshotMessages();
         return made !== null;
     }

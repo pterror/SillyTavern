@@ -1,6 +1,7 @@
 import { SlashCommandParser } from './SlashCommandParser.js';
-import { addOneMessage, default_avatar, extension_prompts, extractMessageBias, generateQuietPrompt, getCurrentCharacter, characterAvatar, name2, neutralCharacterName, reloadCurrentChat, removeMacros, setExtensionPrompt, storeSentMessage, system_avatar, system_message_types } from '../../script.js';
+import { addOneMessage, default_avatar, extension_prompts, extractMessageBias, generateQuietPrompt, getCurrentCharacter, characterAvatar, name2, neutralCharacterName, removeMacros, setExtensionPrompt, storeSentMessage, system_avatar, system_message_types } from '../../script.js';
 import { chat, chat_metadata } from '../chat-state.js';
+import { showChanged } from '../chat-store.js';
 import { eventSource, event_types } from '../events.js';
 import { getMessageTimeStamp } from '../RossAscends-mods.js';
 import { AUTOCOMPLETE_STATE } from '../autocomplete/AutoComplete.js';
@@ -203,9 +204,9 @@ export async function sendMessageAs(args, text) {
 
     if (!isNaN(insertAt) && insertAt >= 0 && insertAt <= chat.length) {
         chat.splice(insertAt, 0, message);
+        showChanged(insertAt);
         await storeSentMessage(insertAt, { graft: true });
         await eventSource.emit(event_types.MESSAGE_RECEIVED, insertAt, 'command');
-        await reloadCurrentChat();
         await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, insertAt, 'command');
     } else {
         const newIndex = chat.length;
@@ -252,8 +253,8 @@ export async function sendNarratorMessage(args, text) {
 
     if (!isNaN(insertAt) && insertAt >= 0 && insertAt <= chat.length) {
         chat.splice(insertAt, 0, message);
+        showChanged(insertAt);
         await storeSentMessage(insertAt, { graft: true });
-        await reloadCurrentChat();
     } else {
         const newIndex = chat.length;
         chat.push(message);

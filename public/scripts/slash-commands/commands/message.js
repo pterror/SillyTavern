@@ -1,7 +1,7 @@
 import { SlashCommandParser } from '../SlashCommandParser.js';
 import { SlashCommand } from '../SlashCommand.js';
 import { Generate, addOneMessage, chatElement, chatOpAddSwipe, chatOpEdit, comment_avatar, default_avatar, deleteSwipe, getCurrentCharacter, is_send_press, neutralCharacterName, redisplayChat, refreshSwipeButtons, reloadCurrentChat, saveMetadata, sendMessageAsUser, setCharacterName, storeSentMessage, substituteParams, swipe, system_message_types, updateMessage, updateMessageElement, updateSwipeCounter, updateViewMessageIds } from '../../../script.js';
-import { siblingsOf } from '../../chat-store.js';
+import { showChanged, siblingsOf } from '../../chat-store.js';
 import { goToSibling } from '../../node-navigation.js';
 import { chat, chat_metadata } from '../../chat-state.js';
 import { setActiveCharacter, setActiveGroup } from '../../app-selection-state.js';
@@ -535,8 +535,8 @@ async function sendCommentMessage(args, text) {
 
     if (!isNaN(insertAt) && insertAt >= 0 && insertAt <= chat.length) {
         chat.splice(insertAt, 0, message);
+        showChanged(insertAt);
         await storeSentMessage(insertAt, { graft: true });
-        await reloadCurrentChat();
     } else {
         const newIndex = chat.length;
         chat.push(message);
