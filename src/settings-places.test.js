@@ -139,3 +139,18 @@ test('a shown greeting kept before it was a statement reads as the tab’s state
     await writePlace(store, { level: 'tab', id: tab }, { delete: [name] }, { actor });
     assert.equal((await shown()).value, undefined);
 });
+
+test('a deleted device states nothing and takes no statement until it is restored', async () => {
+    const { changeDevice, listDevices } = await import('./settings-places.js');
+    const device = '0d0e0f00-1111-4222-8333-444455557777';
+    await writePlace(store, { level: 'device', id: device }, { set: { hue: 'device' } }, { actor, userAgent: 'Firefox/130.0' });
+    const hue = async () => resolveField(await readPlaces(store, model, { device }), 'hue', catalog).value;
+    assert.equal(await hue(), 'device');
+    assert.equal(await changeDevice(store.lib, device, { deleted: true }), true);
+    assert.equal(await hue(), undefined);
+    assert.equal(typeof (await listDevices(store.lib)).find(d => d.id === device)?.deleted, 'number');
+    await assert.rejects(writePlace(store, { level: 'device', id: device }, { set: { hue: 'again' } }, { actor }), /deleted/);
+    await changeDevice(store.lib, device, { deleted: false, name: 'Laptop' });
+    assert.equal(await hue(), 'device');
+    assert.deepEqual((await listDevices(store.lib)).find(d => d.id === device)?.name, 'Laptop');
+});

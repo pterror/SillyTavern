@@ -9,7 +9,10 @@ export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
 /** On a tree's bookmark settings (keyed by the tree's id), followed by a bookmark's id: the bookmark's statements. */
 export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 
-export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'device:mobile', seen: 'device:seen' });
+/** A device's record. `deleted`: when the user deleted it; a deleted device states nothing until it is restored. */
+export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'device:mobile', seen: 'device:seen', deleted: 'device:deleted' });
+
+const DEVICES_PAGE = 500;
 
 /** Followed by a character's avatar: the greeting a tab's character info shows for it, `{ id, order }`. */
 export const SHOWN_GREETING = 'view/greeting/';
@@ -136,7 +139,7 @@ export async function readPlaces({ lib, chats }, model, context) {
         const [book] = await lib.entities([world]);
         if (book) places.push({ level: 'world', id: `book:${world}`, ...statementsOf(jsonOf(book, PLACE_FIELD)) });
     }
-    if (deviceEntity) places.push({ level: 'device', id: device ?? undefined, ...statementsOf(jsonOf(deviceEntity, PLACE_FIELD)) });
+    if (deviceEntity && jsonOf(deviceEntity, DEVICE_FIELDS.deleted) === undefined) places.push({ level: 'device', id: device ?? undefined, ...statementsOf(jsonOf(deviceEntity, PLACE_FIELD)) });
     return places;
 }
 
@@ -262,7 +265,7 @@ export function deviceRecordOf(userAgent) {
  * @param {object} [options]
  * @param {(records: object[], id: bigint) => void} [options.created] adds what a new entity holds besides the statements
  * @param {(entity: import('./entity-values.js').StoredEntity | null) => { bundles?: Record<string, string>, overrides?: Record<string, unknown> }} [options.read]
- *   the place's statements as its level reads them, for `change.unless`
+ *   the place's statements as its level reads them, for `change.unless`; throws when the place takes no statements
  * @param {(entity: import('./entity-values.js').StoredEntity, writes: ReturnType<typeof historyWrites>) => object[]} [options.besides]
  *   what else a change of a stored entity writes
  * @returns {Promise<boolean>} whether the change was made (false when `change.unless` held)
@@ -270,7 +273,8 @@ export function deviceRecordOf(userAgent) {
 async function writeEntityPlace(lib, type, key, field, change, actor, { created, read = entity => statementsOf(jsonOf(entity, field)), besides } = {}) {
     return lib.serialized(type, key, async () => {
         const entity = await lib.entity(type, key);
-        if (change.unless?.(read(entity))) return false;
+        const statements = read(entity);
+        if (change.unless?.(statements)) return false;
         const was = jsonOf(entity, field);
         const next = changed(statementsOf(was), change);
         const json = Object.keys(next).length ? JSON.stringify(next) : undefined;
@@ -316,13 +320,19 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
     }
     if (place.level === 'device') {
         const record = deviceRecordOf(userAgent);
-        return writeEntityPlace(lib, TYPE.device, id, PLACE_FIELD, change, actor, { created: (records, entity) => {
-            records.push(
-                { kind: 'jsonValue', entity, field: DEVICE_FIELDS.name, json: JSON.stringify(record.name) },
-                { kind: 'jsonValue', entity, field: DEVICE_FIELDS.mobile, json: JSON.stringify(record.mobile) },
-                { kind: 'jsonValue', entity, field: DEVICE_FIELDS.seen, json: JSON.stringify(Date.now()) },
-            );
-        } });
+        return writeEntityPlace(lib, TYPE.device, id, PLACE_FIELD, change, actor, {
+            read: (entity) => {
+                if (jsonOf(entity, DEVICE_FIELDS.deleted) !== undefined) throw new Error(`the device ${id} is deleted`);
+                return statementsOf(jsonOf(entity, PLACE_FIELD));
+            },
+            created: (records, entity) => {
+                records.push(
+                    { kind: 'jsonValue', entity, field: DEVICE_FIELDS.name, json: JSON.stringify(record.name) },
+                    { kind: 'jsonValue', entity, field: DEVICE_FIELDS.mobile, json: JSON.stringify(record.mobile) },
+                    { kind: 'jsonValue', entity, field: DEVICE_FIELDS.seen, json: JSON.stringify(Date.now()) },
+                );
+            },
+        });
     }
     if (place.level === 'world') {
         const [book] = await lib.entities([BigInt(id.slice('book:'.length))]);
@@ -376,13 +386,78 @@ export async function deviceSeen(lib, device, userAgent) {
 }
 
 /**
+ * @typedef {{ id: string, name: string, mobile: boolean, seen: number | null, deleted: number | null }} DeviceRecord
+ */
+
+/**
  * @param {import('./entity-values.js').StoredEntity} entity
- * @returns {{ id: string, name: string, mobile: boolean, seen: number | null }}
+ * @returns {DeviceRecord}
  */
 export function deviceRecord(entity) {
     const read = (/** @type {string} */ field) => {
         const json = jsonOf(entity, field);
         return json === undefined ? undefined : JSON.parse(json);
     };
-    return { id: entity.key, name: String(read(DEVICE_FIELDS.name) ?? ''), mobile: read(DEVICE_FIELDS.mobile) === true, seen: typeof read(DEVICE_FIELDS.seen) === 'number' ? read(DEVICE_FIELDS.seen) : null };
+    const time = (/** @type {string} */ field) => (typeof read(field) === 'number' ? read(field) : null);
+    return { id: entity.key, name: String(read(DEVICE_FIELDS.name) ?? ''), mobile: read(DEVICE_FIELDS.mobile) === true, seen: time(DEVICE_FIELDS.seen), deleted: time(DEVICE_FIELDS.deleted) };
+}
+
+/**
+ * Every device the user has a record of, deleted ones too.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @returns {Promise<DeviceRecord[]>}
+ */
+export async function listDevices(lib) {
+    /** @type {DeviceRecord[]} */
+    const devices = [];
+    /** @type {string | null} */
+    let after = null;
+    for (;;) {
+        const { entities, more } = await lib.store.libraryOfType(TYPE.device, after, DEVICES_PAGE);
+        for (const entity of await lib.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id))) if (entity) devices.push(deviceRecord(entity));
+        if (!more || entities.length === 0) return devices;
+        after = entities[entities.length - 1].key;
+    }
+}
+
+/**
+ * Makes a device's record, when it has none, as its first statement would.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {string} device
+ * @param {string} userAgent
+ */
+export async function registerDevice(lib, device, userAgent) {
+    return lib.serialized(TYPE.device, device, async () => {
+        if (await lib.entity(TYPE.device, device)) return;
+        const { name, mobile } = deviceRecordOf(userAgent);
+        const entity = lib.nextId++;
+        await lib.store.commit([
+            { kind: 'entityCreate', entity, type: TYPE.device, key: device, added: Date.now() },
+            { kind: 'jsonValue', entity, field: DEVICE_FIELDS.name, json: JSON.stringify(name) },
+            { kind: 'jsonValue', entity, field: DEVICE_FIELDS.mobile, json: JSON.stringify(mobile) },
+            { kind: 'jsonValue', entity, field: DEVICE_FIELDS.seen, json: JSON.stringify(Date.now()) },
+        ]);
+    });
+}
+
+/**
+ * Renames, deletes or restores a device's record.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {string} device
+ * @param {{ name?: string, deleted?: boolean }} change
+ * @returns {Promise<boolean>} false when there is no such device
+ */
+export async function changeDevice(lib, device, change) {
+    return lib.serialized(TYPE.device, device, async () => {
+        const entity = await lib.entity(TYPE.device, device);
+        if (!entity) return false;
+        /** @type {object[]} */
+        const records = [];
+        if (change.name !== undefined) records.push({ kind: 'jsonValue', entity: entity.id, field: DEVICE_FIELDS.name, json: JSON.stringify(change.name) });
+        const deleted = jsonOf(entity, DEVICE_FIELDS.deleted) !== undefined;
+        if (change.deleted === true && !deleted) records.push({ kind: 'jsonValue', entity: entity.id, field: DEVICE_FIELDS.deleted, json: JSON.stringify(Date.now()) });
+        if (change.deleted === false && deleted) records.push({ kind: 'valueDelete', entity: entity.id, field: DEVICE_FIELDS.deleted });
+        if (records.length) await lib.store.commit(records);
+        return true;
+    });
 }

@@ -27,9 +27,9 @@ import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import { settingsTexts, shownTextCounts, textCounts } from '../text-token-counts.js';
 import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
-import { deviceHeaderOf } from '../request-session.js';
+import { deviceHeaderOf, deviceIdOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
-import { deviceSeen } from '../settings-places.js';
+import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
 import { VIEW_PREFIX } from '../settings-schemas.js';
 import { wholeCharacter } from './characters.js';
 
@@ -549,6 +549,35 @@ router.post('/state', storeRoute('stating a setting', async (request, response) 
         if (/^no .* place|needs the/.test(String(error?.message))) return response.status(400).send({ error: error.message });
         throw error;
     }
+}));
+
+/**
+ * The user's devices, deleted ones too, and the device the request is from (`current`, null when it names none).
+ */
+router.post('/devices', storeRoute('listing the devices', async (request, response) => {
+    const { lib } = await requestStore(request);
+    response.send({ current: deviceHeaderOf(request), devices: await listDevices(lib) });
+}));
+
+/** Makes the record of the device the request is from, as a new device, when it has none. */
+router.post('/devices/register', storeRoute('recording the device', async (request, response) => {
+    const device = deviceHeaderOf(request);
+    if (!device) return response.status(400).send({ error: 'the request names no device' });
+    const { lib } = await requestStore(request);
+    await registerDevice(lib, device, request.get('User-Agent') ?? '');
+    response.send({ devices: await listDevices(lib) });
+}));
+
+/** Renames (`name`), deletes (`deleted: true`) or restores (`deleted: false`) a device. */
+router.post('/devices/change', storeRoute('changing a device', async (request, response) => {
+    const { id, name, deleted } = request.body ?? {};
+    const device = deviceIdOf(id);
+    if (!device) return response.status(400).send({ error: 'id is a device id' });
+    if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) return response.status(400).send({ error: 'name is a name' });
+    if (deleted !== undefined && typeof deleted !== 'boolean') return response.status(400).send({ error: 'deleted is true or false' });
+    const { lib } = await requestStore(request);
+    if (!await changeDevice(lib, device, { ...(name === undefined ? {} : { name: name.trim() }), ...(deleted === undefined ? {} : { deleted }) })) return response.status(404).send({ error: 'no such device' });
+    response.send({ devices: await listDevices(lib) });
 }));
 
 router.post('/get-snapshots', async (request, response) => {
