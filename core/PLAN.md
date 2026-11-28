@@ -18,9 +18,10 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
 
 ## Code, libraries, the API
 
-- Everything is code, and every part is a library: it stands alone, is general, and is useful to any program that
-  needs what it does. No library is designed for the app or named for one of its features, and none needs another
-  library to be useful; a feature of the app is a use of general libraries.
+- Everything is code, and every part is a library: general, and useful to any program that needs what it does. It
+  may need other libraries' interfaces handed to it, but it is never a fragment that works only as part of one whole.
+  No library is designed for the app or named for one of its features; a feature of the app is a use of general
+  libraries.
 - Everything is hackable: any piece of any program can be replaced, wrapped or read by the person running it.
 - A library's API is its code: its exports, their names and their types. The API is the mental model: what a person
   thinks in is what the API offers. Anything else that presents the API (a command line, HTTP, a UI) is derived from
@@ -193,8 +194,8 @@ depends on, by hash. Every removable feature installs from a catalogue of packag
 
 ## Build order
 
-Libraries stand alone, so each is built and finished on its own. A library is done when it meets its requirements in
-real use and at the scale above; old code is deleted once nothing uses it.
+A library is built after the interfaces it needs exist. It is done when it meets its requirements in real use and at
+the scale above; old code is deleted once nothing uses it.
 
 ## Not settled by the requirements
 
