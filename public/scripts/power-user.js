@@ -96,6 +96,7 @@ const AUTO_SCROLL = 'power_user.auto_scroll_chat_to_bottom';
 const GROUP_CHAT_QUEUE = 'power_user.show_group_chat_queue';
 const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
 const PIN_STYLES = 'power_user.pin_styles';
+const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 const QUICK_CONTINUE = 'power_user.quick_continue';
 const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
@@ -384,7 +385,6 @@ export const power_user = {
     forbid_linked_lorebooks: true,
     click_to_edit: false,
     media_display: MEDIA_DISPLAY.LIST,
-    image_overswipe: IMAGE_OVERSWIPE.GENERATE,
 };
 
 Object.defineProperty(power_user, 'auto_fix_generated_markdown', {
@@ -1917,7 +1917,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#forbid_linked_lorebooks').prop('checked', power_user.forbid_linked_lorebooks);
     $('#click_to_edit').prop('checked', power_user.click_to_edit);
     $('#media_display').val(power_user.media_display);
-    $('#image_overswipe').val(power_user.image_overswipe);
+    showImageOverswipe();
 
     for (const theme of themes) {
         const option = document.createElement('option');
@@ -2915,6 +2915,10 @@ export function flushEphemeralStoppingStrings() {
 /** @returns {boolean} whether an edit of a message or a field saves itself as it is typed */
 export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
+}
+
+function showImageOverswipe() {
+    $('#image_overswipe').val(String(viewState(IMAGE_OVERSWIPE_SETTING, IMAGE_OVERSWIPE.GENERATE)));
 }
 
 /** @returns {boolean} whether a card's styles are applied without asking first */
@@ -3925,9 +3929,9 @@ jQuery(() => {
         }
     });
 
+    watchViewState(IMAGE_OVERSWIPE_SETTING, showImageOverswipe);
     $('#image_overswipe').on('input', function () {
-        power_user.image_overswipe = $(this).val().toString();
-        saveSettingsDebounced('power_user.image_overswipe');
+        setViewState(IMAGE_OVERSWIPE_SETTING, String($(this).val()));
     });
 
     $(document).on('click', '#debug_table [data-debug-function]', function () {
