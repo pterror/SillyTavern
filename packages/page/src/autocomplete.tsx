@@ -1,5 +1,4 @@
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
-import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { move } from '@pterror/interact-list/move';
 import { arrayStep } from '@pterror/interact-list/array-step';
@@ -38,36 +37,35 @@ function Suggestions(props: {
         },
     );
     return (
-        <Portal>
-            <div
-                ref={(element) => {
-                    menu = element;
-                    fitWidth();
-                }}
-                class="st-autocomplete-menu"
-            >
-                <div id={props.id} role="listbox" aria-label={props.anchor.getAttribute('aria-label') ?? ''}>
-                    <For each={props.options}>
-                        {(option) => (
-                            <div
-                                id={`${props.id}-${encodeURIComponent(option.value)}`}
-                                role="option"
-                                aria-selected={props.active === option.value ? 'true' : 'false'}
-                                class="st-select-option"
-                                onPointerMove={() => props.activate(option.value)}
-                                onPointerDown={(event) => event.preventDefault()}
-                                onClick={() => props.choose(option.value)}
-                            >
-                                {props.renderItem(option.value)}
-                            </div>
-                        )}
-                    </For>
-                </div>
-                <Show when={props.status !== ''}>
-                    <div role="status">{props.status}</div>
-                </Show>
+        <div
+            ref={(element) => {
+                menu = element;
+                fitWidth();
+            }}
+            class="st-autocomplete-menu"
+            popover="manual"
+        >
+            <div id={props.id} role="listbox" aria-label={props.anchor.getAttribute('aria-label') ?? ''}>
+                <For each={props.options}>
+                    {(option) => (
+                        <div
+                            id={`${props.id}-${encodeURIComponent(option.value)}`}
+                            role="option"
+                            aria-selected={props.active === option.value ? 'true' : 'false'}
+                            class="st-select-option"
+                            onPointerMove={() => props.activate(option.value)}
+                            onPointerDown={(event) => event.preventDefault()}
+                            onClick={() => props.choose(option.value)}
+                        >
+                            {props.renderItem(option.value)}
+                        </div>
+                    )}
+                </For>
             </div>
-        </Portal>
+            <Show when={props.status !== ''}>
+                <div role="status">{props.status}</div>
+            </Show>
+        </div>
     );
 }
 
