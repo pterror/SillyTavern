@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
-
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
+import { makeWorld } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -92,7 +90,7 @@ test.describe('world arrangement', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('moves a card between groups from its menu', async ({ page }) => {
-        const name = unique('Arrange');
+        const name = 'Arrange';
         await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
 
         await openMenu(page, 'Sister Oriel');
@@ -109,11 +107,10 @@ test.describe('world arrangement', () => {
         await pickTarget(page, 'Move to…', 'saltmarrow', 'Saltmarrow');
         await expect(region(page, 'Saltmarrow').locator(':scope > .wb-grid > .wb-card', { hasText: 'The Hymn of Low Water' })).toBeVisible();
         await expect(region(page, 'The Pale Choir').locator('.wb-card', { hasText: 'The Hymn of Low Water' })).toHaveCount(0);
-        await deleteWorld(page, name);
     });
 
     test('moves a card by drag or copies it with Alt', async ({ page }) => {
-        const name = unique('Drag');
+        const name = 'Drag';
         await page.setViewportSize({ width: 1280, height: 1200 });
         await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
 
@@ -131,11 +128,10 @@ test.describe('world arrangement', () => {
         await page.keyboard.press('Alt+ArrowLeft');
         await expect.poll(async () => (await inn.allTextContents()).findIndex(text => text.includes('The back room')))
             .toBe(before.findIndex(text => text.includes('The back room')) - 1);
-        await deleteWorld(page, name);
     });
 
     test('turns selected words into an entry, name or trigger', async ({ page }) => {
-        const name = unique('Write');
+        const name = 'Write';
         await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
         await card(page, 'Ilse Varro').locator('.wb-card-open').click();
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro');
@@ -175,6 +171,5 @@ test.describe('world arrangement', () => {
         await pane(page).locator('.wb-rels-world').click();
         await card(page, 'The back room').locator('.wb-card-open').click();
         await expect(pane(page).locator('.wb-triggers').getByLabel('“keeps”, trigger', { exact: true })).toBeVisible();
-        await deleteWorld(page, name);
     });
 });

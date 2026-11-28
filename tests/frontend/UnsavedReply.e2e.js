@@ -129,8 +129,7 @@ for (const streaming of [true, false]) {
         const mock = await startLlamaCpp();
         try {
             await testSetup.awaitST({ page });
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const avatar = await createCharacter(page, `NotSaved-${stamp}`);
+            const avatar = await createCharacter(page, 'NotSaved');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
             await page.evaluate(async (streaming) => {
@@ -164,7 +163,7 @@ for (const streaming of [true, false]) {
                 if (/^\/api\/chats\//.test(path) && (request.postData() ?? '').includes(REPLY)) pageWrites.push(path);
             });
 
-            await chatBox(page).fill(`When do we leave ${stamp}?`);
+            await chatBox(page).fill('When do we leave?');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText(REPLY, { timeout: 30000 });
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 15000 });

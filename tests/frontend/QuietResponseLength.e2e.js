@@ -8,7 +8,7 @@ test('requests the response length and leaves the setting alone', async ({ page 
     try {
         await testSetup.awaitST({ page });
         await connectLlamaCpp(page, llama.url);
-        const avatar = await createCharacter(page, `QuietLength-${Date.now()}`);
+        const avatar = await createCharacter(page, 'QuietLength');
         await openCharacter(page, avatar);
         const before = await page.evaluate(async () => (await import('/scripts/generation-params.js')).amount_gen);
         const quietLength = before + 7;
@@ -29,7 +29,7 @@ test('sets max_tokens from the quiet prompt over chat completion', async ({ page
     try {
         await testSetup.awaitST({ page });
         await connectOpenAICompat(page, mock.url);
-        const avatar = await createCharacter(page, `QuietLengthCC-${Date.now()}`);
+        const avatar = await createCharacter(page, 'QuietLengthCC');
         await openCharacter(page, avatar);
         // @ts-ignore
         const before = await page.evaluate(() => stTest.context().chatCompletionSettings.openai_max_tokens);
@@ -52,7 +52,7 @@ test('flags skipped world info and author\'s note and forces the name', async ({
     try {
         await testSetup.awaitST({ page });
         await connectLlamaCpp(page, llama.url);
-        const avatar = await createCharacter(page, `QuietSkip-${Date.now()}`);
+        const avatar = await createCharacter(page, 'QuietSkip');
         await openCharacter(page, avatar);
         const sent = page.waitForRequest(request => request.url().endsWith('/api/generation/generate'));
         await page.evaluate(async () => {

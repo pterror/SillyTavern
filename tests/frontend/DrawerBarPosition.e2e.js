@@ -70,13 +70,7 @@ test.describe('Drawer bar position', () => {
         await awaitAppReady(page);
     });
 
-    test.afterEach(async ({ page }) => {
-        await setForceMobileView(page, false);
-        await setDrawerBarPosition(page, 'top');
-    });
-
     test('places the bar at the top edge above the chat', async ({ page }) => {
-        await setDrawerBarPosition(page, 'top');
         const size = await barSize(page);
         await expectBarAtTop(page);
         const holder = await rect(page, '#top-settings-holder');
@@ -244,17 +238,6 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
         test.beforeEach(async ({ page }) => {
             await awaitAppReady(page);
             await setDrawerBarPosition(page, side);
-        });
-
-        test.afterEach(async ({ page }) => {
-            await setForceMobileView(page, false);
-            await setCharInfoFullscreen(page, false);
-            await setSettingInput(page, '#chat_width_max', 'chat_width_max', 120);
-            if (await page.locator('#lm_button_panel_pin').isChecked()) {
-                await page.locator('#lm_button_panel_pin').evaluate(el => el.click());
-            }
-            await setStackedDrawers(page, false);
-            await setDrawerBarPosition(page, 'top');
         });
 
         test(`spans the full screen height with icons centered`, async ({ page }) => {
@@ -439,11 +422,6 @@ test.describe('Drawer bar position, mobile', () => {
         await awaitAppReady(page);
     });
 
-    test.afterEach(async ({ page }) => {
-        await setDrawerBarMobilePosition(page, 'top');
-        await setDrawerBarPosition(page, 'top');
-    });
-
     test('ignores every desktop position in the mobile layout', async ({ page }) => {
         for (const [position, bodyClass] of [['bottom', 'drawerBarBottom'], ['left', 'drawerBarLeft'], ['right', 'drawerBarRight']]) {
             await setDrawerBarPosition(page, position);
@@ -453,7 +431,6 @@ test.describe('Drawer bar position, mobile', () => {
     });
 
     test('places the mobile top bar full width above drawers and panels', async ({ page }) => {
-        await setDrawerBarMobilePosition(page, 'top');
         const size = await barSize(page);
         await expectBarAtTop(page);
         for (const selector of ['#top-settings-holder', '#top-bar']) {
@@ -513,12 +490,6 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
 
     test.beforeEach(async ({ page }) => {
         await awaitAppReady(page);
-    });
-
-    test.afterEach(async ({ page }) => {
-        await setForceMobileView(page, false);
-        await setDrawerBarMobilePosition(page, 'top');
-        await setDrawerBarPosition(page, 'top');
     });
 
     test('places the mobile bottom bar with Force Mobile View', async ({ page }) => {
@@ -591,11 +562,6 @@ for (const [layout, viewport, setPosition] of /** @type {const} */ ([
 
         test.beforeEach(async ({ page }) => {
             await awaitAppReady(page);
-        });
-
-        test.afterEach(async ({ page }) => {
-            await setPwa(page, false);
-            await setPosition(page, 'top');
         });
 
         test('places the top and bottom bar and chat as in a browser tab', async ({ page }) => {
@@ -752,14 +718,7 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
         expect(await iosCssApplies(page)).toBe(true);
     });
 
-    test.afterEach(async ({ page }) => {
-        await setPwa(page, false);
-        await setForceMobileView(page, false);
-        await setDrawerBarPosition(page, 'top');
-    });
-
     test('places panels clear of the top bar as outside iOS', async ({ page }) => {
-        await setDrawerBarPosition(page, 'top');
         const onIos = await iosLayout(page, true);
         const drawers = IOS_DRAWERS.map(([, drawer]) => drawer);
         const pick = (layout, selectors) => Object.fromEntries(selectors.map(selector => [selector, layout[selector]]));
@@ -841,11 +800,6 @@ test.describe('Drawer bar position, iOS, mobile layout', () => {
     test.beforeEach(async ({ page }) => {
         await awaitAppReady(page);
         expect(await iosCssApplies(page)).toBe(true);
-    });
-
-    test.afterEach(async ({ page }) => {
-        await setDrawerBarMobilePosition(page, 'top');
-        await setDrawerBarPosition(page, 'top');
     });
 
     for (const [mobilePosition, before] of /** @type {const} */ ([['top', IOS_BEFORE.mobileTop], ['bottom', IOS_BEFORE.mobileBottom]])) {

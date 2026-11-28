@@ -7,15 +7,14 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 test('finishes a user message edit on Ctrl+Enter without regenerating', async ({ page }) => {
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     await testSetup.awaitST({ page });
-    const avatar = await createCharacter(page, `CtrlEnterEdit-${stamp}`);
+    const avatar = await createCharacter(page, 'CtrlEnterEdit');
     await openCharacter(page, avatar);
     await page.evaluate(async (text) => {
         // @ts-ignore
         await stTest.context().executeSlashCommandsWithOptions(`/send ${text}`);
-    }, `Question ${stamp}`);
-    await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText(`Question ${stamp}`);
+    }, 'Question');
+    await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Question');
     // @ts-ignore
     await expect.poll(() => page.evaluate(() => String(stTest.context().chat[1]?.node_id ?? '')), { timeout: 10000 }).toMatch(/^(?!card:).+/);
 
@@ -26,7 +25,7 @@ test('finishes a user message edit on Ctrl+Enter without regenerating', async ({
     await page.keyboard.type(' (edited)');
     await page.keyboard.press('Control+Enter');
 
-    await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText(`Question ${stamp} (edited)`);
+    await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Question (edited)');
     await page.waitForTimeout(1000);
     await expect(page.locator('.popup', { hasText: 'Regenerate Message' })).toHaveCount(0);
 });

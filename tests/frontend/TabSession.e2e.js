@@ -44,7 +44,6 @@ async function freshTab(context) {
  */
 async function moveToNewCharacter(page) {
     const { position } = await tabState(page);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     await page.evaluate(async (name) => {
         // @ts-ignore
         const context = stTest.context();
@@ -57,7 +56,7 @@ async function moveToNewCharacter(page) {
         const { getStringHash } = await import('/scripts/utils.js');
         const chose = await fetch('/api/chats/first-message/choose', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, greeting_id: 0, expected_hash: getStringHash(JSON.stringify('Hello.')) }) });
         if (!chose.ok) throw new Error(`choose failed: ${chose.status}`);
-    }, `Tab-${stamp}`);
+    }, 'Tab');
     await expect.poll(async () => (await tabState(page)).position.length).toBe(position.length + 1);
 }
 

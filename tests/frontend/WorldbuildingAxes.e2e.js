@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
-
-const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
+import { makeWorld } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -73,7 +71,7 @@ test.describe('boards and grids', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('changes a card relation by dragging it to another column', async ({ page }) => {
-        const name = unique('Board');
+        const name = 'Board';
         await page.setViewportSize({ width: 1280, height: 900 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });
         await tab(page, 'Who works where').click();
@@ -91,11 +89,10 @@ test.describe('boards and grids', () => {
         await expect(card(column(page, 'The Tidegate'), 'Harbormaster Quell')).toBeVisible();
 
         await tab(page, 'Places').click();
-        await deleteWorld(page, name);
     });
 
     test('adds, toggles and removes columns and rows from the view bar', async ({ page }) => {
-        const name = unique('Axes');
+        const name = 'Axes';
         await page.setViewportSize({ width: 1280, height: 900 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });
         const bar = pane(page).locator('.wb-vbar');
@@ -129,7 +126,5 @@ test.describe('boards and grids', () => {
         await bar.getByRole('button', { name: 'Remove works at: any' }).click();
         await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(name);
         await expect(tab(page, 'Places').locator('.wb-vdot')).toHaveCount(0);
-
-        await deleteWorld(page, name);
     });
 });

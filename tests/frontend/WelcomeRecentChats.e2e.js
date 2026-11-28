@@ -54,10 +54,9 @@ async function speak(page, avatar, text) {
 test('loads older chats a page at a time', async ({ page }) => {
     test.setTimeout(120000);
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatars = [];
     for (let i = 0; i < 5; i++) {
-        const avatar = await createCharacter(page, `Older${i}-${stamp}`);
+        const avatar = await createCharacter(page, `Older${i}`);
         avatars.push(avatar);
         await speak(page, avatar, `said ${i}`);
     }

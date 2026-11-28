@@ -17,7 +17,7 @@ test.describe('link to a missing World file with an embedded lorebook', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('links the embedded lorebook without a request', async ({ page }) => {
-        const linkName = `Embedded Link ${Date.now()}`;
+        const linkName = 'Embedded Link';
         const requestedNames = [];
         page.on('request', (request) => {
             if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ui/action') {
@@ -57,39 +57,28 @@ test.describe('link to a missing World file with an embedded lorebook', () => {
             return await response.text();
         }, linkName);
 
-        try {
-            await testSetup.awaitST({ page });
-            const link = await page.evaluate(async (avatar) => {
-                const { getCharacterWorldLink } = await import('./scripts/world-links.js');
-                const { selectCharacterByAvatar, getCurrentCharacter } = await import('./script.js');
-                await selectCharacterByAvatar(avatar);
-                return getCharacterWorldLink(getCurrentCharacter());
-            }, avatar);
+        await testSetup.awaitST({ page });
+        const link = await page.evaluate(async (avatar) => {
+            const { getCharacterWorldLink } = await import('./scripts/world-links.js');
+            const { selectCharacterByAvatar, getCurrentCharacter } = await import('./script.js');
+            await selectCharacterByAvatar(avatar);
+            return getCharacterWorldLink(getCurrentCharacter());
+        }, avatar);
 
-            expect(link).toBe('embedded');
-            await expect(page.locator('#world_button')).toHaveClass(/\bworld_set\b/);
+        expect(link).toBe('embedded');
+        await expect(page.locator('#world_button')).toHaveClass(/\bworld_set\b/);
 
-            await page.locator('#world_button').click({ modifiers: ['Shift'] });
-            const selected = page.locator('dialog[open] .character_world_info_selector option:checked');
-            await expect(selected).toHaveText(`${linkName} (Embedded Lore)`);
-            await page.keyboard.press('Escape');
-            await expect(page.locator('dialog[open] .character_world_info_selector')).toHaveCount(0);
+        await page.locator('#world_button').click({ modifiers: ['Shift'] });
+        const selected = page.locator('dialog[open] .character_world_info_selector option:checked');
+        await expect(selected).toHaveText(`${linkName} (Embedded Lore)`);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog[open] .character_world_info_selector')).toHaveCount(0);
 
-            await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-            const front = page.locator('#Worldbuilding .wb-landing');
-            await expect(front.locator('.wb-landing-meta')).toContainText('Lorebook of');
-            await expect(front.locator('.wb-landing-meta')).toContainText('Link Keeper');
-            await expect(front.locator('.wb-card').getByText('The lighthouse keeper is named Ida.')).toBeVisible();
-            expect(requestedNames).not.toContain(linkName);
-        } finally {
-            await page.evaluate(async (avatar) => {
-                const { getRequestHeaders } = await import('./script.js');
-                await fetch('/api/characters/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ avatar_url: avatar, delete_chats: true }),
-                });
-            }, avatar);
-        }
+        await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
+        const front = page.locator('#Worldbuilding .wb-landing');
+        await expect(front.locator('.wb-landing-meta')).toContainText('Lorebook of');
+        await expect(front.locator('.wb-landing-meta')).toContainText('Link Keeper');
+        await expect(front.locator('.wb-card').getByText('The lighthouse keeper is named Ida.')).toBeVisible();
+        expect(requestedNames).not.toContain(linkName);
     });
 });

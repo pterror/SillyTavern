@@ -22,8 +22,8 @@ test.describe('character editor counts', () => {
     });
 
     test('shows the card counts returned by a field save', async ({ page }) => {
-        const marker = `editor-count-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const name = `EditorCounts-${Date.now()}`;
+        const marker = 'editor-count-marker';
+        const name = 'EditorCounts';
         await page.locator('#rightNavDrawerIcon').click();
         await page.locator('#rm_button_create').click();
         await page.locator('#character_name_pole').fill(name);
@@ -43,7 +43,7 @@ test.describe('character editor counts', () => {
     });
 
     test('recounts the open card on a tokenizer change', async ({ page }) => {
-        const name = `EditorRecount-${Date.now()}`;
+        const name = 'EditorRecount';
         await page.locator('#rightNavDrawerIcon').click();
         await page.locator('#rm_button_create').click();
         await page.locator('#character_name_pole').fill(name);

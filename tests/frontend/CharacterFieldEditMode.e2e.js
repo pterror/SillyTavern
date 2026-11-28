@@ -43,8 +43,6 @@ const EDITED = FIELDS.find(f => f.id === 'description_textarea');
 
 const TABS = ['creatorNotes', 'description', 'greeting', 'mainPrompt', 'postHistoryInstructions', 'personality', 'scenario', 'characterNote', 'exampleMessages'];
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  */
@@ -77,19 +75,6 @@ async function createCharacter(page, name, values) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function deleteCharacterOnServer(page, avatar) {
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-        if (!response.ok) throw new Error(`delete failed: ${response.status}`);
-    }, avatar);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {string} name
  * @param {string[]} members
  * @returns {Promise<string>}
@@ -103,19 +88,6 @@ async function createGroup(page, name, members) {
         const data = await response.json();
         return String(data.id);
     }, { name, members });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} id
- */
-async function deleteGroupOnServer(page, id) {
-    await page.evaluate(async (id) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/groups/delete', { method: 'POST', headers, body: JSON.stringify({ id }) });
-        if (!response.ok) throw new Error(`group delete failed: ${response.status}`);
-    }, id);
 }
 
 /**
@@ -179,14 +151,11 @@ async function getAutoSaveTimeout(page) {
  * @param {import('@playwright/test').Page} page
  * @param {'auto_save_msg_edits' | 'click_to_edit'} key
  * @param {boolean} value
- * @returns {Promise<boolean>}
  */
 async function setPowerUserSetting(page, key, value) {
-    return page.evaluate(async ({ key, value }) => {
+    await page.evaluate(async ({ key, value }) => {
         const { power_user } = await import('/scripts/power-user.js');
-        const previous = power_user[key];
         power_user[key] = value;
-        return previous;
     }, { key, value });
 }
 
@@ -291,12 +260,7 @@ async function withDrawerPinned(page, body) {
     await expect(pin).not.toBeChecked();
     await togglePin();
     await expect(pin).toBeChecked();
-    try {
-        await body();
-    } finally {
-        await togglePin();
-        await expect(pin).not.toBeChecked();
-    }
+    await body();
 }
 
 /**
@@ -339,14 +303,10 @@ async function addUserMessageWithReasoning(page) {
  * @param {(avatar: string, name: string) => Promise<void>} body
  */
 async function withCharacter(page, field, value, body) {
-    const name = `FieldEdit-${stamp()}`;
+    const name = 'FieldEdit';
     const avatar = await createCharacter(page, name, { first_mes: 'Greeting', [field.key]: value });
-    try {
-        await openCharacter(page, avatar);
-        await body(avatar, name);
-    } finally {
-        await deleteCharacterOnServer(page, avatar);
-    }
+    await openCharacter(page, avatar);
+    await body(avatar, name);
 }
 
 /**
@@ -355,13 +315,9 @@ async function withCharacter(page, field, value, body) {
  * @param {(avatar: string) => Promise<void>} body
  */
 async function withEveryField(page, value, body) {
-    const avatar = await createCharacter(page, `FieldEdit-${stamp()}`, Object.fromEntries(FIELDS.map(f => [f.key, value])));
-    try {
-        await openCharacter(page, avatar);
-        await body(avatar);
-    } finally {
-        await deleteCharacterOnServer(page, avatar);
-    }
+    const avatar = await createCharacter(page, 'FieldEdit', Object.fromEntries(FIELDS.map(f => [f.key, value])));
+    await openCharacter(page, avatar);
+    await body(avatar);
 }
 
 test('loads the app without page errors', async ({ page }) => {
@@ -461,117 +417,96 @@ test.describe('character field edit mode', () => {
 
             test.describe('with auto_save_msg_edits on', () => {
                 test('saves after the debounce and stays in edit mode', async ({ page }) => {
-                    const previous = await setPowerUserSetting(page, 'auto_save_msg_edits', true);
-                    try {
-                        await withCharacter(page, field, 'original', async (avatar) => {
-                            await enterEdit(page, field);
-                            const f = fieldLocators(page, field.id);
-                            await fillField(page, f, 'autosaved');
-                            await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field), { timeout: 10000 }).toBe('autosaved');
-                            await expectEditMode(page, field);
-                            await f.cancel.click();
-                        });
-                    } finally {
-                        await setPowerUserSetting(page, 'auto_save_msg_edits', previous);
-                    }
+                    await setPowerUserSetting(page, 'auto_save_msg_edits', true);
+                    await withCharacter(page, field, 'original', async (avatar) => {
+                        await enterEdit(page, field);
+                        const f = fieldLocators(page, field.id);
+                        await fillField(page, f, 'autosaved');
+                        await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field), { timeout: 10000 }).toBe('autosaved');
+                        await expectEditMode(page, field);
+                        await f.cancel.click();
+                    });
                 });
 
                 test('confirms on Escape', async ({ page }) => {
-                    const previous = await setPowerUserSetting(page, 'auto_save_msg_edits', true);
-                    try {
-                        await withCharacter(page, field, 'original', async (avatar) => {
-                            await enterEdit(page, field);
-                            const f = fieldLocators(page, field.id);
-                            await fillField(page, f, 'confirmed by escape');
-                            await f.content.press('Escape');
-                            await expectPreviewMode(page, field);
-                            await expect(page.locator('dialog[open]')).toHaveCount(0);
-                            await page.waitForTimeout(1000);
-                            await expect(page.locator('#char-info-panel')).toHaveClass(/\bopenDrawer\b/);
-                            await expect(f.preview).toContainText('confirmed by escape');
-                            await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field)).toBe('confirmed by escape');
-                        });
-                    } finally {
-                        await setPowerUserSetting(page, 'auto_save_msg_edits', previous);
-                    }
+                    await setPowerUserSetting(page, 'auto_save_msg_edits', true);
+                    await withCharacter(page, field, 'original', async (avatar) => {
+                        await enterEdit(page, field);
+                        const f = fieldLocators(page, field.id);
+                        await fillField(page, f, 'confirmed by escape');
+                        await f.content.press('Escape');
+                        await expectPreviewMode(page, field);
+                        await expect(page.locator('dialog[open]')).toHaveCount(0);
+                        await page.waitForTimeout(1000);
+                        await expect(page.locator('#char-info-panel')).toHaveClass(/\bopenDrawer\b/);
+                        await expect(f.preview).toContainText('confirmed by escape');
+                        await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field)).toBe('confirmed by escape');
+                    });
                 });
 
                 test('keeps the autosaved value on cancel', async ({ page }) => {
-                    const previous = await setPowerUserSetting(page, 'auto_save_msg_edits', true);
-                    try {
-                        await withCharacter(page, field, 'original', async (avatar) => {
-                            await enterEdit(page, field);
-                            const f = fieldLocators(page, field.id);
-                            await fillField(page, f, 'kept');
-                            await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field), { timeout: 10000 }).toBe('kept');
-                            await f.cancel.click();
-                            await expectPreviewMode(page, field);
-                            await expect(f.textarea).toHaveValue('kept');
-                            await expect(f.preview).toContainText('kept');
-                            expect(storedValue(await fetchStoredCharacter(page, avatar), field)).toBe('kept');
-                        });
-                    } finally {
-                        await setPowerUserSetting(page, 'auto_save_msg_edits', previous);
-                    }
+                    await setPowerUserSetting(page, 'auto_save_msg_edits', true);
+                    await withCharacter(page, field, 'original', async (avatar) => {
+                        await enterEdit(page, field);
+                        const f = fieldLocators(page, field.id);
+                        await fillField(page, f, 'kept');
+                        await expect.poll(async () => storedValue(await fetchStoredCharacter(page, avatar), field), { timeout: 10000 }).toBe('kept');
+                        await f.cancel.click();
+                        await expectPreviewMode(page, field);
+                        await expect(f.textarea).toHaveValue('kept');
+                        await expect(f.preview).toContainText('kept');
+                        expect(storedValue(await fetchStoredCharacter(page, avatar), field)).toBe('kept');
+                    });
                 });
             });
 
             test.describe('while the field is in edit', () => {
                 test('blocks switching to another character', async ({ page }) => {
-                    const otherName = `FieldEditOther-${stamp()}`;
-                    const other = await createCharacter(page, otherName, {});
-                    try {
-                        await withCharacter(page, field, 'original', async (avatar) => {
-                            await enterEdit(page, field);
-                            const f = fieldLocators(page, field.id);
-                            await fillField(page, f, 'in progress');
-                            await page.evaluate(async (other) => {
-                                const { selectCharacterByAvatar } = await import('/script.js');
-                                await selectCharacterByAvatar(other);
-                            }, other);
-                            await expectBlockedByFlash(page, f);
-                            await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
-                            await expectEditMode(page, field);
-                            await expect(f.textarea).toHaveValue('in progress');
-                            await f.cancel.click();
-                        });
-                    } finally {
-                        await deleteCharacterOnServer(page, other);
-                    }
+                    const other = 'Alice.png';
+                    await withCharacter(page, field, 'original', async (avatar) => {
+                        await enterEdit(page, field);
+                        const f = fieldLocators(page, field.id);
+                        await fillField(page, f, 'in progress');
+                        await page.evaluate(async (other) => {
+                            const { selectCharacterByAvatar } = await import('/script.js');
+                            await selectCharacterByAvatar(other);
+                        }, other);
+                        await expectBlockedByFlash(page, f);
+                        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
+                        await expectEditMode(page, field);
+                        await expect(f.textarea).toHaveValue('in progress');
+                        await f.cancel.click();
+                    });
                 });
 
                 test('blocks opening a group', async ({ page }) => {
                     await withCharacter(page, field, 'original', async (avatar) => {
-                        const groupId = await createGroup(page, `FieldEditGroup-${stamp()}`, [avatar]);
-                        try {
-                            await openCharacter(page, avatar);
-                            await enterEdit(page, field);
-                            const f = fieldLocators(page, field.id);
-                            await fillField(page, f, 'in progress');
-                            const opened = await page.evaluate(async (groupId) => {
-                                const { openGroupById } = await import('/scripts/group-chats.js');
-                                return openGroupById(groupId);
-                            }, groupId);
-                            expect(opened).toBe(false);
-                            await expectBlockedByFlash(page, f);
-                            await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
-                            expect(await page.evaluate(() => {
-                                // @ts-ignore
-                                return stTest.context().groupId;
-                            })).toBeFalsy();
-                            await expectEditMode(page, field);
-                            await expect(f.textarea).toHaveValue('in progress');
-                            await f.cancel.click();
-                        } finally {
-                            await deleteGroupOnServer(page, groupId);
-                        }
+                        const groupId = await createGroup(page, 'FieldEditGroup', [avatar]);
+                        await openCharacter(page, avatar);
+                        await enterEdit(page, field);
+                        const f = fieldLocators(page, field.id);
+                        await fillField(page, f, 'in progress');
+                        const opened = await page.evaluate(async (groupId) => {
+                            const { openGroupById } = await import('/scripts/group-chats.js');
+                            return openGroupById(groupId);
+                        }, groupId);
+                        expect(opened).toBe(false);
+                        await expectBlockedByFlash(page, f);
+                        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
+                        expect(await page.evaluate(() => {
+                            // @ts-ignore
+                            return stTest.context().groupId;
+                        })).toBeFalsy();
+                        await expectEditMode(page, field);
+                        await expect(f.textarea).toHaveValue('in progress');
+                        await f.cancel.click();
                     });
                 });
 
                 test('blocks Create in create mode', async ({ page }) => {
                     await openCharacterManagementDrawer(page);
                     await page.locator('#rm_button_create').click();
-                    await page.locator('#character_name_pole').fill(`FieldEditCreate-${stamp()}`);
+                    await page.locator('#character_name_pole').fill('FieldEditCreate');
                     await enterEdit(page, field);
                     const f = fieldLocators(page, field.id);
                     await fillField(page, f, 'in progress');
@@ -752,32 +687,28 @@ test.describe('character field edit mode', () => {
                 test(`stays in the preview on a link click (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
                     await withCharacter(page, field, 'plain words\n\n[the link](https://example.invalid/page)', async () => {
                         await openInfoTab(page, field.tab);
-                        const previous = await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
-                        try {
-                            await page.evaluate(() => document.addEventListener('click', (event) => {
-                                if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
-                            }, true));
-                            const f = fieldLocators(page, field.id);
-                            const link = f.preview.locator('a[href]');
-                            await expect(link).toHaveText('the link');
+                        await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
+                        await page.evaluate(() => document.addEventListener('click', (event) => {
+                            if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
+                        }, true));
+                        const f = fieldLocators(page, field.id);
+                        const link = f.preview.locator('a[href]');
+                        await expect(link).toHaveText('the link');
 
-                            await link.click();
-                            await expectPreviewMode(page, field);
-                            await link.dblclick();
-                            await expectPreviewMode(page, field);
+                        await link.click();
+                        await expectPreviewMode(page, field);
+                        await link.dblclick();
+                        await expectPreviewMode(page, field);
 
-                            const words = f.preview.getByText('plain words');
-                            if (clickToEdit) {
-                                await words.click();
-                            } else {
-                                await words.dblclick();
-                            }
-                            await expectEditMode(page, field);
-                            await f.cancel.click();
-                            await expectPreviewMode(page, field);
-                        } finally {
-                            await setPowerUserSetting(page, 'click_to_edit', previous);
+                        const words = f.preview.getByText('plain words');
+                        if (clickToEdit) {
+                            await words.click();
+                        } else {
+                            await words.dblclick();
                         }
+                        await expectEditMode(page, field);
+                        await f.cancel.click();
+                        await expectPreviewMode(page, field);
                     });
                 });
             }
@@ -926,7 +857,7 @@ test.describe('character field edit mode', () => {
         for (const id of ['description_textarea']) {
             test(`${id}: substitutes only safe macros in the preview`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
-                const key = `pv${stamp().replace(/\D/g, '')}`;
+                const key = 'pvkey';
                 const text = `{{setvar::${key}::set}}{{incvar::${key}n}}[{{char}}] {{random::aa::bb}} {{reverse::{{random::cc::dd}}}}`;
                 await withCharacter(page, field, text, async (_avatar, name) => {
                     await openInfoTab(page, field.tab);
@@ -1104,34 +1035,30 @@ test.describe('expanded editor layer', () => {
 
     test('yields to the chat and drawers with stacked drawers on', async ({ page }) => {
         await setStackedDrawers(page, true);
-        try {
-            await withCharacter(page, description, 'original', async () => {
-                await openInfoTab(page, description.tab);
-                await fieldLocators(page, description.id).maximize.click();
-                await expect(layer(page)).toBeVisible();
-                const box = await layer(page).boundingBox();
-                const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-                await expect.poll(() => layerAt(page, center.x, center.y)).toBe('editor');
+        await withCharacter(page, description, 'original', async () => {
+            await openInfoTab(page, description.tab);
+            await fieldLocators(page, description.id).maximize.click();
+            await expect(layer(page)).toBeVisible();
+            const box = await layer(page).boundingBox();
+            const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            await expect.poll(() => layerAt(page, center.x, center.y)).toBe('editor');
 
-                await page.locator('#chatDrawerIcon').click();
-                await expect.poll(() => layerAt(page, center.x, center.y)).toBe('sheld');
+            await page.locator('#chatDrawerIcon').click();
+            await expect.poll(() => layerAt(page, center.x, center.y)).toBe('sheld');
 
-                await page.mouse.click(box.x + 5, box.y + box.height / 2);
-                await expect.poll(() => layerAt(page, center.x, center.y)).toBe('editor');
+            await page.mouse.click(box.x + 5, box.y + box.height / 2);
+            await expect.poll(() => layerAt(page, center.x, center.y)).toBe('editor');
 
-                const drawer = await page.locator('#char-info-panel').boundingBox();
-                const strip = { x: Math.max(drawer.x, box.x + box.width) + 5, y: drawer.y + drawer.height - 10 };
-                await page.mouse.click(strip.x, strip.y);
-                const overlap = { x: Math.max(drawer.x, box.x) + 5, y: strip.y };
-                await expect.poll(() => layerAt(page, overlap.x, overlap.y)).toBe('char-info-panel');
+            const drawer = await page.locator('#char-info-panel').boundingBox();
+            const strip = { x: Math.max(drawer.x, box.x + box.width) + 5, y: drawer.y + drawer.height - 10 };
+            await page.mouse.click(strip.x, strip.y);
+            const overlap = { x: Math.max(drawer.x, box.x) + 5, y: strip.y };
+            await expect.poll(() => layerAt(page, overlap.x, overlap.y)).toBe('char-info-panel');
 
-                await page.mouse.click(box.x + 5, box.y + box.height / 2);
-                await expect.poll(() => layerAt(page, overlap.x, overlap.y)).toBe('editor');
-                await layer(page).locator('.editorLayerClose').click();
-            });
-        } finally {
-            await setStackedDrawers(page, false);
-        }
+            await page.mouse.click(box.x + 5, box.y + box.height / 2);
+            await expect.poll(() => layerAt(page, overlap.x, overlap.y)).toBe('editor');
+            await layer(page).locator('.editorLayerClose').click();
+        });
     });
 
     test('opens for an .editor_maximize field and stays in sync', async ({ page }) => {
@@ -1142,19 +1069,15 @@ test.describe('expanded editor layer', () => {
             holder.innerHTML = '<i class="editor_maximize fa-solid fa-maximize" data-for="expand_test_textarea"></i><textarea id="expand_test_textarea">calm</textarea>';
             document.body.append(holder);
         });
-        try {
-            await page.locator('.editor_maximize[data-for="expand_test_textarea"]').click();
-            const editor = layer(page).locator('.expanded_editor .cm-content');
-            await expect(editor).toBeVisible();
-            await expect(page.locator('dialog[open]')).toHaveCount(0);
-            await expect(editor).toHaveText('calm');
-            await editor.fill('calm and kind');
-            await expect(page.locator('#expand_test_textarea')).toHaveValue('calm and kind');
-            await page.keyboard.press('Escape');
-            await expect(layer(page)).toHaveCount(0);
-            await expect(page.locator('#expand_test_textarea')).toBeFocused();
-        } finally {
-            await page.evaluate(() => document.getElementById('expand_test_holder')?.remove());
-        }
+        await page.locator('.editor_maximize[data-for="expand_test_textarea"]').click();
+        const editor = layer(page).locator('.expanded_editor .cm-content');
+        await expect(editor).toBeVisible();
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+        await expect(editor).toHaveText('calm');
+        await editor.fill('calm and kind');
+        await expect(page.locator('#expand_test_textarea')).toHaveValue('calm and kind');
+        await page.keyboard.press('Escape');
+        await expect(layer(page)).toHaveCount(0);
+        await expect(page.locator('#expand_test_textarea')).toBeFocused();
     });
 });

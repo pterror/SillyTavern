@@ -78,8 +78,7 @@ const WANT = {
 for (const autoParse of [true]) {
     test(`keeps a reply's reasoning across re-renders (auto-parse ${autoParse ? 'on' : 'off'})`, async ({ page }) => {
         await testSetup.awaitST({ page });
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const avatar = await createCharacter(page, `Reasoner-${stamp}`);
+        const avatar = await createCharacter(page, 'Reasoner');
         await openCharacter(page, avatar);
         await expect(page.locator('#chat .mes')).toHaveCount(1);
 

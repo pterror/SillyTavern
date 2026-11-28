@@ -62,11 +62,10 @@ async function search(page, text) {
 test('renders a tag in its style', async ({ page }) => {
     test.setTimeout(180_000);
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const name = `Tagged-${stamp}`;
-    const tagId = `looked-${stamp}`;
+    const name = 'Tagged';
+    const tagId = 'looked';
     const avatar = await createCharacter(page, name);
-    const { tag } = await api(page, '/api/tags/create', { tag: { id: tagId, name: `Rogue ${stamp}`, color: 'rgb(10, 20, 30)', color2: 'rgb(1, 2, 3)' } });
+    const { tag } = await api(page, '/api/tags/create', { tag: { id: tagId, name: 'Rogue', color: 'rgb(10, 20, 30)', color2: 'rgb(1, 2, 3)' } });
     expect(tag.thing).toMatch(/^\d+$/);
     expect(tag).not.toHaveProperty('color');
     await api(page, '/api/tags/assign', { id: avatar, tagId });
@@ -78,7 +77,7 @@ test('renders a tag in its style', async ({ page }) => {
     });
     await search(page, name);
     const chip = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"] .tags .tag[id="${tagId}"]`);
-    await expect(chip).toHaveText(`Rogue ${stamp}`);
+    await expect(chip).toHaveText('Rogue');
     await expect(chip).toHaveClass(new RegExp(`(^| )named named-name name-style-${tag.thing}( |$)`));
     await expect(chip).toHaveAttribute('data-thing', tag.thing);
     await expect(chip.locator('.named')).toHaveCount(0);
@@ -86,7 +85,7 @@ test('renders a tag in its style', async ({ page }) => {
     await expect.poll(() => styleOf(chip, 'background-color')).toBe('rgb(10, 20, 30)');
 
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_search').fill(`Rogue ${stamp}`);
+    await page.locator('#tag_view_search').fill('Rogue');
     const row = page.locator(`#tag_view_list .tag_view_item[id="${tagId}"]`);
     const rowName = row.locator('.tag_view_name');
     await expect(rowName).toHaveClass(new RegExp(`(^| )name-style-${tag.thing}( |$)`));
@@ -94,7 +93,7 @@ test('renders a tag in its style', async ({ page }) => {
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
     await row.locator('.tag_view_name_style').click();
     const screen = page.locator('.name-style-screen');
-    await expect(screen.locator('.name-style-back')).toHaveText(`Rogue ${stamp}`);
+    await expect(screen.locator('.name-style-back')).toHaveText('Rogue');
 
     await screen.locator('.name-style-sth-selected').click();
     await expect(screen.locator('.name-style-sth-selected')).toHaveAttribute('aria-checked', 'true');
@@ -113,7 +112,7 @@ test('renders a tag in its style', async ({ page }) => {
 test('renders a group name in its style in the list row', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
-    const name = `Party-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const name = 'Styled Party';
     const group = await api(page, '/api/groups/create', { name, members: [] });
     expect(group.thing).toMatch(/^\d+$/);
 

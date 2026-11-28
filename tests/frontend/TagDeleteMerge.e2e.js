@@ -174,12 +174,11 @@ test.describe('tag deletion in the tag manager', () => {
     test.setTimeout(180000);
 
     test('sends the merge target and applies it to unloaded cards', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const deleted = await createTag(setup, `deleted-${stamp}`);
-            const target = await createTag(setup, `target-${stamp}`);
-            const loadedCard = await createCharacter(setup, `TagDeleteMergeLoaded-${stamp}`);
-            const hiddenCard = await createCharacter(setup, `TagDeleteMergeHidden-${stamp}`);
+            const deleted = await createTag(setup, 'deleted');
+            const target = await createTag(setup, 'target');
+            const loadedCard = await createCharacter(setup, 'TagDeleteMergeLoaded');
+            const hiddenCard = await createCharacter(setup, 'TagDeleteMergeHidden');
             await api(setup, '/api/tags/assign', { id: loadedCard, tagId: deleted });
             await api(setup, '/api/tags/assign', { id: hiddenCard, tagId: deleted });
             return { deleted, target, loadedCard, hiddenCard };
@@ -211,7 +210,7 @@ test.describe('tag deletion in the tag manager', () => {
 
         expect(paths.filter(p => p === '/api/tags/delete')).toHaveLength(1);
         expect(paths.filter(p => /\/(assign|unassign|assign-many|edit|create)$/.test(p))).toEqual([]);
-        await expect(page.locator('.toast-success', { hasText: `'deleted-${stamp}' deleted and merged into 'target-${stamp}'.` })).toBeVisible();
+        await expect(page.locator('.toast-success', { hasText: '\'deleted\' deleted and merged into \'target\'.' })).toBeVisible();
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${fixture.deleted}"]`)).toHaveCount(0);
         expect(await pageTagDefinitionIds(page)).not.toContain(fixture.deleted);
         expect(await pageTagIds(page, fixture.loadedCard)).toEqual([fixture.target]);
@@ -219,10 +218,9 @@ test.describe('tag deletion in the tag manager', () => {
     });
 
     test('sends mergeInto null without a merge target', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const deleted = await createTag(setup, `nomerge-${stamp}`);
-            const card = await createCharacter(setup, `TagDeleteNoMerge-${stamp}`);
+            const deleted = await createTag(setup, 'nomerge');
+            const card = await createCharacter(setup, 'TagDeleteNoMerge');
             await api(setup, '/api/tags/assign', { id: card, tagId: deleted });
             return { deleted, card };
         });
@@ -234,16 +232,15 @@ test.describe('tag deletion in the tag manager', () => {
 
         expect(body).toEqual({ id: fixture.deleted, mergeInto: null });
         expect(await api(page, '/api/tags/for', { ids: [fixture.card] })).toEqual({ [fixture.card]: [] });
-        await expect(page.locator('.toast-success', { hasText: `'nomerge-${stamp}' deleted.` })).toBeVisible();
+        await expect(page.locator('.toast-success', { hasText: '\'nomerge\' deleted.' })).toBeVisible();
         expect(await pageTagIds(page, fixture.card)).toEqual([]);
     });
 
     test('warns and deletes nothing when the merge target was deleted', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const kept = await createTag(setup, `kept-${stamp}`);
-            const gone = await createTag(setup, `gone-${stamp}`);
-            const card = await createCharacter(setup, `TagDeleteRefused-${stamp}`);
+            const kept = await createTag(setup, 'kept');
+            const gone = await createTag(setup, 'gone');
+            const card = await createCharacter(setup, 'TagDeleteRefused');
             await api(setup, '/api/tags/assign', { id: card, tagId: kept });
             return { kept, gone, card };
         });
@@ -257,7 +254,7 @@ test.describe('tag deletion in the tag manager', () => {
         await confirmDelete(page, popup);
 
         await expect(page.locator('.toast-warning', {
-            hasText: new RegExp(`'kept-${stamp}' was not deleted: 'gone-${stamp}', the tag to merge it into, (was deleted|no longer exists)\\.`),
+            hasText: new RegExp('\'kept\' was not deleted: \'gone\', the tag to merge it into, (was deleted|no longer exists)\\.'),
         })).toBeVisible();
         await expect(page.locator('.toast-success')).toHaveCount(0);
         expect(await api(page, '/api/tags/for', { ids: [fixture.card] })).toEqual({ [fixture.card]: [fixture.kept] });
@@ -273,12 +270,11 @@ test.describe('tag deletion in the tag manager', () => {
     });
 
     test('names the final tag when the merge target was merged meanwhile', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const deleted = await createTag(setup, `moved-${stamp}`);
-            const picked = await createTag(setup, `picked-${stamp}`);
-            const final = await createTag(setup, `final-${stamp}`);
-            const card = await createCharacter(setup, `TagDeleteFollowed-${stamp}`);
+            const deleted = await createTag(setup, 'moved');
+            const picked = await createTag(setup, 'picked');
+            const final = await createTag(setup, 'final');
+            const card = await createCharacter(setup, 'TagDeleteFollowed');
             await api(setup, '/api/tags/assign', { id: card, tagId: deleted });
             return { deleted, picked, final, card };
         });
@@ -294,17 +290,16 @@ test.describe('tag deletion in the tag manager', () => {
         expect(body).toEqual({ id: fixture.deleted, mergeInto: fixture.picked });
 
         await expect(page.locator('.toast-success', {
-            hasText: `'moved-${stamp}' deleted and merged into 'final-${stamp}'. 'picked-${stamp}' had itself been merged into 'final-${stamp}'.`,
+            hasText: '\'moved\' deleted and merged into \'final\'. \'picked\' had itself been merged into \'final\'.',
         })).toBeVisible();
         expect(await api(page, '/api/tags/for', { ids: [fixture.card] })).toEqual({ [fixture.card]: [fixture.final] });
         expect(await pageTagIds(page, fixture.card)).toEqual([fixture.final]);
     });
 
     test('keeps the tag and shows an error when the delete fails', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const kept = await createTag(setup, `failing-${stamp}`);
-            const card = await createCharacter(setup, `TagDeleteFailed-${stamp}`);
+            const kept = await createTag(setup, 'failing');
+            const card = await createCharacter(setup, 'TagDeleteFailed');
             await api(setup, '/api/tags/assign', { id: card, tagId: kept });
             return { kept, card };
         });
@@ -315,7 +310,7 @@ test.describe('tag deletion in the tag manager', () => {
         await page.route('**/api/tags/delete', route => route.fulfill({ status: 500, body: '{}' }));
         const { paths } = await deleteFromTagManager(page, fixture.kept, null);
 
-        await expect(page.locator('.toast-error', { hasText: `'failing-${stamp}' could not be deleted.` })).toBeVisible();
+        await expect(page.locator('.toast-error', { hasText: '\'failing\' could not be deleted.' })).toBeVisible();
         await expect(page.locator('.toast-success')).toHaveCount(0);
         expect(paths).toEqual(['/api/tags/delete']);
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${fixture.kept}"]`)).toHaveCount(1);
@@ -325,11 +320,10 @@ test.describe('tag deletion in the tag manager', () => {
     });
 
     test('moves a filter on the deleted tag to the merge target', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const deleted = await createTag(setup, `filtered-${stamp}`);
-            const target = await createTag(setup, `heir-${stamp}`);
-            const card = await createCharacter(setup, `TagDeleteFilter-${stamp}`);
+            const deleted = await createTag(setup, 'filtered');
+            const target = await createTag(setup, 'heir');
+            const card = await createCharacter(setup, 'TagDeleteFilter');
             await api(setup, '/api/tags/assign', { id: card, tagId: deleted });
             return { deleted, target, card };
         });
@@ -345,7 +339,7 @@ test.describe('tag deletion in the tag manager', () => {
         await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
         await deleteFromTagManager(page, fixture.deleted, fixture.target);
 
-        await expect(page.locator('.toast-success', { hasText: `The filter on it now filters by 'heir-${stamp}'.` })).toBeVisible();
+        await expect(page.locator('.toast-success', { hasText: 'The filter on it now filters by \'heir\'.' })).toBeVisible();
         await expect(filterBar.locator(`.tag[id="${fixture.target}"].selected`)).toBeAttached();
         await expect(filterBar.locator(`.tag[id="${fixture.deleted}"]`)).toHaveCount(0);
         const stored = await page.evaluate(({ deleted, target }) => {
@@ -355,7 +349,7 @@ test.describe('tag deletion in the tag manager', () => {
         expect(stored).toEqual({ deleted: null, target: 'SELECTED' });
     });
     test('does not delete on Enter in merge search', async ({ browser, page }) => {
-        const id = await withSetupPage(browser, setup => createTag(setup, `cancel-${Date.now()}`));
+        const id = await withSetupPage(browser, setup => createTag(setup, 'cancel'));
         await loadApp(page);
         await openCharacterManagementDrawer(page);
         await page.locator('.rm_tag_filter .manageTags:visible').first().click();

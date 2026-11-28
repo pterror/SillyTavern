@@ -76,7 +76,6 @@ test('fetches itemization only when the Prompt view opens', async ({ page }) => 
     try {
         await testSetup.awaitST({ page });
         await openCharacterManagementDrawer(page);
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await page.evaluate(async (name) => {
             // @ts-ignore
             const context = stTest.context();
@@ -89,10 +88,10 @@ test('fetches itemization only when the Prompt view opens', async ({ page }) => 
             const { selectCharacterByAvatar } = await import('/script.js');
             await selectCharacterByAvatar(avatar);
             return avatar;
-        }, `Itemized-${stamp}`);
+        }, 'Itemized');
         await connectLlamaCpp(page, mock.url);
         await page.waitForTimeout(2500);
-        for (const [question, reply] of [[`First question ${stamp}`, 2], [`Second question ${stamp}`, 4]]) {
+        for (const [question, reply] of [['First question', 2], ['Second question', 4]]) {
             await chatBox(page).fill(question);
             await page.locator('#send_but').click();
             await expect(page.locator(`#chat .mes[mesid="${reply}"] .mes_text`)).toContainText(REPLY, { timeout: 30000 });

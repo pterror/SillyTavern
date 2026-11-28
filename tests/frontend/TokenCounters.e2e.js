@@ -122,8 +122,7 @@ async function expectCountersShowChat(page, length) {
 
 test('takes message token counts from the opened chat', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Counters-${stamp}`);
+    const avatar = await createCharacter(page, 'Counters');
     await saveCounterSettings(page, { enabled: true });
     await openCharacter(page, avatar);
     await expect(page.locator('#chat .mes')).toHaveCount(1);
@@ -139,8 +138,7 @@ test('takes message token counts from the opened chat', async ({ page }) => {
 
 test('shows the new count of an edited message without a count request', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Edit counts-${stamp}`);
+    const avatar = await createCharacter(page, 'Edit counts');
     await saveCounterSettings(page, { enabled: true });
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);
@@ -162,8 +160,7 @@ test('shows the new count of an edited message without a count request', async (
 
 test('recounts visible messages in the tokenizer change response', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Tokenizer counts-${stamp}`);
+    const avatar = await createCharacter(page, 'Tokenizer counts');
     await saveCounterSettings(page, { enabled: true, tokenizer: 0 });
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);
@@ -187,9 +184,7 @@ test('recounts visible messages in the tokenizer change response', async ({ page
 
 test('shows visible message counts in the response to enabling the counter', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Toggle counts-${stamp}`);
-    await saveCounterSettings(page, { enabled: false });
+    const avatar = await createCharacter(page, 'Toggle counts');
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);
     await reopenChat(page);
@@ -209,8 +204,7 @@ test('shows visible message counts in the response to enabling the counter', asy
 
 test('shows the count of a swipe without a count request', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Swipe counts-${stamp}`);
+    const avatar = await createCharacter(page, 'Swipe counts');
     await saveCounterSettings(page, { enabled: true });
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);

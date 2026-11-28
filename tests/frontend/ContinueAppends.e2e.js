@@ -23,7 +23,7 @@ async function chatEndingInPartial(page, streaming) {
     const replies = [PARTIAL, CONTINUATION];
     const mock = await startLlamaCpp({ reply: n => replies[n - 1] ?? '', pieceDelayMs: streaming ? 150 : 0 });
     await testSetup.awaitST({ page });
-    const avatar = await createCharacter(page, `Continue-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+    const avatar = await createCharacter(page, 'Continue');
     await openCharacter(page, avatar);
     await connectLlamaCpp(page, mock.url);
     await page.evaluate(async (streaming) => {

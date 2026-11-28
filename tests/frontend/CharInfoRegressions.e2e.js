@@ -5,15 +5,13 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string[]} greetings
  * @param {string} [name]
  * @returns {Promise<string>}
  */
-async function createAndOpen(page, greetings, name = `CharInfo-${stamp()}`) {
+async function createAndOpen(page, greetings, name = 'CharInfo') {
     const avatar = await page.evaluate(async ({ name, greetings }) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders({ omitContentType: true });

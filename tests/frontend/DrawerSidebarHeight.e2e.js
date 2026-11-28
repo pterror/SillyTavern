@@ -28,10 +28,6 @@ test.describe('sidebar drawer height', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test.afterEach(async ({ page }) => {
-        await setDrawerBarPosition(page, 'top');
-    });
-
     test('fills the height with the drawer bar at every position', async ({ page }) => {
         for (const position of ['top', 'bottom', 'left', 'right']) {
             await setDrawerBarPosition(page, position);

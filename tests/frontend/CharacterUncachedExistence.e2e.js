@@ -58,7 +58,7 @@ test.describe('unloaded characters', () => {
     });
 
     test('deletes an unloaded character through deleteCharacter', async ({ page }) => {
-        const avatar = await createUncachedCharacter(page, `DeleteUncached ${Date.now()}`);
+        const avatar = await createUncachedCharacter(page, 'DeleteUncached');
         expect(await existsOnServer(page, avatar)).toBe(true);
 
         const deleted = await page.evaluate(async (avatar) => {
@@ -72,7 +72,7 @@ test.describe('unloaded characters', () => {
     });
 
     test('deletes nothing through deleteCharacter when lookup fails', async ({ page }) => {
-        const avatar = await createUncachedCharacter(page, `DeleteLookupFails ${Date.now()}`);
+        const avatar = await createUncachedCharacter(page, 'DeleteLookupFails');
         await page.route('**/api/characters/query', route => route.fulfill({ status: 500 }));
 
         const toast = expect(page.locator('.toast-error', { hasText: 'Nothing was deleted' })).toBeVisible();

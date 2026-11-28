@@ -48,7 +48,7 @@ test('creates new groups with data-backed settings and join templates', async ({
     await testSetup.awaitST({ page });
     await page.evaluate(async () => (await import('/scripts/group-chats.js')).select_group_chats(null, false));
     await showEditor(page);
-    const name = `Draft solid group ${Date.now()}`;
+    const name = 'Draft solid group';
     await page.locator('#rm_group_chat_name').fill(name);
     await expect(page.locator('#rm_group_submit')).toBeDisabled();
     await page.locator('#rm_group_generation_mode').click();
@@ -92,7 +92,7 @@ test('keeps missing members until removal succeeds', async ({ page }) => {
 test('saves draft tags with the new group independent of the open group', async ({ page }) => {
     await testSetup.awaitST({ page });
     const original = await createAndOpen(page);
-    const tag = `group-draft-${Date.now()}`;
+    const tag = 'group-draft';
     await page.evaluate(async tag => {
         await fetch('/api/tags/create', { method: 'POST', headers: window['stTest'].context().getRequestHeaders(), body: JSON.stringify({ tag: { id: tag, name: tag, folder_type: 'NONE' } }) });
         (await import('/scripts/group-chats.js')).select_group_chats(null, false);
@@ -127,7 +127,7 @@ test('ignores a late tag lookup from another editor session', async ({ page }) =
     const id = await createAndOpen(page);
     await page.evaluate(async () => (await import('/scripts/group-chats.js')).select_group_chats(null, false));
     await showEditor(page);
-    const tag = `Late group tag ${Date.now()}`;
+    const tag = 'Late group tag';
     await page.locator('#groupTagInput').fill(tag);
     await expect(page.getByRole('option', { name: tag, exact: true })).toBeVisible();
     let release;
@@ -147,7 +147,7 @@ test('ignores a late tag lookup from another editor session', async ({ page }) =
 
 test('keeps lore and media preferences after reload with live world names', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const name = `Group lore ${Date.now()}`;
+    const name = 'Group lore';
     await makeWorld(page, name);
     const id = await createAndOpen(page);
     await showEditor(page);

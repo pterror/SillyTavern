@@ -105,7 +105,7 @@ test.describe('unloaded character readers', () => {
     });
 
     test('opens an unloaded character with /go', async ({ page }) => {
-        const name = `GoUncached ${Date.now()}`;
+        const name = 'GoUncached';
         const avatar = await createUncachedCharacter(page, name);
 
         expect(await run(page, `/go ${name}`)).toBe(name);
@@ -113,7 +113,7 @@ test.describe('unloaded character readers', () => {
     });
 
     test('selects the new character with /char-create select=true', async ({ page }) => {
-        const name = `CreateSelect ${Date.now()}`;
+        const name = 'CreateSelect';
         const avatar = await run(page, `/char-create name="${name}" select=true`);
 
         expect(avatar).toBeTruthy();
@@ -121,7 +121,7 @@ test.describe('unloaded character readers', () => {
     });
 
     test('keeps and opens an unloaded welcome page assistant', async ({ page }) => {
-        const avatar = await createUncachedCharacter(page, `Assistant ${Date.now()}`);
+        const avatar = await createUncachedCharacter(page, 'Assistant');
         const kept = await page.evaluate(async (avatar) => {
             const { accountStorage } = await import('./scripts/util/AccountStorage.js');
             const { getPermanentAssistantAvatar } = await import('./scripts/welcome-screen.js');
@@ -137,8 +137,8 @@ test.describe('unloaded character readers', () => {
     });
 
     test('unloads a character once another opens', async ({ page }) => {
-        const first = await createUncachedCharacter(page, `ReleaseFirst ${Date.now()}`);
-        const second = await createUncachedCharacter(page, `ReleaseSecond ${Date.now()}`);
+        const first = await createUncachedCharacter(page, 'ReleaseFirst');
+        const second = await createUncachedCharacter(page, 'ReleaseSecond');
         const open = (avatar) => page.evaluate(async (avatar) => (await import('./script.js')).selectCharacterByAvatar(avatar), avatar);
 
         await open(first);
@@ -152,10 +152,10 @@ test.describe('unloaded character readers', () => {
     });
 
     test('renders an unloaded member in a group avatar', async ({ page }) => {
-        const avatar = await createUncachedCharacter(page, `GroupMember ${Date.now()}`);
+        const avatar = await createUncachedCharacter(page, 'GroupMember');
         const { sources, thumbnail } = await page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('./script.js');
-            const response = await fetch('/api/groups/create', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: `Collage ${Date.now()}`, members: [avatar] }) });
+            const response = await fetch('/api/groups/create', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Collage', members: [avatar] }) });
             if (!response.ok) throw new Error(`group create failed: ${response.status}`);
             const group = await response.json();
             const { getGroupAvatar } = await import('./scripts/group-chats.js');
@@ -168,7 +168,7 @@ test.describe('unloaded character readers', () => {
     });
 
     test('loads the full card of a character opened with /go', async ({ page }) => {
-        const name = `GoWhole ${Date.now()}`;
+        const name = 'GoWhole';
         const avatar = await createUncachedCharacter(page, name);
         await shallowRowReads(page);
 
@@ -179,14 +179,13 @@ test.describe('unloaded character readers', () => {
     });
 
     test('loads full member cards when a group opens', async ({ page }) => {
-        const stamp = Date.now();
-        const first = await createUncachedCharacter(page, `WholeMemberA ${stamp}`);
-        const second = await createUncachedCharacter(page, `WholeMemberB ${stamp}`);
+        const first = await createUncachedCharacter(page, 'WholeMemberA');
+        const second = await createUncachedCharacter(page, 'WholeMemberB');
         await page.unroute('**/api/characters/changes');
         await shallowRowReads(page);
         await page.evaluate(async (members) => {
             const ctx = window['stTest'].context();
-            const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: `Whole ${Date.now()}`, members }) });
+            const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: 'Whole', members }) });
             if (!response.ok) throw new Error(`group create failed: ${response.status}`);
             const id = String((await response.json()).id);
             const { openGroupById, cacheOpenGroupMembers } = await import('./scripts/group-chats.js');
@@ -194,8 +193,8 @@ test.describe('unloaded character readers', () => {
             await cacheOpenGroupMembers();
         }, [first, second]);
 
-        expect(await cachedCharacter(page, first)).toEqual({ shallow: false, description: `Description of WholeMemberA ${stamp}.` });
-        expect(await cachedCharacter(page, second)).toEqual({ shallow: false, description: `Description of WholeMemberB ${stamp}.` });
+        expect(await cachedCharacter(page, first)).toEqual({ shallow: false, description: 'Description of WholeMemberA.' });
+        expect(await cachedCharacter(page, second)).toEqual({ shallow: false, description: 'Description of WholeMemberB.' });
         expect(await page.evaluate(() => window['__cachedShallow'])).toEqual([]);
     });
 });

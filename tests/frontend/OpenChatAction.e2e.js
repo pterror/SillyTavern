@@ -50,8 +50,7 @@ async function requestsDuring(page, run) {
 test('opens a character in one request with no extra writes', async ({ page }) => {
     await testSetup.awaitST({ page });
     await openCharacterManagementDrawer(page);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Open-${stamp}`, 'Welcome in.');
+    const avatar = await createCharacter(page, 'Open', 'Welcome in.');
 
     await page.evaluate(async () => {
         // @ts-ignore
@@ -73,6 +72,6 @@ test('opens a character in one request with no extra writes', async ({ page }) =
         const parsed = typeof settings.settings === 'string' ? JSON.parse(settings.settings) : settings.settings;
         return { chat: context.characters.find(c => c.avatar === avatar)?.chat ?? null, current: context.getCurrentChatId(), active: parsed.active_character };
     }, avatar);
-    expect(state).toEqual({ chat: expect.stringMatching(new RegExp(`^Open-${stamp} - \\d{4}-\\d{2}-\\d{2}@\\d{2}h\\d{2}m\\d{2}s\\d{3}ms$`)), current: state.chat, active: avatar });
+    expect(state).toEqual({ chat: expect.stringMatching(/^Open - \d{4}-\d{2}-\d{2}@\d{2}h\d{2}m\d{2}s\d{3}ms$/), current: state.chat, active: avatar });
 });
 

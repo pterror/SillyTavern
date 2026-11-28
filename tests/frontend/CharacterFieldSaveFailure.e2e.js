@@ -7,7 +7,7 @@ import { testSetup, openInfoTab } from './frontent-test-utils.js';
  * @returns {Promise<{ avatar: string, name: string }>}
  */
 async function createAndOpen(page, values) {
-    const name = `SaveFailure-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const name = 'SaveFailure';
     const avatar = await page.evaluate(async ({ name, values }) => {
         // @ts-ignore
         const ctx = stTest.context();

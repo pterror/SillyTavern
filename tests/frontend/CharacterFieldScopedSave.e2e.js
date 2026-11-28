@@ -60,107 +60,85 @@ async function createAndOpenCharacter(page, name) {
     return avatar;
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- */
-async function deleteOpenCharacter(page) {
-    await page.locator('#delete_button').click();
-    const confirmButton = page.locator('.popup-button-ok');
-    await confirmButton.first().waitFor({ state: 'visible', timeout: 5000 });
-    await confirmButton.first().click();
-}
-
 test.describe('field-scoped character saves', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('sends only the edited field', async ({ page }) => {
-        const avatar = await createAndOpenCharacter(page, `FieldScopedSave-${Date.now()}`);
-        try {
-            const mergeBodies = recordMergeRequests(page);
+        const avatar = await createAndOpenCharacter(page, 'FieldScopedSave');
+        const mergeBodies = recordMergeRequests(page);
 
-            await setUnsavedInput(page, '#scenario_pole', 'UNSAVED SCENARIO');
-            await setUnsavedInput(page, '#personality_textarea', 'UNSAVED PERSONALITY');
-            await openInfoTab(page, 'description');
-            await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-            await fillCardField(page, 'description_textarea', 'saved description');
-            await page.locator('.field_edit_done[data-for="description_textarea"]').click();
+        await setUnsavedInput(page, '#scenario_pole', 'UNSAVED SCENARIO');
+        await setUnsavedInput(page, '#personality_textarea', 'UNSAVED PERSONALITY');
+        await openInfoTab(page, 'description');
+        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
+        await fillCardField(page, 'description_textarea', 'saved description');
+        await page.locator('.field_edit_done[data-for="description_textarea"]').click();
 
-            await expect.poll(() => mergeBodies.length, { timeout: 10000 }).toBe(1);
-            await expect.poll(async () => (await fetchStoredCharacter(page, avatar)).data.description).toBe('saved description');
+        await expect.poll(() => mergeBodies.length, { timeout: 10000 }).toBe(1);
+        await expect.poll(async () => (await fetchStoredCharacter(page, avatar)).data.description).toBe('saved description');
 
-            const fields = { ...mergeBodies[0] };
-            delete fields.displayed_macros;
-            expect(fields).toEqual({
-                avatar,
-                description: 'saved description',
-                data: { description: 'saved description' },
-                _loadedFieldHashes: { 'data.description': expect.any(Number) },
-            });
+        const fields = { ...mergeBodies[0] };
+        delete fields.displayed_macros;
+        expect(fields).toEqual({
+            avatar,
+            description: 'saved description',
+            data: { description: 'saved description' },
+            _loadedFieldHashes: { 'data.description': expect.any(Number) },
+        });
 
-            const stored = await fetchStoredCharacter(page, avatar);
-            expect(stored.data.scenario).toBe('');
-            expect(stored.data.personality).toBe('');
-        } finally {
-            await deleteOpenCharacter(page);
-        }
+        const stored = await fetchStoredCharacter(page, avatar);
+        expect(stored.data.scenario).toBe('');
+        expect(stored.data.personality).toBe('');
     });
 
     test('saves two fields edited in one debounce window separately', async ({ page }) => {
-        const avatar = await createAndOpenCharacter(page, `FieldScopedSaveTwo-${Date.now()}`);
-        try {
-            const mergeBodies = recordMergeRequests(page);
+        const avatar = await createAndOpenCharacter(page, 'FieldScopedSaveTwo');
+        const mergeBodies = recordMergeRequests(page);
 
-            await openInfoTab(page, 'description');
-            await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-            await fillCardField(page, 'description_textarea', 'first field');
-            await page.locator('.field_edit_done[data-for="description_textarea"]').click();
-            await openInfoTab(page, 'personality');
-            await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
-            await fillCardField(page, 'personality_textarea', 'second field');
-            await page.locator('.field_edit_done[data-for="personality_textarea"]').click();
+        await openInfoTab(page, 'description');
+        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
+        await fillCardField(page, 'description_textarea', 'first field');
+        await page.locator('.field_edit_done[data-for="description_textarea"]').click();
+        await openInfoTab(page, 'personality');
+        await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
+        await fillCardField(page, 'personality_textarea', 'second field');
+        await page.locator('.field_edit_done[data-for="personality_textarea"]').click();
 
-            await expect.poll(() => mergeBodies.length, { timeout: 10000 }).toBe(2);
-            const sentFields = mergeBodies.map(body => Object.keys(body.data));
-            expect(sentFields).toEqual(expect.arrayContaining([['description'], ['personality']]));
-            for (const body of mergeBodies) {
-                expect(Object.keys(body._loadedFieldHashes)).toHaveLength(1);
-            }
-
-            await expect.poll(async () => {
-                const stored = await fetchStoredCharacter(page, avatar);
-                return [stored.data.description, stored.data.personality];
-            }).toEqual(['first field', 'second field']);
-        } finally {
-            await deleteOpenCharacter(page);
+        await expect.poll(() => mergeBodies.length, { timeout: 10000 }).toBe(2);
+        const sentFields = mergeBodies.map(body => Object.keys(body.data));
+        expect(sentFields).toEqual(expect.arrayContaining([['description'], ['personality']]));
+        for (const body of mergeBodies) {
+            expect(Object.keys(body._loadedFieldHashes)).toHaveLength(1);
         }
+
+        await expect.poll(async () => {
+            const stored = await fetchStoredCharacter(page, avatar);
+            return [stored.data.description, stored.data.personality];
+        }).toEqual(['first field', 'second field']);
     });
 
     test('saves only the given field through the field save callable', async ({ page }) => {
-        const avatar = await createAndOpenCharacter(page, `FieldScopedSaveCallable-${Date.now()}`);
-        try {
-            const mergeBodies = recordMergeRequests(page);
-            await setUnsavedInput(page, '#system_prompt_textarea', 'text in the textarea');
-            await setUnsavedInput(page, '#description_textarea', 'UNSAVED DESCRIPTION');
+        const avatar = await createAndOpenCharacter(page, 'FieldScopedSaveCallable');
+        const mergeBodies = recordMergeRequests(page);
+        await setUnsavedInput(page, '#system_prompt_textarea', 'text in the textarea');
+        await setUnsavedInput(page, '#description_textarea', 'UNSAVED DESCRIPTION');
 
-            const saved = await page.evaluate(async () => {
-                const script = await import('/script.js');
-                return script.saveSystemPromptField('confirmed value');
-            });
-            expect(saved).toBe(true);
+        const saved = await page.evaluate(async () => {
+            const script = await import('/script.js');
+            return script.saveSystemPromptField('confirmed value');
+        });
+        expect(saved).toBe(true);
 
-            expect(mergeBodies).toHaveLength(1);
-            expect(mergeBodies[0].data).toEqual({ system_prompt: 'confirmed value' });
+        expect(mergeBodies).toHaveLength(1);
+        expect(mergeBodies[0].data).toEqual({ system_prompt: 'confirmed value' });
 
-            const stored = await fetchStoredCharacter(page, avatar);
-            expect(stored.data.system_prompt).toBe('confirmed value');
-            expect(stored.data.description).toBe('');
-        } finally {
-            await deleteOpenCharacter(page);
-        }
+        const stored = await fetchStoredCharacter(page, avatar);
+        expect(stored.data.system_prompt).toBe('confirmed value');
+        expect(stored.data.description).toBe('');
     });
 
     test('creates the character from confirmed values only', async ({ page }) => {
-        const name = `FieldScopedCreate-${Date.now()}`;
+        const name = 'FieldScopedCreate';
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
         await page.locator('#character_name_pole').fill(name);
@@ -176,13 +154,9 @@ test.describe('field-scoped character saves', () => {
 
         await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
         await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
-        try {
-            const stored = await fetchStoredCharacter(page, avatar);
-            expect(stored.data.name).toBe(name);
-            expect(stored.data.description).toBe('typed description');
-            expect(stored.data.personality).toBe('');
-        } finally {
-            await deleteOpenCharacter(page);
-        }
+        const stored = await fetchStoredCharacter(page, avatar);
+        expect(stored.data.name).toBe(name);
+        expect(stored.data.description).toBe('typed description');
+        expect(stored.data.personality).toBe('');
     });
 });

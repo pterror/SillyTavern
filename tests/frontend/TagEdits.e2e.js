@@ -176,7 +176,7 @@ test.describe('tag edits', () => {
     });
 
     test('keeps a failed rename marked across a reload', async ({ browser, page }) => {
-        const id = `edit-rename-failed-${Date.now()}`;
+        const id = 'edit-rename-failed';
         await createTags(browser, [{ id }]);
         await loadApp(page);
         await openTagManagement(page);
@@ -210,7 +210,7 @@ test.describe('tag edits', () => {
     });
 
     test('reverts and reports a failed folder type change', async ({ browser, page }) => {
-        const id = `edit-folder-${Date.now()}`;
+        const id = 'edit-folder';
         await createTags(browser, [{ id }]);
         await loadApp(page);
         await openTagManagement(page);
@@ -234,16 +234,15 @@ test.describe('tag edits', () => {
     });
 
     test('reverts a failed tag assignment or removal', async ({ browser, page }) => {
-        const stamp = Date.now();
-        const id = `edit-assign-${stamp}`;
+        const id = 'edit-assign';
         await createTags(browser, [{ id }]);
         await loadApp(page);
-        const avatar = await openNewCharacter(page, `TagEditsShowServerState-${stamp}`);
+        const avatar = await openNewCharacter(page, 'TagEditsShowServerState');
         const pill = page.locator(`#tagList .tag[id="${id}"]`);
 
         await page.route('**/api/tags/assign', route => route.fulfill(FAIL));
         await pickInTagInput(page, id);
-        await expect(page.locator('.toast-error', { hasText: `'${id}' was not added to TagEditsShowServerState-${stamp}` })).toBeVisible();
+        await expect(page.locator('.toast-error', { hasText: `'${id}' was not added to TagEditsShowServerState` })).toBeVisible();
         await expect(pill).toHaveCount(0);
         expect(await pageCharacterTagIds(page, avatar)).toEqual([]);
         await page.unroute('**/api/tags/assign');
@@ -260,7 +259,7 @@ test.describe('tag edits', () => {
         await expect(page.locator('.st-autocomplete-menu:visible')).toHaveCount(0);
         await page.locator('#tags_div > .inline-drawer-header .inline-drawer-icon').click();
         await pill.locator('.tag_remove').click();
-        await expect(page.locator('.toast-error', { hasText: `'${id}' was not removed from TagEditsShowServerState-${stamp}` })).toBeVisible();
+        await expect(page.locator('.toast-error', { hasText: `'${id}' was not removed from TagEditsShowServerState` })).toBeVisible();
         await expect(pill).toHaveCount(1);
         expect(await pageCharacterTagIds(page, avatar)).toEqual([id]);
         await page.unroute('**/api/tags/unassign');
@@ -268,10 +267,9 @@ test.describe('tag edits', () => {
     });
 
     test('assigns a typed new tag only once the server stores it', async ({ page }) => {
-        const stamp = Date.now();
-        const tagName = `edit-input-new-${stamp}`;
+        const tagName = 'edit-input-new';
         await loadApp(page);
-        const avatar = await openNewCharacter(page, `TagEditsShowServerStateNew-${stamp}`);
+        const avatar = await openNewCharacter(page, 'TagEditsShowServerStateNew');
         const assigns = recordRequests(page, '/api/tags/assign');
 
         await page.route('**/api/tags/create', route => route.fulfill(FAIL));

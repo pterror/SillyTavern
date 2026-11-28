@@ -6,11 +6,10 @@ async function draft(page, count) {
     await testSetup.awaitST({ page });
     await openCharacterManagementDrawer(page);
     await page.locator('#rm_button_create').click();
-    const stamp = `${Date.now()}`;
-    await page.locator('#character_name_pole').fill(`AssignedDraft-${stamp}`);
-    return page.evaluate(async ({ stamp, count }) => {
+    await page.locator('#character_name_pole').fill('AssignedDraft');
+    return page.evaluate(async (count) => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const ids = Array.from({ length: count }, (_, index) => `assigned-${stamp}-${String(index).padStart(3, '0')}`);
+        const ids = Array.from({ length: count }, (_, index) => `assigned-${String(index).padStart(3, '0')}`);
         for (const [sort_order, id] of ids.entries()) {
             const response = await fetch('/api/tags/create', { method: 'POST', headers, body: JSON.stringify({ tag: {
                 id, name: id, sort_order, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: Date.now(),
@@ -22,7 +21,7 @@ async function draft(page, count) {
         const input = tags.characterTagsUi().input;
         for (const id of ids) await input.choose(id);
         return ids;
-    }, { stamp, count });
+    }, count);
 }
 
 test('saves every draft tag on creation, including overflowed ones', async ({ page }) => {

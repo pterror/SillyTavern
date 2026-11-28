@@ -35,7 +35,7 @@ test('stores and shows a group image and restores the collage', async ({ page })
     const id = await page.evaluate(async () => {
         // @ts-ignore
         const ctx = stTest.context();
-        const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: `Avatar group ${Date.now()}`, members: ['default_Seraphina.png'] }) });
+        const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: 'Avatar group', members: ['default_Seraphina.png'] }) });
         if (!response.ok) throw new Error(`group create failed: ${response.status}`);
         return String((await response.json()).id);
     });

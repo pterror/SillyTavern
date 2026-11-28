@@ -39,8 +39,7 @@ async function openCharacter(page, avatar) {
  */
 async function chatWithQuestion(page) {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Overswiper-${stamp}`);
+    const avatar = await createCharacter(page, 'Overswiper');
     await openCharacter(page, avatar);
     await expect(page.locator('#chat .mes')).toHaveCount(1);
     await page.evaluate(async (avatar) => {

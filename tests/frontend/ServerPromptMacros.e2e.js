@@ -29,7 +29,7 @@ test('fills variables, settings and page facts into a server-built prompt', asyn
         const { saveSettings } = await import('/script.js');
         await saveSettings();
         const form = new FormData();
-        form.set('ch_name', `Macro prompt ${Date.now()}`);
+        form.set('ch_name', 'Macro prompt');
         form.set('first_mes', 'Hello.');
         form.set('description', description);
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
@@ -57,7 +57,7 @@ test('keeps variables set by server-built prompt macros', async ({ page }) => {
         // @ts-ignore
         const context = stTest.context();
         const form = new FormData();
-        form.set('ch_name', `Macro setvar ${Date.now()}`);
+        form.set('ch_name', 'Macro setvar');
         form.set('first_mes', 'Hello.');
         form.set('description', 'Weather{{setvar::weather::rainy}} counted {{incvar::turns}}{{setglobalvar::season::autumn}}.');
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });

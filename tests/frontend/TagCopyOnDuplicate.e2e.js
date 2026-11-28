@@ -152,16 +152,11 @@ function recordTagWrites(page) {
 test.describe('character duplication', () => {
     test.setTimeout(180000);
 
-    test.afterEach(async ({ page }) => {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-    });
-
     test('copies a tag another tab gave the original', async ({ browser, page }) => {
-        const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
-            const seen = await createTag(setup, `seen-${stamp}`);
-            const unseen = await createTag(setup, `unseen-${stamp}`);
-            const card = await createCharacter(setup, `TagCopyStale-${stamp}`);
+            const seen = await createTag(setup, 'seen');
+            const unseen = await createTag(setup, 'unseen');
+            const card = await createCharacter(setup, 'TagCopyStale');
             await api(setup, '/api/tags/assign', { id: card, tagId: seen });
             return { seen, unseen, card };
         });

@@ -43,7 +43,7 @@ test.describe('Solid preset controls', () => {
     });
 
     test('persists catalog changes through manager APIs without selects', async ({ page }) => {
-        const name = `Manager-${Date.now()}`;
+        const name = 'Solid manager';
         const result = await page.evaluate(async name => {
             const { getPresetManager } = await import('/scripts/preset-manager.js');
             const { power_user } = await import('/scripts/power-user.js');
@@ -69,7 +69,7 @@ test.describe('Solid preset controls', () => {
         const panel = await openTextPresets(page);
         const second = await context.newPage();
         await testSetup.awaitST({ page: second });
-        const name = `Shared-${Date.now()}`;
+        const name = 'Solid shared';
         await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json',
             buffer: Buffer.from(JSON.stringify({ temp: 0.37, genamt: 111, max_length: 4096 })) });
         await expect(second.locator('#settings_preset_textgenerationwebui_control')).toContainText(name);
@@ -95,7 +95,7 @@ test.describe('Solid preset controls', () => {
             await page.locator('#leftNavDrawerIcon').click();
             const panel = page.locator(`#${family}_api-presets .st-presets`);
             await expect(panel.getByRole('combobox')).toBeEnabled();
-            const name = `Solid-${family}-${Date.now()}`;
+            const name = `Solid-${family}`;
             await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
             await expect(panel.getByRole('combobox')).toContainText(name);
             await expect(panel).toHaveAttribute('aria-busy', 'false');
@@ -124,7 +124,7 @@ test.describe('Solid preset controls', () => {
     }
 
     test('waits for Chat Completion hooks and settings before selecting', async ({ page }) => {
-        const name = `Hooks-${Date.now()}`;
+        const name = 'Solid hooks';
         await page.evaluate(async name => {
             const { newUi } = await import('/scripts/new-ui-page.js');
             const { getPresetManager } = await import('/scripts/preset-manager.js');

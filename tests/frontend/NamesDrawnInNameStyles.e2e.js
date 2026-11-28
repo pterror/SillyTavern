@@ -20,18 +20,6 @@ async function createCharacter(page, name) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function deleteCharacter(page, avatar) {
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-    }, avatar);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {string} thing
  * @param {{ property: string, value: string }[]} set
  * @param {string[]} reset
@@ -47,44 +35,40 @@ const colorOf = locator => locator.evaluate(element => getComputedStyle(element)
 test('shows an edited character style in its message name and list row', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
-    const name = `Looked-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const name = 'Looked';
     const avatar = await createCharacter(page, name);
-    try {
-        await openCharacterManagementDrawer(page);
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().getCharacters();
-        });
-        const search = page.locator('#character_search_bar');
-        if (!await search.isVisible()) await page.locator('#rm_button_search').click();
-        await search.fill(name);
-        const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
-        await expect(row).toHaveClass(/name-style-scope/);
-        const listed = row.locator('.ch_name .named');
-        await expect(listed).toHaveText(name);
-        const thing = await listed.getAttribute('data-thing');
-        expect(thing).toMatch(/^\d+$/);
-        await expect(listed).toHaveClass(`named named-name name-style-${thing}`);
-        const plain = await colorOf(listed);
+    await openCharacterManagementDrawer(page);
+    await page.evaluate(async () => {
+        // @ts-ignore
+        await stTest.context().getCharacters();
+    });
+    const search = page.locator('#character_search_bar');
+    if (!await search.isVisible()) await page.locator('#rm_button_search').click();
+    await search.fill(name);
+    const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+    await expect(row).toHaveClass(/name-style-scope/);
+    const listed = row.locator('.ch_name .named');
+    await expect(listed).toHaveText(name);
+    const thing = await listed.getAttribute('data-thing');
+    expect(thing).toMatch(/^\d+$/);
+    await expect(listed).toHaveClass(`named named-name name-style-${thing}`);
+    const plain = await colorOf(listed);
 
-        await page.evaluate(async (avatar) => {
-            const { selectCharacterByAvatar } = await import('/script.js');
-            await selectCharacterByAvatar(avatar);
-        }, avatar);
-        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveClass(/name-style-scope/);
-        const nameLine = page.locator('#chat .mes[mesid="0"] .name_text .named');
-        await expect(nameLine).toHaveClass(`named named-name name-style-${thing}`);
-        await expect(nameLine).toHaveText(name);
+    await page.evaluate(async (avatar) => {
+        const { selectCharacterByAvatar } = await import('/script.js');
+        await selectCharacterByAvatar(avatar);
+    }, avatar);
+    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveClass(/name-style-scope/);
+    const nameLine = page.locator('#chat .mes[mesid="0"] .name_text .named');
+    await expect(nameLine).toHaveClass(`named named-name name-style-${thing}`);
+    await expect(nameLine).toHaveText(name);
 
-        expect(await setRest(page, String(thing), [{ property: 'color', value: 'rgb(1, 2, 3)' }], [])).toBeNull();
-        await expect.poll(() => colorOf(nameLine)).toBe('rgb(1, 2, 3)');
-        await expect.poll(() => colorOf(listed)).toBe('rgb(1, 2, 3)');
+    expect(await setRest(page, String(thing), [{ property: 'color', value: 'rgb(1, 2, 3)' }], [])).toBeNull();
+    await expect.poll(() => colorOf(nameLine)).toBe('rgb(1, 2, 3)');
+    await expect.poll(() => colorOf(listed)).toBe('rgb(1, 2, 3)');
 
-        expect(await setRest(page, String(thing), [], ['color'])).toBeNull();
-        await expect.poll(() => colorOf(listed)).toBe(plain);
-        await expect.poll(() => colorOf(nameLine)).not.toBe('rgb(1, 2, 3)');
-    } finally {
-        await deleteCharacter(page, avatar);
-    }
+    expect(await setRest(page, String(thing), [], ['color'])).toBeNull();
+    await expect.poll(() => colorOf(listed)).toBe(plain);
+    await expect.poll(() => colorOf(nameLine)).not.toBe('rgb(1, 2, 3)');
 });

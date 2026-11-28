@@ -8,23 +8,22 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 
 test('queues a Send click during a swipe until the swipe ends', async ({ page }) => {
     test.setTimeout(90000);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${stamp}.`, delayMs: 1500 });
+    const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.`, delayMs: 1500 });
     try {
         await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, `SendDuringSwipe-${stamp}`);
+        const avatar = await createCharacter(page, 'SendDuringSwipe');
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
         // @ts-ignore
         await page.evaluate(async () => { stTest.context().textCompletionSettings.streaming = false; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); });
 
-        await chatBox(page).fill(`First question ${stamp}`);
+        await chatBox(page).fill('First question');
         await page.locator('#send_but').click();
         await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Mock reply 1', { timeout: 30000 });
         await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
         await page.waitForTimeout(500);
 
-        const followUp = `Follow-up ${stamp}`;
+        const followUp = 'Follow-up';
         await chatBox(page).fill(followUp);
         await page.evaluate(async () => {
             const { setAnimationDuration } = await import('/script.js');

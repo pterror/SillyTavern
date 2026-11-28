@@ -8,8 +8,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 
 test.beforeEach(testSetup.awaitST);
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
@@ -82,31 +80,29 @@ async function openGroup(page, avatars) {
 const messageText = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
 
 test('renders the current persona in a greeting swiped to after a persona switch', async ({ page }) => {
-    const s = stamp();
-    const avatar = await createCharacter(page, `Greeter ${s}`, ['Hi {{user}}.', 'Bye {{user}}.']);
+    const avatar = await createCharacter(page, 'Greeter', ['Hi {{user}}.', 'Bye {{user}}.']);
     await openCharacter(page, avatar);
-    await usePersona(page, `Ann ${s}`);
-    await expect(messageText(page, 0)).toHaveText(`Hi Ann ${s}.`);
+    await usePersona(page, 'Ann');
+    await expect(messageText(page, 0)).toHaveText('Hi Ann.');
     await showGreeting(page, 1);
-    await expect(messageText(page, 0)).toHaveText(`Bye Ann ${s}.`);
+    await expect(messageText(page, 0)).toHaveText('Bye Ann.');
 });
 
 test('keeps rendering the persona in a greeting stored by a send', async ({ page }) => {
     const mock = await startLlamaCpp({ reply: () => 'Hello {{user}}.' });
     try {
         await connectLlamaCpp(page, mock.url);
-        const s = stamp();
-        const avatar = await createCharacter(page, `Stored ${s}`, ['Hi {{user}}.', 'Bye {{user}}, from {{char}}.']);
+        const avatar = await createCharacter(page, 'Stored', ['Hi {{user}}.', 'Bye {{user}}, from {{char}}.']);
         await openCharacter(page, avatar);
-        await usePersona(page, `Bo ${s}`);
-        await expect(messageText(page, 0)).toHaveText(`Hi Bo ${s}.`);
+        await usePersona(page, 'Bo');
+        await expect(messageText(page, 0)).toHaveText('Hi Bo.');
         await showGreeting(page, 1);
         await chatBox(page).fill('Me, {{user}}.');
         await page.keyboard.press('Escape');
         await page.locator('#send_but').click();
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 15000 });
-        await expect(messageText(page, 0)).toHaveText(`Bye Bo ${s}, from Stored ${s}.`);
-        await expect(messageText(page, 1)).toHaveText(`Me, Bo ${s}.`);
+        await expect(messageText(page, 0)).toHaveText('Bye Bo, from Stored.');
+        await expect(messageText(page, 1)).toHaveText('Me, Bo.');
         await expect(messageText(page, 2)).toHaveText('Hello {{user}}.');
     } finally {
         await mock.close();
@@ -114,29 +110,26 @@ test('keeps rendering the persona in a greeting stored by a send', async ({ page
 });
 
 test('renders the current persona in the character info greeting preview', async ({ page }) => {
-    const s = stamp();
-    const avatar = await createCharacter(page, `Previewed ${s}`, ['Hi {{user}}, I am {{char}}.']);
+    const avatar = await createCharacter(page, 'Previewed', ['Hi {{user}}, I am {{char}}.']);
     await openCharacter(page, avatar);
-    await usePersona(page, `Cy ${s}`);
-    await expect(messageText(page, 0)).toHaveText(`Hi Cy ${s}, I am Previewed ${s}.`);
+    await usePersona(page, 'Cy');
+    await expect(messageText(page, 0)).toHaveText('Hi Cy, I am Previewed.');
     await openInfoTab(page, 'greeting');
-    await expect(page.locator('.field_preview[data-for="greeting_field"]')).toHaveText(`Hi Cy ${s}, I am Previewed ${s}.`);
+    await expect(page.locator('.field_preview[data-for="greeting_field"]')).toHaveText('Hi Cy, I am Previewed.');
 });
 
 test('renders each group member greeting with its own {{char}}', async ({ page }) => {
-    const s = stamp();
-    const ama = await createCharacter(page, `Ama ${s}`, ['I am {{char}}, hi {{user}}.']);
-    const bea = await createCharacter(page, `Bea ${s}`, ['Me, {{char}}, greeting {{user}}.']);
+    const ama = await createCharacter(page, 'Ama', ['I am {{char}}, hi {{user}}.']);
+    const bea = await createCharacter(page, 'Bea', ['Me, {{char}}, greeting {{user}}.']);
     await openGroup(page, [ama, bea]);
-    await usePersona(page, `Di ${s}`);
-    await expect(messageText(page, 0)).toHaveText(`I am Ama ${s}, hi Di ${s}.`);
+    await usePersona(page, 'Di');
+    await expect(messageText(page, 0)).toHaveText('I am Ama, hi Di.');
     await showGreeting(page, 1);
-    await expect(messageText(page, 0)).toHaveText(`Me, Bea ${s}, greeting Di ${s}.`);
+    await expect(messageText(page, 0)).toHaveText('Me, Bea, greeting Di.');
 });
 
 test('keeps a typed macro in place in a message with \\r\\n line breaks', async ({ page }) => {
-    const s = stamp();
-    const avatar = await createCharacter(page, `Lines ${s}`, ['Hello.']);
+    const avatar = await createCharacter(page, 'Lines', ['Hello.']);
     await openCharacter(page, avatar);
     const written = 'One {{user}}.\r\nTwo {{char}}.\r\nThree.';
     await page.evaluate(async (written) => {
@@ -161,5 +154,5 @@ test('keeps a typed macro in place in a message with \\r\\n line breaks', async 
     await page.keyboard.type(' Four {{char}}');
     await mes.locator('.mes_edit_done').click();
     await expect.poll(stored).toBe('One {{user}}.\nTwo {{char}}.\nThree. Four {{char}}');
-    await expect(mes.locator('.mes_text')).toContainText(`Three. Four Lines ${s}`);
+    await expect(mes.locator('.mes_text')).toContainText('Three. Four Lines');
 });

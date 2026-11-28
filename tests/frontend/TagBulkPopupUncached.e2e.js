@@ -89,68 +89,65 @@ test.describe('bulk tag popup on unloaded characters', () => {
     });
 
     test('shows, adds and removes shared tags', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const first = await createUncachedCharacter(page, `BulkTagA ${stamp}`);
-        const second = await createUncachedCharacter(page, `BulkTagB ${stamp}`);
-        await createUncachedTag(page, `shared-${stamp}`, `Shared ${stamp}`);
-        await createUncachedTag(page, `own-${stamp}`, `Own ${stamp}`);
-        await createUncachedTag(page, `added-${stamp}`, `Added ${stamp}`);
-        await api(page, '/api/tags/assign', { id: first, tagId: `shared-${stamp}` });
-        await api(page, '/api/tags/assign', { id: second, tagId: `shared-${stamp}` });
-        await api(page, '/api/tags/assign', { id: first, tagId: `own-${stamp}` });
+        const first = await createUncachedCharacter(page, 'BulkTagA');
+        const second = await createUncachedCharacter(page, 'BulkTagB');
+        await createUncachedTag(page, 'shared', 'Shared');
+        await createUncachedTag(page, 'own', 'Own');
+        await createUncachedTag(page, 'added', 'Added');
+        await api(page, '/api/tags/assign', { id: first, tagId: 'shared' });
+        await api(page, '/api/tags/assign', { id: second, tagId: 'shared' });
+        await api(page, '/api/tags/assign', { id: first, tagId: 'own' });
 
         await openBulkTagPopup(page, [first, second]);
         await expect(page.locator('#bulk_tags_avatars_block .avatar')).toHaveCount(2);
-        await expect(page.locator('#bulkTagList .tag')).toHaveText([`Shared ${stamp}`]);
+        await expect(page.locator('#bulkTagList .tag')).toHaveText(['Shared']);
 
-        await page.locator('#bulkTagInput').fill(`Added ${stamp}`);
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText(`Added ${stamp}`, { exact: true }).click();
-        await expect.poll(() => serverTagsOf(page, second)).toEqual([`added-${stamp}`, `shared-${stamp}`].sort());
-        expect(await serverTagsOf(page, first)).toEqual([`added-${stamp}`, `own-${stamp}`, `shared-${stamp}`].sort());
+        await page.locator('#bulkTagInput').fill('Added');
+        await page.locator('.st-autocomplete-menu [role="option"]').getByText('Added', { exact: true }).click();
+        await expect.poll(() => serverTagsOf(page, second)).toEqual(['added', 'shared'].sort());
+        expect(await serverTagsOf(page, first)).toEqual(['added', 'own', 'shared'].sort());
         await expect(page.locator('#bulkTagList .tag')).toHaveCount(2);
 
         await page.locator('#bulk_tag_popup_remove_mutual').click();
-        await expect.poll(() => serverTagsOf(page, first)).toEqual([`own-${stamp}`]);
+        await expect.poll(() => serverTagsOf(page, first)).toEqual(['own']);
         expect(await serverTagsOf(page, second)).toEqual([]);
         await expect(page.locator('#bulkTagList .tag')).toHaveCount(0);
     });
 
     test('tags a loaded and an unloaded character together', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const cachedAvatar = await createUncachedCharacter(page, `BulkTagCached ${stamp}`);
+        const cachedAvatar = await createUncachedCharacter(page, 'BulkTagCached');
         await cacheCharacters(page, [cachedAvatar]);
-        const uncachedAvatar = await createUncachedCharacter(page, `BulkTagMixed ${stamp}`);
-        await createUncachedTag(page, `mixed-${stamp}`, `Mixed ${stamp}`);
+        const uncachedAvatar = await createUncachedCharacter(page, 'BulkTagMixed');
+        await createUncachedTag(page, 'mixed', 'Mixed');
 
         await openBulkTagPopup(page, [cachedAvatar, uncachedAvatar]);
-        await page.locator('#bulkTagInput').fill(`Mixed ${stamp}`);
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText(`Mixed ${stamp}`, { exact: true }).click();
-        await expect.poll(() => serverTagsOf(page, uncachedAvatar)).toEqual([`mixed-${stamp}`]);
-        await expect.poll(() => serverTagsOf(page, cachedAvatar)).toContain(`mixed-${stamp}`);
+        await page.locator('#bulkTagInput').fill('Mixed');
+        await page.locator('.st-autocomplete-menu [role="option"]').getByText('Mixed', { exact: true }).click();
+        await expect.poll(() => serverTagsOf(page, uncachedAvatar)).toEqual(['mixed']);
+        await expect.poll(() => serverTagsOf(page, cachedAvatar)).toContain('mixed');
         await expect.poll(() => page.evaluate(async (cachedAvatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');
             return charactersStore.get(cachedAvatar).tag_ids;
-        }, cachedAvatar)).toContain(`mixed-${stamp}`);
+        }, cachedAvatar)).toContain('mixed');
     });
 
     test('removes a shared tag and resets on the server', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const first = await createUncachedCharacter(page, `BulkTagC ${stamp}`);
-        const second = await createUncachedCharacter(page, `BulkTagD ${stamp}`);
-        await createUncachedTag(page, `x-${stamp}`, `X ${stamp}`);
-        await createUncachedTag(page, `y-${stamp}`, `Y ${stamp}`);
+        const first = await createUncachedCharacter(page, 'BulkTagC');
+        const second = await createUncachedCharacter(page, 'BulkTagD');
+        await createUncachedTag(page, 'x', 'X');
+        await createUncachedTag(page, 'y', 'Y');
         for (const key of [first, second]) {
-            await api(page, '/api/tags/assign', { id: key, tagId: `x-${stamp}` });
-            await api(page, '/api/tags/assign', { id: key, tagId: `y-${stamp}` });
+            await api(page, '/api/tags/assign', { id: key, tagId: 'x' });
+            await api(page, '/api/tags/assign', { id: key, tagId: 'y' });
         }
 
         await openBulkTagPopup(page, [first, second]);
         await expect(page.locator('#bulkTagList .tag')).toHaveCount(2);
 
-        await page.locator('#bulkTagList .tag', { hasText: `X ${stamp}` }).locator('.tag_remove').click();
-        await expect.poll(() => serverTagsOf(page, first)).toEqual([`y-${stamp}`]);
-        expect(await serverTagsOf(page, second)).toEqual([`y-${stamp}`]);
-        await expect(page.locator('#bulkTagList .tag')).toHaveText([`Y ${stamp}`]);
+        await page.locator('#bulkTagList .tag', { hasText: 'X' }).locator('.tag_remove').click();
+        await expect.poll(() => serverTagsOf(page, first)).toEqual(['y']);
+        expect(await serverTagsOf(page, second)).toEqual(['y']);
+        await expect(page.locator('#bulkTagList .tag')).toHaveText(['Y']);
 
         await page.locator('#bulk_tag_popup_reset').click();
         await expect.poll(() => serverTagsOf(page, first)).toEqual([]);

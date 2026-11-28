@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
+import { makeWorld } from './worlds.js';
 
 const PHONE = { width: 390, height: 844 };
 
@@ -9,19 +9,15 @@ const ENTRIES = {
     1: { uid: 1, key: ['Ilse Varro', 'ledger'], keysecondary: [], comment: 'Ilse Varro', content: 'Ilse keeps the Lantern House and its ledger.', displayIndex: 1, extensions: { names: ['Ilse Varro'], relations: [{ kind: 1, target: 0, position: 'a' }] } },
 };
 
-/** @param {string} stamp */
-const bookOf = (stamp) => `Phone-${stamp}`;
-
 test.describe('worlds page on a phone', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('shows a tapped chat name\'s card as a bottom sheet', async ({ page }) => {
         test.setTimeout(120_000);
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const book = bookOf(stamp);
+        const book = 'Phone';
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });
         await page.locator('#WIDrawerIcon').click();
-        const avatar = await page.evaluate(async ({ name, book }) => {
+        await page.evaluate(async ({ name, book }) => {
             // @ts-ignore
             const context = stTest.context();
             const form = new FormData();
@@ -34,79 +30,62 @@ test.describe('worlds page on a phone', () => {
             const avatar = await created.text();
             const { selectCharacterByAvatar } = await import('/script.js');
             await selectCharacterByAvatar(avatar);
-            return avatar;
-        }, { name: `Teller-${stamp}`, book });
-        try {
-            await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-            await page.evaluate(async () => {
-                // @ts-ignore
-                await stTest.context().executeSlashCommandsWithOptions('/send We go to Ilse Varro.');
-            });
-            const link = page.locator('#chat .mes[mesid="1"] .mes_text .chat-name');
-            await expect(link).toHaveCount(1, { timeout: 15000 });
-            await page.setViewportSize(PHONE);
-            await page.evaluate(() => document.querySelector('#charInfoHolder:has(#char-info-panel.openDrawer) #charInfoDrawerIcon')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-            await expect(page.locator('#char-info-panel')).not.toHaveClass(/openDrawer/);
-            await link.click();
-            const sheet = page.locator('.wb-chat-sheet');
-            await expect(sheet).toBeVisible();
-            await expect(page.getByRole('dialog', { name: 'Ilse Varro' })).toBeVisible();
-            await expect(sheet).toContainText('in: The Lantern House');
-            await expect(sheet.getByText('Ilse Varro', { exact: true }).first()).toBeVisible();
-            await expect(sheet).toContainText('Ilse keeps the Lantern House and its ledger.');
-            await expect.poll(async () => {
-                const box = await sheet.boundingBox();
-                return Math.round((box?.y ?? 0) + (box?.height ?? 0));
-            }).toBe(PHONE.height);
-            await expect(page.locator('#Worldbuilding')).toBeHidden();
+        }, { name: 'Teller', book });
+        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().executeSlashCommandsWithOptions('/send We go to Ilse Varro.');
+        });
+        const link = page.locator('#chat .mes[mesid="1"] .mes_text .chat-name');
+        await expect(link).toHaveCount(1, { timeout: 15000 });
+        await page.setViewportSize(PHONE);
+        await page.evaluate(() => document.querySelector('#charInfoHolder:has(#char-info-panel.openDrawer) #charInfoDrawerIcon')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+        await expect(page.locator('#char-info-panel')).not.toHaveClass(/openDrawer/);
+        await link.click();
+        const sheet = page.locator('.wb-chat-sheet');
+        await expect(sheet).toBeVisible();
+        await expect(page.getByRole('dialog', { name: 'Ilse Varro' })).toBeVisible();
+        await expect(sheet).toContainText('in: The Lantern House');
+        await expect(sheet.getByText('Ilse Varro', { exact: true }).first()).toBeVisible();
+        await expect(sheet).toContainText('Ilse keeps the Lantern House and its ledger.');
+        await expect.poll(async () => {
+            const box = await sheet.boundingBox();
+            return Math.round((box?.y ?? 0) + (box?.height ?? 0));
+        }).toBe(PHONE.height);
+        await expect(page.locator('#Worldbuilding')).toBeHidden();
 
-            await page.locator('.wb-chat-scrim').click({ position: { x: 20, y: 20 } });
-            await expect(sheet).toBeHidden();
-            await link.click();
-            await sheet.getByRole('button', { name: 'Open' }).click();
-            await expect(sheet).toBeHidden();
-            await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
-        } finally {
-            await page.setViewportSize({ width: 1280, height: 820 });
-            await page.evaluate(async (avatar) => {
-                // @ts-ignore
-                const headers = stTest.context().getRequestHeaders();
-                await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-            }, avatar);
-            await deleteWorld(page, book);
-        }
+        await page.locator('.wb-chat-scrim').click({ position: { x: 20, y: 20 } });
+        await expect(sheet).toBeHidden();
+        await link.click();
+        await sheet.getByRole('button', { name: 'Open' }).click();
+        await expect(sheet).toBeHidden();
+        await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
     });
 
     test('shows the world as one column and opens entries over it', async ({ page }) => {
         test.setTimeout(90_000);
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const book = bookOf(stamp);
+        const book = 'Phone';
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });
-        try {
-            await page.setViewportSize(PHONE);
-            const pane = page.locator('#Worldbuilding');
-            const region = pane.locator('.wb-region', { hasText: 'The Lantern House' });
-            await expect(region).toBeVisible();
-            const card = region.locator('.wb-card', { hasText: 'Ilse Varro' });
-            const [regionBox, cardBox] = [await region.boundingBox(), await card.boundingBox()];
-            expect(cardBox?.width).toBeGreaterThan((regionBox?.width ?? 0) - 40);
-            await expect(pane.getByRole('button', { name: 'New entry' })).toBeVisible();
-            await expect.poll(async () => (await pane.locator('.wb-head .wb-search input').boundingBox())?.width).toBeLessThan(2);
+        await page.setViewportSize(PHONE);
+        const pane = page.locator('#Worldbuilding');
+        const region = pane.locator('.wb-region', { hasText: 'The Lantern House' });
+        await expect(region).toBeVisible();
+        const card = region.locator('.wb-card', { hasText: 'Ilse Varro' });
+        const [regionBox, cardBox] = [await region.boundingBox(), await card.boundingBox()];
+        expect(cardBox?.width).toBeGreaterThan((regionBox?.width ?? 0) - 40);
+        await expect(pane.getByRole('button', { name: 'New entry' })).toBeVisible();
+        await expect.poll(async () => (await pane.locator('.wb-head .wb-search input').boundingBox())?.width).toBeLessThan(2);
 
-            await card.locator('.wb-card-open').click();
-            const entry = pane.locator('.wb-entry');
-            await expect(entry.locator('.wb-entry-name')).toContainText('Ilse Varro');
-            await expect(pane.locator('.wb-head')).toBeHidden();
-            await expect(entry.locator('.wb-phone-rels')).toHaveText('in: The Lantern House');
-            await expect(entry.locator('.wb-rels')).toBeHidden();
+        await card.locator('.wb-card-open').click();
+        const entry = pane.locator('.wb-entry');
+        await expect(entry.locator('.wb-entry-name')).toContainText('Ilse Varro');
+        await expect(pane.locator('.wb-head')).toBeHidden();
+        await expect(entry.locator('.wb-phone-rels')).toHaveText('in: The Lantern House');
+        await expect(entry.locator('.wb-rels')).toBeHidden();
 
-            await entry.getByRole('button', { name: 'Back to world' }).click();
-            await expect(pane.locator('.wb-entry')).toHaveCount(0);
-            await expect(pane.locator('.wb-head')).toBeVisible();
-            await expect(region).toBeVisible();
-        } finally {
-            await page.setViewportSize({ width: 1280, height: 820 });
-            await deleteWorld(page, book);
-        }
+        await entry.getByRole('button', { name: 'Back to world' }).click();
+        await expect(pane.locator('.wb-entry')).toHaveCount(0);
+        await expect(pane.locator('.wb-head')).toBeVisible();
+        await expect(region).toBeVisible();
     });
 });

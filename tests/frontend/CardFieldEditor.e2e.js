@@ -11,7 +11,7 @@ async function createAndOpen(page, values) {
         // @ts-ignore
         const ctx = stTest.context();
         const form = new FormData();
-        form.append('ch_name', `LiveCard-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+        form.append('ch_name', 'LiveCard');
         form.append('first_mes', 'Greeting');
         for (const [key, value] of Object.entries(values)) form.append(key, value);
         const headers = ctx.getRequestHeaders();
@@ -119,26 +119,20 @@ test.describe('card field editor', () => {
         await openInfoTab(page, 'personality');
         const setKeys = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
             const { power_user } = await import('/scripts/power-user.js');
-            const was = power_user.enable_md_hotkeys;
             power_user.enable_md_hotkeys = on;
-            return was;
         }, on);
-        const was = await setKeys(true);
-        try {
-            await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
-            await expect(page.locator('#charInfoTab_personality .cm-content')).toBeFocused();
-            await page.keyboard.press('Control+a');
-            await page.keyboard.press('Control+b');
-            await expect(page.locator('#personality_textarea')).toHaveValue('**kind**');
-            await page.keyboard.press('Control+b');
-            await expect(page.locator('#personality_textarea')).toHaveValue('kind');
-            await setKeys(false);
-            await page.keyboard.press('Control+b');
-            await expect(page.locator('#personality_textarea')).toHaveValue('kind');
-            await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
-        } finally {
-            await setKeys(was);
-        }
+        await setKeys(true);
+        await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
+        await expect(page.locator('#charInfoTab_personality .cm-content')).toBeFocused();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Control+b');
+        await expect(page.locator('#personality_textarea')).toHaveValue('**kind**');
+        await page.keyboard.press('Control+b');
+        await expect(page.locator('#personality_textarea')).toHaveValue('kind');
+        await setKeys(false);
+        await page.keyboard.press('Control+b');
+        await expect(page.locator('#personality_textarea')).toHaveValue('kind');
+        await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
     });
 
     test.describe('paste', () => {

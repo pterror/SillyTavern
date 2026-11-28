@@ -81,36 +81,18 @@ const folderEntry = (page, id) => page.locator(`#rm_print_characters_block .bogu
 
 test.describe('folders', () => {
     test.setTimeout(120000);
-    /** @type {string[]} */
-    let made = [];
-
     test.beforeEach(async ({ page }) => {
-        made = [];
         await loadApp(page);
         await openCharacterManagementDrawer(page);
     });
 
-    test.afterEach(async ({ page }) => {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-        await page.evaluate(async () => {
-            const { setCharacterView } = await import('/scripts/character-list.js');
-            setCharacterView({ folderCase: 'none' });
-            const { accountStorage } = await import('/scripts/util/AccountStorage.js');
-            accountStorage.removeItem('Characters_PerPage');
-        }).catch(() => {});
-        await setSearchTerm(page, '').catch(() => {});
-        for (const id of made) await api(page, '/api/tags/delete', { id });
-    });
-
     test('opens a folder behind a back entry and keeps it after reload', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `closed-open-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Crate${stamp}`, 'CLOSED');
-        const inside = await createCharacter(page, `Crate${stamp} Inside`);
-        const outside = await createCharacter(page, `Crate${stamp} Outside`);
+        const folderId = 'closed-open';
+        await createFolder(page, folderId, 'Crate', 'CLOSED');
+        const inside = await createCharacter(page, 'Crate Inside');
+        const outside = await createCharacter(page, 'Crate Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, `Crate${stamp}`);
+        await setSearchTerm(page, 'Crate');
 
         await folderEntry(page, folderId).click();
         await expect(row(page, inside)).toBeVisible();
@@ -122,7 +104,7 @@ test.describe('folders', () => {
         await page.reload();
         await loadApp(page);
         await openCharacterManagementDrawer(page);
-        await setSearchTerm(page, `Crate${stamp}`);
+        await setSearchTerm(page, 'Crate');
         await expect(row(page, inside)).toBeVisible();
         await expect(folderEntry(page, 'none')).toBeVisible();
 
@@ -133,14 +115,12 @@ test.describe('folders', () => {
     });
 
     test('keeps typed search text on Back despite a queued search edit', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `closed-pending-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Pending${stamp}`, 'CLOSED');
-        const inside = await createCharacter(page, `Pending${stamp} Inside`);
-        const outside = await createCharacter(page, `Pending${stamp} Outside`);
+        const folderId = 'closed-pending';
+        await createFolder(page, folderId, 'Pending', 'CLOSED');
+        const inside = await createCharacter(page, 'Pending Inside');
+        const outside = await createCharacter(page, 'Pending Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, `Pending${stamp}`);
+        await setSearchTerm(page, 'Pending');
         await folderEntry(page, folderId).click();
         await expect(row(page, inside)).toBeVisible();
         await page.clock.install();
@@ -149,22 +129,20 @@ test.describe('folders', () => {
             field.value = term;
             field.dispatchEvent(new Event('input', { bubbles: true }));
             document.querySelector('#rm_print_characters_block [data-folder-case="none"]').click();
-        }, `Pending${stamp} Outside`);
+        }, 'Pending Outside');
         await page.clock.runFor(1000);
         await expect(row(page, outside)).toBeVisible();
         await expect(row(page, inside)).toHaveCount(0);
-        await expect(page.locator('#character_search_bar')).toHaveValue(`Pending${stamp} Outside`);
+        await expect(page.locator('#character_search_bar')).toHaveValue('Pending Outside');
         expect(await page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView().folderCase)).toBe('none');
     });
 
     test('opens and leaves a folder by keyboard', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `closed-keys-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Locker${stamp}`, 'CLOSED');
-        const inside = await createCharacter(page, `Locker${stamp} Inside`);
+        const folderId = 'closed-keys';
+        await createFolder(page, folderId, 'Locker', 'CLOSED');
+        const inside = await createCharacter(page, 'Locker Inside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, `Locker${stamp}`);
+        await setSearchTerm(page, 'Locker');
 
         const entry = folderEntry(page, folderId);
         await expect(entry).toHaveAttribute('tabindex', '0');
@@ -181,13 +159,11 @@ test.describe('folders', () => {
     });
 
     test('updates folder entries when a tag\'s folder type changes', async ({ page }) => {
-        const stamp = Date.now();
-        const tagId = `made-closed-${stamp}`;
-        made.push(tagId);
-        await createFolder(page, tagId, `Later${stamp}`, 'OPEN');
-        const inside = await createCharacter(page, `Later${stamp}`);
+        const tagId = 'made-closed';
+        await createFolder(page, tagId, 'Later', 'OPEN');
+        const inside = await createCharacter(page, 'Later');
         await api(page, '/api/tags/assign', { id: inside, tagId });
-        await setSearchTerm(page, `Later${stamp}`);
+        await setSearchTerm(page, 'Later');
         await expect(row(page, inside)).toBeVisible();
         await expect(folderEntry(page, tagId)).toHaveCount(0);
 
@@ -204,13 +180,11 @@ test.describe('folders', () => {
     });
 
     test('picks a closed folder\'s case with upstream\'s chooseBogusFolder()', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `closed-up-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Crypt${stamp}`, 'CLOSED');
-        const inside = await createCharacter(page, `Crypt${stamp}`);
+        const folderId = 'closed-up';
+        await createFolder(page, folderId, 'Crypt', 'CLOSED');
+        const inside = await createCharacter(page, 'Crypt');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, `Crypt${stamp}`);
+        await setSearchTerm(page, 'Crypt');
         await expect(folderEntry(page, folderId)).toBeVisible();
 
         await page.evaluate(async id => (await import('/scripts/tags.js')).chooseBogusFolder(null, id), folderId);
@@ -222,12 +196,10 @@ test.describe('folders', () => {
     });
 
     test('renders folders and the back entry as tiles', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `closed-tile-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Tile${stamp}`, 'CLOSED');
-        const inside = await createCharacter(page, `Tile${stamp} Inside`);
-        await createCharacter(page, `Tile${stamp} Outside`);
+        const folderId = 'closed-tile';
+        await createFolder(page, folderId, 'Tile', 'CLOSED');
+        const inside = await createCharacter(page, 'Tile Inside');
+        await createCharacter(page, 'Tile Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
         const setTiles = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
             const { power_user } = await import('/scripts/power-user.js');
@@ -239,28 +211,22 @@ test.describe('folders', () => {
             saveSettingsDebounced('power_user.charListGrid', 'power_user.charGalleryGrid');
         }, on);
         await setTiles(true);
-        try {
-            await setSearchTerm(page, `Tile${stamp}`);
-            const entry = folderEntry(page, folderId);
-            await expect(entry).toBeVisible();
-            const tile = await entry.boundingBox();
-            const character = await page.locator('#rm_print_characters_block .character_select').first().boundingBox();
-            expect(tile && character && Math.abs(tile.width - character.width) <= 2).toBe(true);
-            await entry.click();
-            await expect(folderEntry(page, 'none')).toBeVisible();
-            await expect(row(page, inside)).toBeVisible();
-        } finally {
-            await setTiles(false);
-        }
+        await setSearchTerm(page, 'Tile');
+        const entry = folderEntry(page, folderId);
+        await expect(entry).toBeVisible();
+        const tile = await entry.boundingBox();
+        const character = await page.locator('#rm_print_characters_block .character_select').first().boundingBox();
+        expect(tile && character && Math.abs(tile.width - character.width) <= 2).toBe(true);
+        await entry.click();
+        await expect(folderEntry(page, 'none')).toBeVisible();
+        await expect(row(page, inside)).toBeVisible();
     });
 
     test('lists an open folder as a view in the picker Folders section', async ({ page }) => {
-        const stamp = Date.now();
-        const folderId = `open-${stamp}`;
-        made.push(folderId);
-        await createFolder(page, folderId, `Shelf ${stamp}`, 'OPEN');
-        const inside = await createCharacter(page, `OpenView${stamp} In`);
-        const outside = await createCharacter(page, `OpenView${stamp} Out`);
+        const folderId = 'open';
+        await createFolder(page, folderId, 'Shelf', 'OPEN');
+        const inside = await createCharacter(page, 'OpenView In');
+        const outside = await createCharacter(page, 'OpenView Out');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
         await setSearchTerm(page, '');
 
@@ -268,8 +234,8 @@ test.describe('folders', () => {
         const folderRow = page.locator(`.view_picker_popover .view_picker_folder[data-view-id="folder:${folderId}"]`);
         await expect(folderRow).toBeVisible();
         await folderRow.locator('.view_picker_row_name').click();
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText(`Shelf ${stamp}`);
-        await setSearchTerm(page, `OpenView${stamp}`);
+        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Shelf');
+        await setSearchTerm(page, 'OpenView');
         await expect(row(page, inside)).toBeVisible();
         await expect(row(page, outside)).toHaveCount(0);
 

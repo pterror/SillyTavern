@@ -22,7 +22,7 @@ async function openNewCharacter(page) {
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
-    }, `EditLock-${Date.now()}`);
+    }, 'EditLock');
     await page.locator('#charInfoDrawerIcon').click();
     await page.evaluate(async (avatar) => {
         await window['stTest'].context().getCharacters();
@@ -43,10 +43,6 @@ test.describe('stacked drawers during an edit', () => {
     test.beforeEach(async ({ page }) => {
         await awaitAppReady(page);
         await page.setViewportSize({ width: 1400, height: 900 });
-    });
-
-    test.afterEach(async ({ page }) => {
-        await setStackedDrawers(page, false);
     });
 
     test('keeps the chat on top while a message is edited', async ({ page }) => {

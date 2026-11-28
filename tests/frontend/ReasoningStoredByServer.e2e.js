@@ -166,13 +166,12 @@ const FORMATS = [
 for (const streaming of [true, false]) {
     for (const format of FORMATS) {
         test(`stores reply reasoning apart from the text and shows it after reopening (${format.name}, ${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-            const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-            const reasoning = `Weighing the road ${stamp}.`;
-            const reply = `Two days on foot ${stamp}.`;
+            const reasoning = 'Weighing the road.';
+            const reply = 'Two days on foot.';
             const mock = await startLlamaCpp(() => `${format.prefix}\n${reasoning}\n${format.suffix}\n\n${reply}`);
             try {
                 await testSetup.awaitST({ page });
-                const avatar = await createCharacter(page, `Thinker-${stamp}`);
+                const avatar = await createCharacter(page, 'Thinker');
                 await openCharacter(page, avatar);
                 await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
                 await connectLlamaCpp(page, mock.url);
@@ -186,7 +185,7 @@ for (const streaming of [true, false]) {
                 page.on('request', request => {
                     if (/\/api\/chats\/message\/edit/.test(request.url())) edits.push(request.url());
                 });
-                await chatBox(page).fill(`How far is it ${stamp}?`);
+                await chatBox(page).fill('How far is it?');
                 await page.locator('#send_but').click();
                 await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
                 await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
@@ -207,7 +206,7 @@ for (const streaming of [true, false]) {
                 await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
                 expect(edits, 'receiving the reply saves no edit of it').toEqual([]);
 
-                const other = await createCharacter(page, `Other-${stamp}`);
+                const other = await createCharacter(page, 'Other');
                 await openCharacter(page, other);
                 await openCharacter(page, avatar);
                 await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
@@ -221,11 +220,10 @@ for (const streaming of [true, false]) {
 
 for (const streaming of [true, false]) {
     test(`an impersonation is written to the chat box as the server split it (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp(() => `<think>\nWhat would I say ${stamp}?\n</think>\n\nI wave back ${stamp}.`);
+        const mock = await startLlamaCpp(() => '<think>\nWhat would I say?\n</think>\n\nI wave back.');
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Waver-${stamp}`);
+            const avatar = await createCharacter(page, 'Waver');
             await openCharacter(page, avatar);
             await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
             await connectLlamaCpp(page, mock.url);
@@ -236,7 +234,7 @@ for (const streaming of [true, false]) {
 
             // @ts-ignore
             await page.evaluate(() => stTest.context().executeSlashCommandsWithOptions('/impersonate'));
-            await expect.poll(() => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText()), { timeout: 30000 }).toBe(`I wave back ${stamp}.`);
+            await expect.poll(() => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText()), { timeout: 30000 }).toBe('I wave back.');
             await expect(page.locator('#chat .mes')).toHaveCount(1);
         } finally {
             await mock.close();
@@ -246,11 +244,10 @@ for (const streaming of [true, false]) {
 
 for (const streaming of [true, false]) {
     test(`shows each generated choice as a stored swipe with its reasoning split off (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const mock = await startLlamaCpp(() => `<think>\nWeighing ${stamp}.\n</think>\n\nTwo days ${stamp}.`);
+        const mock = await startLlamaCpp(() => '<think>\nWeighing.\n</think>\n\nTwo days.');
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `Chooser-${stamp}`);
+            const avatar = await createCharacter(page, 'Chooser');
             await openCharacter(page, avatar);
             await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
             await connectLlamaCpp(page, mock.url);
@@ -264,7 +261,7 @@ for (const streaming of [true, false]) {
             }, streaming);
             await page.waitForTimeout(2500);
 
-            await chatBox(page).fill(`How far is it ${stamp}?`);
+            await chatBox(page).fill('How far is it?');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
@@ -279,9 +276,9 @@ for (const streaming of [true, false]) {
                 };
             });
             await expect.poll(shown, { timeout: 10000 }).toEqual({
-                mes: `Two days ${stamp}.`, swipe_id: 0,
-                swipes: [`Two days ${stamp}.`, `Two days ${stamp}. (choice 2)`, `Two days ${stamp}. (choice 3)`],
-                reasonings: [`Weighing ${stamp}.`, `Weighing ${stamp}.`, `Weighing ${stamp}.`],
+                mes: 'Two days.', swipe_id: 0,
+                swipes: ['Two days.', 'Two days. (choice 2)', 'Two days. (choice 3)'],
+                reasonings: ['Weighing.', 'Weighing.', 'Weighing.'],
                 stored: true,
             });
         } finally {

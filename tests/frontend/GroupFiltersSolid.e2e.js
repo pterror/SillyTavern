@@ -24,7 +24,7 @@ test('keeps group searches and tag filters independent across reload', async ({ 
             if (!response.ok) throw new Error(`${url}: ${response.status}`);
             return response;
         };
-        const prefix = `GroupFilters-${Date.now()}`;
+        const prefix = 'GroupFilters';
         const avatars = [];
         for (const suffix of ['Alpha member', 'Beta member', 'Alpha candidate', 'Beta candidate']) {
             const form = new FormData();
@@ -33,7 +33,7 @@ test('keeps group searches and tag filters independent across reload', async ({ 
             if (!response.ok) throw new Error(`create: ${response.status}`);
             avatars.push(await response.text());
         }
-        const tagId = `group-filter-${Date.now()}`;
+        const tagId = 'group-filter';
         await post('/api/tags/create', { tag: { id: tagId, name: 'Group filter tag', folder_type: 'NONE', is_hidden_on_character_card: true } });
         for (const avatar of [avatars[0], avatars[2]]) {
             await post('/api/tags/assign', { id: avatar, tagId });
@@ -51,10 +51,7 @@ test('keeps group searches and tag filters independent across reload', async ({ 
     const members = page.locator('#rm_group_members');
     const candidateFilters = page.locator('#rm_group_add_members_header');
     const memberFilters = page.locator('#rm_group_members_header');
-    for (const bar of [candidateFilters, memberFilters]) {
-        await bar.locator('.clearAllFilters').click();
-        await showTags(bar);
-    }
+    for (const bar of [candidateFilters, memberFilters]) await showTags(bar);
     await page.getByRole('searchbox', { name: 'Search characters to add', exact: true }).fill(prefix);
     await page.getByRole('searchbox', { name: 'Search group members', exact: true }).fill(prefix);
     await expect(candidates.locator('.group_member')).toHaveCount(2);

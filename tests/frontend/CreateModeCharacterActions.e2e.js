@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
+import { makeWorld } from './worlds.js';
 
 /** @param {import('@playwright/test').Page} page */
 function enabledOptions(page) {
@@ -30,8 +30,7 @@ test.describe('character panel in create mode', () => {
     });
 
     test('saves a lorebook linked before creation', async ({ page }) => {
-        const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const book = `CreateBook-${s}`;
+        const book = 'CreateBook';
         await page.evaluate(async () => {
             // @ts-ignore
             await stTest.context().executeSlashCommandsWithOptions('/closechat');
@@ -43,7 +42,7 @@ test.describe('character panel in create mode', () => {
 
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
-        await page.locator('#character_name_pole').fill(`Linked-${s}`);
+        await page.locator('#character_name_pole').fill('Linked');
         await page.locator('#char-management-dropdown').selectOption({ label: 'Link to World Info' }, { force: true });
         const extras = page.locator('.popup .character_extra_world_info_selector');
         await expect(page.locator('.popup .select2-container')).toBeVisible();
@@ -59,18 +58,9 @@ test.describe('character panel in create mode', () => {
         // @ts-ignore
         await page.evaluate(() => $('#create_button').click());
         const avatar = await (await createResponse).text();
-        try {
-            await expect.poll(() => page.evaluate(async (fileName) => {
-                const { extraBooksOf } = await import('./scripts/world-links.js');
-                return extraBooksOf(fileName);
-            }, avatar.replace(/\.png$/, ''))).toEqual([book]);
-        } finally {
-            await page.evaluate(async (avatar) => {
-                // @ts-ignore
-                const headers = stTest.context().getRequestHeaders();
-                await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-            }, avatar);
-            await deleteWorld(page, book);
-        }
+        await expect.poll(() => page.evaluate(async (fileName) => {
+            const { extraBooksOf } = await import('./scripts/world-links.js');
+            return extraBooksOf(fileName);
+        }, avatar.replace(/\.png$/, ''))).toEqual([book]);
     });
 });

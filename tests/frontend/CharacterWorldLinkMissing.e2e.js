@@ -39,8 +39,8 @@ test.describe('missing lorebook link', () => {
 
     test('shows on the globe and follows the link', async ({ page }) => {
         test.setTimeout(60_000);
-        const missingName = `Missing Book ${Date.now()}`;
-        const otherMissingName = `Other Missing Book ${Date.now()}`;
+        const missingName = 'Missing Book';
+        const otherMissingName = 'Other Missing Book';
 
         const avatar = await page.evaluate(async (missingName) => {
             const { getRequestHeaders } = await import('./script.js');
@@ -65,83 +65,71 @@ test.describe('missing lorebook link', () => {
             return await response.text();
         }, missingName);
 
-        try {
-            await testSetup.awaitST({ page });
-            const globe = page.locator('#world_button');
-            const ownTitle = await globe.getAttribute('title');
-            expect(ownTitle).toContain('Character Lore');
+        await testSetup.awaitST({ page });
+        const globe = page.locator('#world_button');
+        const ownTitle = await globe.getAttribute('title');
+        expect(ownTitle).toContain('Character Lore');
 
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('./script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await openCharacterManagementDrawer(page);
-            await expect(globe).toBeVisible();
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('./script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await openCharacterManagementDrawer(page);
+        await expect(globe).toBeVisible();
 
-            await expect(globe).toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
-            await expect(globe).toHaveAttribute('title', `Linked lorebook "${missingName}" not found`);
-            await expect.poll(() => globeColor(page)).toBe('warning');
-            await expect(page.locator('#toast-container .toast', { hasText: missingName })).toHaveCount(0);
+        await expect(globe).toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await expect(globe).toHaveAttribute('title', `Linked lorebook "${missingName}" not found`);
+        await expect.poll(() => globeColor(page)).toBe('warning');
+        await expect(page.locator('#toast-container .toast', { hasText: missingName })).toHaveCount(0);
 
-            await makeWorld(page, missingName);
-            await page.locator('#WIDrawerIcon').click();
-            await expect(globe).toHaveClass(/\bworld_set\b/);
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
-            await expect.poll(() => globeColor(page)).toBe('active');
+        await makeWorld(page, missingName);
+        await page.locator('#WIDrawerIcon').click();
+        await expect(globe).toHaveClass(/\bworld_set\b/);
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
+        await expect.poll(() => globeColor(page)).toBe('active');
 
-            await deleteWorld(page, missingName);
-            await page.locator('#WIDrawerIcon').click();
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
-            await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
+        await deleteWorld(page, missingName);
+        await page.locator('#WIDrawerIcon').click();
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
 
-            await page.evaluate(async (missingName) => {
-                const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
-                await charUpdatePrimaryWorld(missingName);
-            }, missingName);
-            await expect(globe).toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
-            await expect(globe).toHaveAttribute('title', `Linked lorebook "${missingName}" not found`);
+        await page.evaluate(async (missingName) => {
+            const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
+            await charUpdatePrimaryWorld(missingName);
+        }, missingName);
+        await expect(globe).toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await expect(globe).toHaveAttribute('title', `Linked lorebook "${missingName}" not found`);
 
-            await page.evaluate(async () => {
-                const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
-                await charUpdatePrimaryWorld('');
-            });
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
-            await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
+        await page.evaluate(async () => {
+            const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
+            await charUpdatePrimaryWorld('');
+        });
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
 
-            await page.evaluate(async (otherMissingName) => {
-                const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
-                await charUpdatePrimaryWorld(otherMissingName);
-            }, otherMissingName);
-            await expect(globe).toHaveClass(/\bwarning\b/);
-            await expect(globe).toHaveAttribute('title', `Linked lorebook "${otherMissingName}" not found`);
+        await page.evaluate(async (otherMissingName) => {
+            const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
+            await charUpdatePrimaryWorld(otherMissingName);
+        }, otherMissingName);
+        await expect(globe).toHaveClass(/\bwarning\b/);
+        await expect(globe).toHaveAttribute('title', `Linked lorebook "${otherMissingName}" not found`);
 
-            await testSetup.awaitST({ page });
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('./script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await expect(globe).toHaveClass(/\bwarning\b/);
-            await expect(globe).toHaveAttribute('title', `Linked lorebook "${otherMissingName}" not found`);
-        } finally {
-            await deleteWorld(page, missingName);
-            await page.evaluate(async (avatar) => {
-                const { getRequestHeaders } = await import('./script.js');
-                await fetch('/api/characters/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ avatar_url: avatar, delete_chats: true }),
-                });
-            }, avatar);
-        }
+        await testSetup.awaitST({ page });
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('./script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await expect(globe).toHaveClass(/\bwarning\b/);
+        await expect(globe).toHaveAttribute('title', `Linked lorebook "${otherMissingName}" not found`);
     });
 
     test('shows in the Link to World Info popup and clears with None', async ({ page }) => {
-        const missingName = `Popup Missing Book ${Date.now()}`;
+        const missingName = 'Popup Missing Book';
 
         const avatar = await page.evaluate(async (missingName) => {
             const { getRequestHeaders } = await import('./script.js');
@@ -177,104 +165,85 @@ test.describe('missing lorebook link', () => {
             return character?.data?.extensions?.world;
         }, avatar);
 
-        try {
-            await testSetup.awaitST({ page });
-            await openCharacterManagementDrawer(page);
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('./script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            const globe = page.locator('#world_button');
-            await expect(globe).toBeVisible();
-            await expect(globe).toHaveClass(/\bwarning\b/);
+        await testSetup.awaitST({ page });
+        await openCharacterManagementDrawer(page);
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('./script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        const globe = page.locator('#world_button');
+        await expect(globe).toBeVisible();
+        await expect(globe).toHaveClass(/\bwarning\b/);
 
-            const select = page.locator('dialog[open] .character_world_info_selector');
-            await globe.click({ modifiers: ['Shift'] });
-            await expect(select.locator('option:checked')).toHaveText(`${missingName} (not found)`);
+        const select = page.locator('dialog[open] .character_world_info_selector');
+        await globe.click({ modifiers: ['Shift'] });
+        await expect(select.locator('option:checked')).toHaveText(`${missingName} (not found)`);
 
-            await expect(page.locator('dialog[open]:not([opening]) .character_world_info_selector')).toHaveCount(1);
-            await select.selectOption('');
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
-            await expect.poll(savedLink).toBe('');
-            await page.locator('dialog[open] .popup-button-ok').click();
-            await expect(select).toHaveCount(0);
+        await expect(page.locator('dialog[open]:not([opening]) .character_world_info_selector')).toHaveCount(1);
+        await select.selectOption('');
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await expect.poll(savedLink).toBe('');
+        await page.locator('dialog[open] .popup-button-ok').click();
+        await expect(select).toHaveCount(0);
 
-            await globe.click({ modifiers: ['Shift'] });
-            await expect(select.locator('option:checked')).toHaveText('--- None ---');
-            await expect(select.locator('option', { hasText: missingName })).toHaveCount(0);
-            await page.locator('dialog[open] .popup-button-ok').click();
-            await expect(select).toHaveCount(0);
-        } finally {
-            await page.evaluate(async (avatar) => {
-                const { getRequestHeaders } = await import('./script.js');
-                await fetch('/api/characters/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ avatar_url: avatar, delete_chats: true }),
-                });
-            }, avatar);
-        }
+        await globe.click({ modifiers: ['Shift'] });
+        await expect(select.locator('option:checked')).toHaveText('--- None ---');
+        await expect(select.locator('option', { hasText: missingName })).toHaveCount(0);
+        await page.locator('dialog[open] .popup-button-ok').click();
+        await expect(select).toHaveCount(0);
     });
 
     test('shows on the globe in create mode', async ({ page }) => {
         test.setTimeout(60_000);
-        const bookName = `Create Mode Book ${Date.now()}`;
+        const bookName = 'Create Mode Book';
         const globe = page.locator('#world_button');
         const ownTitle = await globe.getAttribute('title');
 
-        try {
-            await openCharacterManagementDrawer(page);
-            await page.locator('#rm_button_create').click();
-            await expect(globe).toBeVisible();
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await openCharacterManagementDrawer(page);
+        await page.locator('#rm_button_create').click();
+        await expect(globe).toBeVisible();
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
 
-            await makeWorld(page, bookName);
-            await page.locator('#WIDrawerIcon').click();
-            await page.evaluate(async (bookName) => {
-                const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
-                await charUpdatePrimaryWorld(bookName);
-            }, bookName);
-            await expect(globe).toHaveClass(/\bworld_set\b/);
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await makeWorld(page, bookName);
+        await page.locator('#WIDrawerIcon').click();
+        await page.evaluate(async (bookName) => {
+            const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
+            await charUpdatePrimaryWorld(bookName);
+        }, bookName);
+        await expect(globe).toHaveClass(/\bworld_set\b/);
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
 
-            await deleteWorld(page, bookName);
-            await page.locator('#WIDrawerIcon').click();
-            const linkAfterDelete = await page.evaluate(async () => {
-                const { create_save } = await import('./script.js');
-                return create_save.world;
-            });
-            expect(linkAfterDelete).toBe('');
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await deleteWorld(page, bookName);
+        await page.locator('#WIDrawerIcon').click();
+        const linkAfterDelete = await page.evaluate(async () => {
+            const { create_save } = await import('./script.js');
+            return create_save.world;
+        });
+        expect(linkAfterDelete).toBe('');
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
 
-            await page.evaluate(async (bookName) => {
-                const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
-                await charUpdatePrimaryWorld(bookName);
-            }, bookName);
-            await expect(globe).toHaveClass(/\bwarning\b/);
-            await expect(globe).toHaveAttribute('title', `Linked lorebook "${bookName}" not found`);
+        await page.evaluate(async (bookName) => {
+            const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
+            await charUpdatePrimaryWorld(bookName);
+        }, bookName);
+        await expect(globe).toHaveClass(/\bwarning\b/);
+        await expect(globe).toHaveAttribute('title', `Linked lorebook "${bookName}" not found`);
 
-            await openCharacterManagementDrawer(page);
-            if (await page.locator('#rm_button_back').isVisible()) await page.locator('#rm_button_back').click();
-            await page.locator('#rm_button_create').click();
-            await expect(globe).toHaveClass(/\bwarning\b/);
-            await expect(globe).toHaveAttribute('title', `Linked lorebook "${bookName}" not found`);
+        await openCharacterManagementDrawer(page);
+        if (await page.locator('#rm_button_back').isVisible()) await page.locator('#rm_button_back').click();
+        await page.locator('#rm_button_create').click();
+        await expect(globe).toHaveClass(/\bwarning\b/);
+        await expect(globe).toHaveAttribute('title', `Linked lorebook "${bookName}" not found`);
 
-            await page.evaluate(async () => {
-                const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
-                await charUpdatePrimaryWorld('');
-            });
-            await expect(globe).not.toHaveClass(/\bwarning\b/);
-            await expect(globe).not.toHaveClass(/\bworld_set\b/);
-            await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
-        } finally {
-            await deleteWorld(page, bookName);
-            await page.evaluate(async () => {
-                const { create_save } = await import('./script.js');
-                create_save.world = '';
-            });
-        }
+        await page.evaluate(async () => {
+            const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
+            await charUpdatePrimaryWorld('');
+        });
+        await expect(globe).not.toHaveClass(/\bwarning\b/);
+        await expect(globe).not.toHaveClass(/\bworld_set\b/);
+        await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
     });
 });

@@ -51,8 +51,7 @@ function recordChatRequests(page) {
 
 test('forks in one request and opens the branch with its metadata', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Bookmark-${stamp}`);
+    const avatar = await createCharacter(page, 'Bookmark');
     await openCharacter(page, avatar);
 
     await page.evaluate(async (avatar) => {
@@ -102,8 +101,7 @@ test('forks in one request and opens the branch with its metadata', async ({ pag
 
 test('fills the bookmark button of a bookmarked message, before and after a reload', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const avatar = await createCharacter(page, `Bookmark-${stamp}`);
+    const avatar = await createCharacter(page, 'Bookmark');
     await openCharacter(page, avatar);
     await page.evaluate(async () => {
         const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
@@ -113,7 +111,7 @@ test('fills the bookmark button of a bookmarked message, before and after a relo
     const button = page.locator('#chat .mes[mesid="0"] .mes_bookmark_add');
     await expect(button).toHaveClass(/fa-regular/);
 
-    const label = `Saved ${stamp}`;
+    const label = 'Saved';
     await page.evaluate(async (label) => {
         const { createNewBookmark } = await import('/scripts/bookmarks.js');
         await createNewBookmark(0, { forceName: label });

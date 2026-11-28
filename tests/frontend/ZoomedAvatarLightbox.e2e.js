@@ -12,7 +12,7 @@ async function awaitAppReady(page) {
  * @param {import('@playwright/test').Page} page
  */
 async function openChatWithCharacterMessage(page) {
-    const name = `ZoomedAvatarLightbox-${Date.now()}`;
+    const name = 'ZoomedAvatarLightbox';
     await page.locator('#rightNavDrawerIcon').click();
     await page.locator('#rm_button_create').click();
     await page.locator('#character_name_pole').fill(name);

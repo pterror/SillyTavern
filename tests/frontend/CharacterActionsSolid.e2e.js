@@ -9,7 +9,7 @@ async function showSearch(page, text) {
 
 test('selects a character on right-click and shows bulk actions', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const name = `Actions-${Date.now()}`;
+    const name = 'Actions';
     const avatar = await page.evaluate(async name => {
         const form = new FormData(); form.set('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers: window['stTest'].context().getRequestHeaders({ omitContentType: true }), body: form });
@@ -48,7 +48,7 @@ test('selects a character on right-click and shows bulk actions', async ({ page 
 
 test('opens a group row not loaded before the list query', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const name = `GroupAction-${Date.now()}`;
+    const name = 'GroupAction';
     const id = await page.evaluate(async name => {
         const response = await fetch('/api/groups/create', { method: 'POST', headers: window['stTest'].context().getRequestHeaders(), body: JSON.stringify({ name, members: [] }) });
         if (!response.ok) throw new Error(`group: ${response.status}`);

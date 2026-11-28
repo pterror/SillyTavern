@@ -112,63 +112,59 @@ test.describe('server tag name lookup', () => {
     });
 
     test('suggests an unloaded tag by a substring of its name', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const avatar = await openNewCharacter(page, `TagNames-${stamp}`);
-        await createUncachedTags(page, [{ id: `zebra-${stamp}`, name: `Zebra Stripes ${stamp}` }]);
+        const avatar = await openNewCharacter(page, 'TagNames');
+        await createUncachedTags(page, [{ id: 'zebra', name: 'Zebra Stripes' }]);
         const creates = countCreates(page);
 
-        expect(await suggestionsFor(page, `bra Stripes ${stamp}`)).toEqual([`bra Stripes ${stamp}`, `Zebra Stripes ${stamp}`]);
+        expect(await suggestionsFor(page, 'bra Stripes')).toEqual(['bra Stripes', 'Zebra Stripes']);
 
         const assigned = page.waitForRequest(request => request.url().endsWith('/api/tags/assign'));
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText(`Zebra Stripes ${stamp}`, { exact: true }).click();
-        expect((await assigned).postDataJSON()).toEqual(expect.objectContaining({ id: avatar, tagId: `zebra-${stamp}` }));
-        await expect.poll(() => serverTagsOf(page, avatar)).toEqual([`zebra-${stamp}`]);
+        await page.locator('.st-autocomplete-menu [role="option"]').getByText('Zebra Stripes', { exact: true }).click();
+        expect((await assigned).postDataJSON()).toEqual(expect.objectContaining({ id: avatar, tagId: 'zebra' }));
+        await expect.poll(() => serverTagsOf(page, avatar)).toEqual(['zebra']);
         expect(creates).toEqual([]);
     });
 
     test('suggests the existing tag for a typed name', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const avatar = await openNewCharacter(page, `TagNamesExact-${stamp}`);
-        const name = `Exact Match ${stamp}`;
-        await createUncachedTags(page, [{ id: `exact-${stamp}`, name }]);
+        const avatar = await openNewCharacter(page, 'TagNamesExact');
+        const name = 'Exact Match';
+        await createUncachedTags(page, [{ id: 'exact', name }]);
         const creates = countCreates(page);
 
         expect(await suggestionsFor(page, name.toLowerCase())).toEqual([name]);
         const assigned = page.waitForResponse(response => response.url().endsWith('/api/tags/assign'));
         await page.locator('.st-autocomplete-menu [role="option"]').getByText(name, { exact: true }).click();
         await assigned;
-        await expect(page.locator(`#tagList .tag[id="exact-${stamp}"]`)).toBeVisible();
+        await expect(page.locator('#tagList .tag[id="exact"]')).toBeVisible();
 
         expect(await suggestionsFor(page, name)).toEqual([]);
-        expect(await serverTagsOf(page, avatar)).toEqual([`exact-${stamp}`]);
+        expect(await serverTagsOf(page, avatar)).toEqual(['exact']);
         expect(creates).toEqual([]);
     });
 
     test('resolves an unloaded tag by name in /tag-add and /tag-exists', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const name = `TagNamesSlash-${stamp}`;
+        const name = 'TagNamesSlash';
         const avatar = await openNewCharacter(page, name);
-        await createUncachedTags(page, [{ id: `slash-${stamp}`, name: `Slash Tag ${stamp}` }]);
+        await createUncachedTags(page, [{ id: 'slash', name: 'Slash Tag' }]);
         const creates = countCreates(page);
 
-        const results = await page.evaluate(async ({ name, stamp }) => {
+        const results = await page.evaluate(async (name) => {
             const context = window['stTest'].context();
-            const added = await context.executeSlashCommandsWithOptions(`/tag-add name="${name}" slash tag ${stamp}`);
-            const exists = await context.executeSlashCommandsWithOptions(`/tag-exists name="${name}" SLASH TAG ${stamp}`);
+            const added = await context.executeSlashCommandsWithOptions(`/tag-add name="${name}" slash tag`);
+            const exists = await context.executeSlashCommandsWithOptions(`/tag-exists name="${name}" SLASH TAG`);
             return [added.pipe, exists.pipe];
-        }, { name, stamp });
+        }, name);
 
         expect(results).toEqual(['true', 'true']);
-        expect(await serverTagsOf(page, avatar)).toEqual([`slash-${stamp}`]);
+        expect(await serverTagsOf(page, avatar)).toEqual(['slash']);
         expect(creates).toEqual([]);
     });
 
     test('suggests only used tags in /random', async ({ page }) => {
-        const stamp = `${Date.now()}`;
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         await createUncachedTags(page, [
-            { id: `random-used-${stamp}`, name: `Randomused ${stamp}` },
-            { id: `random-unused-${stamp}`, name: `Randomunused ${stamp}` },
+            { id: 'random-used', name: 'Randomused' },
+            { id: 'random-unused', name: 'Randomunused' },
         ]);
         const avatar = await page.evaluate(async (name) => {
             const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
@@ -177,34 +173,33 @@ test.describe('server tag name lookup', () => {
             const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
             if (!response.ok) throw new Error(`create failed: ${response.status}`);
             return response.text();
-        }, `TagNamesRandom-${stamp}`);
-        await api(page, '/api/tags/assign', { id: avatar, tagId: `random-used-${stamp}` });
+        }, 'TagNamesRandom');
+        await api(page, '/api/tags/assign', { id: avatar, tagId: 'random-used' });
 
         const input = chatBox(page);
         await input.click();
-        await input.pressSequentially(`/random ${stamp}`);
+        await input.pressSequentially('/random Random');
         await input.press('Control+Space');
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: `Randomused ${stamp}` })).toBeVisible();
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: `Randomunused ${stamp}` })).toHaveCount(0);
+        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: 'Randomused' })).toBeVisible();
+        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: 'Randomunused' })).toHaveCount(0);
     });
 
     test('reuses existing tags by name when importing card tags', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const avatar = await openNewCharacter(page, `TagNamesImport-${stamp}`);
-        await createUncachedTags(page, [{ id: `imported-${stamp}`, name: `Imported ${stamp}` }]);
+        const avatar = await openNewCharacter(page, 'TagNamesImport');
+        await createUncachedTags(page, [{ id: 'imported', name: 'Imported' }]);
         const creates = countCreates(page);
 
-        const newName = `Brand New ${stamp}`;
-        const added = await page.evaluate(async ({ avatar, stamp, newName }) => {
+        const newName = 'Brand New';
+        const added = await page.evaluate(async ({ avatar, newName }) => {
             const { importTags, tag_import_setting } = await import('./scripts/tags.js');
-            return importTags({ avatar, name: 'x', tags: [`IMPORTED ${stamp}`, newName] }, { importSetting: tag_import_setting.ALL, suppressSuccessToast: true });
-        }, { avatar, stamp, newName });
+            return importTags({ avatar, name: 'x', tags: ['IMPORTED', newName] }, { importSetting: tag_import_setting.ALL, suppressSuccessToast: true });
+        }, { avatar, newName });
         expect(added).toBe(true);
 
         expect(creates.map(body => body.tag.name)).toEqual([newName]);
         expect(creates[0].tag).not.toHaveProperty('sort_order');
         const created = (await api(page, '/api/tags/by-names', { names: [newName] })).tags[0].tag;
-        await expect.poll(async () => (await serverTagsOf(page, avatar)).sort()).toEqual([`imported-${stamp}`, created.id].sort());
+        await expect.poll(async () => (await serverTagsOf(page, avatar)).sort()).toEqual(['imported', created.id].sort());
         const pageOrder = await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.id === id)?.sort_order, created.id);
         expect(typeof created.sort_order).toBe('number');
         expect(pageOrder).toBe(created.sort_order);

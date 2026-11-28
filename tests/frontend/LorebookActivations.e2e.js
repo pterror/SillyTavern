@@ -91,12 +91,11 @@ async function openCharacter(page, avatar) {
 
 test('marks a reply with its activated lorebook entries across reload', async ({ page }) => {
     test.setTimeout(120000);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const book = `Lore-${stamp}`;
+    const book = 'Lore';
     const mock = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
-        const avatar = await createCharacterAndBook(page, `Keeper-${stamp}`, book);
+        const avatar = await createCharacterAndBook(page, 'Keeper', book);
         await openCharacter(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
         await connectLlamaCpp(page, mock.url);
@@ -138,12 +137,11 @@ test('marks a reply with its activated lorebook entries across reload', async ({
 
 test('marks trigger words with a hover card that opens the entry', async ({ page }) => {
     test.setTimeout(120000);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const book = `Marks-${stamp}`;
+    const book = 'Marks';
     const mock = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
-        const avatar = await createCharacterAndBook(page, `Marker-${stamp}`, book);
+        const avatar = await createCharacterAndBook(page, 'Marker', book);
         await openCharacter(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
         await connectLlamaCpp(page, mock.url);
@@ -199,16 +197,12 @@ test('marks trigger words with a hover card that opens the entry', async ({ page
 
 test('keeps names and marks rendered across theme and display changes', async ({ page }) => {
     test.setTimeout(120000);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const book = `Restyled-${stamp}`;
+    const book = 'Restyled';
     const mock = await startLlamaCpp();
-    /** @type {string | null} */
-    let theme = null;
     try {
         await testSetup.awaitST({ page });
-        theme = await page.evaluate(() => String(window['$']('#themes').val()));
         const entry = { uid: 0, key: ['lantern', 'Old Bell'], keysecondary: [], comment: 'The lantern', content: 'The lantern never goes out.', position: 0, order: 10, disable: false, extensions: { names: ['Old Bell'] } };
-        const avatar = await createCharacterAndBook(page, `Restyler-${stamp}`, book, { 0: entry });
+        const avatar = await createCharacterAndBook(page, 'Restyler', book, { 0: entry });
         await openCharacter(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
         await connectLlamaCpp(page, mock.url);
@@ -238,8 +232,6 @@ test('keeps names and marks rendered across theme and display changes', async ({
         await expect(sent).toContainText('Old Bell', { timeout: 15000 });
         await expectMarks();
     } finally {
-        // The worker's later tests share its settings.
-        if (theme !== null) await page.evaluate((name) => { window['$']('#themes').val(name).trigger('change'); }, theme);
         await mock.close();
     }
 });
@@ -251,7 +243,7 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await testSetup.awaitST({ page });
         const avatar = await page.evaluate(async () => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            const name = `Embedded-${Date.now()}`;
+            const name = 'Embedded';
             const form = new FormData();
             form.set('ch_name', name);
             form.set('first_mes', 'Welcome in.');
@@ -270,7 +262,7 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
         await expect(page.locator('#Worldbuilding .wb-card-name')).toContainText('Embedded lantern');
         // Leave a different book in the drawer before requesting embedded lore again.
-        await makeWorld(page, `Previous-${Date.now()}`, { 0: { ...LANTERN, comment: 'Wrong lorebook entry' } });
+        await makeWorld(page, 'Previous', { 0: { ...LANTERN, comment: 'Wrong lorebook entry' } });
         await page.locator('#WIDrawerIcon').click();
         await openCharacter(page, avatar);
         let releaseOpening = () => {};

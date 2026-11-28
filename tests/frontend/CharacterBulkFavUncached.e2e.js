@@ -80,9 +80,8 @@ test.describe('bulk favorite', () => {
     });
 
     test('names deleted characters and flips the rest', async ({ page }) => {
-        const stamp = Date.now();
-        const avatar = await createUncachedCharacter(page, `BulkFavC ${stamp}`);
-        const missing = `Missing ${stamp}.png`;
+        const avatar = await createUncachedCharacter(page, 'BulkFavC');
+        const missing = 'Missing.png';
 
         const toast = expect(page.locator('.toast-warning', { hasText: missing })).toBeVisible();
         await bulkFavorite(page, [avatar, missing]);

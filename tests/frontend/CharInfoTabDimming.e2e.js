@@ -5,8 +5,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  */
@@ -33,25 +31,16 @@ async function withCharacter(page, values, body) {
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
-    }, { name: `TabDim-${stamp()}`, values });
-    try {
-        await openCharacterManagementDrawer(page);
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            await stTest.context().getCharacters();
-            const { selectCharacterByAvatar } = await import('/script.js');
-            await selectCharacterByAvatar(avatar);
-        }, avatar);
-        await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-        await body();
-    } finally {
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-            if (!response.ok) throw new Error(`delete failed: ${response.status}`);
-        }, avatar);
-    }
+    }, { name: 'TabDim', values });
+    await openCharacterManagementDrawer(page);
+    await page.evaluate(async (avatar) => {
+        // @ts-ignore
+        await stTest.context().getCharacters();
+        const { selectCharacterByAvatar } = await import('/script.js');
+        await selectCharacterByAvatar(avatar);
+    }, avatar);
+    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
+    await body();
 }
 
 /**

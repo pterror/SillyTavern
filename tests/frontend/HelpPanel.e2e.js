@@ -53,17 +53,12 @@ test.describe('Help panel', () => {
 
     test('swaps with the chat in front when drawers are stacked', async ({ page }) => {
         await setStackedDrawers(page, true);
-        try {
-            await runSlash(page, '/help');
-            await page.locator('#chatDrawerIcon').click();
-            await chatBox(page).click();
-            await page.keyboard.type('still usable');
-            await expect(chatBox(page)).toHaveText('still usable');
-            await chatBox(page).fill('');
-            await expect(panel(page)).toBeAttached();
-        } finally {
-            await setStackedDrawers(page, false);
-        }
+        await runSlash(page, '/help');
+        await page.locator('#chatDrawerIcon').click();
+        await chatBox(page).click();
+        await page.keyboard.type('still usable');
+        await expect(chatBox(page)).toHaveText('still usable');
+        await expect(panel(page)).toBeAttached();
     });
 
     test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {
@@ -196,13 +191,9 @@ test.describe('Hotkeys', () => {
         const toggle = page.locator('#hotkey_overlay');
         await expect(toggle).toBeChecked();
         await toggle.evaluate(el => { /** @type {HTMLInputElement} */ (el).checked = false; el.dispatchEvent(new Event('input', { bubbles: true })); });
-        try {
-            await page.keyboard.down('Control');
-            await page.waitForTimeout(1500);
-            await expect(overlay(page)).toHaveCount(0);
-            await page.keyboard.up('Control');
-        } finally {
-            await toggle.evaluate(el => { /** @type {HTMLInputElement} */ (el).checked = true; el.dispatchEvent(new Event('input', { bubbles: true })); });
-        }
+        await page.keyboard.down('Control');
+        await page.waitForTimeout(1500);
+        await expect(overlay(page)).toHaveCount(0);
+        await page.keyboard.up('Control');
     });
 });

@@ -39,7 +39,7 @@ const chatId = (/** @type {import('@playwright/test').Page} */ page) => page.eva
 
 test('names a new chat after the character and session', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const name = `Named-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const name = 'Named';
     const avatar = await createCharacter(page, name);
     await openCharacter(page, avatar);
 

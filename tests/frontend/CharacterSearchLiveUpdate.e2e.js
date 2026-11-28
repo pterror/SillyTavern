@@ -45,8 +45,7 @@ async function deleteCharacter(page, avatar) {
 test.describe('character list search', () => {
     test('adds and removes a matching character made elsewhere', async ({ page }) => {
         await loadList(page);
-        const stamp = `${Date.now()}`;
-        const name = `Livesearchee${stamp}`;
+        const name = 'Livesearchee';
         if (!(await page.locator('#character_search_bar').isVisible())) {
             await page.locator('#rm_button_search').click();
         }
@@ -55,11 +54,8 @@ test.describe('character list search', () => {
         await expect(row).toHaveCount(0);
 
         const avatar = await createCharacter(page, name);
-        try {
-            await expect(row).toHaveCount(1, { timeout: 15000 });
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        await expect(row).toHaveCount(1, { timeout: 15000 });
+        await deleteCharacter(page, avatar);
         await expect(row).toHaveCount(0, { timeout: 15000 });
         await expect(page.locator('#character_search_bar')).toHaveValue(name);
     });

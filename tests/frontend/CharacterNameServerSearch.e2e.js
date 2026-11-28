@@ -47,17 +47,6 @@ async function createUncachedCharacter(page, name) {
     return avatar;
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function deleteCharacter(page, avatar) {
-    await page.evaluate(async (avatar) => {
-        const { getRequestHeaders } = await import('./script.js');
-        await fetch('/api/characters/delete', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-    }, avatar);
-}
-
 test.describe('server character name search', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
@@ -65,18 +54,13 @@ test.describe('server character name search', () => {
     });
 
     test('suggests a character not loaded on the page', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const name = `Autocompletee${stamp}`;
-        const avatar = await createUncachedCharacter(page, name);
-        try {
-            const input = chatBox(page);
-            await input.click();
-            await input.pressSequentially(`/char-find Autocompletee${stamp.slice(0, 6)}`);
-            await input.press('Control+Space');
-            await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: name })).toBeVisible();
-        } finally {
-            await deleteCharacter(page, avatar);
-        }
+        const name = 'Autocompletee';
+        await createUncachedCharacter(page, name);
+        const input = chatBox(page);
+        await input.click();
+        await input.pressSequentially('/char-find Autocomplet');
+        await input.press('Control+Space');
+        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: name })).toBeVisible();
     });
 
 });

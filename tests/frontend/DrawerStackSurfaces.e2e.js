@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, setStackedDrawers, chatBox } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
+import { makeWorld } from './worlds.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -101,59 +101,49 @@ test.describe('stacked drawer surfaces', () => {
 
     test('cuts a word card where a drawer covers it', async ({ page }) => {
         test.setTimeout(120_000);
-        const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-        const book = `Cut-${stamp}`;
+        const book = 'Cut';
         const entry = { uid: 0, key: ['Ilse Varro'], keysecondary: [], comment: 'Ilse Varro', content: 'Ilse keeps the Lantern House and its ledger.', extensions: { names: ['Ilse Varro'] } };
         await makeWorld(page, book, { 0: entry });
         await page.locator('#WIDrawerIcon').click();
         await expect(page.locator('#Worldbuilding')).not.toBeVisible();
-        const avatar = await characterReading(page, `Teller-${stamp}`, book);
-        try {
-            await page.evaluate(async (avatar) => {
-                const { selectCharacterByAvatar } = await import('/script.js');
-                await selectCharacterByAvatar(avatar);
-            }, avatar);
-            await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-            await page.evaluate(async () => {
-                // @ts-ignore
-                await stTest.context().executeSlashCommandsWithOptions('/send We go to Ilse Varro.');
-            });
-            const link = page.locator('#chat .mes[mesid="1"] .mes_text .chat-name');
-            await expect(link).toHaveCount(1, { timeout: 15000 });
+        const avatar = await characterReading(page, 'Teller', book);
+        await page.evaluate(async (avatar) => {
+            const { selectCharacterByAvatar } = await import('/script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().executeSlashCommandsWithOptions('/send We go to Ilse Varro.');
+        });
+        const link = page.locator('#chat .mes[mesid="1"] .mes_text .chat-name');
+        await expect(link).toHaveCount(1, { timeout: 15000 });
 
-            await link.hover();
-            const card = page.locator('.wb-chat-card');
-            await expect(card).toBeVisible();
-            const cardBox = await card.boundingBox();
-            const word = await link.boundingBox();
-            await page.mouse.move(700, 880);
-            await expect(card).toBeHidden();
+        await link.hover();
+        const card = page.locator('.wb-chat-card');
+        await expect(card).toBeVisible();
+        const cardBox = await card.boundingBox();
+        const word = await link.boundingBox();
+        await page.mouse.move(700, 880);
+        await expect(card).toBeHidden();
 
-            const left = cardBox.x + cardBox.width / 2;
-            const top = Math.max(cardBox.y - 20, word.y + word.height + 2);
-            await authorsNoteAt(page, { left, top, width: 500, height: 400 });
-            expect(await page.evaluate(async () => {
-                const { drawerOrder } = await import('/scripts/drawer-stack.js');
-                return drawerOrder(document.getElementById('floatingPrompt')) > drawerOrder(document.getElementById('sheld'));
-            })).toBe(true);
+        const left = cardBox.x + cardBox.width / 2;
+        const top = Math.max(cardBox.y - 20, word.y + word.height + 2);
+        await authorsNoteAt(page, { left, top, width: 500, height: 400 });
+        expect(await page.evaluate(async () => {
+            const { drawerOrder } = await import('/scripts/drawer-stack.js');
+            return drawerOrder(document.getElementById('floatingPrompt')) > drawerOrder(document.getElementById('sheld'));
+        })).toBe(true);
 
-            await link.hover();
-            await expect(card).toBeVisible();
-            await settle(page);
-            await expect(page.locator('.wb-chat-card-at')).toHaveAttribute('data-stack-cut', 'true');
-            await expect(page.locator('.wb-chat-card-at')).not.toHaveClass(/stackCovered/);
-            const seen = await clipping(page, { surface: '.wb-chat-card-at', painted: '.wb-chat-card', cover: '#floatingPrompt' });
-            expect(seen.wrong).toEqual([]);
-            expect(seen.under).toBeGreaterThan(0);
-            expect(seen.beside).toBeGreaterThan(0);
-        } finally {
-            await page.evaluate(async (avatar) => {
-                // @ts-ignore
-                const headers = stTest.context().getRequestHeaders();
-                await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-            }, avatar);
-            await deleteWorld(page, book);
-        }
+        await link.hover();
+        await expect(card).toBeVisible();
+        await settle(page);
+        await expect(page.locator('.wb-chat-card-at')).toHaveAttribute('data-stack-cut', 'true');
+        await expect(page.locator('.wb-chat-card-at')).not.toHaveClass(/stackCovered/);
+        const seen = await clipping(page, { surface: '.wb-chat-card-at', painted: '.wb-chat-card', cover: '#floatingPrompt' });
+        expect(seen.wrong).toEqual([]);
+        expect(seen.under).toBeGreaterThan(0);
+        expect(seen.beside).toBeGreaterThan(0);
     });
 
     test('cuts chat box suggestions where a drawer covers them', async ({ page }) => {

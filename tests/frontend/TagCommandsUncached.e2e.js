@@ -76,11 +76,10 @@ test.describe('tag slash commands on an unloaded character', () => {
     });
 
     test('runs /tag-add, /tag-exists, /tag-list and /tag-remove on the server', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const name = `TagCmdUncached ${stamp}`;
+        const name = 'TagCmdUncached';
         const avatar = await createUncachedCharacter(page, name);
-        const tagA = `cmdtag a ${stamp}`;
-        const tagB = `cmdtag b ${stamp}`;
+        const tagA = 'cmdtag a';
+        const tagB = 'cmdtag b';
 
         expect(await run(page, `/tag-add name="${name}" "${tagA}"`)).toBe('true');
         expect(await run(page, `/tag-add name="${avatar}" "${tagB}"`)).toBe('true');
@@ -104,9 +103,8 @@ test.describe('tag slash commands on an unloaded character', () => {
     });
 
     test('imports card tags with /tag-import', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        const name = `TagCmdImport ${stamp}`;
-        const cardTags = [`cardtag a ${stamp}`, `cardtag b ${stamp}`];
+        const name = 'TagCmdImport';
+        const cardTags = ['cardtag a', 'cardtag b'];
         const avatar = await createUncachedCharacter(page, name, cardTags.join(','));
 
         expect(await run(page, `/tag-import name="${name}" mode=all`)).toBe('true');
@@ -116,8 +114,7 @@ test.describe('tag slash commands on an unloaded character', () => {
     });
 
     test('warns and changes nothing for an unknown name', async ({ page }) => {
-        const stamp = `${Date.now()}`;
-        expect(await run(page, `/tag-add name="TagCmdNobody ${stamp}" "nobodytag ${stamp}"`)).toBe('false');
-        await expect(page.locator('.toast-warning', { hasText: `TagCmdNobody ${stamp} not found` })).toBeVisible();
+        expect(await run(page, '/tag-add name="TagCmdNobody" "nobodytag"')).toBe('false');
+        await expect(page.locator('.toast-warning', { hasText: 'TagCmdNobody not found' })).toBeVisible();
     });
 });

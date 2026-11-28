@@ -8,8 +8,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 
 test.beforeEach(testSetup.awaitST);
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
@@ -65,8 +63,7 @@ async function editAppending(page, mesId, typed) {
 }
 
 test('keeps stored \\r\\n until an edit saves \\n', async ({ page }) => {
-    const s = stamp();
-    const avatar = await createCharacter(page, `Lines ${s}`, 'Hello.');
+    const avatar = await createCharacter(page, 'Lines', 'Hello.');
     await openCharacter(page, avatar);
     const written = 'One.\r\nTwo {{char}}.\r\nThree.';
     await page.evaluate(async (written) => {

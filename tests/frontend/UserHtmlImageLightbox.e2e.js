@@ -56,14 +56,11 @@ function toastWith(page, text) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {boolean} value
- * @returns {Promise<boolean>}
  */
 async function setClickToEdit(page, value) {
-    return page.evaluate(async (value) => {
+    await page.evaluate(async (value) => {
         const { power_user } = await import('/scripts/power-user.js');
-        const previous = power_user.click_to_edit;
         power_user.click_to_edit = value;
-        return previous;
     }, value);
 }
 
@@ -98,22 +95,18 @@ test.describe('user HTML image lightbox', () => {
 
         for (const clickToEdit of [true, false]) {
             test(`opens a reasoning block image in the lightbox (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
-                const previous = await setClickToEdit(page, clickToEdit);
-                try {
-                    const message = page.locator('#chat .mes').last();
-                    await message.locator('.mes_reasoning_details').evaluate(el => el.setAttribute('open', ''));
-                    const image = message.locator('.mes_reasoning img');
-                    await expect(image).toBeVisible();
-                    await expect(image).toHaveCSS('cursor', 'pointer');
+                await setClickToEdit(page, clickToEdit);
+                const message = page.locator('#chat .mes').last();
+                await message.locator('.mes_reasoning_details').evaluate(el => el.setAttribute('open', ''));
+                const image = message.locator('.mes_reasoning img');
+                await expect(image).toBeVisible();
+                await expect(image).toHaveCSS('cursor', 'pointer');
 
-                    await image.click();
+                await image.click();
 
-                    await expectLightboxThenClose(page);
-                    await expect(page.locator('.mes_editor')).toHaveCount(0);
-                    await expect(page.locator('.reasoning_editor')).toHaveCount(0);
-                } finally {
-                    await setClickToEdit(page, previous);
-                }
+                await expectLightboxThenClose(page);
+                await expect(page.locator('.mes_editor')).toHaveCount(0);
+                await expect(page.locator('.reasoning_editor')).toHaveCount(0);
             });
         }
 
@@ -222,15 +215,12 @@ test.describe('user HTML image lightbox', () => {
             await runScript(page, `/loader-show blocking=false toast=static title="<img src='${IMAGE}' alt='in loader title'>" message="loader words"`);
             const toast = toastWith(page, 'loader words');
             await expect(toast).toBeVisible();
-            try {
-                await expect(toast.locator('.toast-title img')).toHaveCSS('cursor', 'pointer');
-                await toast.locator('.toast-title img').click();
+            await expect(toast.locator('.toast-title img')).toHaveCSS('cursor', 'pointer');
+            await toast.locator('.toast-title img').click();
 
-                await expectLightboxThenClose(page);
-                await expect(toast).toBeVisible();
-            } finally {
-                await runScript(page, '/loader-hide');
-            }
+            await expectLightboxThenClose(page);
+            await expect(toast).toBeVisible();
+            await runScript(page, '/loader-hide');
             await expect(toast).toHaveCount(0);
         });
 

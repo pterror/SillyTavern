@@ -208,27 +208,21 @@ async function addOpening(page, avatar, text) {
     }, { avatar, text });
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 test.describe('edit matching another swipe', () => {
     test.setTimeout(120000);
     test.beforeEach(testSetup.awaitST);
-    test.afterEach(async ({ page }) => {
-        await saveWhileTyping(page, false);
-    });
 
     test('switches a reply to the swipe with that text', async ({ page }) => {
-        const s = stamp();
-        const replies = [`Two days ${s}`, `Three days ${s}`];
-        const avatar = await createCharacter(page, `SameReply-${s}`, [`Hello ${s}`]);
+        const replies = ['Two days', 'Three days'];
+        const avatar = await createCharacter(page, 'SameReply', ['Hello']);
         await openCharacter(page, avatar);
-        await chatWithReplies(page, avatar, replies, `Fine ${s}`);
+        await chatWithReplies(page, avatar, replies, 'Fine');
         const first = (await message(page, 2)).node_id;
 
         await startEdit(page, 2, replies[1]);
         await done(page, 2);
 
-        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual(['Hello', 'How far is it?', replies[1], 'Fine']);
         expect((await message(page, 2)).swipe_id).toBe(0);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         await expectNoWarnings(page);
@@ -239,15 +233,14 @@ test.describe('edit matching another swipe', () => {
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
-        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual(['Hello', 'How far is it?', replies[1], 'Fine']);
     });
 
     test('switches a reply only on Done when saving while typing is on', async ({ page }) => {
-        const s = stamp();
-        const replies = [`Two days ${s}`, `Three days ${s}`];
-        const avatar = await createCharacter(page, `SameTyping-${s}`, [`Hello ${s}`]);
+        const replies = ['Two days', 'Three days'];
+        const avatar = await createCharacter(page, 'SameTyping', ['Hello']);
         await openCharacter(page, avatar);
-        await chatWithReplies(page, avatar, replies, `Fine ${s}`);
+        await chatWithReplies(page, avatar, replies, 'Fine');
         const first = (await message(page, 2)).node_id;
         await saveWhileTyping(page, true);
 
@@ -274,18 +267,17 @@ test.describe('edit matching another swipe', () => {
         await startEdit(page, 2, replies[1]);
         expect((await again).status()).toBe(409);
         await done(page, 2);
-        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual(['Hello', 'How far is it?', replies[1], 'Fine']);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         expect(await storedSwipes(page, (await message(page, 2)).node_id)).toEqual([replies[1]]);
         await expectNoWarnings(page);
     });
 
     test('switches a new swipe to the existing swipe with that text', async ({ page }) => {
-        const s = stamp();
-        const replies = [`Two days ${s}`, `Three days ${s}`];
-        const avatar = await createCharacter(page, `SameNew-${s}`, [`Hello ${s}`]);
+        const replies = ['Two days', 'Three days'];
+        const avatar = await createCharacter(page, 'SameNew', ['Hello']);
         await openCharacter(page, avatar);
-        await chatWithReplies(page, avatar, replies, `Fine ${s}`);
+        await chatWithReplies(page, avatar, replies, 'Fine');
         const question = (await message(page, 1)).node_id;
         const first = (await message(page, 2)).node_id;
 
@@ -295,7 +287,7 @@ test.describe('edit matching another swipe', () => {
         await expect(questionMessage.locator('.mes_editor .cm-content')).toBeVisible({ timeout: 10000 });
         await questionMessage.locator('.mes_editor .cm-content').fill('How far is it?');
         await questionMessage.locator('.mes_edit_done').click({ force: true });
-        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[0]]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual(['Hello', 'How far is it?', replies[0]]);
         expect((await message(page, 1)).node_id).toBe(question);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         expect(await storedSwipes(page, question)).toEqual(['How far is it?']);
@@ -303,7 +295,7 @@ test.describe('edit matching another swipe', () => {
         await page.locator('#chat .mes[mesid="2"] .mes_edit').click();
         await page.locator('.mes_editor .cm-content').fill(replies[1]);
         await page.locator('#chat .mes[mesid="2"] .mes_edit_duplicate').click({ force: true });
-        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual(['Hello', 'How far is it?', replies[1], 'Fine']);
         await expect(page.locator('.mes_editor .cm-content')).toHaveCount(0);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedSwipes(page, first)).toEqual(replies);
@@ -317,13 +309,12 @@ test.describe('the openings an edit answers and a push carries', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('keep the newer when an older push arrives after the edit\'s answer', async ({ page }) => {
-        const s = stamp();
-        const greeting = `Hello ${s}`;
-        const avatar = await createCharacter(page, `PushAfter-${s}`, [greeting]);
+        const greeting = 'Hello';
+        const avatar = await createCharacter(page, 'PushAfter', [greeting]);
         await openCharacter(page, avatar);
-        await startEdit(page, 0, `Edited ${s}`);
+        await startEdit(page, 0, 'Edited');
         await done(page, 0);
-        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, `Edited ${s}`]);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, 'Edited']);
         const older = await openingsNow(page, avatar);
 
         await startEdit(page, 0, greeting);
@@ -335,14 +326,13 @@ test.describe('the openings an edit answers and a push carries', () => {
     });
 
     test('keep a newer push when the edit\'s answer arrives after it', async ({ page }) => {
-        const s = stamp();
-        const greeting = `Hello ${s}`;
-        const added = `Added ${s}`;
-        const avatar = await createCharacter(page, `AnswerAfter-${s}`, [greeting]);
+        const greeting = 'Hello';
+        const added = 'Added';
+        const avatar = await createCharacter(page, 'AnswerAfter', [greeting]);
         await openCharacter(page, avatar);
-        await startEdit(page, 0, `Edited ${s}`);
+        await startEdit(page, 0, 'Edited');
         await done(page, 0);
-        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, `Edited ${s}`]);
+        await expect.poll(async () => (await message(page, 0)).swipes, { timeout: 10000 }).toEqual([greeting, 'Edited']);
 
         /** @type {() => void} */
         let release = () => {};
@@ -366,6 +356,5 @@ test.describe('the openings an edit answers and a push carries', () => {
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe');
         expect((await message(page, 0)).swipes).toEqual([greeting, added]);
         expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }, { stored: true, mes: added }]);
-        await page.unroute('**/api/chats/message/edit');
     });
 });

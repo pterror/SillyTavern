@@ -4,11 +4,10 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
 
 test('sends text typed while a swipe is generating', async ({ page }) => {
     test.setTimeout(90000);
-    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${stamp}.` });
+    const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.` });
     try {
         await testSetup.awaitST({ page });
-        const name = `SwipeKeepsTypedText-${stamp}`;
+        const name = 'SwipeKeepsTypedText';
         const avatar = await createCharacter(page, name);
         await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url);
@@ -36,7 +35,7 @@ test('sends text typed while a swipe is generating', async ({ page }) => {
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
         await expect.poll(() => held).toBe(true);
-        const typed = `typed during the swipe ${stamp}`;
+        const typed = 'typed during the swipe';
         await page.keyboard.type(typed);
         const generate = page.waitForRequest('**/api/generation/generate');
         await page.keyboard.press('Enter');
@@ -45,7 +44,6 @@ test('sends text typed while a swipe is generating', async ({ page }) => {
         const sent = (await generate).postDataJSON();
         expect(sent.user_message?.mes).toBe(typed);
     } finally {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
         await mock.close();
     }
 });

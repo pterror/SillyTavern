@@ -97,16 +97,13 @@ async function firstMessageSwipes(page, avatar) {
     }, avatar);
 }
 
-const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-
 test.describe('first message selection', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('keeps an unstored card greeting after switching characters', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `KeepA-${s}`, g);
-        const other = await createCharacter(page, `KeepB-${s}`, [`Other ${s}`]);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'KeepA', g);
+        const other = await createCharacter(page, 'KeepB', ['Other']);
         await openCharacter(page, avatar);
         await showSwipe(page, 2, g[2]);
 
@@ -118,9 +115,8 @@ test.describe('first message selection', () => {
     });
 
     test('keeps the choice after reload, including the first greeting', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `KeepC-${s}`, g);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'KeepC', g);
         await openCharacter(page, avatar);
         await showSwipe(page, 1, g[1]);
 
@@ -137,10 +133,9 @@ test.describe('first message selection', () => {
     });
 
     test('shows the last chosen swipe with a stored first message', async ({ page }) => {
-        const s = stamp();
-        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
-        const avatar = await createCharacter(page, `KeepD-${s}`, g);
-        const other = await createCharacter(page, `KeepE-${s}`, [`Other ${s}`]);
+        const g = ['Zero', 'One', 'Two'];
+        const avatar = await createCharacter(page, 'KeepD', g);
+        const other = await createCharacter(page, 'KeepE', ['Other']);
         await openCharacter(page, avatar);
         await showSwipe(page, 2, g[2]);
         await page.evaluate(async () => {

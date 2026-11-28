@@ -9,7 +9,7 @@ for (const streaming of [true]) {
         try {
             await testSetup.awaitST({ page });
             await connectOpenAICompat(page, mock.url);
-            const avatar = await createCharacter(page, `PromptDemand-${Date.now()}`);
+            const avatar = await createCharacter(page, 'PromptDemand');
             await openCharacter(page, avatar);
             await page.evaluate(async (streaming) => {
                 const { oai_settings } = await import('/scripts/chat-completion-settings.js');
