@@ -1,0 +1,68 @@
+.deviceList {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.deviceListItems {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    gap: 5px;
+    overflow-y: auto;
+}
+
+.deviceListItems:empty {
+    display: none;
+}
+
+.deviceListItems:not(:empty)+.deviceListEmpty {
+    display: none;
+}
+
+.deviceListItem {
+    border: 1px solid var(--SmartThemeBorderColor);
+    padding: 5px 10px;
+    border-radius: 10px;
+    background-color: var(--black30a);
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+}
+
+.deviceListItem.active {
+    background-color: var(--cobalt30a);
+}
+
+.deviceListItem.deleted {
+    opacity: 0.6;
+}
+
+.deviceListItemInfo {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 2px;
+    word-break: break-word;
+}
+
+.deviceListItemActions {
+    display: flex;
+    flex-direction: row;
+    gap: 5px;
+}
+
+.deviceListItemActions>button {
+    margin: 0;
+}
+
+.devicePrompt select {
+    width: 100%;
+    margin: 5px 0;
+}
+
+.devicePrompt .menu_button {
+    display: inline-flex;
+    margin: 2px;
+}

@@ -1,0 +1,20 @@
+<div class="deviceListItem {{#if current}}active{{/if}} {{#if deleted}}deleted{{/if}}">
+    <div class="deviceListItemInfo">
+        <strong>{{name}}</strong>
+        <small>{{subtitle}}</small>
+    </div>
+    <div class="deviceListItemActions">
+        {{#if deleted}}
+        <button class="menu_button menu_button_icon" data-action="restore-device" title="Restore" data-i18n="[title]Restore">
+            <i class="fa-fw fa-solid fa-rotate-left"></i>
+        </button>
+        {{else}}
+        <button class="menu_button menu_button_icon" data-action="rename-device" title="Rename" data-i18n="[title]Rename">
+            <i class="fa-fw fa-solid fa-pen-to-square"></i>
+        </button>
+        <button class="menu_button menu_button_icon danger-button" data-action="delete-device" title="Delete" data-i18n="[title]Delete">
+            <i class="fa-fw fa-solid fa-trash"></i>
+        </button>
+        {{/if}}
+    </div>
+</div>

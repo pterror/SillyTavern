@@ -240,6 +240,7 @@ import { accountStorage } from './scripts/util/AccountStorage.js';
 import { refreshViewState, setViewState, takeViewState, viewState, viewStorage } from './scripts/view-state.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
+import { initDevices } from './scripts/devices.js';
 import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
 import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageItemization } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
@@ -1498,6 +1499,7 @@ async function firstLoadInit() {
 
     setStage('Starting up');
     initDataMaid();
+    initDevices();
     initFailedSends({
         addOneMessage, deleteMessage, getCurrentChatContext, redisplayChat, reloadCurrentChat, updateViewMessageIds,
         switchToNode, chatOpAppendAfter, chatOpGraft, appendTarget, setSendStoredListener, setStoreRef, storeRefOf,

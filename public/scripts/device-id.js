@@ -24,3 +24,26 @@ export function deviceId() {
     }
     return made;
 }
+
+/**
+ * Makes this browser the device given: its statements are this browser's from the next request.
+ * @param {string} id
+ */
+export function useDevice(id) {
+    inMemory = id;
+    try {
+        globalThis.localStorage.setItem(DEVICE_KEY, id);
+    } catch {
+        // Storage refused: the id lasts as long as the page.
+    }
+}
+
+/**
+ * Makes this browser a device no record has yet.
+ * @returns {string} its id
+ */
+export function newDevice() {
+    const made = globalThis.crypto.randomUUID();
+    useDevice(made);
+    return made;
+}
