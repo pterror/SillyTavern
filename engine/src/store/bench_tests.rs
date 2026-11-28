@@ -131,15 +131,11 @@ fn reads_on_real_store() {
             }
             report("chat path to a message", paths);
 
-            let (mut recent, mut convos) = (Vec::new(), Vec::new());
+            let mut recent = Vec::new();
             for _ in 0..50 {
                 recent.push(timed(cold, || chat_query::recent(view, None, 50).unwrap()));
-                convos.push(timed(cold, || {
-                    chat_query::conversations(view, None, 50).unwrap()
-                }));
             }
             report("recent sessions, 50", recent);
-            report("conversations, 50", convos);
             Ok(())
         })
         .unwrap();

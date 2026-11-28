@@ -408,32 +408,6 @@ pub fn bookmarks_named(view: &View, tree: u64, name: &[u8]) -> Result<Vec<u64>, 
         .collect()
 }
 
-pub const CHAT_NAMED: u64 = 167;
-
-pub fn chat_named_key(name: &[u8], tree: u64, which: u64, holder: u64) -> Vec<u8> {
-    let mut k = key::of(CHAT_NAMED);
-    put_bytes(&mut k, name);
-    put_u64(&mut k, tree);
-    put_u64(&mut k, which);
-    put_u64(&mut k, holder);
-    k
-}
-
-pub fn chats_named(view: &View, name: &[u8], limit: usize) -> Result<Vec<(u64, u64, u64)>, StoreError> {
-    let mut p = key::of(CHAT_NAMED);
-    put_bytes(&mut p, name);
-    view.scan(&p, &key::prefix_end(&p), limit)?
-        .into_iter()
-        .map(|(k, _)| {
-            let mut at = p.len();
-            let mut next = || {
-                get_u64(&k, &mut at).ok_or_else(|| StoreError::Entry("a chat name key doesn't decode".into()))
-            };
-            Ok((next()?, next()?, next()?))
-        })
-        .collect()
-}
-
 pub fn bookmark_at(view: &View, b: u64) -> Result<Option<u64>, StoreError> {
     view.get(&key::id(key::BOOKMARK_AT, b))?
         .map(|v| parse_varints::<1>(&v).map(|[m]| m))
@@ -1157,11 +1131,9 @@ impl Deriver for PositionName {
             };
             if let Some(o) = super::searched::position_name(view, p)? {
                 out.del(bookmark_named_key(tree, &o, p));
-                out.del(chat_named_key(&o, tree, 0, p));
             }
             if let Some(n) = name {
                 out.put(bookmark_named_key(tree, n, p), Vec::new());
-                out.put(chat_named_key(n, tree, 0, p), Vec::new());
             }
             super::kinds::version(view, out, tree, at)?;
         }
@@ -1352,7 +1324,6 @@ pub(super) fn bookmark_deleted(
     }
     dead(out, cl);
     out.del(key::id(key::POSITION, b));
-    sessions::convo_deleted(view, out, sessions::Convo::Bookmark(b))?;
     for s in [key::POSITION_NAME, key::POSITION_MODE, key::POSITION_MOVE] {
         if let Some(v) = view.get(&key::id(s, b))? {
             dead(out, parse_loc(&v)?);
@@ -1364,7 +1335,6 @@ pub(super) fn bookmark_deleted(
         let tree = id(&r, APPEND_OWNER);
         if let Some(n) = super::searched::position_name(view, b)? {
             out.del(bookmark_named_key(tree, &n, b));
-            out.del(chat_named_key(&n, tree, 0, b));
         }
         bookmark_entries(out, b, tree, m, false);
         bookmark_time_del(view, out, b, tree)?;
@@ -1372,7 +1342,6 @@ pub(super) fn bookmark_deleted(
     } else if let Some(tree) = bookmark_root(view, b)? {
         if let Some(n) = super::searched::position_name(view, b)? {
             out.del(bookmark_named_key(tree, &n, b));
-            out.del(chat_named_key(&n, tree, 0, b));
         }
         root_bookmark_entries(out, b, tree, false);
         bookmark_time_del(view, out, b, tree)?;
@@ -1472,29 +1441,13 @@ impl Deriver for UserPosition {
     }
 }
 
-pub struct ConversationActive;
+/// A kind of record the store no longer keeps anything of: old logs still hold such records, which are dead; a new one
+/// is refused.
+pub struct Retired;
 
-impl Deriver for ConversationActive {
-    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let c = match (opt_id(rec, 0), opt_id(rec, 1), opt_id(rec, 2)) {
-            (Some(b), None, None) => {
-                if bookmark_tree(view, b)?.is_none() {
-                    return Err(StoreError::Rejected(format!("no bookmark {b}")));
-                }
-                sessions::Convo::Bookmark(b)
-            }
-            (None, Some(s), Some(tree)) => {
-                sessions::check_actor(view, Some(s), None)?;
-                sessions::Convo::Session(s, tree)
-            }
-            _ => {
-                return Err(StoreError::Rejected(
-                    "a conversation is a bookmark, or a session and a tree".into(),
-                ));
-            }
-        };
-        dead(out, at);
-        sessions::convo_active(view, out, c, at.pos)
+impl Deriver for Retired {
+    fn derive(&self, rec: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
+        Err(StoreError::Rejected(format!("{} records are no longer kept", rec.kind.name)))
     }
 
     fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
@@ -1503,63 +1456,6 @@ impl Deriver for ConversationActive {
 
     fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
         Ok(())
-    }
-}
-
-pub struct CurrentChat;
-
-impl Deriver for CurrentChat {
-    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (s, u, tree, b) = (id(rec, 0), id(rec, 1), id(rec, 2), opt_id(rec, 3));
-        sessions::check_actor(view, Some(s), Some(u))?;
-        if let Some(b) = b
-            && bookmark_tree(view, b)? != Some(tree)
-        {
-            return Err(StoreError::Rejected(format!(
-                "no bookmark {b} in tree {tree}"
-            )));
-        }
-        sessions::current_chat_set(view, out, s, tree, b, at)
-    }
-
-    fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        sessions::current_chat_live(view, id(rec, 0), id(rec, 2), pos)
-    }
-
-    fn repoint(
-        &self,
-        rec: &Record,
-        from: u64,
-        to: Loc,
-        view: &View,
-        out: &mut Out,
-    ) -> Result<(), StoreError> {
-        sessions::current_chat_repoint(view, out, id(rec, 0), id(rec, 2), from, to)
-    }
-}
-
-pub struct ConversationName;
-
-impl Deriver for ConversationName {
-    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (s, u, tree) = (id(rec, 0), id(rec, 1), id(rec, 2));
-        sessions::check_actor(view, Some(s), Some(u))?;
-        sessions::convo_name_set(view, out, s, tree, bytes(rec, 3), at)
-    }
-
-    fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        live_at(view, &sessions::convo_name_key(id(rec, 0), id(rec, 2)), pos)
-    }
-
-    fn repoint(
-        &self,
-        rec: &Record,
-        from: u64,
-        to: Loc,
-        view: &View,
-        out: &mut Out,
-    ) -> Result<(), StoreError> {
-        repoint_at(view, out, &sessions::convo_name_key(id(rec, 0), id(rec, 2)), from, to)
     }
 }
 
@@ -1771,9 +1667,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "historyStep" => &HistoryStep,
         "sessionFork" => &SessionFork,
         "userPosition" => &UserPosition,
-        "currentChat" => &CurrentChat,
-        "conversationName" => &ConversationName,
-        "conversationActive" => &ConversationActive,
+        "currentChat" | "conversationName" | "conversationActive" => &Retired,
         "greetingChoice" => &GreetingChoice,
         "memberGreetingChoice" => &MemberGreetingChoice,
         "forkSelection" => &ForkSelection,

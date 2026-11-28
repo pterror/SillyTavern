@@ -426,24 +426,39 @@ pub fn recent(view: &View, before: Option<u64>, limit: usize) -> Result<Js, Stor
     Ok(order_page(sessions::recent(view, before, limit)?))
 }
 
-pub fn conversations(view: &View, before: Option<u64>, limit: usize) -> Result<Js, StoreError> {
-    let mut out = Vec::new();
-    for (pos, c) in sessions::conversations(view, before, limit)? {
-        let (bookmark, session, tree) = match c {
-            sessions::Convo::Bookmark(b) => match chat::bookmark_tree(view, b)? {
-                Some(t) => (Js::Big(b), Js::Null, t),
-                None => continue,
-            },
-            sessions::Convo::Session(s, t) => (Js::Null, Js::Big(s), t),
-        };
-        out.push(Js::Obj(vec![
-            ("position", Js::Big(pos)),
-            ("bookmark", bookmark),
-            ("session", session),
-            ("tree", Js::Big(tree)),
-        ]));
+/// The tabs that chose a tree's opening, a page of them by (session, tree) after `after`: each `{ session, tree }`.
+pub fn greeting_choosers(view: &View, after: Option<(u64, u64)>, limit: usize) -> Result<Js, StoreError> {
+    let p = key::of(sessions::GREETING_CHOICE);
+    let end = key::prefix_end(&p);
+    let mut start = match after {
+        Some((s, t)) => key::ids(sessions::GREETING_CHOICE, s, t + 1),
+        None => p.clone(),
+    };
+    let mut out: Vec<(u64, u64)> = Vec::new();
+    while out.len() < limit {
+        let page = view.scan(&start, &end, 256)?;
+        let full = page.len() == 256;
+        for (k, _) in &page {
+            let mut at = p.len();
+            let bad = || StoreError::Entry("a greeting choice key doesn't decode".into());
+            let pair = (get_u64(k, &mut at).ok_or_else(bad)?, get_u64(k, &mut at).ok_or_else(bad)?);
+            if out.last() != Some(&pair) && out.len() < limit {
+                out.push(pair);
+            }
+        }
+        match page.last() {
+            Some(_) if full && out.len() < limit => {
+                let &(s, t) = out.last().expect("a full page holds a pair");
+                start = key::ids(sessions::GREETING_CHOICE, s, t + 1);
+            }
+            _ => break,
+        }
     }
-    Ok(Js::Arr(out))
+    Ok(Js::Arr(
+        out.into_iter()
+            .map(|(s, t)| Js::Obj(vec![("session", Js::Big(s)), ("tree", Js::Big(t))]))
+            .collect(),
+    ))
 }
 
 pub fn in_tree(

@@ -9,6 +9,22 @@ import { hashGreetingText } from './greeting-ops.js';
 const PAGE = 500;
 
 /**
+ * Every tab that chose an opening in a tree, as (session, tree).
+ * @param {any} lib
+ * @returns {AsyncGenerator<{ session: bigint, tree: bigint }>}
+ */
+async function* greetingChoosers(lib) {
+    /** @type {{ session: bigint, tree: bigint } | null} */
+    let last = null;
+    for (;;) {
+        const page = /** @type {{ session: bigint, tree: bigint }[]} */ (await lib.store.chatQuery('greetingChoosers', { limit: PAGE, ...(last === null ? {} : { afterSession: last.session, afterTree: last.tree }) }));
+        yield* page;
+        if (page.length < PAGE) return;
+        last = page[page.length - 1];
+    }
+}
+
+/**
  * A choice is read as the place among the card's greetings that have text, clamped to the last, as code before
  * greeting ids stored it.
  * @param {import('./library-engine.js').LibraryEngine} lib
@@ -30,23 +46,14 @@ export async function convertGreetingChoices(lib, handle) {
         return greetingsOf.get(tree) ?? null;
     };
     const found = [];
-    /** @type {bigint | undefined} */
-    let before;
-    for (;;) {
-        const page = /** @type {{ position: bigint, session: bigint | null, tree: bigint }[]} */ (await lib.store.chatQuery('conversations', { ...(before === undefined ? {} : { before }), limit: PAGE }));
-        if (page.length === 0) break;
-        for (const { session, tree } of page) {
-            if (session === null) continue;
-            const choiceIndex = await lib.store.chatQuery('greetingChoice', { session, tree });
-            if (choiceIndex === null || choiceIndex === undefined) continue;
-            const card = await idsOf(tree);
-            if (card === null) continue;
-            const id = card.ids.length === 0 ? null : card.ids[Math.min(Number(choiceIndex), card.ids.length - 1)];
-            found.push({ kind: 'greetingChoice', session, user, tree, index: greetingChoice(id, card.epoch) });
-        }
-        before = page[page.length - 1].position;
+    for await (const { session, tree } of greetingChoosers(lib)) {
+        const choiceIndex = await lib.store.chatQuery('greetingChoice', { session, tree });
+        if (choiceIndex === null || choiceIndex === undefined) continue;
+        const card = await idsOf(tree);
+        if (card === null) continue;
+        const id = card.ids.length === 0 ? null : card.ids[Math.min(Number(choiceIndex), card.ids.length - 1)];
+        found.push({ kind: 'greetingChoice', session, user, tree, index: greetingChoice(id, card.epoch) });
     }
-    found.reverse();
     let rewritten = 0;
     for (let i = 0; i < found.length; i += PAGE) {
         const records = found.slice(i, i + PAGE);
@@ -165,23 +172,15 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
 
     const [user] = await lib.store.chatQuery('ids', { space: SPACE.user, keys: [handle] });
     const choices = [];
-    /** @type {bigint | undefined} */
-    let before;
-    for (;;) {
-        const page = /** @type {{ position: bigint, session: bigint | null, tree: bigint }[]} */ (await lib.store.chatQuery('conversations', { ...(before === undefined ? {} : { before }), limit: PAGE }));
-        if (page.length === 0) break;
-        for (const { session, tree } of page) {
-            const card = changed.get(tree);
-            if (session === null || !card || user === null || user === undefined) continue;
-            const chosen = await chats.cardChoice(session, tree);
-            if (chosen === null || chosen.epoch !== card.epochs[0]) continue;
-            const id = card.kept.get(chosen.id) ?? chosen.id;
-            if (id === chosen.id && card.epochs[0] === card.epochs[1]) continue;
-            choices.push({ kind: 'greetingChoice', session, user, tree, index: greetingChoice(id, card.epochs[1]) });
-        }
-        before = page[page.length - 1].position;
+    for await (const { session, tree } of greetingChoosers(lib)) {
+        const card = changed.get(tree);
+        if (!card || user === null || user === undefined) continue;
+        const chosen = await chats.cardChoice(session, tree);
+        if (chosen === null || chosen.epoch !== card.epochs[0]) continue;
+        const id = card.kept.get(chosen.id) ?? chosen.id;
+        if (id === chosen.id && card.epochs[0] === card.epochs[1]) continue;
+        choices.push({ kind: 'greetingChoice', session, user, tree, index: greetingChoice(id, card.epochs[1]) });
     }
-    choices.reverse();
     for (let i = 0; i < choices.length; i += PAGE) await lib.store.commit(choices.slice(i, i + PAGE));
 
     const byAvatar = new Map([...changed.values()].map(c => [c.avatar, c.kept]));

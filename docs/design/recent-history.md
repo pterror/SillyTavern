@@ -25,8 +25,9 @@ entry per line with anything after it (17 tries at one point that each got a rep
 The store keeps it as each cursor move is recorded (`engine/src/store/recent_history.rs`): a move finds its split once, by the
 depth jump pointers, and two indexes order the entries, a tree's and the account's (every tree's), so reading a page
 is a scan of one of them and a constant number of reads per entry, whatever the depth. Deletes keep it consistent: a
-deleted tip leaves its group. Reads are paged by cursor (`recentHistory`, `historyLeaves`). Stores from before it are
-converted once by `scripts/convert-recent-history.mjs` with the server stopped.
+deleted tip leaves its group. Reads are paged by cursor (`recentHistory`, `historyLeaves`). The indexes are derived data: a
+store built by another version, or not at all, builds them when it is opened, in bounded resumable steps
+(`recent_history::build_step`).
 
 The page (`packages/areas/recent-history`) reads the entries 50 at a time as the list is scrolled, and is pushed again
 on every write while a tab shows it. It opens from the options menu ("Recent history") and the command palette

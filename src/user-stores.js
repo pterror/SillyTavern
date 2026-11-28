@@ -22,7 +22,6 @@ export const WORLDBUILDING_VERSIONS_AND_DELETE_SETS = 'worldbuilding-versions-an
 export const CARD_BOOK_COPIES_DELETED = 'card-lorebook-copies-deleted';
 export const MESSAGE_ORDER = 'message-order';
 export const GREETING_LINKS_EXACT = 'greeting-links-exact';
-export const RECENT_HISTORY = 'recent-history-by-tree';
 export const STORED_NAMES_SETTINGS = 'stored-names-settings';
 export const STORED_NAMES_WORLDBUILDING = 'stored-names-worldbuilding';
 export const STORED_NAMES_ACTIVATIONS = 'stored-names-activations';
@@ -40,7 +39,6 @@ const CONVERSIONS = Object.freeze([
     { markers: [CARD_BOOK_COPIES_DELETED], script: 'convert-card-lorebook-copies.mjs', why: 'has lorebooks made from a character\'s own lorebook (by "Import Card Lore")' },
     { markers: [MESSAGE_ORDER], script: 'convert-message-order.mjs', why: 'has chats whose alternatives aren\'t yet kept in an order of their own' },
     { markers: [GREETING_LINKS_EXACT], script: 'convert-greeting-links-exact.mjs', why: 'has chats whose openings may hold a card greeting whose text differs from theirs in whitespace' },
-    { markers: [RECENT_HISTORY], script: 'convert-recent-history.mjs', why: 'has characters and groups whose recent history isn\'t built from their tabs\' moves yet' },
     { markers: STORED_NAMES_MARKERS, script: 'convert-stored-names.mjs', why: 'has data stored under names this version renamed' },
 ]);
 
