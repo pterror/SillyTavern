@@ -718,6 +718,7 @@ fn set_position(
     if let Some((p, _)) = was {
         out.del(item_key(e, list, p));
     }
+    super::item_order::placed(view, out, e, list, item, was.map(|(p, _)| p), new.map(|(p, _)| p))?;
     match new {
         Some((p, l)) => {
             let ik = item_key(e, list, p);
@@ -1242,6 +1243,7 @@ fn take_down(
     for (ik, _) in view.scan(&ip, &key::prefix_end(&ip), usize::MAX)? {
         out.del(ik);
     }
+    super::item_order::entity_gone(view, out, e)?;
     let ek = key::id(key::ENTITY, e);
     let host = view
         .get(&ek)?

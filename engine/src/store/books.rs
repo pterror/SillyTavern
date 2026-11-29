@@ -168,6 +168,7 @@ pub fn entry_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(),
         put_u64(&mut ik, p);
         out.del(ik);
         out.del(ak);
+        super::item_order::placed(view, out, book, ENTRIES, e, Some(p), None)?;
     }
     drop_index(view, out, e)?;
     if let EntryKey::Int(n) = ek {

@@ -60,6 +60,20 @@ impl TreeKind {
         }
     }
 
+    pub const fn with_slot_counts(
+        edge: u64,
+        count: AddMapKind,
+        slot_counts: AddMapKind,
+        is_leaf: fn(&[u8]) -> bool,
+    ) -> TreeKind {
+        TreeKind {
+            edge,
+            count,
+            slot_counts: Some(slot_counts),
+            is_leaf,
+        }
+    }
+
     pub fn structures(&self) -> Vec<u64> {
         let mut out = vec![self.edge, self.count.id()];
         out.extend(self.slot_counts.map(AddMapKind::id));
@@ -200,6 +214,8 @@ pub enum CountSlot {
     StrongRelationOfKind(u64),
     DeletedWhileRelationsTargetIt,
     DeletedEntryPlaceholderForKind(u64),
+    // The entries a tree's owner marks, by the mark's number.
+    Marked(u64),
 }
 
 impl CountSlot {
@@ -208,6 +224,7 @@ impl CountSlot {
             CountSlot::StrongRelationOfKind(kind) => (0, kind),
             CountSlot::DeletedWhileRelationsTargetIt => (1, 0),
             CountSlot::DeletedEntryPlaceholderForKind(kind) => (2, kind),
+            CountSlot::Marked(mark) => (3, mark),
         };
         let mut out = vec![tag];
         put_u64(&mut out, kind);
@@ -476,6 +493,8 @@ pub enum CountScope {
     TopLevel(Option<u64>),
     // The entries with a strong relation of the kind.
     StrongRelationOf(u64),
+    Marked(u64),
+    Unmarked(u64),
 }
 
 fn counts_under(
@@ -484,13 +503,29 @@ fn counts_under(
     node_prefix: &[u8],
     scope: CountScope,
 ) -> Result<Vec<(u8, u64)>, StoreError> {
-    if let CountScope::StrongRelationOf(kind) = scope {
-        let mut with_kind = digit_counts(reader, &slot_count_key(tree, node_prefix, CountSlot::StrongRelationOfKind(kind))?)?;
-        with_kind.retain(|(_, amount)| *amount > 0);
-        return Ok(with_kind);
+    let slot = match scope {
+        CountScope::StrongRelationOf(kind) => Some(CountSlot::StrongRelationOfKind(kind)),
+        CountScope::Marked(mark) => Some(CountSlot::Marked(mark)),
+        _ => None,
+    };
+    if let Some(slot) = slot {
+        let mut marked = digit_counts(reader, &slot_count_key(tree, node_prefix, slot)?)?;
+        marked.retain(|(_, amount)| *amount > 0);
+        return Ok(marked);
     }
     let mut counts = digit_counts(reader, &count_key(tree, node_prefix))?;
+    if let CountScope::Unmarked(mark) = scope {
+        let marked = digit_counts(reader, &slot_count_key(tree, node_prefix, CountSlot::Marked(mark))?)?;
+        for (digit, amount) in &mut counts {
+            *amount = amount
+                .checked_sub(count_at_digit(&marked, *digit))
+                .ok_or_else(|| corrupt("more entries marked than in the tree"))?;
+        }
+        counts.retain(|(_, amount)| *amount > 0);
+        return Ok(counts);
+    }
     let CountScope::TopLevel(kind) = scope else {
+        counts.retain(|(_, amount)| *amount > 0);
         return Ok(counts);
     };
     let counts_in = |slot| -> Result<Vec<(u8, u64)>, StoreError> {
@@ -630,4 +665,113 @@ pub fn top_level_from_rank(
             OrderKey::try_from(leaf.as_slice()).map_err(|_| corrupt("a world order leaf isn't 16 bytes"))
         })
         .collect()
+}
+
+/// Every entry of a tree gone at once, whatever it holds: its edges and counts.
+pub fn remove_all(writes: &mut LayeredWrites, tree: &Tree) -> Result<(), StoreError> {
+    let mut prefixes = vec![key::of(tree.kind.edge), tree.kind.count.prefix()];
+    prefixes.extend(tree.kind.slot_counts.map(AddMapKind::prefix));
+    for mut prefix in prefixes {
+        prefix.extend_from_slice(&tree.space);
+        for (stored_key, _) in writes.read_under(&prefix)? {
+            writes.del(stored_key);
+        }
+    }
+    Ok(())
+}
+
+/// One tree read by a descent shared with others (`merged_select`): only its entries under `fixed`, counted in
+/// `scope`.
+pub struct Part<'a> {
+    pub tree: &'a Tree,
+    pub scope: CountScope,
+    pub fixed: Vec<u8>,
+}
+
+enum Under {
+    Node(Vec<u8>),
+    Edge(Vec<u8>, u64),
+    Nothing,
+}
+
+struct Descent<'a, 'p> {
+    part: &'p Part<'a>,
+    depth: usize,
+    under: Under,
+}
+
+impl Descent<'_, '_> {
+    fn digits(&self, reader: &impl ReadDerived) -> Result<Vec<(u8, u64)>, StoreError> {
+        match &self.under {
+            Under::Node(node_prefix) => counts_under(reader, self.part.tree, node_prefix, self.part.scope),
+            Under::Edge(child, amount) => Ok(vec![(child[self.depth], *amount)]),
+            Under::Nothing => Ok(Vec::new()),
+        }
+    }
+
+    fn step(&mut self, reader: &impl ReadDerived, digit: u8, amount: u64) -> Result<(), StoreError> {
+        let next = match std::mem::replace(&mut self.under, Under::Nothing) {
+            _ if amount == 0 => Under::Nothing,
+            Under::Node(node_prefix) => {
+                let child = child_edge(reader, self.part.tree, &node_prefix, digit)?
+                    .ok_or_else(|| corrupt("a counted digit has no edge"))?;
+                Under::Edge(child, amount)
+            }
+            under => under,
+        };
+        self.depth += 1;
+        self.under = match next {
+            Under::Edge(child, _) if child.len() == self.depth && !is_leaf(self.part.tree, &child) => Under::Node(child),
+            under => under,
+        };
+        Ok(())
+    }
+}
+
+/// The entries of several trees laid out in one order by the `width` bytes after each one's `fixed`: the bytes of the
+/// entries the `skip`-th one is among, and how many of those come before it. Reads one node per tree for each byte it
+/// descends, so its cost is the key's length, not the number of entries. None when there are no more than `skip`.
+pub fn merged_select(
+    reader: &impl ReadDerived,
+    parts: &[Part],
+    width: usize,
+    skip: u64,
+) -> Result<Option<(Vec<u8>, u64)>, StoreError> {
+    let mut descents = Vec::with_capacity(parts.len());
+    for part in parts {
+        let mut descent = Descent { part, depth: 0, under: Under::Node(Vec::new()) };
+        for &digit in &part.fixed {
+            let amount = count_at_digit(&descent.digits(reader)?, digit);
+            descent.step(reader, digit, amount)?;
+        }
+        descents.push(descent);
+    }
+    let mut skip = skip;
+    let mut bytes = Vec::with_capacity(width);
+    for _ in 0..width {
+        let per_part = descents
+            .iter()
+            .map(|d| d.digits(reader))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut digits: Vec<u8> = per_part.iter().flatten().map(|(digit, _)| *digit).collect();
+        digits.sort_unstable();
+        digits.dedup();
+        let mut chosen = None;
+        for digit in digits {
+            let total: u64 = per_part.iter().map(|counts| count_at_digit(counts, digit)).sum();
+            if skip < total {
+                chosen = Some(digit);
+                break;
+            }
+            skip -= total;
+        }
+        let Some(digit) = chosen else {
+            return Ok(None);
+        };
+        for (descent, counts) in descents.iter_mut().zip(&per_part) {
+            descent.step(reader, digit, count_at_digit(counts, digit))?;
+        }
+        bytes.push(digit);
+    }
+    Ok(Some((bytes, skip)))
 }
