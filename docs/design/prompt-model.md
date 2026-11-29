@@ -29,7 +29,7 @@ the generation's state; providers are registered in a server-side registry (`reg
 and declare what they produce:
 - history: one child per message (role from who wrote it), oldest first; a message with tool calls is one child
   holding the call and its results;
-- examples: one child per example dialog block;
+- examples: one child per example dialogue block;
 - the card: `description`, `personality`, `scenario`;
 - the persona: its description.
 
