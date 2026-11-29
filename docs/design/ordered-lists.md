@@ -1,7 +1,7 @@
 # Ordered lists
 
 How a message's swipes, a tree's openings, and the sources of a world relation keep an order of their own
-(`engine/src/store/order.rs`). Fractional positions are not used. A position placed again and again at one spot grows without bound, and renumbering neighbours is write
+(`engine/src/store/order.rs`). Fractional positions are not used. A position placed again and again at one spot grows without bound, and renumbering neighbors is write
 amplification.
 
 ## The structure: a counted skip list

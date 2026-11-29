@@ -29,7 +29,7 @@ the generation's state; providers are registered in a server-side registry (`reg
 and declare what they produce:
 - history: one child per message (role from who wrote it), oldest first; a message with tool calls is one child
   holding the call and its results;
-- examples: one child per example dialogue block;
+- examples: one child per example dialog block;
 - the card: `description`, `personality`, `scenario`;
 - the persona: its description.
 
@@ -169,7 +169,7 @@ lore, history, after-history), with their roles and budgets. It's data, and a pr
 
 The request format renders the same tree:
 - **chat** (message list): each section with a role becomes a message of its descendants' text; a message with no
-  text isn't sent; a section can say it joins its neighbour instead (squash: consecutive system messages without a
+  text isn't sent; a section can say it joins its neighbor instead (squash: consecutive system messages without a
   name, the chat and example separators and the group nudge excepted);
 - **text** (one prompt string): each section's text in order; each message is formatted as its role's (with an
   instruct template, wrapped in its role's sequences; without one, `name: text` on its own line), with the first /

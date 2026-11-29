@@ -105,4 +105,4 @@ implementation with a character's chat, so everything above holds for it.
 
 - Whether a long list streams (its rows around the current one first, then the whole list).
 - Whether the page keeps the last whole list of each target in IndexedDB, shown on open until the server's arrives.
-- How matches are marked (the code uses `<mark class="match">` coloured by `--match-color`).
+- How matches are marked (the code uses `<mark class="match">` colored by `--match-color`).
