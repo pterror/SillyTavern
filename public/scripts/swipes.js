@@ -14,7 +14,7 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { applyServerGreetings, deleteSwipe, isMessageSwipeable, isSwipingAllowed, messageIdOf, swipe, updateSwipeCounter } from '/script.js';
 import { currentChatOwner, placeAmongSiblings, siblingsOf } from './chat-store.js';
-import { heldSibling, nameOf } from './near-siblings.js';
+import { nameOf } from './near-siblings.js';
 import { siblingNameAt } from './node-navigation.js';
 import { chat } from '/scripts/chat-state.js';
 
@@ -56,9 +56,7 @@ async function go(messageId, to) {
     const message = chat[messageId];
     const owner = currentChatOwner();
     if (!message || !owner || JSON.stringify(nameOf(owner, message)) === JSON.stringify(to)) return;
-    const index = heldSibling(owner, message, to)?.sibling.sibling_index;
-    const direction = Number.isInteger(index) && index < siblingsOf(message).index ? SWIPE_DIRECTION.LEFT : SWIPE_DIRECTION.RIGHT;
-    await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: messageId, forceSibling: to });
+    await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: messageId, forceSibling: to });
 }
 
 /**
