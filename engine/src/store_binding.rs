@@ -2757,7 +2757,11 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
         "standin" => {
             let (tree, group) = (req_integer(a, "tree")?, req_integer(a, "group")?);
             Box::new(move |s| {
-                s.chat_query(|v| Ok(crate::store::openings::standin(v, tree, group)?.map_or(cr::Js::Null, cr::Js::Big)))
+                s.chat_query(|v| {
+                    use crate::store::openings;
+                    let held = openings::with_built(v, tree, &[], |v| openings::standin(v, tree, group))?;
+                    Ok(held.map_or(cr::Js::Null, cr::Js::Big))
+                })
                     .map(JsTree)
             })
         }

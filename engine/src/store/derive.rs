@@ -127,6 +127,8 @@ impl<'a> Layer<'a> {
 thread_local! {
     /// The point reads and scans this thread's views have made: tests assert on work done with it.
     pub static READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The entries this thread has laid into layers (`apply`): with `READS`, the work a derivation did.
+    pub static APPLIED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 pub struct View<'a> {
@@ -761,6 +763,8 @@ impl Out {
 }
 
 pub fn apply(layer: &mut BTreeMap<Vec<u8>, Val>, k: Vec<u8>, v: Val) {
+    #[cfg(test)]
+    APPLIED.with(|n| n.set(n.get() + 1));
     match layer.get_mut(&k) {
         Some(Val::Put(_)) if matches!(v, Val::Del) && super::kinds::key::written_once(&k) => {
             layer.remove(&k);

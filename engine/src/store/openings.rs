@@ -13,6 +13,10 @@
 //! - `STANDIN (t, group)`: the opening that stands in for the group's greeting: the group's first, linked to that
 //!   greeting (`extra.greeting_id`) with exactly its text.
 //! - `GREETING_TREES (card, greeting, t)`: the trees with openings of a greeting, so a card change reaches them.
+//!
+//! A store from before them fills them in steps while it serves (`build_step`), one tree at a time in key order. Writes
+//! keep the trees the fill has passed (`built`) and leave the others to it; a read of a tree, or of a member card, it
+//! hasn't reached builds what it reads for itself (`with_built`).
 
 use super::StoreError;
 use super::derive::{AddMapKind, Out, View};
@@ -406,6 +410,21 @@ fn remove_opening(w: &mut LayeredWrites, t: u64, g: u64, m: u64, kind: Kind) -> 
     Ok(())
 }
 
+/// A tree the fill hasn't reached still drops `GREETING_TREES` for a group it empties: the fill writes only those of
+/// the groups it finds.
+fn forget_if_emptied(w: &mut LayeredWrites, t: u64, from: Option<u64>) -> Result<(), StoreError> {
+    let Some(g) = from.filter(|g| *g != 0) else {
+        return Ok(());
+    };
+    let Some((c, i)) = greeting_of_group(t, g) else {
+        return Ok(());
+    };
+    if w.with_view(|v| order::count(v, List::roots(t, g)))? == 0 {
+        w.del(greeting_trees_key(c, i, t));
+    }
+    Ok(())
+}
+
 fn layered<T>(
     view: &View,
     out: &mut Out,
@@ -431,6 +450,9 @@ pub fn opening_moved(
 ) -> Result<(), StoreError> {
     if from.is_none_or(|g| g == 0) && to.is_none_or(|g| g == 0) {
         return Ok(());
+    }
+    if !built(view, t)? {
+        return layered(view, out, |w| forget_if_emptied(w, t, from));
     }
     layered(view, out, |w| {
         let none = MessageWritten::default();
@@ -463,6 +485,9 @@ fn message_written(view: &View, out: &mut Out, written: MessageWritten) -> Resul
         return Ok(());
     }
     let t = id(&rec, chat::APPEND_OWNER);
+    if !built(view, t)? {
+        return Ok(());
+    }
     let g = chat::group_of(view, m)?;
     if g == 0 || order::first(view, List::roots(t, g))? != Some(m) {
         return Ok(());
@@ -500,6 +525,9 @@ fn greeting_changed(view: &View, out: &mut Out, c: u64, i: u64, was: Kind, card_
         let prefix = key::ids(GREETING_TREES, c, i);
         for (k, _) in w.read_under(&prefix)? {
             let t = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("a greeting's tree key"))?;
+            if !w.with_view(|v| built(v, t))? {
+                continue;
+            }
             let Some(g) = group_of(t, c, i) else {
                 continue;
             };
@@ -611,13 +639,15 @@ pub fn card_gone(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Rebuilds tree `t`'s structures for group `g` from its list, by the rule the writes keep.
-fn build_group(w: &mut LayeredWrites, t: u64, g: u64) -> Result<(), StoreError> {
+/// Builds tree `t`'s structures for group `g` from its list, by the rule the writes keep. Answers how many openings.
+fn build_group(w: &mut LayeredWrites, t: u64, g: u64) -> Result<usize, StoreError> {
     let kind = current_kind(w, t, g)?;
-    for m in w.with_view(|v| order::all(v, List::roots(t, g)))? {
+    let openings = w.with_view(|v| order::all(v, List::roots(t, g)))?;
+    for &m in &openings {
         add_opening(w, t, g, m, kind)?;
     }
-    refresh(w, t, g, kind, &Written::default(), &MessageWritten::default())
+    refresh(w, t, g, kind, &Written::default(), &MessageWritten::default())?;
+    Ok(openings.len())
 }
 
 fn clear_tree(w: &mut LayeredWrites, t: u64) -> Result<(), StoreError> {
@@ -629,46 +659,101 @@ fn clear_tree(w: &mut LayeredWrites, t: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// One step of filling the item index (`item_order::build_step`), then these structures, from what is stored. Each
-/// tree is rebuilt whole from its lists. Answers whether more remain.
+fn root_groups() -> Vec<u8> {
+    let mut groups = key::of(order::LIST_GROUPS);
+    put_u64(&mut groups, order::ROOTS);
+    groups
+}
+
+fn tree_groups(t: u64) -> Vec<u8> {
+    let mut k = root_groups();
+    put_u64(&mut k, t);
+    k
+}
+
+/// Whether tree `t`'s structures are built: the fill has passed it, so writes keep them.
+pub fn built(view: &View, t: u64) -> Result<bool, StoreError> {
+    item_order::filled_past(view, &key::of(BUILD_CURSOR), &tree_groups(t))
+}
+
+/// Marks a store that holds nothing yet as filled: every write keeps these structures and the item index from its first.
+pub fn mark_built(out: &mut Out) {
+    item_order::mark_built(out);
+    out.put(key::of(BUILD_CURSOR), Vec::new());
+}
+
+/// Tree `t`'s structures rebuilt whole from its lists, by the rule the writes keep. Answers how many groups and
+/// openings it read.
+fn build_tree(w: &mut LayeredWrites, t: u64) -> Result<usize, StoreError> {
+    clear_tree(w, t)?;
+    let prefix = tree_groups(t);
+    let mut done = 0;
+    for (k, _) in w.read_under(&prefix)? {
+        let g = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("a group key"))?;
+        if g != 0 {
+            done += build_group(w, t, g)?;
+        }
+        done += 1;
+    }
+    Ok(done)
+}
+
+/// Runs `read` over `view` as it would be with tree `t` and its member `cards` built: the tree's structures and the
+/// cards' item index, made here for those the fill hasn't reached. Costs what building them costs, once the fill has
+/// passed them nothing.
+pub fn with_built<T>(view: &View, t: u64, cards: &[u64], read: impl FnOnce(&View) -> Result<T, StoreError>) -> Result<T, StoreError> {
+    let mut out = Out::default();
+    {
+        let mut w = LayeredWrites::new(view);
+        let mut seen = std::collections::HashSet::new();
+        for &c in cards {
+            if seen.insert(c) && !item_order::built(view, c)? {
+                item_order::build_entity(&mut w, c)?;
+            }
+        }
+        if !built(view, t)? {
+            build_tree(&mut w, t)?;
+        }
+        w.finish(&mut out);
+    }
+    if out.entries.is_empty() {
+        return read(view);
+    }
+    let layer = item_order::written(&out);
+    read(&view.with_layer(&layer))
+}
+
+/// One step of filling the item index (`item_order::build_step`), then these structures, from what is stored: whole
+/// trees, until `batch` groups and openings are done. Its writes go in one layer, so the step costs O(n log n) for the
+/// n it reads. Answers whether more remain.
 pub fn build_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, StoreError> {
     if item_order::build_step(view, out, batch)? {
         return Ok(true);
     }
     let cursor_key = key::of(BUILD_CURSOR);
-    let mut groups = key::of(order::LIST_GROUPS);
-    put_u64(&mut groups, order::ROOTS);
-    let start = view.get(&cursor_key)?.unwrap_or_else(|| groups.clone());
-    if start.is_empty() {
-        return Ok(false);
-    }
-    let page = view.scan(&start, &key::prefix_end(&groups), batch)?;
-    for (k, _) in &page {
-        let mut at = groups.len();
-        let t = get_u64(k, &mut at).ok_or_else(|| bad("a group key"))?;
-        let g = get_u64(k, &mut at).ok_or_else(|| bad("a group key"))?;
-        let mut tree_start = groups.clone();
-        put_u64(&mut tree_start, t);
-        layered(view, out, |w| {
-            let first_of_tree = w.with_view(|v| Ok(v.scan_vals_rev(&tree_start, k, 1)?.is_empty()))?;
-            if first_of_tree {
-                clear_tree(w, t)?;
-            }
-            if g != 0 {
-                build_group(w, t, g)?;
-            }
-            Ok(())
-        })?;
-    }
-    if page.len() == batch {
-        let mut next = page.last().expect("a full page").0.clone();
-        next.push(0);
-        out.put(cursor_key, next);
-        Ok(true)
-    } else {
-        out.put(cursor_key, Vec::new());
-        Ok(false)
-    }
+    let groups = root_groups();
+    let mut start = match view.get(&cursor_key)? {
+        Some(c) if c.is_empty() => return Ok(false),
+        Some(c) => item_order::unit_start(&c, &groups),
+        None => groups.clone(),
+    };
+    let end = key::prefix_end(&groups);
+    let mut w = LayeredWrites::new(view);
+    let mut done = 0;
+    let more = loop {
+        let Some((k, _)) = view.scan(&start, &end, 1)?.pop() else {
+            break false;
+        };
+        if done >= batch {
+            break true;
+        }
+        let t = get_u64(&k, &mut groups.len()).ok_or_else(|| bad("a group key"))?;
+        done += build_tree(&mut w, t)?;
+        start = key::prefix_end(&tree_groups(t));
+    };
+    w.finish(out);
+    out.put(cursor_key, if more { start } else { Vec::new() });
+    Ok(more)
 }
 
 /// One member card's openings: its greetings in card order, each with its group's openings after it.

@@ -65,15 +65,17 @@ members.
 - A card change reaches the trees with openings of that greeting (`GREETING_TREES (card, greeting, tree)`): an edit
   rereads each one's holder, O(1) per tree; a move, removal, or change of default moves or unmarks each of that
   greeting's openings, O(log n) per opening.
-- Stores from before these structures fill them once at open (`openingIndexStep`), each tree rebuilt from its lists by
-  the same rule.
+- Stores from before these structures fill them while they serve (`openingIndexStep`, run from open without holding
+  it up): a step is one job of the commit pipeline, so writes and reads go between steps, and rebuilds whole trees from
+  their lists by the same rule, in O(n log n) for the n it reads. Writes keep only the trees the fill has passed; a read
+  of a tree, or of a member card's items, it hasn't reached builds them for itself, at the cost of building them.
 
 ## Item lists
 
 Each entity's item lists (`ITEM (entity, list, position)`) have a counted index beside them
 (`engine/src/store/item_order.rs`), a counted radix tree by `(position, item)` with the items whose value is a non-empty
 text marked: an item's rank, the item at a rank, and a list's count, in O(log n). Item places, item deletes and item
-value writes keep it current; stores from before it fill it at open.
+value writes keep it current; stores from before it fill it while they serve, one entity at a time, by the same steps.
 - Where a new opening goes: the one holding its greeting first in the group; any other from a greeting right after
   that; one from no greeting last in group 0; a copy right after its origin. Relinking moves an opening by the same
   rules.
