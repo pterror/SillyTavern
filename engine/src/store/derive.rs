@@ -123,6 +123,12 @@ impl<'a> Layer<'a> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The point reads and scans this thread's views have made: tests assert on work done with it.
+    pub static READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 pub struct View<'a> {
     pub(super) layers: Vec<Layer<'a>>,
     pub(super) pending: Vec<&'a Pending>,
@@ -174,6 +180,8 @@ impl View<'_> {
     }
 
     pub fn get_val(&self, key: &[u8]) -> Result<Option<Val>, StoreError> {
+        #[cfg(test)]
+        READS.with(|n| n.set(n.get() + 1));
         let vals = self.unpublished(key)?;
         let newer = fold(key, vals);
         if newer.as_ref().is_none_or(Val::is_partial) {
@@ -423,6 +431,8 @@ impl View<'_> {
         limit: usize,
         rev: bool,
     ) -> Result<Vec<(Vec<u8>, Val)>, StoreError> {
+        #[cfg(test)]
+        READS.with(|n| n.set(n.get() + 1));
         let mut sources = self.unpublished_sources(start, end, rev)?;
         let (mut from, mut to) = (start.to_vec(), end.to_vec());
         let mut published: std::collections::VecDeque<(Vec<u8>, Val)> = Default::default();

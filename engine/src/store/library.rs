@@ -635,6 +635,7 @@ pub fn text_changed(
 ) -> Result<(), StoreError> {
     super::greeting_index::greeting_changed(view, out, e, f, new)?;
     super::item_order::value_written(view, out, e, f, new.is_some_and(|t| !t.is_empty()))?;
+    super::openings::card_text_written(view, out, e, f, new)?;
     if let Some(v) = new {
         super::book_stats::value_changed(view, out, e, f, false, Some(v))?;
     }
@@ -926,6 +927,9 @@ fn delete_entity(
     at: Loc,
 ) -> Result<(), StoreError> {
     super::greeting_index::identity_changed(out, e, true);
+    if kind == CHARACTER {
+        super::openings::card_gone(view, out, e)?;
+    }
     if kind == TAG {
         tags::tag_deleted(view, out, e, k, at)?;
     }
@@ -1074,6 +1078,7 @@ impl Deriver for JsonValue {
                     None => super::chat::shape_add(out, m, super::chat::SHAPE_EXTRA),
                 }
                 out.put(k, loc_bytes(at));
+                super::openings::message_value_written(view, out, m, f, Some(bytes(rec, 2)))?;
                 if *f == FieldRef::Code(18) {
                     let speaker = std::str::from_utf8(bytes(rec, 2)).ok().and_then(|s| s.trim_matches('"').parse().ok());
                     super::greeting_index::refresh_first_message(view, out, m, None, Some(speaker), None)?;
@@ -1084,6 +1089,7 @@ impl Deriver for JsonValue {
         if drop_text(view, out, e, f)?.is_some() {
             text_changed(view, out, e, f, None)?;
         }
+        super::openings::card_value_written(view, out, e, f, Some(bytes(rec, 2)))?;
         searched::json_written(view, out, e, f, Some(bytes(rec, 2)))?;
         drop_json(view, out, e, f)?;
         out.put(h.value_key(f), Cur::Whole(at).bytes());
@@ -1175,6 +1181,7 @@ impl Deriver for ValueDelete {
                 )?;
                 drop_text_of(view, out, h, f)?;
                 super::chat::drop_time(view, out, m, f)?;
+                super::openings::message_value_written(view, out, m, f, None)?;
                 if *f == FieldRef::Code(18) {
                     let (_, append) = super::chat::require_message(view, m)?;
                     super::greeting_index::refresh_first_message(view, out, m, None, Some(super::chat::opt_id(&append, 3)), None)?;
@@ -1185,6 +1192,7 @@ impl Deriver for ValueDelete {
         if drop_text(view, out, e, f)?.is_some() {
             text_changed(view, out, e, f, None)?;
         }
+        super::openings::card_value_written(view, out, e, f, None)?;
         searched::json_written(view, out, e, f, None)?;
         drop_json(view, out, e, f)?;
         version(view, out, e, at)?;
@@ -1249,6 +1257,7 @@ impl Deriver for ItemPlace {
         }
         let ak = item_at_key(e, list, item);
         let was = view.get(&ak)?;
+        let kind_was = super::openings::kind_before(view, e, list, item)?;
         if list == books::LINKS {
             books::link_placed(view, out, e, item, was.is_some())?;
         }
@@ -1262,6 +1271,7 @@ impl Deriver for ItemPlace {
         out.put(ik, uvarint(item));
         out.put(ak, position_bytes(position, at));
         super::item_order::placed(view, out, e, list, item, from, Some(position))?;
+        super::openings::item_placed(view, out, e, list, item, kind_was)?;
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         Ok(())
@@ -1300,6 +1310,7 @@ impl Deriver for ItemDelete {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (e, list, item) = (id(rec, 0), id(rec, 1), id(rec, 2));
         dead(out, at);
+        let kind_was = super::openings::kind_before(view, e, list, item)?;
         if list == books::LINKS {
             books::link_deleted(view, out, e, item)?;
         }
@@ -1312,6 +1323,7 @@ impl Deriver for ItemDelete {
             super::item_order::placed(view, out, e, list, item, Some(p), None)?;
         }
         drop_text(view, out, e, &item_field(list, item))?;
+        super::openings::item_placed(view, out, e, list, item, kind_was)?;
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         Ok(())

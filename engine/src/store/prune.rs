@@ -168,8 +168,12 @@ impl Deriver for SubtreeDelete {
             }
         }
         let mut w = Writes::new(view);
-        order::remove(&mut w, chat::list_of(view, r)?, r)?;
+        let list = chat::list_of(view, r)?;
+        order::remove(&mut w, list, r)?;
         w.finish(out);
+        if parent.is_none() {
+            super::openings::opening_moved(view, out, tree, r, Some(list.group()), None)?;
+        }
         if let Some(s) = s {
             sessions::activity(view, out, s, tree, at.pos)?;
         }

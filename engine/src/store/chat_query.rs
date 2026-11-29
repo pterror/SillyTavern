@@ -1066,3 +1066,77 @@ pub fn history_leaves(
             .collect(),
     ))
 }
+
+fn greeting_js(view: &View, c: u64, i: u64) -> Result<Js, StoreError> {
+    let kind = super::openings::kind_of(view, c, i, &super::openings::Written::default())?;
+    let text = super::openings::text_of(view, c, i, kind)?.unwrap_or_default();
+    Ok(Js::Obj(vec![("card", Js::Big(c)), ("id", Js::Num(i as f64)), ("text", Js::Text(text))]))
+}
+
+/// A tree's openings in card order (`openings::Openings`), `cards` its member cards: how many there are and are
+/// stored, each member card's greeting count, default and default epoch; the place of each stored opening of `ids`
+/// (null for none of the tree's); where `greeting` begins and the opening that stands in for it; and `limit` openings
+/// from place `from`.
+pub fn openings(
+    view: &View,
+    tree: u64,
+    cards: &[u64],
+    ids: &[u64],
+    greeting: Option<(u64, u64)>,
+    from: u64,
+    limit: usize,
+) -> Result<Js, StoreError> {
+    use super::openings::{Opening, Openings};
+    let all = Openings::of(view, tree, cards)?;
+    let total = all.total();
+    let card_rows = all
+        .cards()
+        .map(|c| {
+            Js::Obj(vec![
+                ("card", Js::Big(c.id)),
+                ("greetings", Js::Num(c.greetings() as f64)),
+                ("default", c.default.map_or(Js::Null, |d| Js::Num(d as f64))),
+                ("epoch", Js::Num(c.epoch as f64)),
+            ])
+        })
+        .collect();
+    let mut places = Vec::with_capacity(ids.len());
+    for &m in ids {
+        places.push(all.place_of(view, m)?.map_or(Js::Null, |p| Js::Num(p as f64)));
+    }
+    let start = match greeting {
+        Some((c, i)) => match all.greeting_start(view, c, i)? {
+            Some((index, standin)) => Js::Obj(vec![("index", Js::Num(index as f64)), ("standin", opt_big(standin))]),
+            None => Js::Null,
+        },
+        None => Js::Null,
+    };
+    let mut entries = Vec::new();
+    let mut index = from;
+    while entries.len() < limit && index < total {
+        let entry = match all.at(view, index)? {
+            Some(Opening::Greeting { card, id }) => {
+                Js::Obj(vec![("index", Js::Num(index as f64)), ("greeting", greeting_js(view, card, id)?)])
+            }
+            Some(Opening::Stored { id, holds }) => Js::Obj(vec![
+                ("index", Js::Num(index as f64)),
+                ("node", Js::Big(id)),
+                ("holds", match holds {
+                    Some((c, i)) => greeting_js(view, c, i)?,
+                    None => Js::Null,
+                }),
+            ]),
+            None => break,
+        };
+        entries.push(entry);
+        index += 1;
+    }
+    Ok(Js::Obj(vec![
+        ("total", Js::Num(total as f64)),
+        ("stored", Js::Num(all.stored(view)? as f64)),
+        ("cards", Js::Arr(card_rows)),
+        ("places", Js::Arr(places)),
+        ("greeting", start),
+        ("entries", Js::Arr(entries)),
+    ]))
+}

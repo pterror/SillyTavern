@@ -258,6 +258,7 @@ pub fn text_changed(
         return Ok(());
     }
     super::greeting_index::refresh_first_message(view, out, m, Some(new), None, None)?;
+    super::openings::message_text_written(view, out, m, new)?;
     let (_, rec) = require_message(view, m)?;
     let owner = id(&rec, APPEND_OWNER);
     search::index::update(
@@ -634,6 +635,9 @@ pub(super) fn delete_message(
         let mut w = Writes::new(view);
         order::remove(&mut w, list, m)?;
         w.finish(out);
+        if parent.is_none() {
+            super::openings::opening_moved(view, out, owner, m, Some(list.group()), None)?;
+        }
     }
     if let Value::Bytes(sk) = &append.values[APPEND_SEND_KEY]
         && view.get(&send_key_key(owner, sk))?.as_deref() == Some(&varints(&[m])[..])
@@ -703,7 +707,8 @@ impl Deriver for MessageParent {
         let (l, _) = message_entry(view, m)?.expect("required above");
         out.put(key::id(key::MESSAGE, m), message_entry_bytes(l, new));
         let mut w = Writes::new(view);
-        order::remove(&mut w, list_of(view, m)?, m)?;
+        let from = list_of(view, m)?;
+        order::remove(&mut w, from, m)?;
         let to = match new {
             Some(p) => List::children(p),
             None => List::roots(owner, 0),
@@ -711,6 +716,8 @@ impl Deriver for MessageParent {
         order::insert(&mut w, to, m, Where::Last)?;
         w.finish(out);
         set_group(out, m, 0);
+        let was_root = parent_of(view, m, &append)?.is_none();
+        super::openings::opening_moved(view, out, owner, m, was_root.then(|| from.group()), new.is_none().then_some(0))?;
         sessions::reparented(view, out, m, owner, at.pos)?;
         if let Some(s) = s {
             sessions::activity(view, out, s, owner, at.pos)?;
@@ -790,6 +797,9 @@ impl Deriver for MessagePlace {
         order::insert(&mut w, into, m, to)?;
         w.finish(out);
         set_group(out, m, into.group());
+        if parent_of(view, m, &append)?.is_none() {
+            super::openings::opening_moved(view, out, owner, m, Some(from.group()), Some(into.group()))?;
+        }
         dead(out, at);
         if let Some(s) = s {
             sessions::activity(view, out, s, owner, at.pos)?;
