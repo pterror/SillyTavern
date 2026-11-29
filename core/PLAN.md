@@ -39,7 +39,6 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
 - **Reference**: an unforgeable handle to an export of a part. Holding one is the only authority there is; there
   is no lookup by name; a narrower reference can be made from a wider one, never the other way; revoking one revokes
   every reference narrowed from it.
-- **Card**: code; user content like any library. A CCv2 character card is a different thing, a file format.
 - **Runner**: a part that runs other parts. Which runner runs a part is set by the composition.
 - **Starter**: the part the operating system or the browser runs. It holds what the process was given (files,
   sockets, the clock, processes; in a browser the display, input, audio, the GPU) as references and runs a
@@ -180,8 +179,8 @@ its code; a command line, a script or another part holding a reference calls the
 
 ## The app
 
-The app is a composition like any other program, of the same libraries any program can use. A card, an extension or
-the person changes it by replacing or wrapping any piece of it, at any depth. A library names the
+The app is a composition like any other program, of the same libraries any program can use. Any library, the
+person's own included, changes it by replacing or wrapping any piece of it, at any depth. A library names the
 libraries it depends on by hash. Every removable feature installs from a catalogue of libraries.
 
 ## Why this meets the criteria
@@ -204,5 +203,5 @@ the scale above; old code is deleted once nothing uses it.
 - How a native part is isolated where the OS offers no sandbox (the review saying it holds what its process holds is
   the fallback).
 - What keeps the store nodes of every tab and device ever seen from piling up.
-- How changes from several cards, extensions and the person's own code to the same piece are ordered, and how the
+- How changes from several libraries to the same piece are ordered, and how the
   result is shown and explained.
