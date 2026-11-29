@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
+import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
@@ -19,7 +20,6 @@ const greetings = [{ id: 5, text: 'Greeting 1' }, { id: 7, text: 'Greeting 2' },
 const people = {
     speakers: async (/** @type {bigint[]} */ ids) => new Map(cast.filter(c => ids.includes(c.id)).map(c => [c.id, c])),
     byAvatar: async (/** @type {string[]} */ avatars) => new Map(cast.filter(c => avatars.includes(c.avatar)).map(c => [c.avatar, c])),
-    greetingModel: async () => ({ greetings, defaultId: 5, defaultEpoch: 0 }),
 };
 /** @type {any} */ (people).owners = fakeOwners(people);
 const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000c1' };
@@ -31,7 +31,8 @@ let n = 0;
  */
 async function fresh(engine) {
     const store = await engine.Store.open(path.join(root, `s${n++}`));
-    const chats = await ChatEngine.open(store, /** @type {any} */ (people));
+    await storeCardGreetings(store, ivy, { greetings, defaultId: 5 });
+    const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
     let clock = 1_760_090_000_000;
     chats.now = () => (clock += 1000);
     const t = ivy.id;
@@ -51,13 +52,12 @@ async function fresh(engine) {
         return (await chats.decoded([s]))[0].mes;
     };
     const edit = (/** @type {string} */ node, /** @type {string} */ mes, finished = true) => chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node, patch: { mes }, finished }], actor: a });
-    const card = async () => chats.cardGreetings(t);
     const under = async (/** @type {string | null} */ node) => chats.externalIds(await chats.children(t, node === null ? null : (await chats.messageIds([node]))[0]));
     const chosen = async () => {
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         return chats.cardChoice(session, t);
     };
-    return { store, chats, t, id, send, visiblePath, textOf, edit, under, card, chosen };
+    return { store, chats, t, id, send, visiblePath, textOf, edit, under, chosen };
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
@@ -166,8 +166,8 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 
     test(`${kind}: matches an edited greeting to the identical card greeting`, async () => {
-        const { store, chats, t, id, send, visiblePath, textOf, edit, under, card, chosen } = await fresh(engine);
-        const offered = async () => (/** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 }, card: await card() }))).swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]);
+        const { store, chats, t, id, send, visiblePath, textOf, edit, under, chosen } = await fresh(engine);
+        const offered = async () => (/** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 } }))).swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]);
         const before = await offered();
         await send(null, [said('Greeting 2, edited', { greeting_id: 7 })]);
         assert.deepEqual(await visiblePath(), ['Greeting 2, edited']);
@@ -187,7 +187,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 
     test(`${kind}: moves the conversation under a matched card greeting`, async () => {
-        const { store, chats, t, id, send, visiblePath, textOf, edit, under, card, chosen } = await fresh(engine);
+        const { store, chats, t, id, send, visiblePath, textOf, edit, under, chosen } = await fresh(engine);
         await send(null, [said('Greeting 2, edited', { greeting_id: 7 }), 'u1', 'b1']);
         await send('u1', ['b1x']);
         const made = await chats.createBookmark({ tree: t, node_id: id.b1x, name: 'Branch', actor: a });
@@ -211,7 +211,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const at = Object.fromEntries((await chats.bookmarks({ tree: t, limit: 10 })).rows.map((/** @type {any} */ b) => [b.name, b.at]));
         assert.deepEqual(at, { Branch: id.b1x, Opening: held });
 
-        const firstMessageSwipes = /** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 }, card: await card() }));
+        const firstMessageSwipes = /** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 } }));
         assert.deepEqual(firstMessageSwipes.swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]), [['Greeting 1', true], ['Greeting 2', false], ['Greeting 3', true]], 'the greeting is offered once, stored');
         assert.equal(firstMessageSwipes.swipes[firstMessageSwipes.default_index].node_id, held);
         await store.close();
@@ -279,11 +279,11 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 
     test(`${kind}: does not link a greeting differing only in whitespace`, async () => {
-        const { store, chats, t, id, send, card } = await fresh(engine);
+        const { store, chats, t, id, send } = await fresh(engine);
         await send(null, [said(' Greeting 2\n', { greeting_id: 7 })]);
         const [firstMessage] = await chats.firstMessages(t);
         assert.deepEqual(firstMessage.message.extra, { greeting_id: 7 }, 'it keeps the greeting it came from, unlinked');
-        const listed = async () => (/** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 }, card: await card() }))).swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]);
+        const listed = async () => (/** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 } }))).swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]);
         assert.deepEqual(await listed(), [['Greeting 1', true], ['Greeting 2', true], [' Greeting 2\n', false], ['Greeting 3', true]]);
         await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: id[' Greeting 2\n'], patch: { mes: 'Greeting 3 ' }, finished: true }], actor: a });
         assert.deepEqual(await listed(), [['Greeting 1', true], ['Greeting 2', true], ['Greeting 3 ', false], ['Greeting 3', true]], 'an edit is linked the same way');

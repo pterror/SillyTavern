@@ -32,25 +32,6 @@ export const MODE = Object.freeze({ following: 1, pinned: 2 });
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
 /**
- * Where each segment's openings start among a tree's openings, in card order (`firstMessageSegments`): a card greeting
- * no stored opening holds takes one place, ahead of its group's openings.
- * @param {FirstMessageSegment[]} segments
- */
-function openingPlaces(segments) {
-    const slot = (/** @type {FirstMessageSegment} */ seg) => (seg.card !== null && !seg.greetingStored ? 1 : 0);
-    /** @type {number[]} */
-    const starts = [];
-    let total = 0;
-    let stored = 0;
-    for (const seg of segments) {
-        starts.push(total);
-        total += slot(seg) + seg.count;
-        stored += seg.count;
-    }
-    return { slot, starts, total, stored };
-}
-
-/**
  * The place of the sibling beside one at `place`: before is the previous one, or for the first the last, as the left
  * arrow goes round; after is the next one
  * @param {{ index: number, count: number }} place
@@ -458,10 +439,27 @@ const NO_GREETINGS = Object.freeze({ greetings: [], ids: [], cards: [], avatars:
 /** @typedef {{ node: bigint } | { greeting: GreetingRef, epoch: number }} SameSwipe a stored alternative, or a card greeting with its card's default epoch */
 
 /**
- * A group of a tree's openings: its greeting group (`greetingGroup`, or 0), its card greeting's place in
- * `CardGreetings` (null for none, or a greeting gone from the card or of a character no longer a member), whether its
- * first opening holds that greeting, how many it has and the first.
- * @typedef {{ group: bigint, card: number | null, greetingStored: boolean, count: number, first: bigint | null }} FirstMessageSegment
+ * A card greeting as the store's openings index reads it: its card, id and text
+ * @typedef {{ card: bigint, id: number, text: string }} OpeningGreeting
+ */
+
+/**
+ * One of a tree's openings at its place: a card greeting no stored opening stands in for, or a stored opening and the
+ * greeting it stands in for
+ * @typedef {{ index: number, greeting: OpeningGreeting } | { index: number, node: bigint, holds: OpeningGreeting | null }} OpeningEntry
+ */
+
+/**
+ * A tree's openings as the store's `openings` query answers: how many there are and are stored; each card's greeting
+ * count, default and default epoch; the place of each opening asked about (null for none of the tree's); where the
+ * greeting asked about begins and the opening that stands in for it; the openings asked for
+ * @typedef {object} Openings
+ * @property {number} total
+ * @property {number} stored
+ * @property {{ card: bigint, greetings: number, default: number | null, epoch: number }[]} cards
+ * @property {(number | null)[]} places
+ * @property {{ index: number, standin: bigint | null } | null} greeting
+ * @property {OpeningEntry[]} entries
  */
 
 /**
@@ -1227,107 +1225,110 @@ export class ChatEngine {
     }
 
     /**
-     * A tree's openings in card order, as segments: each card greeting's (the greeting itself unless an opening holds
-     * it, then the openings from it, in their list's order), then the openings from no greeting, then each other
-     * group's (a greeting deleted from its card, or of a character no longer a member), by group. One read of the
-     * tree's groups and one of each group's first opening.
+     * The cards whose greetings a tree's openings offer: a character's tree's character, a group's tree's current
+     * members in member order
      * @param {bigint} tree
-     * @param {CardGreetings} card
-     * @returns {Promise<FirstMessageSegment[]>}
+     * @returns {Promise<bigint[]>}
      */
-    async firstMessageSegments(tree, card) {
-        const groups = /** @type {{ group: bigint, count: number, first: bigint | null }[]} */ (await this.store.chatQuery('rootGroups', { tree }));
-        const byGroup = new Map(groups.map(g => [BigInt(g.group), g]));
-        const firsts = groups.map(g => g.first).filter(id => id !== null);
-        const stored = await this.stored(/** @type {bigint[]} */ (firsts));
-        const decoded = await this.decoded(firsts.map(id => stored.get(/** @type {bigint} */ (id))));
-        const firstOf = new Map(firsts.map((id, i) => [id, decoded[i]]));
-        /** @type {FirstMessageSegment[]} */
-        const segments = [];
-        card.ids.forEach((greetingId, k) => {
-            const group = greetingGroup(tree, card.cards[k], greetingId);
-            const g = byGroup.get(group);
-            byGroup.delete(group);
-            const first = g?.first == null ? undefined : firstOf.get(g.first);
-            const greetingStored = first?.extra?.greeting_id === greetingId && first?.mes === card.greetings[k].mes;
-            segments.push({ group, card: k, greetingStored, count: Number(g?.count ?? 0), first: g?.first ?? null });
+    async treeCards(tree) {
+        const group = (await this.people.owners([tree])).get(tree)?.group === true;
+        if (!group) return [tree];
+        return this.people.members ? (await this.people.members(tree)).map(m => m.id) : [];
+    }
+
+    /**
+     * A tree's openings in card order (`docs/design/ordered-lists.md`), from the store's counted index of them: each
+     * card greeting, the opening that stands in for it in its place, then the openings from it; then the openings from
+     * no greeting; then the other groups'. Each answer reads O(log n) for each member card, never the cards' greetings.
+     * @param {bigint} tree
+     * @param {object} [p]
+     * @param {bigint[]} [p.ids] stored openings whose places to read
+     * @param {GreetingRef | null} [p.greeting] a card greeting whose start to read
+     * @param {number} [p.from] the first place of the openings to read
+     * @param {number} [p.limit] how many openings to read from `from`
+     * @returns {Promise<Openings>}
+     */
+    async openings(tree, { ids = [], greeting = null, from = 0, limit = 0 } = {}) {
+        const cards = await this.treeCards(tree);
+        return this.store.chatQuery('openings', { tree, cards, ids, ...(greeting === null ? {} : { greetingCard: greeting.card, greetingId: greeting.id }), from, limit });
+    }
+
+    /**
+     * @param {Openings} openings
+     * @param {bigint} card
+     * @returns {number} the card's default epoch; 0 for none of the tree's cards
+     */
+    static epochOf(openings, card) {
+        return openings.cards.find(c => c.card === card)?.epoch ?? 0;
+    }
+
+    /**
+     * @param {Openings} openings
+     * @returns {GreetingRef | null} the tree's default greeting: the default of its first card with greetings
+     */
+    static defaultOf(openings) {
+        const first = openings.cards.find(c => c.greetings > 0);
+        return first && first.default !== null ? { card: first.card, id: first.default } : null;
+    }
+
+    /**
+     * The openings at places `from` to `from + limit`, each as the page is sent it: a stored one with its id and, when it
+     * stands in for a card greeting, that `greeting`; a card greeting no stored opening stands in for as its card's
+     * greeting with its `greeting`
+     * @param {bigint} tree
+     * @param {OpeningEntry[]} entries
+     * @returns {Promise<Record<string, any>[]>}
+     */
+    async openingSwipes(tree, entries) {
+        const cards = [...new Set(entries.flatMap(e => ('greeting' in e ? [e.greeting.card] : e.holds ? [e.holds.card] : [])))];
+        const speakers = cards.length ? await this.people.speakers(cards) : new Map();
+        const greetingOf = (/** @type {OpeningGreeting} */ g) => ({ id: g.id, hash: hashGreetingText(g.text), avatar: speakers.get(g.card)?.avatar ?? '' });
+        const ids = entries.flatMap(e => ('node' in e ? [e.node] : []));
+        const stored = await this.stored(ids);
+        const decoded = await this.decoded(ids.map(id => stored.get(id)));
+        const messages = new Map(ids.map((id, i) => [id, decoded[i]]));
+        return entries.map(e => {
+            if ('greeting' in e) {
+                const speaker = speakers.get(e.greeting.card);
+                const avatarFields = e.greeting.card === tree || !speaker ? {} : { original_avatar: speaker.avatar, force_avatar: avatarRefString(TYPE.character, speaker.avatar) };
+                const o = { name: speaker?.name ?? '', is_user: false, is_system: false, mes: e.greeting.text, extra: { greeting_id: e.greeting.id }, ...avatarFields };
+                return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(e.greeting) };
+            }
+            const row = stored.get(e.node);
+            const message = messages.get(e.node) ?? {};
+            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: e.holds ? greetingOf(e.holds) : null };
+            return row.itemized ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
-        const rest = [...byGroup.values()].map(g => ({ ...g, group: BigInt(g.group) }));
-        rest.sort((x, y) => (x.group === y.group ? 0 : x.group === 0n ? -1 : y.group === 0n ? 1 : x.group < y.group ? -1 : 1));
-        for (const g of rest) segments.push({ group: g.group, card: null, greetingStored: false, count: Number(g.count), first: g.first });
-        return segments;
     }
 
     /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Actor} p.actor
-     * @param {{ offset?: number, limit?: number, unstored?: boolean }} [p.range] unstored: every card greeting no stored opening holds, each with its `index`
-     * @param {CardGreetings} [p.card] the tree's (`cardGreetings`), when the caller has read them
-     * @param {FirstMessageSegment[]} [p.segments]
+     * @param {{ offset?: number, limit?: number }} [p.range]
      */
-    async firstMessageSwipes({ tree, actor, range = {}, card: given, segments: givenSegments }) {
-        const card = given ?? await this.cardGreetings(tree);
-        const segments = givenSegments ?? await this.firstMessageSegments(tree, card);
-        const { slot, starts, total, stored: storedCount } = openingPlaces(segments);
+    async firstMessageSwipes({ tree, actor, range = {} }) {
         const { user, session } = await this.knownActorIds(actor);
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const landingNode = lands === null ? undefined : (await this.store.chatQuery('path', { tree, at: lands }))[0];
+        const chosen = lands === null && session !== null ? await this.cardChoice(session, tree) : null;
+        const head = await this.openings(tree, { ids: landingNode === undefined ? [] : [landingNode], greeting: chosen });
         let defaultIndex = -1;
         if (lands !== null) {
-            const landingNode = (await this.store.chatQuery('path', { tree, at: lands }))[0];
-            const [here] = landingNode === undefined ? [null] : await this.store.chatQuery('ranks', { ids: [landingNode] });
-            const at = here === null ? -1 : segments.findIndex(seg => seg.group === BigInt(here.group));
-            if (at >= 0) defaultIndex = starts[at] + slot(segments[at]) + Number(here.rank) - 1;
+            defaultIndex = head.places[0] ?? -1;
         } else {
-            const chosen = session === null ? null : await this.cardChoice(session, tree);
-            const chosenAt = chosen === null ? -1 : ChatEngine.greetingAt(card, chosen);
-            const k = chosenAt >= 0 && chosen?.epoch === card.epochs[chosenAt] ? chosenAt : card.defaultAt ?? -1;
-            const at = segments.findIndex(seg => seg.card === k);
-            if (k >= 0 && at >= 0) defaultIndex = starts[at];
+            let start = chosen !== null && chosen.epoch === ChatEngine.epochOf(head, chosen.card) ? head.greeting : null;
+            const fallback = start === null ? ChatEngine.defaultOf(head) : null;
+            if (fallback !== null) start = (await this.openings(tree, { greeting: fallback })).greeting;
+            if (start !== null) defaultIndex = start.index;
         }
         if (defaultIndex < 0) defaultIndex = 0;
-        const greetingOf = (/** @type {number} */ k) => ({ id: card.ids[k], hash: hashGreetingText(card.greetings[k].mes), avatar: card.avatars[k] });
-        const cardEntry = (/** @type {number} */ k) => {
-            const o = storedForm(card.greetings[k]);
-            o.extra = { ...(o.extra ?? {}), greeting_id: card.ids[k] };
-            return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(k) };
-        };
-        const swipeListHead = { has_saved_chats: segments.length > 0 && storedCount > 0, total, stored: storedCount, default_index: defaultIndex };
-        if (range.unstored === true) {
-            return { ...swipeListHead, swipes: segments.flatMap((seg, i) => (slot(seg) ? [{ ...cardEntry(/** @type {number} */ (seg.card)), index: starts[i] }] : [])) };
-        }
+        const swipeListHead = { has_saved_chats: head.stored > 0, total: head.total, stored: head.stored, default_index: defaultIndex };
         const width = Number.isInteger(range.limit) ? /** @type {number} */ (range.limit) : 11;
         const from = Number.isInteger(range.offset) ? Math.max(0, /** @type {number} */ (range.offset)) : Math.max(0, defaultIndex - Math.floor(width / 2));
-        const to = Math.min(total, from + width);
-        /** @type {({ card: number } | { id: bigint, cardGreeting: number | null })[]} */
-        const picked = [];
-        for (const [i, seg] of segments.entries()) {
-            const lo = Math.max(from, starts[i]);
-            const hi = Math.min(to, starts[i] + slot(seg) + seg.count);
-            if (lo >= hi) continue;
-            let at = lo - starts[i];
-            if (slot(seg) && at === 0) {
-                picked.push({ card: /** @type {number} */ (seg.card) });
-                at++;
-            }
-            const rank = at - slot(seg) + 1;
-            const want = hi - starts[i] - slot(seg) - rank + 1;
-            if (want <= 0) continue;
-            const page = await this.store.chatQuery('children', { tree, group: seg.group, from: rank, limit: want });
-            page.ids.forEach((/** @type {bigint} */ id, j) => picked.push({ id, cardGreeting: seg.greetingStored && rank + j === 1 ? /** @type {number} */ (seg.card) : null }));
-        }
-        const ids = picked.flatMap(e => ('id' in e ? [e.id] : []));
-        const stored = await this.stored(ids);
-        const decoded = await this.decoded(ids.map(id => stored.get(id)));
-        const messages = new Map(ids.map((id, i) => [id, decoded[i]]));
-        const swipes = picked.map(e => {
-            if ('card' in e) return cardEntry(e.card);
-            const row = stored.get(e.id);
-            const message = messages.get(e.id);
-            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message?.is_system, greeting: e.cardGreeting === null ? null : greetingOf(e.cardGreeting) };
-            return row.itemized ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
-        });
-        return { ...swipeListHead, offset: from, swipes };
+        const to = Math.min(head.total, from + width);
+        const page = to > from ? (await this.openings(tree, { from, limit: to - from })).entries : [];
+        return { ...swipeListHead, offset: from, swipes: await this.openingSwipes(tree, page) };
     }
 
     /**
@@ -1649,8 +1650,8 @@ export class ChatEngine {
         const isSelf = (/** @type {number} */ k) => self.greeting !== undefined && card.ids[k] === self.greeting.id && card.cards[k] === self.greeting.card;
         const k = card.greetings.findIndex((g, i) => identityOf(g, card.cards[i], []) === identity && !isSelf(i));
         if (k < 0) return null;
-        const segment = (await this.firstMessageSegments(tree, card)).find(seg => seg.card === k);
-        return segment?.greetingStored ? null : { greeting: { card: card.cards[k], id: card.ids[k] }, epoch: card.epochs[k] };
+        const held = await this.store.chatQuery('standin', { tree, group: greetingGroup(tree, card.cards[k], card.ids[k]) });
+        return held !== null ? null : { greeting: { card: card.cards[k], id: card.ids[k] }, epoch: card.epochs[k] };
     }
 
     /**
@@ -1750,8 +1751,7 @@ export class ChatEngine {
         const { user, session } = await this.knownActorIds(actor);
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         if (lands !== null) return { message: lands };
-        const card = await this.cardGreetings(tree);
-        const [defaultGreeting] = /** @type {Record<string, any>[]} */ ((await this.firstMessageSwipes({ tree, actor, range: { limit: 1 }, card })).swipes);
+        const [defaultGreeting] = /** @type {Record<string, any>[]} */ ((await this.firstMessageSwipes({ tree, actor, range: { limit: 1 } })).swipes);
         if (typeof defaultGreeting?.node_id === 'string') {
             const [id] = await this.messageIds([defaultGreeting.node_id]);
             if (id !== null) return { message: id };
@@ -1846,13 +1846,9 @@ export class ChatEngine {
         if (!Number.isInteger(greetingId) || (card === tree && (await this.owner(tree)).group)) return moving ? [{ ...base, first: false, group: 0n }] : [];
         const group = greetingGroup(tree, card, greetingId);
         const text = own.find(g => g.id === greetingId)?.text;
-        const isGreeting = (/** @type {Record<string, any> | undefined} */ c) => text !== undefined && c?.extra?.greeting_id === greetingId && c?.mes === text;
-        if (isGreeting(content)) return [{ ...base, first: true, group }];
-        const [first] = (await this.store.chatQuery('children', { tree, group, limit: 1 })).ids;
-        if (first !== undefined && first !== id) {
-            const [message] = await this.decoded([(await this.stored([first])).get(first)]);
-            if (isGreeting(message)) return [{ ...base, first: false, group, after: first }];
-        }
+        if (text !== undefined && content?.mes === text) return [{ ...base, first: true, group }];
+        const held = await this.store.chatQuery('standin', { tree, group });
+        if (held !== null && held !== id) return [{ ...base, first: false, group, after: held }];
         return [{ ...base, first: true, group }];
     }
 
@@ -2140,14 +2136,12 @@ export class ChatEngine {
      */
     useCardGreeting({ tree, greeting, actor }) {
         return this.serialized(tree, async () => {
-            const card = await this.cardGreetings(tree);
-            const k = ChatEngine.greetingAt(card, greeting);
-            if (k < 0) return { ok: false, reason: 'no such greeting' };
-            const seg = (await this.firstMessageSegments(tree, card)).find(x => x.card === k);
-            if (seg?.greetingStored && seg.first !== null) {
-                await this.goToNow({ tree, node_id: (await this.externalIds([seg.first]))[0], actor });
+            const openings = await this.openings(tree, { greeting });
+            if (openings.greeting === null) return { ok: false, reason: 'no such greeting' };
+            if (openings.greeting.standin !== null) {
+                await this.goToNow({ tree, node_id: (await this.externalIds([openings.greeting.standin]))[0], actor });
             } else {
-                await this.chooseCardGreetingNow({ tree, greeting, epoch: card.epochs[k], actor });
+                await this.chooseCardGreetingNow({ tree, greeting, epoch: ChatEngine.epochOf(openings, greeting.card), actor });
             }
             return { ok: true };
         });
@@ -3551,25 +3545,16 @@ export class ChatEngine {
      */
     async siblingPlaces(tree, ids, given) {
         if (!ids.length) return [];
-        const ranks = await this.store.chatQuery('ranks', { ids });
         const stored = given ?? await this.stored(ids);
-        const openings = ids.some(id => stored.get(id).parent === null) ? await this.openingSegments(tree) : null;
-        return ids.map((id, i) => {
-            const { group, rank, total } = ranks[i];
-            if (stored.get(id).parent !== null || openings === null) return { index: Number(rank) - 1, count: Number(total) };
-            const at = openings.segments.findIndex(seg => seg.group === BigInt(group));
-            const { slot, starts, total: all } = openings.places;
-            return { index: at < 0 ? 0 : starts[at] + slot(openings.segments[at]) + Number(rank) - 1, count: all };
+        const roots = ids.filter(id => stored.get(id).parent === null);
+        const replies = ids.filter(id => stored.get(id).parent !== null);
+        const ranks = replies.length ? await this.store.chatQuery('ranks', { ids: replies }) : [];
+        const openings = roots.length ? await this.openings(tree, { ids: roots }) : null;
+        return ids.map(id => {
+            if (stored.get(id).parent === null) return { index: /** @type {Openings} */ (openings).places[roots.indexOf(id)] ?? 0, count: /** @type {Openings} */ (openings).total };
+            const { rank, total } = ranks[replies.indexOf(id)];
+            return { index: Number(rank) - 1, count: Number(total) };
         });
-    }
-
-    /**
-     * @param {bigint} tree
-     */
-    async openingSegments(tree) {
-        const card = await this.cardGreetings(tree);
-        const segments = await this.firstMessageSegments(tree, card);
-        return { card, segments, places: openingPlaces(segments) };
     }
 
     /**
@@ -3589,17 +3574,25 @@ export class ChatEngine {
             const page = await this.store.chatQuery('children', { tree, parent: s.id, from: index + 1, limit: 1 });
             return page.ids.length ? { id: page.ids[0] } : null;
         }
-        const { card, segments, places } = await this.openingSegments(tree);
-        const at = segments.findIndex((seg, i) => index >= places.starts[i] && index < places.starts[i] + places.slot(seg) + seg.count);
-        if (at < 0) return null;
-        const seg = segments[at];
-        if (places.slot(seg) && index === places.starts[at]) {
-            const k = /** @type {number} */ (seg.card);
-            return { greeting: { card: card.cards[k], id: card.ids[k] }, epoch: card.epochs[k] };
-        }
-        const rank = index - places.starts[at] - places.slot(seg) + 1;
-        const page = await this.store.chatQuery('children', { tree, group: seg.group, from: rank, limit: 1 });
-        return page.ids.length ? { id: page.ids[0] } : null;
+        const openings = await this.openings(tree, { from: index, limit: 1 });
+        const [there] = openings.entries;
+        if (there === undefined) return null;
+        if ('node' in there) return { id: there.node };
+        const greeting = { card: there.greeting.card, id: there.greeting.id };
+        return { greeting, epoch: ChatEngine.epochOf(openings, greeting.card) };
+    }
+
+    /**
+     * Where a card greeting no stored opening stands in for is among a tree's openings, and its card's default epoch
+     * @param {bigint} tree
+     * @param {GreetingRef} greeting
+     * @returns {Promise<{ index: number, count: number, epoch: number } | null>} null when the tree offers no such greeting,
+     *   or an opening stands in for it
+     */
+    async greetingPlace(tree, greeting) {
+        const openings = await this.openings(tree, { greeting });
+        if (openings.greeting === null || openings.greeting.standin !== null) return null;
+        return { index: openings.greeting.index, count: openings.total, epoch: ChatEngine.epochOf(openings, greeting.card) };
     }
 
     /**
@@ -3616,10 +3609,8 @@ export class ChatEngine {
             const [place] = await this.siblingPlaces(tree, [s.id]);
             return { parent: s.parent === null ? null : (await this.externalIds([s.parent]))[0], ...place };
         }
-        const { card, segments, places } = await this.openingSegments(tree);
-        const k = ChatEngine.greetingAt(card, of.greeting);
-        const at = k < 0 ? -1 : segments.findIndex(seg => seg.card === k && places.slot(seg) === 1);
-        return at < 0 ? null : { parent: null, index: places.starts[at], count: places.total };
+        const place = await this.greetingPlace(tree, of.greeting);
+        return place === null ? null : { parent: null, index: place.index, count: place.count };
     }
 
     /**
@@ -3648,8 +3639,9 @@ export class ChatEngine {
                 const there = await this.siblingAt({ tree, parent: place.parent, index });
                 if (there === null) return null;
                 if ('greeting' in there) {
-                    const { swipes } = await this.firstMessageSwipes({ tree, actor, range: { offset: index, limit: 1 } });
-                    return swipes.length ? [{ ...swipes[0], sibling_index: index, sibling_count: place.count }] : null;
+                    const { entries } = await this.openings(tree, { from: index, limit: 1 });
+                    const [swipe] = await this.openingSwipes(tree, entries);
+                    return swipe ? [{ ...swipe, sibling_index: index, sibling_count: place.count }] : null;
                 }
                 const end = await this.store.chatQuery('branchEnd', { tree, at: there.id, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
                 const path = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: end }));
@@ -3712,10 +3704,9 @@ export class ChatEngine {
                 const went = await this.goToNow({ tree, node_id: to.node_id, actor });
                 return went.ok ? { ok: true, node_id: to.node_id } : { ok: false, reason: 'unknown node' };
             }
-            const card = await this.cardGreetings(tree);
-            const k = ChatEngine.greetingAt(card, to.greeting);
-            if (k < 0 || (await this.placeOf(tree, to)) === null) return { ok: false, reason: 'unknown node' };
-            return this.goThere(tree, { greeting: to.greeting, epoch: card.epochs[k] }, actor);
+            const place = await this.greetingPlace(tree, to.greeting);
+            if (place === null) return { ok: false, reason: 'unknown node' };
+            return this.goThere(tree, { greeting: to.greeting, epoch: place.epoch }, actor);
         });
     }
 

@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
+import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { ChatEngine, greetingGroup } = await import('./chat-engine.js');
@@ -25,7 +26,6 @@ let members = [];
 const people = {
     speakers: async (/** @type {bigint[]} */ ids) => new Map(cast.filter(c => ids.includes(c.id)).map(c => [c.id, c])),
     byAvatar: async (/** @type {string[]} */ avatars) => new Map(cast.filter(c => avatars.includes(c.avatar)).map(c => [c.avatar, c])),
-    greetingModel: async (/** @type {bigint} */ card) => models.get(card) ?? null,
     members: async (/** @type {bigint} */ tree) => (tree === band ? members.map(id => ({ id, avatar: /** @type {any} */ (cast.find(c => c.id === id)).avatar })) : []),
 };
 /** @type {any} */ (people).owners = fakeOwners(people);
@@ -49,7 +49,8 @@ async function fresh(engine) {
     models.set(cy.id, { greetings: [{ id: 0, text: 'Cy 0' }], defaultId: 0, defaultEpoch: 0 });
     members = [ann.id, bo.id];
     const store = await engine.Store.open(path.join(root, `s${n++}`));
-    const chats = await ChatEngine.open(store, /** @type {any} */ (people));
+    for (const who of cast) await storeCardGreetings(store, who, /** @type {any} */ (models.get(who.id)));
+    const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
     let clock = 1_760_090_000_000;
     chats.now = () => (clock += 1000);
     const t = band;
@@ -128,6 +129,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(await store.chatQuery('greetingChoice', { session, tree: t, card: bo.id }), null, 'the member\'s earlier choice is gone');
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         models.set(bo.id, { ...models.get(bo.id), defaultEpoch: 1, defaultId: 4 });
+        await storeCardGreetings(store, bo, /** @type {any} */ (models.get(bo.id)));
         assert.equal(await defaultGreetingText(), 'Ann 1', 'a choice ends when its card\'s default changes');
         await chats.goTo({ tree: t, node_id: null, actor: a });
         assert.equal(await chats.cardChoice(session, t), null);

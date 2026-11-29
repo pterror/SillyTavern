@@ -51,7 +51,7 @@ message in a character's tree. A user's opening in a group's tree is no greeting
 When a first message is written (stored, edited, imported or converted) and its text is exactly a card greeting of its
 character, it is linked to that greeting (`extra.greeting_hash`, the hash of the text it had); any other keeps the
 greeting it came from, unlinked. A card greeting is left out of the openings when its group's first stored opening is
-linked to it with exactly its current text, checked from the text on read. Editing a greeting on the card offers its
+linked to it with exactly its current text, kept as it is written (`ordered-lists.md`). Editing a greeting on the card offers its
 new text beside an opening that keeps the old text.
 
 ## The greeting character info shows
