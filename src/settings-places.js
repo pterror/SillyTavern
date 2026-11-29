@@ -127,7 +127,7 @@ export async function readPlaces({ lib, chats }, model, context) {
     if (line) places.push({ level: 'chat', id: String(line.tree), ...chatStatements(state) });
     if (line && marks) places.push(...await pinnedAbove(chats, line, marks));
     const levels = model.statements.levels ?? {};
-    const card = avatar ? await lib.entity(TYPE.character, avatar) : null;
+    const [card] = avatar ? await lib.entities(await lib.ids(TYPE.character, [avatar]), { fields: [FIELD.name], lists: [] }) : [null];
     const characterId = avatar ? `character:${avatar}` : null;
     if (characterId && levels[characterId]) places.push({ level: 'character', id: characterId, ...levels[characterId] });
     if (groupId) {

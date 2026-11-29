@@ -163,6 +163,8 @@ export function cardValues(parts) {
     return { values, lists };
 }
 
+const CHARACTER_BOOK_PATH = 'data:character_book';
+
 /**
  * @param {StoredEntity | null} entity
  * @returns {StoredEntity | null}
@@ -193,7 +195,7 @@ const LIST_NAMES = new Map(Object.entries(LIST).map(([k, v]) => [v, k]));
  */
 function cardWithBook(entity, book) {
     const parts = cardParts(entity);
-    if (book !== undefined) parts.extra.push({ path: 'data:character_book', value: JSON.stringify(book) });
+    if (book !== undefined) parts.extra.push({ path: CHARACTER_BOOK_PATH, value: JSON.stringify(book) });
     return assembleCard(parts);
 }
 
@@ -1294,6 +1296,24 @@ export class LibraryEngine {
     /** @param {string} avatar @returns {Promise<import('./greeting-items.js').GreetingModel>} */
     async greetingModel(avatar) {
         return greetingModelOf(await this.entity(TYPE.character, avatar));
+    }
+
+    /**
+     * Each character's world as its card names it (`data.extensions.world`), and whether its card has a book of its own
+     * (`data.character_book`), read without the rest of the card
+     * @param {string[]} avatars
+     * @returns {Promise<({ world: unknown, book: boolean } | null)[]>}
+     */
+    async cardWorlds(avatars) {
+        const ids = await this.ids(TYPE.character, avatars);
+        const entities = await this.entities(ids, { fields: [FIELD.world, CHARACTER_BOOK_PATH], lists: [] });
+        const owned = await this.ids(TYPE.ownedBook, ids.map(id => `${id}:${SLOT.characterBook}`));
+        return entities.map((e, i) => {
+            if (!e) return null;
+            const named = e.values.find(v => v.field === FIELD.world);
+            const world = named === undefined ? e.link?.key : named.text !== undefined ? named.text : JSON.parse(/** @type {string} */ (named.json));
+            return { world, book: owned[i] !== null || e.values.some(v => v.field === CHARACTER_BOOK_PATH) };
+        });
     }
 
     /**
