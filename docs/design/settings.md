@@ -81,7 +81,7 @@ store keeps an index of the bookmarks matching a declared filter, not one per me
 
 Each panel has one level range slider. The panel shows the settings resolved
 from the levels inside the range; the top handle is where edits go; each field carries a stripe in the color of the
-level its value comes from, as theme variables, and the slider's positions are labelled so color is never the only
+level its value comes from, as theme variables, and the slider's positions are labeled so color is never the only
 cue. The colors are Okabe–Ito: default (none), preset (green), you (blue), character (orange) and chat (purple).
 
 ## What's wrong with today's settings
@@ -99,7 +99,7 @@ Inventory of the four drawers (about 570 controls), as input to the redesign:
   Example Messages Behavior, auto-swipe, auto-continue and others sit in User Settings.
 - **Mechanisms shown as settings**: context size (a fact of the model), best-match tokenizer, the derive and bind
   options, bypass status check, relaxed API URLs.
-- **Bundles holding the wrong things**: the theme holds behaviour toggles; a chat completion preset holds connection
+- **Bundles holding the wrong things**: the theme holds behavior toggles; a chat completion preset holds connection
   settings; a context template holds global switches.
 - **Hidden or dead**: Advanced Mode hides about 40 settings; several controls have no reader; appearance choices have no preview.
 

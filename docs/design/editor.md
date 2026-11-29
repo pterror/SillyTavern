@@ -64,7 +64,7 @@ Nothing rewrites stored text to draw or edit it.
   that stores the message, and kept beside the text (`extra.fixed_macros`), so the prompt is the same each time and the
   screen shows what was sent.
 - Macros in HTML blocks and code use the same macro rule; a value is inserted as text, never markup.
-- Drawing is syntax in the one grammar, not passes over HTML: dialogue quotes, line breaks, emoji shortcodes, image
+- Drawing is syntax in the one grammar, not passes over HTML: dialog quotes, line breaks, emoji shortcodes, image
   sizes, escaped lines, reasoning markers. Inline HTML has one policy (drawn or shown as text, classes prefixed, styles
   scoped, external media, links in a new tab).
 - Overlays are ranges over the source text, drawn as decorations: lore marks (activation reports ranges in the text it
