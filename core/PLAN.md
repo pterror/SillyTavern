@@ -39,6 +39,7 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
 - **Reference**: an unforgeable handle to an export of a part. Holding one is the only authority there is; there
   is no lookup by name; a narrower reference can be made from a wider one, never the other way; revoking one revokes
   every reference narrowed from it.
+- **Card**: code; user content like any library. A CCv2 character card is a different thing, a file format.
 - **Runner**: a part that runs other parts. Which runner runs a part is set by the composition.
 - **Starter**: the part the operating system or the browser runs. It holds what the process was given (files,
   sockets, the clock, processes; in a browser the display, input, audio, the GPU) as references and runs a
