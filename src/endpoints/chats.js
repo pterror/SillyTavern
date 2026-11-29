@@ -402,8 +402,7 @@ async function selectedGreetingOf(request, chat, avatar) {
     const { directories } = request.user;
     const id = selectedGreeting(directories, await settingsContextOf(directories, { chat, avatar }), avatar);
     if (id === null) return null;
-    const { greetings } = await chat.store.lib.greetingModel(avatar);
-    return greetings.some(g => g.id === id) ? { id } : null;
+    return (await chat.store.lib.readGreeting(avatar, id)) === null ? null : { id };
 }
 
 /**
@@ -877,8 +876,7 @@ router.post('/first-message/use-greeting', validateAvatarUrlMiddleware, async fu
         const owner = groupId === null ? { avatar_url: avatar } : { group_id: groupId };
         const chat = await chatOf(request, owner);
         if (!chat) return response.status(404).send({ error: 'unknown chat' });
-        const { greetings } = await chat.store.lib.greetingModel(avatar);
-        const greeting = greetings.find(g => g.id === id);
+        const greeting = await chat.store.lib.readGreeting(avatar, id);
         if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed' });
         const [character] = await chat.store.lib.ids(TYPE.character, [avatar]);
         if (character === null) return response.status(409).send({ ok: false, reason: 'no such greeting' });

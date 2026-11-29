@@ -46,10 +46,10 @@ export async function chatWorlds(directories, store, tree, metadata) {
     const persona = settings.power_user?.persona_data?.[settings.user_avatar]?.lorebook;
     /** @type {Set<string>} */
     const names = new Set(settings.world_info_settings?.world_info?.globalSelect ?? []);
-    const cards = members.length ? await store.lib.cards(members) : [];
+    const cards = members.length ? await store.lib.cardWorlds(members) : [];
     for (const [i, avatar] of members.entries()) {
-        const card = cards[i];
-        const own = card?.data?.extensions?.world;
+        const own = cards[i]?.world;
+        const card = { data: { extensions: { world: own }, ...(cards[i]?.book ? { character_book: {} } : {}) } };
         if (typeof own === 'string' && own && getCharacterWorldLink(directories, card) !== character_world_link.EMBEDDED) names.add(own);
         for (const extra of await store.lib.extraBookNames(avatar)) names.add(extra);
     }
