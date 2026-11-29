@@ -29,8 +29,7 @@ item, per row or per boot; memory is bounded independent of corpus size; nothing
   that code, never a second declaration of it.
 - The UI is a projection of the API: layouts its author builds from interact's widgets, bound to the API's values and
   operations. It holds no business logic: it shows what the API gives it and sends back what the person did, so it
-  can be rewritten without understanding the domain. An optimistic result comes from running the library's own
-  change function on the cached value, never from logic in the UI. Its own interaction state (focus, scroll, selection) is its own.
+  can be rewritten without understanding the domain. Its own interaction state (focus, scroll, selection) is its own.
 - The libraries together are a headless engine usable by any program, a game included, and scale to 10¹⁰–10¹³ items.
 
 ## Terms
