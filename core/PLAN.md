@@ -179,8 +179,8 @@ its code; a command line, a script or another part holding a reference calls the
 
 ## The app
 
-The app is a composition like any other program, of the same libraries any program can use. Any library, the
-person's own included, changes it by replacing or wrapping any piece of it, at any depth. A library names the
+The app is a composition like any other program, of the same libraries any program can use. The person changes
+it by replacing or wrapping any piece of it, at any depth, with code they write or install. A library names the
 libraries it depends on by hash. Every removable feature installs from a catalogue of libraries.
 
 ## Why this meets the criteria
@@ -203,5 +203,5 @@ the scale above; old code is deleted once nothing uses it.
 - How a native part is isolated where the OS offers no sandbox (the review saying it holds what its process holds is
   the fallback).
 - What keeps the store nodes of every tab and device ever seen from piling up.
-- How changes from several libraries to the same piece are ordered, and how the
+- How several changes to the same piece are ordered, and how the
   result is shown and explained.
