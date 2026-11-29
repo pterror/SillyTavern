@@ -408,6 +408,7 @@ impl Store {
         } else {
             Log::open_parts(dir, cfg.log, start)?
         };
+        let fresh = !ks.has_runs() && first_file.is_none();
         if !ks.has_runs() && first_file.is_some_and(|f| f != 0) {
             return Err(StoreError::Ks(KsError::Corrupt {
                 file: dir.join("runs").display().to_string(),
@@ -493,6 +494,11 @@ impl Store {
         });
         if !read_only {
             ks.start(Box::new(StoreHooks(Arc::downgrade(&inner))))?;
+            if fresh {
+                let mut out = Out::default();
+                openings::mark_built(&mut out);
+                ks.insert(out.entries, None);
+            }
             inner.prepare_act.kick();
         }
         Ok(Store {

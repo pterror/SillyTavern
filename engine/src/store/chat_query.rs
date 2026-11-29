@@ -1086,6 +1086,18 @@ pub fn openings(
     from: u64,
     limit: usize,
 ) -> Result<Js, StoreError> {
+    super::openings::with_built(view, tree, cards, |view| openings_of(view, tree, cards, ids, greeting, from, limit))
+}
+
+fn openings_of(
+    view: &View,
+    tree: u64,
+    cards: &[u64],
+    ids: &[u64],
+    greeting: Option<(u64, u64)>,
+    from: u64,
+    limit: usize,
+) -> Result<Js, StoreError> {
     use super::openings::{Opening, Openings};
     let all = Openings::of(view, tree, cards)?;
     let total = all.total();

@@ -349,6 +349,9 @@ class GroupedCommits {
     }
 }
 
+/** Items, or groups and openings, one fill step does (`openings::build_step`). */
+const OPENING_FILL_BATCH = 500;
+
 export class LibraryEngine {
     /**
      * @param {any} store
@@ -356,6 +359,9 @@ export class LibraryEngine {
      */
     constructor(store, nextId) {
         this.store = store;
+        this.closing = false;
+        /** @type {Promise<void> | undefined} */
+        this.openingFill = undefined;
         this.nextId = nextId;
         /** @type {Map<string, Promise<unknown>>} */
         this.writing = new Map();
@@ -401,16 +407,33 @@ export class LibraryEngine {
         const store = await engine.Store.open(dir);
         try {
             while (await store.greetingIndexStep(500)) { /* resumable index upgrade, before requests */ }
-            while (await store.openingIndexStep(500)) { /* resumable index build, before requests */ }
             while (await store.recentHistoryBuildStep(2000)) { /* resumable index build, before requests */ }
-            return new LibraryEngine(store, await store.libraryNextId());
+            const lib = new LibraryEngine(store, await store.libraryNextId());
+            lib.openingFill = lib.fillOpenings();
+            return lib;
         } catch (error) {
             await store.close();
             throw error;
         }
     }
 
+    /**
+     * Fills the item and openings indexes of a store from before them while the store serves: each step is one job of
+     * the commit pipeline, so writes and reads go between steps, and reads of what isn't filled yet build it for
+     * themselves (`openings::with_built`). Ends at close.
+     * @returns {Promise<void>}
+     */
+    async fillOpenings() {
+        try {
+            while (!this.closing && await this.store.openingIndexStep(OPENING_FILL_BATCH)) { /* resumable */ }
+        } catch (error) {
+            if (!this.closing) console.error('[library] Filling the openings index failed; it goes on at the next open.', error);
+        }
+    }
+
     async close() {
+        this.closing = true;
+        await this.openingFill;
         await this.tags.stopPass();
         await this.books.jobs.close();
         return this.store.close();
