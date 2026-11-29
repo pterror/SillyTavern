@@ -179,7 +179,8 @@ its code; a command line, a script or another part holding a reference calls the
 
 ## The app
 
-The app is a composition like any other program, of the same libraries any program can use. The person changes
+The app is an everything app: one app for everything a person keeps and does, so they never think about which app
+they're in. It is a composition like any other program, of the same libraries any program can use. The person changes
 it by replacing or wrapping any piece of it, at any depth, with code they write or install. A library names the
 libraries it depends on by hash. Every removable feature installs from a catalogue of libraries.
 
