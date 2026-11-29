@@ -16,7 +16,6 @@ import { hashGreetingText } from '../greeting-ops.js';
 import { applyPageWrites } from '../page-writes.js';
 import { storedMessagesOf } from '../stored-messages.js';
 import { chatLinks, storedChatLinks } from '../chat-links.js';
-import { besideLine, nearAnswer } from '../near-siblings.js';
 import { requestStore } from '../user-stores.js';
 import { chatContext } from '../chat-request.js';
 import { groupObjects } from './groups.js';
@@ -454,16 +453,6 @@ async function withPersonMacros(request, chat, messages, sources, shaped) {
 }
 
 /**
- * @param {import('express').Request} request
- * @param {import('../chat-request.js').ChatContext} chat
- * @param {(Record<string, any> | null | undefined)[]} messages the line an answer carries, and the opening it carries
- * @returns {Promise<import('../near-siblings.js').NearAnswer>} what a line's answer carries beside it (`besideLine`)
- */
-function besideSent(request, chat, messages) {
-    return besideLine(request.user.directories, chat, messages.filter(m => m != null), pageContextOf(request));
-}
-
-/**
  * The draft of where an answer leaves the chat ending, and what became of the drafts the request carried
  * (`keepLeavingDrafts`)
  * @param {import('express').Response} response
@@ -498,7 +487,6 @@ async function loadSameSwipe(request, response, chat, parent, same) {
         ...shaped,
         chat_metadata: loaded?.metadata,
         links: await chatLinks(request.user.directories, chat, messages, { metadata: loaded?.metadata }),
-        beside: await besideSent(request, chat, [...messages, /** @type {any} */ (firstMessage).first_message]),
         ...await chatEndFields(response, chat),
         ...firstMessage,
     };
@@ -547,8 +535,6 @@ async function openedChatOf(request, response, body) {
         stored_sends: await chats.storedSendKeys(chat.tree, body.send_keys),
         parts: await chatOpenParts(request, { avatar, groupId: body.group_id ? String(body.group_id) : null, at: messages.at(-1)?.node_id ?? null, metadata, card: wholeCard }, body.parts),
     };
-    const firstMessageState = await firstMessageStateForPage(request, chat);
-    const beside = await besideSent(request, chat, [...messages, /** @type {any} */ (firstMessageState).first_message]);
     if (body.group_id) {
         const groupId = String(body.group_id);
         const stats = await chat.store.lib.chatStats([chat.tree]);
@@ -556,8 +542,7 @@ async function openedChatOf(request, response, body) {
             status: 200,
             body: {
                 ...common,
-                beside,
-                ...firstMessageState,
+                ...await firstMessageStateForPage(request, chat),
                 ...await chatEndFields(response, chat),
                 date_last_chat: stats.get(chat.tree)?.date_last_chat ?? 0,
                 ...(body.with_group === true ? { group: await wholeGroup() } : {}),
@@ -566,11 +551,11 @@ async function openedChatOf(request, response, body) {
         };
     }
     const character = body.with_character === true ? await wholeCard() : null;
+    const firstMessageState = await firstMessageStateForPage(request, chat);
     return {
         status: 200,
         body: {
             ...common,
-            beside,
             ...(character ? { character } : {}),
             ...firstMessageState,
             ...await chatEndFields(response, chat),
@@ -1036,7 +1021,7 @@ async function cardGreetingReached(request, response, chat) {
     const message = shown ? { ...shown } : undefined;
     if (message) delete message.greeting;
     const shaped = await shapeSent(request, chat, { messages: message ? [message] : [] });
-    return { ok: true, ...shaped, message, messages: [], beside: await besideSent(request, chat, [shown]), ...await chatEndFields(response, chat), ...firstMessage };
+    return { ok: true, ...shaped, message, messages: [], ...await chatEndFields(response, chat), ...firstMessage };
 }
 
 /**
@@ -1082,16 +1067,14 @@ async function shownLine(request, response, chat, below) {
     const at = typeof below === 'string' && below !== '' ? line.findIndex(m => m.node_id === below) : -1;
     const messages = line.slice(at + 1);
     const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, reader.session);
-    const opening = at < 0 ? await firstMessageStateForPage(request, chat) : {};
     return {
         below: at < 0 ? null : below,
         messages,
         ...await shapeSent(request, chat, { messages }),
         chat_metadata: metadata,
         links: await chatLinks(request.user.directories, chat, messages, { adding: at >= 0, metadata }),
-        beside: await besideSent(request, chat, [...messages, /** @type {any} */ (opening).first_message]),
         ...await chatEndFields(response, chat),
-        ...opening,
+        ...(at < 0 ? await firstMessageStateForPage(request, chat) : {}),
     };
 }
 
@@ -1123,7 +1106,14 @@ router.post('/near-siblings', validateAvatarUrlMiddleware, async function (reque
         };
         const near = await each(ofGiven, of => chats.nearSiblings({ tree: chat.tree, of, actor }));
         const lines = await each(linesGiven, of => chats.linesUnder({ tree: chat.tree, of, actor }));
-        return response.send({ ok: true, ...await nearAnswer(request.user.directories, chat, { near, lines, pageContext: pageContextOf(request) }) });
+        const sent = [
+            ...near.flatMap(n => (n ? [n.siblings, n.before ?? [], n.after ?? []] : [])),
+            ...lines.map(line => line ?? []),
+        ].flat();
+        const messages = sent.filter(m => typeof m.node_id === 'string');
+        const swipes = sent.filter(m => typeof m.node_id !== 'string');
+        const shaped = await shapeSent(request, chat, { messages, swipes });
+        return response.send({ ok: true, near, lines, ...shaped, links: await chatLinks(request.user.directories, chat, messages) });
     } catch (error) {
         console.error('Error reading the siblings beside messages:', error);
         return response.status(500).send({ error: true });
@@ -1184,7 +1174,6 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
             ancestry: request.body.with_ancestry ? (at === -1 ? [] : messages.slice(0, at + 1)) : undefined,
             chat_metadata: loaded?.metadata,
             links: at === -1 ? undefined : await chatLinks(request.user.directories, chat, request.body.with_ancestry ? messages : messages.slice(at), { metadata: loaded?.metadata, adding: !request.body.with_ancestry }),
-            beside: await besideSent(request, chat, sent),
             stored: storedMessagesOf(response) ?? undefined,
             ...await chatEndFields(response, chat),
             ...(await touchesFirstMessage(chat, [child]) ? await firstMessageStateForPage(request, chat) : {}),
