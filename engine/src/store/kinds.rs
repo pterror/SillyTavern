@@ -681,6 +681,10 @@ pub(super) fn text_of(
     materialize(view, Owner::Entity(entity), f, head)
 }
 
+pub(super) fn text_size(view: &View, h: Owner, f: &FieldRef) -> Result<Option<u64>, StoreError> {
+    Ok(Head::get(view, h, f)?.map(|head| head.size))
+}
+
 pub(super) fn text_value(
     view: &View,
     entity: u64,
@@ -774,6 +778,7 @@ fn drop_text_with(
         Owner::Entity(entity) => {
             super::greeting_index::greeting_changed(view, out, entity, f, None)?;
             if search {
+                super::item_order::value_written(view, out, entity, f, false)?;
                 super::searched::text_written(view, out, entity, f, Some(&old), None)?;
                 super::book_stats::value_changed(view, out, entity, f, false, None)?;
             }

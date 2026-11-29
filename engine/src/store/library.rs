@@ -634,6 +634,7 @@ pub fn text_changed(
     new: Option<&[u8]>,
 ) -> Result<(), StoreError> {
     super::greeting_index::greeting_changed(view, out, e, f, new)?;
+    super::item_order::value_written(view, out, e, f, new.is_some_and(|t| !t.is_empty()))?;
     if let Some(v) = new {
         super::book_stats::value_changed(view, out, e, f, false, Some(v))?;
     }
@@ -1005,6 +1006,7 @@ fn delete_entity(
     for (ik, _) in view.scan(&ip, &key::prefix_end(&ip), usize::MAX)? {
         out.del(ik);
     }
+    super::item_order::entity_gone(view, out, e)?;
     let hp = key::id(key::HASH, e);
     for (hk, v) in view.scan(&hp, &key::prefix_end(&hp), usize::MAX)? {
         let l = parse_loc(&v)?;
@@ -1250,13 +1252,16 @@ impl Deriver for ItemPlace {
         if list == books::LINKS {
             books::link_placed(view, out, e, item, was.is_some())?;
         }
+        let mut from = None;
         if let Some(b) = was {
             let (p, l) = parse_position(&b)?;
             dead(out, l);
             out.del(item_key(e, list, p));
+            from = Some(p);
         }
         out.put(ik, uvarint(item));
         out.put(ak, position_bytes(position, at));
+        super::item_order::placed(view, out, e, list, item, from, Some(position))?;
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         Ok(())
@@ -1304,6 +1309,7 @@ impl Deriver for ItemDelete {
             dead(out, l);
             out.del(item_key(e, list, p));
             out.del(ak);
+            super::item_order::placed(view, out, e, list, item, Some(p), None)?;
         }
         drop_text(view, out, e, &item_field(list, item))?;
         version(view, out, e, at)?;

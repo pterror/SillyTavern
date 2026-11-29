@@ -13,6 +13,7 @@ pub mod drafts;
 pub mod entry_label;
 pub mod entry_page;
 pub mod history;
+pub mod item_order;
 pub mod greeting_index;
 pub mod kinds;
 pub mod library;
@@ -2348,6 +2349,8 @@ mod carriers_tests;
 mod chat_tests;
 #[cfg(test)]
 mod order_tests;
+#[cfg(test)]
+mod item_order_tests;
 #[cfg(test)]
 mod choices_tests;
 #[cfg(test)]
