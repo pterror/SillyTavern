@@ -22,6 +22,7 @@ pub mod library_search;
 pub mod local_import;
 pub mod lock;
 pub mod name_suggestion;
+pub mod openings;
 pub mod order;
 pub mod overview;
 pub mod prune;
@@ -676,6 +677,18 @@ impl Store {
         self.inner.submit(Job::Derive(
             Box::new(move |view, out| {
                 found.store(greeting_index::build_step(view, out, batch)?, Ordering::Relaxed);
+                Ok(())
+            }),
+            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
+        ));
+    }
+
+    pub fn opening_index_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
+        let more = Arc::new(AtomicBool::new(false));
+        let found = more.clone();
+        self.inner.submit(Job::Derive(
+            Box::new(move |view, out| {
+                found.store(openings::build_step(view, out, batch)?, Ordering::Relaxed);
                 Ok(())
             }),
             Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
@@ -2351,6 +2364,8 @@ mod chat_tests;
 mod order_tests;
 #[cfg(test)]
 mod item_order_tests;
+#[cfg(test)]
+mod openings_tests;
 #[cfg(test)]
 mod choices_tests;
 #[cfg(test)]

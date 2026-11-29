@@ -1592,6 +1592,16 @@ impl Store {
     }
 
     #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
+    pub fn opening_index_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
+        let (deferred, promise) = env.create_deferred()?;
+        self.store.opening_index_step(batch.max(1) as usize, Box::new(move |r| match r {
+            Ok(more) => deferred.resolve(move |_| Ok(more)),
+            Err(e) => deferred.reject(store_error(e)),
+        }));
+        Ok(promise)
+    }
+
+    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
     pub fn message_order_conversion_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         self.store.message_order_conversion_step(
@@ -2743,6 +2753,28 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 let list = List::roots(tree, group);
                 Ok(cr::Js::Obj(vec![("count", cr::Js::Num(order::count(v, list)? as f64)), ("first", order::first(v, list)?.map_or(cr::Js::Null, cr::Js::Big))]))
             }).map(JsTree))
+        }
+        "standin" => {
+            let (tree, group) = (req_integer(a, "tree")?, req_integer(a, "group")?);
+            Box::new(move |s| {
+                s.chat_query(|v| Ok(crate::store::openings::standin(v, tree, group)?.map_or(cr::Js::Null, cr::Js::Big)))
+                    .map(JsTree)
+            })
+        }
+        "openings" => {
+            let tree = req_integer(a, "tree")?;
+            let cards = integers(a, "cards")?;
+            let ids = match a.get::<Unknown>("ids")? {
+                Some(_) => integers(a, "ids")?,
+                None => Vec::new(),
+            };
+            let greeting = match opt_integer(a, "greetingCard")? {
+                Some(c) => Some((c, req_integer(a, "greetingId")?)),
+                None => None,
+            };
+            let from = opt_integer(a, "from")?.unwrap_or(0);
+            let limit = opt_integer(a, "limit")?.unwrap_or(0) as usize;
+            Box::new(move |s| s.chat_query(|v| cr::openings(v, tree, &cards, &ids, greeting, from, limit)).map(JsTree))
         }
         "dirtyCardIdentities" => {
             Box::new(move |s| s.chat_query(|v| {
