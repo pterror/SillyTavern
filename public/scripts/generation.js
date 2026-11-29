@@ -17,7 +17,6 @@ import { isFailedSend, keepFailedSend, wasSendStored } from './failed-sends.js';
 import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner, siblingsOf, placeAmongSiblings, showChanged, takeShownLine } from './chat-store.js';
 import { takeMacroValues } from './macro-values.js';
 import { takeChatLinks } from './chat-links.js';
-import { takeNearSiblings } from './near-siblings.js';
 import { hasPendingFileAttachment } from './chats.js';
 import { inject_ids, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
 import { eventSource, event_types } from './events.js';
@@ -245,8 +244,6 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
 export function takeReply(mesId, reply, { received = false, stamp = true } = {}) {
     if (!reply || typeof reply.mes !== 'string' || !isStoredNodeId(reply.node_id)) return null;
     takeChatLinks(reply.links, { replace: reply.shown?.below === null });
-    const owner = currentChatOwner();
-    if (owner) takeNearSiblings(owner, reply.shown?.beside);
     if (stamp) stampReplyNode(mesId, reply.node_id);
     const shown = applyStoredReply(mesId, reply, { received }) ? showStoredAlternatives(mesId, reply.alternatives) : null;
     if (shown && shown.node_id === reply.node_id) markStoredAs(reply.node_id, shown);

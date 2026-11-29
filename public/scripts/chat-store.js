@@ -13,7 +13,6 @@ import { ITEMIZED_PROMPT_FLAG } from './itemized-prompts.js';
 import { tokenCountTextHash } from './token-count-text.js';
 import { arriveChatBox, chatBoxFollowCut } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
-import { takeNearSiblings } from './near-siblings.js';
 import { takeMacroValues } from './macro-values.js';
 import { carrySiblingPlace, isDraftSibling, setSiblingPlace, siblingsOf, takeSiblingPlace } from './sibling-places.js';
 
@@ -633,7 +632,6 @@ export async function takeShownLine(owner, shown) {
     if (typeof shown?.below === 'string' && below < 0) return false;
     takeMacroValues(owner, shown.macro_values);
     takeChatLinks(shown.links, { replace: below < 0 });
-    takeNearSiblings(owner, shown.beside);
     if (shown.chat_metadata) (await import('./metadata-store.js')).takeServerState(shown.chat_metadata);
     showLine([...chat.slice(0, below + 1), ...(Array.isArray(shown.messages) ? shown.messages : []).map(m => asShown(owner, m))]);
     if (below < 0) {
@@ -657,7 +655,6 @@ export async function followSameSwipe(mesId, sameSwipe) {
     if (owner) await takeFirstMessage(owner, openings, { render: false });
     if (owner) takeMacroValues(owner, sameSwipe.macro_values);
     takeChatLinks(sameSwipe.links);
-    if (owner) takeNearSiblings(owner, sameSwipe.beside);
     if (sameSwipe.chat_metadata) (await import('./metadata-store.js')).takeServerState(sameSwipe.chat_metadata);
     if (owner) arriveChatBox(owner, sameSwipe.draft);
     await redisplayChat({ startIndex: mesId });

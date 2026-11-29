@@ -31,8 +31,8 @@ const GENERATE_URL = '/api/generation/generate';
  * @property {import('./macro-values.js').ScopeValues[]} [macro_values] those of the messages it carries and the message
  *   sent
  * @property {import('./chat-links.js').ChatLinks} [links] those of the messages it carries and the message sent
- * @property {{ below: string | null, messages: Record<string, any>[], beside?: import('./near-siblings.js').NearAnswer }} [shown]
- *   the line the tab shows below the reply's parent, as `takeShownLine` takes it
+ * @property {{ below: string | null, messages: Record<string, any>[] }} [shown] the line the tab shows below the
+ *   reply's parent, as `takeShownLine` takes it
  */
 
 /**
