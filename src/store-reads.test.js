@@ -63,7 +63,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         let previous = '';
         // Between the page of openings and the read of their messages.
         store.chatQuery = async (/** @type {string} */ op, /** @type {object} */ args) => {
-            if (op === 'messages' && previous === 'children') {
+            if (op === 'messages' && previous === 'openings') {
                 store.chatQuery = chatQuery;
                 await deleting();
             }

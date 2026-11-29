@@ -399,6 +399,7 @@ export class LibraryEngine {
         const store = await engine.Store.open(dir);
         try {
             while (await store.greetingIndexStep(500)) { /* resumable index upgrade, before requests */ }
+            while (await store.openingIndexStep(500)) { /* resumable index build, before requests */ }
             while (await store.recentHistoryBuildStep(2000)) { /* resumable index build, before requests */ }
             return new LibraryEngine(store, await store.libraryNextId());
         } catch (error) {

@@ -53,9 +53,27 @@ members.
 - One list per greeting group, `List::roots(tree, group)`: group 0 for none; for a greeting, its id + 1 for the tree's
   own character, or the character's entity id × 2³² + its id + 1 for a group member's. `LIST_GROUPS (tree, group)`
   lists the groups a tree has openings in.
-- The openings read is given the card greetings in order and lays the groups out from them: O(G) for G groups, plus
-  O(log n) within one.
-- The opening holding a greeting is first in its group, so whether the card greeting itself is shown is one read.
+- The opening holding a greeting is first in its group, linked to it (`extra.greeting_id`) with exactly its text. Which
+  opening holds each group's greeting is kept as it is written (`STANDIN (tree, group)`), when an opening is placed,
+  moved, deleted or edited and when the card's greeting is edited, so no read decodes an opening or compares a text.
+- An opening's number, the opening at a number, and the count are read from two counted radix trees per tree
+  (`engine/src/store/openings.rs`) and the card's counted item index (below): the openings of its card's items by
+  `(card, item position, message)`, those holding their greeting marked; and every opening of a greeting group by
+  `(group, message)`, marked while the greeting is on its card, for the groups after group 0. Each answer reads O(log n)
+  nodes for each member card, never the card's greetings or the tree's groups. The default greeting, which sits among
+  the items by `ext:greeting_default_position`, is counted apart: one list count and one read of its holder.
+- A card change reaches the trees with openings of that greeting (`GREETING_TREES (card, greeting, tree)`): an edit
+  rereads each one's holder, O(1) per tree; a move, removal, or change of default moves or unmarks each of that
+  greeting's openings, O(log n) per opening.
+- Stores from before these structures fill them once at open (`openingIndexStep`), each tree rebuilt from its lists by
+  the same rule.
+
+## Item lists
+
+Each entity's item lists (`ITEM (entity, list, position)`) have a counted index beside them
+(`engine/src/store/item_order.rs`), a counted radix tree by `(position, item)` with the items whose value is a non-empty
+text marked: an item's rank, the item at a rank, and a list's count, in O(log n). Item places, item deletes and item
+value writes keep it current; stores from before it fill it at open.
 - Where a new opening goes: the one holding its greeting first in the group; any other from a greeting right after
   that; one from no greeting last in group 0; a copy right after its origin. Relinking moves an opening by the same
   rules.

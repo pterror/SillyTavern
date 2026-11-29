@@ -418,7 +418,7 @@ async function listedSwipes(context, target) {
     if ('firstMessage' in target) {
         if (!chat) return null;
         const offered = await chat.store.chats.cardGreetings(chat.tree);
-        const firstMessageSwipes = await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered });
+        const firstMessageSwipes = await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE });
         const avatars = chat.avatar ? [chat.avatar] : [...new Set(offered.avatars.filter(a => a !== ''))];
         const cardGreetings = await Promise.all(avatars.map(avatar => readCardGreetings(chat.store, avatar)));
         return {
@@ -434,7 +434,7 @@ async function listedSwipes(context, target) {
     if (!card) return null;
     const offered = chat ? await chat.store.chats.cardGreetings(chat.tree) : null;
     const inChat = chat && (chat.avatar === target.greetings || offered?.avatars.includes(target.greetings))
-        ? await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered ?? undefined })
+        ? await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE })
         : null;
     return {
         swipes: card.texts.map((text, k) => {

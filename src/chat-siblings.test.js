@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
+import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
@@ -17,7 +18,6 @@ const greetings = [{ id: 5, text: 'Greeting 1' }, { id: 7, text: 'Greeting 2' },
 const people = {
     speakers: async (/** @type {bigint[]} */ ids) => new Map([ivy].filter(c => ids.includes(c.id)).map(c => [c.id, c])),
     byAvatar: async (/** @type {string[]} */ avatars) => new Map([ivy].filter(c => avatars.includes(c.avatar)).map(c => [c.avatar, c])),
-    greetingModel: async () => ({ greetings, defaultId: 5, defaultEpoch: 0 }),
 };
 /** @type {any} */ (people).owners = fakeOwners(people);
 const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000d1' };
@@ -29,7 +29,8 @@ let n = 0;
  */
 async function fresh(engine) {
     const store = await engine.Store.open(path.join(root, `s${n++}`));
-    const chats = await ChatEngine.open(store, /** @type {any} */ (people));
+    await storeCardGreetings(store, ivy, { greetings, defaultId: 5 });
+    const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
     let clock = 1_760_090_000_000;
     chats.now = () => (clock += 1000);
     const t = ivy.id;
