@@ -34,6 +34,7 @@ import { draftOwnerOf, endDraft } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 import { CHAT_INJECTIONS_KEY, injectionOf, shownInjection, storedInjections } from '../chat-injections.js';
+import { characterMessage, characterNamed, commentMessage, narratorMessage } from '../messages-as.js';
 import { SETTABLE_TIMED_EFFECTS, TIMED_EFFECTS_KEY, scannedMessageCount, timedEffectKey, timedEffectOf, withTimedEffect } from '../chat-timed-effects.js';
 
 /**
@@ -807,6 +808,39 @@ router.post('/message/edit-batch', validateAvatarUrlMiddleware, async function (
     }
 });
 
+/**
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @param {string[]} nodeIds the messages stored under the opening `applyPageWrites` stored
+ */
+async function firstAppendedBody(request, response, chat, nodeIds) {
+    return { ok: true, node_ids: nodeIds, stored: storedMessagesOf(response) ?? undefined, ...await chatEndFields(response, chat), message_counts: await storedMessageCounts(request, chat, nodeIds), macro_values: await storedMessageMacros(request, chat, nodeIds), authorship: await storedAuthorship(chat, nodeIds), links: await storedChatLinks(request.user.directories, chat, nodeIds), ...await firstMessageStateForPage(request, chat) };
+}
+
+/**
+ * @param {import('express').Request} request
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @param {{ ok: boolean, node_ids: string[] }} result what `appendMessages` did
+ */
+async function appendedBody(request, chat, result) {
+    if (!result.ok) return result;
+    return { ...result, draft: await draftWithMacros(request, chat, await endDraft(chat)), message_counts: await storedMessageCounts(request, chat, result.node_ids), macro_values: await storedMessageMacros(request, chat, result.node_ids), authorship: await storedAuthorship(chat, result.node_ids), links: await storedChatLinks(request.user.directories, chat, result.node_ids) };
+}
+
+/**
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @param {string} after
+ * @param {{ ok: boolean, node_id?: string | null }} result what `graftMessage` did
+ */
+async function graftedBody(request, response, chat, after, result) {
+    if (!result.ok) return result;
+    const nodeId = /** @type {string} */ (result.node_id);
+    return { ...result, authorship: await storedAuthorship(chat, [nodeId]), shown: await shownLine(request, response, chat, after) };
+}
+
 router.post('/message/append', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const after = String(request.body.after_node_id || '');
@@ -822,7 +856,7 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
             });
             if (!written) return;
             chat.session.setHeaders(response, { moved: true });
-            return response.send({ ok: true, node_ids: written.pushedIds, stored: storedMessagesOf(response) ?? undefined, ...await chatEndFields(response, chat), message_counts: await storedMessageCounts(request, chat, written.pushedIds), macro_values: await storedMessageMacros(request, chat, written.pushedIds), authorship: await storedAuthorship(chat, written.pushedIds), links: await storedChatLinks(request.user.directories, chat, written.pushedIds), ...await firstMessageStateForPage(request, chat) });
+            return response.send(await firstAppendedBody(request, response, chat, written.pushedIds));
         }
         const contents = (Array.isArray(request.body.messages) ? request.body.messages : []).map(storedForm);
         if (request.body.typed === true && contents.length === 1) {
@@ -832,7 +866,7 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
         const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
         const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: (await chat.writer?.()) ?? null });
         chat.session.setHeaders(response, { moved: result.ok });
-        return response.status(result.ok ? 200 : 409).send({ ...result, draft: result.ok ? await draftWithMacros(request, chat, await endDraft(chat)) : undefined, message_counts: result.ok ? await storedMessageCounts(request, chat, result.node_ids) : undefined, macro_values: result.ok ? await storedMessageMacros(request, chat, result.node_ids) : undefined, authorship: result.ok ? await storedAuthorship(chat, result.node_ids) : undefined, links: result.ok ? await storedChatLinks(request.user.directories, chat, result.node_ids) : undefined });
+        return response.status(result.ok ? 200 : 409).send(await appendedBody(request, chat, result));
     } catch (error) {
         console.error('Error appending messages:', error);
         return response.status(500).send({ error: true });
@@ -952,7 +986,7 @@ router.post('/message/graft', validateAvatarUrlMiddleware, async function (reque
             sendKey: typeof request.body.send_key === 'string' ? request.body.send_key : null, actor: chat.session.actor(), writer: (await chat.writer?.()) ?? null,
         });
         chat.session.setHeaders(response, { moved: result.ok });
-        return response.status(result.ok ? 200 : 409).send({ ...result, authorship: result.ok ? await storedAuthorship(chat, [result.node_id]) : undefined, shown: result.ok ? await shownLine(request, response, chat, after) : undefined });
+        return response.status(result.ok ? 200 : 409).send(await graftedBody(request, response, chat, after, result));
     } catch (error) {
         console.error('Error grafting message:', error);
         return response.status(500).send({ error: true });
@@ -1222,6 +1256,112 @@ async function editMetadata(response, chat, edit) {
     response.status(409).send({ ok: false, reason: merged.reason });
     return false;
 }
+
+/**
+ * Stores a message after `after_node_id` as `/message/append` does, or between it and `before_node_id` as
+ * `/message/graft` does, and answers as that route does, with the line the tab shows (`shown`, as `/message/graft` has
+ * it). With no `after_node_id` it goes under the unstored opening `first_message` as `/message/append` stores it, or,
+ * in a chat with no stored message, is the opening.
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @param {Record<string, any>} message
+ */
+async function storeMessage(request, response, chat, message) {
+    const body = request.body;
+    const after = typeof body.after_node_id === 'string' ? body.after_node_id : '';
+    const before = typeof body.before_node_id === 'string' ? body.before_node_id : '';
+    const sendKey = typeof body.send_key === 'string' ? body.send_key : null;
+    if (after === '') {
+        if (body.first_message === undefined && await chat.store.chats.hasFirstMessages(chat.tree)) {
+            return response.status(400).send({ error: 'after_node_id or first_message is required in a chat with messages' });
+        }
+        const one = { refs: [sendKey ?? ''], messages: [message] };
+        const written = await applyPageWrites(response, chat, body.first_message === undefined
+            ? { node_id: null, first_message: one, page_metadata: body.page_metadata }
+            : { node_id: null, first_message: body.first_message, page_metadata: body.page_metadata, page_messages: one });
+        if (!written) return;
+        chat.session.setHeaders(response, { moved: true });
+        const opening = /** @type {string} */ (written.nodeId);
+        const nodeIds = body.first_message === undefined ? [opening] : written.pushedIds;
+        return response.send({ ...await firstAppendedBody(request, response, chat, nodeIds), shown: await shownLine(request, response, chat, null) });
+    }
+    const actor = chat.session.actor();
+    const writer = (await chat.writer?.()) ?? null;
+    const content = storedForm(message);
+    if (before !== '') {
+        const result = await chat.store.chats.graftMessage({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, before, content, sendKey, actor, writer });
+        chat.session.setHeaders(response, { moved: result.ok });
+        return response.status(result.ok ? 200 : 409).send(await graftedBody(request, response, chat, after, result));
+    }
+    const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [content], sendKeys: [sendKey], actor, writer });
+    chat.session.setHeaders(response, { moved: result.ok });
+    if (!result.ok) return response.status(409).send(result);
+    return response.send({ ...await appendedBody(request, chat, result), shown: await shownLine(request, response, chat, after) });
+}
+
+/**
+ * @param {any} body
+ * @returns {string | null} why the body doesn't say where a message goes and what it says
+ */
+function messageRequestRefusal(body) {
+    if (body.after_node_id !== undefined && typeof body.after_node_id !== 'string') return 'after_node_id must be a string';
+    if (body.before_node_id !== undefined && (typeof body.before_node_id !== 'string' || typeof body.after_node_id !== 'string' || body.after_node_id === '')) return 'before_node_id must be a string, with after_node_id';
+    if (body.first_message !== undefined && body.after_node_id) return 'first_message is only for a message with no after_node_id';
+    if (typeof body.text !== 'string') return 'text must be a string';
+    if (body.compact !== undefined && typeof body.compact !== 'boolean') return 'compact must be a boolean';
+    return null;
+}
+
+router.post('/message/send-as', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const body = request.body;
+        const refusal = messageRequestRefusal(body)
+            ?? (typeof body.name !== 'string' || body.name.trim() === '' ? 'name is required' : null)
+            ?? (body.avatar !== undefined && typeof body.avatar !== 'string' ? 'avatar must be a string' : null);
+        if (refusal !== null) return response.status(400).send({ error: refusal });
+        const chat = await chatOf(request);
+        if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
+        const name = body.name.trim();
+        const character = await characterNamed(chat, name);
+        const avatarCharacter = body.avatar ? await characterNamed(chat, body.avatar) : character;
+        if (body.avatar && !avatarCharacter) return response.status(409).send({ ok: false, reason: 'unknown avatar character' });
+        const message = characterMessage({ text: body.text, name, character, avatarCharacter, chatAvatar: chat.avatar, compact: body.compact === true });
+        return await storeMessage(request, response, chat, message);
+    } catch (error) {
+        console.error('Error sending a message as a character:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+router.post('/message/narrator', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const body = request.body;
+        const refusal = messageRequestRefusal(body) ?? (body.name !== undefined && typeof body.name !== 'string' ? 'name must be a string' : null);
+        if (refusal !== null) return response.status(400).send({ error: refusal });
+        const chat = await chatOf(request);
+        if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
+        const chatMetadata = body.name === undefined ? (await landedMetadata(chat)).state : {};
+        const message = narratorMessage({ text: body.text, name: body.name ?? null, chatMetadata, compact: body.compact === true });
+        return await storeMessage(request, response, chat, message);
+    } catch (error) {
+        console.error('Error sending a narrator message:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+router.post('/message/comment', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const refusal = messageRequestRefusal(request.body);
+        if (refusal !== null) return response.status(400).send({ error: refusal });
+        const chat = await chatOf(request);
+        if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
+        return await storeMessage(request, response, chat, commentMessage({ text: request.body.text, compact: request.body.compact === true }));
+    } catch (error) {
+        console.error('Error sending a comment:', error);
+        return response.status(500).send({ error: true });
+    }
+});
 
 router.post('/injections/list', validateAvatarUrlMiddleware, async function (request, response) {
     try {

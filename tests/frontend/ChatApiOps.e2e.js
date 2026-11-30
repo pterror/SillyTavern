@@ -29,6 +29,29 @@ async function createAndOpen(page, name) {
 test.describe('chat API operations', () => {
     test.beforeEach(testSetup.awaitST);
 
+    test('sends as a narrator, a character and a comment, and shows each where it went', async ({ page }) => {
+        await createAndOpen(page, 'Opsy');
+        const result = await page.evaluate(async () => {
+            // @ts-ignore
+            const ctx = stTest.context();
+            const store = await import('/scripts/chat-store.js');
+            const line = () => ctx.chat.map((/** @type {any} */ m) => [m.name, m.mes, typeof m.node_id === 'string' && !m.node_id.startsWith('provisional')]);
+            const narrated = await store.chatOpSendNarrator({ text: 'Night falls.' });
+            const afterNarrator = line();
+            const said = await store.chatOpSendAs({ name: 'Opsy', text: 'Hello.', compact: true });
+            const between = await store.chatOpSendComment({ text: 'Between.', after: ctx.chat[1].node_id, before: ctx.chat[2].node_id });
+            return {
+                narrated, said, between, afterNarrator, line: line(),
+                shown: [...document.querySelectorAll('#chat .mes .mes_text')].map(e => e.textContent?.trim()),
+                nodes: ctx.chat.map((/** @type {any} */ m) => m.node_id),
+            };
+        });
+        expect(result.afterNarrator.map(([, mes]) => mes)).toEqual(['Greeting.', 'Night falls.']);
+        expect(result.line.map(([name, mes]) => [name, mes])).toEqual([['Opsy', 'Greeting.'], ['System', 'Night falls.'], ['Note', 'Between.'], ['Opsy', 'Hello.']]);
+        expect(result.nodes.slice(1)).toEqual([result.narrated, result.between, result.said]);
+        expect(result.shown).toEqual(['Greeting.', 'Night falls.', 'Between.', 'Hello.']);
+    });
+
     test('sets, lists and removes the chat\'s injections, its metadata in step', async ({ page }) => {
         await createAndOpen(page, 'Metty');
         const result = await page.evaluate(async () => {
