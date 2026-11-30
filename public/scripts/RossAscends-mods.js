@@ -3,6 +3,7 @@ import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
 import { cardTokenTexts } from './card-token-texts.js';
 import { recountShownCard, takeCountsOf } from './text-counts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
+import { initChatPin } from './chat-pin.js';
 import { t } from './i18n.js';
 import { DOMPurify, Bowser } from '../lib.js';
 
@@ -29,6 +30,7 @@ import { main_api, max_context } from './generation-params.js';
 import { charactersStore } from './character-store.js';
 
 import {
+    autoScrollsChat,
     power_user,
     send_on_enter_options,
     sendOnEnter,
@@ -628,28 +630,7 @@ export function initRossMods() {
         setActiveGroup(groupId);
     });
 
-    {
-        let lastHeight = chatBlock.offsetHeight;
-        const chatBlockResizeObserver = new ResizeObserver((entries) => {
-            for (const entry of entries) {
-                if (entry.target !== chatBlock) {
-                    continue;
-                }
-
-                const threshold = 1;
-                const newHeight = chatBlock.offsetHeight;
-                const deltaHeight = newHeight - lastHeight;
-                const isScrollAtBottom = Math.abs(chatBlock.scrollHeight - chatBlock.scrollTop - newHeight) <= threshold;
-
-                if (!isScrollAtBottom && Math.abs(deltaHeight) > threshold) {
-                    chatBlock.scrollTop -= deltaHeight;
-                }
-                lastHeight = newHeight;
-            }
-        });
-
-        chatBlockResizeObserver.observe(chatBlock);
-    }
+    initChatPin(chatBlock, autoScrollsChat);
 
 
     // Swipe gestures (see: https://www.npmjs.com/package/swiped-events)

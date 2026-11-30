@@ -40,6 +40,7 @@ import { addNameStyles, drawName, setNameStyles } from './names.js';
 import { RECENT_NAME_STYLES } from './name-scopes.js';
 import { focusChatBox } from './chat-box.js';
 import { chatOpenCount } from './chat-open-parts.js';
+import { watchChatContent } from './chat-pin.js';
 
 const assistantAvatarKey = 'assistant';
 const pinnedChatsKey = 'pinnedChats';
@@ -437,8 +438,10 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillC
         });
         if (!stillCurrent()) return false;
         const panel = chatElement.querySelector('.welcomePanel');
-        if (panel && replace) panel.replaceWith(fragment.firstChild);
-        else chatElement.append(fragment.firstChild);
+        const welcome = /** @type {Element} */ (fragment.firstChild);
+        if (panel && replace) panel.replaceWith(welcome);
+        else chatElement.append(welcome);
+        watchChatContent(welcome);
         if (expand) {
             chatElement.querySelectorAll('button.showMoreChats').forEach((button) => {
                 if (button instanceof HTMLButtonElement) {

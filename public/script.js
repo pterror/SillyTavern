@@ -165,6 +165,7 @@ import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIR
 
 import { extension_settings } from './scripts/extension-settings.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
+import { chatPinned, watchChatContent } from './scripts/chat-pin.js';
 import {
     loadTagsFromServer,
     reindexTagAssignments,
@@ -1845,6 +1846,7 @@ export async function printMessages() {
     if (chat.length > count) {
         startIndex = chat.length - count;
         chatElement.append('<div id="show_more_messages">Show more messages</div>');
+        watchChatContent(chatElement.children('#show_more_messages')[0]);
     }
 
     await redisplayChat({ startIndex, fade: false });
@@ -2534,7 +2536,7 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
         if (!hasMedia && !hasFiles) {
             return;
         }
-        if (scrollBehavior === SCROLL_BEHAVIOR.NONE) {
+        if (scrollBehavior === SCROLL_BEHAVIOR.NONE || chatPinned()) {
             return;
         }
         if (scrollBehavior === SCROLL_BEHAVIOR.KEEP) {
@@ -3038,6 +3040,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     addCopyToCodeBlocks(messageElement);
 
     updateSwipeCounter(messageId, { message: mes, messageElement });
+    watchChatContent(messageElement[0]);
 
     return messageElement;
 }
