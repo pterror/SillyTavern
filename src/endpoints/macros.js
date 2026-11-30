@@ -82,16 +82,16 @@ export async function macroContextOf(directories, { avatar, groupId, chat = null
     const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly });
     const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
     const {
-        power_user: powerUser = {}, extension_settings: extensionSettings = {}, oai_settings: oaiSettings = {},
+        power_user: powerUser = {}, oai_settings: oaiSettings = {},
         username, user_avatar: userAvatar, main_api: mainApi = 'textgenerationwebui', ...limits
     } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, [
-        'power_user', 'extension_settings', 'oai_settings', 'username', 'user_avatar', 'main_api', 'max_context', 'amount_gen',
+        'power_user', 'oai_settings', 'username', 'user_avatar', 'main_api', 'max_context', 'amount_gen',
     ]));
     const { chat: messages, metadata } = await loadChatHistory(chat, { nodeId: at });
     const chatMetadata = structuredClone(metadata);
     const pageContext = readPageMacroContext(sentPageContext);
     const generationContext = generationMacroContext({
-        powerUser, extensionSettings: structuredClone(extensionSettings), mainApi, pageContext,
+        powerUser, mainApi, pageContext,
         lastGenerationType: pageContext.lastGenerationType ?? '',
         ...apiTokenLimits({ ...limits, oai_settings: oaiSettings }, mainApi),
     });

@@ -10,8 +10,7 @@ const SAFE_MACRO_NAMES = new Set([
     'lastmessage', 'lastmessageid', 'lastusermessage', 'lastcharmessage', 'firstincludedmessageid',
     'firstdisplayedmessageid', 'lastswipeid', 'currentswipeid', 'lastgenerationtype', 'allchatrange',
     'date', 'time', 'weekday', 'isodate', 'isotime', 'datetimeformat', 'idleduration', 'idle_duration', 'timediff',
-    'getvar', 'getglobalvar', 'hasvar', 'hasglobalvar', 'getvarkey', 'getglobalvarkey', 'hasextension',
-    'reverse', 'outlet',
+    'hasextension', 'reverse', 'outlet',
 ]);
 
 /**
@@ -30,7 +29,6 @@ function isSafeMacroName(name) {
 function macroName(inner) {
     const body = inner.trimStart();
     if (body.startsWith('//')) return '//';
-    if (/^[.$]/.test(body)) return null;
     const match = /^[#/!?~>]*\s*([^\s:{}|]+)/.exec(body);
     return match ? match[1] : null;
 }

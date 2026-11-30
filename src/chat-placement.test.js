@@ -158,7 +158,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     test(`${kind}: a move keeps messages with other state changes apart and merges those with the same`, async () => {
         const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
         await send(null, ['g', 'ux']);
-        const gold = (/** @type {number} */ value) => [[{ key: 'gold', variable: true, value }]];
+        const gold = (/** @type {number} */ value) => [[{ key: 'gold', value }]];
         const append = async (/** @type {string} */ after, /** @type {number} */ value) => (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id[after], contents: [said('c1')], changes: gold(value), actor: a })).node_ids[0];
         const theirs = await append('g', 1);
         const other = await append('ux', 2);
@@ -184,7 +184,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const content = () => (random() < 0.15
             ? { name: 'System', is_user: false, is_system: true, mes: 'Tool calls: roll', extra: { tool_invocations: [{ id: pick(['t1', 't2']), name: 'roll', parameters: '{}', result: null }] } }
             : said(pick(texts)));
-        const changes = () => pick([null, null, [{ key: 'gold', variable: true, value: 1 }], [{ key: 'gold', variable: true, value: 2 }]]);
+        const changes = () => pick([null, null, [{ key: 'gold', value: 1 }], [{ key: 'gold', value: 2 }]]);
         for (let run = 0; run < 12; run++) {
             const { store, chats, t, visibleIds, duplicates } = await fresh(engine);
             /** @returns {Promise<{ id: string, parent: string | null }[]>} */

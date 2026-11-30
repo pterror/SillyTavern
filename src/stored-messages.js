@@ -3,7 +3,7 @@ import { storedForm } from './chat-engine.js';
 import { sanitizeUserMessageExtra } from './user-message-extra.js';
 import { authorshipRecordOf } from './message-authorship.js';
 
-/** @typedef {{ ref: string, node_id: string, authorship?: import('./message-authorship.js').StoredAuthorship, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown>, variables?: { set: Record<string, unknown>, unset: string[] }, global_variables?: { set: Record<string, unknown>, unset: string[] } }} StoredMessage */
+/** @typedef {{ ref: string, node_id: string, authorship?: import('./message-authorship.js').StoredAuthorship, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown> }} StoredMessage */
 
 
 /**
@@ -30,7 +30,7 @@ export function recordStored(response, stored) {
     if (isStoredMessage(stored)) countStoredSoon(response);
 }
 
-const NOT_MESSAGE_KEYS = ['integrity', 'variables', 'global_variables', 'first_message_state', 'metadata_not_saved'];
+const NOT_MESSAGE_KEYS = ['integrity', 'first_message_state', 'metadata_not_saved'];
 
 /**
  * @param {Record<string, unknown>} stored

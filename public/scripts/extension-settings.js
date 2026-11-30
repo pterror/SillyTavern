@@ -5,7 +5,4 @@ export const extension_settings = {
         chara: [],
         wiAddition: [],
     },
-    variables: {
-        global: {},
-    },
 };

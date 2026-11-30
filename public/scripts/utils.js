@@ -16,7 +16,7 @@ import { getTagsList } from './tags.js';
 import { groupsStore, selected_group } from './group-chats.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorld } from './world-links.js';
-import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents, escapeRegex, isTrueBoolean } from './util/string-args.js';
+import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents, escapeRegex } from './util/string-args.js';
 
 
 /**
@@ -111,74 +111,6 @@ export function isUuid(value) {
     // Regular expression to match UUIDs
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     return uuidRegex.test(value);
-}
-
-/**
- * Converts string to a value of a given type. Includes pythonista-friendly aliases.
- * @param {string} value String value
- * @param {string} type Type to convert to
- * @returns {any} Converted value
- */
-export function convertValueType(value, type) {
-    if (typeof type !== 'string') {
-        return value;
-    }
-
-    switch (type.trim().toLowerCase()) {
-        case 'string':
-        case 'str':
-            return String(value);
-
-        case 'null':
-            return null;
-
-        case 'undefined':
-        case 'none':
-            return undefined;
-
-        case 'number':
-            return Number(value);
-
-        case 'int':
-            return parseInt(value, 10);
-
-        case 'float':
-            return parseFloat(value);
-
-        case 'boolean':
-        case 'bool':
-            return isTrueBoolean(value);
-
-        case 'list':
-        case 'array':
-            try {
-                const parsedArray = JSON.parse(value);
-                if (Array.isArray(parsedArray)) {
-                    return parsedArray;
-                }
-                // The value is not an array
-                return [];
-            } catch {
-                return [];
-            }
-
-        case 'object':
-        case 'dict':
-        case 'dictionary':
-            try {
-                const parsedObject = JSON.parse(value);
-                if (typeof parsedObject === 'object') {
-                    return parsedObject;
-                }
-                // The value is not an object
-                return {};
-            } catch {
-                return {};
-            }
-
-        default:
-            return value;
-    }
 }
 
 /**

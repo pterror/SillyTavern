@@ -46,7 +46,7 @@ async function openMacroColorsEditor() {
     };
     /** @type {Record<string, string>} */
     const categoryLabels = {
-        names: t`Names`, character: t`Character`, chat: t`Chat`, time: t`Time`, random: t`Random`, variable: t`Variables`,
+        names: t`Names`, character: t`Character`, chat: t`Chat`, time: t`Time`, random: t`Random`,
         state: t`State`, prompts: t`Prompts`, utility: t`Utility`, misc: t`Other`, uncategorized: t`Uncategorized`,
     };
 

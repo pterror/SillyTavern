@@ -11,6 +11,8 @@ pub const AUTHOR_SCRIPT: u64 = 1;
 pub const AUTHOR_MODEL: u64 = 2;
 pub const AUTHOR_RULE: u64 = 3;
 pub const AUTHOR_MIGRATION: u64 = 4;
+/// An author bit of the chat variables, which are no longer kept: stored changes with it still derive as they did, and
+/// no read returns them.
 pub const VARIABLE: u64 = 8;
 pub const PRODUCED: u64 = 16;
 
@@ -26,8 +28,12 @@ pub const CLEAR_SLICE: usize = 256;
 pub const WORLD_INFO: &[u8] = b"world_info";
 pub const LINK_MARK: u8 = 0x01;
 
+pub fn is_variable(rec: &Record) -> bool {
+    id(rec, 3) & VARIABLE != 0
+}
+
 pub fn linked_book(rec: &Record) -> Result<Option<u64>, StoreError> {
-    if id(rec, 3) & VARIABLE != 0 || *field(rec, 6) != FieldRef::Key(WORLD_INFO.to_vec()) {
+    if is_variable(rec) || *field(rec, 6) != FieldRef::Key(WORLD_INFO.to_vec()) {
         return Ok(None);
     }
     let Value::Text(t) = &rec.values[7] else {
@@ -524,7 +530,6 @@ pub fn active(view: &View, c: u64) -> Result<bool, StoreError> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
-    pub variable: bool,
     pub key: FieldRef,
     pub json: Vec<u8>,
 }
@@ -556,15 +561,14 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<Entry>, S
                 continue;
             }
             let (rec, _) = view.record(l.pos)?;
-            let variable = id(&rec, 3) & VARIABLE != 0;
+            if is_variable(&rec) {
+                continue;
+            }
             let key = field(&rec, 6).clone();
-            let found = out
-                .iter()
-                .position(|e| e.variable == variable && e.key == key);
+            let found = out.iter().position(|e| e.key == key);
             match (&rec.values[7], found) {
                 (Value::Text(_), Some(i)) => out[i].json = bytes(&rec, 7).to_vec(),
                 (Value::Text(_), None) => out.push(Entry {
-                    variable,
                     key,
                     json: bytes(&rec, 7).to_vec(),
                 }),

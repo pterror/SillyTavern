@@ -11,7 +11,6 @@ import { main_api } from '../../generation-params.js';
 import { power_user } from '../../power-user.js';
 import { formatInstructModeExamples } from '../../instruct-mode.js';
 import { isMobile } from '../../RossAscends-mods.js';
-import { localVariables, globalVariables } from '../../variables.js';
 import { textgenerationwebui_banned_in_macros } from '../../textgen-settings.js';
 import { eventSource, event_types } from '../../events.js';
 import { logMacroGeneralError } from './MacroDiagnostics.js';
@@ -29,8 +28,6 @@ eventSource.on(event_types.GENERATION_STARTED, (type, _params, isDryRun) => {
 eventSource.on(event_types.CHAT_CHANGED, () => {
     lastGenerationType = '';
 });
-
-let scratchVariables = /** @type {{ local: import('./MacroEnv.types.js').MacroVariableScope, global: import('./MacroEnv.types.js').MacroVariableScope } | null} */ (null);
 
 /**
  * @param {string} raw
@@ -63,7 +60,6 @@ function pageState() {
         get chat() { return chat; },
         siblingsOf,
         get chatMetadata() { return chat_metadata; },
-        get variables() { return scratchVariables ?? { local: localVariables, global: globalVariables }; },
         get input() { return chatBoxText(); },
         get firstDisplayedMessageId() {
             const mesId = Number(document.querySelector('#chat .mes')?.getAttribute('mesid'));

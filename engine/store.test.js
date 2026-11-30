@@ -350,7 +350,7 @@ for (const [name, engine] of Object.entries(bindings)) {
             { kind: 'jsonValue', message: 1n, field: 'api', json: '"openai"' },
             { kind: 'messageTime', message: 1n, field: 6, delta: -5 },
             { kind: 'stateChange', id: 0n, message: 1n, time: 5, author: 0, key: 'note', value: '"hi"' },
-            { kind: 'stateChange', id: 1n, tree: 3n, time: 5, author: 8, key: 'x', value: '1' },
+            { kind: 'stateChange', id: 1n, tree: 3n, time: 5, author: 0, key: 'x', value: '1' },
             { kind: 'positionCreate', id: 9n, mode: 2, session: 1n, user: 1n, pointer: 1n },
             { kind: 'positionName', id: 9n, name: 'Checkpoint' },
             { kind: 'itemization', message: 1n, raw: true, data: Buffer.from([1, 2, 3]) },
@@ -394,10 +394,10 @@ for (const [name, engine] of Object.entries(bindings)) {
         const [b] = await store.chatQuery('treeBookmarks', { tree: 3n, limit: 10 });
         assert.deepEqual(b, { id: 9n, at: 1n, root: null, mode: 2, name: 'Checkpoint', createdAt: 1n, time: 1_700_000_000_001, session: 1n, user: 1n });
         assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 1n }), [
-            { variable: true, field: 'x', json: '1' },
-            { variable: false, field: 'note', json: '"hi"' },
+            { field: 'x', json: '1' },
+            { field: 'note', json: '"hi"' },
         ]);
-        assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 2n }), [{ variable: true, field: 'x', json: '1' }]);
+        assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 2n }), [{ field: 'x', json: '1' }]);
         const { owners: [s3] } = await store.chatQuery('stats', { owners: [3n] });
         assert.equal(s3.charMsgs, 2);
         assert.equal(s3.swipes, 1);

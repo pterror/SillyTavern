@@ -10,7 +10,6 @@ const CATEGORY_CONFIG = {
     [MacroCategory.UTILITY]: { label: 'Utilities', order: 2 },
     [MacroCategory.RANDOM]: { label: 'Randomization', order: 3 },
     [MacroCategory.TIME]: { label: 'Date & Time', order: 4 },
-    [MacroCategory.VARIABLE]: { label: 'Variables', order: 5 },
     [MacroCategory.STATE]: { label: 'Runtime State', order: 6 },
     [MacroCategory.CHARACTER]: { label: 'Character Card & Persona Fields', order: 7 },
     [MacroCategory.CHAT]: { label: 'Chat History & Messages', order: 8 },

@@ -60,10 +60,7 @@ function buildMacroParser(chevrotain) {
                     ]);
                 });
 
-                $.OR([
-                    { ALT: () => $.SUBRULE($.variableExpr) },
-                    { ALT: () => $.SUBRULE($.macroBody) },
-                ]);
+                $.SUBRULE($.macroBody);
 
                 $.CONSUME(Tokens.Macro.End);
             });
@@ -74,54 +71,6 @@ function buildMacroParser(chevrotain) {
                     { ALT: () => $.CONSUME(Tokens.Macro.Identifier, { LABEL: 'Macro.identifier' }) },
                 ]);
                 $.OPTION(() => $.SUBRULE($.arguments));
-            });
-
-            $.variableExpr = $.RULE('variableExpr', () => {
-                $.OR3([
-                    { ALT: () => $.CONSUME(Tokens.Var.LocalPrefix, { LABEL: 'Var.scope' }) },
-                    { ALT: () => $.CONSUME(Tokens.Var.GlobalPrefix, { LABEL: 'Var.scope' }) },
-                ]);
-
-                $.CONSUME(Tokens.Var.Identifier, { LABEL: 'Var.identifier' });
-
-                $.OPTION2(() => $.SUBRULE($.variableOperator));
-            });
-
-            $.variableOperator = $.RULE('variableOperator', () => {
-                $.OR4([
-                    { ALT: () => $.CONSUME(Tokens.Var.Operators.Increment, { LABEL: 'Var.operator' }) },
-                    { ALT: () => $.CONSUME(Tokens.Var.Operators.Decrement, { LABEL: 'Var.operator' }) },
-                    {
-                        ALT: () => {
-                            $.OR5([
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.NullishCoalescingEquals, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.NullishCoalescing, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.LogicalOrEquals, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.LogicalOr, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.MinusEquals, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.DoubleEquals, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.NotEquals, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.GreaterThanOrEqual, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.GreaterThan, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.LessThanOrEqual, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.LessThan, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.PlusEquals, { LABEL: 'Var.operator' }) },
-                                { ALT: () => $.CONSUME(Tokens.Var.Operators.Equals, { LABEL: 'Var.operator' }) },
-                            ]);
-                            $.SUBRULE($.variableValue, { LABEL: 'Var.value' });
-                        },
-                    },
-                ]);
-            });
-
-            $.variableValue = $.RULE('variableValue', () => {
-                $.MANY2(() => {
-                    $.OR5([
-                        { ALT: () => $.SUBRULE($.macro) },
-                        { ALT: () => $.CONSUME(Tokens.Identifier) },
-                        { ALT: () => $.CONSUME(Tokens.Unknown) },
-                    ]);
-                });
             });
 
             $.arguments = $.RULE('arguments', () => {

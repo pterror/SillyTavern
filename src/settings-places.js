@@ -79,7 +79,7 @@ function tabStatements(entity) {
 }
 
 /**
- * @param {{ variable: boolean, field: string, json: string }[]} state
+ * @param {{ field: string, json: string }[]} state
  */
 function chatStatements(state) {
     /** @type {Record<string, unknown>} */
@@ -87,7 +87,6 @@ function chatStatements(state) {
     /** @type {Record<string, string>} */
     const bundles = {};
     for (const e of state) {
-        if (e.variable) continue;
         if (e.field.startsWith(CHAT_SETTING)) overrides[e.field.slice(CHAT_SETTING.length)] = JSON.parse(e.json);
         else if (e.field.startsWith(CHAT_BUNDLE)) bundles[e.field.slice(CHAT_BUNDLE.length)] = JSON.parse(e.json);
     }
@@ -95,11 +94,11 @@ function chatStatements(state) {
 }
 
 /**
- * @param {{ variable: boolean, field: string, json: string }[]} state
+ * @param {{ field: string, json: string }[]} state
  * @returns {bigint | null}
  */
 function chatWorld(state) {
-    const link = state.find(e => !e.variable && e.field === WORLD_INFO)?.json;
+    const link = state.find(e => e.field === WORLD_INFO)?.json;
     if (!link?.startsWith(LINK)) return null;
     return BigInt(link.slice(1).split(' ')[0]);
 }

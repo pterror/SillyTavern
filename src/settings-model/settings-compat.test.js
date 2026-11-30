@@ -142,7 +142,6 @@ test('round-trips a settings file using every catalog', () => {
         connectionManager: { profiles: [{ id: 'p1', mode: 'cc', name: 'Claude', api: 'claude', preset: 'Default', exclude: [] }], selectedProfile: 'p1' },
         regex: [{ id: 'r1', scriptName: 'x', findRegex: '/a/', replaceString: 'b', trimStrings: [], placement: [2], disabled: false, markdownOnly: false, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null }],
         regex_presets: [{ id: 'rp', name: 'Mine', isSelected: true, global: [{ id: 'r1' }], scoped: [], preset: [] }],
-        variables: { global: { score: 3 } },
         attachments: [{ url: '/f.txt', size: 1, name: 'f.txt', created: 1 }],
         character_attachments: { 'Bob.png': [{ url: '/g.txt', size: 2, name: 'g.txt', created: 2 }] },
         disabled_attachments: ['/f.txt'],
@@ -208,6 +207,15 @@ test('drops the "Tags as folders" setting', () => {
     const { settings } = assemble(JSON.parse(JSON.stringify(model)), { bundles });
     assert.equal(Object.hasOwn(settings.power_user, 'bogus_folders'), false);
     assert.deepEqual(unitOfPath(['power_user', 'bogus_folders']), { kind: 'ignored', path: 'power_user.bogus_folders' });
+});
+
+test('drops the global variables', () => {
+    const upstream = structuredClone(SHIPPED);
+    upstream.extension_settings.variables = { global: { score: 3 } };
+    const model = importUpstream(upstream, { bundles: shippedBundles, newKey: keys() });
+    assert.ok(model.warnings.includes('extension_settings.variables is no longer read; dropped'));
+    const { settings } = assemble(JSON.parse(JSON.stringify(model)), { bundles: shippedBundles });
+    assert.equal(Object.hasOwn(settings.extension_settings, 'variables'), false);
 });
 
 test('reads every setting at the closer places before the user’s', () => {

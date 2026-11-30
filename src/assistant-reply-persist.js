@@ -270,7 +270,7 @@ export async function retryPersistReply(pending, generatedText) {
  * @returns {{ kind: 'reply-not-saved', key: string, generation_id: string, reason: string, message: string, changes?: string[] }}
  */
 export function replyNotSavedWarning(generationId, reason, replyChanges = []) {
-    const changes = replyChanges.filter(op => typeof op?.key === 'string').map(op => (op.variable ? `variables.${op.key}` : op.key));
+    const changes = replyChanges.filter(op => typeof op?.key === 'string').map(op => op.key);
     const unsaved = changes.length ? ` The changes made while producing it weren't saved either: ${changes.join(', ')}.` : '';
     return {
         kind: 'reply-not-saved',

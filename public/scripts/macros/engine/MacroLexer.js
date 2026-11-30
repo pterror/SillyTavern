@@ -6,8 +6,6 @@ const IDENTIFIER_LEXER_PATTERN = /[a-zA-Z][\w-_]*/;
 
 export const MACRO_IDENTIFIER_PATTERN = /^[a-zA-Z][\w-_]*$/;
 
-export const MACRO_VARIABLE_SHORTHAND_PATTERN = /[a-zA-Z](?:[\w\-_]*[\w])?/;
-
 /** @type {ReturnType<typeof buildMacroLexer>} */
 let instance;
 export { instance as MacroLexer };
@@ -33,9 +31,6 @@ function buildMacroLexer(chevrotain) {
         macro_args: 'macro_args_mode',
         macro_filter_modifer: 'macro_filter_modifer_mode',
         macro_filter_modifier_end: 'macro_filter_modifier_end_mode',
-        var_identifier: 'var_identifier_mode',
-        var_after_identifier: 'var_after_identifier_mode',
-        var_value: 'var_value_mode',
     });
 
     /**
@@ -74,30 +69,6 @@ function buildMacroLexer(chevrotain) {
         Identifier: createToken({ name: 'Identifier', pattern: IDENTIFIER_LEXER_PATTERN }),
         WhiteSpace: createToken({ name: 'WhiteSpace', pattern: /\s+/, group: Lexer.SKIPPED }),
 
-        Var: {
-            LocalPrefix: createToken({ name: 'Var.LocalPrefix', pattern: /\./ }),
-            GlobalPrefix: createToken({ name: 'Var.GlobalPrefix', pattern: /\$/ }),
-            Identifier: createToken({ name: 'Var.Identifier', pattern: MACRO_VARIABLE_SHORTHAND_PATTERN }),
-
-            Operators: {
-                Increment: createToken({ name: 'Var.Increment', pattern: /\+\+/ }),
-                Decrement: createToken({ name: 'Var.Decrement', pattern: /--/ }),
-                NullishCoalescingEquals: createToken({ name: 'Var.NullishCoalescingEquals', pattern: /\?\?=/ }),
-                NullishCoalescing: createToken({ name: 'Var.NullishCoalescing', pattern: /\?\?/ }),
-                LogicalOrEquals: createToken({ name: 'Var.LogicalOrEquals', pattern: /\|\|=/ }),
-                LogicalOr: createToken({ name: 'Var.LogicalOr', pattern: /\|\|/ }),
-                MinusEquals: createToken({ name: 'Var.MinusEquals', pattern: /-=/ }),
-                DoubleEquals: createToken({ name: 'Var.DoubleEquals', pattern: /==/ }),
-                NotEquals: createToken({ name: 'Var.NotEquals', pattern: /!=/ }),
-                GreaterThanOrEqual: createToken({ name: 'Var.GreaterThanOrEqual', pattern: />=/ }),
-                GreaterThan: createToken({ name: 'Var.GreaterThan', pattern: />/ }),
-                LessThanOrEqual: createToken({ name: 'Var.LessThanOrEqual', pattern: /<=/ }),
-                LessThan: createToken({ name: 'Var.LessThan', pattern: /</ }),
-                PlusEquals: createToken({ name: 'Var.PlusEquals', pattern: /\+=/ }),
-                Equals: createToken({ name: 'Var.Equals', pattern: /=/ }),
-            },
-        },
-
         Unknown: createToken({ name: 'Unknown', pattern: /([^}]|\}(?!\}))/ }),
 
         Text: createToken({ name: 'Text', pattern: /.+(?=\}\}|\{\{)/, line_breaks: true }),
@@ -120,9 +91,6 @@ function buildMacroLexer(chevrotain) {
                 exits(Tokens.Macro.End, modes.macro_def),
 
                 enter(Tokens.Macro.DoubleSlash, modes.macro_args),
-
-                enter(Tokens.Var.LocalPrefix, modes.var_identifier),
-                enter(Tokens.Var.GlobalPrefix, modes.var_identifier),
 
                 using(Tokens.Macro.Flags),
                 using(Tokens.Macro.FilterFlag),
@@ -161,41 +129,6 @@ function buildMacroLexer(chevrotain) {
             [modes.macro_filter_modifier_end]: [
                 exits(Tokens.Macro.BeforeEnd, modes.macro_identifier_end),
                 exits(Tokens.Filter.EndOfIdentifier, modes.macro_filter_modifer),
-            ],
-
-            [modes.var_identifier]: [
-                using(Tokens.WhiteSpace),
-                enter(Tokens.Var.Identifier, modes.var_after_identifier, { andExits: modes.var_identifier }),
-                exits(Tokens.ModePopper, modes.var_identifier),
-            ],
-            [modes.var_after_identifier]: [
-                using(Tokens.WhiteSpace),
-                using(Tokens.Var.Operators.Increment),
-                using(Tokens.Var.Operators.Decrement),
-                enter(Tokens.Var.Operators.NullishCoalescingEquals, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.NullishCoalescing, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.LogicalOrEquals, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.LogicalOr, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.MinusEquals, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.DoubleEquals, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.NotEquals, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.GreaterThanOrEqual, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.GreaterThan, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.LessThanOrEqual, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.LessThan, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.PlusEquals, modes.var_value, { andExits: modes.var_after_identifier }),
-                enter(Tokens.Var.Operators.Equals, modes.var_value, { andExits: modes.var_after_identifier }),
-                exits(Tokens.Macro.BeforeEnd, modes.var_after_identifier),
-                exits(Tokens.ModePopper, modes.var_after_identifier),
-            ],
-            [modes.var_value]: [
-                enter(Tokens.Macro.Start, modes.macro_def),
-
-                using(Tokens.Identifier),
-                using(Tokens.WhiteSpace),
-                using(Tokens.Unknown),
-
-                exits(Tokens.ModePopper, modes.var_value),
             ],
         },
         defaultMode: modes.plaintext,

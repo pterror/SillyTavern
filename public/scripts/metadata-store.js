@@ -3,12 +3,12 @@ import { getCurrentCharacter } from '../script.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { selected_group } from './group-chats.js';
-import { setChatVariablesListener, setMetadataStoredListener } from './chat-store.js';
+import { setMetadataStoredListener } from './chat-store.js';
 import { delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { t } from './i18n.js';
 import { isStoredNodeId } from './node-identity.js';
-import { applyChanges, baselineAfter, baselineOf, metadataChanges, replaceInPlace, unsavedVariables } from './state-sync.js';
+import { applyChanges, baselineAfter, baselineOf, metadataChanges, replaceInPlace } from './state-sync.js';
 
 /** @type {Map<string, string>} */
 let _metadataBaseline = new Map();
@@ -43,12 +43,10 @@ export function takeServerState(state) {
 
 /**
  * @param {ChatMetadata} state
- * @param {import('./state-sync.js').MetadataChanges} changes
  */
-function metadataChangesNotSaved(state, changes) {
+function metadataChangesNotSaved(state) {
     takeServerState(state);
-    const names = unsavedVariables(changes);
-    toastr.error(names.length ? t`Chat variables not saved: ${names.join(', ')}` : t`Chat metadata not saved.`, t`Save failed`);
+    toastr.error(t`Chat metadata not saved.`, t`Save failed`);
 }
 
 /**
@@ -59,18 +57,12 @@ export function noteMetadataSent(ref, changes) {
     _sentMetadataChanges.set(ref, changes);
 }
 
-setChatVariablesListener(variables => {
-    const changes = { set: {}, unset: [], variables };
-    applyChanges(chat_metadata, changes);
-    noteMetadataChangesStored(changes);
-});
-
 setMetadataStoredListener(({ ref, integrity, notSaved, state }) => {
     const changes = _sentMetadataChanges.get(ref);
     if (!changes) return;
     _sentMetadataChanges.delete(ref);
     if (notSaved) {
-        if (state) metadataChangesNotSaved(state, changes);
+        if (state) metadataChangesNotSaved(state);
         return;
     }
     chat_metadata.integrity = integrity ?? undefined;
@@ -193,7 +185,7 @@ async function _postChatMetadata(owner) {
 
         try {
             const result = await _retryOp(postMetadata);
-            if (result.ok === false && result.state) metadataChangesNotSaved(result.state, changes);
+            if (result.ok === false && result.state) metadataChangesNotSaved(result.state);
             else noteMetadataChangesStored(changes);
             takeTextCounts(result.text_counts);
         } catch (error) {

@@ -35,17 +35,6 @@
  */
 
 /**
- * @typedef {Object} MacroVariableScope
- * @property {(name: string, args?: { index?: string|number, key?: string }) => string|number} get
- * @property {(name: string, value: any, args?: { index?: string|number, as?: string }) => any} set
- * @property {(name: string) => string} del
- * @property {(name: string, value: any) => any} add
- * @property {(name: string) => any} inc
- * @property {(name: string) => any} dec
- * @property {(name: string) => boolean} has
- */
-
-/**
  * @typedef {Object} MacroChatMessage
  * @property {string} [mes]
  * @property {boolean} [is_user]
@@ -61,7 +50,6 @@
  * @property {(message: MacroChatMessage) => { index: number, count: number }} [siblingsOf] a chat message's place among
  *   its siblings, for a chat that holds it apart from its messages
  * @property {Record<string, any>} [chatMetadata]
- * @property {{ local: MacroVariableScope, global: MacroVariableScope }} [variables]
  * @property {string} [input]
  * @property {number|null} [firstDisplayedMessageId]
  * @property {number} [maxPromptTokens]

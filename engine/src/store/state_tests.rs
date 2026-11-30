@@ -134,17 +134,14 @@ impl Model {
                 else {
                     continue;
                 };
-                if *at != h || !self.active(*c) {
+                if *at != h || *variable || !self.active(*c) {
                     continue;
                 }
                 let k = FieldRef::Key(key.clone().into_bytes());
-                let i = obj
-                    .iter()
-                    .position(|e| e.variable == *variable && e.key == k);
+                let i = obj.iter().position(|e| e.key == k);
                 match (value, i) {
                     (Some(v), Some(i)) => obj[i].json = v.clone().into_bytes(),
                     (Some(v), None) => obj.push(Entry {
-                        variable: *variable,
                         key: k,
                         json: v.clone().into_bytes(),
                     }),
@@ -473,9 +470,10 @@ fn reply_changes_read_back() {
     s.commit_wait(vec![
         append(0, None, 1, 0),
         append(1, Some(0), 1, 1),
-        change(0, Hang::Message(1), produced | VARIABLE, "hp", Some("3")),
+        change(0, Hang::Message(1), produced, "hp", Some("3")),
         change(1, Hang::Message(1), produced, "scene", None),
         change(2, Hang::Message(1), state::AUTHOR_USER, "note", Some("1")),
+        change(5, Hang::Message(1), produced | VARIABLE, "gold", Some("2")),
     ])
     .unwrap();
     s.commit_wait(vec![rec(
@@ -494,10 +492,9 @@ fn reply_changes_read_back() {
     let produced_values = s
         .derived(|v| super::chat_query::produced(v, &[0, 1]))
         .unwrap();
-    let c = |key: &str, variable: bool, value: Option<&str>| {
+    let c = |key: &str, value: Option<&str>| {
         Js::Obj(vec![
             ("key", Js::Text(key.as_bytes().to_vec())),
-            ("variable", Js::Bool(variable)),
             (
                 "value",
                 value.map_or(Js::Null, |v| Js::Text(v.as_bytes().to_vec())),
@@ -508,7 +505,7 @@ fn reply_changes_read_back() {
         produced_values,
         Js::Arr(vec![
             Js::Arr(vec![]),
-            Js::Arr(vec![c("hp", true, Some("3")), c("scene", false, None)]),
+            Js::Arr(vec![c("hp", Some("3")), c("scene", None)]),
         ])
     );
     for r in [
@@ -683,7 +680,7 @@ fn world_at(s: &Store, tree: u64, at: Option<u64>) -> Option<Vec<u8>> {
     s.derived(|v| state::state_at(v, tree, at))
         .unwrap()
         .into_iter()
-        .find(|e| !e.variable && e.key == FieldRef::Key(state::WORLD_INFO.to_vec()))
+        .find(|e| e.key == FieldRef::Key(state::WORLD_INFO.to_vec()))
         .map(|e| e.json)
 }
 

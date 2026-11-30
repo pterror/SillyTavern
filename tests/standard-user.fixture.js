@@ -88,11 +88,11 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
         msg('You', true, 'Fine \ud800 thanks.'),
     ]);
     const ids = saved.assigned_node_ids.map((/** @type {any} */ a) => a.node_id);
-    ok(await chats.mergeMetadata({ ...alice, at: ids[0], set: { note_prompt: 'Be brief.', world_info: 'Lore A' }, unset: [], variables: { set: { hp: 3 } } }));
+    ok(await chats.mergeMetadata({ ...alice, at: ids[0], set: { note_prompt: 'Be brief.', world_info: 'Lore A' }, unset: [] }));
     const sent = ok(await chats.appendMessages({ ...alice, after: ids[3], contents: [msg('Alice', false, 'Good to hear.'), msg('You', true, 'Bye.')], sendKeys: [null, '0190a1b2-0000-7000-8000-0000000000aa'] })).node_ids;
     ok(await chats.appendMessages({ ...alice, after: ids[2], contents: [msg('You', true, 'Another way.')] }));
-    ok(await chats.mergeMetadata({ ...alice, at: ids[1], set: { note_prompt: 'Fork note.' }, unset: ['world_info'], variables: { set: { hp: 1 } } }));
-    ok(await chats.mergeMetadata({ ...alice, at: sent[0], set: { note_prompt: 'Deeper.' }, unset: ['world_info'], variables: { set: { hp: 3, mp: 2 } } }));
+    ok(await chats.mergeMetadata({ ...alice, at: ids[1], set: { note_prompt: 'Fork note.' }, unset: ['world_info'] }));
+    ok(await chats.mergeMetadata({ ...alice, at: sent[0], set: { note_prompt: 'Deeper.' }, unset: ['world_info'] }));
     await chats.recordItemization({ node_id: ids[2], entry: { api: 'textgenerationwebui', rawPrompt: 'the prompt', total: 3, parts: [{ part: 'chat_history', tokens: 3 }] } });
     const [start] = ok(await chats.addFirstMessages({ ...alice, contents: [msg('Alice', false, 'Unnamed chat start.')] })).node_ids;
     ok(await chats.mergeMetadata({ ...alice, at: start, set: { unnamed: true }, unset: [] }));

@@ -6,7 +6,7 @@ import { resolveSpeakers } from './macro-scope.js';
 import { extension_prompt_types, extension_prompt_roles } from './prompt/injections.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { apiTokenLimits, generationMacroContext, variablesBefore } from './macro-context.js';
+import { apiTokenLimits, generationMacroContext } from './macro-context.js';
 import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 
@@ -254,7 +254,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const { chat: loadedChat, metadata: loadedChatMetadata, resolvedNodeId, ambiguous: chatResolutionAmbiguous } =
         await resolveChatHistory(chatContext, { nodeId });
     const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
-    const stateBefore = variablesBefore(chatMetadata, extensionSettings.variables?.global ?? {});
 
     const { name2, character, groupMembers: groupMemberNames, groupDisabledMembers } = await resolveSpeakers(directories, { avatar, groupId });
     const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
@@ -294,7 +293,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         type, isImpersonate, isContinue, isSwipe, isGroup,
         name1, name2, ownName2, macroPersonas: powerUser,
         generationContext: generationMacroContext({
-            powerUser, extensionSettings, mainApi, type, pageContext,
+            powerUser, mainApi, type, pageContext,
             ...apiTokenLimits({ max_context: settingsMaxContext, amount_gen: amountGen ?? settingsAmountGen }, mainApi),
         }),
 
@@ -303,7 +302,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
         chatResolutionAmbiguous: Boolean(chatResolutionAmbiguous),
         personaDescription: activePersona.description,
         chatMetadata, chat, sentMessage, textareaText,
-        variablesBefore: stateBefore,
         userPromptBias: powerUser.user_prompt_bias,
         alwaysForceName2: Boolean(powerUser.always_force_name2),
         forceName2Override: forceName2,

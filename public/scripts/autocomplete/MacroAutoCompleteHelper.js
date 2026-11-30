@@ -2,19 +2,11 @@
  * Macro autocomplete: the options for a macro at a position in any text.
  */
 
-import { chat_metadata } from '/scripts/chat-state.js';
 import { AutoCompleteNameResult } from './AutoCompleteNameResult.js';
 import {
     EnhancedMacroAutoCompleteOption,
     MacroFlagAutoCompleteOption,
     MacroClosingTagAutoCompleteOption,
-    VariableShorthandAutoCompleteOption,
-    VariableShorthandDefinitions,
-    VariableNameAutoCompleteOption,
-    VariableOperatorAutoCompleteOption,
-    VariableValueContextAutoCompleteOption,
-    VariableOperatorDefinitions,
-    isValidVariableShorthandName,
     parseMacroContext,
     SimpleAutoCompleteOption,
 } from './EnhancedMacroAutoCompleteOption.js';
@@ -22,7 +14,6 @@ import { macros as macroSystem } from '../macros/macro-system.js';
 import { MacroFlagDefinitions, MacroFlagType } from '../macros/engine/MacroFlags.js';
 import { MacroParser } from '../macros/engine/MacroParser.js';
 import { MacroCstWalker } from '../macros/engine/MacroCstWalker.js';
-import { extension_settings } from '../extension-settings.js';
 
 /** @typedef {import('./EnhancedMacroAutoCompleteOption.js').MacroAutoCompleteContext} MacroAutoCompleteContext */
 /** @typedef {import('./EnhancedMacroAutoCompleteOption.js').EnhancedMacroAutoCompleteOptions} EnhancedMacroAutoCompleteOptions */
@@ -51,7 +42,7 @@ import { extension_settings } from '../extension-settings.js';
  * @property {boolean} [isForced=false] - Whether autocomplete was force-triggered (Ctrl+Space)
  */
 
-/** @typedef {(EnhancedMacroAutoCompleteOption|MacroFlagAutoCompleteOption|MacroClosingTagAutoCompleteOption|VariableShorthandAutoCompleteOption|VariableNameAutoCompleteOption|VariableOperatorAutoCompleteOption|VariableValueContextAutoCompleteOption|SimpleAutoCompleteOption)} AnyMacroAutoCompleteOption */
+/** @typedef {(EnhancedMacroAutoCompleteOption|MacroFlagAutoCompleteOption|MacroClosingTagAutoCompleteOption|SimpleAutoCompleteOption)} AnyMacroAutoCompleteOption */
 
 /**
  * Finds unclosed scoped macros in the text up to cursor position.
@@ -195,253 +186,6 @@ function filterOptionalScopes(unclosedScopes, textUpToCursor, isForced) {
 }
 
 /**
- * Builds autocomplete options for variable shorthand syntax (.varName or $varName).
- * @param {MacroAutoCompleteContext} context
- * @param {Object} [opts] - Optional configuration.
- * @param {boolean} [opts.forIfCondition=false] - If true, options are for {{if}} condition (closes with }}).
- * @param {string} [opts.paddingAfter=''] - Whitespace to add before closing }}.
- * @returns {AnyMacroAutoCompleteOption[]}
- */
-function buildVariableShorthandOptions(context, opts = {}) {
-    const { forIfCondition = false, paddingAfter = '' } = opts;
-    /** @type {AnyMacroAutoCompleteOption[]} */
-    const options = [];
-
-    const isLocal = context.variablePrefix === '.';
-    const scope = isLocal ? 'local' : 'global';
-
-
-    // Always show the typed variable prefix as a non-completable option (like flags do)
-    // This allows the details panel to show information about the prefix
-    const prefixDef = VariableShorthandDefinitions.get(context.variablePrefix);
-    if (prefixDef) {
-        const prefixOption = new VariableShorthandAutoCompleteOption(prefixDef);
-        prefixOption.valueProvider = () => ''; // Already typed, don't re-insert
-        prefixOption.makeSelectable = false;
-        prefixOption.sortPriority = 1; // Show at top
-        prefixOption.matchProvider = () => true; // Always show regardless of filtering
-        options.push(prefixOption);
-    }
-
-    // If typing the variable name, suggest existing variables
-    // Get existing variable names from the appropriate scope
-    // Filter to only include names that are valid for shorthand syntax
-    const existingVariables = getVariableNames(scope)
-        .filter(name => isValidVariableShorthandName(name));
-
-    // Check if the typed variable name exactly matches an existing variable
-    const variableNameMatchesExisting = context.variableName.length > 0 && existingVariables.includes(context.variableName);
-
-    if (context.isTypingVariableName) {
-        // Add existing variables that match the typed name
-        for (const varName of existingVariables) {
-            const option = new VariableNameAutoCompleteOption(varName, scope, false);
-            // Not selectable if it matches the typed name
-            if (varName === context.variableName) {
-                option.valueProvider = () => '';
-                option.makeSelectable = false;
-            }
-            // For {{if}} condition, provide full value with closing braces
-            if (forIfCondition) {
-                option.valueProvider = () => `${varName}${paddingAfter}}}`; // No variable prefix, as that has been written and committed already.
-                option.makeSelectable = true;
-            }
-            // Variables matching the typed prefix get higher priority
-            option.sortPriority = varName.startsWith(context.variableName) ? 3 : 10;
-            options.push(option);
-        }
-
-        // If typing a name that doesn't exist, offer to create a new variable
-        // But if the name is invalid for shorthand syntax, show a warning instead
-        if (context.variableName.length > 0 && !existingVariables.includes(context.variableName)) {
-            const isInvalid = !isValidVariableShorthandName(context.variableName);
-            const newVarOption = new VariableNameAutoCompleteOption(context.variableName, scope, true, isInvalid);
-            newVarOption.sortPriority = isInvalid ? 2 : 4; // Invalid names get higher priority to show warning
-            if (isInvalid) {
-                // Make it non-selectable since it can't be used
-                newVarOption.valueProvider = () => '';
-                newVarOption.makeSelectable = false;
-            } else if (forIfCondition) {
-                // For {{if}} condition, provide full value with closing braces
-                newVarOption.valueProvider = () => `${context.variablePrefix}${context.variableName}${paddingAfter}}}`;
-                newVarOption.makeSelectable = true;
-            }
-            options.push(newVarOption);
-        }
-
-        // If the typed variable name exactly matches an existing variable, also show operators
-        // This allows users to see available operators without having to type a space first
-        if (variableNameMatchesExisting) {
-            for (const [, operatorDef] of VariableOperatorDefinitions) {
-                const opOption = new VariableOperatorAutoCompleteOption(operatorDef);
-                opOption.sortPriority = 6; // Lower priority than variable suggestions
-                opOption.matchProvider = () => true; // Always show
-                // IMPORTANT: Operators should INSERT after variable name, not replace it
-                // Use replacementStartOffset to shift insertion point past the variable name
-                opOption.replacementStartOffset = context.variableName.length;
-                options.push(opOption);
-            }
-        }
-    }
-
-    // If there are invalid trailing characters after the variable name, show a warning
-    if (context.hasInvalidTrailingChars) {
-        // Show the full invalid name (variableName + invalidTrailingChars) with a warning
-        const fullInvalidName = context.variableName + (context.invalidTrailingChars || '');
-        const invalidOption = new VariableNameAutoCompleteOption(
-            fullInvalidName,
-            scope,
-            false,
-            true, // isInvalidName - triggers warning display
-        );
-        invalidOption.valueProvider = () => ''; // Don't insert anything
-        invalidOption.makeSelectable = false;
-        invalidOption.sortPriority = 2;
-        invalidOption.matchProvider = () => true; // Always show
-        options.push(invalidOption);
-        // Return early - don't show operators when syntax is invalid
-        return options;
-    }
-
-    // If ready for operator (after variable name), suggest operators
-    if (context.isTypingOperator) {
-        // Show the current variable name as context (already typed)
-        const varNameOption = new VariableNameAutoCompleteOption(context.variableName, scope, false);
-        varNameOption.valueProvider = () => ''; // Already typed, don't re-insert
-        varNameOption.makeSelectable = false;
-        varNameOption.sortPriority = 2;
-        varNameOption.matchProvider = () => true; // Always show
-        options.push(varNameOption);
-
-        // Then show available operators, filtered by partial prefix if any
-        // Also filter by current complete operator to show longer variants (e.g., > shows >=)
-        const partialOp = context.partialOperator || '';
-        const currentOp = context.variableOperator || '';
-        const filterPrefix = partialOp || currentOp;
-        for (const [, operatorDef] of VariableOperatorDefinitions) {
-            // Filter by operator prefix if user is typing one
-            // This allows typing ">" to show both ">" and ">="
-            if (filterPrefix && !operatorDef.symbol.startsWith(filterPrefix)) {
-                continue;
-            }
-            const opOption = new VariableOperatorAutoCompleteOption(operatorDef);
-            // Exact match gets higher priority
-            opOption.sortPriority = operatorDef.symbol === currentOp ? 4 : 5;
-            // Already-typed operator is non-selectable
-            if (operatorDef.symbol === currentOp) {
-                opOption.valueProvider = () => '';
-                opOption.makeSelectable = false;
-            }
-            // Always match operators when showing operator suggestions
-            opOption.matchProvider = () => true;
-            options.push(opOption);
-        }
-    }
-
-    // If typing value (after = or +=), no autocomplete needed - freeform text
-    // But we show the current context for reference (greyed out, non-selectable)
-    if (context.isTypingValue && !context.isTypingOperator && !context.isTypingClosingBrace) {
-        // Show the current variable name as context (non-selectable)
-        const varNameOption = new VariableNameAutoCompleteOption(context.variableName, scope, false);
-        varNameOption.valueProvider = () => ''; // Context only
-        varNameOption.makeSelectable = false;
-        varNameOption.sortPriority = 2;
-        varNameOption.matchProvider = () => true; // Always show
-        options.push(varNameOption);
-
-        // Show the operator that was used (non-selectable)
-        if (context.variableOperator) {
-            const opDef = VariableOperatorDefinitions.get(context.variableOperator);
-            if (opDef) {
-                const opOption = new VariableOperatorAutoCompleteOption(opDef);
-                opOption.valueProvider = () => ''; // Already typed
-                opOption.makeSelectable = false;
-                opOption.sortPriority = 3;
-                opOption.matchProvider = () => true; // Always show
-                options.push(opOption);
-
-                // Show value context info (non-selectable)
-                const valueOption = new VariableValueContextAutoCompleteOption(opDef, context.variableValue);
-                valueOption.valueProvider = () => ''; // Context only
-                valueOption.makeSelectable = false;
-                valueOption.sortPriority = 4;
-                valueOption.matchProvider = () => true; // Always show
-                options.push(valueOption);
-            }
-        }
-    }
-
-    // If operator is complete (++ or --), show context without value input (non-selectable)
-    if (context.isOperatorComplete && !context.isTypingOperator) {
-        // Show the current variable name as context (non-selectable)
-        const varNameOption = new VariableNameAutoCompleteOption(context.variableName, scope, false);
-        varNameOption.valueProvider = () => ''; // Context only
-        varNameOption.makeSelectable = false;
-        varNameOption.sortPriority = 2;
-        varNameOption.matchProvider = () => true; // Always show
-        options.push(varNameOption);
-
-        // Show the operator that was used (non-selectable)
-        if (context.variableOperator) {
-            const opDef = VariableOperatorDefinitions.get(context.variableOperator);
-            if (opDef) {
-                const opOption = new VariableOperatorAutoCompleteOption(opDef);
-                opOption.valueProvider = () => ''; // Already typed
-                opOption.makeSelectable = false;
-                opOption.sortPriority = 3;
-                opOption.matchProvider = () => true; // Always show
-                options.push(opOption);
-            }
-        }
-    }
-
-    // If typing closing brace on a variable shorthand (without operator), show the current state
-    // This handles cases like {{.Lila} or {{.Lila}}| where we want to show what was typed
-    if (context.isTypingClosingBrace && !context.isOperatorComplete && !context.isTypingOperator && !context.isTypingValue) {
-        // Show the current variable name as context (non-selectable)
-        const varNameOption = new VariableNameAutoCompleteOption(context.variableName, scope, false);
-        varNameOption.valueProvider = () => ''; // Context only
-        varNameOption.makeSelectable = false;
-        varNameOption.sortPriority = 2;
-        varNameOption.matchProvider = () => true; // Always show
-        options.push(varNameOption);
-    }
-
-    // If typing closing brace after a value operator (like {{.Lila+=4}} or {{.Lila+=4}),
-    // show the full context (variable + operator + value)
-    if (context.isTypingClosingBrace && context.variableOperator && context.isTypingValue) {
-        // Show the current variable name as context (non-selectable)
-        const varNameOption = new VariableNameAutoCompleteOption(context.variableName, scope, false);
-        varNameOption.valueProvider = () => ''; // Context only
-        varNameOption.makeSelectable = false;
-        varNameOption.sortPriority = 2;
-        varNameOption.matchProvider = () => true; // Always show
-        options.push(varNameOption);
-
-        // Show the operator that was used (non-selectable)
-        const opDef = VariableOperatorDefinitions.get(context.variableOperator);
-        if (opDef) {
-            const opOption = new VariableOperatorAutoCompleteOption(opDef);
-            opOption.valueProvider = () => ''; // Already typed
-            opOption.makeSelectable = false;
-            opOption.sortPriority = 3;
-            opOption.matchProvider = () => true; // Always show
-            options.push(opOption);
-
-            // Show value context info (non-selectable)
-            const valueOption = new VariableValueContextAutoCompleteOption(opDef, context.variableValue);
-            valueOption.valueProvider = () => ''; // Context only
-            valueOption.makeSelectable = false;
-            valueOption.sortPriority = 4;
-            valueOption.matchProvider = () => true; // Always show
-            options.push(valueOption);
-        }
-    }
-
-    return options;
-}
-
-/**
  * Builds enhanced macro autocomplete options from the MacroRegistry.
  * When in the flags area (before identifier), includes flag options.
  * When typing arguments (after ::), prioritizes the exact macro match.
@@ -454,10 +198,6 @@ function buildVariableShorthandOptions(context, opts = {}) {
 function buildEnhancedMacroOptions(context, textUpToCursor, { isForced = false } = {}) {
     /** @type {AnyMacroAutoCompleteOption[]} */
     const options = [];
-
-    if (context.isVariableShorthand) {
-        return buildVariableShorthandOptions(context);
-    }
 
     // Check for unclosed scoped macros and suggest closing tags
     // Iterate from innermost to outermost, adding optional scopes and stopping at first required scope
@@ -548,14 +288,6 @@ function buildEnhancedMacroOptions(context, textUpToCursor, { isForced = false }
             // Normal flag priority
             flagOption.sortPriority = isSelectable ? 10 : 12;
             options.push(flagOption);
-        }
-
-        // Add variable shorthand prefix options (. for local, $ for global)
-        // These allow users to type variable shorthands instead of macro names
-        for (const [, varShorthandDef] of VariableShorthandDefinitions) {
-            const varOption = new VariableShorthandAutoCompleteOption(varShorthandDef);
-            varOption.sortPriority = 8; // Between implemented flags (10) and unimplemented (12)
-            options.push(varOption);
         }
     }
 
@@ -693,45 +425,6 @@ function buildIfConditionOptions(context, allMacros, macroInnerText) {
         type: 'inverse',
     });
 
-    // Check if condition starts with a variable shorthand prefix (with or without !)
-    const isTypingVariableShorthand = conditionAfterInversion.startsWith('.') || conditionAfterInversion.startsWith('$');
-
-    if (isTypingVariableShorthand) {
-        // User is typing a variable shorthand - reuse #buildVariableShorthandOptions
-        const prefix = /** @type {'.'|'$'} */ (conditionAfterInversion[0]);
-        const varNameTyped = conditionAfterInversion.slice(1); // Variable name after the prefix
-
-        // If inverted, show the ! as non-selectable context
-        if (hasInversionPrefix) {
-            inversionOption.valueProvider = () => ''; // Already typed
-            inversionOption.makeSelectable = false;
-            inversionOption.sortPriority = 0;
-            options.push(inversionOption);
-        }
-
-        // Create a synthetic context for #buildVariableShorthandOptions
-        /** @type {MacroAutoCompleteContext} */
-        const varContext = {
-            ...context,
-            isVariableShorthand: true,
-            variablePrefix: prefix,
-            variableName: varNameTyped,
-            isTypingVariableName: true,
-            isTypingOperator: false,
-            isTypingValue: false,
-            isOperatorComplete: false,
-            hasInvalidTrailingChars: false,
-            variableOperator: null,
-            variableValue: '',
-        };
-
-        const varOptions = buildVariableShorthandOptions(varContext, { forIfCondition: true, paddingAfter });
-        options.push(...varOptions);
-        return options;
-    }
-
-    // Not typing a variable shorthand - show macro options, variable shorthand prefixes, and inversion
-
     // Show ! inversion option at the top when nothing typed, or keep it visible (non-selectable) if already typed
     if (conditionText.length === 0) {
         // Nothing typed - offer ! as selectable option
@@ -740,23 +433,11 @@ function buildIfConditionOptions(context, allMacros, macroInnerText) {
         inversionOption.sortPriority = -1; // Show at very top
         options.push(inversionOption);
     } else if (hasInversionPrefix && conditionAfterInversion.length === 0) {
-        // Just ! typed - show it as non-selectable context, then show macro names and variable prefixes
+        // Just ! typed - show it as non-selectable context, then show macro names
         inversionOption.valueProvider = () => ''; // Already typed
         inversionOption.makeSelectable = false;
         inversionOption.sortPriority = -1;
         options.push(inversionOption);
-    }
-
-    // Add variable shorthand prefix options when no content typed yet (or just ! typed)
-    if (conditionAfterInversion.length === 0) {
-        for (const [, prefixDef] of VariableShorthandDefinitions) {
-            const prefixOption = new VariableShorthandAutoCompleteOption(prefixDef);
-            // Complete with just the prefix symbol
-            prefixOption.valueProvider = () => prefixDef.type;
-            prefixOption.makeSelectable = true;
-            prefixOption.sortPriority = 0; // Show at top
-            options.push(prefixOption);
-        }
     }
 
     // Add zero-arg macros as condition shorthand options
@@ -865,34 +546,11 @@ export function findMacroAtCursor(text, cursorPos) {
 }
 
 /**
- * Gets variable names from the specified scope.
- *
- * @param {'local'|'global'} scope - The variable scope.
- * @returns {string[]} Array of variable names.
- */
-function getVariableNames(scope) {
-    try {
-        // Import chat_metadata and extension_settings dynamically to avoid circular deps
-        // These are the same sources used by commonEnumProviders.variables
-        if (scope === 'local') {
-            // Local variables are in chat_metadata.variables
-            return Object.keys(chat_metadata?.variables ?? {});
-        } else {
-            // Global variables are in extension_settings.variables.global
-            return Object.keys(extension_settings?.variables?.global ?? {});
-        }
-    } catch {
-        return [];
-    }
-}
-
-/**
  * Core function to build macro autocomplete results.
  *
  * This is the shared implementation that handles:
  * - Scoped content detection and context display
  * - {{if}} condition special handling
- * - Variable shorthand syntax (.var, $var)
  * - Flag handling
  * - Regular macro options
  *
@@ -1053,25 +711,15 @@ async function buildMacroAutoCompleteResult(text, cursorPos, {
         const allMacros = macroSystem.registry.getAllMacros({ excludeHiddenAliases: true });
         const options = buildIfConditionOptions(context, allMacros, macro.content);
 
-        // For variable shorthand in {{if}} condition, adjust identifier and start position
-        // Same fix as for regular variable shorthands - identifier must be just the var name
-        // Also handle ! inversion prefix: !.var or !$var or !macroName
+        // With the ! inversion prefix (!macroName), the identifier is the macro name after it
         const trimmedCondition = conditionText.trim();
         const hasInversion = trimmedCondition.startsWith('!');
-        // Trim whitespace after ! to handle "! $myvar" syntax
+        // Trim whitespace after ! to handle "! description" syntax
         const conditionAfterInversion = hasInversion ? trimmedCondition.slice(1).trimStart() : trimmedCondition;
-        const isTypingVarShorthand = conditionAfterInversion.startsWith('.') || conditionAfterInversion.startsWith('$');
         let resultIdentifier = conditionText;
         let resultStart = conditionStartInText;
 
-        if (isTypingVarShorthand) {
-            // Identifier = just the variable name part (without prefix and without !)
-            resultIdentifier = conditionAfterInversion.slice(1);
-            // Start = after the ! (if any) and the prefix
-            const prefixChar = conditionAfterInversion[0];
-            const prefixPosInCondition = conditionText.indexOf(prefixChar, hasInversion ? 1 : 0);
-            resultStart = conditionStartInText + prefixPosInCondition + 1;
-        } else if (hasInversion && conditionAfterInversion.length === 0) {
+        if (hasInversion && conditionAfterInversion.length === 0) {
             // Just ! (possibly with whitespace) typed - identifier should be empty so other options can match
             resultIdentifier = '';
             // Start at end of actual condition text (including any whitespace after !)
@@ -1090,93 +738,13 @@ async function buildMacroAutoCompleteResult(text, cursorPos, {
             resultStart,
             options,
             false,
-            () => isTypingVarShorthand
-                ? 'Enter a variable name for the condition'
-                : 'Use {{macro}} syntax for dynamic conditions',
-            () => isTypingVarShorthand
-                ? 'Enter a variable name or select from the list'
-                : 'Enter a macro name or {{macro}} for the condition',
+            () => 'Use {{macro}} syntax for dynamic conditions',
+            () => 'Enter a macro name or {{macro}} for the condition',
         );
     }
 
-    // Build regular macro options
-    /** @type {()=>string|undefined} */
-    let makeNoMatchText = undefined;
-    /** @type {()=>string|undefined} */
-    let makeNoOptionsText = undefined;
-
     const options = buildEnhancedMacroOptions(context, textUpToCursor);
-
-    // For variable shorthands, calculate the correct identifier and start position
-    // based on what the user is currently typing (variable name, operator, or value)
-    let resultIdentifier = identifier;
-    let resultStart = identifierStartInText;
-    if (context.isVariableShorthand && context.variablePrefix) {
-        // Find where the prefix is in the macro content
-        const prefixIndex = macro.content.indexOf(context.variablePrefix);
-
-        if (context.isTypingVariableName) {
-            // Typing variable name: identifier = variableName, start = after prefix
-            resultIdentifier = context.variableName;
-            if (prefixIndex >= 0) {
-                resultStart = macro.start + 2 + prefixIndex + 1; // +1 to skip the prefix
-            }
-        } else if (context.isTypingOperator) {
-            // Typing operator: identifier = partial operator or current operator, start = after variable name
-            resultIdentifier = context.partialOperator || context.variableOperator || '';
-            // Use actual variableNameEnd position from parsing (accounts for whitespace)
-            resultStart = macro.start + 2 + context.variableNameEnd;
-            // Skip whitespace between variable name and operator
-            while (resultStart < cursorPos && /\s/.test(text[resultStart])) {
-                resultStart++;
-            }
-        } else if (context.isOperatorComplete) {
-            // Operator complete (++ or --) - show context but no value input needed
-            resultIdentifier = '';
-            resultStart = cursorPos; // Cursor at end
-        } else if (context.hasInvalidTrailingChars) {
-            // Invalid chars after variable name: show the invalid chars for warning
-            resultIdentifier = context.invalidTrailingChars || '';
-            // Use actual variableNameEnd position from parsing
-            resultStart = macro.start + 2 + context.variableNameEnd;
-        } else if (context.isTypingValue && !context.isTypingClosingBrace) {
-            // Typing value: identifier = value being typed, start = after operator
-            resultIdentifier = context.variableValue;
-            // Use actual operatorEnd position from parsing (accounts for whitespace)
-            resultStart = macro.start + 2 + context.variableOperatorEnd;
-            // Skip any whitespace between operator and value
-            while (resultStart < cursorPos && /\s/.test(text[resultStart])) {
-                resultStart++;
-            }
-
-            makeNoMatchText = () => `Type any value you want to ${context.variableOperator == '+=' ? `add to the variable '${context.variableName}'` : `set the variable '${context.variableName}' to`}.`;
-            makeNoOptionsText = () => 'Enter a variable value';
-        } else if (context.isTypingClosingBrace) {
-            // Typing closing brace on variable shorthand - show context, no replacement needed
-            resultIdentifier = '';
-            resultStart = cursorPos;
-        } else {
-            // Fallback: use variable name
-            resultIdentifier = context.variableName;
-            if (prefixIndex >= 0) {
-                resultStart = macro.start + 2 + prefixIndex + 1;
-            }
-        }
-
-        if (!makeNoMatchText && !makeNoOptionsText) {
-            makeNoMatchText = () => 'Invalid syntax or variable name (must be alphanumeric, not ending in hyphen or underscore). Use a valid macro name or syntax.';
-            makeNoOptionsText = () => 'Enter a variable name to create or use a new variable';
-        }
-    }
-
-    return new AutoCompleteNameResult(
-        resultIdentifier,
-        resultStart,
-        options,
-        false,
-        makeNoMatchText,
-        makeNoOptionsText,
-    );
+    return new AutoCompleteNameResult(identifier, identifierStartInText, options, false);
 }
 
 /**

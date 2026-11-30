@@ -1,4 +1,4 @@
-/** @typedef {{ bookmarks: { id: string, name: string | null }[], changes: { id: string, key: string | number, variable: boolean }[] }} Drops */
+/** @typedef {{ bookmarks: { id: string, name: string | null }[], changes: { id: string, key: string | number }[] }} Drops */
 
 /** @typedef {(strings: TemplateStringsArray, ...values: any[]) => string} Translate */
 
@@ -15,7 +15,7 @@ export function hasDrops(drops) {
 function dropLines(drops, t) {
     return [
         ...drops.bookmarks.map(b => t`Bookmark: ${b.name ?? `b${b.id}`}`),
-        ...drops.changes.map(c => (c.variable ? t`Chat variable: ${String(c.key)}` : t`Chat setting: ${String(c.key)}`)),
+        ...drops.changes.map(c => t`Chat setting: ${String(c.key)}`),
     ];
 }
 

@@ -94,23 +94,6 @@ export function setSendStoredListener(listener) {
 /** @type {(entry: { ref: string, node_id: string, integrity: string|null, notSaved?: true, state?: ChatMetadata }) => void} */
 let _metadataStoredListener = () => {};
 
-let _globalVariablesListener = (/** @type {{ set: Record<string, unknown>, unset: string[] }} */ _changes) => {};
-let _chatVariablesListener = (/** @type {{ set: Record<string, unknown>, unset: string[] }} */ _changes) => {};
-
-/**
- * @param {(changes: { set: Record<string, unknown>, unset: string[] }) => void} listener
- */
-export function setGlobalVariablesListener(listener) {
-    _globalVariablesListener = listener;
-}
-
-/**
- * @param {(changes: { set: Record<string, unknown>, unset: string[] }) => void} listener
- */
-export function setChatVariablesListener(listener) {
-    _chatVariablesListener = listener;
-}
-
 const _firstMessageMetadataRefs = new Set();
 
 /**
@@ -127,14 +110,6 @@ export function adoptStored(stored) {
     if (!Array.isArray(stored)) return;
     for (const entry of stored) {
         if (typeof entry?.ref !== 'string') continue;
-        if (entry.variables && typeof entry.variables === 'object') {
-            _chatVariablesListener(entry.variables);
-            continue;
-        }
-        if (entry.global_variables && typeof entry.global_variables === 'object') {
-            _globalVariablesListener(entry.global_variables);
-            continue;
-        }
         if (entry.first_message_state && firstMessageOwnerOf(entry)) {
             void takeFirstMessage(firstMessageOwnerOf(entry), entry.first_message_state);
             continue;

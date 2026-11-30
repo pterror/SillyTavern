@@ -3,12 +3,9 @@
 /** @typedef {import('./MacroEnv.types.js').MacroEnv} MacroEnv */
 /** @typedef {import('./MacroFlags.js').MacroFlags} MacroFlags */
 
-import { logMacroInternalError, logMacroRuntimeWarning } from './MacroDiagnostics.js';
-import { MacroEngine } from './MacroEngine.js';
 import { parseFlags, createEmptyFlags, MacroFlagType } from './MacroFlags.js';
 import { MacroParser } from './MacroParser.js';
 import { MacroRegistry } from './MacroRegistry.js';
-import { isFalseBoolean } from '../../util/string-args.js';
 
 /**
  * @typedef {Object} MacroCall
@@ -16,7 +13,6 @@ import { isFalseBoolean } from '../../util/string-args.js';
  * @property {string[]} args
  * @property {MacroFlags} flags - Parsed macro execution flags.
  * @property {boolean} isScoped - Whether this macro was invoked using scoped syntax (opening + closing tags).
- * @property {boolean} [isVariableShorthand] - Whether this call originated from variable shorthand syntax.
  * @property {MacroEnv} env
  * @property {string} rawInner
  * @property {string} rawWithBraces
@@ -26,14 +22,6 @@ import { isFalseBoolean } from '../../util/string-args.js';
  *           This combines the context's base offset with the local range. Use this for deterministic
  *           seeding (e.g., in {{pick}}) to ensure identical macros at different positions produce different results.
  * @property {CstNode} cstNode
- */
-
-/**
- * @typedef {Object} VariableExprInfo
- * @property {'local' | 'global'} scope - Whether this is a local (.) or global ($) variable.
- * @property {string} varName - The variable name.
- * @property {'get' | 'set' | 'inc' | 'dec' | 'add'} operation - The operation to perform.
- * @property {string | null} value - The value for set/add operations, null for get/inc/dec.
  */
 
 /**
@@ -49,7 +37,7 @@ import { isFalseBoolean } from '../../util/string-args.js';
  * @property {number} contextOffset - Base offset from the original top-level document. At the top level this is 0.
  *           When re-parsing nested content (arguments/scoped), this is set to the substring's start position in
  *           the original document. Used to calculate globalOffset for macros that need deterministic positioning.
- * @property {MacroEnv} env - The macro environment containing context like user/char names, variables, and the
+ * @property {MacroEnv} env - The macro environment containing context like user/char names and the
  *           original full content (env.content). This remains constant throughout the evaluation.
  * @property {(call: MacroCall) => string} resolveMacro - Callback to resolve a macro call to its result string.
  * @property {(content: string, options?: { trimIndent?: boolean }) => string} trimContent - Shared utility function that trims scoped content with optional indentation dedent.
@@ -154,18 +142,13 @@ class MacroCstWalker {
 
     /**
      * Extracts basic info from a macro CST node: name, closing flag, position, and argument count.
-     * Returns null for variable expressions or nodes without valid identifiers.
+     * Returns null for nodes without valid identifiers.
      *
      * @param {CstNode} macroNode - A macro CST node from the parser.
      * @returns {MacroNodeInfo | null}
      */
     extractMacroInfo(macroNode) {
         const children = macroNode?.children || {};
-
-        // Variable expressions don't have standard macro identifiers
-        if ((children.variableExpr || [])[0]) {
-            return null;
-        }
 
         // Get start/end tokens for position
         const startToken = /** @type {IToken?} */ ((children['Macro.Start'] || [])[0]);
@@ -375,13 +358,6 @@ class MacroCstWalker {
 
         const children = macroNode.children || {};
 
-        // Check if this is a variable expression (has variableExpr child)
-        const variableExprNode = /** @type {CstNode?} */ ((children.variableExpr || [])[0]);
-        if (variableExprNode) {
-            return this.#evaluateVariableExpr(macroNode, variableExprNode, context);
-        }
-
-        // Regular macro - get identifier from macroBody
         const macroBodyNode = /** @type {CstNode?} */ ((children.macroBody || [])[0]);
         const bodyChildren = macroBodyNode?.children || {};
         const identifierTokens = /** @type {IToken[]} */ (bodyChildren['Macro.identifier'] || []);
@@ -506,361 +482,6 @@ class MacroCstWalker {
         const stringValue = typeof value === 'string' ? value : String(value ?? '');
 
         return stringValue;
-    }
-
-    /**
-     * Evaluates a variable expression node using direct variable API calls.
-     * Supports operators: get, set (=), add (+=), sub (-=), inc (++), dec (--),
-     * logical or (||), nullish coalescing (??), logical or assign (||=),
-     * nullish coalescing assign (??=), and equality comparison (==).
-     *
-     * @param {CstNode} macroNode - The parent macro node.
-     * @param {CstNode} variableExprNode - The variableExpr CST node.
-     * @param {EvaluationContext} context - The evaluation context.
-     * @returns {string}
-     */
-    #evaluateVariableExpr(macroNode, variableExprNode, context) {
-        const varChildren = variableExprNode.children || {};
-
-        // Extract scope (. for local, $ for global)
-        const localPrefixToken = /** @type {IToken?} */ ((varChildren['Var.scope'] || []).find(t => /** @type {IToken} */(t).tokenType?.name === 'Var.LocalPrefix'));
-        const isGlobal = !localPrefixToken;
-
-        // Extract variable name
-        const varIdentifierToken = /** @type {IToken?} */ ((varChildren['Var.identifier'] || [])[0]);
-        const varName = varIdentifierToken?.image || '';
-
-        // Extract operator (if any)
-        const operatorNode = /** @type {CstNode?} */ ((varChildren.variableOperator || [])[0]);
-        const operatorChildren = operatorNode?.children || {};
-
-        // Determine operation and whether a value expression is expected
-        let operation = 'get';
-        let hasValueExpr = false;
-
-        if (operatorNode) {
-            const operatorTokens = /** @type {IToken[]} */ (operatorChildren['Var.operator'] || []);
-            const operatorToken = operatorTokens[0];
-
-            if (operatorToken) {
-                const operatorImage = operatorToken.image;
-                switch (operatorImage) {
-                    case '++':
-                        operation = 'inc';
-                        break;
-                    case '--':
-                        operation = 'dec';
-                        break;
-                    case '=':
-                        operation = 'set';
-                        hasValueExpr = true;
-                        break;
-                    case '+=':
-                        operation = 'add';
-                        hasValueExpr = true;
-                        break;
-                    case '-=':
-                        operation = 'sub';
-                        hasValueExpr = true;
-                        break;
-                    case '||':
-                        operation = 'logicalOr';
-                        hasValueExpr = true;
-                        break;
-                    case '??':
-                        operation = 'nullishCoalescing';
-                        hasValueExpr = true;
-                        break;
-                    case '||=':
-                        operation = 'logicalOrAssign';
-                        hasValueExpr = true;
-                        break;
-                    case '??=':
-                        operation = 'nullishCoalescingAssign';
-                        hasValueExpr = true;
-                        break;
-                    case '==':
-                        operation = 'equals';
-                        hasValueExpr = true;
-                        break;
-                    case '!=':
-                        operation = 'notEquals';
-                        hasValueExpr = true;
-                        break;
-                    case '>':
-                        operation = 'greaterThan';
-                        hasValueExpr = true;
-                        break;
-                    case '>=':
-                        operation = 'greaterThanOrEqual';
-                        hasValueExpr = true;
-                        break;
-                    case '<':
-                        operation = 'lessThan';
-                        hasValueExpr = true;
-                        break;
-                    case '<=':
-                        operation = 'lessThanOrEqual';
-                        hasValueExpr = true;
-                        break;
-                    default:
-                        logMacroInternalError({ message: `Lexer found macro operator that is not implemented for variable shorthand expressions in macro node '${macroNode.name}'.` });
-                        break;
-                }
-            }
-        }
-
-        // Create a lazy value resolver that caches its result on first call.
-        // This ensures the value expression is only evaluated when actually needed,
-        // which is important for performance and because some macros are stateful.
-        const lazyValue = hasValueExpr ? this.#createLazyValue(operatorChildren, context) : () => '';
-
-        // Execute the operation using direct variable API calls
-        return this.#executeVariableOperation(context.env, varName, isGlobal, operation, lazyValue);
-    }
-
-    /**
-     * Creates a lazy value resolver that caches its result on first call.
-     * This ensures the value expression is only evaluated when actually needed.
-     *
-     * @param {Record<string, any>} operatorChildren - The children of the variableOperator node.
-     * @param {EvaluationContext} context - The evaluation context.
-     * @returns {() => string} A function that returns the evaluated value, caching the result.
-     */
-    #createLazyValue(operatorChildren, context) {
-        let cached = null;
-        let resolved = false;
-
-        return () => {
-            if (!resolved) {
-                cached = this.#evaluateVariableValue(operatorChildren, context);
-                resolved = true;
-            }
-            return cached;
-        };
-    }
-
-    /**
-     * Executes a variable operation on the environment's variable scopes.
-     *
-     * @param {MacroEnv} env - The macro environment.
-     * @param {string} varName - The variable name.
-     * @param {boolean} isGlobal - Whether this is a global ($) or local (.) variable.
-     * @param {string} operation - The operation to perform.
-     * @param {() => string} lazyValue - A lazy function that returns the value when called. Only evaluated when needed.
-     * @returns {string} The result of the operation.
-     */
-    #executeVariableOperation(env, varName, isGlobal, operation, lazyValue) {
-        const vars = isGlobal ? env.state.variables.global : env.state.variables.local;
-
-        /**
-        * Normalizes macro results into a string.
-        * @param {any} value
-        * @returns {string}
-        */
-        const normalize = MacroEngine.normalizeMacroResult.bind(MacroEngine);
-
-        /**
-         * Checks if a value is falsy (empty string, 0, '0', false, 'false', null, undefined).
-         * @param {any} val
-         * @returns {boolean}
-         */
-        const isFalsy = (val) => !val || isFalseBoolean(normalize(val));
-
-        switch (operation) {
-            case 'get':
-                return normalize(vars.get(varName));
-
-            case 'set':
-                vars.set(varName, lazyValue());
-                return '';
-
-            case 'inc':
-                return normalize(vars.inc(varName));
-
-            case 'dec':
-                return normalize(vars.dec(varName));
-
-            case 'add':
-                vars.add(varName, lazyValue());
-                return '';
-
-            case 'sub': {
-                // Subtract by adding the negative value
-                const numValue = Number(lazyValue());
-                if (!isNaN(numValue)) vars.add(varName, -numValue);
-                else logMacroRuntimeWarning({ message: `Variable shorthand "-=" operator requires a numeric value, got: "${lazyValue()}"` });
-                return '';
-            }
-
-            case 'logicalOr': {
-                // Returns default value if variable is falsy, otherwise returns variable value
-                // Value is only resolved if needed (when variable is falsy)
-                const currentValue = vars.get(varName);
-                return isFalsy(currentValue) ? normalize(lazyValue()) : normalize(currentValue);
-            }
-
-            case 'nullishCoalescing': {
-                // Returns default value only if variable doesn't exist, otherwise returns variable value (even if falsy)
-                // Value is only resolved if needed (when variable doesn't exist)
-                const exists = vars.has(varName);
-                return exists ? normalize(vars.get(varName)) : normalize(lazyValue());
-            }
-
-            case 'logicalOrAssign': {
-                // If variable is falsy, set it to value and return value; otherwise return current value
-                // Value is only resolved if needed (when variable is falsy)
-                const currentValue = vars.get(varName);
-                if (isFalsy(currentValue)) {
-                    vars.set(varName, lazyValue());
-                    return normalize(lazyValue());
-                }
-                return normalize(currentValue);
-            }
-
-            case 'nullishCoalescingAssign': {
-                // If variable doesn't exist, set it to value and return value; otherwise return current value
-                // Value is only resolved if needed (when variable doesn't exist)
-                const exists = vars.has(varName);
-                if (!exists) {
-                    vars.set(varName, lazyValue());
-                    return normalize(lazyValue());
-                }
-                return normalize(vars.get(varName));
-            }
-
-            case 'equals': {
-                // String equality comparison - value is always needed
-                const currentValue = normalize(vars.get(varName));
-                const compareValue = normalize(lazyValue());
-                return currentValue === compareValue ? 'true' : 'false';
-            }
-
-            case 'notEquals': {
-                // String inequality comparison - value is always needed
-                const currentValue = normalize(vars.get(varName));
-                const compareValue = normalize(lazyValue());
-                return currentValue !== compareValue ? 'true' : 'false';
-            }
-
-            case 'greaterThan': {
-                // Numeric greater than comparison
-                const currentNum = Number(vars.get(varName));
-                const compareNum = Number(lazyValue());
-                if (isNaN(currentNum) || isNaN(compareNum)) {
-                    logMacroRuntimeWarning({ message: `Variable shorthand ">" operator requires numeric values. Got: "${vars.get(varName)}" > "${lazyValue()}"` });
-                    return 'false';
-                }
-                return currentNum > compareNum ? 'true' : 'false';
-            }
-
-            case 'greaterThanOrEqual': {
-                // Numeric greater than or equal comparison
-                const currentNum = Number(vars.get(varName));
-                const compareNum = Number(lazyValue());
-                if (isNaN(currentNum) || isNaN(compareNum)) {
-                    logMacroRuntimeWarning({ message: `Variable shorthand ">=" operator requires numeric values. Got: "${vars.get(varName)}" >= "${lazyValue()}"` });
-                    return 'false';
-                }
-                return currentNum >= compareNum ? 'true' : 'false';
-            }
-
-            case 'lessThan': {
-                // Numeric less than comparison
-                const currentNum = Number(vars.get(varName));
-                const compareNum = Number(lazyValue());
-                if (isNaN(currentNum) || isNaN(compareNum)) {
-                    logMacroRuntimeWarning({ message: `Variable shorthand "<" operator requires numeric values. Got: "${vars.get(varName)}" < "${lazyValue()}"` });
-                    return 'false';
-                }
-                return currentNum < compareNum ? 'true' : 'false';
-            }
-
-            case 'lessThanOrEqual': {
-                // Numeric less than or equal comparison
-                const currentNum = Number(vars.get(varName));
-                const compareNum = Number(lazyValue());
-                if (isNaN(currentNum) || isNaN(compareNum)) {
-                    logMacroRuntimeWarning({ message: `Variable shorthand "<=" operator requires numeric values. Got: "${vars.get(varName)}" <= "${lazyValue()}"` });
-                    return 'false';
-                }
-                return currentNum <= compareNum ? 'true' : 'false';
-            }
-
-            default:
-                logMacroRuntimeWarning({ message: `Unknown variable shorthand operation: "${operation}"` });
-                return '';
-        }
-    }
-
-    /**
-     * Evaluates the value part of a variable expression (after = or +=).
-     * Resolves any nested macros in the value.
-     *
-     * @param {Record<string, any>} operatorChildren - The children of the variableOperator node.
-     * @param {EvaluationContext} context - The evaluation context.
-     * @returns {string}
-     */
-    #evaluateVariableValue(operatorChildren, context) {
-        const { text } = context;
-
-        const valueNodes = /** @type {CstNode[]} */ (operatorChildren['Var.value'] || []);
-        const valueNode = valueNodes[0];
-
-        if (!valueNode) {
-            return '';
-        }
-
-        const valueChildren = valueNode.children || {};
-
-        // Get all tokens and nested macros from the value
-        const identifierTokens = /** @type {IToken[]} */ (valueChildren.Identifier || []);
-        const unknownTokens = /** @type {IToken[]} */ (valueChildren.Unknown || []);
-        const nestedMacros = /** @type {CstNode[]} */ (valueChildren.macro || []);
-
-        // Get the range of the value
-        const allTokens = [...identifierTokens, ...unknownTokens];
-        const allRanges = [
-            ...allTokens.map(t => ({ startOffset: t.startOffset, endOffset: t.endOffset })),
-            ...nestedMacros.map(m => this.#getMacroRange(m)),
-        ];
-
-        if (allRanges.length === 0) {
-            return '';
-        }
-
-        const startOffset = Math.min(...allRanges.map(r => r.startOffset));
-        const endOffset = Math.max(...allRanges.map(r => r.endOffset));
-
-        // If no nested macros, return the raw text (trimmed)
-        if (nestedMacros.length === 0) {
-            return text.slice(startOffset, endOffset + 1).trim();
-        }
-
-        // Evaluate nested macros
-        const nestedWithRange = nestedMacros.map(node => ({
-            node,
-            range: this.#getMacroRange(node),
-        }));
-
-        nestedWithRange.sort((a, b) => a.range.startOffset - b.range.startOffset);
-
-        let result = '';
-        let cursor = startOffset;
-
-        for (const entry of nestedWithRange) {
-            if (entry.range.startOffset > cursor) {
-                result += text.slice(cursor, entry.range.startOffset);
-            }
-            result += this.#evaluateMacroNode(entry.node, context);
-            cursor = entry.range.endOffset + 1;
-        }
-
-        if (cursor <= endOffset) {
-            result += text.slice(cursor, endOffset + 1);
-        }
-
-        return result.trim();
     }
 
     /**
@@ -1162,7 +783,7 @@ class MacroCstWalker {
     /**
      * Processes document items to find and merge scoped macro pairs.
      * A scoped macro is an opening macro followed by content and a closing macro.
-     * Example: `{{setvar::myvar}}content{{/setvar}}` becomes `{{setvar::myvar::content}}`
+     * Example: `{{reverse}}content{{/reverse}}` becomes `{{reverse::content}}`
      *
      * The closing macro has the `closingBlock` flag (`/`) and the same identifier.
      * Everything between the opening and closing macros becomes the last unnamed argument.

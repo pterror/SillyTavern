@@ -1210,8 +1210,7 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
         const body = request.body;
         const set = body.set && typeof body.set === 'object' && !Array.isArray(body.set) ? body.set : {};
         const unset = Array.isArray(body.unset) ? body.unset : [];
-        const variables = body.variables && typeof body.variables === 'object' && !Array.isArray(body.variables) ? body.variables : undefined;
-        const merged = await chats.mergeMetadata({ tree: chat.tree, at, set, unset, variables, actor });
+        const merged = await chats.mergeMetadata({ tree: chat.tree, at, set, unset, actor });
         chat.session.setHeaders(response);
         if (!merged.ok) {
             const there = await chats.stateAt({ tree: chat.tree, at, session: actor.session });

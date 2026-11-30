@@ -1,17 +1,8 @@
 const DERIVED = new Set(['integrity']);
 
 /**
- * @typedef {{ set: Record<string, unknown>, unset: string[] }} KeyChanges
- * @typedef {KeyChanges & { variables: KeyChanges }} MetadataChanges
+ * @typedef {{ set: Record<string, unknown>, unset: string[] }} MetadataChanges
  */
-
-/**
- * @param {unknown} v
- * @returns {v is Record<string, unknown>}
- */
-function isObject(v) {
-    return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
 
 /**
  * @param {Record<string, unknown> | null | undefined} metadata
@@ -27,51 +18,21 @@ export function baselineOf(metadata) {
 }
 
 /**
- * @param {Map<string, string>} baseline
- * @returns {Map<string, string>}
- */
-function baselineVariables(baseline) {
-    const json = baseline.get('variables');
-    const parsed = json === undefined ? undefined : JSON.parse(json);
-    if (!isObject(parsed)) return new Map();
-    return new Map(Object.entries(parsed).map(([name, v]) => [name, JSON.stringify(v)]));
-}
-
-/**
  * @param {Record<string, unknown>} metadata
  * @param {Map<string, string>} baseline
  * @returns {MetadataChanges | null}
  */
 export function metadataChanges(metadata, baseline) {
     /** @type {MetadataChanges} */
-    const changes = { set: {}, unset: [], variables: { set: {}, unset: [] } };
+    const changes = { set: {}, unset: [] };
     const current = baselineOf(metadata);
-    const was = baseline.get('variables');
-    const wasObject = was !== undefined && isObject(JSON.parse(was));
-    const vars = metadata.variables;
     for (const [key, json] of current) {
-        if (key === 'variables' && isObject(vars)) {
-            if (!wasObject) changes.set.variables = {};
-            continue;
-        }
         if (baseline.get(key) !== json) changes.set[key] = metadata[key];
     }
     for (const key of baseline.keys()) {
         if (!current.has(key)) changes.unset.push(key);
     }
-    if (isObject(vars)) {
-        const before = wasObject ? baselineVariables(baseline) : new Map();
-        for (const [name, v] of Object.entries(vars)) {
-            if (v === undefined) continue;
-            if (before.get(name) !== JSON.stringify(v)) changes.variables.set[name] = v;
-        }
-        for (const name of before.keys()) {
-            if (!Object.hasOwn(vars, name) || vars[name] === undefined) changes.variables.unset.push(name);
-        }
-    }
-    const any = Object.keys(changes.set).length || changes.unset.length
-        || Object.keys(changes.variables.set).length || changes.variables.unset.length;
-    return any ? changes : null;
+    return Object.keys(changes.set).length || changes.unset.length ? changes : null;
 }
 
 /**
@@ -81,25 +42,8 @@ export function metadataChanges(metadata, baseline) {
  */
 export function baselineAfter(baseline, changes) {
     const next = new Map(baseline);
-    let vars = isObject(JSON.parse(next.get('variables') ?? 'null')) ? baselineVariables(next) : null;
-    for (const [key, value] of Object.entries(changes.set)) {
-        if (key === 'variables' && isObject(value)) {
-            vars ??= new Map();
-            continue;
-        }
-        next.set(key, JSON.stringify(value));
-        if (key === 'variables') vars = null;
-    }
-    for (const key of changes.unset) {
-        next.delete(key);
-        if (key === 'variables') vars = null;
-    }
-    if (vars === null && Object.keys(changes.variables.set).length) vars = new Map();
-    if (vars !== null) {
-        for (const [name, v] of Object.entries(changes.variables.set)) vars.set(name, JSON.stringify(v));
-        for (const name of changes.variables.unset) vars.delete(name);
-        next.set('variables', JSON.stringify(Object.fromEntries([...vars].map(([name, json]) => [name, JSON.parse(json)]))));
-    }
+    for (const [key, value] of Object.entries(changes.set)) next.set(key, JSON.stringify(value));
+    for (const key of changes.unset) next.delete(key);
     return next;
 }
 
@@ -108,26 +52,8 @@ export function baselineAfter(baseline, changes) {
  * @param {Record<string, unknown>} state
  */
 export function replaceInPlace(target, state) {
-    const vars = target.variables;
     for (const key of Object.keys(target)) delete target[key];
-    for (const [key, value] of Object.entries(state)) {
-        if (key === 'variables' && isObject(vars) && isObject(value)) {
-            for (const name of Object.keys(vars)) delete vars[name];
-            Object.assign(vars, value);
-            target.variables = vars;
-        } else {
-            target[key] = value;
-        }
-    }
-}
-
-/**
- * @param {MetadataChanges} changes
- * @returns {string[]}
- */
-export function unsavedVariables(changes) {
-    const names = [...Object.keys(changes.variables.set), ...changes.variables.unset];
-    return [...new Set(names)];
+    Object.assign(target, state);
 }
 
 /**
@@ -135,17 +61,8 @@ export function unsavedVariables(changes) {
  * @param {MetadataChanges} changes
  */
 export function applyChanges(target, changes) {
-    for (const [key, value] of Object.entries(changes.set)) {
-        if (key === 'variables' && isObject(value) && isObject(target.variables)) continue;
-        target[key] = value;
-    }
+    for (const [key, value] of Object.entries(changes.set)) target[key] = value;
     for (const key of changes.unset) delete target[key];
-    const vars = changes.variables;
-    if (!vars) return;
-    if ((Object.keys(vars.set).length || vars.unset.length) && !isObject(target.variables)) target.variables = {};
-    const into = /** @type {Record<string, unknown>} */ (target.variables);
-    for (const [name, value] of Object.entries(vars.set)) into[name] = value;
-    for (const name of vars.unset) delete into[name];
 }
 
 /**
@@ -156,43 +73,29 @@ export function applyChanges(target, changes) {
  */
 export function changesSince(before, after, metadata) {
     /** @type {MetadataChanges} */
-    const out = { set: {}, unset: [], variables: { set: {}, unset: [] } };
-    /**
-     * @param {KeyChanges | undefined} b
-     * @param {KeyChanges | undefined} a
-     * @param {Record<string, unknown>} now
-     * @param {KeyChanges} into
-     */
-    const diff = (b, a, now, into) => {
-        const same = (/** @type {unknown} */ x, /** @type {unknown} */ y) => JSON.stringify(x) === JSON.stringify(y);
-        for (const [key, value] of Object.entries(a?.set ?? {})) {
-            if (!(b && Object.hasOwn(b.set, key) && same(b.set[key], value))) into.set[key] = value;
-        }
-        for (const key of a?.unset ?? []) {
-            if (!b?.unset.includes(key)) into.unset.push(key);
-        }
-        for (const key of [...Object.keys(b?.set ?? {}), ...(b?.unset ?? [])]) {
-            if ((a && Object.hasOwn(a.set, key)) || a?.unset.includes(key)) continue;
-            if (Object.hasOwn(now, key) && now[key] !== undefined) into.set[key] = now[key];
-            else into.unset.push(key);
-        }
-    };
-    diff(before ?? undefined, after ?? undefined, metadata, out);
-    const vars = isObject(metadata.variables) ? metadata.variables : {};
-    diff(before?.variables, after?.variables, vars, out.variables);
-    const any = Object.keys(out.set).length || out.unset.length || Object.keys(out.variables.set).length || out.variables.unset.length;
-    return any ? out : null;
+    const out = { set: {}, unset: [] };
+    const same = (/** @type {unknown} */ x, /** @type {unknown} */ y) => JSON.stringify(x) === JSON.stringify(y);
+    for (const [key, value] of Object.entries(after?.set ?? {})) {
+        if (!(before && Object.hasOwn(before.set, key) && same(before.set[key], value))) out.set[key] = value;
+    }
+    for (const key of after?.unset ?? []) {
+        if (!before?.unset.includes(key)) out.unset.push(key);
+    }
+    for (const key of [...Object.keys(before?.set ?? {}), ...(before?.unset ?? [])]) {
+        if ((after && Object.hasOwn(after.set, key)) || after?.unset.includes(key)) continue;
+        if (Object.hasOwn(metadata, key) && metadata[key] !== undefined) out.set[key] = metadata[key];
+        else out.unset.push(key);
+    }
+    return Object.keys(out.set).length || out.unset.length ? out : null;
 }
 
 /**
  * @param {MetadataChanges} changes
- * @returns {{ key: string, variable?: true, value?: unknown }[]}
+ * @returns {{ key: string, value?: unknown }[]}
  */
 export function changeOps(changes) {
     return [
-        ...Object.entries(changes.set).filter(([key]) => key !== 'variables').map(([key, value]) => ({ key, value })),
+        ...Object.entries(changes.set).map(([key, value]) => ({ key, value })),
         ...changes.unset.map(key => ({ key })),
-        ...Object.entries(changes.variables.set).map(([key, value]) => ({ key, variable: /** @type {true} */ (true), value })),
-        ...changes.variables.unset.map(key => ({ key, variable: /** @type {true} */ (true) })),
     ];
 }

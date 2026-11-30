@@ -69,11 +69,11 @@ describe('macro tooltip', () => {
         setMacroRegistry({
             categoryOf: () => undefined,
             list: () => [],
-            descriptionOf: name => ({ time: 'Current local time.', getvar: 'Reads a variable.', user: 'Your name.', blank: '<no description>' })[name],
+            descriptionOf: name => ({ time: 'Current local time.', reverse: 'Reverses its text.', user: 'Your name.', blank: '<no description>' })[name],
         });
         try {
             expect(tooltipAt('{{time}}', 4, () => null)?.text).toBe('{{time}}Current local time.Filled in when sent');
-            expect(tooltipAt('{{getvar::mood}}', 4, () => 'cheerful')?.text).toBe('{{getvar::mood}}Reads a variable.cheerful');
+            expect(tooltipAt('{{reverse::mood}}', 4, () => 'doom')?.text).toBe('{{reverse::mood}}Reverses its text.doom');
             expect(tooltipAt('{{user}}', 4, () => 'Sam')?.text).toContain('Your name.');
             expect(tooltipAt('{{blank}}', 4, () => '')?.text).toBe('{{blank}}Sends nothing');
             expect(tooltipAt('{{unknown}}', 4, () => undefined)?.text).toBe('{{unknown}}');

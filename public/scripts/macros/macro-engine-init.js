@@ -6,7 +6,6 @@ import { registerEnvMacros } from './definitions/env-macros.js';
 import { registerStateMacros } from './definitions/state-macros.js';
 import { registerChatMacros } from './definitions/chat-macros.js';
 import { registerTimeMacros } from './definitions/time-macros.js';
-import { registerVariableMacros } from './definitions/variable-macros.js';
 import { registerInstructMacros } from './definitions/instruct-macros.js';
 
 /**
@@ -37,6 +36,5 @@ export function registerBuiltinMacros() {
     registerStateMacros();
     registerChatMacros();
     registerTimeMacros();
-    registerVariableMacros();
     registerInstructMacros();
 }

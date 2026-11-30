@@ -77,7 +77,6 @@ export function chatNameAt(owner, time) {
 }
 
 export const AUTHOR = Object.freeze({ user: 0, script: 1, model: 2, rule: 3, migration: 4 });
-const VARIABLE = 8;
 const PRODUCED = 16;
 
 const DERIVED_METADATA = new Set(['integrity', 'main_chat', 'fork_point', '_tree_stored']);
@@ -117,17 +116,9 @@ export function defaultSessionKey(handle, tree) {
 }
 
 /**
- * @typedef {{ key: string, variable?: boolean, value?: unknown }} StateOp
- * @typedef {{ key: string, variable: boolean, json: string | null }} ProducedChange
+ * @typedef {{ key: string, value?: unknown }} StateOp
+ * @typedef {{ key: string, json: string | null }} ProducedChange
  */
-
-/**
- * @param {boolean} variable
- * @param {string} key
- */
-function stateKey(variable, key) {
-    return `${variable ? 'v' : 'k'}\u0000${key}`;
-}
 
 /**
  * @param {StateOp[] | null | undefined} ops
@@ -138,14 +129,12 @@ function producedChanges(ops, state) {
     /** @type {ProducedChange[]} */
     const out = [];
     for (const op of Array.isArray(ops) ? ops : []) {
-        if (typeof op?.key !== 'string' || (!op.variable && DERIVED_METADATA.has(op.key))) continue;
-        const variable = !!op.variable;
+        if (typeof op?.key !== 'string' || DERIVED_METADATA.has(op.key)) continue;
         const json = op.value === undefined ? undefined : JSON.stringify(op.value);
-        const k = stateKey(variable, op.key);
-        if (state.get(k) === json) continue;
-        if (json === undefined) state.delete(k);
-        else state.set(k, json);
-        out.push({ key: op.key, variable, json: json ?? null });
+        if (state.get(op.key) === json) continue;
+        if (json === undefined) state.delete(op.key);
+        else state.set(op.key, json);
+        out.push({ key: op.key, json: json ?? null });
     }
     return out;
 }
@@ -194,7 +183,7 @@ function authorOf(m, speaker) {
  */
 function identityOf(m, speaker, produced) {
     const calls = Array.isArray(m?.extra?.tool_invocations) ? m.extra.tool_invocations : [];
-    return JSON.stringify([authorOf(m, speaker), m?.mes ?? '', calls, produced.map(c => [c.key, c.variable, c.json])]);
+    return JSON.stringify([authorOf(m, speaker), m?.mes ?? '', calls, produced.map(c => [c.key, c.json])]);
 }
 
 /**
@@ -415,7 +404,7 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
- * @typedef {{ bookmarks: { id: string, name: string | null, node_id: string }[], changes: { id: string, key: string | number, variable: boolean, node_id: string | null }[] }} Drops
+ * @typedef {{ bookmarks: { id: string, name: string | null, node_id: string }[], changes: { id: string, key: string | number, node_id: string | null }[] }} Drops
  * @typedef {{ ok: true, preview?: true, drops?: Drops, copied?: Record<string, string> } | { ok: false, reason: string, drops?: Drops }} EditOutcome
  */
 
@@ -1490,7 +1479,7 @@ export class ChatEngine {
      * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
      */
     appendMessages({ tree, treeSpeaker, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [] }) {
-        const lorebooks = changes.flatMap(ops => (Array.isArray(ops) ? ops : [])).filter(op => op?.key === WORLD_INFO && !op.variable).map(op => op.value);
+        const lorebooks = changes.flatMap(ops => (Array.isArray(ops) ? ops : [])).filter(op => op?.key === WORLD_INFO).map(op => op.value);
         return this.serialized(tree, () => this.withWorldLinks(lorebooks, async link => {
             /** @type {object[]} */
             const records = [];
@@ -1542,10 +1531,10 @@ export class ChatEngine {
                 else if (i === 0) records.push(...placed(id));
                 for (const c of produced) {
                     /** @type {Record<string, unknown>} */
-                    const r = { kind: 'stateChange', id: this.next.change++, message: id, time, author: author | PRODUCED | (c.variable ? VARIABLE : 0), key: c.key, user };
+                    const r = { kind: 'stateChange', id: this.next.change++, message: id, time, author: author | PRODUCED, key: c.key, user };
                     if (ref !== null) r.ref = ref;
                     if (session !== null) r.session = session;
-                    if (c.json !== null) r.value = !c.variable && c.key === WORLD_INFO ? await link(c.json, records) : c.json;
+                    if (c.json !== null) r.value = c.key === WORLD_INFO ? await link(c.json, records) : c.json;
                     records.push(r);
                 }
                 ids.push(id);
@@ -1821,7 +1810,7 @@ export class ChatEngine {
      */
     async stateMap(tree, at) {
         const state = await this.resolvedState(await this.store.chatQuery('state', { tree, ...(at === null ? {} : { at }) }));
-        return new Map(state.map(e => [stateKey(e.variable, e.field), e.json]));
+        return new Map(state.map(e => [e.field, e.json]));
     }
 
     /**
@@ -1896,12 +1885,12 @@ export class ChatEngine {
      */
     async producedOf(ids) {
         if (!ids.length) return [];
-        /** @type {{ key: string, variable: boolean, value: string | null }[][]} */
+        /** @type {{ key: string, value: string | null }[][]} */
         const lists = await this.store.chatQuery('produced', { messages: ids });
         const set = lists.flat().filter(c => c.value !== null);
-        const resolved = await this.resolvedState(set.map(c => ({ variable: c.variable, field: c.key, json: /** @type {string} */ (c.value) })));
+        const resolved = await this.resolvedState(set.map(c => ({ field: c.key, json: /** @type {string} */ (c.value) })));
         const json = new Map(set.map((c, i) => [c, resolved[i].json]));
-        return lists.map(list => list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : /** @type {string} */ (json.get(c)) })));
+        return lists.map(list => list.map(c => ({ key: c.key, json: c.value === null ? null : /** @type {string} */ (json.get(c)) })));
     }
 
     /**
@@ -2024,7 +2013,7 @@ export class ChatEngine {
      * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the edits' texts are by
      */
     editMessages({ tree, treeSpeaker, edits, author = AUTHOR.user, ref = null, actor, asStart = null, writer = null }) {
-        const lorebooks = edits.flatMap(e => (Array.isArray(e.changes) ? e.changes : [])).filter(op => op?.key === WORLD_INFO && !op.variable).map(op => op.value);
+        const lorebooks = edits.flatMap(e => (Array.isArray(e.changes) ? e.changes : [])).filter(op => op?.key === WORLD_INFO).map(op => op.value);
         return this.serialized(tree, () => this.withWorldLinks(lorebooks, async link => {
             /** @type {object[]} */
             const records = [];
@@ -2080,10 +2069,10 @@ export class ChatEngine {
                 }
                 for (const c of produced) {
                     /** @type {Record<string, unknown>} */
-                    const r = { kind: 'stateChange', id: this.next.change++, message: id, time: this.now(), author: author | PRODUCED | (c.variable ? VARIABLE : 0), key: c.key, user };
+                    const r = { kind: 'stateChange', id: this.next.change++, message: id, time: this.now(), author: author | PRODUCED, key: c.key, user };
                     if (ref !== null) r.ref = ref;
                     if (session !== null) r.session = session;
-                    if (c.json !== null) r.value = !c.variable && c.key === WORLD_INFO ? await link(c.json, records) : c.json;
+                    if (c.json !== null) r.value = c.key === WORLD_INFO ? await link(c.json, records) : c.json;
                     records.push(r);
                 }
                 await placing.edited(id, key);
@@ -2393,7 +2382,7 @@ export class ChatEngine {
         const changeAt = new Map(onMessages.map((/** @type {any} */ c, /** @type {number} */ i) => [c, at[d.bookmarks.length + i]]));
         return {
             bookmarks: d.bookmarks.map((/** @type {any} */ b, /** @type {number} */ i) => ({ id: String(b.id), name: marks[i]?.name ?? null, node_id: at[i] })),
-            changes: d.changes.map((/** @type {any} */ c) => ({ id: String(c.id), key: c.key, variable: c.variable, node_id: changeAt.get(c) ?? null })),
+            changes: d.changes.map((/** @type {any} */ c) => ({ id: String(c.id), key: c.key, node_id: changeAt.get(c) ?? null })),
         };
     }
 
@@ -2746,7 +2735,8 @@ export class ChatEngine {
      * @param {Speaker | null} p.treeSpeaker
      * @param {string | null} p.name
      * @param {Record<string, any>[]} p.messages
-     * @param {Record<string, unknown>} [p.metadata]
+     * @param {Record<string, unknown>} [p.metadata] an upstream chat's `chat_metadata`; its chat variables
+     *   (`variables`) aren't kept
      * @param {Actor} p.actor
      * @param {boolean} [p.bookmark]
      * @returns {Promise<{ ok: true, bookmark: bigint | null, name: string | null, node_ids: string[] } | { ok: false, reason: string }>}
@@ -2787,8 +2777,10 @@ export class ChatEngine {
             return this.externalIds(chosen);
         });
         const last = pathNodeIds.length ? pathNodeIds[pathNodeIds.length - 1] : null;
-        if (metadata && typeof metadata === 'object' && Object.keys(metadata).length > 0) {
-            await this.mergeMetadata({ tree, at: last, set: metadata, unset: [], actor });
+        const kept = { ...(metadata && typeof metadata === 'object' ? metadata : {}) };
+        delete kept.variables;
+        if (Object.keys(kept).length > 0) {
+            await this.mergeMetadata({ tree, at: last, set: kept, unset: [], actor });
         }
         if (!bookmark) return { ok: true, bookmark: null, name: null, node_ids: pathNodeIds };
         const made = await this.createBookmark({ tree, node_id: last, name, suggested: true, actor });
@@ -2857,13 +2849,12 @@ export class ChatEngine {
      * @param {string | null} p.at
      * @param {Record<string, unknown>} p.set
      * @param {string[]} p.unset
-     * @param {{ set?: Record<string, unknown>, unset?: string[] }} [p.variables]
      * @param {Actor} p.actor
      * @param {number} [p.author]
      * @param {(state: Record<string, unknown>) => { set?: Record<string, unknown>, unset?: string[] }} [p.edit] more
      *   changes, made from the metadata at `at` as it is when they're written
      */
-    mergeMetadata({ tree, at, set, unset, variables, actor, author = AUTHOR.user, edit }) {
+    mergeMetadata({ tree, at, set, unset, actor, author = AUTHOR.user, edit }) {
         return this.serialized(tree, async () => {
             let message = null;
             if (at !== null) {
@@ -2871,61 +2862,35 @@ export class ChatEngine {
                 if (message === null) return { ok: false, reason: 'unknown chat' };
             }
             const state = await this.resolvedState(await this.store.chatQuery('state', { tree, ...(message === null ? {} : { at: message }) }));
-            const now = new Map(state.filter(e => !e.variable).map(e => [e.field, e.json]));
-            const vars = new Map(state.filter(e => e.variable).map(e => [e.field, e.json]));
+            const now = new Map(state.map(e => [e.field, e.json]));
             if (edit) {
                 const edited = edit(Object.fromEntries([...now].map(([key, json]) => [key, JSON.parse(json)])));
                 set = { ...set, ...edited.set };
                 unset = [...(Array.isArray(unset) ? unset : []), ...(edited.unset ?? [])];
             }
-            /** @type {Map<string, [string, string | undefined, boolean]>} */
+            /** @type {Map<string, string | undefined>} */
             const touched = new Map();
-            const change = (/** @type {string} */ key, /** @type {string | undefined} */ value, variable = false) => {
-                const stateMap = variable ? vars : now;
-                if (value === undefined) stateMap.delete(key);
-                else stateMap.set(key, value);
-                touched.set(`${variable ? 'v' : 'k'}\u0000${key}`, [key, value, variable]);
-            };
-            const isObject = (/** @type {unknown} */ v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-            const setVariables = (/** @type {Record<string, unknown>} */ values) => {
-                if (!now.has('variables')) change('variables', '{}');
-                for (const [name, v] of Object.entries(values)) {
-                    if (v !== undefined) change(name, JSON.stringify(v), true);
-                }
-            };
             for (const [key, value] of Object.entries(set ?? {})) {
                 if (value === undefined || DERIVED_METADATA.has(key)) continue;
-                if (key === 'variables' && isObject(value)) {
-                    setVariables(/** @type {Record<string, unknown>} */ (value));
-                    continue;
-                }
-                change(key, JSON.stringify(value));
+                touched.set(key, JSON.stringify(value));
             }
             for (const key of Array.isArray(unset) ? unset : []) {
                 if (typeof key !== 'string' || DERIVED_METADATA.has(key)) continue;
-                if (key === 'variables') {
-                    for (const name of [...vars.keys()]) change(name, undefined, true);
-                }
-                change(key, undefined);
+                touched.set(key, undefined);
             }
-            if (isObject(variables?.set)) setVariables(/** @type {Record<string, unknown>} */ (variables?.set));
-            for (const name of Array.isArray(variables?.unset) ? variables.unset : []) {
-                if (typeof name === 'string') change(name, undefined, true);
-            }
-            const before = new Map(state.map(e => [`${e.variable ? 'v' : 'k'}\u0000${e.field}`, e.json]));
-            const changes = [...touched].filter(([k, [, value]]) => before.get(k) !== value).map(([, c]) => c);
+            const changes = [...touched].filter(([key, value]) => now.get(key) !== value);
             if (changes.length === 0) return { ok: true };
-            const lorebooks = changes.filter(([key, , variable]) => key === WORLD_INFO && !variable).map(([, value]) => (value === undefined ? undefined : JSON.parse(value)));
+            const lorebooks = changes.filter(([key]) => key === WORLD_INFO).map(([, value]) => (value === undefined ? undefined : JSON.parse(value)));
             await this.withWorldLinks(lorebooks, async link => {
                 const records = [];
                 const { user, session } = await this.actorIds(actor, records);
                 const where = message === null ? { tree } : { message };
                 const time = this.now();
-                for (const [key, value, variable] of changes) {
+                for (const [key, value] of changes) {
                     /** @type {Record<string, unknown>} */
-                    const r = { kind: 'stateChange', id: this.next.change++, ...where, time, author: author | (variable ? VARIABLE : 0), key, user };
+                    const r = { kind: 'stateChange', id: this.next.change++, ...where, time, author, key, user };
                     if (session !== null) r.session = session;
-                    if (value !== undefined) r.value = !variable && key === WORLD_INFO ? await link(value, records) : value;
+                    if (value !== undefined) r.value = key === WORLD_INFO ? await link(value, records) : value;
                     records.push(r);
                 }
                 await this.store.commit(records);
@@ -2935,10 +2900,10 @@ export class ChatEngine {
     }
 
     /**
-     * @param {{ variable: boolean, field: string, json: string }[]} state
+     * @param {{ field: string, json: string }[]} state
      */
     async resolvedState(state) {
-        const isLink = (/** @type {{ variable: boolean, field: string, json: string }} */ e) => !e.variable && e.field === WORLD_INFO && e.json.startsWith(LINK);
+        const isLink = (/** @type {{ field: string, json: string }} */ e) => e.field === WORLD_INFO && e.json.startsWith(LINK);
         const links = state.filter(isLink);
         const resolved = links.length && this.people.books ? await this.people.books.resolved(links.map(e => BigInt(e.json.slice(1).split(' ')[0]))) : [];
         let i = 0;
@@ -2987,13 +2952,8 @@ export class ChatEngine {
         /** @type {Record<string, unknown>} */
         const out = {};
         for (const e of state) {
-            if (!e.variable && (e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_BUNDLE))) continue;
-            if (e.variable) {
-                if (!out.variables || typeof out.variables !== 'object') out.variables = {};
-                /** @type {Record<string, unknown>} */ (out.variables)[e.field] = JSON.parse(e.json);
-            } else if (e.field === 'variables' && e.json === '{}') {
-                if (!out.variables || typeof out.variables !== 'object') out.variables = {};
-            } else out[e.field] = JSON.parse(e.json);
+            if (e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_BUNDLE)) continue;
+            out[e.field] = JSON.parse(e.json);
         }
         if (session !== null) out.integrity = session;
         return out;

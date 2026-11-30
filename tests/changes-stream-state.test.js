@@ -92,7 +92,7 @@ test('pushes chat state changed by another session only', async () => {
         expect(await chats.pointer(session)).toEqual({ tree, at });
 
         const isState = (/** @type {any} */ f) => f?.type === 'state';
-        await chats.mergeMetadata({ tree, at, set: {}, unset: [], variables: { set: { hp: 3 } }, actor: { user: 'u', session } });
+        await chats.mergeMetadata({ tree, at, set: { hp: 3 }, unset: [], actor: { user: 'u', session } });
         expect(await frameArrives(stream.frames, isState, 1000)).toBe(false);
 
         await chats.mergeMetadata({ tree, at, set: { scene: 'inn' }, unset: [], actor: { user: 'u', session: '0190a1b2-0000-7000-8000-0000000000ab' } });
@@ -100,7 +100,7 @@ test('pushes chat state changed by another session only', async () => {
         const pushed = stream.frames.find(isState);
         expect(pushed.tree).toEqual({ avatar: 'Alice.png' });
         expect(pushed.at).toBe(at);
-        expect(pushed.state).toEqual({ scene: 'inn', variables: { hp: 3 }, integrity: session });
+        expect(pushed.state).toEqual({ hp: 3, scene: 'inn', integrity: session });
 
         stream.frames.length = 0;
         const [otherTree] = await people.trees([{ avatar: 'Bob.png' }]);

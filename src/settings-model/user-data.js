@@ -4,23 +4,6 @@ import { draft, without } from './entity-draft.js';
 /** @typedef {import('./entity-draft.js').EntityDraft} EntityDraft */
 
 /**
- * @param {Record<string, unknown>} variables
- * @returns {EntityDraft[]}
- */
-export function globalVariablesFromUpstream(variables) {
-    return Object.entries(variables && typeof variables === 'object' ? variables : {})
-        .map(([name, value]) => draft(TYPE.globalVariable, name, { value }));
-}
-
-/**
- * @param {EntityDraft[]} variables
- * @returns {Record<string, unknown>}
- */
-export function globalVariablesToUpstream(variables) {
-    return Object.fromEntries(variables.map(variable => [variable.key, variable.values.value]));
-}
-
-/**
  * @typedef {object} DataBankFromUpstream
  * @property {EntityDraft[]} files
  * @property {string[]} user

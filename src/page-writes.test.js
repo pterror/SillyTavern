@@ -88,7 +88,7 @@ test('stores the greeting, added messages and metadata first in a new character 
         node_id: null,
         first_message: { refs: ['r-open'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         page_messages: { refs: ['r-ext'], messages: [{ name: 'Narrator', is_user: false, is_system: true, mes: 'The wind rises.', extra: { type: 'narrator' } }] },
-        page_metadata: { ref: 'r-meta', set: { note_prompt: 'Be brief.' }, unset: [], variables: { set: { mood: 'calm' } } },
+        page_metadata: { ref: 'r-meta', set: { note_prompt: 'Be brief.' }, unset: [] },
     };
 
     const written = await applyPageWrites(response, chat, body);
@@ -103,7 +103,6 @@ test('stores the greeting, added messages and metadata first in a new character 
     assert.equal(stored[2].integrity, session, 'the metadata answers the session it was written through');
     assert.equal(stored[2].node_id, written.nodeId, 'the metadata goes on the message the generation goes on from');
     assert.equal(loaded.metadata.note_prompt, 'Be brief.');
-    assert.deepEqual(loaded.metadata.variables, { mood: 'calm' });
     assert.deepEqual(await user.store.chats.pointer(session), { tree: await treeOf(user.store, { avatar }), at: written.nodeId }, 'the session moved to what was stored');
 
     const again = fakeResponse();
@@ -432,18 +431,4 @@ test('stores an unanswered greeting on an empty send but not on a quiet one', as
     assert.deepEqual(watch.appends(), [2], 'the greeting and the reply in one write');
     assert.deepEqual((await pathTo({ avatar }, reply.reply?.node_id)).messages.map(m => m.mes), ['Hi.', 'I speak first.']);
     assert.ok(reply.stored.some(s => s.ref === 'first-message-state'));
-
-    const other = `pw-quiet-vars-${randomUUID()}.png`;
-    await writeCharacter(other, 'Rex');
-    const marked = await generate.post({
-        owner_id: other, character_avatar: other, type: 'quiet', stream: false, node_id: null, first_message: firstMessage, quiet_prompt: '{{setvar::mood::calm}}One word.',
-    }, { [SESSION_HEADER]: newSessionKey() });
-    const markedReply = await marked.json();
-    assert.equal(marked.status, 200, JSON.stringify(markedReply));
-    const otherTree = await treeOf(user.store, { avatar: other });
-    const kept = await user.store.chats.firstMessages(otherTree);
-    assert.deepEqual(kept.map(o => o.message.mes), ['Hi.'], 'a quiet generation that sets a chat variable stores the greeting with it');
-    const chatState = await user.store.chats.stateAt({ tree: otherTree, at: user.store.chats.externalId(kept[0].stored), session: null });
-    assert.equal(/** @type {any} */ (chatState).state.variables.mood, 'calm');
-    assert.ok(markedReply.stored.some(s => s.ref === 'o'));
 });

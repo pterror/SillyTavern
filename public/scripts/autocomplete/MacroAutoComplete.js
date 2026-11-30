@@ -56,7 +56,7 @@ const elementAutoCompleteMap = new WeakMap();
  * Activates when:
  * - Cursor is right after typing `{{`
  * - Cursor is inside a macro `{{...}}`
- * - Cursor is in scoped content of an unclosed scoped macro (e.g., after `{{setvar myvar}}`)
+ * - Cursor is in scoped content of an unclosed scoped macro (e.g., after `{{if description}}`)
  *
  * @param {string} text - The full text content.
  * @param {number} cursorPos - The cursor position.
