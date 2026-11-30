@@ -1,0 +1,59 @@
+import { test, expect } from './fixtures.js';
+import { testSetup } from './frontent-test-utils.js';
+
+/** @param {import('@playwright/test').Page} page */
+const distanceFromEnd = page => page.evaluate(() => {
+    const chat = /** @type {HTMLElement} */ (document.getElementById('chat'));
+    return Math.round(chat.scrollHeight - chat.scrollTop - chat.clientHeight);
+});
+
+test.describe('a chat pinned to its end', () => {
+    test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 700 });
+        await testSetup.awaitST({ page });
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().openCharacterChat('default_Seraphina.png');
+        });
+        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
+        for (let i = 0; i < 6; i++) {
+            // @ts-ignore
+            await page.evaluate(async i => stTest.context().sendMessageAsUser(`message ${i}\n${'line\n'.repeat(10)}`), i);
+        }
+        await expect(page.locator('#chat .mes')).toHaveCount(7);
+        await page.evaluate(() => {
+            const chat = /** @type {HTMLElement} */ (document.getElementById('chat'));
+            chat.scrollTop = chat.scrollHeight;
+        });
+        await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
+    });
+
+    test('stays at its end when a message grows and shrinks', async ({ page }) => {
+        await page.evaluate(() => {
+            const block = document.createElement('div');
+            block.className = 'pin-test-block';
+            block.style.height = '300px';
+            document.querySelector('#chat .mes[mesid="3"] .mes_text')?.append(block);
+        });
+        await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
+        await page.evaluate(() => { /** @type {HTMLElement} */ (document.querySelector('#chat .pin-test-block')).style.height = '600px'; });
+        await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
+        await page.evaluate(() => { /** @type {HTMLElement} */ (document.querySelector('#chat .pin-test-block')).style.height = '20px'; });
+        await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
+    });
+
+    test('stays where it was read when not at its end', async ({ page }) => {
+        await page.evaluate(() => {
+            const chat = /** @type {HTMLElement} */ (document.getElementById('chat'));
+            chat.scrollTop = chat.scrollHeight - chat.clientHeight - 200;
+        });
+        await expect.poll(() => distanceFromEnd(page)).toBeGreaterThan(150);
+        await page.evaluate(() => {
+            const block = document.createElement('div');
+            block.style.height = '300px';
+            document.querySelector('#chat .mes[mesid="6"] .mes_text')?.append(block);
+        });
+        await page.waitForTimeout(300);
+        expect(await distanceFromEnd(page)).toBeGreaterThan(150);
+    });
+});

@@ -1,4 +1,5 @@
 import { Fuse, Handlebars } from '../lib.js';
+import { watchChatContent } from './chat-pin.js';
 
 import {
     saveSettingsDebounced,
@@ -1660,6 +1661,7 @@ export function applyStylePins() {
         pinsElement.classList.add('style-pins');
         pinsElement.append(...Array.from(styleTags));
         chatElement.prepend(pinsElement);
+        watchChatContent(pinsElement);
     } catch (error) {
         console.error('Error applying style pins:', error);
     }
