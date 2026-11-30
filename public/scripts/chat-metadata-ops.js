@@ -9,6 +9,7 @@ import { applyChanges } from './state-sync.js';
  * @typedef {'system' | 'user' | 'assistant'} InjectionRole
  * @typedef {{ text: string, position: InjectionPosition, depth: number, role: InjectionRole, scan: boolean, filter: string | null }} ChatInjection
  *   `filter`: the STscript closure an injection stored by `/inject` had; one with a filter goes into no prompt
+ * @typedef {'sticky' | 'cooldown'} TimedEffect
  */
 
 /**
@@ -66,4 +67,22 @@ export async function removeChatInjections(which) {
  */
 export async function listChatInjections() {
     return (await postForOpenChat('/api/chats/injections/list', {})).answer.injections ?? {};
+}
+
+/**
+ * Starts or ends a timed effect of a lorebook entry in the open chat. The entry has to have the effect.
+ * @param {{ book: string, uid: number, effect: TimedEffect, active: boolean }} effect
+ */
+export async function setTimedEffect({ book, uid, effect, active }) {
+    const { owner, answer } = await postForOpenChat('/api/chats/timed-effect/set', { book, uid, effect, active });
+    takeStored(owner, 'timedWorldInfo', answer.timedWorldInfo);
+}
+
+/**
+ * @param {{ book: string, uid: number, effect: TimedEffect }} effect
+ * @returns {Promise<{ active: boolean, remaining: number }>} whether a lorebook entry's timed effect is on in the open
+ *   chat, and for how many more messages
+ */
+export async function getTimedEffect({ book, uid, effect }) {
+    return (await postForOpenChat('/api/chats/timed-effect/get', { book, uid, effect })).answer;
 }

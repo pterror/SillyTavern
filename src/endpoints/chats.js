@@ -34,6 +34,7 @@ import { draftOwnerOf, endDraft } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 import { CHAT_INJECTIONS_KEY, injectionOf, shownInjection, storedInjections } from '../chat-injections.js';
+import { SETTABLE_TIMED_EFFECTS, TIMED_EFFECTS_KEY, scannedMessageCount, timedEffectKey, timedEffectOf, withTimedEffect } from '../chat-timed-effects.js';
 
 /**
  * Gets a preview message from a chat message string.
@@ -1276,6 +1277,68 @@ router.post('/injections/remove', validateAvatarUrlMiddleware, async function (r
         if (written) return response.send({ ok: true, removed, ...(injections === undefined ? {} : { [CHAT_INJECTIONS_KEY]: injections }) });
     } catch (error) {
         console.error('Error removing chat injections:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+/**
+ * @param {import('express').Request} request
+ * @returns {Promise<{ chat: import('../chat-request.js').ChatContext, book: string, entry: Record<string, any>, effect: string } | { status: number, refusal: object }>}
+ */
+async function timedEffectRequest(request) {
+    const { book, uid, effect } = request.body;
+    if (typeof book !== 'string' || book === '') return { status: 400, refusal: { error: 'book is required' } };
+    if (!Number.isInteger(uid) || uid < 0) return { status: 400, refusal: { error: 'uid must be a non-negative integer' } };
+    if (!SETTABLE_TIMED_EFFECTS.includes(effect)) return { status: 400, refusal: { error: `effect is one of ${SETTABLE_TIMED_EFFECTS.join(', ')}` } };
+    const chat = await chatOf(request);
+    if (!chat) return { status: 404, refusal: { ok: false, reason: 'unknown chat' } };
+    const found = await chat.store.lib.books.entryOfFile(book, String(uid));
+    if (typeof found === 'string') return { status: 404, refusal: { error: found === 'missing' ? `Lorebook '${book}' not found` : `Entry uid '${uid}' not found in lorebook '${book}'` } };
+    return { chat, book, entry: found.entry, effect };
+}
+
+/**
+ * The chat's line and metadata where the request's session is
+ * @param {import('../chat-request.js').ChatContext} chat
+ */
+async function landedLine(chat) {
+    const actor = chat.session.actor();
+    const loaded = await chat.store.chats.load({ tree: chat.tree, at: await chat.store.chats.landingOf(chat.tree, actor), session: actor.session });
+    return loaded ?? { messages: [], metadata: {} };
+}
+
+router.post('/timed-effect/get', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const asked = await timedEffectRequest(request);
+        if ('refusal' in asked) return response.status(asked.status).send(asked.refusal);
+        const { chat, book, entry, effect } = asked;
+        const { messages, metadata } = await landedLine(chat);
+        const active = timedEffectOf(metadata, effect, timedEffectKey(book, entry));
+        return response.send({ active: active !== null, remaining: active === null ? 0 : Number(active.end) - scannedMessageCount(messages) });
+    } catch (error) {
+        console.error('Error reading a timed effect:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+router.post('/timed-effect/set', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const active = request.body.active;
+        if (typeof active !== 'boolean') return response.status(400).send({ error: 'active must be a boolean' });
+        const asked = await timedEffectRequest(request);
+        if ('refusal' in asked) return response.status(asked.status).send(asked.refusal);
+        const { chat, book, entry, effect } = asked;
+        if (!entry[effect]) return response.status(409).send({ ok: false, reason: `the entry has no ${effect}` });
+        const start = scannedMessageCount((await landedLine(chat)).messages);
+        /** @type {Record<string, unknown>} */
+        let effects = {};
+        const written = await editMetadata(response, chat, state => {
+            effects = withTimedEffect(state, { book, entry, effect, active, start });
+            return { set: { [TIMED_EFFECTS_KEY]: effects } };
+        });
+        if (written) return response.send({ ok: true, [TIMED_EFFECTS_KEY]: effects });
+    } catch (error) {
+        console.error('Error setting a timed effect:', error);
         return response.status(500).send({ error: true });
     }
 });
