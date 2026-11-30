@@ -2,7 +2,7 @@ import { MENTION_CHECKS_PER_REQUEST, TEXT_LINK_READS_PER_REQUEST } from '@st/wor
 
 import { TYPE } from '../library-codes.js';
 import { entryObject } from '../world-info-engine.js';
-import { substituteParams } from '../macro-substitution.js';
+import { substituteNames } from '../name-substitution.js';
 import { convertCharacterBook } from './candidate-resolution.js';
 import { findKeySpans, matchKeys, parseRegexFromString } from './key-matching.js';
 
@@ -69,7 +69,7 @@ const flagsOf = f => ({ caseSensitive: f.caseSensitive ?? undefined, matchWholeW
  */
 function nameOf(raw, macroContext) {
     if (raw.includes('{{') && macroContext === null) return null;
-    const name = (macroContext ? substituteParams(raw, macroContext) : raw)?.trim();
+    const name = (macroContext ? substituteNames(raw, macroContext) : raw)?.trim();
     return name ? name : null;
 }
 

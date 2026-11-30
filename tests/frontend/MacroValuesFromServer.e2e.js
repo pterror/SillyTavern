@@ -28,23 +28,23 @@ async function openWithDescription(page, description, notes = '') {
     await openCharacter(page, avatar);
 }
 
-test('previews server-filled macro values and leaves send-time macros as written', async ({ page }) => {
-    const valuesFetch = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('reverse'));
-    await openWithDescription(page, 'Feeling {{reverse::ynnus}}, rolled {{roll::d6}}.');
+test('previews server-filled name values and leaves other macros as written', async ({ page }) => {
+    const valuesFetch = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('{{ CHAR }}'));
+    await openWithDescription(page, 'I am {{ CHAR }}, rolled {{roll::d6}}.');
     await valuesFetch;
     const preview = page.locator('.field_preview[data-for="description_textarea"]');
-    await expect(preview).toContainText('Feeling sunny, rolled');
-    await expect(preview.locator('.macro-value[data-macro-name="roll"]')).toHaveCount(1);
+    await expect(preview).toHaveText('I am Macro values, rolled {{roll::d6}}.');
+    await expect(preview.locator('.macro-value')).toHaveCount(1);
 });
 
-test('colors a rendered macro value like its editor pill', async ({ page }) => {
-    await openWithDescription(page, 'Feeling {{reverse::ynnus}}.');
-    const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="reverse"]');
+test('colors a rendered name value like its editor pill', async ({ page }) => {
+    await openWithDescription(page, 'Party: {{group}}.');
+    const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="group"]');
     await expect(value).toHaveCount(1);
     const colors = await value.evaluate((element) => {
         const pill = document.createElement('span');
         pill.className = 'macro-pill';
-        pill.setAttribute('data-macro-name', 'reverse');
+        pill.setAttribute('data-macro-name', 'group');
         element.parentElement.append(pill);
         const result = { value: getComputedStyle(element).color, pill: getComputedStyle(pill).color, text: getComputedStyle(element.parentElement).color };
         pill.remove();
@@ -54,7 +54,7 @@ test('colors a rendered macro value like its editor pill', async ({ page }) => {
     expect(colors.value).not.toBe(colors.text);
 });
 
-test('shows a character mention\'s creator notes with macros and markdown rendered', async ({ page }) => {
+test('shows a character mention\'s creator notes with names and markdown rendered', async ({ page }) => {
     await openWithDescription(page, 'I am **{{char}}**, not shown on the card.', 'I am **{{char}}**, feeling {{reverse::ynnus}}. ![x](/img/ai4.png)');
     const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="char"]');
     await expect(value).toHaveCount(1);
@@ -62,7 +62,7 @@ test('shows a character mention\'s creator notes with macros and markdown render
     await page.locator('#charInfoTabs .tab-title', { has: page.locator('input[value="description"]') }).click();
     await value.hover();
     const about = page.locator('.macro-tooltip:popover-open .macro-person-about');
-    await expect(about).toHaveText(`I am ${name}, feeling sunny. x`);
+    await expect(about).toHaveText(`I am ${name}, feeling {{reverse::ynnus}}. x`);
     await expect(about.locator('strong')).toHaveText(String(name));
     await expect(about.locator('img')).toHaveCount(0);
 });

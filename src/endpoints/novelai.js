@@ -20,7 +20,6 @@ import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning
 import { setSessionHeaders, chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
-import { pageContextOf } from '../macro-context.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
@@ -177,7 +176,6 @@ router.post('/status', async function (req, res) {
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {object} [params.userMessageExtra]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
@@ -186,7 +184,7 @@ router.post('/status', async function (req, res) {
  */
 export async function buildRawActionNovelRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -227,7 +225,7 @@ export async function buildRawActionNovelRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'novel', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength,
         macroExtras: { encodeTokensByType, novelTokenizerType, ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
@@ -289,7 +287,7 @@ export async function novelTokenizer(directories, { request, settingsContext, to
  * @param {import('express').Request} [params.request]
  * @param {import('../settings-reads.js').SettingsContext} params.settingsContext
  * @param {string} params.prompt
- * @param {import('../macro-substitution.js').SubstituteParamsContext} params.macroContext
+ * @param {import('../name-substitution.js').NameContext} params.macroContext
  * @param {number} [params.responseLength]
  * @returns {Promise<{ body: Record<string, any>, tokenCountRows: import('../token-count-store.js').PendingTokenRows }>}
  */
@@ -332,13 +330,13 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         setSessionHeaders(res, chat.session);
         const turn = await generateTurnOf(res, chat, req.body);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote, forceName2 } = turn;
+        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
 
         let built;
         try {
             built = await buildRawActionNovelRequest(directories, {
                 request: req, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote, forceName2,
+                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2,
             });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);
@@ -361,7 +359,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
         if (!skipPersistence) {
             pendingAssistantPersist = {
-                chat, pageContext: pageContextOf(req), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                chat, anchorNodeId: replyAnchorNodeId, name2: built.name2,
                 isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                 activations: built.activations,
                 sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

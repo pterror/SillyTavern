@@ -45,10 +45,10 @@ const t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...
  * @param {string} doc
  * @param {number} head
  * @param {(source: string) => string | null | undefined} get
- * @param {{ focused?: boolean, anchor?: number }} [options]
+ * @param {{ focused?: boolean, anchor?: number, about?: (name: string) => string | undefined }} [options]
  */
-function tooltipAt(doc, head, get, { focused = true, anchor = head } = {}) {
-    const extension = macros.macroCursorTooltip({ get }, name => (name === 'user' ? { name: 'Sam', avatarUrl: '/a.png', about: '' } : null), t);
+function tooltipAt(doc, head, get, { focused = true, anchor = head, about = () => undefined } = {}) {
+    const extension = macros.macroCursorTooltip({ get, about }, name => (name === 'user' ? { name: 'Sam', avatarUrl: '/a.png', about: '' } : null), t);
     let state = cmState.EditorState.create({
         doc,
         selection: { anchor, head },
@@ -64,40 +64,31 @@ function tooltipAt(doc, head, get, { focused = true, anchor = head } = {}) {
 }
 
 describe('macro tooltip', () => {
-    test('includes registry descriptions, values, status notes and person cards', async () => {
-        const { setMacroRegistry, macroDescription } = await import('../public/scripts/macro-pill.js');
-        setMacroRegistry({
-            categoryOf: () => undefined,
-            list: () => [],
-            descriptionOf: name => ({ time: 'Current local time.', reverse: 'Reverses its text.', user: 'Your name.', blank: '<no description>' })[name],
-        });
-        try {
-            expect(tooltipAt('{{time}}', 4, () => null)?.text).toBe('{{time}}Current local time.Filled in when sent');
-            expect(tooltipAt('{{reverse::mood}}', 4, () => 'doom')?.text).toBe('{{reverse::mood}}Reverses its text.doom');
-            expect(tooltipAt('{{user}}', 4, () => 'Sam')?.text).toContain('Your name.');
-            expect(tooltipAt('{{blank}}', 4, () => '')?.text).toBe('{{blank}}Sends nothing');
-            expect(tooltipAt('{{unknown}}', 4, () => undefined)?.text).toBe('{{unknown}}');
-            expect(macroDescription('time')[0].textContent).toBe('Current local time.');
-        } finally {
-            setMacroRegistry({ categoryOf: () => undefined, list: () => [] });
-        }
+    test('includes the name macros\' descriptions, values, notes and person cards', async () => {
+        const { macroDescription } = await import('../public/scripts/macro-pill.js');
+        expect(tooltipAt('{{char}}', 4, () => 'Ann')?.text).toBe('{{char}}The character\'s name.');
+        expect(tooltipAt('{{user}}', 4, () => 'Sam', { about: name => (name === 'user' ? 'Sam is short.' : undefined) })?.text).toBe('Sam{{user}}Sam is short.Your current Persona username.');
+        expect(tooltipAt('{{group}}', 4, () => '')?.text).toContain('Sends nothing');
+        expect(tooltipAt('{{ Group }}', 4, () => undefined)?.text).toBe('{{ Group }}Comma-separated list of group member names (including muted) or the character name in solo chats.');
+        expect(macroDescription('time')).toEqual([]);
     });
 
     test('describes the macro and its value at the cursor', () => {
-        const values = (/** @type {string} */ source) => (source === '{{getvar::mood}}' ? 'cheerful' : undefined);
-        const doc = 'Feeling {{getvar::mood}} today';
-        for (const head of [8, 12, 23]) {
+        const values = (/** @type {string} */ source) => (source === '{{char}}' ? 'Ann' : undefined);
+        const doc = 'Feeling {{char}} today';
+        for (const head of [8, 12, 16]) {
             const tooltip = tooltipAt(doc, head, values);
-            expect(tooltip?.text).toBe('{{getvar::mood}}cheerful');
+            expect(tooltip?.text).toBe('{{char}}The character\'s name.');
             expect(tooltip?.above).toBe(true);
             expect(tooltip?.pos).toBe(head);
         }
     });
 
-    test('shows nothing outside a macro, in a selection or without focus', () => {
-        const doc = 'Feeling {{getvar::mood}} today';
+    test('shows nothing outside a name macro, in a selection or without focus', () => {
+        const doc = 'Feeling {{char}} today {{getvar::mood}}';
         expect(tooltipAt(doc, 3, () => 'x')).toBeNull();
-        expect(tooltipAt(doc, 26, () => 'x')).toBeNull();
+        expect(tooltipAt(doc, 20, () => 'x')).toBeNull();
+        expect(tooltipAt(doc, 28, () => 'x')).toBeNull();
         expect(tooltipAt(doc, 12, () => 'x', { anchor: 10 })).toBeNull();
         expect(tooltipAt(doc, 12, () => 'x', { focused: false })).toBeNull();
     });

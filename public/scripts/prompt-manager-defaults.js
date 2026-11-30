@@ -6,7 +6,7 @@ export const chatCompletionDefaultPrompts = {
             'name': 'Main Prompt',
             'system_prompt': true,
             'role': 'system',
-            'content': 'Write {{char}}\'s next reply in a fictional chat between {{charIfNotGroup}} and {{user}}.',
+            'content': 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.',
             'identifier': 'main',
         },
         {

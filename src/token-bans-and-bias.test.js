@@ -9,7 +9,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: 'foo',
         globalBannedTokensRaw: 'bar',
         sendBannedTokens: false,
-        bannedWordsFromMacros: ['baz'],
         encode: fakeEncode,
     });
     assert.deepEqual(result, { banned_tokens: '', banned_strings: [] });
@@ -20,7 +19,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: '',
         globalBannedTokensRaw: '',
         sendBannedTokens: true,
-        bannedWordsFromMacros: [],
         encode: fakeEncode,
     });
     assert.deepEqual(result, { banned_tokens: '', banned_strings: [] });
@@ -31,7 +29,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: '[1,2,3]',
         globalBannedTokensRaw: '',
         sendBannedTokens: true,
-        bannedWordsFromMacros: [],
         encode: fakeEncode,
     });
     assert.equal(result.banned_tokens, '1,2,3');
@@ -43,7 +40,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: '"hello world"',
         globalBannedTokensRaw: '',
         sendBannedTokens: true,
-        bannedWordsFromMacros: [],
         encode: fakeEncode,
     });
     assert.equal(result.banned_tokens, '');
@@ -55,7 +51,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: 'ab',
         globalBannedTokensRaw: '',
         sendBannedTokens: true,
-        bannedWordsFromMacros: [],
         encode: fakeEncode,
     });
     assert.equal(result.banned_tokens, fakeEncode('ab').join(','));
@@ -67,7 +62,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: '[1,2]\nab',
         globalBannedTokensRaw: '[2,3]\nab',
         sendBannedTokens: true,
-        bannedWordsFromMacros: ['[1,2]'],
         encode: fakeEncode,
     });
     assert.equal(result.banned_tokens, [1, 2, ...fakeEncode('ab'), 3].filter((v, i, a) => a.indexOf(v) === i).join(','));
@@ -80,7 +74,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
             bannedTokensRaw: '[1,2,]',
             globalBannedTokensRaw: '',
             sendBannedTokens: true,
-            bannedWordsFromMacros: [],
             encode: fakeEncode,
         });
     });
@@ -93,7 +86,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
         bannedTokensRaw: '["a", "b"]',
         globalBannedTokensRaw: '',
         sendBannedTokens: true,
-        bannedWordsFromMacros: [],
         encode: fakeEncode,
     });
     assert.equal(result.banned_tokens, '');

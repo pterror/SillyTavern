@@ -26,8 +26,9 @@ import { tabToken } from './tab-session.js';
  * @typedef {import('./chat-box-draft-owner.js').DraftOwner} DraftOwner
  * @typedef {import('./chat-box-text.js').BoxChange} BoxChange
  * @typedef {{ avatar_url: string } | { group_id: string }} ChatOf
- * @typedef {Record<string, string | null>} MacroValues each macro's value, by its source; null when only known when sent
- * @typedef {{ owner: DraftOwner, text: string, macro_values?: MacroValues }} Draft
+ * @typedef {{ values: Record<string, string | null>, about?: import('./macro-values.js').MentionAbout }} DraftMacros each name
+ *   macro's value, by its source, with what the mentions among them say
+ * @typedef {{ owner: DraftOwner, text: string, macro_values?: DraftMacros }} Draft
  * @typedef {Partial<ChatOf> & { owner: DraftOwner, text: string, changes: BoxChange[], tab: string, change?: string }} LeftDraft
  *   a draft as a request carries it to be kept
  */
@@ -92,7 +93,7 @@ let values;
  * @param {Draft | null | undefined} draft
  */
 function takeDraftMacros(chat, draft) {
-    if (draft?.macro_values) takeScopeMacroValues(chat, draft.macro_values);
+    if (draft?.macro_values) takeScopeMacroValues(chat, draft.macro_values.values, draft.macro_values.about);
 }
 
 const tab = () => tabToken();

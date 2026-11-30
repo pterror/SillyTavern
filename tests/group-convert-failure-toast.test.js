@@ -110,10 +110,6 @@ jest.unstable_mockModule('../public/scripts/action-loader.js', () => ({
     },
 }));
 
-jest.unstable_mockModule('../public/scripts/macros.js', () => ({
-    getLastMessageId: jest.fn(() => 0),
-}));
-
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({
     Popup: { show: { input: jest.fn(), text: jest.fn(), confirm: jest.fn(async () => true) } },
 }));

@@ -193,7 +193,7 @@ test('returns only the requested parts as their own routes would', async () => {
     writeAllSettings(directories, { username: 'Tester', main_api: 'textgenerationwebui', power_user: { tokenizer: 1 }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
     const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 1 };
 
-    const opened = await open({ avatar_url: 'Parts.png', parts: { card_token_counts: { page_macro_context: {} }, personas: {}, unknown: {} } });
+    const opened = await open({ avatar_url: 'Parts.png', parts: { card_token_counts: {}, personas: {}, unknown: {} } });
     assert.equal(opened.status, 200);
     const { parts } = opened.body;
     assert.deepEqual(Object.keys(parts).sort(), ['card_token_counts', 'personas']);

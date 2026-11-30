@@ -1,6 +1,6 @@
 import { definitionOf, gfmLook, htmlLook, markdownLook } from '../../lib.js';
 import { htmlAttributeRegex, parseImageSize } from './grammar.js';
-import { topLevelMacroSpans } from '../safe-macros.js';
+import { nameMacroSpans } from '../name-macros.js';
 
 /**
  * @typedef {import('@pterror/interact-editor/look').Look} Look
@@ -130,8 +130,8 @@ function attributesRange(node) {
 }
 
 /**
- * An element's attributes with each macro in their values as its value, as text: an attribute can't hold a pill. A
- * macro in text a model wrote, or with no value known, stays as written.
+ * An element's attributes with each name macro in their values as its value, as text: an attribute can't hold a pill.
+ * A name macro in text a model wrote, or with no value known, stays as written.
  * @param {Readonly<Record<string, string>>} attributes as written
  * @param {SyntaxNode} node the element
  * @param {Read} read
@@ -143,10 +143,10 @@ function filledAttributes(attributes, node, read, macroValue, authorship) {
     const { from, to } = attributesRange(node);
     const tag = read(from, to);
     /** @type {{ source: string, value: string | null }[]} */
-    const macros = topLevelMacroSpans(tag).map(({ start, end }) => {
+    const macros = nameMacroSpans(tag).map(({ start, end }) => {
         const source = tag.slice(start, end);
         if (authorship?.literal(from + start, from + end)) return { source, value: null };
-        const value = authorship?.fixed(from + start) ?? macroValue(source);
+        const value = macroValue(source);
         return { source, value: typeof value === 'string' ? value : null };
     });
     /** @type {Record<string, string>} */
@@ -154,7 +154,7 @@ function filledAttributes(attributes, node, read, macroValue, authorship) {
     for (const [name, value] of Object.entries(attributes)) {
         let out = '';
         let cursor = 0;
-        for (const { start, end } of topLevelMacroSpans(value)) {
+        for (const { start, end } of nameMacroSpans(value)) {
             const source = value.slice(start, end);
             const at = macros.findIndex(macro => macro.source === source);
             const macroText = at >= 0 ? macros.splice(at, 1)[0].value : macroValue(source);
@@ -164,25 +164,6 @@ function filledAttributes(attributes, node, read, macroValue, authorship) {
         filled[name] = out + value.slice(cursor);
     }
     return filled;
-}
-
-/**
- * A Handlebars block tag as the reader draws it: as written, in the macros' colour
- * @param {string} source
- * @returns {Piece}
- */
-function blockTagPiece(source) {
-    return {
-        same: other => 'source' in other && other.source === source,
-        source,
-        draw() {
-            const element = document.createElement('span');
-            element.className = 'macro-value macro-block-tag';
-            element.setAttribute('data-macro-name', /^\{\{\s*(?:[#/^]\s*)?([a-zA-Z][\w-]*)/u.exec(source)?.[1] ?? '');
-            element.textContent = source;
-            return element;
-        },
-    };
 }
 
 /**
@@ -282,14 +263,6 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         Macro: {
             source: 'replaced',
             piece: (node, read, surface) => (surface === 'reader' ? macro(read(node.from, node.to), node.from) : pill?.(read(node.from, node.to), node.from)),
-        },
-        MacroBlockTag: {
-            source: 'replaced',
-            piece: (node, read, surface) => {
-                const source = read(node.from, node.to);
-                if (surface !== 'reader') return pill?.(source, node.from);
-                return authorship()?.literal(node.from, node.to) ? textPiece(source) : blockTagPiece(source);
-            },
         },
         MacroMark: MARK,
         ReasoningMarkerLine: { block: true, element: 'p' },

@@ -1,8 +1,5 @@
 import { getRequestHeaders } from './request-headers.js';
-import { macrosIn, mentionAboutMacro } from './safe-macros.js';
-
-/** @type {() => import('../../src/macro-context.js').PageMacroContext} */
-let pageMacroContext = () => ({});
+import { nameMacrosIn } from './name-macros.js';
 
 /**
  * @typedef {{ keys: Record<string, any>, expectedHashes: Record<string, number> }} SettingsChanges
@@ -39,18 +36,6 @@ function settingsSavedOf(response) {
 }
 
 /**
- * @param {() => import('../../src/macro-context.js').PageMacroContext} getPageContext
- */
-export function setPageMacroContext(getPageContext) {
-    pageMacroContext = getPageContext;
-}
-
-/** @returns {import('../../src/macro-context.js').PageMacroContext} */
-export function currentPageMacroContext() {
-    return pageMacroContext();
-}
-
-/**
  * @typedef {object} MacroScope
  * @property {string} [avatar_url]
  * @property {string} [group_id]
@@ -60,11 +45,16 @@ export function currentPageMacroContext() {
  */
 
 /**
+ * What the mentions of the persona and the character say, on the card their pills show
+ * @typedef {{ user?: string, char?: string }} MentionAbout
+ * @typedef {{ values: (string | null)[], about: MentionAbout }} MacroFill
+ */
+
+/**
  * @typedef {object} Batch
  * @property {MacroScope} scope
- * @property {boolean} all
  * @property {string[]} macros
- * @property {Promise<(string | null)[]>} answer
+ * @property {Promise<MacroFill>} answer
  */
 
 /** @type {Map<string, Batch>} */
@@ -72,12 +62,12 @@ const batches = new Map();
 
 /**
  * @param {Batch} batch
- * @returns {Promise<(string | null)[]>}
+ * @returns {Promise<MacroFill>}
  */
 async function send(batch) {
     await Promise.resolve();
-    batches.delete(JSON.stringify([batch.scope, batch.all]));
-    const { macros, scope, all } = batch;
+    batches.delete(JSON.stringify(batch.scope));
+    const { macros, scope } = batch;
     const changes = settingsCarrier.take();
     /** @type {Response | null} */
     let response = null;
@@ -85,7 +75,7 @@ async function send(batch) {
         response = await fetch('/api/macros/values', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ ...scope, macros, all, page_macro_context: pageMacroContext(), ...(changes ? { settings_changes: changes } : {}) }),
+            body: JSON.stringify({ ...scope, macros, ...(changes ? { settings_changes: changes } : {}) }),
         });
         const macroFill = await response.json().catch(() => null);
         if (changes) {
@@ -97,7 +87,7 @@ async function send(batch) {
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         const values = macroFill?.values;
         if (!Array.isArray(values)) throw new Error('The answer carries no values');
-        return macros.map((_, i) => (typeof values[i] === 'string' ? values[i] : null));
+        return { values: macros.map((_, i) => (typeof values[i] === 'string' ? values[i] : null)), about: aboutIn(macroFill.about) };
     } catch (error) {
         if (changes && !response) settingsCarrier.returned(changes);
         console.error('Could not fill in macros:', error);
@@ -108,23 +98,22 @@ async function send(batch) {
 /**
  * @param {string[]} macros
  * @param {MacroScope} scope
- * @param {{ all?: boolean }} [options]
- * @returns {Promise<(string | null)[]>} each macro's value, null when the server answers it is only known when sent;
- *   rejected when there is no answer
+ * @returns {Promise<MacroFill>} each name macro's value, null for anything else, with what the mentions among them
+ *   say; rejected when there is no answer
  */
-export async function fetchMacroValues(macros, scope, { all = false } = {}) {
-    if (macros.length === 0) return [];
-    const key = JSON.stringify([scope, all]);
+export async function fetchMacroValues(macros, scope) {
+    if (macros.length === 0) return { values: [], about: {} };
+    const key = JSON.stringify(scope);
     let batch = batches.get(key);
     if (!batch) {
-        batch = { scope, all, macros: [], valuesPromise: null };
-        batch.valuesPromise = send(batch);
+        batch = { scope, macros: [], answer: Promise.resolve({ values: [], about: {} }) };
+        batch.answer = send(batch);
         batches.set(key, batch);
     }
     const start = batch.macros.length;
     batch.macros.push(...macros);
-    const values = await batch.valuesPromise;
-    return values.slice(start, start + macros.length);
+    const { values, about } = await batch.answer;
+    return { values: values.slice(start, start + macros.length), about };
 }
 
 /**
@@ -132,7 +121,8 @@ export async function fetchMacroValues(macros, scope, { all = false } = {}) {
  * the chat box) draws its macros with
  * @typedef {object} CachedScope
  * @property {MacroScope} scope as it was last asked with
- * @property {Map<string, string | null>} values each macro's value, by its source; null when only known when sent
+ * @property {Map<string, string | null>} values each macro's value, by its source; null for anything but a name macro
+ * @property {MentionAbout} about what the mentions say
  * @property {Map<string, Promise<void>>} pendingFetches the macros asked for and not answered yet
  * @property {number} version how many times its values changed, for setups to tell drawings with older values
  * @property {object} epoch what an answer to a question must still be asked under to be taken
@@ -196,7 +186,7 @@ function cachedScope(scope) {
     const key = macroScopeKey(scope);
     let entry = cachedScopes.get(key);
     if (!entry) {
-        entry = { scope, values: new Map(), pendingFetches: new Map(), version: 0, epoch: {} };
+        entry = { scope, values: new Map(), about: {}, pendingFetches: new Map(), version: 0, epoch: {} };
         cachedScopes.set(key, entry);
     }
     entry.scope = scope;
@@ -206,12 +196,18 @@ function cachedScope(scope) {
 /**
  * @param {CachedScope} entry
  * @param {[string, string | null][]} values
+ * @param {MentionAbout} [about]
  */
-function learn(entry, values) {
+function learn(entry, values, about = {}) {
     let any = false;
     for (const [source, value] of values) {
         if (entry.values.get(source) === value && entry.values.has(source)) continue;
         entry.values.set(source, value);
+        any = true;
+    }
+    for (const [name, text] of Object.entries(about)) {
+        if (entry.about[/** @type {keyof MentionAbout} */ (name)] === text) continue;
+        entry.about = { ...entry.about, [name]: text };
         any = true;
     }
     if (!any) return false;
@@ -230,6 +226,16 @@ function valuesIn(values) {
 }
 
 /**
+ * @param {unknown} about
+ * @returns {MentionAbout}
+ */
+function aboutIn(about) {
+    if (!about || typeof about !== 'object') return {};
+    const { user, char } = /** @type {Record<string, unknown>} */ (about);
+    return { ...(typeof user === 'string' ? { user } : {}), ...(typeof char === 'string' ? { char } : {}) };
+}
+
+/**
  * @param {MacroScope} scope
  * @returns {number} how many times the scope's values changed: a drawing made with an older number is drawn again
  */
@@ -238,9 +244,9 @@ function macroValuesVersion(scope) {
 }
 
 /**
- * @typedef {{ speaker: string | null, persona?: string, values: Record<string, string | null> }} ScopeValues the values
- *   of the macros a speaker's texts draw, as an answer carries them: for the person when the speaker is null, written
- *   with the persona, or with the chat's now when none
+ * @typedef {{ speaker: string | null, persona?: string, values: Record<string, string | null>, about?: MentionAbout }} ScopeValues
+ *   the values of the name macros a speaker's texts draw, as an answer carries them: for the person when the speaker is
+ *   null, written with the persona, or with the chat's now when none
  */
 
 /**
@@ -266,18 +272,19 @@ export function takeMacroValues(owner, scopeValues) {
     for (const each of scopeValues) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const values = valuesIn(each.values);
-        if (values.length) learn(cachedScope(speakerScope(owner, each.speaker, each.persona)), values);
+        if (values.length) learn(cachedScope(speakerScope(owner, each.speaker, each.persona)), values, aboutIn(each.about));
     }
 }
 
 /**
- * Takes the values of macros a text in a scope came with
+ * Takes the values of name macros a text in a scope came with
  * @param {MacroScope} scope
  * @param {unknown} values each macro's source to its value
+ * @param {unknown} [about] what the mentions among them say
  */
-export function takeScopeMacroValues(scope, values) {
+export function takeScopeMacroValues(scope, values, about) {
     const taken = valuesIn(values);
-    if (taken.length) learn(cachedScope(scope), taken);
+    if (taken.length) learn(cachedScope(scope), taken, aboutIn(about));
 }
 
 /**
@@ -326,13 +333,13 @@ export function cachedPersonMacroSources() {
  * @param {unknown} scopeValues the answer's list: each scope's name (`CachedScopeName`) with its `values`
  */
 export function replaceMacroValues(scopeValues) {
-    /** @type {Map<string, { scope: MacroScope, values: Map<string, string | null> }>} */
+    /** @type {Map<string, { scope: MacroScope, values: Map<string, string | null>, about: MentionAbout }>} */
     const fresh = new Map();
     for (const each of Array.isArray(scopeValues) ? scopeValues : []) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const owner = { ...(named(each.avatar_url) ? { avatar_url: each.avatar_url } : {}), ...(named(each.group_id) ? { group_id: each.group_id } : {}) };
         const scope = speakerScope(owner, each.speaker, each.persona);
-        fresh.set(macroScopeKey(scope), { scope, values: new Map(valuesIn(each.values)) });
+        fresh.set(macroScopeKey(scope), { scope, values: new Map(valuesIn(each.values)), about: aboutIn(each.about) });
     }
     let any = false;
     for (const [key, entry] of cachedScopes) {
@@ -340,14 +347,17 @@ export function replaceMacroValues(scopeValues) {
         entry.pendingFetches = new Map();
         entry.epoch = {};
         const values = fresh.get(key)?.values ?? new Map();
+        const about = fresh.get(key)?.about ?? {};
         fresh.delete(key);
-        if (!hasRequests && values.size === entry.values.size && [...values].every(([source, value]) => entry.values.has(source) && entry.values.get(source) === value)) continue;
+        const sameValues = values.size === entry.values.size && [...values].every(([source, value]) => entry.values.has(source) && entry.values.get(source) === value);
+        if (!hasRequests && sameValues && JSON.stringify(about) === JSON.stringify(entry.about)) continue;
         entry.values = values;
+        entry.about = about;
         entry.version += 1;
         any = true;
     }
-    for (const [key, { scope, values }] of fresh) {
-        cachedScopes.set(key, { scope, values, pendingFetches: new Map(), version: 1, epoch: {} });
+    for (const [key, { scope, values, about }] of fresh) {
+        cachedScopes.set(key, { scope, values, about, pendingFetches: new Map(), version: 1, epoch: {} });
         any = true;
     }
     if (any) changed();
@@ -376,6 +386,18 @@ export class MacroValues {
     }
 
     /**
+     * @param {string} name a mention's macro name: `user` or `char`
+     * @returns {string | undefined} what the mention says; undefined while it isn't known
+     */
+    about(name) {
+        return cachedScopes.get(macroScopeKey(this.scope()))?.about[/** @type {keyof MentionAbout} */ (name.toLowerCase())];
+    }
+
+    get aboutOf() {
+        return (/** @type {string} */ name) => this.about(name);
+    }
+
+    /**
      * The value of a macro a text being drawn shows: one not known is asked for, and the text drawn again when it comes
      * @param {string} source
      * @returns {string | null | undefined}
@@ -396,7 +418,7 @@ export class MacroValues {
      * @returns {Promise<boolean>}
      */
     async requestMacrosIn(text) {
-        return this.requestMacros(macrosIn(text));
+        return this.requestMacros(nameMacrosIn(text));
     }
 
     /**
@@ -404,7 +426,7 @@ export class MacroValues {
      * @returns {Promise<boolean>} whether values were learned
      */
     async requestMacros(sources) {
-        sources = [...new Set([...sources, ...sources.map(source => mentionAboutMacro(/^\{\{\s*([^\s:{}]+)\s*\}\}$/.exec(source)?.[1] ?? '')).filter(Boolean)])];
+        sources = [...new Set(sources)];
         const scope = this.scope();
         const entry = cachedScope(scope);
         const missing = sources.filter(source => !entry.values.has(source) && !entry.pendingFetches.has(source));
@@ -412,10 +434,10 @@ export class MacroValues {
         let learned = false;
         if (missing.length > 0) {
             const { epoch } = entry;
-            const asking = fetchMacroValues(missing, scope).then((values) => {
+            const asking = fetchMacroValues(missing, scope).then(({ values, about }) => {
                 if (entry.epoch !== epoch) return;
                 for (const source of missing) entry.pendingFetches.delete(source);
-                learned = learn(entry, missing.map((source, i) => [source, values[i]]));
+                learned = learn(entry, missing.map((source, i) => [source, values[i]]), about);
             }, () => {
                 // Left unknown, so the next text that draws one asks again.
                 if (entry.epoch === epoch) for (const source of missing) entry.pendingFetches.delete(source);
@@ -438,13 +460,13 @@ export class MacroValues {
         const sources = entry ? macros.filter(source => entry.values.has(source)) : [];
         if (!entry || sources.length === 0) return false;
         const { epoch } = entry;
-        let values;
+        let fill;
         try {
-            values = await fetchMacroValues(sources, scope);
+            fill = await fetchMacroValues(sources, scope);
         } catch {
             return false;
         }
         if (entry.epoch !== epoch) return false;
-        return learn(entry, sources.map((source, i) => [source, values[i]]));
+        return learn(entry, sources.map((source, i) => [source, fill.values[i]]), fill.about);
     }
 }

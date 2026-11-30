@@ -1,5 +1,6 @@
 import { Message } from './chat-message.js';
-import { substituteParams } from '../macro-substitution.js';
+import { substituteNames } from '../name-substitution.js';
+import { withOriginal } from '../../public/scripts/name-macros.js';
 import { character_names_behavior } from '../chat-completion-messages.js';
 import {
     TOOL_REASONING_MODES,
@@ -148,8 +149,6 @@ function shouldTrigger(prompt, generationType) {
  * @property {number} maxContext
  * @property {number} maxTokens
  * @property {boolean} [squashSystemMessages]
- * @property {string} [scenarioFormat]
- * @property {string} [personalityFormat]
  * @property {string} [groupNudgePrompt]
  * @property {string} [impersonationPrompt]
  * @property {string} [personaDescription]
@@ -159,7 +158,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {any[]} [promptOrder]
  * @property {string|number} [characterId]
  * @property {string[]} [groupMemberNames]
- * @property {import('../macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('../name-substitution.js').NameContext} [macroContext]
  * @property {string} [mainApi]
  * @property {any} [settings]
  * @property {string} [model]
@@ -199,7 +198,7 @@ export async function buildChatCompletionPrompt({
     charDescription, charPersonality, scenario, worldInfoBeforeEntries = [], worldInfoAfterEntries = [], outletEntries = {}, bias, type,
     quietPrompt, quietImage, entries = [], cyclePrompt, systemPromptOverride, jailbreakPromptOverride,
     messages, messageExamples = [], tokenHandler, maxContext, maxTokens,
-    squashSystemMessages = false, scenarioFormat, personalityFormat, groupNudgePrompt, impersonationPrompt,
+    squashSystemMessages = false, groupNudgePrompt, impersonationPrompt,
     personaDescription, personaDescriptionPosition, wiFormat = null,
     prompts = [], promptOrder = [], characterId, groupMemberNames = [], macroContext = {},
     mainApi, settings = {}, model, modelList,
@@ -220,8 +219,7 @@ export async function buildChatCompletionPrompt({
     const isGroup = Boolean(historyOptions.isGroup);
 
     const groupContext = groupMemberNames.length > 0 ? { ...macroContext, group: groupMemberNames.join(', ') } : macroContext;
-    const prepare = (/** @type {string|undefined} */ content, original) =>
-        substituteParams(content ?? '', typeof original === 'string' ? { ...groupContext, original } : groupContext);
+    const prepare = (/** @type {string|undefined} */ content) => substituteNames(content ?? '', groupContext);
 
     /** @type {PromptRecord[]} */
     const collection = [];
@@ -237,11 +235,11 @@ export async function buildChatCompletionPrompt({
         { identifier: 'worldInfoBefore', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },
         { identifier: 'worldInfoAfter', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },
         { identifier: 'charDescription', role: 'system', content: charDescription },
-        { identifier: 'charPersonality', role: 'system', content: charPersonality && personalityFormat ? substituteParams(personalityFormat, macroContext) : (charPersonality || '') },
-        { identifier: 'scenario', role: 'system', content: scenario && scenarioFormat ? substituteParams(scenarioFormat, macroContext) : (scenario || '') },
-        { identifier: 'impersonate', role: 'system', content: impersonationPrompt ? substituteParams(impersonationPrompt, macroContext) : '' },
+        { identifier: 'charPersonality', role: 'system', content: charPersonality || '' },
+        { identifier: 'scenario', role: 'system', content: scenario || '' },
+        { identifier: 'impersonate', role: 'system', content: impersonationPrompt ? substituteNames(impersonationPrompt, macroContext) : '' },
         { identifier: 'quietPrompt', role: 'system', content: quietPrompt },
-        { identifier: 'groupNudge', role: 'system', content: substituteParams(groupNudgePrompt, macroContext) },
+        { identifier: 'groupNudge', role: 'system', content: substituteNames(groupNudgePrompt, macroContext) },
         { identifier: 'bias', role: 'assistant', content: bias },
         ...(personaDescription && personaDescriptionPosition === persona_description_positions.IN_PROMPT
             ? [{ identifier: 'personaDescription', role: 'system', content: personaDescription }] : []),
@@ -263,7 +261,7 @@ export async function buildChatCompletionPrompt({
     for (const [identifier, override] of [['main', systemPromptOverride], ['jailbreak', jailbreakPromptOverride]]) {
         const index = collection.findIndex(p => p.identifier === identifier);
         if (!override || index < 0 || collection[index].forbid_overrides === true || disabled.has(identifier)) continue;
-        collection[index] = { ...collection[index], content: prepare(override, collection[index].content) };
+        collection[index] = { ...collection[index], content: withOriginal(prepare(override), collection[index].content ?? '') };
         overridden.push(identifier);
     }
 
@@ -419,7 +417,7 @@ export async function buildChatCompletionPrompt({
 
     if (hasHistory) {
         const newChat = isGroup ? historyOptions.newGroupChatPrompt : historyOptions.newChatPrompt;
-        sections.push({ id: 'history:start', parent: 'history', at: { first: true }, role: 'system', text: substituteParams(newChat ?? '', macroContext), squash: false, part: 'chat_start' });
+        sections.push({ id: 'history:start', parent: 'history', at: { first: true }, role: 'system', text: substituteNames(newChat ?? '', macroContext), squash: false, part: 'chat_start' });
         const last = working[working.length - 1];
         if (last && last.role === 'assistant' && historyOptions.sendIfEmpty) {
             sections.push({ id: 'history:empty-reply', parent: 'history', order: 1, role: 'user', text: historyOptions.sendIfEmpty, budget: 'drop', priority: -2, part: 'chat_history', squash: true });
@@ -434,10 +432,7 @@ export async function buildChatCompletionPrompt({
     if (continuing && hasHistory) {
         sections.push({ id: 'continued', order: tail });
         if (continuedMessage) sections.push({ id: 'continued:message', parent: 'continued', order: 0, role: continuedMessage.role, text: continuedMessage.content ?? '', part: 'chat_history', squash: true });
-        const nudgeText = substituteParams(historyOptions.continueNudgePrompt ?? '', {
-            ...macroContext, dynamicMacros: { ...macroContext.dynamicMacros, lastChatMessage: String(cyclePrompt).trim() },
-        });
-        sections.push({ id: 'continued:nudge', parent: 'continued', order: 1, role: 'system', text: substituteParams(nudgeText, macroContext), part: 'nudge', squash: true });
+        sections.push({ id: 'continued:nudge', parent: 'continued', order: 1, role: 'system', text: substituteNames(historyOptions.continueNudgePrompt ?? '', macroContext), part: 'nudge', squash: true });
     }
 
     const controls = 'controls';
@@ -454,7 +449,7 @@ export async function buildChatCompletionPrompt({
         });
     }
     if (prefillMessage) {
-        const prefill = prefillMessage.role === 'assistant' && supportsAssistantPrefill ? substituteParams(assistantPrefill, macroContext) : '';
+        const prefill = prefillMessage.role === 'assistant' && supportsAssistantPrefill ? substituteNames(assistantPrefill, macroContext) : '';
         sections.push({
             id: 'control:continue', parent: controls, order: 2, role: prefillMessage.role,
             text: [prefill, prefillMessage.content].filter(x => x).join('\n\n'), part: 'chat_history', squash: true,
@@ -466,7 +461,7 @@ export async function buildChatCompletionPrompt({
         texts.forEach((text, i) => sections.push({ id: `lore:outlet:${name}:${i}`, parent: `outlet:${name}`, order: i, text, part: 'world_info' }));
     }
 
-    const exampleSeparator = substituteParams(newExampleChatPrompt, macroContext);
+    const exampleSeparator = substituteNames(newExampleChatPrompt, macroContext);
     const examplesState = {
         format: 'chat', separator: exampleSeparator,
         blocks: Array.isArray(messageExamples) ? messageExamples.map(block => block.map(prompt => ({ role: 'system', content: prompt.content || '', name: prompt.name }))) : [],

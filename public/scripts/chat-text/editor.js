@@ -29,7 +29,7 @@ import { authorshipLookup } from '../text-authorship.js';
 import { cyclePaste, hasPasteChoice, pastePicker } from './paste.js';
 import { savedText } from './saved-text.js';
 import { liveSearch, showPresets } from './search.js';
-import { macroSuggestions, mentionSuggestions } from './suggest.js';
+import { mentionSuggestions } from './suggest.js';
 import { renderedText, grammarOf, lookOf, redrawEditor, textClasses } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
@@ -37,7 +37,7 @@ import { editorTooltips } from './tooltips.js';
 const { EditorView, drawSelection, placeholder: placeholderText, keymap } = cmView;
 const { history, historyKeymap, defaultKeymap, deleteCharForward, undo, redo, selectAll } = cmCommands;
 const { openSearchPanel, findNext, findPrevious, selectSelectionMatches, selectNextOccurrence, gotoLine } = cmSearch;
-const { Compartment, MapMode, StateField } = cmState;
+const { Compartment, StateField } = cmState;
 
 /**
  * @typedef {import('@codemirror/view').EditorView} View
@@ -318,8 +318,8 @@ export function toolbarFor(view, tools) {
  * How an editor draws its text: its grammar, its look with macros as the given pieces, and the classes styling it
  * @param {TextSetup} setup
  * @param {(source: string, from: number) => import('@pterror/interact-editor/look').Piece | undefined} pill
- * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] where the editor's text is a model's or has
- *   values kept with it now
+ * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] where the editor's text is a model's
+ *   now
  * @returns {import('@codemirror/state').Extension}
  */
 export function renderedWith(setup, pill, authorship = () => undefined) {
@@ -332,7 +332,7 @@ export function renderedWith(setup, pill, authorship = () => undefined) {
 
 /**
  * Who wrote an editor's text, as its macros are drawn, in the editor's positions: what a model wrote until the first
- * edit, which makes the text the person's; and the macros whose values are kept with the text, where they move to
+ * edit, which makes the text the person's
  * @param {string} initial the text as stored
  * @param {import('../text-authorship.js').MacroAuthorship | null | undefined} authorship in its positions
  */
@@ -341,20 +341,12 @@ function authorshipField(initial, authorship) {
     let current = {
         ...(authorship?.allLiteral ? { allLiteral: authorship.allLiteral } : {}),
         generated: (authorship?.generated ?? []).map(([from, to]) => [editorPosition(initial, from), editorPosition(initial, to)]),
-        fixed: (authorship?.fixed ?? []).map(([from, value]) => [editorPosition(initial, from), value]),
     };
     const field = StateField.define({
         create: () => current,
         update(value, tr) {
             if (!tr.docChanged) return value;
-            current = {
-                ...(value.allLiteral ? { allLiteral: value.allLiteral } : {}),
-                generated: [],
-                fixed: value.fixed.flatMap(([from, kept]) => {
-                    const at = tr.changes.mapPos(from, 1, MapMode.TrackDel);
-                    return at === null ? [] : [[at, kept]];
-                }),
-            };
+            current = { ...(value.allLiteral ? { allLiteral: value.allLiteral } : {}), generated: [] };
             return current;
         },
     });
@@ -428,7 +420,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
 
 /**
  * An editor over chat text: the reader's grammar and look with macros as pills, markdown formatting from the keys and
- * the toolbar, find and replace with its presets, suggestions for macros and mentions, and pasted
+ * the toolbar, find and replace with its presets, suggestions for mentions, and pasted
  * HTML as markdown. Each edit is handed on; `save` stores the text through the page's own save.
  * @param {ChatEditorOptions} options
  * @returns {ChatEditor}
@@ -445,7 +437,8 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     const opened = openableMacros(() => view, () => redraw());
     const kept = authorshipField(initial, setup.authorship);
     const authorship = kept.at;
-    const pill = macroPills({ get: macroValue }, person, page.t, () => rawMacros, opened.isOpen, authorship);
+    const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name) };
+    const pill = macroPills(valueSource, person, page.t, () => rawMacros, opened.isOpen, authorship);
     const drawing = new Compartment();
     const holder = document.createElement('div');
     holder.className = className ? `chat-editor ${className}` : 'chat-editor';
@@ -488,16 +481,16 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             EditorView.lineWrapping,
             boxSize('75dvh'),
             editorTooltips(),
-            macroCursorTooltip({ get: macroValue }, person, page.t, authorship),
+            macroCursorTooltip(valueSource, person, page.t, authorship),
             opened.extension,
-            ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, requester: macroValues, redraw: () => redraw() })] : []),
+            ...(macroValues ? [macroValueRequests({ values: valueSource, requester: macroValues, redraw: () => redraw() })] : []),
             escapePastPendingSuggestions(),
             drawSelection(),
             caretInTextColor(),
             liveSearch({ context: presetContext ?? (() => ({ characterName: speaker })), keysOf: displayedKeysOf }),
             overtype(),
             pasteFor(setup),
-            suggestions([macroSuggestions(macroValue, page.t), mentionSuggestions(person)]),
+            suggestions([mentionSuggestions(person)]),
             EditorView.contentAttributes.of({ ...BROWSER_TEXT_AIDS, 'aria-multiline': 'true', ...(label ? { 'aria-label': label } : {}) }),
             ...(placeholder ? [placeholderText(placeholder)] : []),
             drawnOverlays(overlays),

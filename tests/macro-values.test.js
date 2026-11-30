@@ -4,7 +4,7 @@ jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getReq
 
 /** @type {typeof import('../public/scripts/macro-values.js')} */
 let values;
-/** @type {{ body: any, respond: (values: (string | null)[]) => void, fail: (status: number) => void }[]} */
+/** @type {{ body: any, respond: (values: (string | null)[], about?: object) => void, fail: (status: number) => void }[]} */
 let fetches = [];
 let heard = 0;
 
@@ -13,11 +13,11 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 beforeAll(async () => {
     globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ _url, /** @type {any} */ init) => {
         const body = JSON.parse(init.body);
-        /** @type {{ values?: (string | null)[], status?: number }} */
-        const reply = await new Promise(resolve => fetches.push({ body, respond: values => resolve({ values }), fail: status => resolve({ status }) }));
+        /** @type {{ values?: (string | null)[], about?: object, status?: number }} */
+        const reply = await new Promise(resolve => fetches.push({ body, respond: (values, about = {}) => resolve({ values, about }), fail: status => resolve({ status }) }));
         if (reply.status === 0) throw new TypeError('Failed to fetch');
         if (reply.status) return { ok: false, status: reply.status, statusText: 'Error', headers: { get: () => null }, json: async () => ({ error: true }) };
-        return { ok: true, headers: { get: () => null }, json: async () => ({ values: reply.values }) };
+        return { ok: true, headers: { get: () => null }, json: async () => ({ values: reply.values, about: reply.about }) };
     });
     values = await import('../public/scripts/macro-values.js');
     values.onMacroValuesChanged(() => heard++);
@@ -50,7 +50,7 @@ describe('MacroValues', () => {
         expect(view.get('{{user}}')).toBeUndefined();
         view.read('{{user}}');
         await settle();
-        fetches[2].respond(['Me', '']);
+        fetches[2].respond(['Me']);
         await settle();
         expect(view.get('{{user}}')).toBe('Me');
 
@@ -87,8 +87,10 @@ describe('MacroValues', () => {
         expect(values.cachedPersonMacroSources()).toEqual(['{{user}}']);
         expect(sam.read('{{char}}')).toBeUndefined();
         await settle();
-        expect(fetches[0].body).toMatchObject({ avatar_url: 'Ada.png', persona: 'sam.png', macros: ['{{char}}', '{{charCreatorNotes}}'] });
-        fetches[0].respond(['Ada', '']);
+        expect(fetches[0].body).toMatchObject({ avatar_url: 'Ada.png', persona: 'sam.png', macros: ['{{char}}'] });
+        fetches[0].respond(['Ada'], { char: 'Notes.' });
+        await settle();
+        expect(sam.about('char')).toBe('Notes.');
         await settle();
         values.replaceMacroValues([{ ...ada, speaker: null, persona: 'sam.png', values: { '{{user}}': 'Samuel' } }]);
         expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual([undefined, 'Samuel']);
@@ -100,19 +102,19 @@ describe('MacroValues', () => {
         expect(view.read('{{char}}')).toBeUndefined();
         expect(view.read('{{user}}')).toBeUndefined();
         await settle();
-        expect(fetches.map(each => each.body.macros)).toEqual([['{{user}}', '{{persona}}', '{{char}}', '{{charCreatorNotes}}']]);
+        expect(fetches.map(each => each.body.macros)).toEqual([['{{user}}', '{{char}}']]);
         expect(fetches[0].body).toMatchObject({ avatar_url: 'Ada.png', at: 'n1', name2: 'Ada' });
         const version = view.version();
-        fetches[0].respond(['Me', '', 'Ada', '']);
+        fetches[0].respond(['Me', 'Ada'], { user: 'Me is tall.', char: '' });
         await settle();
-        expect([view.get('{{user}}'), view.get('{{char}}')]).toEqual(['Me', 'Ada']);
+        expect([view.get('{{user}}'), view.get('{{char}}'), view.about('user')]).toEqual(['Me', 'Ada', 'Me is tall.']);
         expect(view.version()).toBeGreaterThan(version);
         expect(heard).toBe(1);
     });
 
     test('replaces all cached values and drops missing ones', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{user}}': 'Me', '{{time}}': 'noon' } }]);
-        values.takeScopeMacroValues({ avatar_url: 'Bo.png' }, { '{{user}}': 'Me' });
+        values.takeScopeMacroValues({ avatar_url: 'Bo.png' }, { '{{user}}': 'Me' }, { user: 'About me.' });
         expect(values.cachedMacroSources()).toEqual([
             { avatar_url: 'Ada.png', speaker: null, sources: ['{{user}}'] },
             { avatar_url: 'Ada.png', speaker: 'Ada', sources: ['{{user}}', '{{time}}'] },
@@ -127,6 +129,7 @@ describe('MacroValues', () => {
         expect(speaker.version()).toBeGreaterThan(speakerWas);
         expect(speaker.get('{{user}}')).toBe('You');
         expect(other.get('{{user}}')).toBeUndefined();
+        expect(other.about('user')).toBeUndefined();
     });
 
     test('discards a response that predates a replace', async () => {
@@ -138,13 +141,13 @@ describe('MacroValues', () => {
         await settle();
         expect(heard).toBe(1);
         expect(view.version()).not.toBe(renderedWith);
-        fetches[0].respond(['Stale', '']);
+        fetches[0].respond(['Stale']);
         await settle();
         expect(view.get('{{user}}')).toBeUndefined();
         expect(view.read('{{user}}')).toBeUndefined();
         await settle();
         expect(fetches).toHaveLength(2);
-        fetches[1].respond(['Fresh', '']);
+        fetches[1].respond(['Fresh']);
         await settle();
         expect(view.get('{{user}}')).toBe('Fresh');
     });

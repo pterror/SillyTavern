@@ -1,20 +1,4 @@
 /**
- * @param {string} arg
- * @returns {boolean}
- */
-export function isTrueBoolean(arg) {
-    return ['on', 'true', '1'].includes(arg?.trim()?.toLowerCase());
-}
-
-/**
- * @param {string} arg
- * @returns {boolean}
- */
-export function isFalseBoolean(arg) {
-    return ['off', 'false', '0'].includes(arg?.trim()?.toLowerCase());
-}
-
-/**
  * @param {string} string
  * @returns {string}
  */

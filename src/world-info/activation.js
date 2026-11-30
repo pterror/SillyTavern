@@ -4,7 +4,7 @@ import { WorldInfoTimedEffects } from './timed-effects.js';
 import { filterByInclusionGroups } from './inclusion-groups.js';
 import { passesEntryFilters } from './entry-filters.js';
 import { getDecoratorActivation } from './decorators.js';
-import { substituteParams } from '../macro-substitution.js';
+import { substituteNames } from '../name-substitution.js';
 
 /**
  * @typedef {object} WIEntry
@@ -197,7 +197,7 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
                 continue;
             }
 
-            entry.content = substituteParams(entry.content, macroContext);
+            entry.content = substituteNames(entry.content, macroContext);
             newContent += `${entry.content}\n`;
 
             if (!entry.ignoreBudget) {

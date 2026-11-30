@@ -264,7 +264,7 @@ async function historyMacrosAsTheirWritersWroteThem() {
     await saveBranch(user.store, { avatar }, 'quill-chat', [
         { chat_metadata: {} },
         { name: 'Quill', is_user: false, mes: 'Welcome, {{user}}.', send_date: 1, extra: {} },
-        { name: 'Sam', is_user: true, persona: 'Sam.png', mes: 'I am {{user}}, I rolled {{roll:d20}}.', send_date: 2, extra: { fixed_macros: { '{{roll:d20}}': ['17'] } } },
+        { name: 'Sam', is_user: true, persona: 'Sam.png', mes: 'I am {{user}}, I rolled {{roll:d20}}.', send_date: 2, extra: {} },
         { name: 'Quill', is_user: false, mes: 'A model wrote {{user}} and {{char}}.', send_date: 3, extra: { api: 'openai', model: 'gpt-4o' } },
         { name: 'Quill', is_user: false, persona: 'Sam.png', mes: 'Edited for {{user}}.', send_date: 4, extra: { api: 'openai', model: 'gpt-4o', generated: [] } },
     ]);
@@ -273,7 +273,7 @@ async function historyMacrosAsTheirWritersWroteThem() {
     });
     const { chat } = await buildChatCompletionPrompt(input);
     const history = /** @type {{ role: string, content: string }[]} */ (chat).map(message => message.content);
-    for (const sent of ['Welcome, Tester.', 'I am Sam, I rolled 17.', 'A model wrote {{user}} and {{char}}.', 'Edited for Sam.', 'And Quill?']) {
+    for (const sent of ['Welcome, Tester.', 'I am Sam, I rolled {{roll:d20}}.', 'A model wrote {{user}} and {{char}}.', 'Edited for Sam.', 'And Quill?']) {
         assert.ok(history.includes(sent), `the prompt sends "${sent}": ${JSON.stringify(history)}`);
     }
     writeAllSettings(directories, buildSettingsFixture());
@@ -574,7 +574,7 @@ async function run() {
     }
 
     {
-        const mainLeafId = input.macroContext.chat[input.macroContext.chat.length - 1].node_id;
+        const mainLeafId = input.promptChat[input.promptChat.length - 1].node_id;
         const viaNodeId = await resolveChatCompletionGenerationInput(directories, {
             avatar, chatContext: await ctxOf({ avatar }, branchName), nodeId: mainLeafId,
         });
@@ -583,7 +583,7 @@ async function run() {
             delete extra.bookmark_link;
             return { ...m, extra };
         });
-        assert.deepEqual(withoutBookmarkLink(viaNodeId.macroContext.chat), withoutBookmarkLink(input.macroContext.chat), 'an explicit node_id resolves the exact same chat history as the equivalent explicit branch_name');
+        assert.deepEqual(withoutBookmarkLink(viaNodeId.promptChat), withoutBookmarkLink(input.promptChat), 'an explicit node_id resolves the exact same chat history as the equivalent explicit branch_name');
         assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId echoes back the given node_id');
         assert.equal(viaNodeId.chatResolutionAmbiguous, false);
 

@@ -57,7 +57,7 @@ import {
 
 import { readSecret, SECRET_KEYS } from '../secrets.js';
 import { createGenerationParameters } from '../../chat-completion-generation-data.js';
-import { substituteParams } from '../../macro-substitution.js';
+import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
 import { createLlamaCppPropsCheck } from '../../llamacpp-props.js';
 import { writeBack } from '../../token-count-store.js';
@@ -86,7 +86,6 @@ import { getCookieSecret } from '../../users.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
 import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
-import { pageContextOf } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
@@ -2413,7 +2412,7 @@ function chatCompletionConnection(settings, directories, macroContext, llamaCppP
     if (settings.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM) {
         return { directories };
     }
-    return { url: settings.custom_url, directories, customIncludeHeaders: substituteParams(settings.custom_include_headers, macroContext), llamaCppProps };
+    return { url: settings.custom_url, directories, customIncludeHeaders: substituteNames(settings.custom_include_headers, macroContext), llamaCppProps };
 }
 
 /**
@@ -2423,7 +2422,7 @@ function chatCompletionConnection(settings, directories, macroContext, llamaCppP
  * @param {import('../../settings-reads.js').SettingsContext} params.settingsContext
  * @param {string} params.type
  * @param {{ role: string, content: any }[]} params.messages
- * @param {import('../../macro-substitution.js').SubstituteParamsContext} params.macroContext
+ * @param {import('../../name-substitution.js').NameContext} params.macroContext
  * @param {string|null} [params.model] The model the prompt was built for; the settings' model when not given.
  * @param {number} [params.responseLength]
  * @param {string|null} [params.chatId]
@@ -2472,7 +2471,6 @@ export async function chatCompletionParameters(directories, {
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {object} [params.userMessageExtra]
  * @param {any[]} [params.clientToolSchemas]
  * @param {object} [params.jsonSchema]
@@ -2485,7 +2483,7 @@ export async function chatCompletionParameters(directories, {
  */
 export async function buildRawActionChatCompletionRequest(directories, {
     characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
     clientToolSchemas, stealthClientToolNames, jsonSchema = null, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -2528,7 +2526,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     const tokenCountRows = { counts: [], ids: [] };
     const orchestratorInput = await resolveChatCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, llamaCppProps, tokenCountRows,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, llamaCppProps, tokenCountRows,
         quietPrompt: quiet.quietPrompt, quietImage: quiet.quietImage, responseLength, dryRun, skipWorldInfoAndNote,
         macroExtras: {
             imageInlining: mediaInliningEnabled, videoInlining: mediaInliningEnabled, audioInlining: mediaInliningEnabled,
@@ -2576,7 +2574,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
         chatId: anchorNodeId, toolsPayload, jsonSchema, llamaCppProps, tokenCountRows, tokenizerOutcome: orchestratorInput.tokenizerOutcome,
     });
 
-    const anchorChat = orchestratorInput.macroContext.chat;
+    const anchorChat = orchestratorInput.promptChat;
     const anchorContent = anchorChat.length > 0 ? anchorChat[anchorChat.length - 1] : null;
 
     /** @returns {Promise<import('../../prompt-itemization.js').PromptItemization>} */
@@ -3117,7 +3115,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             setSessionHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
-            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote } = turn;
+            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote } = turn;
 
             const isToolResult = type === 'tool_result';
             if (isToolResult) {
@@ -3145,7 +3143,6 @@ export const generateChatCompletion = withGenerationStop(async function (request
                     type: isToolResult ? 'normal' : type, isImpersonate, isContinue, isSwipe,
                     userMessageText: isToolResult ? undefined : userMessageText,
                     userMessageExtra: isToolResult ? undefined : userMessageExtra,
-                    pageContext,
                     clientToolSchemas,
                     stealthClientToolNames,
                     jsonSchema,
@@ -3177,7 +3174,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             if (!skipPersistence) {
                 chat.session.actor();
                 pendingAssistantPersist = {
-                    chat, directories, pageContext: pageContextOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                    chat, directories, anchorNodeId: replyAnchorNodeId, name2: built.name2,
                     isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                     activations: built.activations,
                     sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

@@ -1,5 +1,14 @@
 import { actions, COUNTS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS } from './protocol.ts';
-import type { CardView, GreetingOp, Item, ListView, Target, TokenizerState, Authorship } from './protocol.ts';
+import type {
+    CardView,
+    GreetingOp,
+    Item,
+    ListView,
+    Target,
+    TokenizerState,
+    Authorship,
+    MacroValues,
+} from './protocol.ts';
 import { defineArea, patch } from '@st/server-ui';
 import type { ActionContext, ActionResult, ViewContext } from '@st/server-ui';
 
@@ -14,8 +23,8 @@ export type Swipe = {
     isUser: boolean;
     isSystem: boolean;
     date: string | number | null;
-    /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
-    macros?: Record<string, string | null>;
+    /** the values of the name macros it draws, with what the mentions among them say */
+    macros?: MacroValues;
     authorship?: Authorship | null;
 };
 

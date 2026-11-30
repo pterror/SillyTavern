@@ -1,7 +1,4 @@
-import { describe, expect, jest, test, beforeAll } from '@jest/globals';
-
-jest.unstable_mockModule('../public/scripts/autocomplete/MacroAutoCompleteHelper.js', () => ({ getMacroAutoCompleteAt: async () => null }));
-jest.unstable_mockModule('../public/scripts/autocomplete/MacroAutoComplete.js', () => ({ MACRO_AUTOCOMPLETE_MODE: { ALWAYS: 'always' }, shouldActivateMacroAutocomplete: () => false }));
+import { describe, expect, test, beforeAll } from '@jest/globals';
 
 /** @type {typeof import('../public/scripts/chat-text/suggest.js')} */
 let suggest;
@@ -39,7 +36,4 @@ describe('mention suggestions', () => {
         completions?.options[0].apply(view, 4, 6);
         expect(dispatched[0].changes).toEqual({ from: 3, to: 6, insert: '{{user}}' });
     });
-});
-
-describe('macro suggestions', () => {
 });

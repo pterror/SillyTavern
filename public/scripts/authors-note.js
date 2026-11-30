@@ -14,7 +14,6 @@ import { takeTextCounts } from './text-counts.js';
 import { selected_group } from './group-chats.js';
 import { getCharaFilename, delay } from './utils.js';
 import { t } from './i18n.js';
-import { macros, MacroCategory } from './macros/macro-system.js';
 
 askOnChatOpen('text_counts', () => ({}));
 
@@ -324,24 +323,5 @@ export function initAuthorsNote() {
     });
     $('#option_toggle_AN').on('click', onANMenuItemClick);
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
-
-    registerAuthorsNoteMacros();
 }
 
-function registerAuthorsNoteMacros() {
-    macros.register('authorsNote', {
-        category: MacroCategory.PROMPTS,
-        description: t`The contents of the Author's Note`,
-        handler: () => chat_metadata[metadata_keys.prompt] ?? '',
-    });
-    macros.register('charAuthorsNote', {
-        category: MacroCategory.PROMPTS,
-        description: t`The contents of the Character Author's Note`,
-        handler: () => getCurrentCharacter() ? (extension_settings.note.chara.find((e) => e.name === getCharaFilename())?.prompt ?? '') : '',
-    });
-    macros.register('defaultAuthorsNote', {
-        category: MacroCategory.PROMPTS,
-        description: t`The contents of the Default Author's Note`,
-        handler: () => extension_settings.note.default ?? '',
-    });
-}

@@ -372,7 +372,7 @@ const swipeOf = (entry, avatar = null) => ({
 function authorshipOf(entry) {
     const { persona } = messageScopeOf(entry);
     const authorship = macroAuthorshipOf(entry);
-    return persona === null && authorship === null ? null : { persona, generated: authorship?.generated ?? [], fixed: authorship?.fixed ?? [] };
+    return persona === null && authorship === null ? null : { persona, generated: authorship?.generated ?? [] };
 }
 
 /**
@@ -465,10 +465,10 @@ async function withMacroValues(context, target, listed) {
     }));
     if (!macroRequests.some(each => each.sources.length > 0)) return listed;
     const chat = await chatOfTab(context);
-    const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null, pageContext: undefined } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null, pageContext: undefined };
+    const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null };
     const key = (/** @type {{ speaker: string | null, persona?: string | null }} */ each) => JSON.stringify([each.speaker, each.persona ?? null]);
-    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, macroRequests)).map(each => [key(each), each.values]));
-    return { ...listed, swipes: listed.swipes.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? {} })) };
+    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, macroRequests)).map(each => [key(each), { values: each.values, ...(each.about ? { about: each.about } : {}) }]));
+    return { ...listed, swipes: listed.swipes.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? { values: {} } })) };
 }
 
 /** @type {import('@st/swipes/server').Ports} */

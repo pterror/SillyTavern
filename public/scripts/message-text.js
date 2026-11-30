@@ -5,7 +5,7 @@ import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
 import { MESSAGE_TEXT, REASONING_TEXT, renderedText, showText, stopText, textReader } from './chat-text/surface.js';
 import { cachedMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
-import { withFilledAbout } from './safe-macros.js';
+import { withFilledAbout } from './macro-pill.js';
 import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
 
 /**
@@ -19,7 +19,7 @@ import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
  * @property {() => import('./macro-values.js').MacroScope | null} chatScope the open chat's macros are filled in from:
  *   its character or group, and where it is read up to; none with no chat open
  * @property {(macroName: string, options: { name?: string }) => import('./macro-pill.js').MacroPerson | null} macroPerson
- * @property {(text: string) => string} substituteParams for settings that hold macros
+ * @property {(text: string) => string} substituteNames for settings that hold name macros
  * @property {string} systemName the name the app's own messages are from
  * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} loreMarks
  * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} chatLinks
@@ -68,7 +68,7 @@ function grammarOptions(dialogueQuotes) {
     return {
         dialogueQuotes,
         encodeTags: Boolean(settings.encode_tags),
-        escapeLines: escapes ? page.substituteParams(escapes).split(',').filter(Boolean) : [],
+        escapeLines: escapes ? page.substituteNames(escapes).split(',').filter(Boolean) : [],
         reasoningMarkers: [settings.reasoning?.prefix ?? '', settings.reasoning?.suffix ?? ''],
     };
 }
@@ -94,7 +94,7 @@ const messageMacroValues = message => chatMacroValues(speakerOf(message), typeof
  * @returns {import('./chat-text/macros.js').MacroValueSource} the values as a text being drawn reads them: one not known
  *   is asked for
  */
-const macroValueReader = values => ({ get: source => values.read(source) });
+const macroValueReader = values => ({ get: source => values.read(source), about: name => values.about(name) });
 
 /**
  * @param {MacroValues} values
@@ -122,7 +122,7 @@ function chatSetup(speaker, kind, values, loreIn = null, authorship = null) {
         key: JSON.stringify([kind, speaker, grammar, valuesKey(values), authorship]),
         grammar,
         html: MESSAGE_POLICY,
-        macro: macroValuePieces(valueReader, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, valueReader.get), page.t, authorshipLookup(authorship)),
+        macro: macroValuePieces(valueReader, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, valueReader.about), page.t, authorshipLookup(authorship)),
         macroValue: valueReader.get,
         authorship,
         ...(kind in STYLES_OF_KIND ? { styles: STYLES_OF_KIND[kind] } : {}),
@@ -132,7 +132,7 @@ function chatSetup(speaker, kind, values, loreIn = null, authorship = null) {
 }
 
 /** @type {import('./text-authorship.js').MacroAuthorship} a reasoning's: the model's, its macros drawn as written */
-const MODEL_TEXT = Object.freeze({ generated: [], fixed: [], allLiteral: /** @type {true} */ (true) });
+const MODEL_TEXT = Object.freeze({ generated: [], allLiteral: /** @type {true} */ (true) });
 
 /** @type {WeakMap<Element, ChatMessage>} */
 const displayedMessages = new WeakMap();
@@ -151,7 +151,7 @@ function streamedMacros(message, from) {
     const kept = macroAuthorshipOf(before);
     /** @type {[number, number][]} */
     const generated = [...(kept?.generated ?? []), [from, Infinity]];
-    return { generated, fixed: kept?.fixed ?? [] };
+    return { generated };
 }
 
 /**
@@ -363,7 +363,7 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
  */
 export function cardTextSetup(kind, { values, person, styleScope = '' }) {
     const valueReader = macroValueReader(values);
-    const macro = macroValuePieces(valueReader, name => withFilledAbout(person(name), name, valueReader.get), page.t);
+    const macro = macroValuePieces(valueReader, name => withFilledAbout(person(name), name, valueReader.about), page.t);
     const now = () => cardTextSetup(kind, { values, person, styleScope });
     const drawn = { macro, macroValue: valueReader.get, styles: MESSAGE_TEXT, now };
     if (kind === 'greeting') {

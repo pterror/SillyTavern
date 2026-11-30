@@ -1,9 +1,9 @@
-import { baseChatReplace, substituteParams } from './macro-substitution.js';
+import { baseChatReplace, substituteNames } from './name-substitution.js';
 import { wi_anchor_position } from './world-info/result-bucketing.js';
 
 /**
  * @param {string} examplesStr
- * @param {{ mainApi?: string, isInstruct?: boolean, exampleSeparator?: string, macroContext?: import('./macro-substitution.js').SubstituteParamsContext }} options
+ * @param {{ mainApi?: string, isInstruct?: boolean, exampleSeparator?: string, macroContext?: import('./name-substitution.js').NameContext }} options
  * @returns {string[]}
  */
 export function parseMesExamples(examplesStr, { mainApi, isInstruct = false, exampleSeparator = '', macroContext = {} } = {}) {
@@ -13,7 +13,7 @@ export function parseMesExamples(examplesStr, { mainApi, isInstruct = false, exa
     if (!examplesStr.startsWith('<START>')) {
         examplesStr = '<START>\n' + examplesStr.trim();
     }
-    const separatorBlock = exampleSeparator ? `${substituteParams(exampleSeparator, macroContext)}\n` : '';
+    const separatorBlock = exampleSeparator ? `${substituteNames(exampleSeparator, macroContext)}\n` : '';
     const blockHeading = mainApi === 'openai' || isInstruct ? '<START>\n' : separatorBlock;
     return examplesStr.split(/<START>/gi).slice(1).map(block => `${blockHeading}${block.trim()}\n`);
 }

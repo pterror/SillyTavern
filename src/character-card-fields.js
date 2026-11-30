@@ -1,8 +1,23 @@
 import { readCardContent } from './endpoints/characters.js';
 import { getGroupsByIds } from './endpoints/groups.js';
-import { baseChatReplace } from './macro-substitution.js';
+import { baseChatReplace } from './name-substitution.js';
 
-/** @typedef {import('./macro-substitution.js').CharacterCardFields} CharacterCardFields */
+/**
+ * @typedef {object} CharacterCardFields
+ * @property {string} [system]
+ * @property {string} [jailbreak]
+ * @property {string} [description]
+ * @property {string} [personality]
+ * @property {string} [scenario]
+ * @property {string} [persona]
+ * @property {string} [mesExamplesRaw]
+ * @property {string} [mesExamples]
+ * @property {string} [charVersion]
+ * @property {string} [charDepthPrompt]
+ * @property {string} [creatorNotes]
+ * @property {string} [firstMessage]
+ * @property {string[]} [alternateGreetings]
+ */
 
 const extension_prompt_roles = {
     SYSTEM: 0,
@@ -124,7 +139,7 @@ async function computeGroupCards(directories, group, characterAvatar, chatMetada
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} groupId
  * @param {string} characterAvatar
- * @param {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @param {import('./name-substitution.js').NameContext} [macroContext]
  * @returns {Promise<{text: string, depth: number, role: number}[]>}
  */
 export async function getGroupCharacterDepthPrompts(directories, groupId, characterAvatar, macroContext = {}) {
@@ -163,7 +178,7 @@ export async function getGroupCharacterDepthPrompts(directories, groupId, charac
  * @param {boolean} [options.preferCharacterJailbreak]
  * @param {string} [options.personaDescription]
  * @param {object} [options.chatMetadata]
- * @param {import('./macro-substitution.js').SubstituteParamsContext} [options.macroContext]
+ * @param {import('./name-substitution.js').NameContext} [options.macroContext]
  * @returns {Promise<CharacterCardFields & {charDepthPromptDepth: number, charDepthPromptRole: number}>}
  */
 export async function getCharacterCardFields(directories, options = {}) {

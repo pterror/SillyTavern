@@ -182,9 +182,9 @@ test.describe('top-layer floating elements', () => {
         await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
 
         await chatBox(page).click();
-        await page.keyboard.type('Hi {{cha');
+        await page.keyboard.type('Hi @');
         await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
-        await sweep('macro suggestions');
+        await sweep('mention suggestions');
         await page.keyboard.press('Escape');
 
         await page.locator('#rightNavDrawerIcon').click();

@@ -1,5 +1,5 @@
 import { getInstructStoppingSequences } from './instruct-template-format.js';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 
 const onlyUnique = (value, index, array) => array.indexOf(value) === index;
 
@@ -8,7 +8,7 @@ const onlyUnique = (value, index, array) => array.indexOf(value) === index;
  * @property {string} [customStoppingStringsRaw]
  * @property {boolean} [customStoppingStringsMacro]
  * @property {string[]} [ephemeralStoppingStrings]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  * @property {number} [limit]
  */
 
@@ -38,7 +38,7 @@ export function getCustomStoppingStrings({
             strings = strings.filter(s => typeof s === 'string' && s.length > 0);
 
             if (customStoppingStringsMacro) {
-                strings = strings.map(x => substituteParams(x, macroContext));
+                strings = strings.map(x => substituteNames(x, macroContext));
             }
 
             return strings;
@@ -75,7 +75,7 @@ export function getCustomStoppingStrings({
  * @property {string} [customStoppingStringsRaw]
  * @property {boolean} [customStoppingStringsMacro]
  * @property {string[]} [ephemeralStoppingStrings]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
 
 /**

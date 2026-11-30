@@ -4,7 +4,6 @@ import { getRequestHeaders } from './request-headers.js';
 import { attachNewPage } from './tab-session.js';
 import { translate } from './i18n.js';
 import { fixToastrForDialogs } from './popup.js';
-import { helpEntries } from './help-data.js';
 import { addLayer, drawerStackChanged, raiseDrawer } from './drawer-stack.js';
 import { recentHistoryOldPage } from './recent-history.js';
 
@@ -16,7 +15,6 @@ const helpOldPage = {
         raise();
         return { raise, close: () => { content.remove(); drawerStackChanged(); } };
     },
-    entries: helpEntries,
 };
 
 /**

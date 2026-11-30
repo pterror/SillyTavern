@@ -1,15 +1,14 @@
 import { storedForm } from './chat-engine.js';
 import { recordStored, sentUserMessageOf } from './stored-messages.js';
-import { readPageMacroContext } from './macro-context.js';
 import { authoredContent, authorshipRecordOf } from './message-authorship.js';
 
 /**
  * @param {Record<string, any> | null} message
- * @returns {Record<string, unknown>} who wrote its text and its varying macros' values, as its `extra` records them
+ * @returns {Record<string, unknown>} who wrote its text, as its `extra` records it
  */
 function authorshipExtra(message) {
     const extra = message?.extra ?? {};
-    return Object.fromEntries(['generated', 'fixed_macros'].filter(key => key in extra).map(key => [key, extra[key]]));
+    return 'generated' in extra ? { generated: extra.generated } : {};
 }
 
 /**
@@ -142,7 +141,7 @@ export function responseLengthOf(body) {
  * @param {import('express').Response} response
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {any} body
- * @returns {Promise<{ nodeId: string|null|undefined, userMessageText: string|undefined, userMessageExtra: object, userMessage: Record<string, any>|null, quiet: QuietPrompt, responseLength: number|undefined, pageContext: import('./macro-context.js').PageMacroContext, skipWorldInfoAndNote: boolean, forceName2: boolean }|null>}
+ * @returns {Promise<{ nodeId: string|null|undefined, userMessageText: string|undefined, userMessageExtra: object, userMessage: Record<string, any>|null, quiet: QuietPrompt, responseLength: number|undefined, skipWorldInfoAndNote: boolean, forceName2: boolean }|null>}
  */
 export async function generateTurnOf(response, chat, body) {
     const written = await applyPageWrites(response, chat, body, { waitForReply: true });
@@ -156,7 +155,6 @@ export async function generateTurnOf(response, chat, body) {
         userMessage: message,
         quiet: quietOf(body),
         responseLength: responseLengthOf(body),
-        pageContext: readPageMacroContext(body?.page_macro_context),
         skipWorldInfoAndNote: body?.skip_wian === true,
         forceName2: body?.force_name2 === true,
     };

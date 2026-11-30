@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import {
     PromptOverBudgetError, PromptPlacementError, childrenOf, collectSections, findNode, fitBudget, isActive,
-    outletMarker, place, registerProvider, renderChat, renderText,
+    place, registerProvider, renderChat, renderText,
 } from './model.js';
 
 const plain = (/** @type {any} */ section, /** @type {string} */ inner) => `${section.name ? `${section.name}: ` : ''}${inner}\n`;
@@ -102,11 +102,11 @@ test('rejects looping placements', () => {
 
 test('declares an outlet referenced in section text', () => {
     assert.equal(text([
-        { id: 'description', text: `A ranger. Outlet: ${outletMarker('spot')}.` },
+        { id: 'description', text: 'A ranger. Outlet: {{outlet::spot}}.' },
         { id: 'lore1', parent: 'outlet:spot', text: 'cold river' },
         { id: 'lore2', parent: 'outlet:spot', order: 1, text: 'old trees' },
     ]), 'A ranger. Outlet: cold river\nold trees.');
-    assert.equal(text([{ id: 'description', text: `Outlet: ${outletMarker('empty')}.` }]), 'Outlet: .');
+    assert.equal(text([{ id: 'description', text: 'Outlet: {{outlet::empty}}.' }]), 'Outlet: .');
 });
 
 test('merges a joining text section into the previous message', () => {

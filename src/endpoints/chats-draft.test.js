@@ -152,20 +152,19 @@ test('deletes a removed greeting\'s draft in the same write', async () => {
     assert.deepEqual((await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf('Two.'), avatar: 'Gia.png' }, ...over('', 'late') }, tab)).body, { ok: true, left: 'missing' });
 });
 
-test('returns a draft with its macro values', async () => {
+test('returns a draft with its name macros\' values', async () => {
     await writeCharacter('Mac.png', 'Mac', '');
     const tab = newSessionKey();
     await post('open', { avatar_url: 'Mac.png' }, tab);
     await post('draft', { avatar_url: 'Mac.png', owner: { root: true }, ...over('', 'Hi {{char}}, {{input}}') }, tab);
     const opened = await post('open', { avatar_url: 'Mac.png' }, tab);
     assert.deepEqual({ ...opened.body.draft, macro_values: undefined }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: undefined });
-    assert.equal(opened.body.draft.macro_values['{{char}}'], 'Mac');
-    assert.equal(opened.body.draft.macro_values['{{input}}'], null);
+    assert.deepEqual(opened.body.draft.macro_values, { values: { '{{char}}': 'Mac' }, about: { char: '' } });
     const macrosReply = await post('displayed-macros', { displayedMacros: { avatar_url: 'Mac.png', scopes: [{ avatar_url: 'Mac.png', speaker: null, sources: ['{{char}}', '{{user}}', '{{input}}'] }] } }, tab);
     const [person] = macrosReply.body.macro_values;
-    assert.deepEqual([person.avatar_url, person.speaker, person.values['{{char}}'], person.values['{{user}}'], person.values['{{input}}']], ['Mac.png', null, 'Mac', 'Tester', null], 'an answer that may change them carries the values of the macros the page holds, the person\'s with the box\'s');
-    await post('draft', { avatar_url: 'Mac.png', owner: { root: true }, ...over('Hi {{char}}, {{input}}', 'plain') }, tab);
-    assert.deepEqual((await post('open', { avatar_url: 'Mac.png' }, tab)).body.draft, { owner: { root: true }, text: 'plain' }, 'one with no macros comes with none');
+    assert.deepEqual([person.avatar_url, person.speaker, person.values['{{char}}'], person.values['{{user}}'], person.values['{{input}}']], ['Mac.png', null, 'Mac', 'Tester', null], 'an answer that may change them carries the values of the macros the page holds, the person\'s with the box\'s; anything but a name macro has none');
+    await post('draft', { avatar_url: 'Mac.png', owner: { root: true }, ...over('Hi {{char}}, {{input}}', 'plain {{input}}') }, tab);
+    assert.deepEqual((await post('open', { avatar_url: 'Mac.png' }, tab)).body.draft, { owner: { root: true }, text: 'plain {{input}}' }, 'one with no name macros comes with none');
 });
 
 test('keeps a separate draft for each swipe', async () => {

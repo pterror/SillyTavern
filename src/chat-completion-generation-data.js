@@ -1,5 +1,5 @@
 import { CHAT_COMPLETION_SOURCES, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, SILICONFLOW_ENDPOINT, MINIMAX_ENDPOINT } from './constants.js';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { computeLogitBias } from './endpoints/tokenizers.js';
 import { createStoredEncoder } from './token-count-store.js';
 
@@ -204,7 +204,7 @@ export async function createGenerationParameters(settings, model, type, messages
             ? createStoredEncoder({ directories, pending: tokenCountRows, llamaCppProps })
             : undefined;
         const connection = settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
-            ? { url: settings.custom_url, directories, customIncludeHeaders: substituteParams(settings.custom_include_headers, macroContext), llamaCppProps, storedEncoder }
+            ? { url: settings.custom_url, directories, customIncludeHeaders: substituteNames(settings.custom_include_headers, macroContext), llamaCppProps, storedEncoder }
             : { directories, storedEncoder };
         logit_bias = await computeLogitBias(biasPresetEntries, model, droppedBiasEntries, settings.chat_completion_source, connection);
     }
@@ -281,8 +281,8 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.stop = getStoppingStrings();
         if (type !== 'quiet' && !(type === 'continue' && settings.continue_prefill)) {
             generate_data.assistant_prefill = type === 'impersonate'
-                ? substituteParams(settings.assistant_impersonation, macroContext)
-                : substituteParams(settings.assistant_prefill, macroContext);
+                ? substituteNames(settings.assistant_impersonation, macroContext)
+                : substituteNames(settings.assistant_prefill, macroContext);
         }
     }
 
@@ -326,9 +326,9 @@ export async function createGenerationParameters(settings, model, type, messages
 
     if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
         generate_data.custom_url = settings.custom_url;
-        generate_data.custom_include_body = substituteParams(settings.custom_include_body, macroContext);
-        generate_data.custom_exclude_body = substituteParams(settings.custom_exclude_body, macroContext);
-        generate_data.custom_include_headers = substituteParams(settings.custom_include_headers, macroContext);
+        generate_data.custom_include_body = substituteNames(settings.custom_include_body, macroContext);
+        generate_data.custom_exclude_body = substituteNames(settings.custom_exclude_body, macroContext);
+        generate_data.custom_include_headers = substituteNames(settings.custom_include_headers, macroContext);
     }
 
     if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {

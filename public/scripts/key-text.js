@@ -1,6 +1,5 @@
 import { formatModifier } from '../live-editor-lib.js';
 import { t } from './i18n.js';
-import { watchKeys } from './new-ui-page.js';
 import { POPUP_TYPE, callGenericPopup } from './popup.js';
 
 /**
@@ -21,15 +20,6 @@ export function initKeyText() {
             onClose: () => { storage.append(settings); },
         });
     });
-
-    const macroFields = document.querySelector('label[for="stscript_autocomplete_showInAllMacroFields"]');
-    if (macroFields) {
-        watchKeys('suggestions.show', keys => {
-            macroFields.setAttribute('title', keys
-                ? t`Show macro autocomplete in all macro-enabled fields. When off, autocomplete only shows in expanded editors or when pressing ${keys}.`
-                : t`Show macro autocomplete in all macro-enabled fields. When off, autocomplete only shows in expanded editors.`);
-        });
-    }
 
     const modifier = formatModifier('$mod') ?? '';
     const holdOverlay = document.querySelector('label[for="hotkey_overlay"]');

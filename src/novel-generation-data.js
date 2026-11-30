@@ -254,7 +254,7 @@ export function getNovelMaxResponseTokens(novelDataTier) {
  * @property {number} tokenizerType
  * @property {EncodeTokensFn} encodeTokens
  * @property {string[]} [dropped]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
 
 /**

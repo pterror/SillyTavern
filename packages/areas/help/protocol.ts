@@ -4,7 +4,7 @@ import type { ActionSchemas } from '@st/protocol';
 export const PANEL_VIEW = 'help.panel';
 
 /** In the order the panel lists them. */
-export const TOPICS = ['overview', 'format', 'hotkeys', 'macros'] as const;
+export const TOPICS = ['overview', 'format', 'hotkeys'] as const;
 
 export type Topic = (typeof TOPICS)[number];
 

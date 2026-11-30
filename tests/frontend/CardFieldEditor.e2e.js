@@ -84,13 +84,13 @@ test.describe('card field editor', () => {
         }
     });
 
-    test('closes macro suggestions on Escape and keeps editing', async ({ page }) => {
+    test('closes mention suggestions on Escape and keeps editing', async ({ page }) => {
         await createAndOpen(page, { scenario: 'x' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
         await expect(page.locator('#charInfoTab_scenario .cm-editor')).toBeVisible();
         await page.keyboard.press('Control+End');
-        await page.keyboard.type(' {{cha');
+        await page.keyboard.type(' @');
         await expect(page.locator('#charInfoTab_scenario .cm-tooltip-autocomplete')).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(page.locator('#charInfoTab_scenario .cm-tooltip-autocomplete')).toHaveCount(0);
@@ -108,7 +108,7 @@ test.describe('card field editor', () => {
         await page.keyboard.press('Control+End');
         await page.keyboard.press('Backspace');
         await expect(page.locator('#scenario_pole')).toHaveValue('Meet ');
-        await page.keyboard.type('{{us');
+        await page.keyboard.type('@');
         await expect(editor.locator('.cm-tooltip-autocomplete')).toBeVisible();
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
         await expect.poll(async () => (await stored(page, avatar)).scenario).toBe('Meet {{char}}');
@@ -254,7 +254,7 @@ test.describe('card field editor', () => {
         await expect.poll(async () => (await stored(page, avatar)).scenario).toBe('Hello {{char}} there');
     });
 
-    test('shows a typed macro value after one server request', async ({ page }) => {
+    test('shows a typed name macro\'s value after one server request', async ({ page }) => {
         await createAndOpen(page, { scenario: 'Hello ' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
@@ -262,9 +262,11 @@ test.describe('card field editor', () => {
         await page.keyboard.press('Control+End');
         const macroRequests = [];
         page.on('request', request => { if (request.url().endsWith('/api/macros/values')) macroRequests.push(request.postDataJSON().macros); });
-        await page.keyboard.type('{{outlet::typed}}', { delay: 20 });
-        await expect(editor.locator('.macro-pill-empty[data-macro-name="outlet"]')).toHaveText('outlet · typed');
-        expect(macroRequests).toEqual([['{{outlet::typed}}']]);
+        await page.keyboard.type('{{ Char }} {{outlet::typed}}', { delay: 20 });
+        const name = await page.locator('#character_name_pole').inputValue();
+        await expect(editor.locator('.macro-pill[data-macro-name="Char"]')).toHaveText(name);
+        await expect(editor.locator('.macro-pill')).toHaveCount(1);
+        expect(macroRequests).toEqual([['{{ Char }}']]);
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 

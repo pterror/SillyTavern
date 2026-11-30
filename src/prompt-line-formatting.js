@@ -1,5 +1,4 @@
-import Handlebars from 'handlebars';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { formatInstructModeChat, formatInstructModePrompt } from './instruct-template-format.js';
 
 const system_message_types = {
@@ -8,33 +7,27 @@ const system_message_types = {
 
 export const IGNORE_SYMBOL = 'ignore';
 
+/** `{{bias "text"}}`, `{{bias 'text'}}` or `{{bias 12}}`: what the reply starts with */
+const BIAS = /\{\{~?\s*bias\s+(?:"((?:\\"|[^"])*)"|'((?:\\'|[^'])*)'|(-?\d+(?:\.\d+)?)(?=[\s~}]))[^{}]*\}\}/g;
+/** Any `{{bias …}}`, which sends nothing where it is written */
+const BIAS_MARKER = /\{\{~?\s*bias(?:\s[^{}]*|::[^{}]*)?\}\}/gi;
+
 /**
  * @param {string} message
- * @returns {string}
+ * @returns {string} what its `{{bias}}` markers say the reply starts with, each after a space; empty when it has none
  */
 export function extractMessageBias(message) {
-    if (!message) {
-        return '';
-    }
+    if (!message) return '';
+    const texts = [...message.matchAll(BIAS)].map(([, double, single, number]) => double?.replace(/\\"/g, '"') ?? single?.replace(/\\'/g, '\'') ?? number);
+    return texts.length ? ` ${texts.join(' ')}` : '';
+}
 
-    try {
-        const biasHandlebars = Handlebars.create();
-        const biasMatches = [];
-        biasHandlebars.registerHelper('bias', function (text) {
-            biasMatches.push(text);
-            return '';
-        });
-        const template = biasHandlebars.compile(message);
-        template({});
-
-        if (biasMatches && biasMatches.length > 0) {
-            return ` ${biasMatches.join(' ')}`;
-        }
-
-        return '';
-    } catch {
-        return '';
-    }
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+export function withoutBiasMarkers(text) {
+    return text.replace(BIAS_MARKER, '');
 }
 
 /**
@@ -44,7 +37,7 @@ export function extractMessageBias(message) {
  * @property {{is_user?: boolean, is_system?: boolean, mes?: string, extra?: {type?: string}}[]} [chat] the bias is read from the
  *   `{{bias}}` the last message by the user (or a narrator) wrote
  * @property {string} [userPromptBias]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
 
 /**
@@ -82,8 +75,8 @@ export function getBiasStrings({ textareaText, type, chat = [], userPromptBias =
     promptBias = messageBias || promptBias || userPromptBias || '';
     const isUserPromptBias = promptBias === userPromptBias;
 
-    messageBias = substituteParams(messageBias, macroContext);
-    promptBias = substituteParams(promptBias, macroContext);
+    messageBias = substituteNames(messageBias, macroContext);
+    promptBias = substituteNames(promptBias, macroContext);
 
     return { messageBias, promptBias, isUserPromptBias };
 }

@@ -18,16 +18,11 @@ async function openHelp(page, topic = '') {
 }
 
 const panel = page => page.locator('.helpLayer');
-test('opens Help registry entries by keyboard and focuses search on Ctrl+F', async ({ page }) => {
+test('focuses search on Ctrl+F and closes on Escape', async ({ page }) => {
     await testSetup.awaitST({ page });
     await awaitAppReady(page);
     await page.setViewportSize({ width: 1400, height: 900 });
-    await openHelp(page, 'macros');
-    await panel(page).getByRole('searchbox', { name: 'Search macros', exact: true }).fill('{{user}}');
-    const macro = panel(page).locator('button.macro-item').filter({ has: page.locator('code.macro-signature', { hasText: /^\{\{user\}\}$/ }) });
-    await macro.focus(); await macro.press('Space');
-    await expect(macro).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel(page).locator('.macro-details')).toContainText('Returns');
+    await openHelp(page, 'hotkeys');
     await page.keyboard.press('Control+f');
     await expect(panel(page).locator('.helpSearch')).toBeFocused();
     await page.keyboard.press('Escape');
@@ -62,9 +57,9 @@ test.describe('Help panel', () => {
         await button.click();
         await expect(nav).toBeVisible();
         await expect(page.locator('.helpLayer .helpSearch')).toBeVisible();
-        await page.locator('.helpLayer .helpTopic[data-topic="macros"]').click();
+        await page.locator('.helpLayer .helpTopic[data-topic="hotkeys"]').click();
         await expect(nav).toBeHidden();
-        await expect(page.locator('.helpLayer .macroBrowser')).toBeVisible();
+        await expect(page.locator('.helpLayer .hotkeyList')).toBeVisible();
     });
 
     test('closes on X and Escape', async ({ page }) => {

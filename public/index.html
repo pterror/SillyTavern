@@ -42,7 +42,6 @@
     <link rel="stylesheet" type="text/css" href="css/name-styles.css">
     <link rel="stylesheet" type="text/css" href="css/select2-overrides.css">
     <link rel="stylesheet" type="text/css" href="css/mobile-styles.css">
-    <link rel="stylesheet" type="text/css" href="css/macros.css">
     <link rel="stylesheet" type="text/css" href="css/user.css">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <!-- Scripts are loaded at the end of the body to improve page load speed -->
@@ -4029,99 +4028,6 @@
                                     </div>
 
 
-                                </div>
-                            </div>
-                            <div name="AutoCompleteToggle" class="inline-drawer wide100p flexFlowColumn">
-                                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Options for the various autocomplete input boxes.">
-                                    <b><span data-i18n="AutoComplete Settings">AutoComplete Settings</span></b>
-                                    <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                </div>
-                                <div class="inline-drawer-content">
-                                    <div class="flex1" title="When to show the autocomplete for slash commands and macros." data-i18n="[title]When to show the autocomplete for slash commands and macros.">
-                                        <label for="stscript_autocomplete_state">
-                                            <small data-i18n="Visibility">Visibility</small>
-                                        </label>
-                                        <select id="stscript_autocomplete_state">
-                                            <option value="0" data-i18n="Don't show">Don't show</option>
-                                            <option value="1" data-i18n="Input length > 1">Input length > 1</option>
-                                            <option value="2" data-i18n="Always show">Always show</option>
-                                        </select>
-                                    </div>
-                                    <label class="checkbox_label" for="stscript_autocomplete_autoHide">
-                                        <input id="stscript_autocomplete_autoHide" type="checkbox" />
-                                        <small data-i18n="Automatically hide details">
-                                            Automatically hide details
-                                        </small>
-                                    </label>
-                                    <label class="checkbox_label" for="stscript_autocomplete_showInAllMacroFields">
-                                        <input id="stscript_autocomplete_showInAllMacroFields" type="checkbox" />
-                                        <small data-i18n="Show in all macro fields">
-                                            Show in all macro fields
-                                        </small>
-                                    </label>
-                                    <div class="flex-container">
-                                        <div class="flex1" title="Determines how entries are found for autocomplete." data-i18n="[title]Determines how entries are found for autocomplete.">
-                                            <label for="stscript_matching">
-                                                <small data-i18n="Autocomplete Matching">Matching</small>
-                                            </label>
-                                            <select id="stscript_matching">
-                                                <option data-i18n="Starts with" value="strict">Starts with</option>
-                                                <option data-i18n="Includes" value="includes">Includes</option>
-                                                <option data-i18n="Fuzzy" value="fuzzy">Fuzzy</option>
-                                            </select>
-                                        </div>
-                                        <div class="flex1" title="Sets the style of the autocomplete." data-i18n="[title]Sets the style of the autocomplete.">
-                                            <label for="stscript_autocomplete_style">
-                                                <small data-i18n="Autocomplete Style">Style</small>
-                                            </label>
-                                            <div class="flex-container flexFlowRow alignItemsBaseline">
-                                                <select id="stscript_autocomplete_style">
-                                                    <option data-i18n="Follow Theme" value="theme">Follow Theme</option>
-                                                    <option data-i18n="Dark" value="dark">Dark</option>
-                                                    <option data-i18n="Light" value="light">Light</option>
-                                                </select>
-                                                <!-- <div class="menu_button fa-solid fa-pen-to-square" title="Customize colors"></div> -->
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div title="Determines which keys select an item from the AutoComplete suggestions">
-                                        <label>
-                                            <small data-i18n="Keyboard">Keyboard:</small>
-                                        </label>
-                                        <select id="stscript_autocomplete_select">
-                                            <option value="3" data-i18n="Select with Tab or Enter">Select with Tab or Enter</option>
-                                            <option value="1" data-i18n="Select with Tab">Select with Tab</option>
-                                            <option value="2" data-i18n="Select with Enter">Select with Enter</option>
-                                        </select>
-                                    </div>
-                                    <div class="flex-container flexFlowColumn gap0" title="Sets the font size of the autocomplete." data-i18n="[title]Sets the font size of the autocomplete.">
-                                        <label for="stscript_autocomplete_font_scale"><small>Font Scale</small></label>
-                                        <input class="neo-range-slider" type="range" id="stscript_autocomplete_font_scale" min="0.5" max="2" step="0.01">
-                                        <input class="neo-range-input" type="number" min="0.5" max="2" step="0.01" data-for="stscript_autocomplete_font_scale" id="stscript_autocomplete_font_scale_counter">
-                                    </div>
-                                    <div title="Sets the width of the autocomplete." data-i18n="[title]Sets the width of the autocomplete.">
-                                        <label for="stscript_autocomplete_width">
-                                            <small data-i18n="Autocomplete Width">Width</small>
-                                        </label>
-                                        <div class="doubleRangeContainer">
-                                            <div class="doubleRangeInputContainer">
-                                                <input type="range" id="stscript_autocomplete_width_left" min="0" max="2" step="1">
-                                                <datalist id="stscript_autocomplete_width_left_values">
-                                                    <option value="0" label="input" title="chat input box" data-i18n="[title]chat input box"></option>
-                                                    <option value="1" label="chat" title="entire chat width" data-i18n="[title]entire chat width"></option>
-                                                    <option value="2" label="full" title="full window width" data-i18n="[title]full window width"></option>
-                                                </datalist>
-                                            </div>
-                                            <div class="doubleRangeInputContainer">
-                                                <input type="range" id="stscript_autocomplete_width_right" min="0" max="2" step="1">
-                                                <datalist id="stscript_autocomplete_width_right_values">
-                                                    <option value="0" label="input" title="chat input box" data-i18n="[title]chat input box"></option>
-                                                    <option value="1" label="chat" title="entire chat width" data-i18n="[title]entire chat width"></option>
-                                                    <option value="2" label="full" title="full window width" data-i18n="[title]full window width"></option>
-                                                </datalist>
-                                            </div>
-                                        </div>
-                                    </div>
                                 </div>
                             </div>
                         </div>

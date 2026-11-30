@@ -1,4 +1,4 @@
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { names_behavior_types } from './instruct-template-format.js';
 import { parseExampleIntoIndividual } from './chat-completion-messages.js';
 
@@ -28,7 +28,7 @@ import { parseExampleIntoIndividual } from './chat-completion-messages.js';
  * @param {ExamplesContextSettings} [options.contextSettings]
  * @param {boolean} [options.isGroup]
  * @param {string[]} [options.groupBotNames]
- * @param {import('./macro-substitution.js').SubstituteParamsContext} [options.macroContext]
+ * @param {import('./name-substitution.js').NameContext} [options.macroContext]
  * @returns {string[][]} One list of formatted strings per example block kept.
  */
 export function formatInstructModeExampleBlocks(mesExamplesArray, name1, name2, {
@@ -38,7 +38,7 @@ export function formatInstructModeExampleBlocks(mesExamplesArray, name1, name2, 
     groupBotNames = [],
     macroContext = {},
 } = {}) {
-    const substitute = (text) => substituteParams(text, { ...macroContext, name1, name2 });
+    const substitute = (text) => substituteNames(text, { ...macroContext, name1, name2 });
 
     const blockHeading = contextSettings.example_separator ? `${substitute(contextSettings.example_separator)}\n` : '';
 

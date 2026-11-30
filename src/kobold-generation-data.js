@@ -1,5 +1,5 @@
 import { getStoppingStrings } from './stopping-strings.js';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 
 /**
  * @typedef {object} KoboldGenerationSettings
@@ -41,7 +41,7 @@ import { substituteParams } from './macro-substitution.js';
  * @property {KoboldGenerationFlags} [koboldFlags]
  * @property {string} [apiServer]
  * @property {import('./stopping-strings.js').GetStoppingStringsParams} [stoppingStringsParams]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
 
 /**
@@ -98,7 +98,7 @@ export function createKoboldGenerationData({
         mirostat_tau: (koboldFlags.can_use_mirostat || isHorde) ? koboldSettings.mirostat_tau : undefined,
         mirostat_eta: (koboldFlags.can_use_mirostat || isHorde) ? koboldSettings.mirostat_eta : undefined,
         use_default_badwordsids: (koboldFlags.can_use_default_badwordsids || isHorde) ? koboldSettings.use_default_badwordsids : undefined,
-        grammar: (koboldFlags.can_use_grammar || isHorde) ? substituteParams(koboldSettings.grammar, macroContext) : undefined,
+        grammar: (koboldFlags.can_use_grammar || isHorde) ? substituteNames(koboldSettings.grammar, macroContext) : undefined,
         grammar_retain_state: (koboldFlags.can_use_grammar && !!isContinue) ? true : undefined,
         sampler_seed: koboldSettings.seed >= 0 ? koboldSettings.seed : undefined,
         api_server: apiServer,

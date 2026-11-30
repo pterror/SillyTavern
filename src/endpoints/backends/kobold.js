@@ -20,7 +20,6 @@ import { readReasoningFormat, readReplyFinishSettings } from '../../reply-reason
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
-import { pageContextOf } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 export const router = express.Router();
@@ -38,7 +37,6 @@ export const router = express.Router();
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {object} [params.userMessageExtra]
  * @param {object} [params.macroExtras]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
@@ -48,7 +46,7 @@ export const router = express.Router();
  */
 export async function buildRawActionKoboldRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
     tokenizerOptions = {}, macroExtras = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -87,7 +85,7 @@ export async function buildRawActionKoboldRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'kobold', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength, macroExtras: { ...macroExtras, koboldFlags, isDryRun: dryRun },
     });
 
@@ -147,7 +145,7 @@ export async function koboldTokenizer(directories, { request, settingsContext, i
  * @param {import('express').Request} [params.request]
  * @param {import('../../settings-reads.js').SettingsContext} params.settingsContext
  * @param {string} params.prompt
- * @param {import('../../macro-substitution.js').SubstituteParamsContext} params.macroContext
+ * @param {import('../../name-substitution.js').NameContext} params.macroContext
  * @param {number} [params.responseLength]
  * @param {boolean} [params.isHorde]
  * @returns {Promise<{ params: Record<string, any>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows }>}
@@ -200,13 +198,13 @@ export const generateKobold = withGenerationStop(async function (request, respon
         setSessionHeaders(response_generate, chat.session);
         const turn = await generateTurnOf(response_generate, chat, request.body);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote, forceName2 } = turn;
+        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
 
         let built;
         try {
             built = await buildRawActionKoboldRequest(directories, {
                 request, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, responseLength, skipWorldInfoAndNote, forceName2,
+                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, skipWorldInfoAndNote, forceName2,
                 macroExtras: textCompletionQuietInput(quiet),
             });
         } catch (error) {
@@ -230,7 +228,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
         const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
         if (!skipPersistence) {
             pendingAssistantPersist = {
-                chat, pageContext: pageContextOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                chat, anchorNodeId: replyAnchorNodeId, name2: built.name2,
                 isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                 activations: built.activations,
                 sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

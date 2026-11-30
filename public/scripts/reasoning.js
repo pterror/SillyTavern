@@ -6,12 +6,11 @@ import { drawerStackChanged } from './drawer-stack.js';
 import {
     moment,
 } from '../lib.js';
-import { chatOpEdit, DEFAULT_SAVE_EDIT_TIMEOUT, saveSettingsDebounced, substituteParams, updateMessage, updateMessageBlock } from '../script.js';
+import { chatOpEdit, DEFAULT_SAVE_EDIT_TIMEOUT, saveSettingsDebounced, substituteNames, updateMessage, updateMessageBlock } from '../script.js';
 import { main_api } from './generation-params.js';
 import { chat } from './chat-state.js';
 import { event_types, eventSource } from './events.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
-import { macros, MacroCategory } from './macros/macro-system.js';
 import { getChatCompletionModel } from './chat-completion-settings.js';
 import { Popup } from './popup.js';
 import { autoSavesEdits, power_user, streamFadesIn } from './power-user.js';
@@ -589,9 +588,9 @@ export class PromptReasoning {
 
         this.counter++;
 
-        const prefix = substituteParams(power_user.reasoning.prefix || '');
-        const separator = substituteParams(power_user.reasoning.separator || '');
-        const suffix = substituteParams(power_user.reasoning.suffix || '');
+        const prefix = substituteNames(power_user.reasoning.prefix || '');
+        const separator = substituteNames(power_user.reasoning.separator || '');
+        const suffix = substituteNames(power_user.reasoning.suffix || '');
 
         // Combine parts with reasoning only
         if (isPrefix && !content) {
@@ -704,24 +703,6 @@ export function applyReasoningTemplate(name, current) {
     }
     power_user.reasoning.extensions = structuredClone(template.extensions ?? {});
     textSettingsChanged();
-}
-
-function registerReasoningMacros() {
-    macros.register('reasoningPrefix', {
-        category: MacroCategory.PROMPTS,
-        description: t`The prefix string used before reasoning blocks`,
-        handler: () => power_user.reasoning.prefix,
-    });
-    macros.register('reasoningSuffix', {
-        category: MacroCategory.PROMPTS,
-        description: t`The suffix string used after reasoning blocks`,
-        handler: () => power_user.reasoning.suffix,
-    });
-    macros.register('reasoningSeparator', {
-        category: MacroCategory.PROMPTS,
-        description: t`The separator between thinking content and response`,
-        handler: () => power_user.reasoning.separator,
-    });
 }
 
 function setReasoningEventHandlers() {
@@ -1016,9 +997,9 @@ export function formatReasoning(reasoning, content, template = null) {
         return { formatted: content, contentOnly: content };
     }
 
-    const prefix = substituteParams(template.prefix || '');
-    const suffix = substituteParams(template.suffix || '');
-    const separator = substituteParams(template.separator || '');
+    const prefix = substituteNames(template.prefix || '');
+    const suffix = substituteNames(template.suffix || '');
+    const separator = substituteNames(template.separator || '');
 
     const formatted = `${prefix}${reasoning}${suffix}${separator}${content}`;
 
@@ -1057,6 +1038,5 @@ export async function loadReasoningTemplates(data) {
 export function initReasoning() {
     loadReasoningSettings();
     setReasoningEventHandlers();
-    registerReasoningMacros();
     registerReasoningAppEvents();
 }

@@ -9,7 +9,7 @@ const { PromptOverBudgetError } = await import('./model.js');
 const { buildChatCompletionMessages, buildChatCompletionMessageExamples } = await import('../chat-completion-messages.js');
 const { exampleBlocks } = await import('../example-blocks.js');
 const { resolveAuthorsNote } = await import('../authors-note.js');
-const { substituteParams } = await import('../macro-substitution.js');
+const { substituteNames } = await import('../name-substitution.js');
 const { filledChat } = await import('../message-scope.js');
 const { promptsWithDefaults, promptOrdersWithDefault } = await import('../../public/scripts/prompt-manager-defaults.js');
 
@@ -42,7 +42,7 @@ const defaultOrder = () => structuredClone(promptOrdersWithDefault(undefined, ch
 function input(c) {
     const type = c.type ?? 'normal';
     const isGroup = Boolean(c.isGroup);
-    const macroContext = { name1: 'User', name2: 'Aria', isGroup, groupMembers: c.groupMemberNames, characterCard: { description: 'Aria is a ranger.', personality: 'brave', scenario: 'Dawn.' } };
+    const macroContext = { name1: 'User', name2: 'Aria', isGroup, groupMembers: c.groupMemberNames };
     const promptChat = c.chat ?? chat;
     const chatForMessages = filledChat(promptChat, macroContext, {}, 'Aria');
     const namesBehavior = c.namesBehavior ?? 0;
@@ -51,7 +51,7 @@ function input(c) {
         injections: c.page ?? {},
         authorsNote: resolveAuthorsNote({ chatMetadata, noteSettings: {}, chat: promptChat, avatar: 'a.png', hasCharacterOrGroup: true }),
         anBefore: c.lore ? lore.anBefore : [], anAfter: c.lore ? lore.anAfter : [], worldInfoDepth: c.lore ? lore.depth : [],
-        characterDepthPrompt: { text: '', depth: 4, role: 0 }, substitute: text => substituteParams(text, macroContext),
+        characterDepthPrompt: { text: '', depth: 4, role: 0 }, substitute: text => substituteNames(text, macroContext),
     });
     return {
         charDescription: 'Aria is a ranger.', charPersonality: 'brave', scenario: 'Dawn.',
@@ -65,7 +65,7 @@ function input(c) {
         ),
         groupMemberNames: c.groupMemberNames ?? [],
         tokenHandler: new TokenHandler(async (m) => JSON.stringify(m).length), maxContext: c.maxContext ?? 100000, maxTokens: 300,
-        squashSystemMessages: Boolean(c.squash), scenarioFormat: '{{scenario}}', personalityFormat: '{{personality}}',
+        squashSystemMessages: Boolean(c.squash),
         groupNudgePrompt: '[Write the next reply only as {{char}}.]', impersonationPrompt: '',
         prompts: c.prompts ?? defaultPrompts(), promptOrder: defaultOrder(), characterId, macroContext,
         mainApi: 'openai', settings: c.settings ?? { chat_completion_source: 'openai' }, model: 'gpt',

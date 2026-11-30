@@ -30,18 +30,20 @@ export type Item = {
     card: CardGreetingRef | null;
     /** the open chat's opening that is this greeting, by its node id (null for a card greeting no stored opening holds); null when the chat offers none */
     inChat: { nodeId: string | null } | null;
-    /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
-    macros: Record<string, string | null> | null;
+    /** the values of the name macros it draws, by each macro's source, with what the mentions among them say */
+    macros: MacroValues | null;
     /** who wrote it, as its macros are drawn; none for a text whose macros are all drawn from the list's scope */
     authorship: Authorship | null;
 };
 
+/** name macros' values, by each macro's source, with what the mentions of the persona and the character say */
+export type MacroValues = { values: Record<string, string | null>; about?: { user?: string; char?: string } };
+
 /**
- * the persona its macros are filled in with (null for the chat's now); the ranges `[from, to)` of its text a model
- * wrote, whose macros are drawn as written; and where each macro whose value was chosen when it was stored starts, with
- * that value
+ * the persona its name macros are filled in with (null for the chat's now) and the ranges `[from, to)` of its text a
+ * model wrote, whose name macros are drawn as written
  */
-export type Authorship = { persona: string | null; generated: [number, number][]; fixed: [number, string][] };
+export type Authorship = { persona: string | null; generated: [number, number][] };
 
 /** a card greeting by its character and id, with its text's hash as the card's operations take it, at `position` of its card */
 export type CardGreetingRef = { avatar: string; id: number; position: number; hash: number };

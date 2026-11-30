@@ -9,15 +9,11 @@ import { useUi } from '@st/page/context';
 import { PANEL_VIEW, TOPICS } from '../protocol.ts';
 import type { PanelView, Topic } from '../protocol.ts';
 import { Formatting, Overview, TITLES, said, overviewLines, formattingLines, matchingLines } from './content.tsx';
-import { Entries, matchingEntries } from './Entries.tsx';
-import type { HelpEntry } from './Entries.tsx';
 import type { T } from './content.tsx';
 
 export type OldPage = {
     /** Attaches the already rendered layer to the old page's drawer stack. */
     layer(content: HTMLElement): { raise(): void; close(): void };
-    /** Plain macro registry data; Solid renders and filters it. */
-    entries(): Promise<HelpEntry[]>;
 };
 
 type Open = Extract<PanelView, { open: true }>;
@@ -114,32 +110,7 @@ function HotkeyList(props: { query: string }) {
     );
 }
 
-/** The macros, asked for on first read: undefined until they arrive, null if they couldn't be loaded. */
-type Catalogue = Accessor<HelpEntry[] | null | undefined>;
-function createCatalogue(old: OldPage): Catalogue {
-    const [rows, setRows] = createSignal<HelpEntry[] | null>();
-    let requested = false;
-    let alive = true;
-    onCleanup(() => {
-        alive = false;
-    });
-    return () => {
-        if (!requested) {
-            requested = true;
-            void old
-                .entries()
-                .then((helpRows) => {
-                    if (alive) setRows(helpRows);
-                })
-                .catch(() => {
-                    if (alive) setRows(null);
-                });
-        }
-        return rows();
-    };
-}
-
-type Found = { topic: Topic; element: JSX.Element; count: Accessor<number | null> };
+type Found = { topic: Topic; element: JSX.Element; count: Accessor<number> };
 
 /** A topic in the side menu; `count` while searching: how many of its lines match. */
 type Listed = { topic: Topic; count?: number };
@@ -148,7 +119,6 @@ const EVERY_TOPIC: Listed[] = TOPICS.map((topic) => ({ topic }));
 
 function Panel(props: Handlers & { view: Accessor<Open> }) {
     const { client, commands, focusActions, t } = useUi();
-    const catalogue = createCatalogue(props.old);
     const [navOpen, setNavOpen] = createSignal(false);
     // The page's own: a search filters what the panel holds, asking the server nothing.
     const [typed, setTyped] = createSignal('');
@@ -177,14 +147,11 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
         },
     );
 
-    const found = createMemo(() => (searching() ? search(t, query, catalogue, show) : null));
-    const settled = () => found()?.every((f) => f.count() !== null) === true;
-    const matched = () => (found() ?? []).filter((f) => (f.count() ?? 0) > 0);
-    const listed = createMemo<Listed[]>((before) => {
-        if (!searching()) return EVERY_TOPIC;
-        if (!settled()) return before ?? EVERY_TOPIC;
-        return matched().map((f) => ({ topic: f.topic, count: f.count() ?? 0 }));
-    });
+    const found = createMemo(() => (searching() ? search(t, query, show) : null));
+    const matched = () => (found() ?? []).filter((f) => f.count() > 0);
+    const listed = createMemo<Listed[]>(() =>
+        searching() ? matched().map((f) => ({ topic: f.topic, count: f.count() })) : EVERY_TOPIC,
+    );
 
     const pick = (next: Topic) => {
         setNavOpen(false);
@@ -248,14 +215,14 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
                         when={found()}
                         fallback={
                             <Show when={topic()} keyed>
-                                {(openTopic) => <TopicSection topic={openTopic} catalogue={catalogue} onTopic={show} />}
+                                {(openTopic) => <TopicSection topic={openTopic} onTopic={show} />}
                             </Show>
                         }
                     >
                         {(results) => (
                             <div>
                                 {results().map((f) => f.element)}
-                                <Show when={settled() && matched().length === 0}>
+                                <Show when={matched().length === 0}>
                                     <div class="helpNoResults">{t('No results.')}</div>
                                 </Show>
                             </div>
@@ -311,7 +278,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
     );
 }
 
-function TopicSection(props: { topic: Topic; catalogue: Catalogue; onTopic: (topic: Topic) => void }) {
+function TopicSection(props: { topic: Topic; onTopic: (topic: Topic) => void }) {
     const { t } = useUi();
     return (
         <div class="helpSection" data-topic={props.topic}>
@@ -325,23 +292,15 @@ function TopicSection(props: { topic: Topic; catalogue: Catalogue; onTopic: (top
                 <Match when={props.topic === 'hotkeys'}>
                     <HotkeyList query="" />
                 </Match>
-                <Match when={props.topic === 'macros'}>
-                    <Show
-                        when={props.catalogue()}
-                        fallback={props.catalogue() === null ? t('Couldn’t load this topic.') : t('Loading…')}
-                    >
-                        {(rows) => <Entries rows={rows()} />}
-                    </Show>
-                </Match>
             </Switch>
         </div>
     );
 }
 
-/** Every topic's part matching the query, each with how many of its lines match: null until known. */
-function search(t: T, query: Accessor<string>, catalogue: Catalogue, onTopic: (topic: Topic) => void): Found[] {
-    const section = (topic: Topic, count: Accessor<number | null>, body: () => JSX.Element) => (
-        <div class="helpSection" data-topic={topic} hidden={(count() ?? 0) === 0}>
+/** Every topic's part matching the query, each with how many of its lines match. */
+function search(t: T, query: Accessor<string>, onTopic: (topic: Topic) => void): Found[] {
+    const section = (topic: Topic, count: Accessor<number>, body: () => JSX.Element) => (
+        <div class="helpSection" data-topic={topic} hidden={count() === 0}>
             <h3 class="helpSectionTitle">{said(t, TITLES[topic])}</h3>
             {body()}
         </div>
@@ -361,22 +320,8 @@ function search(t: T, query: Accessor<string>, catalogue: Catalogue, onTopic: (t
                 )),
             };
         }
-        if (topic === 'hotkeys') {
-            const commands = registeredCommands();
-            const count = () =>
-                hotkeysMatching(commands(), query()).reduce((sum, group) => sum + group.hotkeys.length, 0);
-            return { topic, count, element: section(topic, count, () => <HotkeyList query={query()} />) };
-        }
-        const count = createMemo(() => {
-            const rows = catalogue();
-            return rows === undefined ? null : rows === null ? 0 : matchingEntries(rows, query()).length;
-        });
-        return {
-            topic,
-            count,
-            element: section(topic, count, () => (
-                <Show when={catalogue()}>{(rows) => <Entries rows={rows()} query={query()} />}</Show>
-            )),
-        };
+        const commands = registeredCommands();
+        const count = () => hotkeysMatching(commands(), query()).reduce((sum, group) => sum + group.hotkeys.length, 0);
+        return { topic, count, element: section(topic, count, () => <HotkeyList query={query()} />) };
     });
 }

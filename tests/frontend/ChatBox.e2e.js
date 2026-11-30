@@ -61,11 +61,6 @@ function boxText(page) {
     return page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText());
 }
 
-/** @param {import('@playwright/test').Page} page */
-async function emptyBox(page) {
-    await page.evaluate(async () => (await import('/scripts/chat-box.js')).writeChatBox(''));
-}
-
 test.describe('chat box', () => {
     test('holds the typed text with a placeholder when empty', async ({ page }) => {
         await testSetup.awaitST({ page });
@@ -234,14 +229,10 @@ test.describe('chat box', () => {
         });
     });
 
-    test('suggests macros and mentions', async ({ page }) => {
+    test('suggests mentions', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
-        await page.keyboard.type('hi {{us');
-        await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await emptyBox(page);
         await page.keyboard.type('hi @');
         await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
         await page.keyboard.press('Escape');

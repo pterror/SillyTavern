@@ -10,10 +10,9 @@ import { buildRawActionKoboldRequest, generateKobold, koboldRawParameters } from
 import { handleGenerationResume } from './backends/llamacpp-compact-stream.js';
 import { buildRawActionNovelRequest, generateNovel, novelRawRequest } from './novelai.js';
 import { generateHorde, hordeJobOf } from './horde.js';
-import { previewContext } from './macros.js';
+import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext } from '../chat-request.js';
-import { readPageMacroContext } from '../macro-context.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
 
@@ -117,7 +116,6 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
             request, characterAvatar: avatar ?? undefined, groupId: groupId ?? undefined, chat,
             nodeId: typeof body.node_id === 'string' && body.node_id !== '' ? body.node_id : null,
             type, isImpersonate: type === 'impersonate', isContinue: type === 'continue', isSwipe: type === 'swipe' || type === 'regenerate',
-            pageContext: readPageMacroContext(body.page_macro_context),
             dryRun: true,
         });
         const itemization = await built.itemize();
@@ -148,7 +146,7 @@ router.post('/store/:id', async function (request, response) {
 
 /**
  * The request each kind of connection is sent a reply to given text with.
- * @type {Record<keyof typeof GENERATORS, (directories: import('../users.js').UserDirectoryList, params: { request: import('express').Request, settingsContext: import('../settings-reads.js').SettingsContext, prompt: any, macroContext: import('../macro-substitution.js').SubstituteParamsContext, responseLength: number|undefined, jsonSchema: object|null }) => Promise<{ body: Record<string, any>, tokenCountRows: import('../token-count-store.js').PendingTokenRows }>>}
+ * @type {Record<keyof typeof GENERATORS, (directories: import('../users.js').UserDirectoryList, params: { request: import('express').Request, settingsContext: import('../settings-reads.js').SettingsContext, prompt: any, macroContext: import('../name-substitution.js').NameContext, responseLength: number|undefined, jsonSchema: object|null }) => Promise<{ body: Record<string, any>, tokenCountRows: import('../token-count-store.js').PendingTokenRows }>>}
  */
 const RAW_REQUESTS = Object.freeze({
     openai: async (directories, { settingsContext, prompt, macroContext, responseLength, jsonSchema }) => {
@@ -176,7 +174,7 @@ router.post('/raw', applyCarriedSettings, async function (request, response) {
     const directories = request.user.directories;
     try {
         const settingsContext = await settingsContextOf(directories, { avatar, groupId, request });
-        const macroContext = await previewContext(request, { avatar_url: avatar ?? undefined, group_id: groupId ?? undefined, page_macro_context: body.page_macro_context }, { withChat: false });
+        const { names: macroContext } = await previewNames(request, { avatar_url: avatar ?? undefined, group_id: groupId ?? undefined }, { withChat: false });
         const { power_user: powerUser = {} } = readSettingsFor(directories, settingsContext, ['power_user']);
         const prompt = rawPrompt(api, {
             prompt: typeof body.prompt === 'string' || Array.isArray(body.prompt) ? body.prompt : '',
