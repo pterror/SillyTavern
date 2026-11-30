@@ -68,7 +68,6 @@ function everything() {
         attachments: [{ url: '/f.txt', size: 1, name: 'f.txt', created: 1 }],
         character_attachments: { 'Bob.png': [{ url: '/g.txt', size: 2, name: 'g.txt', created: 2 }] },
         disabled_attachments: ['/f.txt'],
-        quickReplyV2: { isEnabled: true, isCombined: false, isPopout: false, showPopoutButton: true, config: { setList: [{ set: 'Default', isVisible: true }] }, characterConfigs: { 'Bob.png': { setList: [{ set: 'Default', isVisible: false }] } } },
     });
     settings.extension_settings.caption = { ...settings.extension_settings.caption, source: 'multimodal', multimodal_api: 'anthropic' };
     settings.extension_settings.tts = { ...settings.extension_settings.tts, currentProvider: 'System' };
@@ -196,7 +195,7 @@ test('stores bundle files with the model', async () => {
         novelAI_Settings: path.join(CONTENT, 'presets/novel'), koboldAI_Settings: path.join(CONTENT, 'presets/kobold'),
         instruct: path.join(CONTENT, 'presets/instruct'), context: path.join(CONTENT, 'presets/context'),
         sysprompt: path.join(CONTENT, 'presets/sysprompt'), reasoning: path.join(CONTENT, 'presets/reasoning'),
-        themes: path.join(CONTENT, 'themes'), quickreplies: path.join(CONTENT, 'presets/quick-replies'),
+        themes: path.join(CONTENT, 'themes'),
     });
     const newKey = keys();
     const model = importUpstream(everything(), { bundles, newKey });

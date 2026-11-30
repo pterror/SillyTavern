@@ -192,9 +192,7 @@ async function open(directories, handle) {
     /** @type {import('./settings-model/entity-draft.js').EntityDraft[]} */
     const arrived = [];
     for (const group of Object.keys(BUNDLE_FOLDERS)) {
-        for (const listed of listBundleFiles(directories, group, { skipped: () => {} })) {
-            const name = group === 'quickReplies' && typeof listed.file?.name === 'string' ? listed.file.name : listed.name;
-            const file = listed.file;
+        for (const { name, file } of listBundleFiles(directories, group, { skipped: () => {} })) {
             const entity = bundleEntityOf(group, name);
             if (!entity || await readDraft(lib, entity.type, entity.key)) continue;
             const made = bundleDraftOf(group, name, file, [...userConnections(model), ...arrived.filter(d => d.type === TYPE.connection)], newKey);

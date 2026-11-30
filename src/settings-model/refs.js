@@ -7,12 +7,11 @@ export const PART_LISTS = Object.freeze({
         [PRESET_PART_LISTS.bias]: TYPE.biasEntry, [PRESET_PART_LISTS.prompts]: TYPE.chatPrompt, [PRESET_PART_LISTS.orders]: TYPE.chatPromptOrder,
     }),
     [TYPE.biasList]: Object.freeze({ 0: TYPE.biasEntry }),
-    [TYPE.quickReplySet]: Object.freeze({ 0: TYPE.quickReply }),
 });
 
+// Stored list numbers of a user row; a retired number (4, 5) may still be stored, so numbers are never reused.
 export const USER_LISTS = Object.freeze({
-    regexScripts: 0, regexPresets: 1, proxies: 2, dataBank: 3, quickReplySets: 4, quickReplyHidden: 5,
-    characters: 6, groups: 7,
+    regexScripts: 0, regexPresets: 1, proxies: 2, dataBank: 3, characters: 6, groups: 7,
 });
 
 export const BUNDLE_TYPES = Object.freeze({
@@ -47,9 +46,8 @@ export const REF_ARRAYS = Object.freeze({
 export const REF_LISTS = Object.freeze({
     [TYPE.user]: Object.freeze({
         [USER_LISTS.regexScripts]: TYPE.regexScript, [USER_LISTS.regexPresets]: TYPE.regexPreset, [USER_LISTS.proxies]: TYPE.proxy,
-        [USER_LISTS.dataBank]: TYPE.dataBankFile, [USER_LISTS.quickReplySets]: TYPE.quickReplySet, [USER_LISTS.quickReplyHidden]: TYPE.quickReplySet,
+        [USER_LISTS.dataBank]: TYPE.dataBankFile,
         [USER_LISTS.characters]: TYPE.character, [USER_LISTS.groups]: TYPE.group,
     }),
     [TYPE.regexPreset]: Object.freeze({ 0: TYPE.regexScript, 1: TYPE.regexScript, 2: TYPE.regexScript }),
-    [TYPE.quickReply]: Object.freeze({ 0: TYPE.quickReplySet, 1: TYPE.quickReplySet }),
 });

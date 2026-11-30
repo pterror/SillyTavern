@@ -146,7 +146,6 @@ test('round-trips a settings file using every catalog', () => {
         attachments: [{ url: '/f.txt', size: 1, name: 'f.txt', created: 1 }],
         character_attachments: { 'Bob.png': [{ url: '/g.txt', size: 2, name: 'g.txt', created: 2 }] },
         disabled_attachments: ['/f.txt'],
-        quickReplyV2: { isEnabled: true, isCombined: false, isPopout: false, showPopoutButton: true, config: { setList: [{ set: 'Default', isVisible: true }] }, characterConfigs: {} },
     });
     settings.extension_settings.caption = { ...settings.extension_settings.caption, source: 'multimodal', multimodal_api: 'anthropic' };
     settings.extension_settings.tts = { ...settings.extension_settings.tts, currentProvider: 'System' };

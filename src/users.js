@@ -90,7 +90,6 @@ const STORAGE_KEYS = {
  * @property {string} themes - The directory where the themes are stored
  * @property {string} instruct - The directory where the instruct templates is stored
  * @property {string} context - The directory where the context templates is stored
- * @property {string} quickreplies - The directory where the quick replies are stored
  * @property {string} assets - The directory where the assets are stored
  * @property {string} comfyWorkflows - The directory where the ComfyUI workflows are stored
  * @property {string} files - The directory where the uploaded files are stored
@@ -303,11 +302,6 @@ export async function migrateUserData() {
         {
             old: path.join(publicDirectory, 'OpenAI Settings'),
             new: userDirectories.openAI_Settings,
-            file: false,
-        },
-        {
-            old: path.join(publicDirectory, 'QuickReplies'),
-            new: userDirectories.quickreplies,
             file: false,
         },
         {
