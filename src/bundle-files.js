@@ -14,7 +14,6 @@ export const BUNDLE_FOLDERS = Object.freeze({
     'template.sysprompt': 'sysprompt',
     'template.reasoning': 'reasoning',
     'theme': 'themes',
-    'quickReplies': 'quickreplies',
 });
 
 const EXTENSION = '.json';

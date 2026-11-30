@@ -4,7 +4,6 @@ import { CONNECTION_REF, PRESET_APIS, presetFromUpstream, presetToUpstream } fro
 import { chatConnectionsFromUpstream, chatConnectionsToUpstream } from './connections.js';
 import { TEMPLATE_KINDS, templateFromUpstream, templateToUpstream } from './templates.js';
 import { themeFromUpstream, themeToUpstream } from './themes.js';
-import { quickReplySetFromUpstream, quickReplySetToUpstream } from './quick-replies.js';
 import { readDraft } from './model-store.js';
 import { userConnections } from './settings-compat.js';
 
@@ -64,10 +63,6 @@ export function bundleDraftOf(group, name, file, connections, newKey) {
         return TEMPLATE_KINDS.includes(kind) ? { drafts: [templateFromUpstream(kind, name, file)], warnings: [] } : undefined;
     }
     if (group === 'theme') return { drafts: [themeFromUpstream(name, file)], warnings: [] };
-    if (group === 'quickReplies') {
-        const set = quickReplySetFromUpstream(name, file);
-        return { drafts: [set.set], warnings: set.warnings };
-    }
     return undefined;
 }
 
@@ -80,7 +75,6 @@ export function bundleEntityOf(group, name) {
     if (group.startsWith('preset.')) return { type: TYPE.samplerPreset, key: `${group.slice('preset.'.length)}:${name}` };
     if (group.startsWith('template.')) return { type: TYPE.template, key: `${group.slice('template.'.length)}:${name}` };
     if (group === 'theme') return { type: TYPE.theme, key: name };
-    if (group === 'quickReplies') return { type: TYPE.quickReplySet, key: name };
     return undefined;
 }
 
@@ -110,11 +104,6 @@ export function bundleDraftsFromFiles(directories, connections, newKey) {
         for (const { name, file } of listBundleFiles(directories, `template.${kind}`, { skipped })) bundles.push(templateFromUpstream(kind, name, file));
     }
     for (const { name, file } of listBundleFiles(directories, 'theme', { skipped })) bundles.push(themeFromUpstream(name, file));
-    for (const { name, file } of listBundleFiles(directories, 'quickReplies', { skipped })) {
-        const set = quickReplySetFromUpstream(String(file?.name ?? name), file);
-        warnings.push(...set.warnings);
-        bundles.push(set.set);
-    }
     return { bundles, connections: made, warnings };
 }
 
@@ -141,10 +130,6 @@ export async function bundleFileFromStore(lib, group, name, connections) {
     if (group === 'theme') {
         const theme = await readDraft(lib, TYPE.theme, name);
         return theme ? themeToUpstream(theme) : undefined;
-    }
-    if (group === 'quickReplies') {
-        const set = await readDraft(lib, TYPE.quickReplySet, name);
-        return set ? quickReplySetToUpstream(set) : undefined;
     }
     return undefined;
 }

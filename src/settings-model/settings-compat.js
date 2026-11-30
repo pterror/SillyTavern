@@ -14,7 +14,6 @@ import { profileToUpstream, profilesFromUpstream, proxiesFromUpstream, proxiesTo
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream, globalVariablesFromUpstream, globalVariablesToUpstream } from './user-data.js';
-import { setListFromUpstream, setListToUpstream } from './quick-replies.js';
 
 const FAMILIES = Object.freeze({
     openai: { object: 'oai_settings', selected: 'preset_settings_openai' },
@@ -41,7 +40,7 @@ export function isAppDefault(value) {
 }
 
 export const DEAD_PATHS = Object.freeze([
-    'selected_button', 'extension_settings.note.wiAddition', 'extension_settings.quickReply',
+    'selected_button', 'extension_settings.note.wiAddition', 'extension_settings.quickReply', 'extension_settings.quickReplyV2',
     'power_user.auto_sort_tags', 'power_user.charGalleryView', 'power_user.guidance_scale', 'power_user.import_card_tags',
     'power_user.negative_prompt', 'power_user.stscript.autocomplete_style', 'power_user.world_import_dialog',
     'power_user.instruct.derived', 'power_user.instruct.separator_sequence', 'power_user.instruct.system_prompt',
@@ -387,15 +386,6 @@ export function importUpstream(upstream, { bundles, newKey }) {
         warnings.push(...bank.warnings);
         for (const key of ['attachments', 'character_attachments', 'disabled_attachments']) delete ext[key];
     }
-    if (ext.quickReplyV2 && typeof ext.quickReplyV2 === 'object') {
-        const { config, characterConfigs, ...options } = ext.quickReplyV2;
-        statements.quickReplies = {
-            user: setListFromUpstream(config),
-            characters: Object.entries(characterConfigs ?? {}).map(([avatar, c]) => ({ avatar, ...setListFromUpstream(c) })),
-        };
-        for (const [key, value] of Object.entries(options)) user.overrides[`extension_settings.quickReplyV2.${key}`] = value;
-        delete ext.quickReplyV2;
-    }
     const biasPresets = at(settings, 'oai_settings.bias_presets');
     if (biasPresets && typeof biasPresets === 'object') {
         for (const [name, list] of Object.entries(biasPresets)) {
@@ -574,12 +564,6 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     if (statements.regexPresets) settings.extension_settings.regex_presets = regexPresetsToUpstream(statements.regexPresets.map(key => entities.find(e => e.key === key)), statements.regexPreset);
     settings.extension_settings.variables = { ...settings.extension_settings.variables, global: globalVariablesToUpstream(byType(TYPE.globalVariable)) };
     if (statements.dataBank) Object.assign(settings.extension_settings, dataBankToUpstream(byType(TYPE.dataBankFile), statements.dataBank));
-    if (statements.quickReplies) {
-        const qr = settings.extension_settings.quickReplyV2 ?? {};
-        qr.config = setListToUpstream(statements.quickReplies.user);
-        qr.characterConfigs = Object.fromEntries(statements.quickReplies.characters.map(({ avatar, ...list }) => [avatar, setListToUpstream(list)]));
-        settings.extension_settings.quickReplyV2 = qr;
-    }
     const biasLists = byType(TYPE.biasList);
     if (biasLists.length) settings.oai_settings.bias_presets = Object.fromEntries(biasLists.map(list => [list.key, biasListToUpstream(list)]));
 
@@ -599,7 +583,7 @@ const CATALOG_PATHS = Object.freeze([
     'power_user.persona_descriptions', 'power_user.persona_data', 'power_user.default_persona', 'user_avatar', 'username',
     'oai_settings.bias_presets', 'extension_settings.connectionManager', 'extension_settings.regex',
     'extension_settings.regex_presets', 'extension_settings.variables', 'extension_settings.attachments',
-    'extension_settings.character_attachments', 'extension_settings.disabled_attachments', 'extension_settings.quickReplyV2',
+    'extension_settings.character_attachments', 'extension_settings.disabled_attachments',
 ]);
 
 /**

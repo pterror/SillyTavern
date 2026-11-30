@@ -56,7 +56,6 @@ export const CONTENT_TYPES = {
     TEXTGEN_PRESET: 'textgen_preset',
     INSTRUCT: 'instruct',
     CONTEXT: 'context',
-    QUICK_REPLIES: 'quick_replies',
     SYSPROMPT: 'sysprompt',
     REASONING: 'reasoning',
     ERROR_PAGE: 'error_page',
@@ -430,8 +429,6 @@ export function getUserTargetByType(type, directories) {
             return directories.instruct;
         case CONTENT_TYPES.CONTEXT:
             return directories.context;
-        case CONTENT_TYPES.QUICK_REPLIES:
-            return directories.quickreplies;
         case CONTENT_TYPES.SYSPROMPT:
             return directories.sysprompt;
         case CONTENT_TYPES.REASONING:

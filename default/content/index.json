@@ -456,10 +456,6 @@
         "type": "instruct"
     },
     {
-        "filename": "presets/quick-replies/Default.json",
-        "type": "quick_replies"
-    },
-    {
         "filename": "presets/instruct/Llama-3-Instruct-Names.json",
         "type": "instruct"
     },

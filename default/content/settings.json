@@ -319,37 +319,6 @@
                 }
             }
         },
-        "quickReply": {
-            "quickReplyEnabled": false,
-            "numberOfSlots": 5,
-            "quickReplySlots": [
-                {
-                    "mes": "",
-                    "label": "",
-                    "enabled": true
-                },
-                {
-                    "mes": "",
-                    "label": "",
-                    "enabled": true
-                },
-                {
-                    "mes": "",
-                    "label": "",
-                    "enabled": true
-                },
-                {
-                    "mes": "",
-                    "label": "",
-                    "enabled": true
-                },
-                {
-                    "mes": "",
-                    "label": "",
-                    "enabled": true
-                }
-            ]
-        },
         "randomizer": {
             "controls": [],
             "fluctuation": 0.1,

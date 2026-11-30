@@ -21,14 +21,13 @@ const STATEMENTS = Object.freeze({
     settings: `${STATEMENT_PREFIX}settings`,
     personas: `${STATEMENT_PREFIX}personas`,
     dataBank: `${STATEMENT_PREFIX}dataBank`,
-    quickReplies: `${STATEMENT_PREFIX}quickReplies`,
 });
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
  * @typedef {import('./settings-compat.js').UserModel} UserModel
  * @typedef {{ bundles?: Record<string, string>, overrides?: Record<string, unknown> }} LevelSettings
- * @typedef {{ personas?: string[], dataBank?: string[], quickReplies?: { items: string[], hidden: string[] }, settings?: LevelSettings }} OwnerStatements
+ * @typedef {{ personas?: string[], dataBank?: string[], settings?: LevelSettings }} OwnerStatements
  * @typedef {import('./book-choices.js').Chosen} Chosen
  */
 
@@ -99,7 +98,6 @@ function ownersOf(statements) {
     };
     for (const { owner, personas } of statements.personasConnected ?? []) at(owner.type, owner.id).personas = personas;
     for (const { avatar, files } of statements.dataBank?.characters ?? []) at('character', avatar).dataBank = files;
-    for (const { avatar, items, hidden } of statements.quickReplies?.characters ?? []) at('character', avatar).quickReplies = { items, hidden };
     for (const [owner, settings] of Object.entries(statements.levels ?? {})) {
         const colon = owner.indexOf(':');
         at(/** @type {'character' | 'group'} */ (owner.slice(0, colon)), owner.slice(colon + 1)).settings = settings;
@@ -147,8 +145,6 @@ export function userDraftOf(handle, model, owners) {
         [USER_LISTS.regexPresets]: statements.regexPresets,
         [USER_LISTS.proxies]: model.entities.filter(e => e.type === TYPE.proxy).map(e => e.key),
         [USER_LISTS.dataBank]: statements.dataBank?.user,
-        [USER_LISTS.quickReplySets]: statements.quickReplies?.user.items,
-        [USER_LISTS.quickReplyHidden]: statements.quickReplies?.user.hidden,
         [USER_LISTS.characters]: ownerList(TYPE.character),
         [USER_LISTS.groups]: ownerList(TYPE.group),
     };
@@ -182,7 +178,6 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
         refs.push([type, key]);
         for (const avatar of says.personas ?? []) refs.push([TYPE.persona, avatar]);
         for (const url of says.dataBank ?? []) refs.push([TYPE.dataBankFile, url]);
-        for (const name of [...(says.quickReplies?.items ?? []), ...(says.quickReplies?.hidden ?? [])]) refs.push([TYPE.quickReplySet, name]);
         for (const [group, ref] of Object.entries(says.settings?.bundles ?? {})) refs.push([BUNDLE_TYPES[group], ref]);
     }
     const user = userDraftOf(handle, model, owners);
@@ -229,7 +224,6 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
                 const next = [
                     [STATEMENTS.personas, says.personas && ref(TYPE.persona, says.personas)],
                     [STATEMENTS.dataBank, says.dataBank && ref(TYPE.dataBankFile, says.dataBank)],
-                    [STATEMENTS.quickReplies, says.quickReplies && { items: ref(TYPE.quickReplySet, says.quickReplies.items), hidden: ref(TYPE.quickReplySet, says.quickReplies.hidden) }],
                     [STATEMENTS.settings, says.settings && {
                         bundles: Object.fromEntries(Object.entries(says.settings.bundles ?? {})
                             .map(([group, key]) => [group, idOf(BUNDLE_TYPES[group], key)])
@@ -321,9 +315,6 @@ export async function readUserModel(lib, handle) {
     if (user.values['s:dataBank'] === true) {
         statements.dataBank = { user: list(USER_LISTS.dataBank) ?? [], characters: [], disabledElsewhere: disabledElsewhere ?? [] };
     }
-    if (list(USER_LISTS.quickReplySets)) {
-        statements.quickReplies = { user: { items: list(USER_LISTS.quickReplySets), hidden: list(USER_LISTS.quickReplyHidden) ?? [] }, characters: [] };
-    }
     statements.personasConnected = [];
 
     const owners = [
@@ -339,13 +330,11 @@ export async function readUserModel(lib, handle) {
         };
         const personas = json(STATEMENTS.personas);
         const files = json(STATEMENTS.dataBank);
-        const qr = json(STATEMENTS.quickReplies);
         const settings = json(STATEMENTS.settings);
-        const keys = await keysOf(lib, [...(personas ?? []), ...(files ?? []), ...(qr?.items ?? []), ...(qr?.hidden ?? []), ...Object.values(settings?.bundles ?? {})].map(id => BigInt(/** @type {string} */ (id))));
+        const keys = await keysOf(lib, [...(personas ?? []), ...(files ?? []), ...Object.values(settings?.bundles ?? {})].map(id => BigInt(/** @type {string} */ (id))));
         const named = (/** @type {string[]} */ ids) => ids.map(id => keys.get(id)).filter(k => k !== undefined);
         if (personas) statements.personasConnected.push({ owner: { type: owner.kind, id: owner.key }, personas: named(personas) });
         if (files) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: owner.key, files: named(files) });
-        if (qr) (statements.quickReplies ??= { user: { items: [], hidden: [] }, characters: [] }).characters.push({ avatar: owner.key, items: named(qr.items), hidden: named(qr.hidden) });
         if (settings) {
             (statements.levels ??= {})[`${owner.kind}:${owner.key}`] = {
                 bundles: Object.fromEntries(Object.entries(settings.bundles ?? {}).map(([group, id]) => [group, keys.get(String(id))]).filter(([, key]) => key !== undefined)),
@@ -356,7 +345,6 @@ export async function readUserModel(lib, handle) {
     for (const { type, key, says } of orphans) {
         if (says.personas) statements.personasConnected.push({ owner: { type: type === TYPE.group ? 'group' : 'character', id: key }, personas: says.personas });
         if (says.dataBank) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: key, files: says.dataBank });
-        if (says.quickReplies) (statements.quickReplies ??= { user: { items: [], hidden: [] }, characters: [] }).characters.push({ avatar: key, ...says.quickReplies });
         if (says.settings) (statements.levels ??= {})[`${type === TYPE.group ? 'group' : 'character'}:${key}`] = says.settings;
     }
     const chosen = await storedChoices(lib, handle, level, entities);
