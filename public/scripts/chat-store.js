@@ -1363,6 +1363,62 @@ export async function chatOpAddSwipe(mesId, text, { next = false, typed = false,
 }
 
 /**
+ * @typedef {object} MessagePlace where a message the server makes goes in the open chat
+ * @property {string} [after] the stored message it goes under; by default the last one the chat shows
+ * @property {string} [before] the message under `after` it goes above
+ */
+
+/**
+ * Has the server make a message (`/api/chats/message/<route>`) and store it in the open chat, and shows the line the
+ * answer says the tab shows. In a chat that shows no stored message it goes under the opening shown, or is the opening.
+ * @param {string} route
+ * @param {Record<string, unknown>} fields
+ * @param {MessagePlace} place
+ * @returns {Promise<string | null>} the stored message's node
+ */
+async function _chatOpSendMade(route, fields, { after, before }) {
+    const owner = _currentOwner();
+    if (!owner) throw new Error('no character or group is selected');
+    const target = after ?? appendTarget(chat.length);
+    const result = await _chatOpPost(`/api/chats/message/${route}`, {
+        ...fields,
+        ...(typeof target === 'string' ? { after_node_id: target } : target ?? {}),
+        ...(before === undefined ? {} : { before_node_id: before }),
+        send_key: uuidv4(),
+    });
+    if (!await takeShownLine(owner, result.shown)) await reloadCurrentChat();
+    return result.node_ids?.[0] ?? result.node_id ?? null;
+}
+
+/**
+ * Sends a message as a character: the one named `name` (a character's name or avatar file; the open chat's own first),
+ * with the avatar of the one named `avatar` when given.
+ * @param {{ text: string, name: string, avatar?: string, compact?: boolean } & MessagePlace} message
+ * @returns {Promise<string | null>} the stored message's node
+ */
+export function chatOpSendAs({ text, name, avatar, compact, after, before }) {
+    return _chatOpSendMade('send-as', { text, name, avatar, compact }, { after, before });
+}
+
+/**
+ * Sends a narrator message, under `name` or the chat's narrator name.
+ * @param {{ text: string, name?: string, compact?: boolean } & MessagePlace} message
+ * @returns {Promise<string | null>} the stored message's node
+ */
+export function chatOpSendNarrator({ text, name, compact, after, before }) {
+    return _chatOpSendMade('narrator', { text, name, compact }, { after, before });
+}
+
+/**
+ * Sends a comment: a message no prompt has.
+ * @param {{ text: string, compact?: boolean } & MessagePlace} message
+ * @returns {Promise<string | null>} the stored message's node
+ */
+export function chatOpSendComment({ text, compact, after, before }) {
+    return _chatOpSendMade('comment', { text, compact }, { after, before });
+}
+
+/**
  * @param {string|null|undefined} nodeId
  * @param {{ ask?: boolean }} [options]
  * @returns {Promise<EditTicket | null>}

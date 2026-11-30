@@ -12,7 +12,7 @@ export const IGNORE_SYMBOL = 'ignore';
  * @param {string} message
  * @returns {string}
  */
-function extractMessageBias(message) {
+export function extractMessageBias(message) {
     if (!message) {
         return '';
     }
