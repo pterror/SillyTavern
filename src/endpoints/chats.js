@@ -33,6 +33,7 @@ import { TYPE } from '../library-engine.js';
 import { draftOwnerOf, endDraft } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
+import { CHAT_INJECTIONS_KEY, injectionOf, shownInjection, storedInjections } from '../chat-injections.js';
 
 /**
  * Gets a preview message from a chat message string.
@@ -1188,6 +1189,93 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
         return response.send({ ok: true, ...(counts ? { text_counts: counts } : {}) });
     } catch (error) {
         console.error('Error saving chat metadata:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+/**
+ * The metadata at the chat's line where the request's session is
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @returns {Promise<{ at: string | null, state: Record<string, unknown> }>}
+ */
+async function landedMetadata(chat) {
+    const actor = chat.session.actor();
+    const at = await chat.store.chats.landingOf(chat.tree, actor);
+    const there = await chat.store.chats.stateAt({ tree: chat.tree, at, session: actor.session });
+    return { at, state: there && 'state' in there ? there.state : {} };
+}
+
+/**
+ * Writes changes made from the chat's metadata where the request's session is, as `/metadata` writes them
+ * @param {import('express').Response} response
+ * @param {import('../chat-request.js').ChatContext} chat
+ * @param {(state: Record<string, unknown>) => { set?: Record<string, unknown>, unset?: string[] }} edit
+ * @returns {Promise<boolean>} whether they were written; when not, the refusal is sent
+ */
+async function editMetadata(response, chat, edit) {
+    const actor = chat.session.actor();
+    const at = await chat.store.chats.landingOf(chat.tree, actor);
+    const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at, set: {}, unset: [], actor, edit });
+    chat.session.setHeaders(response);
+    if (merged.ok) return true;
+    response.status(409).send({ ok: false, reason: merged.reason });
+    return false;
+}
+
+router.post('/injections/list', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const chat = await chatOf(request);
+        if (!chat) return response.status(404).send({ ok: false, reason: 'unknown chat' });
+        const { state } = await landedMetadata(chat);
+        const injections = Object.fromEntries(Object.entries(storedInjections(state)).map(([id, entry]) => [id, shownInjection(entry)]));
+        return response.send({ injections });
+    } catch (error) {
+        console.error('Error listing the chat\'s injections:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+router.post('/injections/set', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const id = request.body.id;
+        if (typeof id !== 'string' || id === '') return response.status(400).send({ error: 'id is required' });
+        const injection = injectionOf(request.body);
+        if (typeof injection === 'string') return response.status(400).send({ error: injection });
+        const chat = await chatOf(request);
+        if (!chat) return response.status(404).send({ ok: false, reason: 'unknown chat' });
+        /** @type {Record<string, unknown>} */
+        let injections = {};
+        const written = await editMetadata(response, chat, state => {
+            injections = { ...storedInjections(state), [id]: injection };
+            return { set: { [CHAT_INJECTIONS_KEY]: injections } };
+        });
+        if (written) return response.send({ ok: true, [CHAT_INJECTIONS_KEY]: injections });
+    } catch (error) {
+        console.error('Error setting a chat injection:', error);
+        return response.status(500).send({ error: true });
+    }
+});
+
+router.post('/injections/remove', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const { id, all } = request.body;
+        if (all !== true && (typeof id !== 'string' || id === '')) return response.status(400).send({ error: 'id or all: true is required' });
+        const chat = await chatOf(request);
+        if (!chat) return response.status(404).send({ ok: false, reason: 'unknown chat' });
+        /** @type {string[]} */
+        let removed = [];
+        /** @type {Record<string, unknown> | undefined} */
+        let injections;
+        const written = await editMetadata(response, chat, state => {
+            const stored = storedInjections(state);
+            removed = Object.keys(stored).filter(key => all === true || key === id);
+            if (removed.length === 0) return {};
+            injections = Object.fromEntries(Object.entries(stored).filter(([key]) => !removed.includes(key)));
+            return { set: { [CHAT_INJECTIONS_KEY]: injections } };
+        });
+        if (written) return response.send({ ok: true, removed, ...(injections === undefined ? {} : { [CHAT_INJECTIONS_KEY]: injections }) });
+    } catch (error) {
+        console.error('Error removing chat injections:', error);
         return response.status(500).send({ error: true });
     }
 });

@@ -14,7 +14,6 @@ import { previewContext } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext } from '../chat-request.js';
 import { readPageMacroContext } from '../macro-context.js';
-import { readPageInjections } from '../page-injections.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
 
@@ -118,7 +117,7 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
             request, characterAvatar: avatar ?? undefined, groupId: groupId ?? undefined, chat,
             nodeId: typeof body.node_id === 'string' && body.node_id !== '' ? body.node_id : null,
             type, isImpersonate: type === 'impersonate', isContinue: type === 'continue', isSwipe: type === 'swipe' || type === 'regenerate',
-            pageContext: readPageMacroContext(body.page_macro_context), pageInjections: readPageInjections(body.extension_prompts),
+            pageContext: readPageMacroContext(body.page_macro_context),
             dryRun: true,
         });
         const itemization = await built.itemize();

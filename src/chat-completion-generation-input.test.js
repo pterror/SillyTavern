@@ -376,6 +376,19 @@ async function run() {
     });
     assert.deepEqual(overriddenWI.worldInfoCandidates, [], 'an explicit worldInfoCandidates override bypasses auto-resolution');
 
+    const injected = await resolveChatCompletionGenerationInput(directories, {
+        avatar, ...await atBranch({ avatar }, branchName),
+        chatMetadata: {
+            script_injects: {
+                kept: { value: 'Stored at one.', position: extension_prompt_types.IN_CHAT, depth: 1, scan: false, role: extension_prompt_roles.USER },
+                filtered: { value: 'Filtered.', position: extension_prompt_types.IN_CHAT, depth: 1, scan: false, role: extension_prompt_roles.SYSTEM, filter: '{: /pass true :}' },
+            },
+        },
+    });
+    const kept = (injected.entries ?? []).find(entry => entry.key === 'script_inject_kept');
+    assert.deepEqual([kept?.position, kept?.depth, kept?.role, kept?.root.text], [extension_prompt_types.IN_CHAT, 1, extension_prompt_roles.USER, 'Stored at one.'], 'the chat\'s stored injections are placed');
+    assert.ok(!(injected.entries ?? []).some(entry => entry.key === 'script_inject_filtered'), 'one with a filter is not');
+
     assert.equal(input.messages.length, 3, 'messages resolves from the stored chat, converted to chat-completion shape');
     assert.equal(input.messages[0].content, 'Likewise!', 'messages[0] is the NEWEST turn - buildChatCompletionMessages() output is newest-first');
     assert.equal(input.messages[0].role, 'assistant');

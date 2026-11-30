@@ -2473,7 +2473,6 @@ export async function chatCompletionParameters(directories, {
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
  * @param {import('../../macro-context.js').PageMacroContext} [params.pageContext]
- * @param {import('../../prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {object} [params.userMessageExtra]
  * @param {any[]} [params.clientToolSchemas]
  * @param {object} [params.jsonSchema]
@@ -2486,7 +2485,7 @@ export async function chatCompletionParameters(directories, {
  */
 export async function buildRawActionChatCompletionRequest(directories, {
     characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {}, pageInjections = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {},
     clientToolSchemas, stealthClientToolNames, jsonSchema = null, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -2529,7 +2528,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     const tokenCountRows = { counts: [], ids: [] };
     const orchestratorInput = await resolveChatCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, llamaCppProps, tokenCountRows,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, llamaCppProps, tokenCountRows,
         quietPrompt: quiet.quietPrompt, quietImage: quiet.quietImage, responseLength, dryRun, skipWorldInfoAndNote,
         macroExtras: {
             imageInlining: mediaInliningEnabled, videoInlining: mediaInliningEnabled, audioInlining: mediaInliningEnabled,
@@ -3119,7 +3118,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             setSessionHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
-            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote } = turn;
+            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote } = turn;
 
             const isToolResult = type === 'tool_result';
             if (isToolResult) {
@@ -3148,7 +3147,6 @@ export const generateChatCompletion = withGenerationStop(async function (request
                     userMessageText: isToolResult ? undefined : userMessageText,
                     userMessageExtra: isToolResult ? undefined : userMessageExtra,
                     pageContext,
-                    pageInjections,
                     clientToolSchemas,
                     stealthClientToolNames,
                     jsonSchema,

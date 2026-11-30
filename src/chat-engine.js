@@ -2860,8 +2860,10 @@ export class ChatEngine {
      * @param {{ set?: Record<string, unknown>, unset?: string[] }} [p.variables]
      * @param {Actor} p.actor
      * @param {number} [p.author]
+     * @param {(state: Record<string, unknown>) => { set?: Record<string, unknown>, unset?: string[] }} [p.edit] more
+     *   changes, made from the metadata at `at` as it is when they're written
      */
-    mergeMetadata({ tree, at, set, unset, variables, actor, author = AUTHOR.user }) {
+    mergeMetadata({ tree, at, set, unset, variables, actor, author = AUTHOR.user, edit }) {
         return this.serialized(tree, async () => {
             let message = null;
             if (at !== null) {
@@ -2871,6 +2873,11 @@ export class ChatEngine {
             const state = await this.resolvedState(await this.store.chatQuery('state', { tree, ...(message === null ? {} : { at: message }) }));
             const now = new Map(state.filter(e => !e.variable).map(e => [e.field, e.json]));
             const vars = new Map(state.filter(e => e.variable).map(e => [e.field, e.json]));
+            if (edit) {
+                const edited = edit(Object.fromEntries([...now].map(([key, json]) => [key, JSON.parse(json)])));
+                set = { ...set, ...edited.set };
+                unset = [...(Array.isArray(unset) ? unset : []), ...(edited.unset ?? [])];
+            }
             /** @type {Map<string, [string, string | undefined, boolean]>} */
             const touched = new Map();
             const change = (/** @type {string} */ key, /** @type {string | undefined} */ value, variable = false) => {

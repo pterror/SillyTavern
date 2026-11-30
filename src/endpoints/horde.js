@@ -232,11 +232,11 @@ async function buildRawActionHordePayload(request, response) {
     setSessionHeaders(response, chat.session);
     const turn = await generateTurnOf(response, chat, request.body);
     if (!turn) return null;
-    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
+    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote, forceName2 } = turn;
 
     const built = await buildRawActionKoboldRequest(directories, {
         request, characterAvatar, groupId, chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, pageContext, skipWorldInfoAndNote, forceName2,
         macroExtras: { isHorde: true, ...textCompletionQuietInput(quiet) },
     });
 

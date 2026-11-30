@@ -48,7 +48,7 @@ function input(c) {
     const namesBehavior = c.namesBehavior ?? 0;
     const chatMetadata = c.note !== undefined ? { note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: c.note, note_depth: 1, note_role: 0 } : {};
     const entries = positionedEntries({
-        pageInjections: c.page ?? {},
+        injections: c.page ?? {},
         authorsNote: resolveAuthorsNote({ chatMetadata, noteSettings: {}, chat: promptChat, avatar: 'a.png', hasCharacterOrGroup: true }),
         anBefore: c.lore ? lore.anBefore : [], anAfter: c.lore ? lore.anAfter : [], worldInfoDepth: c.lore ? lore.depth : [],
         characterDepthPrompt: { text: '', depth: 4, role: 0 }, substitute: text => substituteParams(text, macroContext),
