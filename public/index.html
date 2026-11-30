@@ -2937,9 +2937,9 @@
                                     <input id="instruct_wrap" type="checkbox" />
                                     <small data-i18n="Wrap Sequences with Newline">Wrap Sequences with Newline</small>
                                 </label>
-                                <label for="instruct_macro" class="checkbox_label">
+                                <label for="instruct_macro" class="checkbox_label" title="Replace {{char}}, {{user}} and {{group}} in the sequences with their names, and {{name}} with the speaker's name." data-i18n="[title]Replace {{char}}, {{user}} and {{group}} in the sequences with their names, and {{name}} with the speaker's name.">
                                     <input id="instruct_macro" type="checkbox" />
-                                    <small data-i18n="Replace Macro in Sequences">Replace Macro in Sequences</small>
+                                    <small data-i18n="Fill Names in Sequences">Fill Names in Sequences</small>
                                 </label>
                                 <label for="instruct_sequences_as_stop_strings" class="checkbox_label">
                                     <input id="instruct_sequences_as_stop_strings" type="checkbox" />
@@ -3023,7 +3023,7 @@
                             <details>
                                 <summary data-i18n="System Message Sequences">System Message Sequences</summary>
                                 <div class="flex-container">
-                                    <div class="flexAuto" id="instruct_system_sequence_block" title="Inserted before a System (added by slash commands or extensions) message." data-i18n="[title]Inserted before a System (added by slash commands or extensions) message.">
+                                    <div class="flexAuto" id="instruct_system_sequence_block" title="Inserted before a System message." data-i18n="[title]Inserted before a System message.">
                                         <small data-i18n="System Prefix">System Message Prefix</small>
                                         <textarea id="instruct_system_sequence" data-text-box="literal" data-macros class="text_pole textarea_compact autoSetHeight"></textarea>
                                     </div>
@@ -4035,7 +4035,7 @@
                     <div id="key_settings_storage" hidden>
                         <div id="key_settings">
                             <h2 id="key_settings_title" data-i18n="Keyboard shortcuts">Keyboard shortcuts</h2>
-                            <label class="checkbox_label alignItemsCenter" for="enable_md_hotkeys" data-i18n="[title]markdown_hotkeys_desc" title="Enable hotkeys for inserting markdown format characters in certain text input boxes. See '/help hotkeys'.">
+                            <label class="checkbox_label alignItemsCenter" for="enable_md_hotkeys" data-i18n="[title]Enable hotkeys for inserting markdown format characters in certain text input boxes. Help lists them under Hotkeys." title="Enable hotkeys for inserting markdown format characters in certain text input boxes. Help lists them under Hotkeys.">
                                 <input id="enable_md_hotkeys" type="checkbox" />
                                 <small>
                                     <span data-i18n="Markdown Hotkeys">Markdown Hotkeys</span>
@@ -5044,7 +5044,6 @@
                 </b>
                 <ul class="justifyLeft marginTopBot5">
                     <li><span data-i18n="welcome_message_part_1">Read the</span> <a href="https://docs.sillytavern.app/" target="_blank" data-i18n="welcome_message_part_2">Official Documentation</a><span data-i18n="welcome_message_part_3">.</span></li>
-                    <li><span data-i18n="welcome_message_part_4">Type</span> <code>/help</code> <span data-i18n="welcome_message_part_5">in chat for commands and macros.</span></li>
                     <li><span data-i18n="welcome_message_part_6">Join the</span> <a href="https://discord.gg/sillytavern" data-i18n="Discord server" target="_blank">Discord server</a> <span data-i18n="welcome_message_part_7">for info and announcements.</span></li>
                 </ul>
                 <div class="expander"></div>
@@ -5623,7 +5622,7 @@
                 <i class="fa-lg fa-solid fa-magnifying-glass"></i>
                 <span data-i18n="Preview Prompt">Preview Prompt</span>
             </a>
-            <a id="option_help" title="Open the help: commands, macros, formatting and hotkeys" data-i18n="[title]Open the help: commands, macros, formatting and hotkeys">
+            <a id="option_help" title="Open the help: formatting and hotkeys" data-i18n="[title]Open the help: formatting and hotkeys">
                 <i class="fa-lg fa-solid fa-circle-question"></i>
                 <span data-i18n="Help">Help</span>
             </a>

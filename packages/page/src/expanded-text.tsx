@@ -20,8 +20,8 @@ export function ExpandedText(props: {
                 <button
                     type="button"
                     class="expanded_macro_preview fa-solid fa-wand-magic-sparkles right_menu_button"
-                    title={t('Preview with macros substituted')}
-                    aria-label={t('Preview with macros substituted')}
+                    title={t('Preview with names filled in')}
+                    aria-label={t('Preview with names filled in')}
                     onClick={() => {
                         setPreview(props.state.read());
                     }}
