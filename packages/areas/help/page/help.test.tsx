@@ -10,11 +10,11 @@ import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import type { Command } from '@st/page/commands';
 import { Help } from './Help.tsx';
-import type { Browser, OldPage } from './Help.tsx';
+import type { OldPage } from './Help.tsx';
 import type { HelpEntry } from './Entries.tsx';
 import { helpCompat } from './compat.ts';
 
-const COMMANDS: Record<Browser, string[]> = { slash: ['echo', 'help', 'run'], macros: ['user', 'char'] };
+const MACROS = ['user', 'char'];
 
 const run = () => undefined;
 
@@ -73,19 +73,17 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
                 },
             };
         },
-        async entries(kind) {
+        async entries() {
             await browsersLoaded;
-            return COMMANDS[kind].map(
+            return MACROS.map(
                 (id) =>
                     ({
                         id,
                         signature: id,
                         description: '',
-                        html: null,
                         category: '',
                         order: 0,
                         aliasOf: null,
-                        rawQuotes: false,
                         aliases: [],
                         args: [],
                         returns: '',
@@ -163,7 +161,7 @@ test('ignores a late catalogue response after Help closes', async () => {
     });
     const s = stand({ open: false }, loading);
     await s.compat.open('');
-    s.setPanel({ open: true, topic: 'slash' });
+    s.setPanel({ open: true, topic: 'macros' });
     flushSync();
     expect(s.commands.all().some((command) => command.id === 'help.search')).toBe(true);
     s.compat.close();
@@ -193,7 +191,7 @@ test('fetches and renders nothing until help opens', async () => {
     expect(text(root?.querySelector('.helpHeaderTitle'))).toBe('Overview');
     expect(layers).toHaveLength(1);
     const raisedBefore = layers[0]?.raised ?? 0;
-    await compat.open('slash');
+    await compat.open('macros');
     expect(layers).toHaveLength(1);
     expect(layers[0]?.raised).toBeGreaterThan(raisedBefore);
     dispose();
@@ -203,7 +201,7 @@ test('shows the topic the view names', async () => {
     const s = stand();
     await s.compat.open('');
     const root = s.panelElement() as HTMLElement;
-    expect(topics(root)).toEqual(['overview', 'slash', 'format', 'hotkeys', 'macros']);
+    expect(topics(root)).toEqual(['overview', 'format', 'hotkeys', 'macros']);
     root.querySelector<HTMLElement>('.helpTopic[data-topic="format"]')?.click();
     flushSync();
     expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'format' } });
@@ -217,10 +215,10 @@ test('shows the topic the view names', async () => {
     [...root.querySelectorAll<HTMLAnchorElement>('.helpContent a')].find((a) => a.textContent === 'Hotkeys')?.click();
     flushSync();
     expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'hotkeys' } });
-    s.setPanel({ open: true, topic: 'slash' });
+    s.setPanel({ open: true, topic: 'macros' });
     flushSync();
     await flush();
-    expect(root.querySelector('.helpSection[data-topic="slash"] .slashCommandBrowser')).not.toBeNull();
+    expect(root.querySelector('.helpSection[data-topic="macros"] .macroBrowser')).not.toBeNull();
     s.dispose();
 });
 
@@ -327,8 +325,8 @@ test('filters cached topics locally while typing', async () => {
 
     type(input, 'e');
     await flush();
-    expect(topics(root)).toContain('slash');
-    expect(text(root.querySelector('.helpTopic[data-topic="slash"] .helpTopicCount'))).toBe('2');
+    expect(topics(root)).toContain('macros');
+    expect(text(root.querySelector('.helpTopic[data-topic="macros"] .helpTopicCount'))).toBe('1');
 
     type(input, 'zzqqxxnomatchzz');
     await flush();
@@ -358,7 +356,7 @@ test('ends the search when a topic opens', async () => {
     expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'hotkeys' } });
     expect(input.value).toBe('');
     type(input, 'ctrl');
-    s.setPanel({ open: true, topic: 'slash' });
+    s.setPanel({ open: true, topic: 'macros' });
     flushSync();
     await flush();
     expect(input.value).toBe('');
@@ -374,7 +372,7 @@ test('keeps the side menu topics while counting', async () => {
     const root = s.panelElement() as HTMLElement;
     type(root.querySelector<HTMLInputElement>('.helpSearch') as HTMLInputElement, 'chat');
     await flush();
-    expect(topics(root)).toEqual(['overview', 'slash', 'format', 'hotkeys', 'macros']);
+    expect(topics(root)).toEqual(['overview', 'format', 'hotkeys', 'macros']);
     expect(root.querySelector('.helpTopic.active')?.getAttribute('data-topic')).toBe('overview');
     expect(root.querySelector('.helpNoResults')).toBeNull();
     load();
@@ -394,7 +392,7 @@ test('closes at once and tells the server afterwards', async () => {
     expect(layer?.closed).toBe(true);
     expect(s.panelElement()).toBeNull();
     expect(s.sent.at(-1)).toEqual({ type: 'help.close', payload: {} });
-    s.setPanel({ open: true, topic: 'slash' });
+    s.setPanel({ open: true, topic: 'macros' });
     flushSync();
     await flush();
     expect(s.panelElement()).toBeNull();

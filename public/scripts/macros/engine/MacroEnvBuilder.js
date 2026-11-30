@@ -1,6 +1,6 @@
 import {
     name2, getCharacterCardFieldsLazy, getGeneratingModel, getMaxPromptTokens, getMaxContextTokens,
-    getMaxResponseTokens, extension_prompts, parseMesExamples,
+    getMaxResponseTokens, parseMesExamples,
 } from '../../../script.js';
 import { name1 } from '../../app-selection-state.js';
 import { charactersStore } from '../../character-store.js';
@@ -12,7 +12,6 @@ import { power_user } from '../../power-user.js';
 import { formatInstructModeExamples } from '../../instruct-mode.js';
 import { isMobile } from '../../RossAscends-mods.js';
 import { localVariables, globalVariables } from '../../variables.js';
-import { inject_ids } from '../../constants.js';
 import { textgenerationwebui_banned_in_macros } from '../../textgen-settings.js';
 import { eventSource, event_types } from '../../events.js';
 import { logMacroGeneralError } from './MacroDiagnostics.js';
@@ -75,7 +74,6 @@ function pageState() {
         get maxResponseTokens() { return getMaxResponseTokens(); },
         get mainApi() { return main_api; },
         get bannedWords() { return main_api === 'textgenerationwebui' ? textgenerationwebui_banned_in_macros : undefined; },
-        outlet: key => extension_prompts[inject_ids.CUSTOM_WI_OUTLET(key)]?.value ?? '',
         get isMobile() { return isMobile(); },
         get utcOffset() { return -new Date().getTimezoneOffset(); },
         get lastGenerationType() { return lastGenerationType; },

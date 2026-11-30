@@ -59,8 +59,12 @@ function makeEntry(uid, content) {
     return { uid, key: [`key${uid}`], content, comment: '', disable: false };
 }
 
-async function saveBook(body) {
-    return postJson('/api/worldinfo/create', { ...body, unique: false, replace: true });
+/**
+ * @param {{ name: string, data: object }} book
+ * @returns {Promise<string | null>} the stored book's name; null when nothing was stored
+ */
+async function saveBook({ name, data }) {
+    return worldinfo.importWorldInfoFromRaw(directories, name, JSON.stringify(data));
 }
 
 async function getBook(name) {
@@ -120,43 +124,9 @@ describe('book deletion', () => {
 describe('embedded lorebook copies', () => {
     const copy = { entries: { 0: makeEntry(0, 'Card lore') }, originalData: { name: 'Card book', entries: [{ id: 0, keys: ['key0'], content: 'Card lore', enabled: true, insertion_order: 100 }] } };
 
-    test('stores none on /create', async () => {
-        expect((await saveBook({ name: 'Copy', data: copy })).status).toBe(400);
+    test('stores none on import', async () => {
+        expect(await saveBook({ name: 'Copy', data: copy })).toBeNull();
         expect(await getBook('Copy')).toEqual({ entries: {} });
-    });
-});
-
-describe('worldinfo /create', () => {
-    test('creates an empty book with a free name', async () => {
-        const res = await postJson('/api/worldinfo/create', { name: 'Fresh Book' });
-        expect(await res.json()).toEqual({ ok: true, name: 'Fresh Book', unreachableLoops: [] });
-        expect((await getBook('Fresh Book')).entries).toEqual({});
-    });
-
-    test('defaults to "New World" when no name or a blank one is given', async () => {
-        expect((await (await postJson('/api/worldinfo/create', {})).json()).name).toBe('New World');
-        expect((await (await postJson('/api/worldinfo/create', { name: '   ' })).json()).name).toBe('New World (1)');
-    });
-
-    test('mints "<name> (<N>)" for a taken name by default', async () => {
-        await postJson('/api/worldinfo/create', { name: 'Taken' });
-        expect((await (await postJson('/api/worldinfo/create', { name: 'Taken' })).json()).name).toBe('Taken (1)');
-        expect((await (await postJson('/api/worldinfo/create', { name: 'Taken' })).json()).name).toBe('Taken (2)');
-        const { lib } = await stores.userStore(directories, 'u');
-        expect((await lib.books.list()).map(b => b.file_id)).toEqual(['Taken (1)', 'Taken (2)', 'Taken']);
-    });
-
-    test('rejects a taken name with unique:false', async () => {
-        expect((await postJson('/api/worldinfo/create', { name: 'Exact', unique: false })).status).toBe(200);
-        expect((await postJson('/api/worldinfo/create', { name: 'Exact', unique: false })).status).toBe(409);
-        const data = { entries: { 0: makeEntry(0, 'Replaced') } };
-        expect((await postJson('/api/worldinfo/create', { name: 'Exact', unique: false, replace: true, data })).status).toBe(200);
-        expect(await getBook('Exact')).toEqual(data);
-    });
-
-    test('rejects a non-string name and data without entries', async () => {
-        expect((await postJson('/api/worldinfo/create', { name: 42 })).status).toBe(400);
-        expect((await postJson('/api/worldinfo/create', { name: 'X', data: { notEntries: 1 } })).status).toBe(400);
     });
 });
 
@@ -180,7 +150,7 @@ describe('missing books', () => {
             expect(worldInfoFiles.readWorldInfoFile(directories, 'Ghost Get', true)).toEqual({ entries: {} });
         }
         expect(printsFor(errors, 'Ghost Get')).toBe(1);
-        await postJson('/api/worldinfo/create', { name: 'Ghost Get' });
+        await saveBook({ name: 'Ghost Get', data: { entries: {} } });
         await getBook('Ghost Get');
         await (await stores.userStore(directories, 'u')).lib.books.delete('Ghost Get');
         await getBook('Ghost Get');
@@ -195,8 +165,7 @@ describe('lorebook actions', () => {
      * @param {object} [extra]
      */
     async function writeBook(name, entries, extra = {}) {
-        const res = await postJson('/api/worldinfo/create', { name, unique: false, data: { entries, ...extra } });
-        expect(res.status).toBe(200);
+        expect(await saveBook({ name, data: { entries, ...extra } })).toBe(name);
     }
 
     test('changes additional character links without writing settings', async () => {
@@ -261,32 +230,5 @@ describe('settings world choices', () => {
         } finally {
             warn.mockRestore();
         }
-    });
-});
-
-describe('slash command entry endpoints', () => {
-    test('creates, gets, sets and finds an entry', async () => {
-        await saveBook({ name: 'Slash', data: { entries: { 0: makeEntry(0, 'Alpha') } } });
-        const made = await (await postJson('/api/worldinfo/entry/create', { name: 'Slash', data: { key: ['beacon'], content: 'Bright' } })).json();
-        expect(made).toEqual({ ok: true, entry: { uid: 1 } });
-        const entryWithHash = await (await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 1 })).json();
-        expect(entryWithHash.entry).toMatchObject({ uid: 1, key: ['beacon'], content: 'Bright' });
-        expect(typeof entryWithHash.hash).toBe('number');
-        expect((await postJson('/api/worldinfo/entry/set', { name: 'Slash', uid: '1', fields: { content: 'Dim', characterFilter: { isExclude: true } } })).status).toBe(200);
-        const changed = await (await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 1 })).json();
-        expect(changed.entry).toMatchObject({ content: 'Dim', characterFilter: { isExclude: true, names: [], tags: [] } });
-        expect(changed.hash).not.toBe(entryWithHash.hash);
-        expect(await (await postJson('/api/worldinfo/entry/find', { name: 'Slash', field: 'key', text: 'beacon' })).json()).toEqual({ uid: 1 });
-        expect(await (await postJson('/api/worldinfo/entry/find', { name: 'Slash', field: 'content', text: 'nothing like it' })).json()).toEqual({ uid: null });
-    });
-
-    test('rejects missing books or entries and malformed requests', async () => {
-        await saveBook({ name: 'Slash', data: { entries: { 0: makeEntry(0, 'Alpha') } } });
-        expect((await postJson('/api/worldinfo/entry/get', { name: 'Nope', uid: 0 })).status).toBe(404);
-        expect((await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 9 })).status).toBe(404);
-        expect((await postJson('/api/worldinfo/entry/set', { name: 'Slash', uid: 9, fields: { content: 'x' } })).status).toBe(404);
-        expect((await postJson('/api/worldinfo/entry/create', { name: 'Nope', data: {} })).status).toBe(404);
-        expect((await postJson('/api/worldinfo/entry/get', { name: 'Slash' })).status).toBe(400);
-        expect((await postJson('/api/worldinfo/entry/find', { name: 'Slash', field: 'nope', text: 'x' })).status).toBe(400);
     });
 });

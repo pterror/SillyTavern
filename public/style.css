@@ -1040,83 +1040,6 @@ body .panelControlBar {
 }
 
 
-#form_sheld.isExecutingCommandsFromChatInput {
-
-    #send_but,
-    #mes_continue {
-        visibility: hidden;
-        width: 0;
-        height: 0;
-        opacity: 0;
-    }
-
-    #rightSendForm>div:not(.mes_send).stscript_btn {
-
-        &.stscript_pause,
-        &.stscript_stop {
-            display: flex;
-        }
-    }
-
-    &.script_paused {
-        #rightSendForm>div:not(.mes_send).stscript_btn {
-            &.stscript_pause {
-                display: none;
-            }
-
-            &.stscript_continue {
-                display: flex;
-            }
-        }
-    }
-}
-
-@supports not selector(&) {
-    .stscript_btn {
-        display: none;
-    }
-}
-
-#rightSendForm>div:not(.mes_send) {
-    &.stscript_btn {
-        padding-right: 2px;
-        place-self: center;
-        cursor: pointer;
-        transition: var(--animation-duration-2x);
-        opacity: 1;
-        display: none;
-
-        &.stscript_pause>.fa-solid {
-            background-color: rgb(146, 190, 252);
-        }
-
-        &.stscript_continue>.fa-solid {
-            background-color: rgb(146, 190, 252);
-        }
-
-        &.stscript_stop>.fa-solid {
-            background-color: rgb(215, 136, 114);
-        }
-
-        >.fa-solid {
-            --toastInfoColor: #2F96B4;
-            --progColor: rgba(0, 128, 0, 0.839);
-            border-radius: 35%;
-            border: 0 solid var(--progColor);
-            aspect-ratio: 1 / 1;
-            display: flex;
-            color: rgb(24 24 24);
-            font-size: 0.5em;
-            height: var(--bottomFormIconSize);
-            justify-content: center;
-            align-items: center;
-            box-shadow:
-                0 0 0 var(--progColor),
-                0 0 0 var(--progColor);
-        }
-    }
-}
-
 #options_button {
     width: var(--bottomFormBlockSize);
     height: var(--bottomFormBlockSize);
@@ -2024,7 +1947,7 @@ input[type="range"].macro-colors-hue {
     overflow: hidden;
 }
 
-:where(.helpPanel) :where(.macro-item, .autoComplete > .item) {
+:where(.helpPanel) :where(.macro-item) {
     background: transparent;
     color: inherit;
     border: 0;
@@ -2033,33 +1956,9 @@ input[type="range"].macro-colors-hue {
     width: 100%;
 }
 
-.helpPanel :is(.macro-item, .autoComplete > .item):focus-visible {
+.helpPanel .macro-item:focus-visible {
     outline: 2px solid var(--SmartThemeQuoteColor);
     outline-offset: -2px;
-}
-
-.helpPanel .slashCommandBrowser .item {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 3px;
-}
-
-.helpPanel .slashCommandBrowser > .commandContainer {
-    flex-wrap: wrap;
-    gap: 10px;
-}
-
-.helpPanel .slashCommandBrowser > .commandContainer > .autoComplete {
-    flex: 1 1 20em;
-    min-width: 0;
-}
-
-.helpPanel .slashCommandBrowser > .commandContainer > .autoComplete-detailsWrap {
-    position: static;
-    flex: 1 1 20em;
-    width: auto;
-    max-width: 100%;
 }
 
 .helpPanel {
@@ -2450,24 +2349,7 @@ button {
     text-shadow: 0px 0px calc(var(--shadowWidth) * 1px) var(--SmartThemeShadowColor);
     flex: 1;
     order: 3;
-
-    --progColor: rgb(146, 190, 252);
-    --progFlashColor: rgb(215, 136, 114);
-    --progSuccessColor: rgb(81, 163, 81);
-    --progErrorColor: rgb(189, 54, 47);
-    --progAbortedColor: rgb(215, 136, 114);
-    --progWidth: 3px;
-    --progWidthClip: calc(var(--progWidth) + 2px);
-    --prog: 0%;
-    --progDone: 0;
-    border-top: var(--progWidth) solid var(--progColor);
-    clip-path: polygon(0% calc(var(--progDone) * var(--progWidthClip)),
-            var(--prog) calc(var(--progDone) * var(--progWidthClip)),
-            var(--prog) var(--progWidthClip),
-            100% var(--progWidthClip),
-            100% 100%,
-            0% 100%);
-    transition: clip-path var(--animation-duration-2x);
+    border-top: 3px solid transparent;
 }
 
 #chat_box .cm-editor {
@@ -2484,26 +2366,6 @@ button {
 #send_form:has(#chat_box .cm-focused) {
     border-color: var(--interactable-outline-color-faint);
     outline: 1px solid var(--interactable-outline-color-faint);
-}
-
-#form_sheld.isExecutingCommandsFromChatInput.script_paused #chat_box {
-    animation-name: script_progress_pulse;
-    animation-duration: 1500ms;
-    animation-timing-function: ease-in-out;
-    animation-delay: 0s;
-    animation-iteration-count: infinite;
-}
-
-#form_sheld.script_success #chat_box {
-    border-top-color: var(--progSuccessColor);
-}
-
-#form_sheld.script_error #chat_box {
-    border-top-color: var(--progErrorColor);
-}
-
-#form_sheld.script_aborted #chat_box {
-    border-top-color: var(--progAbortedColor);
 }
 
 .autoComplete-wrap {
@@ -2819,139 +2681,8 @@ body {
     }
 }
 
-body[data-stscript-style] .autoComplete [data-option-type] {
-    &[data-option-type="enum"] .type {
-        color: var(--ac-color-string);
-    }
-
-    &[data-option-type="command"] .type {
-        color: var(--ac-color-cmd);
-    }
-
-    &[data-option-type="namedArgument"] .type {
-        color: var(--ac-color-argName);
-    }
-
-    &[data-option-type="variable"] .type {
-        color: var(--ac-color-punctuationL1);
-    }
-
-    &[data-option-type="qr"] .type {
-        color: var(--ac-color-variable);
-    }
-
-    &[data-option-type="macro"] .type {
-        color: var(--ac-color-variableLanguage);
-    }
-
-    &[data-option-type="number"] .type {
-        color: var(--ac-color-number);
-    }
-
-    &[data-option-type="name"] .type {
-        color: var(--ac-color-type);
-    }
-}
-
-body[data-stscript-style] .hljs.language-stscript {
-    * {
-        text-shadow: none !important;
-    }
-
-    text-shadow: none !important;
-
-    background-color: var(--ac-style-color-background);
-    color: var(--ac-style-color-text);
-
-    .hljs-title.function_ {
-        color: var(--ac-style-color-cmd);
-    }
-
-    .hljs-title.function_.invoke__ {
-        color: var(--ac-style-color-cmd);
-    }
-
-    .hljs-string {
-        color: var(--ac-style-color-string);
-    }
-
-    .hljs-number {
-        color: var(--ac-style-color-number);
-    }
-
-    .hljs-variable {
-        color: var(--ac-style-color-variable);
-    }
-
-    .hljs-variable.language_ {
-        color: var(--ac-style-color-variableLanguage);
-    }
-
-    .hljs-property {
-        color: var(--ac-style-color-argName);
-    }
-
-    .hljs-punctuation {
-        color: var(--ac-style-color-punctuation);
-    }
-
-    .hljs-comment {
-        color: var(--ac-style-color-comment);
-    }
-
-    .hljs-abort {
-        color: var(--ac-style-color-abort, #e38e23);
-        font-weight: bold;
-    }
-
-    .hljs-keyword {
-        color: var(--ac-style-color-keyword);
-        font-weight: bold;
-    }
-
-    .hljs-pipe {
-        color: var(--ac-style-color-punctuation);
-    }
-
-    .hljs-pipebreak {
-        color: var(--ac-style-color-type);
-    }
-
-    .hljs-closure {
-        >.hljs-punctuation {
-            color: var(--ac-style-color-punctuation);
-        }
-
-        .hljs-closure {
-            >.hljs-punctuation {
-                color: var(--ac-style-color-punctuationL1);
-            }
-
-            .hljs-closure {
-                >.hljs-punctuation {
-                    color: var(--ac-style-color-punctuationL2);
-                }
-
-                .hljs-closure {
-                    >.hljs-punctuation {
-                        color: var(--ac-style-color-punctuation);
-                    }
-
-                    .hljs-closure {
-                        >.hljs-punctuation {
-                            color: var(--ac-style-color-punctuationL1);
-                        }
-
-                        .hljs-closure {
-                            >.hljs-punctuation {
-                                color: var(--ac-style-color-punctuationL2);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+body[data-stscript-style] .autoComplete [data-option-type="macro"] .type {
+    color: var(--ac-color-variableLanguage);
 }
 
 .autoComplete {
@@ -3353,83 +3084,6 @@ body[data-stscript-style] .hljs.language-stscript {
 
     .autoComplete-detailsWrap:not(.full) {
         left: 50vw;
-    }
-}
-
-.slashCommandBrowser {
-    >.search {
-        display: flex;
-        gap: 1em;
-        align-items: baseline;
-        white-space: nowrap;
-
-        >.searchLabel {
-            flex: 1 1 auto;
-            display: flex;
-            gap: 0.5em;
-            align-items: baseline;
-
-            >.searchInput {
-                flex: 1 1 auto;
-            }
-        }
-
-        >.searchOptions {
-            display: flex;
-            gap: 1em;
-            align-items: baseline;
-        }
-    }
-
-    >.commandContainer {
-        display: flex;
-        align-items: flex-start;
-        container-type: inline-size;
-
-        >.autoComplete {
-            flex: 1 1 auto;
-            max-height: unset;
-
-            >.isFiltered {
-                display: none;
-            }
-
-            .specs {
-                grid-column: 2 / 4;
-            }
-
-            .help {
-                grid-column: 2 / 4;
-                padding-left: 1em;
-                opacity: 0.75;
-            }
-        }
-
-        >.autoComplete-detailsWrap {
-            flex: 0 0 auto;
-            align-self: stretch;
-            width: 30%;
-            position: static;
-
-            &:before {
-                flex: 0 1 calc(var(--targetOffset) * 1px);
-            }
-
-            >.autoComplete-details {
-                max-height: 50vh;
-            }
-        }
-
-        @container (max-width: 1000px) {
-            >.autoComplete-detailsWrap {
-                width: 50%;
-                max-width: unset;
-                position: absolute;
-                left: unset;
-                right: 0;
-                top: 0;
-            }
-        }
     }
 }
 

@@ -311,7 +311,7 @@ export function showBiasText(element, message, bias) {
  * @param {{ name: string, isUser: boolean }} speaker
  * @returns {HTMLElement}
  */
-export function renderedMessageText(text, { name, isUser }) {
+function renderedMessageText(text, { name, isUser }) {
     return renderedText(text, chatSetup(isUser ? null : name, 'message', chatMacroValues(isUser ? null : name)));
 }
 

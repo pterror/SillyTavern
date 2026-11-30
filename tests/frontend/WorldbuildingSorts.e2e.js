@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { openWorld } from './worlds.js';
+import { openWorld, storedEntry } from './worlds.js';
 
 const NAME = 'Sorted World';
 const COUNT = 240;
@@ -44,11 +44,7 @@ const titlesBy = (/** @type {(a: any, b: any) => number} */ sort) => Object.valu
  * @param {number} uid
  */
 async function storedOrder(page, uid) {
-    return page.evaluate(async ({ name, uid }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid }) });
-        return (await entryResponse.json()).entry.order;
-    }, { name: NAME, uid });
+    return (await storedEntry(page, NAME, uid)).order;
 }
 
 test.describe('sorting a world', () => {

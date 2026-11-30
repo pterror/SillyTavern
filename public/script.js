@@ -164,8 +164,8 @@ import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
 import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
-import { chatBoxSlashParser, executeSlashCommandsOnChatInput, initDefaultSlashCommands, isExecutingCommandsFromChatInput, slashSuggestionsEnabled, pauseScriptExecution, stopScriptExecution } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
+import { initVariables } from './scripts/variables.js';
 import {
     loadTagsFromServer,
     reindexTagAssignments,
@@ -1143,7 +1143,6 @@ export let is_send_press = false; //Send generation
 const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
-let deleteToolCallsInDeleteMode = true;
 
 /** @type {string} */
 /** @type {number|undefined} */
@@ -1218,8 +1217,6 @@ let swipesHidden = false;
 let lastSwipeInfo = { now: performance.now(), direction: SWIPE_DIRECTION.RIGHT };
 let recentSwipes = 0;
 
-export let extension_prompts = {};
-
 //css
 var css_send_form_display = $('<div id=send_form></div>').css('display');
 
@@ -1230,6 +1227,7 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
 
 //MARK: firstLoadInit
 async function firstLoadInit() {
+    initVariables();
     observeSessionHeaders();
     try {
         const tokenResponse = await fetch('/csrf-token');
@@ -1401,14 +1399,12 @@ async function firstLoadInit() {
     }, document.getElementById('macro_colors_button'));
     initCharInfoTab();
     initCharInfoTabDimming(() => greetingPagerState.greetings.some((greeting, i) => i !== greetingPagerState.index && greeting !== ''));
-    initDefaultSlashCommands();
     initTextGenModels();
     initOpenAI();
     initTextGenSettings();
     initKoboldSettings();
     initNovelAISettings();
     initSystemPrompts();
-    ToolManager.initToolSlashCommands();
 
     setStage('Loading presets');
     await initPresetManager();
@@ -1496,8 +1492,6 @@ async function firstLoadInit() {
         setup: chatBoxSetup,
         macroScope: () => chatMacroScope() ?? {},
         label: t`Message`,
-        slashParser: chatBoxSlashParser,
-        slashSuggestionsEnabled: slashSuggestionsEnabled,
         countTokens: countDraft,
         t,
     }).catch(error => console.error('The chat box could not be made:', error));
@@ -1979,7 +1973,6 @@ export function removeMessageElements() {
 export async function clearChat({ clearData = false } = {}) {
     cancelDebouncedMetadataSave();
     closeMessageEditor();
-    extension_prompts = {};
     if (is_delete_mode) {
         $('#dialogue_del_mes_cancel').trigger('click');
     }
@@ -2158,7 +2151,7 @@ export async function requestTextareaSend(source) {
         chat: JSON.stringify(getCurrentChatContext()),
         pressed: takeChatBoxText(),
         timer: setInterval(() => {
-            const idle = !userInputGenerateMutex.isBusy && !isGenerating() && swipeState === SWIPE_STATE.NONE && !movesUnconfirmed() && !isExecutingCommandsFromChatInput;
+            const idle = !userInputGenerateMutex.isBusy && !isGenerating() && swipeState === SWIPE_STATE.NONE && !movesUnconfirmed();
             if (!idle || !queuedSend) return;
             const { pressed } = queuedSend;
             clearQueuedSend();
@@ -2233,10 +2226,6 @@ async function sendTextareaMessage(pressed) {
     const lastIndex = chat.length - 1;
     if (lastIndex >= 0 && lastIndex === Number(this_edit_mes_id) && isDraftSibling(chat[lastIndex])) {
         toastr.warning(t`Press Done to send the new message, or cancel it, first.`, t`Not sent`);
-        notSent();
-        return;
-    }
-    if (isExecutingCommandsFromChatInput) {
         notSent();
         return;
     }
@@ -3246,7 +3235,7 @@ function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
             result.push(charString);
         }
 
-        // Add group members as stopping strings if generating for a specific group member or user. (Allow slash commands to work around name stopping string restrictions)
+        // Add group members as stopping strings if generating for a specific group member or user.
         if (selected_group && (name2 || isImpersonate)) {
             const group = groupsStore.get(selected_group);
 
@@ -3303,19 +3292,6 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
     let result = await Generate('quiet', generateOptions);
     result = trimToSentence ? trimToEndSentence(result) : result;
     return result;
-}
-
-/**
- * Executes slash commands and returns the new text and whether the generation was interrupted.
- * @param {string} message Text to be sent
- * @returns {Promise<boolean>} Whether the message sending was interrupted
- */
-export async function processCommands(message) {
-    if (!message || !message.trim().startsWith('/')) {
-        return false;
-    }
-    await executeSlashCommandsOnChatInput(message);
-    return true;
 }
 
 /**
@@ -6036,10 +6012,10 @@ function applyMessageEdit(mesId, text) {
     return { mesBlock, text, mes: chat[mesId] };
 }
 
-function openMessageDelete(fromSlashCommand, deleteToolCalls = true) {
+function openMessageDelete() {
     closeMessageEditor();
     hideSwipeButtons();
-    if (fromSlashCommand || (!is_send_press) || (selected_group && !is_group_generating)) {
+    if (!is_send_press || (selected_group && !is_group_generating)) {
         $('#dialogue_del_mes').css('display', 'block');
         $('#send_form').css('display', 'none');
         $('.del_checkbox').each(function () {
@@ -6055,7 +6031,6 @@ function openMessageDelete(fromSlashCommand, deleteToolCalls = true) {
             is_group_generating: ${is_group_generating}`);
     }
     this_del_mes = -1;
-    deleteToolCallsInDeleteMode = deleteToolCalls;
     is_delete_mode = true;
 }
 
@@ -7059,27 +7034,6 @@ function select_rm_characters() {
         characterListShowHandledByCaller = false;
     }
     printCharacters(doFullRefresh);
-}
-
-/**
- * Sets a prompt injection to insert custom text into any outgoing prompt. For use in UI extensions.
- * @param {string} key Prompt injection id.
- * @param {string} value Prompt injection value.
- * @param {number} position Insertion position. 0 is after story string, 1 is in-chat with custom depth.
- * @param {number} depth Insertion depth. 0 represets the last message in context. Expected values up to MAX_INJECTION_DEPTH.
- * @param {number} role Extension prompt role. Defaults to SYSTEM.
- * @param {boolean} scan Should the prompt be included in the world info scan.
- * @param {(function(): Promise<boolean>|boolean)} filter Filter function to determine if the prompt should be injected.
- */
-export function setExtensionPrompt(key, value, position, depth, scan = false, role = extension_prompt_roles.SYSTEM, filter = null) {
-    extension_prompts[key] = {
-        value: String(value),
-        position: Number(position),
-        depth: Number(depth),
-        scan: !!scan,
-        role: Number(role ?? extension_prompt_roles.SYSTEM),
-        filter: filter,
-    };
 }
 
 /**
@@ -8677,7 +8631,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         messageIndex = mesId;
     }
 
-    if (![SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
+    if (![SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
         if (isGenerating() && (swipes && !swipesHidden && (swipeState === SWIPE_STATE.NONE))) {
             toastr.warning(t`Cannot swipe while generating. Stop the request and try again.`, t`Swipe aborted`);
             return;
@@ -9696,7 +9650,7 @@ jQuery(async function () {
         });
         $(this).addClass('selected'); //sets the bg of the mes selected for deletion
         var i = Number($(this).attr('mesid')); //checks the message ID in the chat
-        i = getMessageDeletionStartId(i, deleteToolCallsInDeleteMode);
+        i = getMessageDeletionStartId(i);
         this_del_mes = i;
         //as long as the current message ID is less than the total chat length
         while (i < chat.length) {
@@ -9707,7 +9661,7 @@ jQuery(async function () {
         }
     });
 
-    $(document).on('click', '.PastChat_cross', async function (e, { fromSlashCommand = false } = {}) {
+    $(document).on('click', '.PastChat_cross', async function (e) {
         e.stopPropagation();
         const row = $(this).closest('.select_chat_block_wrapper');
         const owner = openChatOwner();
@@ -9715,10 +9669,8 @@ jQuery(async function () {
         const listed = row.find('.select_chat_block').data('row');
         if (!owner || !listed) return;
 
-        if (!fromSlashCommand) {
-            const result = await callGenericPopup('<h3>' + t`Delete this line?` + '</h3><p>' + t`The messages only this line holds, from where it splits off, are deleted.` + '</p>', POPUP_TYPE.CONFIRM);
-            if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-        }
+        const result = await callGenericPopup('<h3>' + t`Delete this line?` + '</h3><p>' + t`The messages only this line holds, from where it splits off, are deleted.` + '</p>', POPUP_TYPE.CONFIRM);
+        if (result !== POPUP_RESULT.AFFIRMATIVE) return;
         const loaderHandle = loader.show({
             slug: 'chat-delete',
             title: t`Delete line`,
@@ -9731,7 +9683,6 @@ jQuery(async function () {
         } finally {
             await loaderHandle.hide();
         }
-        if (fromSlashCommand) $('#options').hide();
     });
 
     attachActions(document.getElementById('dialogue_popup_input'), {
@@ -10129,37 +10080,24 @@ jQuery(async function () {
     /* $('#set_chat_character_settings').on('click', setScenarioOverride); */
 
     ///////////// OPTIMIZED LISTENERS FOR LEFT SIDE OPTIONS POPUP MENU //////////////////////
-    $('#options [id]').on('click', async function (event, customData) {
-        const fromSlashCommand = customData?.fromSlashCommand || false;
-        const deleteToolCalls = customData?.deleteToolCalls ?? true;
+    $('#options [id]').on('click', async function () {
         var id = $(this).attr('id');
-
-        // Check whether a custom prompt was provided via custom data (for example through a slash command)
-        const additionalPrompt = customData?.additionalPrompt?.trim() || undefined;
-        const buildOrFillAdditionalArgs = (args = {}) => ({
-            ...args,
-            ...(additionalPrompt !== undefined && { quiet_prompt: additionalPrompt, quietToLoud: true }),
-        });
 
         if (id == 'option_select_chat') {
             if (getSelectionState().type === 'none' && !is_send_press) {
                 await openPermanentAssistantCard();
             }
             const selectionAfterAssistantCard = getSelectionState();
-            if ((selectionAfterAssistantCard.type === 'group' && !is_group_generating) || (selectionAfterAssistantCard.type === 'character' && !is_send_press) || fromSlashCommand) {
+            if ((selectionAfterAssistantCard.type === 'group' && !is_group_generating) || (selectionAfterAssistantCard.type === 'character' && !is_send_press)) {
                 await displayPastChats();
-                //this is just to avoid the shadow for past chat view when using /delchat
-                //however, the dialog popup still gets one..
-                if (!fromSlashCommand) {
-                    console.log('displaying shadow');
-                    $('#shadow_select_chat_popup').css('display', 'block');
-                    $('#shadow_select_chat_popup').css('opacity', 0.0);
-                    $('#shadow_select_chat_popup').transition({
-                        opacity: 1.0,
-                        duration: animation_duration,
-                        easing: animation_easing,
-                    });
-                }
+                console.log('displaying shadow');
+                $('#shadow_select_chat_popup').css('display', 'block');
+                $('#shadow_select_chat_popup').css('opacity', 0.0);
+                $('#shadow_select_chat_popup').transition({
+                    opacity: 1.0,
+                    duration: animation_duration,
+                    easing: animation_easing,
+                });
             }
         } else if (id == 'option_regenerate') {
             //Attempting to regenerate a user message will instead generate a new message.
@@ -10172,13 +10110,13 @@ jQuery(async function () {
                     regenerateGroup();
                 } else {
                     is_send_press = true;
-                    Generate('regenerate', buildOrFillAdditionalArgs());
+                    Generate('regenerate');
                 }
             }
         } else if (id == 'option_impersonate') {
-            if (is_send_press == false || fromSlashCommand) {
+            if (is_send_press == false) {
                 is_send_press = true;
-                Generate('impersonate', buildOrFillAdditionalArgs());
+                Generate('impersonate');
             }
         } else if (id == 'option_continue') {
             if (swipeState == SWIPE_STATE.EDITING) {
@@ -10190,9 +10128,9 @@ jQuery(async function () {
                 return;
             }
 
-            if (is_send_press == false || fromSlashCommand) {
+            if (is_send_press == false) {
                 is_send_press = true;
-                Generate('continue', buildOrFillAdditionalArgs());
+                Generate('continue');
             }
         } else if (id == 'option_preview_prompt') {
             if (is_send_press == false) {
@@ -10204,7 +10142,7 @@ jQuery(async function () {
         } else if (id === 'option_recent_history') {
             newUi().recentHistory.open();
         } else if (id == 'option_delete_mes') {
-            setTimeout(() => openMessageDelete(fromSlashCommand, deleteToolCalls), animation_duration);
+            setTimeout(() => openMessageDelete(), animation_duration);
         } else if (id === 'option_settings') {
             //var checkBox = document.getElementById("waifuMode");
             var topBar = document.getElementById('top-bar');
@@ -10483,12 +10421,11 @@ jQuery(async function () {
         showSwipeButtons();
     });
 
-    $(document).on('click', '.mes_edit_delete', async function (event, customData) {
-        const fromSlashCommand = customData?.fromSlashCommand || false;
+    $(document).on('click', '.mes_edit_delete', async function () {
         const message = chat[this_edit_mes_id];
         const place = siblingsOf(message);
-        const canDeleteSwipe = confirmsDelete() && !fromSlashCommand && !message.is_user && place.count > 1 && this_edit_mes_id === chat.length - 1;
-        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? place.index : undefined, confirmsDelete() && fromSlashCommand !== true);
+        const canDeleteSwipe = confirmsDelete() && !message.is_user && place.count > 1 && this_edit_mes_id === chat.length - 1;
+        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? place.index : undefined, confirmsDelete());
     });
 
     $(document).on('click', '.mes_edit_done', async function () {
@@ -10610,18 +10547,6 @@ jQuery(async function () {
 
     $(document).on('click', '.mes_stop', function () {
         stopGeneration();
-    });
-
-    $(document).on('click', '#form_sheld .stscript_continue', function () {
-        pauseScriptExecution();
-    });
-
-    $(document).on('click', '#form_sheld .stscript_pause', function () {
-        pauseScriptExecution();
-    });
-
-    $(document).on('click', '#form_sheld .stscript_stop', function () {
-        stopScriptExecution();
     });
 
     $(document).on('click', '.drawer-opener', doDrawerOpenClick);

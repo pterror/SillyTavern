@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { openCharacterManagementDrawer, openInfoTab, testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld, openWorld } from './worlds.js';
+import { deleteWorld, makeWorld, openWorld, storedEntry } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -35,20 +35,6 @@ async function openCoast(page, name) {
 }
 
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
-
-/**
- * The entry as upstream stores it.
- * @param {import('@playwright/test').Page} page
- * @param {string} world
- * @param {number} uid
- */
-async function storedEntry(page, world, uid) {
-    return page.evaluate(async ({ world, uid }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid }) });
-        return (await entryResponse.json()).entry;
-    }, { world, uid });
-}
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -218,12 +204,7 @@ test.describe('worlds page', () => {
         await expect(sentence.getByRole('combobox', { name: 'Position', exact: true })).toHaveValue('1');
         await page.keyboard.press('Escape');
         await expect(button.locator('.wb-dot')).toHaveCount(1);
-        const stored = await page.evaluate(async (name) => {
-            const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid: 2 }) });
-            return (await entryResponse.json()).entry.position;
-        }, name);
-        expect(stored).toBe(1);
+        expect((await storedEntry(page, name, 2)).position).toBe(1);
     });
 
     test('switches, creates, imports and deletes worlds from the switcher', async ({ page }) => {

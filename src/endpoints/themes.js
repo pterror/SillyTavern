@@ -15,7 +15,7 @@ router.post('/save', async (request, response) => {
 });
 
 router.post('/save-from-settings', async (request, response) => {
-    const { name, overrides } = request.body ?? {};
+    const { name } = request.body ?? {};
     if (!name) {
         return response.sendStatus(400);
     }
@@ -26,9 +26,6 @@ router.post('/save-from-settings', async (request, response) => {
     const theme = { name };
     for (const field of THEME_FIELDS) {
         theme[field] = values[`power_user.${field}`];
-    }
-    if (overrides && typeof overrides === 'object') {
-        Object.assign(theme, overrides);
     }
 
     if (!await writeBundle(request.user.directories, 'theme', name, theme)) {

@@ -106,3 +106,23 @@ export async function deleteCharacter(page, avatar) {
         await fetch('/api/characters/delete', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
     }, avatar);
 }
+
+/**
+ * An entry as the world's exported file holds it: upstream's format.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name the world's name
+ * @param {number} uid
+ * @returns {Promise<any>}
+ */
+export async function storedEntry(page, name, uid) {
+    return page.evaluate(async ({ name, uid }) => {
+        const { getRequestHeaders } = await import('/scripts/request-headers.js');
+        const { worlds } = await import('/scripts/world-links.js');
+        const world = (worlds() ?? []).find(each => each.name === name);
+        if (!world) throw new Error(`no world named ${name}`);
+        const response = await fetch('/api/ui/action', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ type: 'worldbuilding.exportWorld', payload: { book: world.id } }) });
+        const exported = await response.json();
+        if (!exported.ok) throw new Error(exported.error);
+        return JSON.parse(exported.outcome.json).entries[String(uid)];
+    }, { name, uid });
+}

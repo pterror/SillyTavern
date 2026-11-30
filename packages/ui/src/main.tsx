@@ -482,7 +482,7 @@ export function start(options: StartOptions) {
             overrides: commands.overrides,
             attachActions: focusActions.attach,
         },
-        backgrounds: backgroundsCompat(client, tab, options.quietPrompt, options.t),
+        backgrounds: backgroundsCompat(client, tab),
         presets,
         characterBrowser: {
             ...characterBrowser,

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld, openWorld } from './worlds.js';
+import { makeWorld, openWorld, storedEntry } from './worlds.js';
 
 const SHOTS = process.env.WB_SHOTS ?? null;
 
@@ -19,11 +19,7 @@ const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locat
  * @param {string} world
  */
 async function storedText(page, world) {
-    return page.evaluate(async (world) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid: 0 }) });
-        return (await entryResponse.json()).entry.content;
-    }, world);
+    return (await storedEntry(page, world, 0)).content;
 }
 
 /**

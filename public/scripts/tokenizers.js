@@ -272,35 +272,6 @@ async function removeStoredTokenCache() {
  */
 
 /**
- * Gets all tokenizers available to the user.
- * @returns {Tokenizer[]} Tokenizer info.
- */
-export function getAvailableTokenizers() {
-    const tokenizerOptions = $('#tokenizer').find('option').toArray();
-    return tokenizerOptions.map(tokenizerOption => ({
-        tokenizerId: Number(tokenizerOption.value),
-        tokenizerKey: Object.entries(tokenizers).find(([_, value]) => value === Number(tokenizerOption.value))[0].toLocaleLowerCase(),
-        tokenizerName: tokenizerOption.text,
-    }));
-}
-
-/**
- * Selects tokenizer if not already selected.
- * @param {number} tokenizerId Tokenizer ID.
- */
-export function selectTokenizer(tokenizerId) {
-    if (tokenizerId !== power_user.tokenizer) {
-        const tokenizer = getAvailableTokenizers().find(tokenizer => tokenizer.tokenizerId === tokenizerId);
-        if (!tokenizer) {
-            console.warn('Failed to find tokenizer with id', tokenizerId);
-            return;
-        }
-        $('#tokenizer').val(tokenizer.tokenizerId).trigger('change');
-        toastr.info(`Tokenizer: "${tokenizer.tokenizerName}" selected`);
-    }
-}
-
-/**
  * @param {string} type
  * @returns {string}
  */

@@ -4,7 +4,6 @@ import { defineArea } from '@st/server-ui';
 
 const NAMES: Record<Topic, readonly string[]> = {
     overview: ['help'],
-    slash: ['commands', 'slashes', 'slash commands', '1'],
     format: ['formatting', 'formats', 'chat formatting', '2'],
     hotkeys: ['hotkey', '3'],
     macros: ['macro', '4'],

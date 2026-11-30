@@ -2,9 +2,6 @@
  * Macro autocomplete for free text inputs (textareas and input fields).
  * Provides macro autocomplete when typing `{{` in marked text inputs.
  *
- * This module uses shared utilities from MacroAutoCompleteHelper.js to ensure
- * consistent behavior with the slash command macro autocomplete.
- *
  * Usage:
  * - Mark a textarea/input with `data-macros` or `data-macros="true"` attribute
  * - Call `initMacroAutoComplete()` to initialize all marked elements

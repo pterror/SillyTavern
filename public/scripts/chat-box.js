@@ -41,8 +41,6 @@ import { tabToken } from './tab-session.js';
  * @property {() => import('./macro-values.js').MacroScope} macroScope what the person's messages in the open chat fill
  *   their macros in from
  * @property {string} label
- * @property {Parameters<typeof import('./chat-text/suggest.js').slashSuggestions>[0]} slashParser
- * @property {(text: string) => boolean} slashSuggestionsEnabled
  * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens the server's count of the
  *   unsent text, which no request carries; never rejects
  * @property {import('./macro-pill.js').Translate} t
@@ -221,8 +219,6 @@ export async function initChatBox(dependencies) {
         macroValue: values.valueOf,
         macroValues: values,
         label: page.label,
-        slashParser: page.slashParser,
-        slashSuggestionsEnabled: page.slashSuggestionsEnabled,
         maxHeight: '50dvh',
         beside: countHost,
         changed: count.show,

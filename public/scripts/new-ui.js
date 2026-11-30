@@ -4,8 +4,6 @@ import { getRequestHeaders } from './request-headers.js';
 import { attachNewPage } from './tab-session.js';
 import { translate } from './i18n.js';
 import { fixToastrForDialogs } from './popup.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { helpEntries } from './help-data.js';
 import { addLayer, drawerStackChanged, raiseDrawer } from './drawer-stack.js';
 import { recentHistoryOldPage } from './recent-history.js';
@@ -78,29 +76,6 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
     characterFields.ready();
     const page = started;
     attachNewPage({ views: views => page.receive({ type: 'views', views }), connected: () => void page.reconnected() });
-    const backgrounds = started.backgrounds;
-    const say = (/** @type {Promise<string | null>} */ rejected) => rejected.then(reason => {
-        if (reason) toastr.warning(reason);
-        return '';
-    });
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'lockbg',
-        callback: () => say(backgrounds.lock()),
-        aliases: ['bglock'],
-        helpString: 'Locks a background for the currently selected chat',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'unlockbg',
-        callback: () => say(backgrounds.unlock()),
-        aliases: ['bgunlock'],
-        helpString: 'Unlocks a background for the currently selected chat',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'autobg',
-        callback: () => say(backgrounds.autoSelect()),
-        aliases: ['bgauto'],
-        helpString: 'Automatically changes the background based on the chat context using the AI request prompt',
-    }));
     return started;
 }
 
