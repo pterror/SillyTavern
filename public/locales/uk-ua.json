@@ -389,7 +389,6 @@
     "Non-markdown strings": "Рядки без Markdown",
     "Custom Stopping Strings": "Власні рядки зупинки",
     "JSON serialized array of strings": "JSON-серіалізований масив рядків",
-    "Replace Macro in Stop Strings": "Замінювати макроси у власних рядках зупинки",
     "Auto-Continue": "Автоматичне продовження",
     "Allow for Chat Completion APIs": "Дозволити для Chat Completion API",
     "Target length (tokens)": "Цільова довжина (токени)",

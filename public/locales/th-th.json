@@ -393,7 +393,6 @@
   "Non-markdown strings": "Non-markdown strings",
   "Custom Stopping Strings": "สตริงหยุดกำหนดเอง",
   "JSON serialized array of strings": "อาร์เรย์ของสตริงในรูปแบบ JSON",
-  "Replace Macro in Stop Strings": "แทนที่แมโครในสตริงหยุด",
   "Auto-Continue": "ต่อบทอัตโนมัติ",
   "Allow for Chat Completion APIs": "อนุญาตสำหรับ Chat Completion APIs",
   "Target length (tokens)": "ความยาวเป้าหมาย (โทเค็น)",
