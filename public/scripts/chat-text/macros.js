@@ -1,6 +1,5 @@
 import { lookChanged, state as cmState, syntaxTree, view as cmView, walk } from '../../live-editor-lib.js';
-import { macroDescription, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes } from '../macro-pill.js';
-import { withFilledAbout } from '../safe-macros.js';
+import { macroDescription, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes, withFilledAbout } from '../macro-pill.js';
 
 /** @typedef {import('../text-authorship.js').AuthorshipLookup} AuthorshipLookup */
 
@@ -14,8 +13,8 @@ const { EditorView, ViewPlugin, showTooltip } = cmView;
 
 /**
  * @typedef {object} MacroValueSource
- * @property {(source: string) => string | null | undefined} get a macro's value: null when only known when sent,
- *   undefined when the text came without it
+ * @property {(source: string) => string | null | undefined} get a macro's value: undefined when the text came without it
+ * @property {(macroName: string) => string | undefined} about what a mention says; undefined when the text came without it
  */
 
 /**
@@ -46,9 +45,8 @@ function macroNameOf(source) {
 }
 
 /**
- * Macros drawn by their value, for reading: a value only known when sent shows what the macro is, a person their
- * name with their card on hover; one in text a model wrote is drawn as written. A text drawn again when its values
- * change draws its pieces again.
+ * Name macros drawn by their value, for reading: a person their name with their card on hover; one in text a model
+ * wrote is drawn as written. A text drawn again when its values change draws its pieces again.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
@@ -59,13 +57,11 @@ export function macroValuePieces(values, person, t, authorship) {
     return (source, from) => {
         if (authorship?.literal(from, from + source.length)) return literalMacroPiece(source);
         const name = macroNameOf(source);
-        const fixed = authorship?.fixed(from);
         return {
-            same: other => 'source' in other && other.source === source && 'fixed' in other && other.fixed === fixed,
+            same: other => 'source' in other && other.source === source && !('literal' in other),
             source,
-            fixed,
             draw() {
-                const macro = { source, name, value: fixed ?? values.get(source) };
+                const macro = { source, name, value: values.get(source) };
                 const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
                 const pill = macroPill(macro, { t, person: displayedPerson });
                 pill.classList.add('macro-value');
@@ -76,22 +72,22 @@ export function macroValuePieces(values, person, t, authorship) {
 }
 
 /**
- * Macros drawn as pills, for editing: one token Backspace deletes whole, showing its value; one whose value didn't come
- * with the text shows what it is, unmarked. Every macro while they are shown as written is drawn as written, and so is
- * one in text a model wrote.
+ * Name macros drawn as pills, for editing: one token Backspace deletes whole, showing its value; one whose value didn't
+ * come with the text shows what it is, unmarked. Every macro while they are shown as written is drawn as written, and
+ * so is one in text a model wrote.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
  * @param {() => boolean} rawMacros whether macros are shown as written now
  * @param {(from: number) => boolean} [opened] whether the macro starting at a position is open for editing as written
- * @param {() => AuthorshipLookup | undefined} [authorship] where the text's macros are a model's or have values kept with it now
+ * @param {() => AuthorshipLookup | undefined} [authorship] where the text's macros are a model's now
  * @returns {(source: string, from: number) => Piece | undefined}
  */
 export function macroPills(values, person, t, rawMacros, opened = () => false, authorship = () => undefined) {
     return (source, from) => {
         const at = authorship();
         if (rawMacros() || opened(from) || at?.literal(from, from + source.length)) return undefined;
-        const value = at?.fixed(from) ?? values.get(source);
+        const value = values.get(source);
         const name = macroNameOf(source);
         const macro = { source, name, value };
         const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
@@ -112,18 +108,17 @@ export function macroPills(values, person, t, rawMacros, opened = () => false, a
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @param {string | undefined} fixed the value kept with the text, in place of its scope's
  */
-function fillMacroDetails(dom, source, values, person, t, fixed) {
+function fillMacroDetails(dom, source, values, person, t) {
     const name = macroNameOf(source);
-    const macro = { source, name, value: fixed ?? values.get(source) };
+    const macro = { source, name, value: values.get(source) };
     const { kind, label, note } = macroPillContent(macro, t, true);
     const colors = macroTooltipAttributes(macro, { t, compact: true });
     for (const attribute of ['data-macro-name', 'data-macro-category']) {
         if (attribute in colors) dom.setAttribute(attribute, colors[attribute]);
         else dom.removeAttribute(attribute);
     }
-    const displayedPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, other => values.get(other)) : null;
+    const displayedPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
     if (displayedPerson) {
         dom.replaceChildren(macroPersonCard(displayedPerson, source), ...macroDescription(name));
         return;
@@ -175,11 +170,10 @@ export function macroCursorTooltip(values, person, t, authorship = () => undefin
             const macro = macroAtCursor(state);
             if (!macro) return;
             const source = state.sliceDoc(macro.from, macro.to);
-            const fixed = authorship()?.fixed(macro.from);
-            const key = JSON.stringify([source, values.get(source), fixed]);
+            const key = JSON.stringify([source, values.get(source), values.about(macroNameOf(source) ?? '')]);
             if (key === renderedKey) return;
             renderedKey = key;
-            fillMacroDetails(dom, source, values, person, t, fixed);
+            fillMacroDetails(dom, source, values, person, t);
         };
         draw(view.state);
         return { dom, update: update => draw(update.state) };
@@ -204,7 +198,7 @@ function macroAt(state, pos) {
     const tree = syntaxTree(state);
     for (const side of /** @type {const} */ ([-1, 1])) {
         for (let node = tree.resolveInner(pos, side); node.parent; node = node.parent) {
-            if (node.name === 'Macro' || node.name === 'MacroBlockTag') return { from: node.from, to: node.to };
+            if (node.name === 'Macro') return { from: node.from, to: node.to };
         }
     }
     return null;
@@ -269,6 +263,7 @@ export function openableMacros(viewOf, redraw) {
  *   that changed what is shown
  * @property {(sources: string[]) => Promise<boolean>} [refresh] asks for the values of macros known again, answering
  *   whether any changed
+ * @property {(macroName: string) => string | undefined} [about] what a mention says, as it came with the values
  */
 
 /**

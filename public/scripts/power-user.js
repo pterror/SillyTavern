@@ -1,11 +1,11 @@
-import { Fuse, Handlebars } from '../lib.js';
+import { Fuse } from '../lib.js';
 import { watchChatContent } from './chat-pin.js';
 
 import {
     saveSettingsDebounced,
     scrollChatToBottom,
     reloadCurrentChat,
-    substituteParams,
+    substituteNames,
     getSelectionState,
     getFirstDisplayedMessageId,
     setAnimationDuration,
@@ -33,11 +33,10 @@ import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, refreshTagsD
 import { recountVisibleMessages, tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
-import { debounce, delay, download, getFileText, getSanitizedFilename, getStringHash, resetScrollHeight, sortMoments, timestampToMoment } from './utils.js';
+import { debounce, delay, download, getFileText, getSanitizedFilename, resetScrollHeight, sortMoments, timestampToMoment } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
 import { compareByRandomSeed, getRandomSortSeed } from './random-sort.js';
 import { FILTER_TYPES } from './filters.js';
-import { AUTOCOMPLETE_SELECT_KEY, AUTOCOMPLETE_STATE, AUTOCOMPLETE_WIDTH } from './autocomplete/AutoComplete.js';
 import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs } from './popup.js';
 import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
@@ -337,24 +336,6 @@ export const power_user = {
     servers: [],
     zoomed_avatar_magnification: false,
     show_tag_filters: false,
-    stscript: {
-        matching: 'fuzzy',
-        autocomplete: {
-            state: AUTOCOMPLETE_STATE.ALWAYS,
-            autoHide: false,
-            style: 'theme',
-            font: {
-                scale: 0.8,
-            },
-            width: {
-                left: AUTOCOMPLETE_WIDTH.CHAT,
-                right: AUTOCOMPLETE_WIDTH.CHAT,
-            },
-            select: AUTOCOMPLETE_SELECT_KEY.TAB + AUTOCOMPLETE_SELECT_KEY.ENTER,
-            /** Whether to show macro autocomplete in all macro-enabled fields (not just expanded editors) */
-            showInAllMacroFields: false,
-        },
-    },
     reduced_motion: false,
     compact_input_area: true,
     auto_connect: false,
@@ -524,10 +505,6 @@ installPersonaCompatProxies();
 let themes = [];
 /** @type {ContextSettings[]} */
 export let context_presets = [];
-
-const storage_keys = {
-    storyStringValidationCache: 'StoryStringValidationCache',
-};
 
 import { contextControls } from './formatting-template-fields.js';
 
@@ -1681,7 +1658,6 @@ function getExampleMessagesBehavior() {
 
 //MARK: loadPowerUser
 export async function loadPowerUserSettings(settings, data) {
-    const defaultStscript = JSON.parse(JSON.stringify(power_user.stscript));
     // Load from settings.json
     if (settings.power_user !== undefined) {
         // Migrate old preference to a new setting
@@ -1701,36 +1677,6 @@ export async function loadPowerUserSettings(settings, data) {
     }
 
     installPersonaCompatProxies();
-
-    if (power_user.stscript === undefined) {
-        power_user.stscript = defaultStscript;
-    } else {
-        if (power_user.stscript.autocomplete === undefined) {
-            power_user.stscript.autocomplete = defaultStscript.autocomplete;
-        } else {
-            if (power_user.stscript.autocomplete.state === undefined) {
-                power_user.stscript.autocomplete.state = defaultStscript.autocomplete.state;
-            }
-            if (power_user.stscript.autocomplete.width === undefined) {
-                power_user.stscript.autocomplete.width = defaultStscript.autocomplete.width;
-            }
-            if (power_user.stscript.autocomplete.font === undefined) {
-                power_user.stscript.autocomplete.font = defaultStscript.autocomplete.font;
-            }
-            if (power_user.stscript.autocomplete.style === undefined) {
-                power_user.stscript.autocomplete.style = power_user.stscript.autocomplete_style || defaultStscript.autocomplete.style;
-            }
-            if (power_user.stscript.autocomplete.select === undefined) {
-                power_user.stscript.autocomplete.select = defaultStscript.autocomplete.select;
-            }
-            if (power_user.stscript.autocomplete.showInAllMacroFields === undefined) {
-                power_user.stscript.autocomplete.showInAllMacroFields = defaultStscript.autocomplete.showInAllMacroFields;
-            }
-        }
-        // Cleanup old flags
-        delete power_user.stscript.autocomplete_style;
-        delete /** @type {Record<string, unknown>} */ (power_user.stscript).parser;
-    }
 
     if (data.themes !== undefined) {
         themes = data.themes;
@@ -1838,22 +1784,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#token_padding').val(power_user.token_padding);
     $('#aux_field').val(auxiliaryField());
     $('#tag_import_setting').val(power_user.tag_import_setting);
-
-    $('#stscript_autocomplete_state').val(power_user.stscript.autocomplete.state).trigger('input');
-    $('#stscript_autocomplete_autoHide').prop('checked', power_user.stscript.autocomplete.autoHide ?? false).trigger('input');
-    $('#stscript_autocomplete_showInAllMacroFields').prop('checked', power_user.stscript.autocomplete.showInAllMacroFields ?? false).trigger('input');
-    $('#stscript_matching').val(power_user.stscript.matching ?? 'fuzzy');
-    $('#stscript_autocomplete_style').val(power_user.stscript.autocomplete.style ?? 'theme');
-    document.body.setAttribute('data-stscript-style', power_user.stscript.autocomplete.style);
-    $('#stscript_autocomplete_select').val(power_user.stscript.autocomplete.select ?? (AUTOCOMPLETE_SELECT_KEY.TAB + AUTOCOMPLETE_SELECT_KEY.ENTER));
-    $('#stscript_autocomplete_font_scale').val(power_user.stscript.autocomplete.font.scale ?? defaultStscript.autocomplete.font.scale);
-    $('#stscript_autocomplete_font_scale_counter').val(power_user.stscript.autocomplete.font.scale ?? defaultStscript.autocomplete.font.scale);
-    document.body.style.setProperty('--ac-font-scale', power_user.stscript.autocomplete.font.scale ?? defaultStscript.autocomplete.font.scale.toString());
-    $('#stscript_autocomplete_width_left').val(power_user.stscript.autocomplete.width.left ?? AUTOCOMPLETE_WIDTH.CHAT);
-    document.querySelector('#stscript_autocomplete_width_left')?.dispatchEvent(new Event('input', { bubbles: true }));
-    $('#stscript_autocomplete_width_right').val(power_user.stscript.autocomplete.width.right ?? AUTOCOMPLETE_WIDTH.CHAT);
-    document.querySelector('#stscript_autocomplete_width_right')?.dispatchEvent(new Event('input', { bubbles: true }));
-
 
     $('#chat_truncation').val(power_user.chat_truncation);
     $('#chat_truncation_counter').val(power_user.chat_truncation);
@@ -2243,101 +2173,6 @@ export function fuzzySearchGroups(searchValue, fuzzySearchCaches = null) {
     }
     return results;
 }
-
-/**
- * Renders a story string template with the given parameters.
- * @param {object} params Template parameters.
- * @param {object} [options] Additional options.
- * @param {string} [options.customStoryString] Custom story string template.
- * @param {InstructSettings} [options.customInstructSettings] Custom instruct settings.
- * @param {ContextSettings} [options.customContextSettings] Custom context settings.
- * @returns {string} The rendered story string.
- */
-export function renderStoryString(params, { customStoryString = null, customInstructSettings = null, customContextSettings = null } = {}) {
-    try {
-        const instructSettings = structuredClone(customInstructSettings ?? power_user.instruct);
-        const contextSettings = structuredClone(customContextSettings ?? power_user.context);
-        const storyString = customStoryString ?? contextSettings.story_string;
-        const storyStringPosition = contextSettings.story_string_position ?? extension_prompt_types.IN_PROMPT;
-
-        // Validate and log possible warnings/errors
-        validateStoryString(storyString, params);
-
-        // compile the story string template into a function, with no HTML escaping
-        const compiledTemplate = Handlebars.compile(storyString, { noEscape: true });
-
-        // render the story string template with the given params
-        let output = compiledTemplate(params);
-
-        // substitute {{macro}} params that are not defined in the story string
-        output = substituteParams(output, params.user, params.char);
-
-        // remove leading newlines
-        output = output.replace(/^\n+/, '');
-
-        // add a newline to the end of the story string if it doesn't have one
-        if (output.length > 0 && !output.endsWith('\n') && storyStringPosition !== extension_prompt_types.IN_CHAT) {
-            if (!instructSettings.enabled || (instructSettings.wrap && !instructSettings.story_string_suffix)) {
-                output += '\n';
-            }
-        }
-
-        return output;
-    } catch (e) {
-        toastr.error('Check the story string template for validity', 'Error rendering story string');
-        console.error('Error rendering story string', e);
-        throw e; // rethrow the error
-    }
-}
-
-/**
- * Validate the story string for possible warnings or issues
- *
- * @param {string} storyString - The story string
- * @param {Object} params - The story string parameters
- */
-function validateStoryString(storyString, params) {
-    /** @type {{hashCache: {[hash: string]: {fieldsWarned: {[key: string]: boolean}}}}} */
-    const cache = JSON.parse(accountStorage.getItem(storage_keys.storyStringValidationCache)) ?? { hashCache: {} };
-
-    const hash = getStringHash(storyString);
-
-    // Initialize the cache for the current hash if it doesn't exist
-    if (!cache.hashCache[hash]) {
-        cache.hashCache[hash] = { fieldsWarned: {} };
-    }
-
-    const currentCache = cache.hashCache[hash];
-    const fieldsToWarn = [];
-
-    function validateMissingField(field, fallbackLegacyField = null) {
-        const contains = storyString.includes(`{{${field}}}`) || (!!fallbackLegacyField && storyString.includes(`{{${fallbackLegacyField}}}`));
-        if (!contains && params[field]) {
-            const wasLogged = currentCache.fieldsWarned[field];
-            if (!wasLogged) {
-                fieldsToWarn.push(field);
-                currentCache.fieldsWarned[field] = true;
-            }
-            console.warn(`The story string does not contain {{${field}}}, but it would contain content:\n`, params[field]);
-        }
-    }
-
-    validateMissingField('description');
-    validateMissingField('personality');
-    validateMissingField('persona');
-    validateMissingField('scenario');
-    // validateMissingField('system');
-    validateMissingField('wiBefore', 'loreBefore');
-    validateMissingField('wiAfter', 'loreAfter');
-
-    if (fieldsToWarn.length > 0) {
-        const fieldsList = fieldsToWarn.map(field => `{{${field}}}`).join(', ');
-        toastr.warning(`The story string does not contain the following fields, but they would contain content: ${fieldsList}`, 'Story String Validation');
-    }
-
-    accountStorage.setItem(storage_keys.storyStringValidationCache, JSON.stringify(cache));
-}
-
 
 const sortFunc = (a, b) => power_user.sort_order == 'asc' ? compareFunc(a, b) : compareFunc(b, a);
 const compareFunc = (first, second) => {
@@ -2873,7 +2708,7 @@ export function getCustomStoppingStrings(limit = undefined) {
 
             // Substitute params if necessary
             if (power_user.custom_stopping_strings_macro) {
-                strings = strings.map(x => substituteParams(x));
+                strings = strings.map(x => substituteNames(x));
             }
 
             return strings;
@@ -3515,86 +3350,6 @@ jQuery(() => {
         power_user.tag_import_setting = Number(value);
         saveSettingsDebounced('power_user.tag_import_setting');
     });
-
-    $('#stscript_autocomplete_state').on('input', function () {
-        const value = Number($(this).val());
-        if (power_user.stscript.autocomplete.state === value) return;
-        power_user.stscript.autocomplete.state = value;
-        saveSettingsDebounced('power_user.stscript.autocomplete.state');
-    });
-
-    $('#stscript_autocomplete_autoHide').on('input', function () {
-        const value = !!$(this).prop('checked');
-        if (power_user.stscript.autocomplete.autoHide === value) return;
-        power_user.stscript.autocomplete.autoHide = value;
-        saveSettingsDebounced('power_user.stscript.autocomplete.autoHide');
-    });
-
-    $('#stscript_autocomplete_showInAllMacroFields').on('input', function () {
-        const value = !!$(this).prop('checked');
-        if (power_user.stscript.autocomplete.showInAllMacroFields === value) return;
-        power_user.stscript.autocomplete.showInAllMacroFields = value;
-        saveSettingsDebounced('power_user.stscript.autocomplete.showInAllMacroFields');
-    });
-
-    $('#stscript_matching').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.stscript.matching = String(value);
-        saveSettingsDebounced('power_user.stscript.matching');
-    });
-
-    $('#stscript_autocomplete_style').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.stscript.autocomplete.style = String(value);
-        document.body.setAttribute('data-stscript-style', power_user.stscript.autocomplete.style);
-        saveSettingsDebounced('power_user.stscript.autocomplete.style');
-    });
-
-    $('#stscript_autocomplete_select').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.stscript.autocomplete.select = parseInt(String(value));
-        saveSettingsDebounced('power_user.stscript.autocomplete.select');
-    });
-
-    $('#stscript_autocomplete_font_scale').on('input', function () {
-        const value = $(this).val();
-        $('#stscript_autocomplete_font_scale_counter').val(value);
-        power_user.stscript.autocomplete.font.scale = Number(value);
-        document.body.style.setProperty('--ac-font-scale', value.toString());
-        adjustAutocompleteDebounced();
-        saveSettingsDebounced('power_user.stscript.autocomplete.font.scale');
-    });
-    $('#stscript_autocomplete_font_scale_counter').on('input', function () {
-        const value = $(this).val();
-        $('#stscript_autocomplete_font_scale').val(value);
-        power_user.stscript.autocomplete.font.scale = Number(value);
-        document.body.style.setProperty('--ac-font-scale', value.toString());
-        adjustAutocompleteDebounced();
-        saveSettingsDebounced('power_user.stscript.autocomplete.font.scale');
-    });
-
-    $('#stscript_autocomplete_width_left').on('input', function () {
-        const value = Number($(this).val());
-        const changed = power_user.stscript.autocomplete.width.left !== value;
-        power_user.stscript.autocomplete.width.left = value;
-        /**@type {HTMLElement}*/(this.closest('.doubleRangeInputContainer')).style.setProperty('--value', value.toString());
-        adjustAutocompleteDebounced();
-        if (changed) {
-            saveSettingsDebounced('power_user.stscript.autocomplete.width.left');
-        }
-    });
-
-    $('#stscript_autocomplete_width_right').on('input', function () {
-        const value = Number($(this).val());
-        const changed = power_user.stscript.autocomplete.width.right !== value;
-        power_user.stscript.autocomplete.width.right = value;
-        /**@type {HTMLElement}*/(this.closest('.doubleRangeInputContainer')).style.setProperty('--value', value.toString());
-        adjustAutocompleteDebounced();
-        if (changed) {
-            saveSettingsDebounced('power_user.stscript.autocomplete.width.right');
-        }
-    });
-
 
     $('#reduced_motion').on('input', function () {
         power_user.reduced_motion = !!$(this).prop('checked');

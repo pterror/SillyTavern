@@ -16,13 +16,12 @@ import { settingsContextOf } from './settings-reads.js';
 /**
  * @param {import('express').Request} request
  * @param {OpenedChat} opened
- * @param {{ page_macro_context?: unknown }} partRequest
  */
-async function openedCardCounts(request, opened, partRequest) {
+async function openedCardCounts(request, opened) {
     if (opened.avatar === null) return null;
     const card = await opened.card();
     if (!card) return null;
-    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, sentPageContext: partRequest?.page_macro_context });
+    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at });
 }
 
 /**

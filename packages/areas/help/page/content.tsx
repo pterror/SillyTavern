@@ -13,7 +13,6 @@ export const TITLES: Record<Topic, Text> = {
     overview: ['Overview'],
     format: ['Formatting'],
     hotkeys: ['Hotkeys'],
-    macros: ['Macros'],
 };
 
 export type HelpLine = { search: string; body: () => JSX.Element };
@@ -22,7 +21,6 @@ export function overviewLines(t: T, onTopic: (topic: Topic) => void): HelpLine[]
     const topics: { topic: Topic; label: Text }[] = [
         { topic: 'format', label: ['Formatting', 'help_3'] },
         { topic: 'hotkeys', label: ['Hotkeys', 'help_4'] },
-        { topic: 'macros', label: ['{{Macros}}', 'help_5'] },
     ];
     return [
         ...topics.map(({ topic, label }) => ({

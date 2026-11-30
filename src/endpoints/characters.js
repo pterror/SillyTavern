@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { pageContextOf } from '../macro-context.js';
 import { displayedMacroValues } from '../message-macros.js';
 import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
 import fs from 'node:fs';
@@ -2433,7 +2432,7 @@ async function tabStreamSession(request, store, send) {
         const cards = 'group' in owner ? [here.tree, ...(await store.people.members(here.tree)).map(m => m.id)] : [here.tree];
         if (!records.some(r => cards.includes(r.entity))) return;
         const named = 'group' in owner ? { group_id: owner.group } : { avatar: owner.avatar };
-        const firstMessageStateWithCounts = await countedFirstMessageState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar }, pageContext: pageContextOf(request) });
+        const firstMessageStateWithCounts = await countedFirstMessageState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar } });
         const json = JSON.stringify(firstMessageStateWithCounts);
         if (firstMessageStatePushed?.tree === here.tree && firstMessageStatePushed.json === json) return;
         firstMessageStatePushed = { tree: here.tree, json };

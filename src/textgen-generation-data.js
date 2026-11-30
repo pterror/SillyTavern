@@ -1,5 +1,5 @@
 import { TEXTGEN_TYPES } from './constants.js';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { computeTextgenLogitBias } from './endpoints/tokenizers.js';
 
 function toIntArray(value) {
@@ -127,7 +127,7 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'dry_allowed_length': settings.dry_allowed_length,
         'dry_multiplier': settings.dry_multiplier,
         'dry_base': settings.dry_base,
-        'dry_sequence_breakers': substituteParams(settings.dry_sequence_breakers, macroContext),
+        'dry_sequence_breakers': substituteNames(settings.dry_sequence_breakers, macroContext),
         'dry_penalty_last_n': settings.dry_penalty_last_n,
         'max_tokens_second': settings.max_tokens_second,
         'sampler_priority': settings.type === OOBA ? settings.sampler_priority : undefined,
@@ -179,7 +179,7 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'do_sample': settings.type === OOBA ? settings.do_sample : undefined,
         'seed': settings.seed >= 0 ? settings.seed : undefined,
         'guidance_scale': cfgValues?.guidanceScale?.value ?? settings.guidance_scale ?? 1,
-        'negative_prompt': cfgValues?.negativePrompt ?? substituteParams(settings.negative_prompt, macroContext) ?? '',
+        'negative_prompt': cfgValues?.negativePrompt ?? substituteNames(settings.negative_prompt, macroContext) ?? '',
         'grammar_string': settings.grammar_string || undefined,
         'json_schema': [TABBY, LLAMACPP].includes(settings.type) ? jsonSchema : undefined,
         'repeat_penalty': settings.rep_pen,

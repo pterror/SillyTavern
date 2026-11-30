@@ -1,4 +1,4 @@
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 
 /**
  * @typedef {object} ReasoningFoldState
@@ -50,7 +50,7 @@ export function isReasoningLimitReached(state, { addToPrompts, maxAdditions }) {
  * @param {string} [config.reasoningPrefix]
  * @param {string} [config.reasoningSeparator]
  * @param {string} [config.reasoningSuffix]
- * @param {import('./macro-substitution.js').SubstituteParamsContext} [config.macroContext]
+ * @param {import('./name-substitution.js').NameContext} [config.macroContext]
  * @returns {{ content: string, state: ReasoningFoldState }}
  */
 export function foldReasoningIntoMessage(state, content, reasoning, isPrefix, duration, {
@@ -71,9 +71,9 @@ export function foldReasoningIntoMessage(state, content, reasoning, isPrefix, du
 
     const nextState = { ...state, counter: state.counter + 1 };
 
-    const prefix = substituteParams(reasoningPrefix || '', macroContext);
-    const separator = substituteParams(reasoningSeparator || '', macroContext);
-    const suffix = substituteParams(reasoningSuffix || '', macroContext);
+    const prefix = substituteNames(reasoningPrefix || '', macroContext);
+    const separator = substituteNames(reasoningSeparator || '', macroContext);
+    const suffix = substituteNames(reasoningSuffix || '', macroContext);
 
     if (isPrefix && !content) {
         const formattedReasoning = `${prefix}${reasoning}`;

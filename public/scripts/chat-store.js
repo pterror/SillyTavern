@@ -199,8 +199,6 @@ function _changeCounts(change, mesIds) {
     }
 }
 
-const AUTHORSHIP_EXTRA_KEYS = ['generated', 'fixed_macros'];
-
 /**
  * @param {Record<string, any>} message a message or alternative as the page holds it
  * @param {Record<string, unknown>} authorship as the store recorded it
@@ -208,21 +206,19 @@ const AUTHORSHIP_EXTRA_KEYS = ['generated', 'fixed_macros'];
  */
 function withAuthorship(message, authorship) {
     const extra = { ...(message.extra && typeof message.extra === 'object' ? message.extra : {}) };
-    for (const key of AUTHORSHIP_EXTRA_KEYS) {
-        if (key in authorship) extra[key] = authorship[key];
-        else delete extra[key];
-    }
+    if ('generated' in authorship) extra.generated = authorship.generated;
+    else delete extra.generated;
     /** @type {Record<string, any>} */
     const next = { ...message, extra };
     if (typeof authorship.persona === 'string') next.persona = authorship.persona;
     else delete next.persona;
-    const same = JSON.stringify([message.persona, ...AUTHORSHIP_EXTRA_KEYS.map(key => message.extra?.[key])]) === JSON.stringify([next.persona, ...AUTHORSHIP_EXTRA_KEYS.map(key => extra[key])]);
+    const same = JSON.stringify([message.persona, message.extra?.generated]) === JSON.stringify([next.persona, extra.generated]);
     return same ? null : next;
 }
 
 /**
  * Takes who wrote the texts of messages a write stored, as the store recorded it: the persona and which text a model
- * wrote, and the values chosen for its varying macros (`text-authorship.js`). The page's copies are drawn by it again.
+ * wrote (`text-authorship.js`). The page's copies are drawn by it again.
  * @param {unknown} authorship by node
  */
 function takeAuthorship(authorship) {

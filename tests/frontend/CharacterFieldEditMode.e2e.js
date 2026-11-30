@@ -859,19 +859,14 @@ test.describe('character field edit mode', () => {
         }
 
         for (const id of ['description_textarea']) {
-            test(`${id}: substitutes only safe macros in the preview`, async ({ page }) => {
+            test(`${id}: substitutes only the name macros in the preview`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
-                const text = '{{roll::d6}}{{pick::x::y}}[{{char}}] {{random::aa::bb}} {{reverse::{{random::cc::dd}}}}';
+                const text = '{{roll::d6}}[{{char}}] {{random::aa::bb}}';
                 await withCharacter(page, field, text, async (_avatar, name) => {
                     await openInfoTab(page, field.tab);
                     const preview = fieldLocators(page, field.id).preview;
                     await expect(preview.locator('.macro-pill-mention')).toHaveText(name);
-                    expect(await preview.locator('.macro-pill-later').evaluateAll(els => els.map(el => el.getAttribute('data-macro-source')))).toEqual([
-                        '{{roll::d6}}',
-                        '{{pick::x::y}}',
-                        '{{random::aa::bb}}',
-                        '{{reverse::{{random::cc::dd}}}}',
-                    ]);
+                    await expect(preview).toHaveText(`{{roll::d6}}[${name}] {{random::aa::bb}}`);
                 });
             });
         }
@@ -914,13 +909,13 @@ test.describe('character field edit mode', () => {
             });
         });
 
-        test('greeting_field: shows unsafe macros as written in the preview', async ({ page }) => {
+        test('greeting_field: shows other macros as written in the preview', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'greeting_field');
             await withCharacter(page, field, '[{{char}}] {{random::aa::bb}}', async (_avatar, name) => {
                 await openInfoTab(page, field.tab);
                 const preview = fieldLocators(page, field.id).preview;
                 await expect(preview.locator('.macro-pill-mention')).toHaveText(name);
-                await expect(preview.locator('.macro-pill-later')).toHaveText(['random · aa · bb']);
+                await expect(preview).toHaveText(`[${name}] {{random::aa::bb}}`);
             });
         });
     });

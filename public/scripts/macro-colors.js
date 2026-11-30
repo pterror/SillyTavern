@@ -7,7 +7,6 @@
  * @property {number} seed
  * @property {number} chroma
  * @property {Record<string, MacroColorOverride>} overrides
- * @typedef {{ name: string, aliasOf?: string | null }} ListedMacro
  */
 
 export const MACRO_COLOR_SCHEMES = Object.freeze(['spread', 'analogous', 'complementary', 'split', 'triadic']);
@@ -15,22 +14,13 @@ export const MACRO_COLOR_SCHEMES = Object.freeze(['spread', 'analogous', 'comple
 /** @type {MacroColors} */
 export const DEFAULT_MACRO_COLORS = Object.freeze({ scheme: 'spread', seed: 250, chroma: 0.14, overrides: Object.freeze({}) });
 
-export const MACRO_CATEGORY_ORDER = Object.freeze(['names', 'character', 'chat', 'time', 'random', 'state', 'prompts', 'utility', 'misc', 'uncategorized']);
+export const MACRO_CATEGORY_ORDER = Object.freeze(['names']);
 
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
 const ARC = 60;
 
-/** @type {() => ListedMacro[]} */
-let listMacros = () => [];
-/** @type {MacroColors} */
-let applied = DEFAULT_MACRO_COLORS;
-
-/**
- * @param {() => ListedMacro[]} list
- */
-export function setMacroList(list) {
-    listMacros = list;
-}
+/** Each name macro's place in the run of hues a scheme spreads */
+const HUE_STEPS = Object.freeze({ user: 18, char: 19, group: 20 });
 
 /**
  * @param {unknown} value
@@ -77,34 +67,22 @@ function schemeHue({ scheme, seed }, at) {
 
 /**
  * @param {MacroColors} colors
- * @param {ListedMacro[]} [macros]
- * @returns {Map<string, number>}
+ * @returns {Map<string, number>} each name macro's hue
  */
-export function macroHues(colors, macros = listMacros()) {
-    /** @type {Map<string, number>} */
-    const hues = new Map();
-    let step = 0;
-    for (const { name, aliasOf } of macros) {
-        if (aliasOf) continue;
-        const own = colors.overrides[name.toLowerCase()]?.hue;
-        const hueFraction = (step++ * GOLDEN) % 1;
-        hues.set(name.toLowerCase(), Number.isFinite(own) ? wrap(Number(own)) : schemeHue(colors, hueFraction));
-    }
-    for (const { name, aliasOf } of macros) {
-        const hue = aliasOf ? hues.get(aliasOf.toLowerCase()) : undefined;
-        if (hue !== undefined) hues.set(name.toLowerCase(), hue);
-    }
-    return hues;
+export function macroHues(colors) {
+    return new Map(Object.entries(HUE_STEPS).map(([name, step]) => {
+        const own = colors.overrides[name]?.hue;
+        return [name, Number.isFinite(own) ? wrap(Number(own)) : schemeHue(colors, (step * GOLDEN) % 1)];
+    }));
 }
 
 /**
  * @param {MacroColors} colors
- * @param {ListedMacro[]} [macros]
  * @returns {string}
  */
-function macroColorsCss(colors, macros = listMacros()) {
+function macroColorsCss(colors) {
     const rules = [`:root { --macro-chroma: ${colors.chroma}; }`];
-    for (const [name, hue] of macroHues(colors, macros)) {
+    for (const [name, hue] of macroHues(colors)) {
         rules.push(`[data-macro-name="${CSS.escape(name)}" i] { --macro-hue: ${hue}; }`);
     }
     for (const [name, own] of Object.entries(colors.overrides)) {
@@ -119,7 +97,6 @@ function macroColorsCss(colors, macros = listMacros()) {
  * @param {MacroColors} colors
  */
 export function applyMacroColors(colors) {
-    applied = colors;
     let sheet = document.getElementById('macro-colors-style');
     if (!sheet) {
         sheet = document.createElement('style');
@@ -127,15 +104,4 @@ export function applyMacroColors(colors) {
         document.head.append(sheet);
     }
     sheet.textContent = macroColorsCss(colors);
-}
-
-let refreshQueued = false;
-
-export function refreshMacroColors() {
-    if (refreshQueued || typeof document === 'undefined') return;
-    refreshQueued = true;
-    queueMicrotask(() => {
-        refreshQueued = false;
-        if (document.getElementById('macro-colors-style')) applyMacroColors(applied);
-    });
 }

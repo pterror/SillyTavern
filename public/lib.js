@@ -17,10 +17,7 @@ import { parseMixed } from '@lezer/common';
 import { parser as htmlParser } from '@lezer/html';
 import { definitionOf, gfmLook, htmlLook, markdownLook } from '@pterror/interact-markdown/look';
 import moment from 'moment';
-import seedrandom from 'seedrandom';
 import * as Popper from '@popperjs/core';
-import droll from 'droll';
-import * as chevrotain from 'chevrotain';
 import { gzip } from 'fflate';
 import { sha256 } from 'js-sha256';
 
@@ -45,10 +42,7 @@ export {
     htmlLook,
     definitionOf,
     moment,
-    seedrandom,
     Popper,
-    droll,
-    chevrotain,
     gzip,
     sha256,
 };

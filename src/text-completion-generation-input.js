@@ -6,7 +6,6 @@ import { resolveSpeakers } from './macro-scope.js';
 import { extension_prompt_types, extension_prompt_roles } from './prompt/injections.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { apiTokenLimits, generationMacroContext } from './macro-context.js';
 import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 
@@ -209,7 +208,6 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {(text: string) => Promise<number>} [params.countPromptTokens]
  * @param {number} [params.amountGen]
  * @param {object} [params.macroExtras]
- * @param {import('./macro-context.js').PageMacroContext} [params.pageContext]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
@@ -219,7 +217,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     type, isImpersonate = false, isContinue = false, isSwipe = false,
     textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
-    pageContext = {}, skipWorldInfoAndNote = false, forceName2 = false,
+    skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (typeof countTokens !== 'function') {
         throw new Error('resolveTextCompletionGenerationInput: countTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
@@ -238,10 +236,8 @@ export async function resolveTextCompletionGenerationInput(directories, {
         extension_settings: extensionSettings = {},
         username,
         user_avatar: userAvatar,
-        max_context: settingsMaxContext,
-        amount_gen: settingsAmountGen,
     } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, [
-        'power_user', 'world_info_settings', 'extension_settings', 'username', 'user_avatar', 'max_context', 'amount_gen',
+        'power_user', 'world_info_settings', 'extension_settings', 'username', 'user_avatar',
     ]));
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
     const activePersona = powerUser.persona_data?.[userAvatar] ?? {};
@@ -255,7 +251,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         await resolveChatHistory(chatContext, { nodeId });
     const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
 
-    const { name2, character, groupMembers: groupMemberNames, groupDisabledMembers } = await resolveSpeakers(directories, { avatar, groupId });
+    const { name2, character, groupMembers: groupMemberNames } = await resolveSpeakers(directories, { avatar, groupId });
     const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
     const name1 = (username != null && username !== '') ? username : 'User';
 
@@ -292,10 +288,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
         ...connection,
         type, isImpersonate, isContinue, isSwipe, isGroup,
         name1, name2, ownName2, macroPersonas: powerUser,
-        generationContext: generationMacroContext({
-            powerUser, mainApi, type, pageContext,
-            ...apiTokenLimits({ max_context: settingsMaxContext, amount_gen: amountGen ?? settingsAmountGen }, mainApi),
-        }),
 
         directories, avatar, groupId,
         resolvedNodeId,
@@ -352,7 +344,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         chatStart: context.chat_start ?? '',
         naiPreamble: mainApi === 'novel' ? /** @type {any} */ (connection.settings).preamble ?? '' : '',
 
-        groupMemberNames, groupDisabledMembers,
+        groupMemberNames,
     };
 
     return { ...resolved, ...macroExtras };

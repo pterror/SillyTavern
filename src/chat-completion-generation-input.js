@@ -1,5 +1,4 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { apiTokenLimits, generationMacroContext } from './macro-context.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
 import { resolveSpeakers } from './macro-scope.js';
@@ -17,7 +16,7 @@ import { userStore } from './user-stores.js';
 import { bucketActivatedEntries } from './world-info/result-bucketing.js';
 import { positionedEntries } from './prompt/injections.js';
 import { chatInjections } from './chat-injections.js';
-import { outletMarkers, withoutOutletMarkers } from './prompt/model.js';
+import { withoutOutletReferences } from './prompt/model.js';
 import { resolveAuthorsNote } from './authors-note.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { GLOBAL_PROMPT_ORDER_ID, promptOrdersWithDefault, promptsWithDefaults } from '../public/scripts/prompt-manager-defaults.js';
@@ -27,7 +26,7 @@ import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerI
 import { createStoredCounter } from './token-count-store.js';
 import { formatMessageHistoryItem, getBiasStrings } from './prompt-line-formatting.js';
 import { appendFileAttachments } from './file-attachment-inline.js';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { filledChat } from './message-scope.js';
 import { exampleBlocks } from './example-blocks.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
@@ -39,7 +38,7 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @typedef {import('./world-info/activation.js').WIEntry} WIEntry
  * @typedef {import('./world-info/result-bucketing.js').WIActivatedEntry} WIActivatedEntry
  * @typedef {import('./world-info/result-bucketing.js').WIDepthEntry} WIDepthEntry
- * @typedef {import('./macro-substitution.js').SubstituteParamsContext} SubstituteParamsContext
+ * @typedef {import('./name-substitution.js').NameContext} NameContext
  */
 
 /**
@@ -79,8 +78,6 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @property {number} [openai_max_context]
  * @property {number} [openai_max_tokens]
  * @property {boolean} [squash_system_messages]
- * @property {string} [scenario_format]
- * @property {string} [personality_format]
  * @property {string} [group_nudge_prompt]
  * @property {string} [impersonation_prompt]
  * @property {Record<string, any>[]} [prompts]
@@ -126,8 +123,6 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 
 const PROMPT_ORDER_DUMMY_ID = GLOBAL_PROMPT_ORDER_ID;
 
-const DEFAULT_SCENARIO_FORMAT = '{{scenario}}';
-const DEFAULT_PERSONALITY_FORMAT = '{{personality}}';
 const DEFAULT_GROUP_NUDGE_PROMPT = '[Write the next reply only as {{char}}.]';
 const DEFAULT_NAMES_BEHAVIOR = character_names_behavior.DEFAULT;
 const DEFAULT_INLINE_IMAGE_QUALITY = 'auto';
@@ -202,11 +197,10 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {string} [params.quietImage]
  * @param {number} [params.responseLength]
  * @param {object} [params.macroExtras]
- * @param {import('./macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
+ * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
     avatar, groupId, chatContext, nodeId,
@@ -216,7 +210,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     model: modelOverride, modelList, characterId = PROMPT_ORDER_DUMMY_ID,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
     quietPrompt, quietImage, responseLength,
-    macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, pageContext = {}, skipWorldInfoAndNote = false,
+    macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, skipWorldInfoAndNote = false,
 } = {}) {
     void isImpersonate; void isContinue;
 
@@ -243,7 +237,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         await resolveChatHistory(chatContext, { nodeId });
     const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
 
-    const { name2, character, groupMembers: groupMemberNames, groupDisabledMembers } = await resolveSpeakers(directories, { avatar, groupId });
+    const { name2, character, groupMembers: groupMemberNames } = await resolveSpeakers(directories, { avatar, groupId });
     const name1 = (username != null && username !== '') ? username : 'User';
 
     /** @type {TreeChatMessage | null} */
@@ -261,10 +255,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
         mes: await appendFileAttachments(msg.extra ?? null, msg.mes ?? '', { directories }),
     })));
 
-    const generationContext = generationMacroContext({
-        powerUser, mainApi: 'openai', type, pageContext,
-        ...apiTokenLimits({ oai_settings: oaiSettings }, 'openai'),
-    });
     const fields = await getCharacterCardFields(directories, {
         avatar,
         groupId,
@@ -272,7 +262,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         preferCharacterJailbreak: Boolean(powerUser.prefer_character_jailbreak),
         personaDescription: activePersona.description,
         chatMetadata,
-        macroContext: { ...generationContext, name1, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, chat: promptChat, chatMetadata, outlets: outletMarkers },
+        macroContext: { name1, isGroup, groupMembers: groupMemberNames },
     });
 
     const WORLD_INFO_METADATA_KEY = 'world_info';
@@ -294,14 +284,8 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const namesBehavior = oaiSettings.names_behavior ?? DEFAULT_NAMES_BEHAVIOR;
     const imageQuality = oaiSettings.inline_image_quality ?? DEFAULT_INLINE_IMAGE_QUALITY;
 
-    /** @type {SubstituteParamsContext} */
-    const macroContext = {
-        ...generationContext,
-        name1, name2, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, model: model ?? undefined,
-        characterCard: fields,
-        chat: /** @type {import('./macro-substitution.js').ChatMessage[]} */ (promptChat), chatMetadata,
-        outlets: outletMarkers,
-    };
+    /** @type {NameContext} */
+    const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };
 
     const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
     const sentChat = await Promise.all(filledChat(promptChatBeforeFileInline, macroContext, powerUser, ownName2).map(async msg => ({
@@ -332,7 +316,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         const tokenizerState = /** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, 'openai', { model: model ?? null }));
         const resolved = await resolveTokenizer(
             tokenizerState,
-            { directories, customIncludeHeaders: substituteParams(oaiSettings.custom_include_headers, macroContext), llamaCppProps },
+            { directories, customIncludeHeaders: substituteNames(oaiSettings.custom_include_headers, macroContext), llamaCppProps },
         );
         countingTokenizer = () => describeTokenizer(tokenizerState, resolved, tokenizerOutcome);
         const tokenizerConnection = { llamaCppProps: llamaCppProps?.props };
@@ -347,12 +331,12 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const chatForWI = sentChat.map(x => worldInfoGlobals.world_info_include_names ? `${x.name}: ${x.mes}` : x.mes).reverse();
     const generationTrigger = type !== undefined && GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal';
     const globalScanData = {
-        personaDescription: withoutOutletMarkers(fields.persona),
-        characterDescription: withoutOutletMarkers(fields.description),
-        characterPersonality: withoutOutletMarkers(fields.personality),
-        characterDepthPrompt: withoutOutletMarkers(fields.charDepthPrompt),
-        scenario: withoutOutletMarkers(fields.scenario),
-        creatorNotes: withoutOutletMarkers(fields.creatorNotes),
+        personaDescription: withoutOutletReferences(fields.persona),
+        characterDescription: withoutOutletReferences(fields.description),
+        characterPersonality: withoutOutletReferences(fields.personality),
+        characterDepthPrompt: withoutOutletReferences(fields.charDepthPrompt),
+        scenario: withoutOutletReferences(fields.scenario),
+        creatorNotes: withoutOutletReferences(fields.creatorNotes),
         trigger: generationTrigger,
     };
     /** @type {(text: string) => Promise<number>} */
@@ -399,7 +383,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         worldInfoDepth: worldInfoDepthEntries,
         groupDepthPrompts: isGroup && avatar != null ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [],
         characterDepthPrompt: { text: fields.charDepthPrompt ?? '', depth: fields.charDepthPromptDepth, role: fields.charDepthPromptRole },
-        substitute: text => substituteParams(text, macroContext),
+        substitute: text => substituteNames(text, macroContext),
     });
 
     const resolved = {
@@ -427,6 +411,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         bias: promptBias,
 
         rawChatLength: chat.length,
+        promptChat,
 
         type, quietPrompt, quietImage,
         entries, cyclePrompt: continued,
@@ -443,8 +428,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
         squashSystemMessages: Boolean(oaiSettings.squash_system_messages ?? false),
 
-        scenarioFormat: oaiSettings.scenario_format ?? DEFAULT_SCENARIO_FORMAT,
-        personalityFormat: oaiSettings.personality_format ?? DEFAULT_PERSONALITY_FORMAT,
         groupNudgePrompt: oaiSettings.group_nudge_prompt ?? DEFAULT_GROUP_NUDGE_PROMPT,
         impersonationPrompt: oaiSettings.impersonation_prompt ?? '',
 

@@ -5,7 +5,8 @@ import { attachActions, onceStarted, newUi } from './new-ui-page.js';
 import { cardTextSetup } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
-import { withFilledAbout } from './safe-macros.js';
+import { withFilledAbout } from './macro-pill.js';
+import { nameMacrosIn, withNameValues } from './name-macros.js';
 import { textCount } from './text-count.js';
 
 /**
@@ -157,7 +158,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                     parent: element,
                     setup: cardTextSetup(kind, { values, person: name => deps.macroPerson(name) }),
                     macroValue: values.valueOf, macroValues: values, speaker: '',
-                    person: name => withFilledAbout(deps.macroPerson(name), name, values.valueOf),
+                    person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf),
                     initial: desired, edited: changed, save: async () => {},
                     className: editorClass, label, placeholder, overlays, extensions: tab ? tabKeys() : [],
                 });
@@ -229,8 +230,9 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
         modal,
         state: surfaces.get(field)?.state,
         preview: field.dataset.macros === undefined ? undefined : async text => {
-            const [preview] = await fetchMacroValues([text], scope(), { all: true });
-            return preview ?? text;
+            const sources = nameMacrosIn(text);
+            const { values } = await fetchMacroValues(sources, scope());
+            return withNameValues(text, source => values[sources.indexOf(source)]);
         },
         closed() {
             field.dispatchEvent(new Event('change', { bubbles: true }));

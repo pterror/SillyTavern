@@ -20,10 +20,9 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  * @property {boolean} [isGroup]
  * @property {string[]} [groupMemberNames]
  * @property {string[]} [ephemeralStoppingStrings]
- * @property {string[]} [bannedWordsSink] Words the prompt's macros banned.
  * @property {{ guidanceScale?: number|null, negativePrompt?: string }} [cfgValues]
  * @property {number} [thisMaxContext] The prompt's budget, when it differs from the connection's.
- * @property {import('./macro-substitution.js').SubstituteParamsContext} macroContext
+ * @property {import('./name-substitution.js').NameContext} macroContext
  * @property {(text: string) => number[] | null | Promise<number[] | null>} encodeTokens
  * @property {(tokenizerType: number, text: string) => number[] | Promise<number[]>} [encodeTokensByType]
  * @property {number} [novelTokenizerType]
@@ -41,7 +40,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  */
 export async function createTextCompletionParameters(connection, {
     prompt, type, isImpersonate = false, isContinue = false, name1, name2, chat = [], isGroup = false, groupMemberNames = [],
-    ephemeralStoppingStrings = [], bannedWordsSink = [], cfgValues = {}, thisMaxContext = connection.thisMaxContext, macroContext,
+    ephemeralStoppingStrings = [], cfgValues = {}, thisMaxContext = connection.thisMaxContext, macroContext,
     encodeTokens, encodeTokensByType, novelTokenizerType, koboldFlags = {}, isHorde = false, novelDataTier, presetOrder,
 }) {
     const { mainApi, settings, model, amountGen, maxContext, requestTokenProbabilities, apiServer } = connection;
@@ -58,7 +57,7 @@ export async function createTextCompletionParameters(connection, {
     const droppedEntries = [];
     const { banned_tokens: bannedTokens, banned_strings: bannedStrings } = await getCustomTokenBans({
         bannedTokensRaw: connection.bannedTokensRaw, globalBannedTokensRaw: connection.globalBannedTokensRaw, sendBannedTokens: connection.sendBannedTokens,
-        bannedWordsFromMacros: bannedWordsSink, encode: isTextgen ? encodeTokens : () => null, macroContext,
+        encode: isTextgen ? encodeTokens : () => null, macroContext,
         dropped: isTextgen ? droppedEntries : undefined,
     });
     const logitBias = isTextgen ? await calculateLogitBias({ logitBiasEntries: connection.logitBiasEntries, encode: encodeTokens, dropped: droppedEntries }) : {};

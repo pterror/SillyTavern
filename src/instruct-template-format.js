@@ -1,4 +1,4 @@
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 
 export const names_behavior_types = { NONE: 'none', FORCE: 'force', ALWAYS: 'always' };
 export const force_output_sequence = { FIRST: 1, LAST: 2 };
@@ -37,7 +37,7 @@ const extension_prompt_types = { IN_PROMPT: 0, IN_CHAT: 1 };
  * @param {string} name2
  * @param {number|undefined} forceOutputSequence
  * @param {InstructSettings} instructPreset
- * @param {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @param {import('./name-substitution.js').NameContext} [macroContext]
  * @returns {string}
  */
 export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, forceAvatar, name1, name2, forceOutputSequence, instructPreset, macroContext = {}) {
@@ -72,9 +72,9 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
     let suffix = getSuffix() || '';
 
     if (instruct.macro) {
-        prefix = substituteParams(prefix, { ...macroContext, name1, name2 });
+        prefix = substituteNames(prefix, { ...macroContext, name1, name2 });
         prefix = prefix.replace(/{{name}}/gi, name || 'System');
-        suffix = substituteParams(suffix, { ...macroContext, name1, name2 });
+        suffix = substituteNames(suffix, { ...macroContext, name1, name2 });
         suffix = suffix.replace(/{{name}}/gi, name || 'System');
     }
 
@@ -95,7 +95,7 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
  * @param {boolean} isQuietToLoud
  * @param {boolean} isGroup
  * @param {InstructSettings} instructPreset
- * @param {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @param {import('./name-substitution.js').NameContext} [macroContext]
  * @returns {string}
  */
 export function formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, isQuietToLoud, isGroup, instructPreset, macroContext = {}) {
@@ -124,7 +124,7 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
     }
 
     if (instruct.macro) {
-        sequence = substituteParams(sequence, { ...macroContext, name1, name2 });
+        sequence = substituteNames(sequence, { ...macroContext, name1, name2 });
         sequence = sequence.replace(/{{name}}/gi, name || 'System');
     }
 
@@ -145,7 +145,7 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
 /**
  * @param {string} storyString
  * @param {InstructSettings} instructPreset
- * @param {{story_string_position?: number, name1?: string, name2?: string, macroContext?: import('./macro-substitution.js').SubstituteParamsContext}} [contextSettings]
+ * @param {{story_string_position?: number, name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [contextSettings]
  * @returns {string}
  */
 export function formatInstructModeStoryString(storyString, instructPreset, contextSettings = {}) {
@@ -158,12 +158,12 @@ export function formatInstructModeStoryString(storyString, instructPreset, conte
     const separator = instruct.wrap ? '\n' : '';
 
     if (applySequences && instruct.story_string_prefix) {
-        const prefix = substituteParams(instruct.story_string_prefix, { ...macroContext, name1, name2 }).replace(/{{name}}/gi, 'System');
+        const prefix = substituteNames(instruct.story_string_prefix, { ...macroContext, name1, name2 }).replace(/{{name}}/gi, 'System');
         storyString = prefix + separator + storyString;
     }
 
     if (applySequences && instruct.story_string_suffix) {
-        const suffix = substituteParams(instruct.story_string_suffix, { ...macroContext, name1, name2 });
+        const suffix = substituteNames(instruct.story_string_suffix, { ...macroContext, name1, name2 });
         storyString = storyString + suffix;
     }
 
@@ -175,7 +175,7 @@ const onlyUnique = (value, index, array) => array.indexOf(value) === index;
 /**
  * @param {InstructSettings} instructPreset
  * @param {{use_stop_strings?: boolean, chat_start?: string, example_separator?: string}} contextSettings
- * @param {{name1?: string, name2?: string, macroContext?: import('./macro-substitution.js').SubstituteParamsContext}} [names]
+ * @param {{name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [names]
  * @returns {string[]}
  */
 export function getInstructStoppingSequences(instructPreset, contextSettings, { name1 = '', name2 = '', macroContext = {} } = {}) {
@@ -187,7 +187,7 @@ export function getInstructStoppingSequences(instructPreset, contextSettings, { 
         if (sequence.trim().length === 0) return;
         const wrap = (s) => instruct.wrap ? '\n' + s : s;
         const wrappedSequence = wrap(sequence);
-        const stopString = instruct.macro ? substituteParams(wrappedSequence, { ...macroContext, name1, name2 }) : wrappedSequence;
+        const stopString = instruct.macro ? substituteNames(wrappedSequence, { ...macroContext, name1, name2 }) : wrappedSequence;
         result.push(stopString);
     };
 
@@ -209,10 +209,10 @@ export function getInstructStoppingSequences(instructPreset, contextSettings, { 
 
     if (contextSettings?.use_stop_strings) {
         if (contextSettings.chat_start) {
-            result.push(`\n${substituteParams(contextSettings.chat_start, { ...macroContext, name1, name2 })}`);
+            result.push(`\n${substituteNames(contextSettings.chat_start, { ...macroContext, name1, name2 })}`);
         }
         if (contextSettings.example_separator) {
-            result.push(`\n${substituteParams(contextSettings.example_separator, { ...macroContext, name1, name2 })}`);
+            result.push(`\n${substituteNames(contextSettings.example_separator, { ...macroContext, name1, name2 })}`);
         }
     }
 

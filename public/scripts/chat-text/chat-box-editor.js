@@ -14,7 +14,7 @@ import { displayedKeysOf } from './key-names.js';
 import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, toolbarFor } from './editor.js';
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
-import { macroSuggestions, mentionSuggestions } from './suggest.js';
+import { mentionSuggestions } from './suggest.js';
 import { redrawEditor } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
@@ -55,7 +55,7 @@ const { completionStatus } = cmAutocomplete;
  */
 
 /**
- * The chat box: an editor over the box's text, drawn as messages are, with suggestions for macros and mentions,
+ * The chat box: an editor over the box's text, drawn as messages are, with suggestions for mentions,
  * formatting on keys and its toolbar, overtype and pasted HTML as markdown, sized to its text
  * @param {ChatBoxEditorOptions} options
  * @returns {ChatBoxEditor}
@@ -66,7 +66,8 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     let view;
     const opened = openableMacros(() => view, () => view.dispatch({ effects: lookChanged.of(undefined) }));
     let rawMacros = false;
-    const pill = macroPills({ get: macroValue }, name => page.person(name, ''), page.t, () => rawMacros, opened.isOpen);
+    const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name) };
+    const pill = macroPills(valueSource, name => page.person(name, ''), page.t, () => rawMacros, opened.isOpen);
     const placeholders = new Compartment();
     const drawing = new Compartment();
     const editorHolder = document.createElement('div');
@@ -87,12 +88,12 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             overtype(),
             liveSearch({ keysOf: displayedKeysOf }),
             pasteFor(setup),
-            suggestions([macroSuggestions(macroValue, page.t), mentionSuggestions(name => page.person(name, ''))]),
+            suggestions([mentionSuggestions(name => page.person(name, ''))]),
             boxSize(maxHeight),
             editorTooltips(),
-            macroCursorTooltip({ get: macroValue }, name => page.person(name, ''), page.t),
+            macroCursorTooltip(valueSource, name => page.person(name, ''), page.t),
             opened.extension,
-            ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, requester: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
+            ...(macroValues ? [macroValueRequests({ values: valueSource, requester: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
             escapePastPendingSuggestions(),
             placeholders.of([]),
             EditorView.updateListener.of((update) => {

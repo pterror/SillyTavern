@@ -115,12 +115,11 @@ describe('chat text rendering', () => {
         expect(renderHtml('ok :+1: :nope:')).toBe('<p>ok <span>👍</span> :nope:</p>');
     });
 
-    test('renders a macro as its value when known', () => {
-        const values = { '{{user}}': 'Ann', '{{random::a::b}}': null, '{{// note}}': '' };
-        expect(renderHtml('{{user}} {{random::a::b}} {{// note}}', { values })).toBe(
-            '<p><span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">Ann</span> '
-            + '<span class="macro-pill macro-pill-later macro-value" data-macro-name="random" data-macro-source="{{random::a::b}}" data-macro-note="Filled in when sent"><i class="macro-pill-icon fa-solid fa-code" aria-hidden="true"></i>random · a · b</span> '
-            + '<span class="macro-pill macro-pill-empty macro-value" data-macro-name="//" data-macro-source="{{// note}}" data-macro-note="Sends nothing"><i class="macro-pill-icon fa-solid fa-code" aria-hidden="true"></i>// note</span></p>',
+    test('renders a name macro as its value when known, and any other as text', () => {
+        const values = { '{{user}}': 'Ann', '{{ Group }}': '' };
+        expect(renderHtml('{{user}} {{time}} {{ Group }} {{*x*}}', { values })).toBe(
+            '<p><span class="macro-pill macro-pill-mention macro-value" data-macro-category="names" data-macro-name="user" data-macro-source="{{user}}">Ann</span> {{time}} '
+            + '<span class="macro-pill macro-pill-empty macro-value" data-macro-category="names" data-macro-name="Group" data-macro-source="{{ Group }}" data-macro-note="Sends nothing"><i class="macro-pill-icon fa-solid fa-user" aria-hidden="true"></i>Group</span> {{<em>x</em>}}</p>',
         );
     });
 
@@ -156,8 +155,8 @@ describe('chat text rendering', () => {
     test('renders macros in HTML blocks and attributes as values', () => {
         const values = { '{{user}}': '<b>Ann</b>', '{{char}}': 'Bo' };
         expect(renderHtml('<div class="k">Hi {{user}}, <i>{{char}}</i>.</div>', { values })).toBe(
-            '<div class="html-block"><div class="custom-k">Hi <span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">&lt;b&gt;Ann&lt;/b&gt;</span>, '
-            + '<i><span class="macro-pill macro-pill-mention macro-value" data-macro-name="char" data-macro-source="{{char}}">Bo</span></i>.</div></div>',
+            '<div class="html-block"><div class="custom-k">Hi <span class="macro-pill macro-pill-mention macro-value" data-macro-category="names" data-macro-name="user" data-macro-source="{{user}}">&lt;b&gt;Ann&lt;/b&gt;</span>, '
+            + '<i><span class="macro-pill macro-pill-mention macro-value" data-macro-category="names" data-macro-name="char" data-macro-source="{{char}}">Bo</span></i>.</div></div>',
         );
         expect(renderHtml('<div title="{{user}}">x</div>', { values })).toBe('<div class="html-block"><div title="<b>Ann</b>">x</div></div>');
         expect(renderHtml('Hi <span title="{{user}} &amp; {{char}}">x</span> ![{{char}}](a.png "{{user}}") [go]({{char}} "{{random::a::b}}")', { values })).toBe(
@@ -166,11 +165,11 @@ describe('chat text rendering', () => {
     });
 
     test('renders macros in model text as written', () => {
-        const values = { '{{user}}': 'Ann', '{{roll:d6}}': null };
-        const text = 'Mine {{roll:d6}} <i title="{{user}}">a</i>. Model {{user}} <i title="{{user}}">b</i>.';
-        const authorship = { generated: [[text.indexOf('Model'), text.length]], fixed: /** @type {[number, string][]} */ ([[5, '4']]) };
+        const values = { '{{user}}': 'Ann' };
+        const text = 'Mine {{user}} <i title="{{user}}">a</i>. Model {{user}} <i title="{{user}}">b</i>.';
+        const authorship = { generated: [[text.indexOf('Model'), text.length]] };
         const html = renderHtml(text, { values, authorship });
-        expect(html).toMatch(/data-macro-source="\{\{roll:d6\}\}">(<i [^>]*><\/i>)?4<\/span>/);
+        expect(html).toContain('Mine <span class="macro-pill macro-pill-mention macro-value"');
         expect(html).toContain('<i title="Ann">a</i>');
         expect(html).toContain('Model <span>{{user}}</span> <i title="{{user}}">b</i>');
     });
@@ -278,7 +277,7 @@ describe('chat text range marks', () => {
     });
 });
 
-describe('Handlebars block tags in chat text', () => {
+describe('name macros in chat text', () => {
     /**
      * @param {string} text
      * @returns {string[]} the macro nodes the grammar finds, as `Name:source`
@@ -288,30 +287,22 @@ describe('Handlebars block tags in chat text', () => {
         const found = [];
         surface.grammarOf({}).parse(text).iterate({
             enter: (node) => {
-                if (node.name === 'Macro' || node.name === 'MacroBlockTag') found.push(`${node.name}:${text.slice(node.from, node.to)}`);
+                if (node.name === 'Macro') found.push(`${node.name}:${text.slice(node.from, node.to)}`);
             },
         });
         return found;
     }
 
-    test('distinguishes opening, else and closing tags from macros', () => {
-        expect(macroNodes('{{#if a}}{{b}}{{else}}{{c}}{{/if}}')).toEqual([
-            'MacroBlockTag:{{#if a}}', 'Macro:{{b}}', 'MacroBlockTag:{{else}}', 'Macro:{{c}}', 'MacroBlockTag:{{/if}}',
-        ]);
-        expect(macroNodes('{{#each xs}}{{else if y}}{{/each}}')).toEqual([
-            'MacroBlockTag:{{#each xs}}', 'MacroBlockTag:{{else if y}}', 'MacroBlockTag:{{/each}}',
-        ]);
-        expect(macroNodes('{{ #if a }}')).toEqual(['MacroBlockTag:{{ #if a }}']);
-        expect(macroNodes('{{// note}}')).toEqual(['Macro:{{// note}}']);
-        expect(macroNodes('{{elsewhere}} {{else_x}}')).toEqual(['Macro:{{elsewhere}}', 'Macro:{{else_x}}']);
+    test('finds only the name macros', () => {
+        expect(macroNodes('{{#if a}}{{user}}{{else}}{{ CHAR }}{{/if}} {{group}}')).toEqual(['Macro:{{user}}', 'Macro:{{ CHAR }}', 'Macro:{{group}}']);
+        expect(macroNodes('{{// note}} {{elsewhere}} {{random::a}} {{user::x}} {{charx}}')).toEqual([]);
     });
 
     test.each([
         '{{user}}',
-        '{{outer::{{inner}}}}',
+        '{{outer::{{user}}}}',
         '{{#if a}}{{user}}{{else}}{{char}}{{/if}}',
         '{{// note}} {{elsewhere}}',
-        '{{outer::one\ntwo}}',
         '{{broken\n\n{{user}}',
     ])('uses the same macro grammar in HTML text (%s)', source => {
         const macrosIn = (text) => [...surface.renderedText(text, setup()).querySelectorAll('.macro-value')]
@@ -326,15 +317,13 @@ describe('Handlebars block tags in chat text', () => {
         expect(html).not.toMatch(/<(?:p|strong|code|a)[ >]/);
     });
 
-    test('renders as written, not as a valueless macro', () => {
+    test('renders a Handlebars block tag as text', () => {
         const html = renderHtml('{{#if a}}Hi {{user}}{{else}}no{{/if}}', { values: { '{{user}}': 'Ann' } });
         expect(html).toBe(
-            '<p><span class="macro-value macro-block-tag" data-macro-name="if">{{#if a}}</span>Hi '
-            + '<span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">Ann</span>'
-            + '<span class="macro-value macro-block-tag" data-macro-name="else">{{else}}</span>no'
-            + '<span class="macro-value macro-block-tag" data-macro-name="if">{{/if}}</span></p>',
+            '<p>{{#if a}}Hi '
+            + '<span class="macro-pill macro-pill-mention macro-value" data-macro-category="names" data-macro-name="user" data-macro-source="{{user}}">Ann</span>'
+            + '{{else}}no{{/if}}</p>',
         );
-        expect(html).not.toContain('macro-pill-unknown');
     });
 });
 

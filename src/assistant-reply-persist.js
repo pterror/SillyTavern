@@ -364,7 +364,7 @@ async function withShownLine(pending, reply) {
 }
 
 /**
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, pageContext?: unknown }} pending
+ * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList }} pending
  * @param {StoredReply} reply
  * @returns {Promise<ShownBelowReply>}
  */
@@ -379,7 +379,7 @@ async function shownBelowReply(pending, reply) {
     const directories = pending.directories ?? chat.directories;
     if (line.below !== null || !directories) return { below: line.below, messages };
     const owner = chat.groupId ? { groupId: chat.groupId } : { avatar: chat.avatar };
-    const opening = await countedFirstMessageState(directories, { store: chat.store, tree: chat.tree, actor, owner, pageContext: pending.pageContext });
+    const opening = await countedFirstMessageState(directories, { store: chat.store, tree: chat.tree, actor, owner });
     return { ...opening, below: null, messages };
 }
 
@@ -395,7 +395,7 @@ function carriedIds(reply, sentNodeId) {
 
 /**
  * The values of the macros the reply and the sent message draw, for the page to draw them with
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, name2?: string, sentNodeId?: string | null, pageContext?: unknown }} pending
+ * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, name2?: string, sentNodeId?: string | null }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
  */
@@ -406,7 +406,7 @@ async function withReplyMacros(pending, reply) {
         const { chat } = pending;
         const shown = new Map((reply.shown?.messages ?? []).map(m => [m.node_id, m]));
         const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(carriedIds(reply, pending.sentNodeId).map(id => shown.get(id) ?? chat.store.chats.displayedMessage(chat.tree, id)))).filter(Boolean));
-        const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id, pageContext: pending.pageContext };
+        const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id };
         const values = await sentMacroValues(directories, owner, { messages });
         return values ? { ...reply, macro_values: values } : reply;
     } catch (error) {

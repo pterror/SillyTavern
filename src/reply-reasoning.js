@@ -1,5 +1,5 @@
 import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { cleanUpReply } from './reply-cleanup.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from '../public/scripts/reasoning-block.js';
@@ -75,8 +75,8 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
         showThoughts: settings['oai_settings.show_thoughts'] !== false,
         hiddenReasoningModel: mainApi === 'openai' && typeof model === 'string' && HIDDEN_REASONING_MODELS.some(name => model.startsWith(name)),
         ...format,
-        promptPrefix: substituteParams(format.prefix, macroContext),
-        replyBias: userPromptBias.length ? substituteParams(userPromptBias, macroContext) : '',
+        promptPrefix: substituteNames(format.prefix, macroContext),
+        replyBias: userPromptBias.length ? substituteNames(userPromptBias, macroContext) : '',
         continuePostfix: mainApi === 'openai' ? String(chatCompletionSettingsWithDefaults({ continue_postfix: settings['oai_settings.continue_postfix'] }).continue_postfix ?? '') : '',
         macroContext,
         api: mainApi === 'openai' ? (source || 'openai') : mainApi === 'textgenerationwebui' ? (source === 'ooba' ? 'textgenerationwebui' : String(source ?? '')) : mainApi,

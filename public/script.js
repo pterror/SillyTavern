@@ -2,7 +2,6 @@ import { greetingDeltaSnapshot } from './scripts/greeting-delta.js';
 import { registerPageCommands } from './scripts/page-commands.js';
 import {
     moment,
-    Handlebars,
     Popper,
 } from './lib.js';
 
@@ -46,6 +45,7 @@ import { character_world_link } from './scripts/character-world-link.js';
 import { cacheGroup } from './scripts/group-store.js';
 
 import {
+    getGroupNames,
     groupsStore,
     selected_group,
     is_group_generating,
@@ -164,7 +164,6 @@ import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
 import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
-import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import { chatPinned, watchChatContent } from './scripts/chat-pin.js';
 import {
     loadTagsFromServer,
@@ -228,7 +227,8 @@ import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/cha
 import { initCharInfoTab, showCharInfoTab } from './scripts/char-info-tab.js';
 import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
 import { initPresetManager, presetUi } from './scripts/preset-manager.js';
-import { getLastMessageId, initMacros } from './scripts/macros.js';
+import { initMacroTooltips } from './scripts/macro-tooltip.js';
+import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
@@ -270,7 +270,6 @@ import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
-import { MacroEnvBuilder, pageMacroContext } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { editingIn, initMessageText, messageEditorSetup, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
 import { cachedPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
 import {
@@ -350,7 +349,6 @@ export {
     forgetStored,
     isReplyGenerating,
 };
-import { MacroEngine } from './scripts/macros/engine/MacroEngine.js';
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
 import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker, openSwipes } from './scripts/swipes.js';
 import { activationsOldPage, initLoreMarks, loreMarks, updateLoreMark } from './scripts/activations.js';
@@ -1309,16 +1307,13 @@ async function firstLoadInit() {
     initDomHandlers();
     initStandaloneMode();
     addDOMPurifyHooks();
-    setMacroContextHeader(() => {
-        const { firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageMacroContext();
-        return { firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType, persona: user_avatar };
-    });
+    setMacroContextHeader(() => ({ persona: user_avatar }));
     onMacroValuesChanged(textSettingsChanged);
     initMessageText({
         settings: () => power_user,
         chatScope: chatMacroScope,
         macroPerson,
-        substituteParams: text => substituteParams(text),
+        substituteNames: text => substituteNames(text),
         systemName: systemUserName,
         loreMarks,
         chatLinks: chatLinkOverlay,
@@ -1494,7 +1489,6 @@ async function firstLoadInit() {
         countTokens: countDraft,
         t,
     }).catch(error => console.error('The chat box could not be made:', error));
-    initMacroAutoComplete();
     initWorldLinks();
     initHorde();
     initRossMods();
@@ -1805,7 +1799,7 @@ export async function showMoreMessages(messagesToLoad = null) {
     // If there are no messages displayed, or the message somehow has no mesid, we default to one higher than last message id,
     // so the first "new" message being shown will be the last available message
     if (isNaN(messageId)) {
-        messageId = getLastMessageId() + 1;
+        messageId = chat.length;
     }
 
     const prevHeight = chatElement.prop('scrollHeight');
@@ -3128,87 +3122,21 @@ export function scrollChatToBottom({ waitForFrame } = {}) {
 }
 
 /**
- * @deprecated Function is not needed anymore, as the new signature of substituteParams is more flexible.
- *
- * Substitutes {{macro}} parameters in a string.
- * @returns {string} The string with substituted parameters.
+ * Substitutes the name macros in a string: `{{user}}`, `{{char}}` and `{{group}}`
+ * @param {string} content
+ * @param {object} [options]
+ * @param {string} [options.name1Override] `{{user}}`; the persona's name when none
+ * @param {string} [options.name2Override] `{{char}}`; the character's name when none
+ * @param {string} [options.groupOverride] `{{group}}`; the group's members' names, or `{{char}}` in a chat with a
+ *   character, when none
+ * @returns {string}
  */
-export function substituteParamsExtended(content, additionalMacro = {}, postProcessFn = (x) => x) {
-    return substituteParams(content, { dynamicMacros: additionalMacro, postProcessFn });
-}
-
-/**
- * Substitutes {{macro}} parameters in a string.
- * @deprecated Use substituteParams(content, options).
- * @param {string} content - The string to substitute parameters in.
- * @param {string} [_name1] - The name of the user. Uses global name1 if not provided.
- * @param {string} [_name2] - The name of the character. Uses global name2 if not provided.
- * @param {string} [_original] - The original message for {{original}} substitution.
- * @param {string} [_group] - The group members list for {{group}} substitution.
- * @param {boolean} [_replaceCharacterCard] - Whether to replace character card macros.
- * @param {Record<string,any>} [additionalMacro] - Additional environment variables for substitution.
- * @param {(x: string) => string} [postProcessFn] - Post-processing function for each substituted macro.
- * @returns {string} The string with substituted parameters.
- */
-function substituteParamsLegacy(content, _name1, _name2, _original, _group, _replaceCharacterCard = true, additionalMacro = {}, postProcessFn = (x) => x) {
-    return substituteParams(content, {
-        name1Override: _name1,
-        name2Override: _name2,
-        original: _original,
-        groupOverride: _group,
-        replaceCharacterCard: _replaceCharacterCard ?? true,
-        dynamicMacros: additionalMacro ?? {},
-        postProcessFn: postProcessFn ?? ((x) => x),
-    });
-}
-
-/** @typedef {import('./scripts/macros/engine/MacroRegistry.js').MacroHandler} MacroHandler */
-
-/**
- * Substitutes {{macros}} in a string using the new macro engine.
- *
- * This will replace all registered macros and dynamic additional macros as environment context.
- *
- * @param {string} content - The string to substitute parameters in.
- * @param {Object} [options={}] - Options for the substitution.
- * @param {string} [options.name1Override] - The name of the user. Uses global name1 if not provided.
- * @param {string} [options.name2Override] - The name of the character. Uses global name2 if not provided.
- * @param {string} [options.original] - The original message for {{original}} substitution.
- * @param {string} [options.groupOverride] - The group members list for {{group}} substitution.
- * @param {boolean} [options.replaceCharacterCard=true] - Whether to replace character card macros.
- * @param {Record<string, import('./scripts/macros/engine/MacroEnv.types.js').DynamicMacroValue>} [options.dynamicMacros={}] - Additional environment variables as dynamic macros for substitution. Registered as macro functions.
- * @param {(x: string) => string} [options.postProcessFn=(x) => x] - Post-processing function for each substituted macro.
- * @returns {string} The string with substituted parameters.
- */
-export function substituteParams(content, options = {}) {
+export function substituteNames(content, { name1Override, name2Override, groupOverride } = {}) {
     if (!content) return '';
-
-    if (typeof content !== 'string') {
-        console.warn('substituteParams: content will be coerced to string', content);
-        content = String(content);
-    }
-
-    const isOptionsObject = options && typeof options === 'object' && !Array.isArray(options);
-    if (!isOptionsObject) {
-        return substituteParamsLegacy.call(this, ...arguments);
-    }
-
-    const ctx = /** @type {import('./scripts/macros/engine/MacroEnvBuilder.js').MacroEnvRawContext} */ ({
-        content,
-        name1Override: options.name1Override,
-        name2Override: options.name2Override,
-        original: options.original,
-        groupOverride: options.groupOverride,
-        replaceCharacterCard: options.replaceCharacterCard ?? true,
-        dynamicMacros: options.dynamicMacros ?? {},
-        postProcessFn: options.postProcessFn ?? ((x) => x),
-    });
-
-    const env = MacroEnvBuilder.buildFromRawEnv(ctx);
-    const result = MacroEngine.evaluate(content, env);
-    return result;
+    const char = name2Override ?? name2 ?? '';
+    const group = groupOverride ?? (selected_group ? getGroupNames().join(', ') : char);
+    return substituteNameMacros(String(content), { user: name1Override ?? name1 ?? '', char, group });
 }
-
 
 /**
  * Gets stopping sequences for the prompt.
@@ -3296,36 +3224,6 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
 }
 
 /**
- * Extracts the contents of bias macros from a message.
- * @param {string} message Message text
- * @returns {string} Message bias extracted from the message (or an empty string if not found)
- */
-export function extractMessageBias(message) {
-    if (!message) {
-        return '';
-    }
-
-    try {
-        const biasHandlebars = Handlebars.create();
-        const biasMatches = [];
-        biasHandlebars.registerHelper('bias', function (text) {
-            biasMatches.push(text);
-            return '';
-        });
-        const template = biasHandlebars.compile(message);
-        template({});
-
-        if (biasMatches && biasMatches.length > 0) {
-            return ` ${biasMatches.join(' ')}`;
-        }
-
-        return '';
-    } catch {
-        return '';
-    }
-}
-
-/**
  * Removes impersonated group member lines from the group member messages.
  * Doesn't do anything if group reply trimming is disabled.
  * @param {string} getMessage Group message
@@ -3365,7 +3263,7 @@ function cleanGroupMessage(getMessage) {
 
 /**
  * Base chat replacement function for character card fields.
- * 1. Substitutes macros using substituteParams.
+ * 1. Substitutes the name macros.
  * 2. Collapses newlines if enabled in power user settings.
  * 3. Removes carriage return characters.
  * @param {string} value Input string
@@ -3375,7 +3273,7 @@ function cleanGroupMessage(getMessage) {
  */
 export function baseChatReplace(value, name1Override = null, name2Override = null) {
     if (typeof value === 'string' && value.length > 0) {
-        value = substituteParams(value, { name1Override, name2Override, replaceCharacterCard: false });
+        value = substituteNames(value, { name1Override, name2Override });
 
         if (power_user.collapse_newlines) {
             value = collapseNewlines(value);
@@ -3515,7 +3413,7 @@ export function parseMesExamples(examplesStr, isInstruct) {
         examplesStr = '<START>\n' + examplesStr.trim();
     }
 
-    const exampleSeparator = power_user.context.example_separator ? `${substituteParams(power_user.context.example_separator)}\n` : '';
+    const exampleSeparator = power_user.context.example_separator ? `${substituteNames(power_user.context.example_separator)}\n` : '';
     const blockHeading = (main_api === 'openai' || isInstruct) ? '<START>\n' : exampleSeparator;
     const splitExamples = examplesStr.split(/<START>/gi).slice(1).map(block => `${blockHeading}${block.trim()}\n`);
 
@@ -3955,7 +3853,6 @@ export async function generateRaw({ prompt = '', instructOverride = false, quiet
             quiet_to_loud: quietToLoud,
             response_length: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
             json_schema: jsonSchema ?? undefined,
-            page_macro_context: pageMacroContext(),
         }, stopController.signal, '/api/generation/raw');
         /** @type {import('./scripts/generation-request.js').WholeReply} */
         const data = generation.stream ? await wholeReplyOf(generation.stream) : generation.data;
@@ -4456,7 +4353,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
         !isContinue &&
         power_user.user_prompt_bias.length !== 0
     ) {
-        getMessage = substituteParams(power_user.user_prompt_bias) + getMessage;
+        getMessage = substituteNames(power_user.user_prompt_bias) + getMessage;
     }
 
     // Allow for caching of stopping strings. getStoppingStrings is an expensive function, especially with macros
@@ -5065,7 +4962,7 @@ function macroPerson(macroName, { avatar, name } = {}) {
     if (which === 'user') {
         return { name: name1, avatarUrl: personaThumbnail(user_avatar), about: getPersonaDescription() };
     }
-    if (which !== 'char' && which !== 'charifnotgroup') return null;
+    if (which !== 'char') return null;
     const found = (avatar ? charactersStore.get(avatar) : undefined)
         ?? (name ? characters.find(c => c?.name === name) : undefined)
         ?? getCurrentCharacter();
@@ -5584,7 +5481,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
         selected_button = settings.selected_button;
 
-        initMacros();
+        initMacroTooltips();
 
         Object.assign(extension_settings, settings.extension_settings ?? {});
 

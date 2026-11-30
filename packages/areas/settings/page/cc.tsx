@@ -207,22 +207,6 @@ export function CcUtility() {
                         <code>{'{0}'}</code> <span>{place()}</span>
                     </UtilityPrompt>
                     <UtilityPrompt
-                        id="scenario_format_textarea"
-                        title="Scenario format template"
-                        i18n="Scenario Format Template"
-                        restoreId="scenario_format_restore"
-                    >
-                        <span>{use()}</span> <code>{'{{scenario}}'}</code> <span>{place()}</span>
-                    </UtilityPrompt>
-                    <UtilityPrompt
-                        id="personality_format_textarea"
-                        title="Personality format template"
-                        i18n="Personality Format Template"
-                        restoreId="personality_format_restore"
-                    >
-                        <span>{use()}</span> <code>{'{{personality}}'}</code> <span>{place()}</span>
-                    </UtilityPrompt>
-                    <UtilityPrompt
                         id="group_nudge_prompt_textarea"
                         title="Group Nudge prompt template"
                         i18n="Group Nudge Prompt Template"

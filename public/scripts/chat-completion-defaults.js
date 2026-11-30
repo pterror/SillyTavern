@@ -1,6 +1,6 @@
 import { chatCompletionDefaultPrompts, promptManagerDefaultPromptOrders } from './prompt-manager-defaults.js';
 
-export const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{charIfNotGroup}} and {{user}}.';
+export const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.';
 export const default_nsfw_prompt = '';
 export const default_jailbreak_prompt = '';
 const default_impersonation_prompt = '[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don\'t write as {{char}} or system. Don\'t describe actions of {{char}}.]';
@@ -11,8 +11,6 @@ const default_new_group_chat_prompt = '[Start a new group chat. Group members: {
 const default_new_example_chat_prompt = '[Example Chat]';
 const default_continue_nudge_prompt = '[Continue your last message without repeating its original content.]';
 const default_bias = 'Default (none)';
-const default_personality_format = '{{personality}}';
-const default_scenario_format = '{{scenario}}';
 const default_group_nudge_prompt = '[Write the next reply only as {{char}}.]';
 const default_bias_presets = {
     [default_bias]: [],
@@ -142,8 +140,6 @@ export const default_settings = {
     bias_presets: default_bias_presets,
     wi_format: default_wi_format,
     group_nudge_prompt: default_group_nudge_prompt,
-    scenario_format: default_scenario_format,
-    personality_format: default_personality_format,
     sort_models: 'alphabetically',
     group_models: false,
     openai_model: 'gpt-6-sol',
@@ -338,8 +334,6 @@ export const settingsToUpdate = {
     bias_preset_selected: ['#openai_logit_bias_preset', 'bias_preset_selected', false, false],
     reverse_proxy: ['#openai_reverse_proxy', 'reverse_proxy', false, true],
     wi_format: ['#wi_format_textarea', 'wi_format', false, false],
-    scenario_format: ['#scenario_format_textarea', 'scenario_format', false, false],
-    personality_format: ['#personality_format_textarea', 'personality_format', false, false],
     group_nudge_prompt: ['#group_nudge_prompt_textarea', 'group_nudge_prompt', false, false],
     stream_openai: ['#stream_toggle', 'stream_openai', true, false],
     prompts: ['', 'prompts', false, false],

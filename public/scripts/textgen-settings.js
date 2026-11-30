@@ -198,9 +198,6 @@ export const textgenerationwebui_settings = {
     adaptive_decay: 0.9,
 };
 
-
-export let textgenerationwebui_banned_in_macros = [];
-
 export let textgenerationwebui_presets = [];
 export let textgenerationwebui_preset_names = [];
 

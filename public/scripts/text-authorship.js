@@ -1,30 +1,17 @@
-import { isVaryingMacro, topLevelMacroSpans } from './safe-macros.js';
+import { nameMacroSpans } from './name-macros.js';
 
 /**
- * Who wrote a stored message's text, which says what its macros are. Text a model generated is content, not a template:
- * a macro in it is text, shown and sent as written. Text a person wrote (a card's greeting, the person's own message, a
- * message a person edited) is a template: its macros are filled in from the message's scope, in every view and in the
- * prompt alike. A macro whose value varies each time it is filled in (`isVaryingMacro`) has its value chosen once, when
- * the write that added it stores the message, and kept with the message.
+ * Who wrote a stored message's text, which says what its name macros are. Text a model generated is content, not a
+ * template: a name macro in it is text, shown and sent as written. Text a person wrote (a card's greeting, the person's
+ * own message, a message a person edited) is a template: its name macros are filled in from the message's scope, in
+ * every view and in the prompt alike.
  *
  * Kept in the message's `extra`:
  * - `generated`: the ranges `[from, to)` of `mes` (UTF-16 offsets) the model wrote and no person has edited since; `[]`
  *   for text a person wrote. A message without it is told by the marks upstream's generation leaves
  *   (`isUpstreamGenerated`), which a write records it in place of only where they would tell it wrong: a generated
  *   reply a person edited, a continuation of what a person wrote. A message stored before this was recorded has none.
- * - `fixed_macros`: each varying macro's source to its values, the k-th for the k-th of its occurrences in the text a
- *   person wrote; null for one stored before values were kept, which is filled in each time it is sent.
  * @typedef {[number, number][]} Spans
- * @typedef {Record<string, (string | null)[]>} FixedMacros
- */
-
-/**
- * A macro a person wrote, where the text has it
- * @typedef {object} TemplateMacro
- * @property {string} source
- * @property {number} from
- * @property {number} to
- * @property {string | null} [fixed] for a varying macro, its value chosen when it was stored; null when none was
  */
 
 /**
@@ -91,66 +78,19 @@ function overlapsSpans(spans, from, to) {
 }
 
 /**
- * @param {unknown} fixed
- * @returns {FixedMacros}
- */
-function fixedOf(fixed) {
-    /** @type {FixedMacros} */
-    const out = {};
-    if (!fixed || typeof fixed !== 'object' || Array.isArray(fixed)) return out;
-    for (const [source, values] of Object.entries(fixed)) {
-        if (Array.isArray(values)) out[source] = values.map(value => (typeof value === 'string' ? value : null));
-    }
-    return out;
-}
-
-/**
- * The macros of a message a person wrote, in order: those not in text a model wrote, each varying one with its value
- * chosen when it was stored
- * @param {Record<string, any>} message
- * @returns {TemplateMacro[]}
- */
-export function templateMacrosOf(message) {
-    const text = textOf(message);
-    if (!text.includes('{{')) return [];
-    const spans = generatedSpansOf(message);
-    const fixed = fixedOf(extraOf(message.extra).fixed_macros);
-    /** @type {Map<string, number>} */
-    const seen = new Map();
-    /** @type {TemplateMacro[]} */
-    const out = [];
-    for (const { start, end } of topLevelMacroSpans(text)) {
-        if (overlapsSpans(spans, start, end)) continue;
-        const source = text.slice(start, end);
-        if (!isVaryingMacro(source)) {
-            out.push({ source, from: start, to: end });
-            continue;
-        }
-        const k = seen.get(source) ?? 0;
-        seen.set(source, k + 1);
-        out.push({ source, from: start, to: end, fixed: fixed[source]?.[k] ?? null });
-    }
-    return out;
-}
-
-
-/**
- * How a view draws a message's macros, by where each starts in its text
+ * How a view draws a message's name macros, by where each is in its text
  * @typedef {object} MacroAuthorship
- * @property {Spans} generated the ranges a model wrote, whose macros are drawn as written
- * @property {[number, string][]} fixed where each macro with a value chosen when it was stored starts, with that value
- * @property {true} [allLiteral] every macro in it is text, edited or not: a reasoning's, which is the model's
+ * @property {Spans} generated the ranges a model wrote, whose name macros are drawn as written
+ * @property {true} [allLiteral] every name macro in it is text, edited or not: a reasoning's, which is the model's
  */
 
 /**
  * @param {Record<string, any>} message
- * @returns {MacroAuthorship | null} none when every macro in it is drawn from its scope
+ * @returns {MacroAuthorship | null} none when every name macro in it is drawn from its scope
  */
 export function macroAuthorshipOf(message) {
     const generated = generatedSpansOf(message);
-    /** @type {[number, string][]} */
-    const fixed = templateMacrosOf(message).flatMap(macro => (typeof macro.fixed === 'string' ? [[macro.from, macro.fixed]] : []));
-    return generated.length || fixed.length ? { generated, fixed } : null;
+    return generated.length ? { generated } : null;
 }
 
 /**
@@ -159,86 +99,52 @@ export function macroAuthorshipOf(message) {
  */
 export function macroAuthorshipFrom(authorship) {
     if (!authorship || typeof authorship !== 'object') return null;
-    const { generated, fixed } = /** @type {Record<string, unknown>} */ (authorship);
-    const spans = validSpans(generated, Number.MAX_SAFE_INTEGER) ?? [];
-    const values = Array.isArray(fixed) ? fixed.filter(each => Array.isArray(each) && Number.isInteger(each[0]) && typeof each[1] === 'string') : [];
-    return spans.length || values.length ? { generated: spans, fixed: /** @type {[number, string][]} */ (values) } : null;
+    const spans = validSpans(/** @type {Record<string, unknown>} */ (authorship).generated, Number.MAX_SAFE_INTEGER) ?? [];
+    return spans.length ? { generated: spans } : null;
 }
 
 /**
- * The sources of the macros in a text whose values a view draws from its scope: all but those in text a model wrote and
- * those whose value was chosen when it was stored
+ * The name macros in a text whose values a view draws from its scope: all but those in text a model wrote
  * @param {string} text
  * @param {MacroAuthorship | null} authorship
  * @returns {string[]}
  */
 export function scopedMacroSources(text, authorship) {
-    const fixed = new Set(authorship?.fixed.map(([from]) => from) ?? []);
-    return topLevelMacroSpans(text)
-        .filter(({ start, end }) => !fixed.has(start) && !overlapsSpans(authorship?.generated ?? [], start, end))
+    return nameMacroSpans(text)
+        .filter(({ start, end }) => !overlapsSpans(authorship?.generated ?? [], start, end))
         .map(({ start, end }) => text.slice(start, end));
 }
 
 /**
- * How a view draws a text's macros by where they are in it, besides from their scope's values
+ * Where a view draws a text's name macros as written
  * @typedef {object} AuthorshipLookup
- * @property {(from: number, to: number) => boolean} literal whether a model wrote text there, whose macros are drawn
- *   as written
- * @property {(from: number) => string | undefined} fixed the value kept with the text of the macro starting there
+ * @property {(from: number, to: number) => boolean} literal whether a model wrote text there, whose name macros are
+ *   drawn as written
  */
 
 /**
  * @param {MacroAuthorship | null} authorship
- * @returns {AuthorshipLookup | undefined} none when every macro is drawn from its scope's values
+ * @returns {AuthorshipLookup | undefined} none when every name macro is drawn from its scope's values
  */
 export function authorshipLookup(authorship) {
     if (!authorship) return undefined;
-    const fixed = new Map(authorship.fixed);
-    return {
-        literal: (from, to) => authorship.allLiteral === true || overlapsSpans(authorship.generated, from, to),
-        fixed: from => fixed.get(from),
-    };
+    return { literal: (from, to) => authorship.allLiteral === true || overlapsSpans(authorship.generated, from, to) };
 }
 
-const FIXED_MACRO = 'stFixedMacro';
-
 /**
- * A message's text as the prompt sends it: what a model wrote as written, what a person wrote with its macros filled in,
- * each varying one with the value chosen when it was stored
+ * A message's text as the prompt sends it: what a model wrote as written, what a person wrote filled in
  * @param {Record<string, any>} message
- * @param {(text: string, values: Record<string, string>) => string} fill fills in the macros of a run of text a person
- *   wrote, in the message's scope; `values` are macros to fill in as given, by name
+ * @param {(text: string) => string} fill fills in a run of text a person wrote, in the message's scope
  * @returns {string}
  */
 export function filledMessageText(message, fill) {
     const text = textOf(message);
-    const spans = generatedSpansOf(message);
-    const fixed = templateMacrosOf(message).filter(macro => typeof macro.fixed === 'string');
     let out = '';
     let at = 0;
-    let named = 0;
-    /** @param {number} end */
-    const person = (end) => {
-        if (at >= end) return;
-        /** @type {Record<string, string>} */
-        const values = {};
-        let run = '';
-        let cursor = at;
-        for (const macro of fixed) {
-            if (macro.from < at || macro.to > end) continue;
-            const name = `${FIXED_MACRO}${named++}`;
-            values[name] = /** @type {string} */ (macro.fixed);
-            run += text.slice(cursor, macro.from) + `{{${name}}}`;
-            cursor = macro.to;
-        }
-        run += text.slice(cursor, end);
-        out += fill(run, values);
-    };
-    for (const [from, to] of spans) {
-        person(from);
+    for (const [from, to] of generatedSpansOf(message)) {
+        if (at < from) out += fill(text.slice(at, from));
         out += text.slice(from, to);
         at = to;
     }
-    person(text.length);
-    return out;
+    return at < text.length ? out + fill(text.slice(at)) : out;
 }

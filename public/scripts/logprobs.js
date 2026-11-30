@@ -5,7 +5,7 @@ import {
     getGeneratingApi,
     is_send_press,
     redisplayChat,
-    substituteParamsExtended,
+    substituteNames,
     updateViewMessageIds,
 } from '../script.js';
 import { chat } from './chat-state.js';
@@ -324,8 +324,8 @@ async function createSibling(messageId, prompt) {
 
     const msg = chat[messageId];
 
-    const reasoningPrefix = substituteParamsExtended(power_user.reasoning.prefix);
-    const reasoningSuffix = substituteParamsExtended(power_user.reasoning.suffix);
+    const reasoningPrefix = substituteNames(power_user.reasoning.prefix);
+    const reasoningSuffix = substituteNames(power_user.reasoning.suffix);
     const isReasoningAutoParsed = power_user.reasoning.auto_parse;
     const msgHasParsedReasoning = msg.extra?.reasoning?.length > 0;
     let shouldRerollReasoning = false;

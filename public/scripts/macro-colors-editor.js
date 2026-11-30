@@ -45,10 +45,7 @@ async function openMacroColorsEditor() {
         triadic: t`Triadic`,
     };
     /** @type {Record<string, string>} */
-    const categoryLabels = {
-        names: t`Names`, character: t`Character`, chat: t`Chat`, time: t`Time`, random: t`Random`,
-        state: t`State`, prompts: t`Prompts`, utility: t`Utility`, misc: t`Other`, uncategorized: t`Uncategorized`,
-    };
+    const categoryLabels = { names: t`Names` };
 
     const scheme = /** @type {HTMLSelectElement} */ (el('select', { class: 'text_pole', 'aria-label': t`Color scheme` },
         MACRO_COLOR_SCHEMES.map(value => el('option', { value }, [schemeLabels[value] ?? value]))));

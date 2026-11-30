@@ -83,7 +83,7 @@ test.describe('stacked drawers', () => {
 
     test('cuts the chat under chat box suggestions', async ({ page }) => {
         await chatBox(page).click();
-        await page.keyboard.type('Hi {{cha');
+        await page.keyboard.type('Hi @');
         await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
         await expectOccludes(page, '#chat_box .cm-tooltip, #chat_box .cm-completionInfo', '#sheld');
     });

@@ -186,10 +186,10 @@ test('starts the reply line with a forced character name', async () => {
 test('fills user macros in history from each message scope', async () => {
     const written = [
         { name: 'Aria', mes: 'Welcome, {{user}}.', is_user: false, extra: {} },
-        { name: 'Sam', mes: 'I am {{user}}, I rolled {{roll:d20}}.', is_user: true, persona: 'sam.png', extra: { fixed_macros: { '{{roll:d20}}': ['17'] } } },
+        { name: 'Sam', mes: 'I am {{user}}, I rolled {{roll:d20}}.', is_user: true, persona: 'sam.png', extra: {} },
         { name: 'Aria', mes: 'A model wrote {{user}}.', is_user: false, extra: { api: 'openai' } },
         { name: 'User', mes: 'And {{char}}?', is_user: true, extra: {} },
     ];
     const { combinedPrompt } = await buildTextCompletionPrompt(input({ chat: written, macroPersonas: { personas: { 'sam.png': 'Sam' } } }));
-    assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled 17.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
+    assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled {{roll:d20}}.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
 });

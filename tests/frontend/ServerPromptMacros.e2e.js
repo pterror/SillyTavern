@@ -18,10 +18,9 @@ test.afterEach(async () => {
     await llama.close();
 });
 
-test('fills macros, settings and page facts into a server-built prompt', async ({ page }) => {
+test('fills the names into a server-built prompt and leaves other macros as written', async ({ page }) => {
     await connectLlamaCpp(page, llama.url);
-    const description = 'Mood {{reverse::ynnus}}; ctx {{maxContext}}; gen {{lastGenerationType}}; '
-        + '{{if {{reverse::ynnus}}}}shown{{/if}}; pick {{pick::a::b::c::d::e::f}}.';
+    const description = 'I am {{char}}, talking to {{ USER }} in {{group}}; mood {{reverse::ynnus}}{{#if a}}.{{/if}}';
     const avatar = await page.evaluate(async (description) => {
         // @ts-ignore
         const context = stTest.context();
@@ -33,17 +32,11 @@ test('fills macros, settings and page facts into a server-built prompt', async (
         return (await response.text()).trim();
     }, description);
     await openCharacter(page, avatar);
-
-    const expected = (await page.evaluate(async (description) => {
-        const { substituteParams } = await import('/script.js');
-        return substituteParams(description);
-    }, description)).replace('gen ;', 'gen normal;');
-    expect(expected).toContain('Mood sunny');
-    expect(expected).toContain('shown');
+    const user = await page.evaluate(async () => (await import('/scripts/app-selection-state.js')).name1);
 
     await chatBox(page).fill('Hi there');
     await chatBox(page).press('Enter');
     await expect.poll(() => llama.log.filter(entry => entry.url.startsWith('/completion')).length, { timeout: 20000 }).toBeGreaterThan(0);
     const prompt = String(llama.log.find(entry => entry.url.startsWith('/completion')).body.prompt);
-    expect(prompt).toContain(expected);
+    expect(prompt).toContain(`I am Macro prompt, talking to ${user} in Macro prompt; mood {{reverse::ynnus}}{{#if a}}.{{/if}}`);
 });

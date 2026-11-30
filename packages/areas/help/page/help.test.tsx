@@ -11,10 +11,7 @@ import { createFocusActions } from '@st/page/focus-actions';
 import type { Command } from '@st/page/commands';
 import { Help } from './Help.tsx';
 import type { OldPage } from './Help.tsx';
-import type { HelpEntry } from './Entries.tsx';
 import { helpCompat } from './compat.ts';
-
-const MACROS = ['user', 'char'];
 
 const run = () => undefined;
 
@@ -28,7 +25,7 @@ const REGISTERED: Command[] = [
     { id: 'tabs.keep', label: 'Stay on the tab', category: 'Editing', keys: ['ArrowLeft'], hidden: true, run },
 ];
 
-function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void> = Promise.resolve()) {
+function stand(first: PanelView = { open: false }) {
     const [panel, setPanel] = createSignal<PanelView>(first);
     const commands = createCommands();
     commands.register(REGISTERED);
@@ -72,24 +69,6 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
                     content.remove();
                 },
             };
-        },
-        async entries() {
-            await browsersLoaded;
-            return MACROS.map(
-                (id) =>
-                    ({
-                        id,
-                        signature: id,
-                        description: '',
-                        category: '',
-                        order: 0,
-                        aliasOf: null,
-                        aliases: [],
-                        args: [],
-                        returns: '',
-                        examples: [],
-                    }) satisfies HelpEntry,
-            );
         },
     };
     const compat = helpCompat(client);
@@ -154,26 +133,6 @@ const type = (input: HTMLInputElement, value: string) => {
     flushSync();
 };
 
-test('ignores a late catalogue response after Help closes', async () => {
-    let release: (() => void) | undefined;
-    const loading = new Promise<void>((resolve) => {
-        release = resolve;
-    });
-    const s = stand({ open: false }, loading);
-    await s.compat.open('');
-    s.setPanel({ open: true, topic: 'macros' });
-    flushSync();
-    expect(s.commands.all().some((command) => command.id === 'help.search')).toBe(true);
-    s.compat.close();
-    flushSync();
-    release!();
-    await flush();
-    expect(s.panelElement()).toBeNull();
-    expect(s.commands.all().some((command) => command.id === 'help.search')).toBe(false);
-    expect(s.layers).toHaveLength(1);
-    s.dispose();
-});
-
 const text = (element: Element | null | undefined) => element?.textContent ?? '';
 const topics = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('.helpTopic')].map((item) => item.dataset['topic']);
@@ -191,7 +150,7 @@ test('fetches and renders nothing until help opens', async () => {
     expect(text(root?.querySelector('.helpHeaderTitle'))).toBe('Overview');
     expect(layers).toHaveLength(1);
     const raisedBefore = layers[0]?.raised ?? 0;
-    await compat.open('macros');
+    await compat.open('hotkeys');
     expect(layers).toHaveLength(1);
     expect(layers[0]?.raised).toBeGreaterThan(raisedBefore);
     dispose();
@@ -201,7 +160,7 @@ test('shows the topic the view names', async () => {
     const s = stand();
     await s.compat.open('');
     const root = s.panelElement() as HTMLElement;
-    expect(topics(root)).toEqual(['overview', 'format', 'hotkeys', 'macros']);
+    expect(topics(root)).toEqual(['overview', 'format', 'hotkeys']);
     root.querySelector<HTMLElement>('.helpTopic[data-topic="format"]')?.click();
     flushSync();
     expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'format' } });
@@ -215,10 +174,6 @@ test('shows the topic the view names', async () => {
     [...root.querySelectorAll<HTMLAnchorElement>('.helpContent a')].find((a) => a.textContent === 'Hotkeys')?.click();
     flushSync();
     expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'hotkeys' } });
-    s.setPanel({ open: true, topic: 'macros' });
-    flushSync();
-    await flush();
-    expect(root.querySelector('.helpSection[data-topic="macros"] .macroBrowser')).not.toBeNull();
     s.dispose();
 });
 
@@ -319,14 +274,8 @@ test('filters cached topics locally while typing', async () => {
     expect(text(root.querySelector('.helpTopic[data-topic="hotkeys"] .helpTopicCount'))).toBe('3');
     const section = (topic: string) => root.querySelector<HTMLElement>(`.helpSection[data-topic="${topic}"]`);
     expect(section('hotkeys')?.hidden).toBe(false);
-    expect(section('macros')?.hidden).toBe(true);
     expect(section('format')?.hidden).toBe(true);
     expect(root.querySelector('.helpNoResults')).toBeNull();
-
-    type(input, 'e');
-    await flush();
-    expect(topics(root)).toContain('macros');
-    expect(text(root.querySelector('.helpTopic[data-topic="macros"] .helpTopicCount'))).toBe('1');
 
     type(input, 'zzqqxxnomatchzz');
     await flush();
@@ -356,28 +305,11 @@ test('ends the search when a topic opens', async () => {
     expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'hotkeys' } });
     expect(input.value).toBe('');
     type(input, 'ctrl');
-    s.setPanel({ open: true, topic: 'macros' });
+    s.setPanel({ open: true, topic: 'format' });
     flushSync();
     await flush();
     expect(input.value).toBe('');
     expect(text(root.querySelector('.helpHeaderTitle'))).not.toBe('Search results');
-    s.dispose();
-});
-
-test('keeps the side menu topics while counting', async () => {
-    let load = () => {};
-    const loaded = new Promise<void>((resolve) => (load = resolve));
-    const s = stand({ open: false }, loaded);
-    await s.compat.open('');
-    const root = s.panelElement() as HTMLElement;
-    type(root.querySelector<HTMLInputElement>('.helpSearch') as HTMLInputElement, 'chat');
-    await flush();
-    expect(topics(root)).toEqual(['overview', 'format', 'hotkeys', 'macros']);
-    expect(root.querySelector('.helpTopic.active')?.getAttribute('data-topic')).toBe('overview');
-    expect(root.querySelector('.helpNoResults')).toBeNull();
-    load();
-    await flush();
-    expect(topics(root)).toEqual(['hotkeys']);
     s.dispose();
 });
 
@@ -392,7 +324,7 @@ test('closes at once and tells the server afterwards', async () => {
     expect(layer?.closed).toBe(true);
     expect(s.panelElement()).toBeNull();
     expect(s.sent.at(-1)).toEqual({ type: 'help.close', payload: {} });
-    s.setPanel({ open: true, topic: 'macros' });
+    s.setPanel({ open: true, topic: 'format' });
     flushSync();
     await flush();
     expect(s.panelElement()).toBeNull();

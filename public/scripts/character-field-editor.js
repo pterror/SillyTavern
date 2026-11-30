@@ -7,7 +7,7 @@ import { cardTextSetup } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
 import { drawerStackChanged, addLayer } from './drawer-stack.js';
-import { withFilledAbout } from './safe-macros.js';
+import { withFilledAbout } from './macro-pill.js';
 import { handleLightboxImage } from './image-lightbox.js';
 import { textCount } from './text-count.js';
 
@@ -263,7 +263,7 @@ function mountFieldEditor(host, id, text, at) {
             const classes = config.previewClass.split(' ').filter(name => !name.startsWith('field_preview')).join(' ');
             holder.editor = chatEditor({
                 parent: host, setup: fieldSetup(id, values), macroValue: values.valueOf, macroValues: values, speaker: '',
-                person: name => withFilledAbout(deps.macroPerson(name), name, values.valueOf), initial: text,
+                person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf), initial: text,
                 edited: edited => fieldEdited(id, edited),
                 save: async saved => { if (!await FIELDS[id].save()(originalValue(id, saved))) throw new Error('The field was not saved'); },
                 className: `field_editor ${classes}`, placeholder: config.placeholder,

@@ -2,26 +2,24 @@ import { renderedText, PLAIN_TEXT } from './chat-text/surface.js';
 
 /** @typedef {(strings: TemplateStringsArray, ...values: any[]) => string} Translate */
 
+const NAMES_CATEGORY = 'names';
+
+/** The name macros, with what each stands for */
+const NAME_MACROS = Object.freeze([
+    { name: 'user', description: 'Your current Persona username.' },
+    { name: 'char', description: 'The character\'s name.' },
+    { name: 'group', description: 'Comma-separated list of group member names (including muted) or the character name in solo chats.' },
+]);
+
 /**
- * @typedef {object} MacroRegistryView
- * @property {(name: string) => string | undefined} categoryOf
- * @property {(name: string) => string | undefined} [descriptionOf]
- * @property {() => { name: string, category: string | undefined }[]} list
+ * @param {string | null | undefined} name
+ * @returns {{ name: string, description: string } | undefined}
  */
+const nameMacro = name => NAME_MACROS.find(macro => macro.name === name?.toLowerCase());
 
-/** @type {MacroRegistryView} */
-let registry = { categoryOf: () => undefined, list: () => [] };
-
-/**
- * @param {MacroRegistryView} view
- */
-export function setMacroRegistry(view) {
-    registry = view;
-}
-
-/** @returns {{ name: string, category: string | undefined }[]} */
+/** @returns {{ name: string, category: string }[]} */
 export function registeredMacros() {
-    return registry.list();
+    return NAME_MACROS.map(({ name }) => ({ name, category: NAMES_CATEGORY }));
 }
 
 /**
@@ -29,8 +27,8 @@ export function registeredMacros() {
  * @returns {HTMLElement[]}
  */
 export function macroDescription(name) {
-    const description = name ? registry.descriptionOf?.(name)?.trim() : undefined;
-    if (!description || description === '<no description>') return [];
+    const description = nameMacro(name)?.description;
+    if (!description) return [];
     const line = document.createElement('div');
     line.className = 'macro-description';
     line.textContent = description;
@@ -43,7 +41,7 @@ export function macroDescription(name) {
  * @returns {Record<string, string>}
  */
 function macroColorAttributes(name, category) {
-    category ??= name ? registry.categoryOf(name) : undefined;
+    category ??= nameMacro(name) ? NAMES_CATEGORY : undefined;
     return {
         ...(category ? { 'data-macro-category': category } : {}),
         ...(name ? { 'data-macro-name': name } : {}),
@@ -54,17 +52,9 @@ const MAX_LABEL_LENGTH = 24;
 const TOOLTIP_VALUE_LENGTH = 200;
 const ABOUT_LENGTH = 600;
 
-const CATEGORY_ICONS = Object.freeze({
-    names: 'fa-user',
-    character: 'fa-id-card',
-    chat: 'fa-comments',
-    time: 'fa-clock',
-    random: 'fa-dice',
-    state: 'fa-sliders',
-    prompts: 'fa-scroll',
-});
+const CATEGORY_ICONS = Object.freeze({ [NAMES_CATEGORY]: 'fa-user' });
 const DEFAULT_ICON = 'fa-code';
-const MENTIONS = new Set(['user', 'char', 'charifnotgroup']);
+const MENTIONS = new Set(['user', 'char']);
 
 /**
  * @typedef {object} DisplayedMacro
@@ -135,7 +125,7 @@ export function macroTooltipAttributes(macro, { t, compact = false, person = nul
  * @returns {HTMLElement}
  */
 export function macroPill(macro, { t, compact = false, person = null }) {
-    macro = { ...macro, category: macro.category ?? (macro.name ? registry.categoryOf(macro.name) : undefined) };
+    macro = { ...macro, category: macro.category ?? (nameMacro(macro.name) ? NAMES_CATEGORY : undefined) };
     const { kind, label, icon } = macroPillContent(macro, t, compact);
     const pill = document.createElement('span');
     pill.className = `macro-pill macro-pill-${kind}`;
@@ -185,4 +175,17 @@ export function macroPersonCard(person, source) {
     }
     card.append(avatar, text);
     return card;
+}
+
+/**
+ * @template {{ about: string }} P
+ * @param {P | null} person
+ * @param {string} macroName
+ * @param {(macroName: string) => string | undefined} aboutOf what a mention says, by its macro's name
+ * @returns {P | null} the person with what the mention says about them
+ */
+export function withFilledAbout(person, macroName, aboutOf) {
+    if (!person) return person;
+    const about = aboutOf(macroName);
+    return { ...person, about: typeof about === 'string' ? about : '' };
 }

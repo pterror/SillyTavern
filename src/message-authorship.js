@@ -1,5 +1,4 @@
-import { generatedSpansOf, templateMacrosOf, validSpans, isUpstreamGenerated } from '../public/scripts/text-authorship.js';
-import { isVaryingMacro } from '../public/scripts/safe-macros.js';
+import { generatedSpansOf, validSpans, isUpstreamGenerated } from '../public/scripts/text-authorship.js';
 
 /**
  * Who a write that stores a message's text is by, which the store records with the text (`text-authorship.js`):
@@ -10,8 +9,6 @@ import { isVaryingMacro } from '../public/scripts/safe-macros.js';
  * @typedef {object} MessageWriter
  * @property {'model' | 'person' | 'upstream'} origin
  * @property {string | null} [persona] the persona the chat is with, recorded with what a person writes
- * @property {((sources: string[], message: Record<string, any>) => Promise<(string | null)[]>) | null} [fix] the values
- *   of varying macros a write adds, chosen once, in the message's scope
  */
 
 /**
@@ -41,30 +38,6 @@ function joined(spans) {
 }
 
 /**
- * @param {string[]} a
- * @param {string[]} b
- * @returns {Map<number, number>} for each item of b matched to one of a in a longest common subsequence, that item of a
- */
-function matched(a, b) {
-    const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
-    for (let i = a.length - 1; i >= 0; i--) {
-        for (let j = b.length - 1; j >= 0; j--) table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
-    }
-    /** @type {Map<number, number>} */
-    const out = new Map();
-    for (let i = 0, j = 0; i < a.length && j < b.length;) {
-        if (a[i] === b[j]) {
-            out.set(j++, i++);
-        } else if (table[i + 1][j] >= table[i][j + 1]) {
-            i++;
-        } else {
-            j++;
-        }
-    }
-    return out;
-}
-
-/**
  * @param {Record<string, any>} message
  * @returns {Record<string, any>}
  */
@@ -72,16 +45,15 @@ const extraOf = message => (message.extra && typeof message.extra === 'object' &
 
 /**
  * A message as a write stores it, with who wrote its text (`extra.generated`, kept only where upstream's marks don't
- * already say it: `isUpstreamGenerated`), the persona a person wrote it with
- * (`persona`) and the values of the varying macros the write added (`extra.fixed_macros`). A write that keeps the text
+ * already say it: `isUpstreamGenerated`) and the persona a person wrote it with (`persona`). A write that keeps the text
  * keeps them as stored; an edit that changes it makes the text the person's, and a continuation adds the model's text
- * after what it keeps. Varying macros the stored text had keep their values, matched by their order in the text.
+ * after what it keeps.
  * @param {Record<string, any> | null} before the message as stored; none for a new one
  * @param {Record<string, any>} content
  * @param {MessageWriter | null | undefined} writer
- * @returns {Promise<Record<string, any>>}
+ * @returns {Record<string, any>}
  */
-export async function authoredContent(before, content, writer) {
+export function authoredContent(before, content, writer) {
     if (!content || typeof content.mes !== 'string') return content;
     const origin = writer?.origin ?? 'upstream';
     const text = content.mes;
@@ -90,10 +62,8 @@ export async function authoredContent(before, content, writer) {
     const next = { ...content, extra: extraOf(content) };
     if (kept && origin !== 'model') {
         const stored = extraOf(before);
-        for (const key of ['generated', 'fixed_macros']) {
-            if (key in stored) next.extra[key] = stored[key];
-            else delete next.extra[key];
-        }
+        if ('generated' in stored) next.extra.generated = stored.generated;
+        else delete next.extra.generated;
         if ('persona' in before) next.persona = before.persona;
         else delete next.persona;
         return withoutEmptyExtra(next, content);
@@ -122,22 +92,6 @@ export async function authoredContent(before, content, writer) {
         next.persona = writer.persona;
     }
 
-    const now = templateMacrosOf({ ...next, extra: { ...next.extra, fixed_macros: before === null ? next.extra.fixed_macros : undefined } })
-        .filter(macro => isVaryingMacro(macro.source));
-    const had = before === null ? now : templateMacrosOf(before).filter(macro => isVaryingMacro(macro.source));
-    const match = before === null ? new Map(now.map((_, i) => [i, i])) : matched(had.map(m => m.source), now.map(m => m.source));
-    /** @type {(string | null)[]} */
-    const values = now.map((_, i) => (match.has(i) ? had[/** @type {number} */ (match.get(i))].fixed ?? null : null));
-    const added = now.flatMap((macro, i) => (match.has(i) && (before !== null || values[i] !== null) ? [] : [i]));
-    if (added.length && writer?.fix) {
-        const chosen = await writer.fix(added.map(i => now[i].source), next);
-        added.forEach((i, k) => { values[i] = typeof chosen[k] === 'string' ? chosen[k] : null; });
-    }
-    /** @type {Record<string, (string | null)[]>} */
-    const fixed = {};
-    now.forEach((macro, i) => (fixed[macro.source] ??= []).push(values[i]));
-    if (values.some(value => value !== null)) next.extra.fixed_macros = fixed;
-    else delete next.extra.fixed_macros;
     return withoutEmptyExtra(next, content);
 }
 
@@ -152,9 +106,9 @@ function withoutEmptyExtra(next, content) {
 }
 
 /**
- * Who wrote a stored message's text, as the page draws its macros: the persona it was written with and its `extra`'s
- * `generated` and `fixed_macros`, those it records
- * @typedef {{ persona?: string, generated?: unknown, fixed_macros?: unknown }} StoredAuthorship
+ * Who wrote a stored message's text, as the page draws its name macros: the persona it was written with and its
+ * `extra`'s `generated`, those it records
+ * @typedef {{ persona?: string, generated?: unknown }} StoredAuthorship
  */
 
 /**
@@ -166,7 +120,6 @@ export function authorshipOfStored(message) {
     return {
         ...(typeof message.persona === 'string' ? { persona: message.persona } : {}),
         ...('generated' in extra ? { generated: extra.generated } : {}),
-        ...('fixed_macros' in extra ? { fixed_macros: extra.fixed_macros } : {}),
     };
 }
 

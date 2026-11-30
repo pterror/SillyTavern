@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { pageContextOf } from '../macro-context.js';
 import path from 'node:path';
 
 import express from 'express';
@@ -392,7 +391,7 @@ async function recordLastOpened(request, opened) {
  */
 function firstMessageStateForPage(request, chat) {
     const owner = chat.groupId === null ? { avatar: chat.avatar } : { groupId: chat.groupId };
-    return countedFirstMessageState(request.user.directories, { store: chat.store, tree: chat.tree, actor: chat.session.reader(), owner, pageContext: pageContextOf(request) });
+    return countedFirstMessageState(request.user.directories, { store: chat.store, tree: chat.tree, actor: chat.session.reader(), owner });
 }
 
 /**
@@ -432,7 +431,7 @@ async function touchesFirstMessage(chat, nodeIds) {
 async function shapeSent(request, chat, sources) {
     const [, values] = await Promise.all([
         countSent(request, chat, sources),
-        sentMacroValues(request.user.directories, chatMacroOwner(request, chat, sources.messages), sources),
+        sentMacroValues(request.user.directories, chatMacroOwner(chat, sources.messages), sources),
     ]);
     return values ? { macro_values: values } : {};
 }
@@ -450,7 +449,7 @@ async function shapeSent(request, chat, sources) {
 async function withPersonMacros(request, chat, messages, sources, shaped) {
     const texts = Array.isArray(sources) ? sources.filter(source => typeof source === 'string').slice(0, 1000) : [];
     if (!texts.length) return shaped;
-    const person = await scopeMacroValues(request.user.directories, chatMacroOwner(request, chat, messages), [{ sources: texts, speaker: null }]);
+    const person = await scopeMacroValues(request.user.directories, chatMacroOwner(chat, messages), [{ sources: texts, speaker: null }]);
     return person.length ? { macro_values: [...(shaped.macro_values ?? []), ...person] } : shaped;
 }
 

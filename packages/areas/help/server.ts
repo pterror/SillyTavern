@@ -6,7 +6,6 @@ const NAMES: Record<Topic, readonly string[]> = {
     overview: ['help'],
     format: ['formatting', 'formats', 'chat formatting', '2'],
     hotkeys: ['hotkey', '3'],
-    macros: ['macro', '4'],
 };
 
 export function topicNamed(name: string): Topic {

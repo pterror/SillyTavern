@@ -367,22 +367,6 @@ export const FIELDS: readonly Field[] = [
         family: 'cc',
     },
     {
-        id: 'scenario_format_textarea',
-        path: 'oai_settings.scenario_format',
-        kind: 'text',
-        label: 'Scenario format template',
-        tip: 'Restore default',
-        family: 'cc',
-    },
-    {
-        id: 'personality_format_textarea',
-        path: 'oai_settings.personality_format',
-        kind: 'text',
-        label: 'Personality format template',
-        tip: 'Restore default',
-        family: 'cc',
-    },
-    {
         id: 'group_nudge_prompt_textarea',
         path: 'oai_settings.group_nudge_prompt',
         kind: 'text',

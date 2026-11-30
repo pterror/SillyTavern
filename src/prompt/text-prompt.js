@@ -13,7 +13,8 @@ import { userStore } from '../user-stores.js';
 import { bucketActivatedEntries } from '../world-info/result-bucketing.js';
 import { appendFileAttachments } from '../file-attachment-inline.js';
 import { resolveAuthorsNote } from '../authors-note.js';
-import { substituteParams, baseChatReplace } from '../macro-substitution.js';
+import { substituteNames, baseChatReplace } from '../name-substitution.js';
+import { withOriginal } from '../../public/scripts/name-macros.js';
 import { filledChat } from '../message-scope.js';
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { formatInstructModeExampleBlocks } from '../instruct-mode-examples.js';
@@ -22,14 +23,14 @@ import { inject_ids, persona_description_defaults, persona_description_positions
 import { presetNameOf, promptParts, samplerConfigOf } from '../prompt-itemization.js';
 import { exampleBlocks } from '../example-blocks.js';
 import { reasoningOf } from '../../public/scripts/reasoning-block.js';
-import { collectSections, findNode, fitBudget, outletMarker, outletMarkers, place, provide, renderText, withoutOutletMarkers } from './model.js';
+import { collectSections, findNode, fitBudget, place, provide, renderText, withoutOutletReferences } from './model.js';
 import { extension_prompt_roles, extension_prompt_types, placeEntry, positionedEntries, roleName } from './injections.js';
 import { chatInjections } from '../chat-injections.js';
 import './providers.js';
 
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
 const FORMAT_TOKEN = '\u0000\ufffc\u0000\ufffd';
-const OUTLET_REFERENCE = /\{\{outlet::([^}]+)\}\}/g;
+const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_prompt_roles.USER]: 1, [extension_prompt_roles.SYSTEM]: 2 };
 
@@ -122,7 +123,6 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {boolean} [customStoppingStringsMacro]
  * @property {string[]} [ephemeralStoppingStrings]
  * @property {string[]} [groupMemberNames]
- * @property {string[]} [groupDisabledMembers]
  * @property {string} [bannedTokensRaw]
  * @property {string} [globalBannedTokensRaw]
  * @property {boolean} [sendBannedTokens]
@@ -134,7 +134,6 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [apiServer]
  * @property {number} [novelDataTier]
  * @property {number[]} [presetOrder]
- * @property {import('../macro-substitution.js').SubstituteParamsContext} [generationContext]
  */
 
 /**
@@ -150,7 +149,7 @@ function stripCarriageReturns(text) {
  * @returns {(args: import('./model.js').ComposeArgs) => string}
  */
 function storyStringTemplate({ template, position, instructPreset, isInstruct, contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw }) {
-    const compiled = Handlebars.compile(String(template ?? '').replace(OUTLET_REFERENCE, (_, name) => outletMarker(name.trim())), { noEscape: true });
+    const compiled = Handlebars.compile(String(template ?? '').replace(OUTLET_REFERENCE, reference => `\\${reference}`), { noEscape: true });
     return ({ child }) => {
         const loreBefore = child('lore-before');
         const loreAfter = child('lore-after');
@@ -171,7 +170,7 @@ function storyStringTemplate({ template, position, instructPreset, isInstruct, c
             mesExamples,
             mesExamplesRaw,
         });
-        output = substituteParams(output, { ...macroContext, name1, name2 });
+        output = substituteNames(output, { ...macroContext, name1, name2 });
         output = output.replace(/^\n+/, '');
         if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT) {
             if (!instructPreset.enabled || (instructPreset.wrap && !instructPreset.story_string_suffix)) output += '\n';
@@ -218,11 +217,11 @@ export async function buildTextCompletionPrompt(input) {
         sysPromptPostHistory = '',
         mainApi, naiPreamble = '', chatStart = '', collapseNewlines = false,
         namesAsStopStrings = false, singleLine = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
-        ephemeralStoppingStrings = [], groupMemberNames = [], groupDisabledMembers = [],
+        ephemeralStoppingStrings = [], groupMemberNames = [],
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
         settings = {}, model,
         koboldFlags = {}, isHorde = false, apiServer, novelDataTier, presetOrder,
-        generationContext = {}, macroPersonas = {}, ownName2,
+        macroPersonas = {}, ownName2,
     } = input;
 
     if (typeof countTokens !== 'function') throw new Error('buildTextCompletionPrompt: countTokens is required');
@@ -230,24 +229,15 @@ export async function buildTextCompletionPrompt(input) {
     if (mainApi === 'novel' && typeof encodeTokensByType !== 'function') throw new Error('buildTextCompletionPrompt: encodeTokensByType is required for novel');
     if (mainApi === 'novel' && typeof novelTokenizerType !== 'number') throw new Error('buildTextCompletionPrompt: novelTokenizerType is required for novel');
 
-    const bannedWordsSink = [];
-    const baseMacroContext = { ...generationContext, name1, name2, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, chat, chatMetadata, bannedWordsSink, outlets: outletMarkers };
-    const { messageBias, promptBias, isUserPromptBias } = getBiasStrings({ textareaText, type, chat, userPromptBias, macroContext: baseMacroContext });
+    /** @type {import('../name-substitution.js').NameContext} */
+    const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };
+    const { messageBias, promptBias, isUserPromptBias } = getBiasStrings({ textareaText, type, chat, userPromptBias, macroContext });
 
     const fields = await getCharacterCardFields(directories, {
-        avatar, groupId, preferCharacterPrompt, preferCharacterJailbreak, personaDescription, chatMetadata,
-        macroContext: baseMacroContext,
+        avatar, groupId, preferCharacterPrompt, preferCharacterJailbreak, personaDescription, chatMetadata, macroContext,
     });
 
-    const macroContext = {
-        ...baseMacroContext,
-        characterCard: {
-            system: fields.system, jailbreak: fields.jailbreak, description: fields.description, personality: fields.personality,
-            scenario: fields.scenario, persona: fields.persona, mesExamples: fields.mesExamples, mesExamplesRaw: fields.mesExamples,
-            charVersion: fields.version, charDepthPrompt: fields.charDepthPrompt, creatorNotes: fields.creatorNotes,
-        },
-    };
-    const substitute = (/** @type {string} */ text) => substituteParams(text, macroContext);
+    const substitute = (/** @type {string} */ text) => substituteNames(text, macroContext);
     const quiet_prompt = quietPromptAsGiven ? novelInstruction(substitute(quietPromptAsGiven), mainApi === 'novel' && !quietToLoud) : quietPromptAsGiven;
 
     let coreChat = buildCoreChat(chat, { canUseTools, isSwipe });
@@ -289,12 +279,12 @@ export async function buildTextCompletionPrompt(input) {
         return { ...entry, decorators, content };
     });
     const globalScanData = {
-        personaDescription: withoutOutletMarkers(fields.persona),
-        characterDescription: withoutOutletMarkers(fields.description),
-        characterPersonality: withoutOutletMarkers(fields.personality),
-        characterDepthPrompt: withoutOutletMarkers(fields.charDepthPrompt),
-        scenario: withoutOutletMarkers(fields.scenario),
-        creatorNotes: withoutOutletMarkers(fields.creatorNotes),
+        personaDescription: withoutOutletReferences(fields.persona),
+        characterDescription: withoutOutletReferences(fields.description),
+        characterPersonality: withoutOutletReferences(fields.personality),
+        characterDepthPrompt: withoutOutletReferences(fields.charDepthPrompt),
+        scenario: withoutOutletReferences(fields.scenario),
+        creatorNotes: withoutOutletReferences(fields.creatorNotes),
         trigger: generationTrigger,
     };
     const scanInjects = [
@@ -324,9 +314,9 @@ export async function buildTextCompletionPrompt(input) {
     let system = '';
     if (mainApi !== 'openai' && sysPromptEnabled) {
         system = preferCharacterPrompt && fields.system
-            ? substituteParams(fields.system, { ...macroContext, original: sysPromptContent ?? '' })
-            : baseChatReplace(sysPromptContent, { ...macroContext, name1, name2 });
-        system = isInstruct ? substituteParams(system, { ...macroContext, original: sysPromptContent ?? '' }) : system;
+            ? withOriginal(substituteNames(fields.system, macroContext), sysPromptContent ?? '')
+            : baseChatReplace(sysPromptContent, macroContext);
+        system = isInstruct ? substituteNames(system, macroContext) : system;
     }
 
     const storyStringAtDepth = storyStringPosition === extension_prompt_types.IN_CHAT;
@@ -338,10 +328,10 @@ export async function buildTextCompletionPrompt(input) {
             template, position: storyStringPosition, instructPreset, isInstruct,
             contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw: rawExampleBlocks.join(''),
         }),
-        outlets: [...String(template).matchAll(OUTLET_REFERENCE)].map(match => match[1].trim()),
+        outlets: [...String(template).matchAll(OUTLET_REFERENCE)].map(match => match[1]),
     };
 
-    const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, baseMacroContext) : [];
+    const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [];
     const entries = positionedEntries({
         injections: chatInjections(chatMetadata), authorsNote, anBefore: lore.anBefore, anAfter: lore.anAfter,
         personaDescription, personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
@@ -372,8 +362,8 @@ export async function buildTextCompletionPrompt(input) {
     sections.push({
         id: 'examples', order: 1, provider: 'examples', budget: 'trim', trimFrom: 'end', priority: pinExamples ? -1 : 1, part: 'examples',
     });
-    if (mainApi === 'novel') sections.push({ id: 'preamble', order: 2, text: substituteParams(naiPreamble, macroContext) + '\n', part: 'chat_start' });
-    if (chatStart) sections.push({ id: 'chat-start', order: 3, text: substituteParams(chatStart + '\n', macroContext), part: 'chat_start' });
+    if (mainApi === 'novel') sections.push({ id: 'preamble', order: 2, text: substituteNames(naiPreamble, macroContext) + '\n', part: 'chat_start' });
+    if (chatStart) sections.push({ id: 'chat-start', order: 3, text: substituteNames(chatStart + '\n', macroContext), part: 'chat_start' });
     sections.push({ id: 'history', order: 4, provider: 'history', budget: 'trim', trimFrom: 'start', priority: 0 });
 
     /** @type {Map<string, Section>} */
@@ -399,7 +389,7 @@ export async function buildTextCompletionPrompt(input) {
 
     const jailbreak = sysPromptEnabled
         ? (preferCharacterJailbreak && fields.jailbreak
-            ? substituteParams(fields.jailbreak, { ...macroContext, original: sysPromptPostHistory ?? '' })
+            ? withOriginal(substituteNames(fields.jailbreak, macroContext), sysPromptPostHistory ?? '')
             : baseChatReplace(sysPromptPostHistory))
         : '';
     const historyItems = coreChat.length + wrappers.size + (jailbreak ? 1 : 0);
@@ -441,7 +431,7 @@ export async function buildTextCompletionPrompt(input) {
     let collected = await collectSections(sections, { type }, { history: historyState, examples: examplesState });
     if (addUserAlignment && !firstChatItemIsUser(collected)) {
         const alignment = formatMessageHistoryItem(
-            { name: name1, mes: substituteParams(instructUserAlignmentMessage, macroContext), is_user: true },
+            { name: name1, mes: substituteNames(instructUserAlignmentMessage, macroContext), is_user: true },
             isInstruct, force_output_sequence.FIRST, { isGroup, name1, name2, instructPreset, macroContext },
         );
         collected = [...collected, { id: 'alignment', parent: 'history', at: { first: true }, text: alignment, part: 'injections' }];
@@ -506,7 +496,7 @@ export async function buildTextCompletionPrompt(input) {
         bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries,
     }, {
         prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, isGroup, groupMemberNames, ephemeralStoppingStrings,
-        bannedWordsSink, cfgValues: { guidanceScale: cfgGuidanceScale, negativePrompt: negativePrompt?.value }, thisMaxContext, macroContext,
+        cfgValues: { guidanceScale: cfgGuidanceScale, negativePrompt: negativePrompt?.value }, thisMaxContext, macroContext,
         encodeTokens, encodeTokensByType, novelTokenizerType, koboldFlags, isHorde, novelDataTier, presetOrder,
     });
 

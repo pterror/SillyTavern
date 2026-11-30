@@ -2,7 +2,7 @@
 
 import { DOMPurify } from '../lib.js';
 
-import { is_send_press, substituteParams } from '../script.js';
+import { is_send_press, substituteNames } from '../script.js';
 import { main_api } from './generation-params.js';
 import { event_types, eventSource } from './events.js';
 import { is_group_generating } from './group-chats.js';
@@ -1158,21 +1158,12 @@ class PromptManager {
      * Enriches a generic object, creating a new prompt object in the process
      *
      * @param {Partial<Prompt>} prompt - Prompt object
-     * @param original
      * @returns {Prompt} An object with "role" and "content" properties
      */
-    preparePrompt(prompt, original = null) {
+    preparePrompt(prompt) {
         const groupMembers = this.getActiveGroupCharacters();
         const preparedPrompt = new Prompt(prompt);
-
-        if (typeof original === 'string') {
-            if (0 < groupMembers.length) preparedPrompt.content = substituteParams(prompt.content ?? '', { original, groupOverride: groupMembers.join(', ') });
-            else preparedPrompt.content = substituteParams(prompt.content, { original });
-        } else {
-            if (0 < groupMembers.length) preparedPrompt.content = substituteParams(prompt.content ?? '', { groupOverride: groupMembers.join(', ') });
-            else preparedPrompt.content = substituteParams(prompt.content);
-        }
-
+        preparedPrompt.content = substituteNames(prompt.content ?? '', 0 < groupMembers.length ? { groupOverride: groupMembers.join(', ') } : {});
         return preparedPrompt;
     }
 

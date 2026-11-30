@@ -467,10 +467,9 @@ describe('chat box drafts', () => {
     test('renders macros with the chat\'s values', async () => {
         const { takeMacroValues } = await import('../public/scripts/macro-values.js');
         open = { group_id: 'mac' };
-        box.arriveChatBox({ group_id: 'mac' }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: { '{{char}}': 'Mac', '{{input}}': null } });
+        box.arriveChatBox({ group_id: 'mac' }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: { values: { '{{char}}': 'Mac' } } });
         await settle();
         expect(mockEditor.macroValue('{{char}}')).toBe('Mac');
-        expect(mockEditor.macroValue('{{input}}')).toBeNull();
         mockEditor.type(' {{user}}');
         await settle();
         expect(mockEditor.macroValue('{{user}}')).toBeUndefined();

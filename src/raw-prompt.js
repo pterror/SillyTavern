@@ -1,4 +1,4 @@
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString } from './instruct-template-format.js';
 
 /**
@@ -23,7 +23,7 @@ function novelInstruction(text) {
  * The prompt for a reply to given text, not to a chat: messages for chat completion, one text otherwise.
  * @param {string} api The connection's kind (its `main_api`).
  * @param {RawPromptInput} input
- * @param {{ macroContext: import('./macro-substitution.js').SubstituteParamsContext, powerUser: Record<string, any> }} context
+ * @param {{ macroContext: import('./name-substitution.js').NameContext, powerUser: Record<string, any> }} context
  * @returns {string | { role: string, content: string }[]}
  */
 export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instruct = true, quietToLoud = false }, { macroContext, powerUser }) {
@@ -32,7 +32,7 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
     const isGroup = Boolean(macroContext.isGroup);
     const preset = powerUser.instruct ?? {};
     const isInstruct = Boolean(preset.enabled) && api !== 'openai' && api !== 'novel' && instruct;
-    const substitute = (/** @type {string} */ text) => substituteParams(text ?? '', macroContext);
+    const substitute = (/** @type {string} */ text) => substituteNames(text ?? '', macroContext);
 
     const given = typeof prompt === 'string' ? [{ role: 'user', content: prompt.trim() }] : prompt;
     if (given.length === 0 && !systemPrompt) throw new Error('No messages provided');

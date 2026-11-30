@@ -56,7 +56,7 @@ test('renders synchronously and disposes its reader on change or removal', () =>
     expect(host.textContent).toBe('Updated');
     expect(reader.mock.calls[0]?.[0]).toBe(widget);
     expect(reader).toHaveBeenCalledTimes(1);
-    setItem({ ...item(), name: 'Second', macros: { '{{char}}': 'Second' } });
+    setItem({ ...item(), name: 'Second', macros: { values: { '{{char}}': 'Second' } } });
     flush();
     expect(stopped).toHaveBeenCalledTimes(1);
     expect(reader).toHaveBeenCalledTimes(2);

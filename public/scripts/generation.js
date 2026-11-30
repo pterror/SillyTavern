@@ -36,13 +36,12 @@ import { discardServerGeneration, stopServerGenerations, takeStreamStopResult } 
 import { replyJson, sendGeneration, settingsSavedOf, wholeReplyOf } from './generation-request.js';
 import { getRequestHeaders } from './request-headers.js';
 import { newUi } from './new-ui-page.js';
-import { pageMacroContext } from './macros/engine/MacroEnvBuilder.js';
 
 /**
- * @returns {import('../../src/macro-context.js').PageMacroContext} what the page knows that macros read, with the persona
- *   the chat is with, which the messages a generation stores record
+ * @returns {import('../../src/macro-context.js').PageMacroContext} the persona the chat is with, which the messages a
+ *   generation stores record
  */
-const writeMacroContext = () => ({ ...pageMacroContext(), persona: user_avatar });
+const writeMacroContext = () => ({ persona: user_avatar });
 
 /** @type {StreamingProcessor|null} */
 export let streamingProcessor = null;

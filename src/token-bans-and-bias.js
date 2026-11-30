@@ -1,4 +1,4 @@
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 
 /**
  * @typedef {(text: string) => number[] | null | Promise<number[] | null>} EncodeFn
@@ -6,7 +6,6 @@ import { substituteParams } from './macro-substitution.js';
  * @property {string} [bannedTokensRaw]
  * @property {string} [globalBannedTokensRaw]
  * @property {boolean} sendBannedTokens
- * @property {string[]} [bannedWordsFromMacros]
  * @property {EncodeFn} encode
  * @property {object} [macroContext]
  * @property {string[]} [dropped]
@@ -34,12 +33,11 @@ export async function getCustomTokenBans({
     bannedTokensRaw = '',
     globalBannedTokensRaw = '',
     sendBannedTokens,
-    bannedWordsFromMacros = [],
     encode,
     macroContext = {},
     dropped,
 }) {
-    if (!sendBannedTokens || (!bannedTokensRaw && !globalBannedTokensRaw && !bannedWordsFromMacros.length)) {
+    if (!sendBannedTokens || (!bannedTokensRaw && !globalBannedTokensRaw)) {
         return {
             banned_tokens: '',
             banned_strings: [],
@@ -51,10 +49,9 @@ export async function getCustomTokenBans({
     const sequences = []
         .concat(bannedTokensRaw.split('\n'))
         .concat(globalBannedTokensRaw.split('\n'))
-        .concat(bannedWordsFromMacros)
         .filter(x => x.length > 0)
         .filter(onlyUnique)
-        .map(x => substituteParams(x, macroContext));
+        .map(x => substituteNames(x, macroContext));
 
     for (const line of sequences) {
         if (line.startsWith('[') && line.endsWith(']')) {

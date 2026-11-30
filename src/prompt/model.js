@@ -1,9 +1,7 @@
 export const ROOT = 'prompt';
 
 const TEXT = Symbol('own text');
-const OUTLET_START = '\uE000';
-const OUTLET_END = '\uE001';
-const OUTLET_PATTERN = /\uE000([^\uE000\uE001]*)\uE001/g;
+const OUTLET_PATTERN = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 /** @typedef {'system'|'user'|'assistant'|'tool'} Role */
 
@@ -46,7 +44,7 @@ const OUTLET_PATTERN = /\uE000([^\uE000\uE001]*)\uE001/g;
  * @property {number} [order] The sort key among siblings at the same position, then id.
  * @property {string} [fallback] The parent to use when its own isn't in this prompt (placed last there).
  * @property {Condition} [when] An entry's condition; a section without one is always there.
- * @property {string} [text] Its own text, macros already resolved. `outletMarker(name)` marks an outlet it declares.
+ * @property {string} [text] Its own text, names already substituted. `{{outlet::name}}` in it declares an outlet there.
  * @property {(args: ComposeArgs) => string} [compose] A template over its children, instead of joining them.
  * @property {string[]} [outlets] The outlets a template declares.
  * @property {string} [provider] The provider whose sections become its children.
@@ -99,23 +97,10 @@ export class PromptOverBudgetError extends Error {
 }
 
 /**
- * @param {string} name
- * @returns {string}
- */
-export function outletMarker(name) {
-    return `${OUTLET_START}${name}${OUTLET_END}`;
-}
-
-export const outletMarkers = new Proxy({}, {
-    get: (_, key) => (typeof key === 'string' ? outletMarker(key) : undefined),
-    has: () => true,
-});
-
-/**
  * @param {string} text
- * @returns {string}
+ * @returns {string} the text with every outlet it declares placed empty
  */
-export function withoutOutletMarkers(text) {
+export function withoutOutletReferences(text) {
     return typeof text === 'string' ? text.replace(OUTLET_PATTERN, '') : text;
 }
 

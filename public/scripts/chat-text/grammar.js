@@ -342,49 +342,23 @@ const DialogueQuotes = {
     }],
 };
 
-/** What opens, continues or closes a Handlebars block: `{{#if x}}`, `{{else}}`, `{{/if}}` */
-const BLOCK_TAG = /^\s*(?:#|\/(?!\/)|else(?![\w-]))/u;
+/** A name macro where text starts: `{{char}}`, `{{user}}` or `{{group}}`, in any case, with spaces inside the braces */
+const NAME_MACRO = /^\{\{\s*(?:char|user|group)\s*\}\}/i;
 
 /**
- * @param {(pos: number) => number} char the character code at a position
- * @param {number} from where `{{` starts
- * @param {number} end where the text ends
- * @returns {number} where the macro starting there ends, nested ones included; -1 when none does before a blank line
- */
-function macroEnd(char, from, end) {
-    let depth = 0;
-    for (let pos = from; pos < end - 1; pos++) {
-        const a = char(pos);
-        const b = char(pos + 1);
-        if (a === 123 && b === 123) {
-            depth++;
-            pos++;
-        } else if (a === 125 && b === 125) {
-            depth--;
-            pos++;
-            if (depth === 0) return pos + 1;
-        } else if (a === 10 && depth > 0 && b === 10) {
-            return -1;
-        }
-    }
-    return -1;
-}
-
-/**
- * `{{…}}`, nested ones included, as one `Macro` with its two `MacroMark`s; a Handlebars block's opening, `else` and
- * closing tags as `MacroBlockTag`s, which hold no value
+ * A name macro as one `Macro` with its two `MacroMark`s; any other `{{…}}` is text
  * @type {MarkdownConfig}
  */
 export const Macros = {
-    defineNodes: ['Macro', 'MacroBlockTag', 'MacroMark'],
+    defineNodes: ['Macro', 'MacroMark'],
     parseInline: [{
         name: 'Macro',
         parse(cx, next, absPos) {
             if (next !== 123 || cx.char(absPos + 1) !== 123) return -1;
-            const end = macroEnd(pos => cx.char(pos), absPos, cx.end);
-            if (end < 0) return -1;
-            const name = BLOCK_TAG.test(cx.slice(absPos + 2, end - 2)) ? 'MacroBlockTag' : 'Macro';
-            return cx.addElement(cx.elt(name, absPos, end, [
+            const match = NAME_MACRO.exec(cx.slice(absPos, Math.min(cx.end, absPos + 64)));
+            if (!match) return -1;
+            const end = absPos + match[0].length;
+            return cx.addElement(cx.elt('Macro', absPos, end, [
                 cx.elt('MacroMark', absPos, absPos + 2),
                 cx.elt('MacroMark', end - 2, end),
             ]));

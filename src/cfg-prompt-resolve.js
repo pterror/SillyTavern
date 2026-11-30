@@ -1,4 +1,4 @@
-import { substituteParams } from './macro-substitution.js';
+import { substituteNames } from './name-substitution.js';
 
 /**
  * @typedef {object} GuidanceScale
@@ -87,7 +87,7 @@ function getCustomSeparator(rawSeparator) {
  * @property {number[]} [promptCombine]
  * @property {string} [promptSeparator]
  * @property {number} [promptInsertionDepth]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
 
 /**
@@ -115,17 +115,17 @@ export function getCfgPrompt(guidanceScale, isNegative, {
 
     if (guidanceScale.type === cfgType.chat || promptCombine.includes(cfgType.chat)) {
         const text = isNegative ? chatMetadataPrompts.negativePrompt : chatMetadataPrompts.positivePrompt;
-        splitCfgPrompt.unshift(substituteParams(text, macroContext));
+        splitCfgPrompt.unshift(substituteNames(text, macroContext));
     }
 
     if (guidanceScale.type === cfgType.chara || promptCombine.includes(cfgType.chara)) {
         const text = isNegative ? charaCfg?.negative_prompt : charaCfg?.positive_prompt;
-        splitCfgPrompt.unshift(substituteParams(text, macroContext));
+        splitCfgPrompt.unshift(substituteNames(text, macroContext));
     }
 
     if (guidanceScale.type === cfgType.global || promptCombine.includes(cfgType.global)) {
         const text = isNegative ? globalCfg?.negative_prompt : globalCfg?.positive_prompt;
-        splitCfgPrompt.unshift(substituteParams(text, macroContext));
+        splitCfgPrompt.unshift(substituteNames(text, macroContext));
     }
 
     const customSeparator = getCustomSeparator(promptSeparator);
@@ -148,7 +148,7 @@ export function getCfgPrompt(guidanceScale, isNegative, {
  * @property {number[]} [promptCombine]
  * @property {string} [promptSeparator]
  * @property {number} [promptInsertionDepth]
- * @property {import('./macro-substitution.js').SubstituteParamsContext} [macroContext]
+ * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
 
 /**

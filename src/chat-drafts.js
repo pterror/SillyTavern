@@ -15,8 +15,8 @@ import { draftWriteOf } from './chat-engine.js';
 
 /**
  * A draft as an answer carries it: the end of the chat the answer leaves the page at, the text written after it, and
- * the values of the macros in it (`draftWithMacros`), each null when only known when sent
- * @typedef {{ owner: WireDraftOwner, text: string, macro_values?: Record<string, string | null> }} WireDraft
+ * the values of the name macros in it and what the mentions among them say (`draftWithMacros`)
+ * @typedef {{ owner: WireDraftOwner, text: string, macro_values?: { values: Record<string, string | null>, about?: import('./endpoints/macros.js').MentionAbout } }} WireDraft
  */
 
 /**

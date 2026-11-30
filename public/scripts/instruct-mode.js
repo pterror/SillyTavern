@@ -1,8 +1,7 @@
 'use strict';
 
-import { name2, online_status, saveSettingsDebounced, substituteParams } from '../script.js';
+import { name2, online_status, saveSettingsDebounced, substituteNames } from '../script.js';
 import { name1 } from './app-selection-state.js';
-import { getGroupNames, selected_group } from './group-chats.js';
 import {
     power_user,
     context_presets,
@@ -15,7 +14,7 @@ import { onlyUnique, regexFromString, resetScrollHeight } from './utils.js';
  */
 export let instruct_presets = [];
 
-import { instructControls as controls, migrateInstructModeSettings, names_behavior_types } from './formatting-template-fields.js';
+import { instructControls as controls, migrateInstructModeSettings } from './formatting-template-fields.js';
 export { names_behavior_types } from './formatting-template-fields.js';
 
 /** Project applied server settings without firing selection or save handlers. */
@@ -245,7 +244,7 @@ export function getInstructStoppingSequences({ customInstruct = null, useStopStr
             if (sequence.trim().length > 0) {
                 const wrappedSequence = wrap(sequence);
                 // Need to respect "insert macro" setting
-                const stopString = instruct.macro ? substituteParams(wrappedSequence) : wrappedSequence;
+                const stopString = instruct.macro ? substituteNames(wrappedSequence) : wrappedSequence;
                 result.push(stopString);
             }
         }
@@ -283,145 +282,14 @@ export function getInstructStoppingSequences({ customInstruct = null, useStopStr
 
     if (useStopStrings ?? power_user.context.use_stop_strings) {
         if (power_user.context.chat_start) {
-            result.push(`\n${substituteParams(power_user.context.chat_start)}`);
+            result.push(`\n${substituteNames(power_user.context.chat_start)}`);
         }
 
         if (power_user.context.example_separator) {
-            result.push(`\n${substituteParams(power_user.context.example_separator)}`);
+            result.push(`\n${substituteNames(power_user.context.example_separator)}`);
         }
     }
 
-    return result;
-}
-
-/**
- * Formats example messages according to instruct mode settings.
- * @param {string[]} mesExamplesArray Example messages array.
- * @param {string} name1 User name.
- * @param {string} name2 Character name.
- * @returns {string[]} Formatted example messages string.
- */
-export function formatInstructModeExamples(mesExamplesArray, name1, name2) {
-    const blockHeading = power_user.context.example_separator ? `${substituteParams(power_user.context.example_separator)}\n` : '';
-
-    if (power_user.instruct.skip_examples) {
-        return mesExamplesArray.map(x => x.replace(/<START>\n/i, blockHeading));
-    }
-
-    const includeNames = power_user.instruct.names_behavior === names_behavior_types.ALWAYS;
-    const includeGroupNames = selected_group && [names_behavior_types.ALWAYS, names_behavior_types.FORCE].includes(power_user.instruct.names_behavior);
-
-    let inputPrefix = power_user.instruct.input_sequence || '';
-    let outputPrefix = power_user.instruct.output_sequence || '';
-    let inputSuffix = power_user.instruct.input_suffix || '';
-    let outputSuffix = power_user.instruct.output_suffix || '';
-
-    if (power_user.instruct.macro) {
-        inputPrefix = substituteParams(inputPrefix, { name1Override: name1, name2Override: name2 });
-        outputPrefix = substituteParams(outputPrefix, { name1Override: name1, name2Override: name2 });
-        inputSuffix = substituteParams(inputSuffix, { name1Override: name1, name2Override: name2 });
-        outputSuffix = substituteParams(outputSuffix, { name1Override: name1, name2Override: name2 });
-
-        inputPrefix = inputPrefix.replace(/{{name}}/gi, name1);
-        outputPrefix = outputPrefix.replace(/{{name}}/gi, name2);
-        inputSuffix = inputSuffix.replace(/{{name}}/gi, name1);
-        outputSuffix = outputSuffix.replace(/{{name}}/gi, name2);
-
-        if (!inputSuffix && power_user.instruct.wrap) {
-            inputSuffix = '\n';
-        }
-
-        if (!outputSuffix && power_user.instruct.wrap) {
-            outputSuffix = '\n';
-        }
-    }
-
-    const separator = power_user.instruct.wrap ? '\n' : '';
-    const formattedExamples = [];
-
-    for (const item of mesExamplesArray) {
-        const cleanedItem = item.replace(/<START>/i, '{Example Dialogue:}').replace(/\r/gm, '');
-        const blockExamples = parseExampleIntoIndividual(cleanedItem, includeGroupNames);
-
-        if (blockExamples.length === 0) {
-            continue;
-        }
-
-        if (blockHeading) {
-            formattedExamples.push(blockHeading);
-        }
-
-        for (const example of blockExamples) {
-            // If group names were included, we don't want to add any additional prefix as it already was applied.
-            // Otherwise, if force group/persona names is set, we should override the include names for the user placeholder
-            const includeThisName = !includeGroupNames && (includeNames || (power_user.instruct.names_behavior === names_behavior_types.FORCE && example.name == 'example_user'));
-
-            const prefix = example.name == 'example_user' ? inputPrefix : outputPrefix;
-            const suffix = example.name == 'example_user' ? inputSuffix : outputSuffix;
-            const name = example.name == 'example_user' ? name1 : name2;
-            const messageContent = includeThisName ? `${name}: ${example.content}` : example.content;
-            const formattedMessage = [prefix, messageContent + suffix].filter(x => x).join(separator);
-            formattedExamples.push(formattedMessage);
-        }
-    }
-
-    if (formattedExamples.length === 0) {
-        return mesExamplesArray.map(x => x.replace(/<START>\n/i, blockHeading));
-    }
-    return formattedExamples;
-}
-
-/**
- * @param {string} messageExampleString
- * @param {boolean} appendNamesForGroup
- * @returns {{ role: string, content: string, name: string }[]}
- */
-function parseExampleIntoIndividual(messageExampleString, appendNamesForGroup = true) {
-    const groupBotNames = getGroupNames().map(name => `${name}:`);
-
-    let result = [];
-    let tmp = messageExampleString.split('\n');
-    let cur_msg_lines = [];
-    let in_user = false;
-    let in_bot = false;
-    let botName = name2;
-
-    function add_msg(name, role, system_name) {
-        let parsed_msg = cur_msg_lines.join('\n').replace(name + ':', '').trim();
-
-        if (appendNamesForGroup && selected_group && ['example_user', 'example_assistant'].includes(system_name)) {
-            parsed_msg = `${name}: ${parsed_msg}`;
-        }
-
-        result.push({ 'role': role, 'content': parsed_msg, 'name': system_name });
-        cur_msg_lines = [];
-    }
-    for (let i = 1; i < tmp.length; i++) {
-        let cur_str = tmp[i];
-        if (cur_str.startsWith(name1 + ':')) {
-            in_user = true;
-            if (in_bot) {
-                add_msg(botName, 'system', 'example_assistant');
-            }
-            in_bot = false;
-        } else if (cur_str.startsWith(name2 + ':') || groupBotNames.some(n => cur_str.startsWith(n))) {
-            if (!cur_str.startsWith(name2 + ':') && groupBotNames.length) {
-                botName = cur_str.split(':')[0];
-            }
-
-            in_bot = true;
-            if (in_user) {
-                add_msg(name1, 'system', 'example_user');
-            }
-            in_user = false;
-        }
-        cur_msg_lines.push(cur_str);
-    }
-    if (in_user) {
-        add_msg(name1, 'system', 'example_user');
-    } else if (in_bot) {
-        add_msg(botName, 'system', 'example_assistant');
-    }
     return result;
 }
 

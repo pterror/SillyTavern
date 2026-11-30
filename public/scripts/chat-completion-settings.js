@@ -10,7 +10,7 @@ import {
     saveSettingsDebounced,
     setOnlineStatus,
     startStatusLoading,
-    substituteParams,
+    substituteNames,
 } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { buildPrompt } from './generation.js';
@@ -1120,7 +1120,7 @@ async function getStatusOpen() {
     if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
         $('.model_custom_select').empty();
         data.custom_url = oai_settings.custom_url;
-        data.custom_include_headers = substituteParams(oai_settings.custom_include_headers);
+        data.custom_include_headers = substituteNames(oai_settings.custom_include_headers);
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI) {

@@ -171,21 +171,6 @@ test.describe('message live editor', () => {
         await mes.locator('.mes_edit_done').click();
         await setAutoSave(page, false);
     });
-
-    test('shows only the editor\'s macro suggestions', async ({ page }) => {
-        await setAutoSave(page, false);
-        const id = await chatWithUserMessage(page, 'Macro');
-        const mes = page.locator(`#chat .mes[mesid="${id}"]`);
-        await mes.locator('.mes_edit').click();
-        await expect(mes.locator('.cm-editor')).toBeVisible();
-        await page.keyboard.press('Control+End');
-        await page.keyboard.type(' {{us');
-        await expect(mes.locator('.cm-tooltip-autocomplete')).toBeVisible();
-        await page.waitForTimeout(300);
-        await expect(page.locator('.autoComplete-wrap')).toHaveCount(0);
-        await page.keyboard.press('Escape');
-        await mes.locator('.mes_edit_cancel').click();
-    });
 });
 
 test.describe('message edit diffs', () => {

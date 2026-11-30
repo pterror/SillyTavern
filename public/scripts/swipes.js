@@ -58,7 +58,7 @@ async function go(messageId, to) {
 /**
  * The values of a listed alternative's macros: its speaker's, with the persona it was written with, in the card the
  * list is of, or in the open chat; the item came with those it draws
- * @param {{ name: string, role: string, macros: Record<string, string | null> | null, authorship: { persona: string | null } | null }} item
+ * @param {{ name: string, role: string, macros: { values: Record<string, string | null>, about?: import('./macro-values.js').MentionAbout } | null, authorship: { persona: string | null } | null }} item
  * @param {string | null} card
  * @returns {MacroValues}
  */
@@ -66,7 +66,7 @@ function itemValues(item, card) {
     const speaker = item.role === 'user' ? null : item.name;
     const persona = item.authorship?.persona ?? null;
     const values = card === null ? chatMacroValues(speaker, persona) : new MacroValues(() => speakerScope({ avatar_url: card }, speaker, persona));
-    takeScopeMacroValues(values.scope(), item.macros);
+    takeScopeMacroValues(values.scope(), item.macros?.values, item.macros?.about);
     return values;
 }
 

@@ -1,4 +1,4 @@
-import { substituteParams } from '../macro-substitution.js';
+import { substituteNames } from '../name-substitution.js';
 
 /** @typedef {{caseSensitive: boolean, matchWholeWords: boolean}} MatchDefaults */
 
@@ -237,7 +237,7 @@ export function matchesEntryKeys(textToScan, entry, buffer, macroContext = {}) {
     if (!Array.isArray(entry.key) || !entry.key.length) return false;
 
     const primaryKeyMatch = entry.key.find(key => {
-        const substituted = substituteParams(key, macroContext);
+        const substituted = substituteNames(key, macroContext);
         return substituted && buffer.matchKeys(textToScan, substituted.trim(), entry);
     });
     if (!primaryKeyMatch) return false;
@@ -265,7 +265,7 @@ export function matchedKeys(entry, buffer, scanState, macroContext = {}) {
     /** @type {{key: string, sources: ScanSource[]}[]} */
     const out = [];
     for (const raw of keys) {
-        const key = substituteParams(raw, macroContext)?.trim();
+        const key = substituteNames(raw, macroContext)?.trim();
         if (!key) continue;
         const where = sources.filter(s => buffer.matchKeys(s.text, key, entry)).map(s => s.source);
         if (where.length) out.push({ key, sources: where });
@@ -279,7 +279,7 @@ function matchSecondaryKeys(textToScan, entry, buffer, macroContext) {
     let hasAllMatch = true;
 
     for (const keysecondary of entry.keysecondary) {
-        const substituted = substituteParams(keysecondary, macroContext);
+        const substituted = substituteNames(keysecondary, macroContext);
         const hasMatch = substituted && buffer.matchKeys(textToScan, substituted.trim(), entry);
         if (hasMatch) hasAnyMatch = true;
         if (!hasMatch) hasAllMatch = false;
