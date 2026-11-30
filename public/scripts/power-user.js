@@ -6,61 +6,41 @@ import {
     reloadCurrentChat,
     substituteParams,
     getSelectionState,
-    setEditedMessageId,
     getFirstDisplayedMessageId,
-    showMoreMessages,
     setAnimationDuration,
     ANIMATION_DURATION_DEFAULT,
-    doNewChat,
     online_status,
     extension_prompt_types,
     extension_prompt_roles,
-    deleteMessage,
-    getMessageDeletionStartId,
-    showCut,
 } from '../script.js';
 import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
 import { messageStyles } from './message-text.js';
 import { textSettingsChanged } from './chat-text/surface.js';
-import { setActiveCharacter, setActiveGroup } from './app-selection-state.js';
 import { getRequestHeaders } from './request-headers.js';
-import { characters, charactersStore, setCharacterId } from './character-store.js';
+import { characters } from './character-store.js';
 import { isMobile, renderHotswap, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
 import { drawerStackChanged } from './drawer-stack.js';
-import {
-    resetSelectedGroup,
-} from './group-chats.js';
 import { groups } from './group-store.js';
-import {
-    cutRangeOf,
-} from './chat-store.js';
 import {
     loadInstructMode,
     names_behavior_types,
     updateBindModelTemplatesState,
 } from './instruct-mode.js';
 
-import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, getCachedAssignedTagIds, searchUsedTagOptions, refreshTagsDrawerUnderlayClip, findUsedTagIdByName } from './tags.js';
+import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
 import { recountVisibleMessages, tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
-import { debounce, delay, download, getFileText, getSanitizedFilename, getStringHash, isTrueBoolean, resetScrollHeight, sortMoments, stringToRange, timestampToMoment } from './utils.js';
+import { debounce, delay, download, getFileText, getSanitizedFilename, getStringHash, resetScrollHeight, sortMoments, timestampToMoment } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
-import { compareByRandomSeed, getRandomSortSeed, mintRandomSortSeed } from './random-sort.js';
-import { characterRepository, buildCharacterQuery } from './character-repository.js';
+import { compareByRandomSeed, getRandomSortSeed } from './random-sort.js';
 import { FILTER_TYPES } from './filters.js';
-import { PARSER_FLAG, SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { AUTOCOMPLETE_SELECT_KEY, AUTOCOMPLETE_STATE, AUTOCOMPLETE_WIDTH } from './autocomplete/AutoComplete.js';
-import { SlashCommandEnumValue, enumTypes } from './slash-commands/SlashCommandEnumValue.js';
-import { commonEnumProviders, enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs } from './popup.js';
 import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { extractDominantColor, generateThemePalette, deriveBackgroundName } from './util/ThemeGenerator.js';
 import { loadReasoningTemplates } from './reasoning.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { bindModelTemplates } from './chat-templates.js';
@@ -372,10 +352,6 @@ export const power_user = {
             select: AUTOCOMPLETE_SELECT_KEY.TAB + AUTOCOMPLETE_SELECT_KEY.ENTER,
             /** Whether to show macro autocomplete in all macro-enabled fields (not just expanded editors) */
             showInAllMacroFields: false,
-        },
-        parser: {
-            /**@type {Object.<PARSER_FLAG,boolean>} */
-            flags: {},
         },
     },
     reduced_motion: false,
@@ -1087,11 +1063,6 @@ function switchUiMode() {
     }
 }
 
-function toggleWaifu() {
-    $('#waifuMode').trigger('click');
-    return '';
-}
-
 function switchWaifuMode() {
     $('body').toggleClass('waifuMode', power_user.waifuMode);
     $('#waifuMode').prop('checked', power_user.waifuMode);
@@ -1754,14 +1725,9 @@ export async function loadPowerUserSettings(settings, data) {
                 power_user.stscript.autocomplete.showInAllMacroFields = defaultStscript.autocomplete.showInAllMacroFields;
             }
         }
-        if (power_user.stscript.parser === undefined) {
-            power_user.stscript.parser = defaultStscript.parser;
-        } else if (power_user.stscript.parser.flags === undefined) {
-            power_user.stscript.parser.flags = defaultStscript.parser.flags;
-        }
-
         // Cleanup old flags
         delete power_user.stscript.autocomplete_style;
+        delete /** @type {Record<string, unknown>} */ (power_user.stscript).parser;
     }
 
     if (data.themes !== undefined) {
@@ -1878,7 +1844,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#stscript_autocomplete_style').val(power_user.stscript.autocomplete.style ?? 'theme');
     document.body.setAttribute('data-stscript-style', power_user.stscript.autocomplete.style);
     $('#stscript_autocomplete_select').val(power_user.stscript.autocomplete.select ?? (AUTOCOMPLETE_SELECT_KEY.TAB + AUTOCOMPLETE_SELECT_KEY.ENTER));
-    $('#stscript_parser_flag_strict_escaping').prop('checked', power_user.stscript.parser.flags[PARSER_FLAG.STRICT_ESCAPING] ?? false);
     $('#stscript_autocomplete_font_scale').val(power_user.stscript.autocomplete.font.scale ?? defaultStscript.autocomplete.font.scale);
     $('#stscript_autocomplete_font_scale_counter').val(power_user.stscript.autocomplete.font.scale ?? defaultStscript.autocomplete.font.scale);
     document.body.style.setProperty('--ac-font-scale', power_user.stscript.autocomplete.font.scale ?? defaultStscript.autocomplete.font.scale.toString());
@@ -2554,12 +2519,11 @@ function registerSavedTheme(name, theme) {
 
 /**
  * Saves the current theme to the server. The server composes the theme body from its own stored
- * power_user settings; `overrides` is only for values that aren't a setting (e.g. a generated palette).
+ * power_user settings.
  * @param {string|undefined} name Theme name. If undefined, a popup will be shown to enter a name.
- * @param {object|undefined} overrides Extra fields to layer on top of the server-composed theme.
  * @returns {Promise<object>} A promise that resolves when the theme is saved.
  */
-async function saveTheme(name = undefined, overrides = undefined) {
+async function saveTheme(name = undefined) {
     if (typeof name !== 'string') {
         const newName = await callGenericPopup('Enter a theme preset name:', POPUP_TYPE.INPUT, power_user.theme);
 
@@ -2573,7 +2537,7 @@ async function saveTheme(name = undefined, overrides = undefined) {
     const response = await fetch('/api/themes/save-from-settings', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name, overrides }),
+        body: JSON.stringify({ name }),
     });
 
     if (!response.ok) {
@@ -2648,241 +2612,6 @@ export function resetMovableStyles(id) {
             panel.style[style] = '';
         });
     }
-}
-
-/**
- * @param {string} [tagName]
- * @returns {Promise<string|undefined>}
- */
-async function getRandomCharacterAvatar(tagName) {
-    let tagId;
-    if (tagName) {
-        tagId = await findUsedTagIdByName(tagName);
-        if (!tagId) {
-            return undefined;
-        }
-    }
-
-    const { filter, sort } = buildCharacterQuery({
-        tagsInclude: tagId ? [tagId] : [],
-        sortField: 'random',
-        randomSeed: mintRandomSortSeed(),
-    });
-    const { rows } = await characterRepository.query(filter, sort, 1, 1, ['rows']);
-    return rows?.[0]?.avatar;
-}
-
-function randomTagEnumProvider() {
-    const toOption = tag => new SlashCommandEnumValue(tag.name, null, enumTypes.enum, enumIcons.tag);
-    const provider = () => {
-        const cachedTagIds = getCachedAssignedTagIds();
-        return tagsStore.getAll().filter(tag => cachedTagIds.has(tag.id)).map(toOption);
-    };
-    provider.enumSearchProvider = searchUsedTagOptions(toOption);
-    return provider;
-}
-
-async function doRandomChat(_, tagName) {
-    resetSelectedGroup();
-    const avatar = await getRandomCharacterAvatar(tagName);
-    if (!avatar) {
-        toastr.error('No characters found');
-        return;
-    }
-    const character = await characterRepository.full(avatar);
-    if (!character) {
-        toastr.error('No characters found');
-        return;
-    }
-    setCharacterId(character);
-    setActiveCharacter(avatar);
-    setActiveGroup(null);
-    await delay(1);
-    await reloadCurrentChat();
-    return charactersStore.get(avatar)?.name;
-}
-
-/**
- * Loads the chat until the given message ID is displayed.
- * @param {number} mesId
- * @returns JQuery<HTMLElement>
- */
-async function loadUntilMesId(mesId) {
-    let target;
-
-    while (getFirstDisplayedMessageId() > mesId && getFirstDisplayedMessageId() !== 0) {
-        await showMoreMessages();
-        await delay(1);
-        target = $('#chat').find(`.mes[mesid="${mesId}"]`);
-
-        if (target.length) {
-            break;
-        }
-    }
-
-    if (!target.length) {
-        toastr.error(`Could not find message with ID: ${mesId}`);
-        return target;
-    }
-
-    return target;
-}
-
-async function doMesCut(args, text) {
-    console.debug(`was asked to cut message id #${text}`);
-    const range = stringToRange(text, 0, chat.length - 1);
-    const deleteToolCalls = args?.toolcalls === undefined || isTrueBoolean(args.toolcalls);
-
-    //reject invalid args or no args
-    if (!range) {
-        toastr.warning('Must provide a Message ID or a range to cut.');
-        return;
-    }
-
-    const messagesToCut = chat.slice(range.start, range.end + 1);
-    let cutText = '';
-    const cut = messagesToCut.length > 0 ? cutRangeOf(getMessageDeletionStartId(range.start, deleteToolCalls), range.end) : null;
-    const before = chat.slice();
-
-    for (const message of messagesToCut) {
-        const mesIDToCut = chat.indexOf(message);
-        if (mesIDToCut === -1) {
-            continue;
-        }
-
-        cutText += (message?.mes || '') + '\n';
-        let mesToCut = $('#chat').find(`.mes[mesid=${mesIDToCut}]`);
-
-        if (!mesToCut.length) {
-            mesToCut = await loadUntilMesId(mesIDToCut);
-
-            if (!mesToCut || !mesToCut.length) {
-                return;
-            }
-        }
-
-        setEditedMessageId(mesIDToCut);
-        await deleteMessage(mesIDToCut, null, false, deleteToolCalls, false);
-    }
-    if (cut !== null) await showCut(cut, before);
-
-    return cutText;
-}
-
-async function doDelMode(args, text) {
-    //reject invalid args
-    if (text && isNaN(text)) {
-        toastr.warning('Must enter a number or nothing.');
-        return '';
-    }
-
-    // Just enter the delete mode.
-    if (!text) {
-        const deleteToolCalls = args?.toolcalls === undefined || isTrueBoolean(args.toolcalls);
-        $('#option_delete_mes').trigger('click', { fromSlashCommand: true, deleteToolCalls });
-        return '';
-    }
-
-    const count = Number(text);
-
-    // Nothing to delete.
-    if (count < 1) {
-        return '';
-    }
-
-    if (count > chat.length) {
-        toastr.warning(`Cannot delete more than ${chat.length} messages.`);
-        return '';
-    }
-
-    const range = `${chat.length - count}-${chat.length - 1}`;
-    return doMesCut(args, range);
-}
-
-async function setAvgBG(args) {
-    const nameOverride = args?.name ? String(args.name).trim() : '';
-    const bgOverride = args?.bg ? String(args.bg).trim() : '';
-    const force = isTrueBoolean(args?.force?.toString());
-
-    let bgUrl;
-
-    if (bgOverride) {
-        // Use the specified background file
-        const isCustom = newUi().backgrounds.isCustomBackgroundUrl(bgOverride);
-        bgUrl = isCustom ? bgOverride : newUi().backgrounds.getBackgroundPath(bgOverride);
-    } else {
-        // Use the currently active background
-        bgUrl = $('#bg1')
-            .css('background-image')
-            .replace(/^url\(['"]?/, '')
-            .replace(/['"]?\)$/, '');
-    }
-
-    if (!bgUrl || bgUrl === 'none') {
-        toastr.warning('No background image set.');
-        return '';
-    }
-
-    // Build theme name from background filename or use override
-    const bgName = deriveBackgroundName(bgUrl);
-    const themeName = nameOverride || `bgcol - ${bgName}`;
-
-    // Check if a theme with the same name already exists
-    if (themes.some(t => t.name === themeName) && !force) {
-        toastr.warning('Pass "force=true" to overwrite.', `A theme named "${themeName}" already exists.`);
-        return '';
-    }
-
-    const bgimg = new Image();
-    bgimg.crossOrigin = 'anonymous';
-    bgimg.src = bgUrl;
-
-    await new Promise((resolve, reject) => {
-        bgimg.onload = resolve;
-        bgimg.onerror = () => reject(new Error('Failed to load background image'));
-    });
-
-    // Extract dominant vivid color using Oklch-weighted sampling
-    const dominantRgb = extractDominantColor(bgimg);
-
-    // Generate a full theme palette from the dominant color
-    const palette = generateThemePalette(dominantRgb);
-
-    await saveTheme(themeName, palette);
-    applyTheme(themeName);
-
-    toastr.success(`Theme "${themeName}" generated and applied.`);
-    return '';
-}
-
-async function setThemeCallback(_, themeName) {
-    if (!themeName) {
-        // allow reporting of the theme name if called without args
-        // for use in ST Scripts via pipe
-        return power_user.theme;
-    }
-
-    // @ts-ignore
-    const fuse = new Fuse(themes, {
-        keys: [
-            { name: 'name', weight: 1 },
-        ],
-    });
-
-    const results = fuse.search(themeName);
-    console.debug('Theme fuzzy search results for ' + themeName, results);
-    const theme = results[0]?.item;
-
-    if (!theme) {
-        toastr.warning(`Could not find theme with name: ${themeName}`);
-        return;
-    }
-
-    power_user.theme = theme.name;
-    applyTheme(theme.name);
-    $('#themes').val(theme.name);
-    saveSettingsDebounced('power_user.theme');
-    return '';
 }
 
 const EPHEMERAL_STOPPING_STRINGS = [];
@@ -3864,12 +3593,6 @@ jQuery(() => {
         }
     });
 
-    $('#stscript_parser_flag_strict_escaping').on('click', function () {
-        const value = $(this).prop('checked');
-        power_user.stscript.parser.flags[PARSER_FLAG.STRICT_ESCAPING] = value;
-        saveSettingsDebounced('power_user.stscript.parser.flags');
-    });
-
 
     $('#reduced_motion').on('input', function () {
         power_user.reduced_motion = !!$(this).prop('checked');
@@ -3970,355 +3693,4 @@ jQuery(() => {
     $(window).on('blur', function () {
         browser_has_focus = false;
     });
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'vn',
-        callback: toggleWaifu,
-        helpString: 'Swaps Visual Novel Mode On/Off',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'newchat',
-        /** @type {(args: { delete: string?}, string) => Promise<''>} */
-        callback: async (args, _) => {
-            await doNewChat({ deleteCurrentChat: isTrueBoolean(args.delete) });
-            return '';
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'delete',
-                description: 'delete the current chat',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        helpString: 'Start a new chat with the current character',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'random',
-        callback: doRandomChat,
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'optional tag name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumProvider: randomTagEnumProvider(),
-            }),
-        ],
-        helpString: 'Start a new chat with a random character. If an argument is provided, only considers characters that have the specified tag.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'del',
-        callback: doDelMode,
-        aliases: ['delete', 'delmode'],
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'toolcalls',
-                description: 'also delete associated tool-call messages',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'true',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        unnamedArgumentList: [
-            new SlashCommandArgument(
-                'optional number', [ARGUMENT_TYPE.NUMBER], false,
-            ),
-        ],
-        helpString: 'Enter message deletion mode, and auto-deletes last N messages if numeric argument is provided.',
-        returns: 'The text of the deleted messages.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'cut',
-        callback: doMesCut,
-        returns: 'the text of cut messages separated by a newline',
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'toolcalls',
-                description: 'also delete associated tool-call messages',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'true',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'number or range',
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.RANGE],
-                isRequired: true,
-                acceptsMultiple: true,
-                enumProvider: commonEnumProviders.messages(),
-            }),
-        ],
-        helpString: `
-            <div>
-                Cuts the specified message or continuous chunk from the chat.
-            </div>
-            <div>
-                Ranges are inclusive!
-            </div>
-            <div>
-                <strong>Example:</strong>
-                <ul>
-                    <li>
-                        <pre><code>/cut 0-10</code></pre>
-                    </li>
-                </ul>
-            </div>
-        `,
-        aliases: [],
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'bgcol',
-        callback: setAvgBG,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'force',
-                description: 'force generation even if a theme with the same name already exists',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-            SlashCommandNamedArgument.fromProps({
-                name: 'name',
-                description: 'override the generated theme name',
-                typeList: [ARGUMENT_TYPE.STRING],
-            }),
-            SlashCommandNamedArgument.fromProps({
-                name: 'bg',
-                description: 'background image filename to use instead of the current one',
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumProvider: commonEnumProviders.backgrounds,
-            }),
-        ],
-        helpString: 'Generates a new theme based on a dominant color of the specified background image. Saves as "bgcol - background name".',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'theme',
-        callback: setThemeCallback,
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'theme name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumProvider: () => themes.map(theme => new SlashCommandEnumValue(theme.name)),
-            }),
-        ],
-        helpString: `
-        <div>
-            Sets a UI theme by name.
-        </div>
-        <div>
-            If no theme name is is provided, this will return the currently active theme.
-        </div>
-        <div>
-            <strong>Example:</strong>
-            <ul>
-                <li>
-                    <pre><code>/theme Cappuccino</code></pre>
-                </li>
-                <li>
-                    <pre><code>/theme</code></pre>
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'css-var',
-        /** @param {{to: string, varname: string }} args @param {string} value @returns {string} */
-        callback: (args, value) => {
-            // Map enum to target selector
-            const targetSelector = {
-                chat: '#chat',
-                background: '#bg1',
-                gallery: '#gallery',
-                zoomedAvatar: 'div.zoomed_avatar',
-            }[args.to || 'chat'];
-
-            if (!targetSelector) {
-                toastr.error(`Invalid target: ${args.to}`);
-                return;
-            }
-
-            if (!args.varname) {
-                toastr.error('CSS variable name is required');
-                return;
-            }
-            if (!args.varname.startsWith('--')) {
-                toastr.error('CSS variable names must start with "--"');
-                return;
-            }
-
-            const elements = document.querySelectorAll(targetSelector);
-            if (elements.length === 0) {
-                toastr.error(`No elements found for ${args.to ?? 'chat'} with selector "${targetSelector}"`);
-                return;
-            }
-
-            elements.forEach(element => {
-                element.style.setProperty(args.varname, value);
-            });
-
-            console.info(`Set CSS variable "${args.varname}" to "${value}" on "${targetSelector}"`);
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'varname',
-                description: 'CSS variable name (starting with double dashes)',
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-            }),
-            SlashCommandNamedArgument.fromProps({
-                name: 'to',
-                description: 'The target element to which the CSS variable will be applied',
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumList: [
-                    new SlashCommandEnumValue('chat', null, enumTypes.enum, enumIcons.message),
-                    new SlashCommandEnumValue('background', null, enumTypes.enum, enumIcons.image),
-                    new SlashCommandEnumValue('zoomedAvatar', null, enumTypes.enum, enumIcons.character),
-                    new SlashCommandEnumValue('gallery', null, enumTypes.enum, enumIcons.image),
-                ],
-                defaultValue: 'chat',
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'CSS variable value',
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-            }),
-        ],
-        helpString: `
-            <div>
-                Sets a CSS variable to a specified value on a target element.
-                <br />
-                Only setting of variable names is supported. They have to be prefixed with double dashes ("--exampleVar").
-                Setting actual CSS properties is not supported. Custom CSS in the theme settings can be used for that.
-                <br /><br />
-                <b>This value will be gone after a page reload!</b>
-            </div>
-            <div>
-                <strong>Example:</strong>
-                <ul>
-                    <li>
-                        <pre><code>/css-var varname="--SmartThemeBodyColor" #ff0000</code></pre>
-                        Sets the text color of the chat to red
-                    </li>
-                    <li>
-                        <pre><code>/css-var to=zoomedAvatar varname="--SmartThemeBlurStrength" 0</code></pre>
-                        Remove the blur from the zoomed avatar
-                    </li>
-                </ul>
-            </div>
-        `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'stop-strings',
-        aliases: ['stopping-strings', 'custom-stopping-strings', 'custom-stop-strings'],
-        helpString: `
-            <div>
-                Sets a list of custom stopping strings. Gets the list if no value is provided.
-                Use a "force" argument to force set an empty value.
-            </div>
-            <div>
-                <strong>Examples:</strong>
-            </div>
-            <ul>
-                <li>Force set an empty value: <pre><code class="language-stscript">/stop-strings force="true" {{noop}}</code></pre></li>
-                <li>Value must be a JSON-serialized array: <pre><code class="language-stscript">/stop-strings ["goodbye", "farewell"]</code></pre></li>
-                <li>Pipe characters must be escaped with a backslash: <pre><code class="language-stscript">/stop-strings ["left\\|right"]</code></pre></li>
-            </ul>
-        `,
-        returns: ARGUMENT_TYPE.LIST,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'force',
-                description: 'force set a value if empty',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'list of strings',
-                typeList: [ARGUMENT_TYPE.LIST],
-                acceptsMultiple: false,
-                isRequired: false,
-            }),
-        ],
-        callback: (args, value) => {
-            const force = isTrueBoolean(String(args?.force ?? false));
-            value = String(value ?? '').trim();
-
-            // Skip processing if no value and not forced
-            if (!force && !value) {
-                return power_user.custom_stopping_strings;
-            }
-
-            // Use empty array for forced empty value
-            if (force && !value) {
-                value = JSON.stringify([]);
-            }
-
-            const parsedValue = ((x) => { try { return JSON.parse(x.toString()); } catch { return null; } })(value);
-            if (!parsedValue || !Array.isArray(parsedValue)) {
-                throw new Error('Invalid list format. The value must be a JSON-serialized array of strings.');
-            }
-            parsedValue.forEach((item, index) => {
-                parsedValue[index] = String(item);
-            });
-            power_user.custom_stopping_strings = JSON.stringify(parsedValue);
-            $('#custom_stopping_strings').val(power_user.custom_stopping_strings);
-            saveSettingsDebounced('power_user.custom_stopping_strings');
-
-            return power_user.custom_stopping_strings;
-        },
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'start-reply-with',
-        helpString: `
-            <div>
-                Sets a "Start Reply With". Gets the current value if no value is provided.
-                Use a "force" argument to force set an empty value.
-            </div>
-            <div>
-                <strong>Examples:</strong>
-            </div>
-            <ul>
-                <li>Set the field value: <pre><code class="language-stscript">/start-reply-with Sure!</code></pre></li>
-                <li>Force set an empty value: <pre><code class="language-stscript">/start-reply-with force="true" {{noop}}</code></pre></li>
-            </ul>
-        `,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'force',
-                description: 'force set a value if empty',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'value',
-                typeList: [ARGUMENT_TYPE.STRING],
-                acceptsMultiple: false,
-                isRequired: false,
-            }),
-        ],
-        callback: (args, value) => {
-            const force = isTrueBoolean(String(args?.force ?? false));
-
-            // Skip processing if no value and not forced
-            if (!force && !value) {
-                return power_user.user_prompt_bias;
-            }
-
-            power_user.user_prompt_bias = String(value ?? '');
-            $('#start_reply_with').val(power_user.user_prompt_bias);
-            saveSettingsDebounced('power_user.user_prompt_bias');
-
-            return power_user.user_prompt_bias;
-        },
-    }));
 });

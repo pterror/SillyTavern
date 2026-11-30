@@ -36,3 +36,28 @@ test('stores a message sent with no model once', async ({ page }) => {
         await model.close();
     }
 });
+
+test('sends a message starting with a slash as text', async ({ page }) => {
+    const model = await startLlamaCpp();
+    try {
+        await testSetup.awaitST({ page });
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().openCharacterChat('default_Seraphina.png');
+        });
+        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
+        await connectLlamaCpp(page, model.url);
+        model.state.failCompletion = true;
+        const text = '/echo not a command';
+        await chatBox(page).click();
+        await page.keyboard.type(text);
+        const generate = page.waitForResponse(response => response.url().endsWith('/api/generation/generate'));
+        await page.keyboard.press('Enter');
+        await (await generate).finished();
+        // @ts-ignore
+        await expect.poll(() => page.evaluate(t => stTest.context().chat.filter(m => m.is_user && m.mes === t && m.node_id).length, text)).toBe(1);
+        await expect(page.locator('#chat .mes.last_mes .mes_text')).toContainText(text);
+    } finally {
+        await model.close();
+    }
+});

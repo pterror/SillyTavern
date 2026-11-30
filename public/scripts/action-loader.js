@@ -8,7 +8,7 @@ import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
  * @readonly
  * @enum {string}
  */
-export const ActionLoaderToastMode = {
+const ActionLoaderToastMode = {
     /** No toast is displayed */
     NONE: 'none',
     /** Toast is displayed without stop button (non-interactable) */
@@ -262,11 +262,11 @@ async function hideActionLoader(handle = null) {
     return handles.length > 0;
 }
 
-export function getActiveLoaderHandles() {
+function getActiveLoaderHandles() {
     return Array.from(activeHandles);
 }
 
-export function getLoaderHandleById(id) {
+function getLoaderHandleById(id) {
     for (const handle of activeHandles) {
         if (handle.id === id) {
             return handle;

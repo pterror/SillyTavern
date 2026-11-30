@@ -21,13 +21,8 @@ function stand() {
     return { area, run, read };
 }
 
-test('maps every /help name to its topic, else the overview', () => {
+test('maps every topic name to its topic, else the overview', () => {
     const cases: Record<string, string> = {
-        slash: 'slash',
-        commands: 'slash',
-        slashes: 'slash',
-        'slash commands': 'slash',
-        '1': 'slash',
         format: 'format',
         formatting: 'format',
         formats: 'format',
@@ -41,7 +36,7 @@ test('maps every /help name to its topic, else the overview', () => {
         '4': 'macros',
         help: 'overview',
         overview: 'overview',
-        ' SLASH ': 'slash',
+        ' MACROS ': 'macros',
         nonsense: 'overview',
         '': 'overview',
     };
@@ -68,11 +63,11 @@ test('shows the requested topic on show or reopen', async () => {
 
 test('ignores topics while closed', async () => {
     const { run, read } = stand();
-    expect(await run('help.setTopic', tab('a'), { topic: 'slash' })).toEqual({
+    expect(await run('help.setTopic', tab('a'), { topic: 'macros' })).toEqual({
         rejected: 'Help is not open.',
         changed: [PANEL_VIEW],
     });
-    await run('help.open', tab('a'), { name: 'slash' });
+    await run('help.open', tab('a'), { name: 'macros' });
     expect(await run('help.close', tab('a'), {})).toEqual({ changed: [PANEL_VIEW] });
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
 });
@@ -80,14 +75,14 @@ test('ignores topics while closed', async () => {
 test("keeps each tab's panel until it closes or the tab goes away", async () => {
     const { run, read } = stand();
     const sessions = Array.from({ length: 100 }, (_, i) => `t${i}`);
-    for (const session of sessions) await run('help.open', tab(session), { name: 'slash' });
+    for (const session of sessions) await run('help.open', tab(session), { name: 'macros' });
     for (const session of sessions)
-        expect(await read(PANEL_VIEW, tab(session))).toEqual({ open: true, topic: 'slash' });
+        expect(await read(PANEL_VIEW, tab(session))).toEqual({ open: true, topic: 'macros' });
 });
 
 test('drops the panel of a closed tab', async () => {
     const { area, run, read } = stand();
-    await run('help.open', tab('a'), { name: 'slash' });
+    await run('help.open', tab('a'), { name: 'macros' });
     area.sessionClosed('a');
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
 });

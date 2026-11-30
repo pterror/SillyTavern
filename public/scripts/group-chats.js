@@ -3,7 +3,6 @@ import { textBox } from './text-box-editor.js';
 import { takeTextCounts } from './text-counts.js';
 import { displayedThumbnail } from './displayed-thumbnail.js';
 import { blockWhileFieldEditing } from './character-field-editor.js';
-import { Fuse } from '../lib.js';
 
 import { groupsStore, cacheGroup, readGroups, retainCachedGroups, releaseUnshownGroupsSoon } from './group-store.js';
 import { onAnyEntityStoreChange } from './entity-store.js';
@@ -93,7 +92,6 @@ export {
     selected_group,
     is_group_generating,
     group_generation_id,
-    saveGroupField,
     generateGroupWrapper,
     getGroupAvatar,
     regenerateGroup,
@@ -454,16 +452,6 @@ export async function getGroupMembers(groupId = selected_group) {
 }
 
 /**
- * @param {string} [groupId=selected_group]
- * @returns {Character[]}
- */
-export function getGroupMembersResident(groupId = selected_group) {
-    const group = groupsStore.get(groupId);
-    if (!group) return [];
-    return group.members.map(findGroupMemberCharacter).filter(Boolean);
-}
-
-/**
  * Retrieves the member names of a group. If the group is not selected, an empty array is returned.
  * @returns {string[]} An array of character names representing the members of the group.
  */
@@ -475,79 +463,6 @@ export function getGroupNames() {
     return Array.isArray(groupMembers)
         ? groupMembers.map(x => charactersStore.get(x)?.name).filter(x => x)
         : [];
-}
-
-/**
- * Finds the character avatar for a group member. The numeric form of `arg` is a 0-based *slot* index into
- * this group's own member list (a UI convenience for referring to "the first/second/... member of this
- * group"), not a position in the global `characters` array - it never was, and it stays that way.
- * @param {number|string} arg 0-based member index (within this group) or character name
- * @param {Boolean} full Whether to return a key-value object containing extra data
- * @returns {string|Object} Character avatar, or a key-value object if full is true
- */
-export function findGroupMemberId(arg, full = false) {
-    arg = arg?.toString()?.trim();
-
-    if (!arg) {
-        console.warn('WARN: No argument provided for findGroupMemberId');
-        return;
-    }
-
-    const group = groupsStore.get(selected_group);
-
-    if (!group || !Array.isArray(group.members)) {
-        console.warn('WARN: No group found for selected group ID');
-        return;
-    }
-
-    const index = parseInt(arg);
-    const searchByString = isNaN(index);
-
-    if (searchByString) {
-        const memberNames = group.members.map(x => ({
-            avatar: x,
-            name: charactersStore.get(x)?.name,
-        }));
-        const fuse = new Fuse(memberNames, { keys: ['avatar', 'name'] });
-        const result = fuse.search(arg);
-
-        if (!result.length) {
-            console.warn(`WARN: No group member found using string ${arg}`);
-            return;
-        }
-
-        const avatar = result[0].item.avatar;
-
-        if (!charactersStore.has(avatar)) {
-            console.warn(`WARN: No character found for group member ${arg}`);
-            return;
-        }
-
-
-        return !full ? avatar : { ...{ id: avatar }, ...result[0].item };
-    } else {
-        const memberAvatar = group.members[index];
-
-        if (memberAvatar === undefined) {
-            console.warn(`WARN: No group member found at index ${index}`);
-            return;
-        }
-
-        const memberEntity = charactersStore.get(memberAvatar);
-
-        if (!memberEntity) {
-            console.warn(`WARN: No character found for group member ${memberAvatar} at index ${index}`);
-            return;
-        }
-
-
-        return !full ? memberAvatar : {
-            id: memberAvatar,
-            avatar: memberAvatar,
-            name: memberEntity?.name,
-            index: index,
-        };
-    }
 }
 
 /**

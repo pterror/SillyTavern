@@ -18,7 +18,7 @@ import { addLongPressEvent, normalizeArray } from './utils.js';
  * are the worldbuilding page's: their list is its view, and opening one shows it there.
  */
 
-export const METADATA_KEY = 'world_info';
+const METADATA_KEY = 'world_info';
 
 /** @type {{ name: string, extraBooks: string[] }[]} */
 let charLore = [];

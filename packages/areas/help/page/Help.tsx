@@ -13,14 +13,11 @@ import { Entries, matchingEntries } from './Entries.tsx';
 import type { HelpEntry } from './Entries.tsx';
 import type { T } from './content.tsx';
 
-/** The lists the old page holds: its slash commands and its macros. */
-export type Browser = 'slash' | 'macros';
-
 export type OldPage = {
     /** Attaches the already rendered layer to the old page's drawer stack. */
     layer(content: HTMLElement): { raise(): void; close(): void };
-    /** Plain registry data; Solid renders and filters it. */
-    entries(kind: Browser): Promise<HelpEntry[]>;
+    /** Plain macro registry data; Solid renders and filters it. */
+    entries(): Promise<HelpEntry[]>;
 };
 
 type Open = Extract<PanelView, { open: true }>;
@@ -117,21 +114,20 @@ function HotkeyList(props: { query: string }) {
     );
 }
 
-type Catalogue = (kind: Browser) => HelpEntry[] | null | undefined;
+/** The macros, asked for on first read: undefined until they arrive, null if they couldn't be loaded. */
+type Catalogue = Accessor<HelpEntry[] | null | undefined>;
 function createCatalogue(old: OldPage): Catalogue {
-    const lists = new Map<Browser, Accessor<HelpEntry[] | null | undefined>>();
+    const [rows, setRows] = createSignal<HelpEntry[] | null>();
+    let requested = false;
     let alive = true;
     onCleanup(() => {
         alive = false;
     });
-    return (kind) => {
-        let kindRows = lists.get(kind);
-        if (!kindRows) {
-            const [rows, setRows] = createSignal<HelpEntry[] | null>();
-            kindRows = rows;
-            lists.set(kind, kindRows);
+    return () => {
+        if (!requested) {
+            requested = true;
             void old
-                .entries(kind)
+                .entries()
                 .then((helpRows) => {
                     if (alive) setRows(helpRows);
                 })
@@ -139,7 +135,7 @@ function createCatalogue(old: OldPage): Catalogue {
                     if (alive) setRows(null);
                 });
         }
-        return kindRows();
+        return rows();
     };
 }
 
@@ -317,7 +313,6 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
 
 function TopicSection(props: { topic: Topic; catalogue: Catalogue; onTopic: (topic: Topic) => void }) {
     const { t } = useUi();
-    const kind = () => (props.topic === 'slash' ? 'slash' : 'macros');
     return (
         <div class="helpSection" data-topic={props.topic}>
             <Switch>
@@ -330,12 +325,12 @@ function TopicSection(props: { topic: Topic; catalogue: Catalogue; onTopic: (top
                 <Match when={props.topic === 'hotkeys'}>
                     <HotkeyList query="" />
                 </Match>
-                <Match when={props.topic === 'slash' || props.topic === 'macros'}>
+                <Match when={props.topic === 'macros'}>
                     <Show
-                        when={props.catalogue(kind())}
-                        fallback={props.catalogue(kind()) === null ? t('Couldn’t load this topic.') : t('Loading…')}
+                        when={props.catalogue()}
+                        fallback={props.catalogue() === null ? t('Couldn’t load this topic.') : t('Loading…')}
                     >
-                        {(rows) => <Entries kind={kind()} rows={rows()} />}
+                        {(rows) => <Entries rows={rows()} />}
                     </Show>
                 </Match>
             </Switch>
@@ -373,14 +368,14 @@ function search(t: T, query: Accessor<string>, catalogue: Catalogue, onTopic: (t
             return { topic, count, element: section(topic, count, () => <HotkeyList query={query()} />) };
         }
         const count = createMemo(() => {
-            const rows = catalogue(topic);
+            const rows = catalogue();
             return rows === undefined ? null : rows === null ? 0 : matchingEntries(rows, query()).length;
         });
         return {
             topic,
             count,
             element: section(topic, count, () => (
-                <Show when={catalogue(topic)}>{(rows) => <Entries kind={topic} rows={rows()} query={query()} />}</Show>
+                <Show when={catalogue()}>{(rows) => <Entries rows={rows()} query={query()} />}</Show>
             )),
         };
     });

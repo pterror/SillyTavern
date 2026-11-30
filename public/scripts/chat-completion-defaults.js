@@ -101,7 +101,7 @@ const tool_reasoning_modes = {
     SINCE_LAST_USER: 'since_last_user',
     ACTIVE_CHAIN: 'active_chain',
 };
-export const ZAI_ENDPOINT = {
+const ZAI_ENDPOINT = {
     COMMON: 'common',
     CODING: 'coding',
 };
@@ -109,11 +109,11 @@ export const POLLINATIONS_ENDPOINT = {
     AUTHENTICATED: 'authenticated',
     ANONYMOUS: 'anonymous',
 };
-export const SILICONFLOW_ENDPOINT = {
+const SILICONFLOW_ENDPOINT = {
     GLOBAL: 'global',
     CN: 'cn',
 };
-export const MINIMAX_ENDPOINT = {
+const MINIMAX_ENDPOINT = {
     GLOBAL: 'global',
     CN: 'cn',
 };

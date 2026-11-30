@@ -118,24 +118,6 @@ jest.unstable_mockModule('../public/scripts/popup.js', () => ({
     Popup: { show: { input: jest.fn(), text: jest.fn(), confirm: jest.fn(async () => true) } },
 }));
 
-jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommand.js', () => ({
-    SlashCommand: { fromProps: jest.fn(x => x) },
-}));
-
-jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandArgument.js', () => ({
-    ARGUMENT_TYPE: {},
-    SlashCommandArgument: { fromProps: jest.fn(x => x) },
-    SlashCommandNamedArgument: { fromProps: jest.fn(x => x) },
-}));
-
-jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandCommonEnumsProvider.js', () => ({
-    commonEnumProviders: { messages: jest.fn(), boolean: jest.fn(() => jest.fn()) },
-}));
-
-jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandParser.js', () => ({
-    SlashCommandParser: { addCommandObject: jest.fn(), commands: {} },
-}));
-
 jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     characterTagIds: () => [],
     saveGroupDraftTags: jest.fn(),

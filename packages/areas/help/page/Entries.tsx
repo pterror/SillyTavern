@@ -4,9 +4,7 @@ import { useUi } from '@st/page/context';
 export type HelpArgument = {
     name: string;
     description: string;
-    html: string | null;
     types: string[];
-    values: string[];
     optional: boolean;
     multiple: boolean;
     defaultValue: string | null;
@@ -15,14 +13,12 @@ export type HelpEntry = {
     id: string;
     signature: string;
     description: string;
-    html: string | null;
     category: string;
     order: number;
     aliases: { name: string; hidden: boolean }[];
     args: HelpArgument[];
     returns: string;
     examples: string[];
-    rawQuotes: boolean;
     aliasOf: string | null;
 };
 
@@ -36,7 +32,7 @@ export function matchingEntries(entries: readonly HelpEntry[], query: string) {
             entry.category,
             entry.returns,
             ...entry.aliases.map((alias) => alias.name),
-            ...entry.args.flatMap((arg) => [arg.name, arg.description, ...arg.types, ...arg.values]),
+            ...entry.args.flatMap((arg) => [arg.name, arg.description, ...arg.types]),
         ].map((value) => value.toLowerCase());
         return terms.every((term) =>
             fields.some((field) => {
@@ -53,7 +49,7 @@ export function matchingEntries(entries: readonly HelpEntry[], query: string) {
     });
 }
 
-export function Entries(props: { kind: 'slash' | 'macros'; rows: readonly HelpEntry[]; query?: string }) {
+export function Entries(props: { rows: readonly HelpEntry[]; query?: string }) {
     const { t } = useUi();
     const [local, setLocal] = createSignal('');
     const [selected, setSelected] = createSignal<string | null>(null);
@@ -65,7 +61,7 @@ export function Entries(props: { kind: 'slash' | 'macros'; rows: readonly HelpEn
             if (category !== 0) return category;
             const label = a.category.localeCompare(b.category);
             if (label !== 0) return label;
-            return alphabetic() || props.kind === 'slash' ? a.id.localeCompare(b.id) : 0;
+            return alphabetic() ? a.id.localeCompare(b.id) : 0;
         }),
     );
     const chosen = () => rows().find((row) => row.id === selected());
@@ -74,30 +70,28 @@ export function Entries(props: { kind: 'slash' | 'macros'; rows: readonly HelpEn
     });
     const categories = createMemo(() => [...new Set(rows().map((row) => row.category))]);
     return (
-        <div class={props.kind === 'slash' ? 'slashCommandBrowser' : 'macroBrowser'}>
+        <div class="macroBrowser">
             <Show when={props.query === undefined}>
                 <div class="search macro-toolbar">
                     <input
                         type="search"
                         class="text_pole searchInput macro-search-input"
-                        aria-label={t(props.kind === 'slash' ? 'Search slash commands' : 'Search macros')}
+                        aria-label={t('Search macros')}
                         value={local()}
                         onInput={(event) => setLocal(event.currentTarget.value)}
                     />
-                    <Show when={props.kind === 'macros'}>
-                        <button
-                            type="button"
-                            class="menu_button macro-sort-btn"
-                            aria-pressed={alphabetic() ? 'true' : 'false'}
-                            onClick={() => setAlphabetic((value) => !value)}
-                        >
-                            {t('Sort A-Z')}
-                        </button>
-                    </Show>
+                    <button
+                        type="button"
+                        class="menu_button macro-sort-btn"
+                        aria-pressed={alphabetic() ? 'true' : 'false'}
+                        onClick={() => setAlphabetic((value) => !value)}
+                    >
+                        {t('Sort A-Z')}
+                    </button>
                 </div>
             </Show>
-            <div class={props.kind === 'slash' ? 'commandContainer' : 'macro-container'}>
-                <div class={props.kind === 'slash' ? 'autoComplete' : 'macro-list-panel'}>
+            <div class="macro-container">
+                <div class="macro-list-panel">
                     <For each={categories()}>
                         {(category) => (
                             <>
@@ -109,18 +103,16 @@ export function Entries(props: { kind: 'slash' | 'macros'; rows: readonly HelpEn
                                         <button
                                             type="button"
                                             class={[
-                                                props.kind === 'slash' ? 'item' : 'macro-item',
+                                                'macro-item',
                                                 { selected: entry.id === selected(), isAlias: entry.aliasOf !== null },
                                             ]}
-                                            data-macro-name={props.kind === 'macros' ? entry.id : undefined}
+                                            data-macro-name={entry.id}
                                             aria-pressed={entry.id === selected() ? 'true' : 'false'}
                                             onClick={() =>
                                                 setSelected((value) => (value === entry.id ? null : entry.id))
                                             }
                                         >
-                                            <code class={props.kind === 'slash' ? 'name monospace' : 'macro-signature'}>
-                                                {entry.signature}
-                                            </code>
+                                            <code class="macro-signature">{entry.signature}</code>
                                             <span class="macro-desc-preview">{entry.description}</span>
                                             <Show when={entry.aliasOf !== null}>
                                                 <span
@@ -137,25 +129,17 @@ export function Entries(props: { kind: 'slash' | 'macros'; rows: readonly HelpEn
                 </div>
                 <Show when={chosen()}>
                     {(entry) => (
-                        <div class={props.kind === 'slash' ? 'autoComplete-detailsWrap' : 'macro-details-panel'}>
-                            <div class={props.kind === 'slash' ? 'autoComplete-details' : 'macro-details'}>
+                        <div class="macro-details-panel">
+                            <div class="macro-details">
                                 <h3>
                                     <code>{entry().signature}</code>
                                 </h3>
-                                <Show when={entry().rawQuotes}>
-                                    <p>{t('Does not alter quoted literal unnamed arguments.')}</p>
-                                </Show>
                                 <Show when={entry().aliasOf !== null}>
                                     <p>
                                         {t('Alias of')} <code>{entry().aliasOf}</code>
                                     </p>
                                 </Show>
-                                <Show
-                                    when={entry().html}
-                                    fallback={<p class="macro-details-text">{entry().description}</p>}
-                                >
-                                    {(html) => <div class="help-entry-description" innerHTML={html()} />}
-                                </Show>
+                                <p class="macro-details-text">{entry().description}</p>
                                 <Show when={entry().args.length > 0}>
                                     <h4>{t('Arguments')}</h4>
                                     <ul class="arguments macro-args-list">
@@ -176,12 +160,7 @@ export function Entries(props: { kind: 'slash' | 'macros'; rows: readonly HelpEn
                                                             {t('Default')}: <code>{arg.defaultValue}</code>
                                                         </span>
                                                     </Show>
-                                                    <Show when={arg.html} fallback={<p>{arg.description}</p>}>
-                                                        {(html) => <div innerHTML={html()} />}
-                                                    </Show>
-                                                    <Show when={arg.values.length > 0}>
-                                                        <code>{arg.values.join(' | ')}</code>
-                                                    </Show>
+                                                    <p>{arg.description}</p>
                                                 </li>
                                             )}
                                         </For>

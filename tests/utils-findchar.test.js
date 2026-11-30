@@ -61,10 +61,6 @@ jest.unstable_mockModule('../public/scripts/popup.js', () => ({
     POPUP_TYPE: {},
 }));
 
-jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandClosure.js', () => ({
-    SlashCommandClosure: class {},
-}));
-
 jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     getTagsList: getTagsListMock,
 }));

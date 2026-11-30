@@ -14,7 +14,7 @@ import { displayedKeysOf } from './key-names.js';
 import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, toolbarFor } from './editor.js';
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
-import { macroSuggestions, mentionSuggestions, slashSuggestions } from './suggest.js';
+import { macroSuggestions, mentionSuggestions } from './suggest.js';
 import { redrawEditor } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
@@ -38,8 +38,6 @@ const { completionStatus } = cmAutocomplete;
  * @property {import('./macros.js').MacroValueRequester} [macroValues] where the value of a macro the text has none for is
  *   asked, when it is typed or pasted
  * @property {string} label what the field is, for assistive technology
- * @property {Parameters<typeof slashSuggestions>[0]} slashParser
- * @property {(text: string) => boolean} slashSuggestionsEnabled whether slash command suggestions show for the text as typed
  * @property {string} maxHeight how tall the box grows, a CSS length
  * @property {Element} [beside] shown beside the toolbar, in the room the bar keeps
  * @property {(text: string) => void} [changed] hears the text after each change, typed or written into it
@@ -57,12 +55,12 @@ const { completionStatus } = cmAutocomplete;
  */
 
 /**
- * The chat box: an editor over the box's text, drawn as messages are, with suggestions for slash commands, macros and
- * mentions, formatting on keys and its toolbar, overtype and pasted HTML as markdown, sized to its text
+ * The chat box: an editor over the box's text, drawn as messages are, with suggestions for macros and mentions,
+ * formatting on keys and its toolbar, overtype and pasted HTML as markdown, sized to its text
  * @param {ChatBoxEditorOptions} options
  * @returns {ChatBoxEditor}
  */
-export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, label, slashParser, slashSuggestionsEnabled, maxHeight, beside, changed = () => {} }) {
+export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, label, maxHeight, beside, changed = () => {} }) {
     const page = editorPage();
     /** @type {View} */
     let view;
@@ -89,7 +87,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             overtype(),
             liveSearch({ keysOf: displayedKeysOf }),
             pasteFor(setup),
-            suggestions([slashSuggestions(slashParser, slashSuggestionsEnabled), macroSuggestions(macroValue, page.t), mentionSuggestions(name => page.person(name, ''))]),
+            suggestions([macroSuggestions(macroValue, page.t), mentionSuggestions(name => page.person(name, ''))]),
             boxSize(maxHeight),
             editorTooltips(),
             macroCursorTooltip({ get: macroValue }, name => page.person(name, ''), page.t),

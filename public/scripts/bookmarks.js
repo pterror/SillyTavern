@@ -33,19 +33,10 @@ import {
     selected_group,
     showOpenedGroupChat,
 } from './group-chats.js';
-import { getLastMessageId } from './macros.js';
 import { Popup } from './popup.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
-import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { characterTagIds, saveGroupDraftTags } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-
-import {
-    isTrueBoolean,
-} from './utils.js';
 import { normalizeFav } from './hash-utils.js';
 
 async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
@@ -357,21 +348,6 @@ export async function convertSoloToGroupChat() {
 }
 
 /**
- * Creates a new branch from the message with the given ID
- * @param {number} mesId Message ID
- * @param {{swipeId?: number|null}} [options={}] Branch options
- * @returns {Promise<string?>} Branch file name
- */
-async function branchChat(mesId, { swipeId = null } = {}) {
-    if (getSelectionState().type === 'none') {
-        toastr.info('No character selected.', 'Create Branch');
-        return null;
-    }
-
-    return openBranch(await makeBranch(mesId, { swipeId, open: true }));
-}
-
-/**
  * @param {MadeBookmark|null|undefined} made
  * @returns {Promise<string|null>}
  */
@@ -400,189 +376,6 @@ export async function forkChat(mesId, { swipeId = null } = {}) {
     return openBranch(await makeBranch(mesId, { swipeId, open: true, alsoLabelCurrent: !selected_group }));
 }
 
-function registerBookmarksSlashCommands() {
-    /**
-     * @param {string} context - used as the toast title on failure.
-     */
-    function validateMessageId(mesId, context) {
-        if (isNaN(mesId)) {
-            toastr.warning('Invalid message ID was provided', context);
-            return false;
-        }
-        if (!chat[mesId]) {
-            toastr.warning(`Message for id ${mesId} not found`, context);
-            return false;
-        }
-        return true;
-    }
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'branch-create',
-        returns: 'Name of the new branch',
-        callback: async (args, text) => {
-            const mesId = Number(args.mesId ?? text ?? getLastMessageId());
-            if (!validateMessageId(mesId, 'Create Branch')) return '';
-
-            const branchName = await branchChat(mesId);
-            return branchName ?? '';
-        },
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'Message ID',
-                typeList: [ARGUMENT_TYPE.NUMBER],
-                enumProvider: commonEnumProviders.messages(),
-            }),
-        ],
-        helpString: `
-        <div>
-            Create a new branch from the selected message. If no message id is provided, will use the last message.
-        </div>
-        <div>
-            Creating a branch will automatically choose a name for the branch.<br />
-            After creating the branch, the branch chat will be automatically opened.
-        </div>
-        <div>
-            Use Checkpoints and <code>/checkpoint-create</code> instead if you do not want to jump to the new chat.
-        </div>`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'checkpoint-create',
-        returns: 'Name of the new checkpoint',
-        callback: async (args, text) => {
-            const mesId = Number(args.mesId ?? getLastMessageId());
-            if (!validateMessageId(mesId, 'Create Checkpoint')) return '';
-
-            if (typeof text !== 'string') {
-                toastr.warning('Checkpoint name must be a string or empty', 'Create Checkpoint');
-                return '';
-            }
-
-            const checkPointName = await createNewBookmark(mesId, { forceName: text });
-            return checkPointName ?? '';
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'mesId',
-                description: 'Message ID',
-                typeList: [ARGUMENT_TYPE.NUMBER],
-                enumProvider: commonEnumProviders.messages(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'Checkpoint name',
-                typeList: [ARGUMENT_TYPE.STRING],
-            }),
-        ],
-        helpString: `
-        <div>
-            Create a new checkpoint for the selected message with the provided name. If no message id is provided, will use the last message.<br />
-            Leave the checkpoint name empty to auto-generate one.
-        </div>
-        <div>
-            A created checkpoint will be permanently linked with the message.<br />
-            If a checkpoint already exists, the link to it will be overwritten.<br />
-            After creating the checkpoint, the checkpoint chat can be opened with the checkpoint flag,
-            using the <code>/go</code> command with the checkpoint name or the <code>/checkpoint-go</code> command on the message.
-        </div>
-        <div>
-            Use Branches and <code>/branch-create</code> instead if you do want to jump to the new chat.
-        </div>
-        <div>
-            <strong>Example:</strong>
-            <ul>
-                <li>
-                    <pre><code>/checkpoint-create mes={{lastCharMessage}} Checkpoint for char reply | /setvar key=rememberCheckpoint {{pipe}}</code></pre>
-                    Will create a new checkpoint to the latest message of the current character, and save it as a local variable for future use.
-                </li>
-            </ul>
-        </div>`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'checkpoint-go',
-        returns: 'Name of the checkpoint',
-        callback: async (args, text) => {
-            const mesId = Number(args.mesId ?? text ?? getLastMessageId());
-            if (!validateMessageId(mesId, 'Open Checkpoint')) return '';
-
-            const checkPointName = chat[mesId].extra?.bookmark_link;
-            const owner = openChatOwner();
-            if (!checkPointName || !owner || !isStoredNodeId(chat[mesId].node_id)) {
-                toastr.warning('No checkpoint is linked to the selected message', 'Open Checkpoint');
-                return '';
-            }
-
-            await openChatAt(owner, chat[mesId].node_id);
-            return checkPointName;
-        },
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'Message ID',
-                typeList: [ARGUMENT_TYPE.NUMBER],
-                enumProvider: commonEnumProviders.messages(),
-            }),
-        ],
-        helpString: `
-        <div>
-            Open the checkpoint linked to the selected message. If no message id is provided, will use the last message.
-        </div>
-        <div>
-            Use <code>/checkpoint-get</code> if you want to make sure that the selected message has a checkpoint.
-        </div>`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'checkpoint-get',
-        returns: 'Name of the chat',
-        callback: async (args, text) => {
-            const mesId = Number(args.mesId ?? text ?? getLastMessageId());
-            if (!validateMessageId(mesId, 'Get Checkpoint')) return '';
-
-            const checkPointName = chat[mesId].extra?.bookmark_link;
-            return checkPointName ?? '';
-        },
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'Message ID',
-                typeList: [ARGUMENT_TYPE.NUMBER],
-                enumProvider: commonEnumProviders.messages(),
-            }),
-        ],
-        helpString: `
-        <div>
-            Get the name of the checkpoint linked to the selected message. If no message id is provided, will use the last message.<br />
-            If no checkpoint is linked, the result will be empty.
-        </div>`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'checkpoint-list',
-        returns: 'JSON array of all existing checkpoints in this chat, as an array',
-        /** @param {{links?: string}} args @returns {Promise<string>} */
-        callback: async (args, _) => {
-            const result = Object.entries(chat)
-                .filter(([_, message]) => message.extra?.bookmark_link)
-                .map(([mesId, message]) => isTrueBoolean(args.links) ? message.extra.bookmark_link : Number(mesId));
-            return JSON.stringify(result);
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'links',
-                description: 'Get a list of all links / chat names of the checkpoints, instead of the message ids',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-                defaultValue: 'false',
-            }),
-        ],
-        helpString: `
-        <div>
-            List all existing checkpoints in this chat.
-        </div>
-        <div>
-            Returns a list of all message ids that have a checkpoint, or all checkpoint links if <code>links</code> is set to <code>true</code>.<br />
-            The value will be a JSON array.
-        </div>`,
-    }));
-}
-
 export function initBookmarks() {
     $('#option_convert_to_group').on('click', convertSoloToGroupChat);
 
@@ -598,6 +391,4 @@ export function initBookmarks() {
         if (!listed || !owner) return;
         if (await openChatAt(owner, listed.node_id)) $('#shadow_select_chat_popup').css('display', 'none');
     });
-
-    registerBookmarksSlashCommands();
 }

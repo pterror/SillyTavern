@@ -9,13 +9,9 @@ import { macroAuthorshipFrom } from './text-authorship.js';
 import { isStoredNodeId } from './node-identity.js';
 import { newUi } from './new-ui-page.js';
 import { editPosition } from './chat-text/surface.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { applyServerGreetings, deleteSwipe, isMessageSwipeable, isSwipingAllowed, messageIdOf, swipe, updateSwipeCounter } from '/script.js';
 import { currentChatOwner, placeAmongSiblings, siblingsOf } from './chat-store.js';
 import { nameOf } from './near-siblings.js';
-import { siblingNameAt } from './node-navigation.js';
 import { chat } from '/scripts/chat-state.js';
 
 /**
@@ -138,44 +134,4 @@ export function initSwipePicker() {
         openSwipes(messageIdOf(event.currentTarget));
     }
     $(document).on('click', '.swipes-counter.swipe-picker-enabled, .mes_swipe_picker', onCounter);
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'swipe-go',
-        callback: async (args, value) => {
-            const messageId = args.message === undefined || args.message === '' ? chat.length - 1 : Number(args.message);
-            const number = Number(value);
-            const message = chat[messageId];
-            if (!message || !Number.isInteger(number) || number < 1 || number > siblingsOf(message).count) {
-                toastr.warning(t`No such swipe.`);
-                return '';
-            }
-            const why = cantGo(messageId);
-            if (why) {
-                toastr.warning(why);
-                return '';
-            }
-            const to = await siblingNameAt(messageId, number - 1);
-            if (to === null) {
-                toastr.warning(t`No such swipe.`);
-                return '';
-            }
-            await go(messageId, to);
-            return '';
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'message',
-                description: 'The message (its id); the last one when not given.',
-                typeList: [ARGUMENT_TYPE.NUMBER],
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'Which swipe (its number, from 1)',
-                typeList: [ARGUMENT_TYPE.NUMBER],
-                isRequired: true,
-            }),
-        ],
-        helpString: 'The chat goes to that swipe of a message, as Go in its list of swipes does.',
-    }));
 }

@@ -64,7 +64,8 @@ function postJson(urlPath, body, headers = {}) {
  * @param {string} name
  */
 async function writeBook(name) {
-    expect((await postJson('/api/worldinfo/create', { name, unique: false, data: { entries: { 0: { uid: 0, key: ['k'], content: name } } } })).status).toBe(200);
+    const { importWorldInfoFromRaw } = await import('../src/endpoints/worldinfo.js');
+    expect(await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: { 0: { uid: 0, key: ['k'], content: name } } }))).toBe(name);
 }
 
 /**

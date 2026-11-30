@@ -111,19 +111,6 @@
     }
 }
 
-/* STscript animation */
-@keyframes script_progress_pulse {
-
-    0%,
-    100% {
-        border-top-color: var(--progColor);
-    }
-
-    50% {
-        border-top-color: var(--progFlashColor);
-    }
-}
-
 /* Scroll delay animations */
 @keyframes hide-scroll {
 

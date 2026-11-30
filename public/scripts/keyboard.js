@@ -18,7 +18,6 @@ const interactableSelectors = [
     '.mes_buttons .mes_button',
     '.extraMesButtons>div:not(.mes_button)',
     '.swipe_left, .swipe_right',
-    '.stscript_btn',
     '.select2_choice_clickable+span.select2-container .select2-selection__choice__display',
     '.avatar_load_preview',
     '.select_chat_block',

@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
+import { makeWorld } from './worlds.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -72,23 +73,19 @@ test.describe('chat API operations', () => {
     });
 
     test('sets and reads a lorebook entry\'s timed effect in the chat, its metadata in step', async ({ page }) => {
+        const uid = 0;
+        await makeWorld(page, 'Ops Lore', { [uid]: { uid, key: ['x'], content: 'Lore.', sticky: 2 } });
         await createAndOpen(page, 'Timmy');
-        const result = await page.evaluate(async () => {
-            // @ts-ignore
-            const ctx = stTest.context();
+        const result = await page.evaluate(async (uid) => {
             const ops = await import('/scripts/chat-metadata-ops.js');
             const { chat_metadata } = await import('/scripts/chat-state.js');
             const { changedMetadata } = await import('/scripts/metadata-store.js');
-            const headers = ctx.getRequestHeaders();
-            const post = async (/** @type {string} */ path, /** @type {object} */ body) => (await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) })).json();
-            await post('/api/worldinfo/create', { name: 'Ops Lore' });
-            const made = await post('/api/worldinfo/entry/create', { name: 'Ops Lore', data: { key: ['x'], content: 'Lore.', sticky: 2 } });
-            await ops.setTimedEffect({ book: 'Ops Lore', uid: made.entry.uid, effect: 'sticky', active: true });
-            const timed = await ops.getTimedEffect({ book: 'Ops Lore', uid: made.entry.uid, effect: 'sticky' });
-            return { timed, stored: structuredClone(chat_metadata.timedWorldInfo), pending: Object.keys(changedMetadata()?.set ?? {}), uid: made.entry.uid };
-        });
+            await ops.setTimedEffect({ book: 'Ops Lore', uid, effect: 'sticky', active: true });
+            const timed = await ops.getTimedEffect({ book: 'Ops Lore', uid, effect: 'sticky' });
+            return { timed, stored: structuredClone(chat_metadata.timedWorldInfo), pending: Object.keys(changedMetadata()?.set ?? {}) };
+        }, uid);
         expect(result.timed).toEqual({ active: true, remaining: 2 });
-        expect(Object.keys(result.stored.sticky)).toEqual([`Ops Lore.${result.uid}`]);
+        expect(Object.keys(result.stored.sticky)).toEqual([`Ops Lore.${uid}`]);
         expect(result.pending).not.toContain('timedWorldInfo');
     });
 });

@@ -11,7 +11,6 @@ export const said = (t: T, [text, key]: Text) => (key === undefined ? t(text) : 
 
 export const TITLES: Record<Topic, Text> = {
     overview: ['Overview'],
-    slash: ['Slash Commands'],
     format: ['Formatting'],
     hotkeys: ['Hotkeys'],
     macros: ['Macros'],
@@ -21,14 +20,13 @@ export type HelpLine = { search: string; body: () => JSX.Element };
 
 export function overviewLines(t: T, onTopic: (topic: Topic) => void): HelpLine[] {
     const topics: { topic: Topic; label: Text }[] = [
-        { topic: 'slash', label: ['Slash Commands', 'help_2'] },
         { topic: 'format', label: ['Formatting', 'help_3'] },
         { topic: 'hotkeys', label: ['Hotkeys', 'help_4'] },
         { topic: 'macros', label: ['{{Macros}}', 'help_5'] },
     ];
     return [
         ...topics.map(({ topic, label }) => ({
-            search: `${said(t, label)} ${t('or', 'help_or')} /help ${topic}`,
+            search: said(t, label),
             body: () => (
                 <li>
                     <a
@@ -39,8 +37,7 @@ export function overviewLines(t: T, onTopic: (topic: Topic) => void): HelpLine[]
                         }}
                     >
                         {said(t, label)}
-                    </a>{' '}
-                    ({t('or', 'help_or')} <code>/help {topic}</code>)
+                    </a>
                 </li>
             ),
         })),

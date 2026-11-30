@@ -1,4 +1,4 @@
-import { Fuse, DOMPurify } from '../lib.js';
+import { DOMPurify } from '../lib.js';
 
 import {
     abortStatusCheck,
@@ -36,11 +36,7 @@ import {
     uuidv4,
 } from './utils.js';
 import { isMobile } from './RossAscends-mods.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashCommandArgument.js';
 import { renderTemplateAsync } from './templates.js';
-import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
@@ -58,10 +54,7 @@ import {
     openrouter_website_model,
     chat_completion_sources,
     custom_prompt_post_processing_types,
-    ZAI_ENDPOINT,
     POLLINATIONS_ENDPOINT,
-    SILICONFLOW_ENDPOINT,
-    MINIMAX_ENDPOINT,
     default_settings,
     migrateChatCompletionSettings,
     settingsToUpdate,
@@ -70,10 +63,7 @@ import {
 export {
     chat_completion_sources,
     custom_prompt_post_processing_types,
-    ZAI_ENDPOINT,
     POLLINATIONS_ENDPOINT,
-    SILICONFLOW_ENDPOINT,
-    MINIMAX_ENDPOINT,
     oai_settings,
     loadOpenAISettings,
     setupChatCompletionPromptManager,
@@ -2235,25 +2225,6 @@ $('#delete_proxy').on('click', async function () {
     }
 });
 
-function runProxyCallback(_, value) {
-    if (!value) {
-        return selected_proxy?.name || '';
-    }
-
-    const proxyNames = proxies.map(preset => preset.name);
-    const fuse = new Fuse(proxyNames);
-    const result = fuse.search(value);
-
-    if (result.length === 0) {
-        toastr.warning(t`Proxy preset '${value}' not found`);
-        return '';
-    }
-
-    const foundName = result[0].item;
-    $('#openai_proxy_preset').val(foundName).trigger('change');
-    return foundName;
-}
-
 function onVertexAIAuthModeChange() {
     const authMode = String($(this).val());
     oai_settings.vertexai_auth_mode = authMode;
@@ -2391,22 +2362,6 @@ export function bindChatCompletionSettings(settings) {
 }
 
 export function initOpenAI() {
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'proxy',
-        callback: runProxyCallback,
-        returns: 'current proxy',
-        namedArgumentList: [],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: () => proxies.map(preset => new SlashCommandEnumValue(preset.name, preset.url)),
-            }),
-        ],
-        helpString: 'Sets a proxy preset by name.',
-    }));
-
     $('#test_api_button').on('click', testApiConnection);
 
 

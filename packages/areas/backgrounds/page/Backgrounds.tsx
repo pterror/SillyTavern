@@ -11,7 +11,7 @@ import { ask } from '@st/page/dialog';
 
 type Actions = typeof actions;
 
-export async function pickByModel(
+async function pickByModel(
     client: Client,
     view: Accessor<BackgroundsView | undefined>,
     quietPrompt: (prompt: string) => Promise<string>,

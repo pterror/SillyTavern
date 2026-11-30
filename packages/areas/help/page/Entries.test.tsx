@@ -5,34 +5,30 @@ import { formattingLines, matchingLines } from './content.tsx';
 
 const entry: HelpEntry = {
     id: 'example',
-    signature: '/example',
+    signature: '{{example}}',
     description: 'Writes a message',
-    html: null,
     category: 'Chat',
     order: 0,
     aliasOf: null,
-    rawQuotes: false,
     args: [
         {
             name: 'mode',
             description: 'Choose output',
-            html: null,
             types: ['string'],
-            values: ['quiet'],
             optional: true,
             multiple: false,
             defaultValue: 'quiet',
         },
     ],
-    aliases: [{ name: '/demo', hidden: false }],
+    aliases: [{ name: '{{demo}}', hidden: false }],
     returns: 'text',
     examples: [],
 };
 test('searches registry data by phrases, fuzzy terms, arguments and aliases', () => {
-    for (const query of ['exmp', '"writes a message"', 'demo', 'quiet', 'choose output', '{{example}}'])
+    for (const query of ['exmp', '"writes a message"', 'demo', 'mode', 'choose output', '{{example}}'])
         expect(matchingEntries([entry], query)).toEqual([entry]);
     expect(matchingEntries([entry], '"no phrase"')).toEqual([]);
-    expect(matchingEntries([entry], 'quiet missing')).toEqual([]);
+    expect(matchingEntries([entry], 'mode missing')).toEqual([]);
 });
 test('searches translated formatting lines without rendering them', () => {
     const lines = formattingLines((text) => text);

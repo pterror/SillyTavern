@@ -43,31 +43,3 @@ describe('mention suggestions', () => {
 
 describe('macro suggestions', () => {
 });
-
-describe('slash command suggestions', () => {
-    const named = (name, start, options, secondary = null) => ({ name, start, optionList: options, ...(secondary ? { getSecondaryNameAt: () => secondary } : {}) });
-    const option = (name, more = {}) => ({ name, value: name, ...more });
-
-    test('offers the commands the parser names at the cursor', async () => {
-        const slash = suggest.slashSuggestions(() => ({ getNameAt: async () => named('he', 1, [option('help'), option('hidden', { isSelectable: false })]) }), () => true);
-        const completions = await slash(reader('/he'), 3, false);
-        expect(completions?.from).toBe(1);
-        expect(completions?.to).toBe(3);
-        expect(completions?.options.map(o => o.label)).toEqual(['help']);
-    });
-
-    test('offers arguments and values past the command name', async () => {
-        const slash = suggest.slashSuggestions(() => ({ getNameAt: async () => named('echo', 1, [option('echo')], named('', 6, [option('title=')])) }), () => true);
-        const completions = await slash(reader('/echo '), 6, false);
-        expect(completions?.from).toBe(6);
-        expect(completions?.options.map(o => o.label)).toEqual(['title=']);
-    });
-
-    test('offers nothing outside a command or while disabled', async () => {
-        const getNameAt = jest.fn(async () => named('he', 1, [option('help')]));
-        const slash = suggest.slashSuggestions(() => ({ getNameAt }), () => false);
-        expect(await slash(reader('hello'), 5, true)).toBeUndefined();
-        expect(await slash(reader('/he'), 3, false)).toBeUndefined();
-        expect((await slash(reader('/he'), 3, true))?.options.map(o => o.label)).toEqual(['help']);
-    });
-});

@@ -1,9 +1,5 @@
 /**
- * Shared utilities for macro autocomplete functionality.
- * Used by both SlashCommandParser (for slash command context) and MacroAutoComplete (for free text).
- *
- * This module extracts common macro autocomplete logic to avoid duplication and ensure
- * consistent behavior across all contexts where macro autocomplete is used.
+ * Macro autocomplete: the options for a macro at a position in any text.
  */
 
 import { chat_metadata } from '/scripts/chat-state.js';
@@ -52,8 +48,6 @@ import { extension_settings } from '../extension-settings.js';
 /**
  * @typedef {Object} BuildMacroAutoCompleteOptions
  * @property {MacroInfo|null} [macro=null] - Macro info if cursor is inside a macro
- * @property {string|null} [textUpToCursor=null] - Pre-computed text up to cursor
- * @property {UnclosedScope[]|null} [unclosedScopes=null] - Pre-computed unclosed scopes
  * @property {boolean} [isForced=false] - Whether autocomplete was force-triggered (Ctrl+Space)
  */
 
@@ -786,7 +780,6 @@ function buildIfConditionOptions(context, allMacros, macroInnerText) {
 
 /**
  * Finds macro boundaries at a given cursor position in any text.
- * Works independently of slash command parsing.
  *
  * @param {string} text - The full text content.
  * @param {number} cursorPos - The cursor position in the text.
@@ -895,7 +888,6 @@ function getVariableNames(scope) {
 
 /**
  * Core function to build macro autocomplete results.
- * Used by both SlashCommandParser (slash command context) and MacroAutoComplete (free text).
  *
  * This is the shared implementation that handles:
  * - Scoped content detection and context display
@@ -906,24 +898,15 @@ function getVariableNames(scope) {
  *
  * @param {string} text - The full text content.
  * @param {number} cursorPos - The cursor position.
- * @param {BuildMacroAutoCompleteOptions} [options={}] - Optional pre-computed values.
+ * @param {BuildMacroAutoCompleteOptions} [options={}]
  * @returns {Promise<AutoCompleteNameResult|null>}
  */
-export async function buildMacroAutoCompleteResult(text, cursorPos, {
+async function buildMacroAutoCompleteResult(text, cursorPos, {
     macro = null,
-    textUpToCursor = null,
-    unclosedScopes = null,
     isForced = false,
 } = {}) {
-    // Compute textUpToCursor if not provided
-    if (textUpToCursor === null) {
-        textUpToCursor = text.slice(0, cursorPos);
-    }
-
-    // Compute unclosedScopes if not provided
-    if (unclosedScopes === null) {
-        unclosedScopes = findUnclosedScopes(textUpToCursor);
-    }
+    const textUpToCursor = text.slice(0, cursorPos);
+    const unclosedScopes = findUnclosedScopes(textUpToCursor);
 
     // Filter out optional scopes unless forced (Ctrl+Space)
     // This prevents intrusive hints for macros like {{trim}} where scope is optional

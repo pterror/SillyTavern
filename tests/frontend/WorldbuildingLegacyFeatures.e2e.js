@@ -1,21 +1,8 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeCharacter, makeWorld } from './worlds.js';
+import { makeCharacter, makeWorld, storedEntry } from './worlds.js';
 
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @param {number} uid
- */
-async function storedEntry(page, name, uid) {
-    return page.evaluate(async ({ name, uid }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid }) });
-        return (await entryResponse.json()).entry;
-    }, { name, uid });
-}
 
 test.describe('legacy lorebook features', () => {
     test.beforeEach(testSetup.awaitST);

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { openWorld } from './worlds.js';
+import { openWorld, storedEntry } from './worlds.js';
 
 const NAME = 'Big World';
 const COUNT = 300;
@@ -30,18 +30,6 @@ test.use({ freshAccount: true, upstreamFiles: { [`worlds/${NAME}.json`]: JSON.st
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
 const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {number} */ i) =>
     pane(page).locator('.wb-card', { has: page.locator('.wb-card-name', { hasText: new RegExp(`^Entry ${i}$`) }) });
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {number} uid
- */
-async function storedEntry(page, uid) {
-    return page.evaluate(async (uid) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Big World', uid }) });
-        return (await entryResponse.json()).entry;
-    }, uid);
-}
 
 test.describe('large world page', () => {
     test.beforeEach(async ({ page }) => {
@@ -75,7 +63,7 @@ test.describe('large world page', () => {
         await card(page, 7).locator('.wb-card-open').click();
         await pane(page).locator('.wb-triggers .wb-tok').click();
         await pane(page).getByRole('option', { name: 'All of', exact: true }).click();
-        await expect.poll(async () => (await storedEntry(page, 7)).selectiveLogic).toBe(3);
+        await expect.poll(async () => (await storedEntry(page, NAME, 7)).selectiveLogic).toBe(3);
         await expect(pane(page).locator('.wb-triggers .wb-tok')).toHaveText('All of');
         await pane(page).getByRole('button', { name: 'Entry settings' }).click();
         const sentence = pane(page).getByRole('dialog', { name: 'Entry settings' });
@@ -87,26 +75,26 @@ test.describe('large world page', () => {
 
         await sentence.getByLabel('Position').selectOption({ label: 'At depth' });
         await sentence.getByLabel('Role').selectOption({ label: 'Assistant' });
-        await expect.poll(async () => (await storedEntry(page, 7))).toMatchObject({ position: 4, role: 2 });
+        await expect.poll(async () => (await storedEntry(page, NAME, 7))).toMatchObject({ position: 4, role: 2 });
 
         await more('Non-recursable');
-        await expect.poll(async () => (await storedEntry(page, 7)).excludeRecursion).toBe(true);
+        await expect.poll(async () => (await storedEntry(page, NAME, 7)).excludeRecursion).toBe(true);
         await expect(sentence).toContainText('Non-recursable');
 
         await more('Group weight');
         await sentence.getByRole('textbox', { name: 'Group weight' }).fill('250');
         await page.keyboard.press('Enter');
-        await expect.poll(async () => (await storedEntry(page, 7)).groupWeight).toBe(250);
+        await expect.poll(async () => (await storedEntry(page, NAME, 7)).groupWeight).toBe(250);
 
         await more('Additional matching sources');
         await sentence.getByRole('option', { name: 'Scenario' }).click();
-        await expect.poll(async () => (await storedEntry(page, 7)).matchScenario).toBe(true);
+        await expect.poll(async () => (await storedEntry(page, NAME, 7)).matchScenario).toBe(true);
 
         await more('Generation triggers');
         await sentence.getByRole('option', { name: 'Swipe' }).click();
-        await expect.poll(async () => (await storedEntry(page, 7)).triggers).toEqual(['swipe']);
+        await expect.poll(async () => (await storedEntry(page, NAME, 7)).triggers).toEqual(['swipe']);
 
         await sentence.getByRole('button', { name: 'Remove Non-recursable' }).click();
-        await expect.poll(async () => (await storedEntry(page, 7)).excludeRecursion).toBe(false);
+        await expect.poll(async () => (await storedEntry(page, NAME, 7)).excludeRecursion).toBe(false);
     });
 });

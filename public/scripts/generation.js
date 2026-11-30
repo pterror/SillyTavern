@@ -1,7 +1,7 @@
 import {
     cleanUpMessage, deactivateSendButtons, dropLastMessage,
     getCurrentCharacter, hideStopButton, hideSwipeButtons,
-    online_status, processCommands, removeLastMessage, resolveClientToolHandoffLoop,
+    online_status, removeLastMessage, resolveClientToolHandoffLoop,
     saveReply, sendMessageAsUser, setGenerationProgress, setSendButtonState, showStopButton, storeSentMessage,
     StreamingProcessor, swipe, triggerAutoContinue, unblockGeneration, updateMessageBlock,
     updateMessageItemizedPromptButton, takePendingSettingsChanges, noteSettingsChangesSaved, settingsChangesConflicted,
@@ -658,11 +658,6 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
     const isImpersonate = type == 'impersonate';
     const isContinue = type == 'continue';
-
-    if (typed && !depth && await processCommands(typed.text)) {
-        unblockGeneration(type);
-        return Promise.resolve();
-    }
 
     const unsavedReply = /** @type {ChatMessage | undefined} */ (chat[chat.length - 1]);
     if (type !== 'quiet' && type !== 'impersonate' && typeof unsavedReply?.extra?.reply_not_saved === 'string') {

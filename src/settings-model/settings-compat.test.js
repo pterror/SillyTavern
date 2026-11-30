@@ -166,7 +166,8 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'power_user.instruct.enabled', path: 'power_user.instruct.enabled' });
     assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'field', field: 'template.context/trim_sentences', path: 'power_user.trim_sentences' });
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
-    assert.deepEqual(unitOfPath(['power_user', 'stscript', 'parser', 'flags']), { kind: 'field', field: 'power_user.stscript', path: 'power_user.stscript' });
+    assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'field', field: 'power_user.stscript', path: 'power_user.stscript' });
+    assert.deepEqual(unitOfPath(['power_user', 'stscript', 'parser', 'flags']), { kind: 'ignored', path: 'power_user.stscript.parser' });
     assert.deepEqual(unitOfPath(['extension_settings', 'dice', 'x']), { kind: 'ext', key: 'dice' });
     assert.deepEqual(unitOfPath(['extension_settings', 'regex', '0']), { kind: 'catalog', path: 'extension_settings.regex' });
     assert.deepEqual(unitOfPath(['power_user', 'movingUIState']), { kind: 'ignored', path: 'power_user.movingUIState' });

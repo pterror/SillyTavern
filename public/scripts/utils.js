@@ -6,20 +6,17 @@ import {
     isProbablyReaderable,
 } from '../lib.js';
 
-import { animation_duration, getCurrentCharacter, processDroppedFiles, user_avatar } from '../script.js';
+import { animation_duration, getCurrentCharacter, processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
-import { fetchAsset } from './asset-url.js';
 import { characters, charactersStore } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
-import { collapseNewlines, power_user, personaStore } from './power-user.js';
+import { collapseNewlines, power_user } from './power-user.js';
 import { debounce_timeout } from './constants.js';
-import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
-import { SlashCommandClosure } from './slash-commands/SlashCommandClosure.js';
 import { getTagsList } from './tags.js';
 import { groupsStore, selected_group } from './group-chats.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorld } from './world-links.js';
-import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents, escapeRegex, isFalseBoolean, isTrueBoolean } from './util/string-args.js';
+import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents, escapeRegex, isTrueBoolean } from './util/string-args.js';
 
 
 /**
@@ -34,30 +31,6 @@ export const localizePagination = function (container) {
     container.find('[title="First page"]').attr('title', t`First page`);
     container.find('[title="Last page"]').attr('title', t`Last page`);
 };
-
-/**
- * Checks if the current environment supports negative lookbehind in regular expressions.
- * @type {{ (): boolean; result?: boolean }} Defines the function as a memoized object with a cached result.
- * @returns {boolean} True if negative lookbehind is supported, false otherwise.
- */
-export function canUseNegativeLookbehind() {
-    /**
-     * A reference to the function itself, typed as a callable object with a cache property.
-     * @type {{ (): boolean; result?: boolean }}
-     */
-    const fn = canUseNegativeLookbehind;
-    let result = fn.result;
-    if (typeof result !== 'boolean') {
-        try {
-            new RegExp('(?<!_)');
-            result = true;
-        } catch (e) {
-            result = false;
-        }
-        fn.result = result;
-    }
-    return result;
-}
 
 /**
  * Renders a dropdown for selecting page size in pagination.
@@ -130,15 +103,6 @@ export function isValidUrl(value) {
 }
 
 /**
- * Checks if a URL is external to the current domain.
- * @param {string} url URL to check
- * @returns {boolean} True if the URL is external, false otherwise
- */
-function isExternalUrl(url) {
-    return (url.indexOf('://') > 0 || url.indexOf('//') === 0) && !url.startsWith(window.location.origin);
-}
-
-/**
  * Checks if a string is a valid UUID (version 1-5).
  * @param {string} value String to check
  * @returns {boolean} True if the string is a valid UUID, false otherwise.
@@ -151,12 +115,12 @@ export function isUuid(value) {
 
 /**
  * Converts string to a value of a given type. Includes pythonista-friendly aliases.
- * @param {string|SlashCommandClosure} value String value
+ * @param {string} value String value
  * @param {string} type Type to convert to
  * @returns {any} Converted value
  */
 export function convertValueType(value, type) {
-    if (value instanceof SlashCommandClosure || typeof type !== 'string') {
+    if (typeof type !== 'string') {
         return value;
     }
 
@@ -218,37 +182,6 @@ export function convertValueType(value, type) {
 }
 
 /**
- * Parses ranges like 10-20 or 10.
- * Range is inclusive. Start must be less than end.
- * Returns null if invalid.
- * @param {string} input The input string.
- * @param {number} min The minimum value.
- * @param {number} max The maximum value.
- * @returns {{ start: number, end: number }} The parsed range.
- */
-export function stringToRange(input, min, max) {
-    let start, end;
-
-    if (typeof input !== 'string') {
-        input = String(input);
-    }
-
-    if (input.includes('-')) {
-        const parts = input.split('-');
-        start = parts[0] ? parseInt(parts[0], 10) : NaN;
-        end = parts[1] ? parseInt(parts[1], 10) : NaN;
-    } else {
-        start = end = parseInt(input, 10);
-    }
-
-    if (isNaN(start) || isNaN(end) || start > end || start < min || end > max) {
-        return null;
-    }
-
-    return { start, end };
-}
-
-/**
  * Determines if a value is unique in an array.
  * @param {any} value Current value.
  * @param {number} index Current index.
@@ -257,17 +190,6 @@ export function stringToRange(input, min, max) {
  */
 export function onlyUnique(value, index, array) {
     return array.indexOf(value) === index;
-}
-
-/**
- * Determines if a value is unique in an array of objects.
- * @param {any} value Current value.
- * @param {number} index Current index.
- * @param {any[]} array The array being processed.
- * @returns {boolean} True if the value is unique, false otherwise.
- */
-export function onlyUniqueJson(value, index, array) {
-    return array.map(v => JSON.stringify(v)).indexOf(JSON.stringify(value)) === index;
 }
 
 /**
@@ -425,7 +347,7 @@ export async function parseJsonFile(file) {
  * @returns {number} The hash code.
  */
 export { getStringHash } from './hash-utils.js';
-export { equalsIgnoreCaseAndAccents, escapeRegex, isFalseBoolean, isTrueBoolean };
+export { equalsIgnoreCaseAndAccents, escapeRegex };
 
 /**
  * Copy text to clipboard. Use navigator.clipboard.writeText if available, otherwise use document.execCommand.
@@ -587,30 +509,6 @@ export function trimToEndSentence(input) {
     return characters.slice(0, last + 1).join('').trimEnd();
 }
 
-export function trimToStartSentence(input) {
-    if (!input) {
-        return '';
-    }
-
-    let p1 = input.indexOf('.');
-    let p2 = input.indexOf('!');
-    let p3 = input.indexOf('?');
-    let p4 = input.indexOf('\n');
-    let first = p1;
-    let skip1 = false;
-    if (p2 > 0 && p2 < first) { first = p2; }
-    if (p3 > 0 && p3 < first) { first = p3; }
-    if (p4 > 0 && p4 < first) { first = p4; skip1 = true; }
-    if (first > 0) {
-        if (skip1) {
-            return input.substring(first + 1);
-        } else {
-            return input.substring(first + 2);
-        }
-    }
-    return input;
-}
-
 /**
  * Format bytes as human-readable text.
  *
@@ -656,25 +554,6 @@ export function formatTime(seconds) {
     const minutes = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     return `${minutes}:${secs.toString().padStart(2, '0')}`;
-}
-
-/**
- * Parses an array either as a comma-separated string or as a JSON array.
- * @param {string} value String to parse
- * @returns {string[]} The parsed array.
- */
-export function parseStringArray(value) {
-    if (!value || typeof value !== 'string') return [];
-
-    try {
-        const parsedValue = JSON.parse(value);
-        if (!Array.isArray(parsedValue)) {
-            throw new Error('Not an array');
-        }
-        return parsedValue.map(x => String(x));
-    } catch (e) {
-        return value.split(',').map(x => x.trim()).filter(x => x);
-    }
 }
 
 /**
@@ -1023,105 +902,6 @@ export function convertTextToBase64(text) {
 }
 
 /**
- * Opens a file picker dialog for selecting an image.
- * @returns {Promise<string|null>} Base64 data URL of selected image, or null if cancelled
- */
-async function promptForAvatarFile() {
-    return new Promise(resolve => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = supportedImageMimeTypes.join(',');
-        input.onchange = async (e) => {
-            if (!(e.target instanceof HTMLInputElement)) {
-                return '';
-            }
-            const file = e.target?.files?.[0];
-            if (!file) {
-                resolve(null);
-                return;
-            }
-            try {
-                const converted = await ensureImageFormatSupported(file);
-                const base64 = await getBase64Async(converted);
-                resolve(base64);
-            } catch (error) {
-                console.error('Error processing selected image:', error);
-                toastr.error(t`Failed to process selected image: ${error.message}`);
-                resolve(null);
-            }
-        };
-        input.oncancel = () => resolve(null);
-        input.click();
-    });
-}
-
-/**
- * Resolves avatar data from various input formats (base64, local path, or prompt).
- * @param {string} input - "prompt" to open file picker, base64 data URL, or local file path
- * @returns {Promise<string|null>} Base64 data URL or null if invalid/cancelled
- */
-export async function resolveAvatarData(input) {
-    if (!input || typeof input !== 'string') {
-        return null;
-    }
-
-    const trimmed = input.trim();
-
-    // Special value "prompt" opens file picker
-    if (trimmed.toLowerCase() === 'prompt') {
-        return await promptForAvatarFile();
-    }
-
-    // Already a base64 data URL
-    if (trimmed.startsWith('data:image/')) {
-        return trimmed;
-    }
-
-    // External URLs are not supported
-    if (isExternalUrl(trimmed)) {
-        toastr.warning(t`External URLs are not supported for avatars. Use a local file path or "prompt" to select a file.`);
-        return null;
-    }
-    // Local path or URL (e.g., characters/name.png) - fetch from ST server or same origin
-    // Supported paths: /characters/*, /backgrounds/*, /User Avatars/*, /assets/*, /user/images/*
-    // Also supports same-origin URLs (e.g., https://localhost:8000/characters/name.png)
-    if (trimmed.includes('/') || trimmed.endsWith('.png')) {
-        try {
-            // Construct the URL to fetch the local file
-            let url = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-            // Handle same-origin URLs
-            if (trimmed.startsWith(window.location.origin)) {
-                url = new URL(trimmed).pathname;
-            }
-            // If there is no subfolder, we guess this should be a character image
-            if (!url.includes('/', 1)) {
-                url = '/characters/' + trimmed;
-            }
-
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error(`File not found or inaccessible: ${response.status}`);
-            }
-            const blob = await response.blob();
-            if (!blob.type.startsWith('image/')) {
-                throw new Error('File is not an image');
-            }
-            const converted = await ensureImageFormatSupported(new File([blob], 'avatar.png', { type: blob.type }));
-            return await getBase64Async(converted);
-        } catch (error) {
-            console.error('Error fetching local avatar:', error);
-            toastr.warning(t`Failed to load avatar from path: ${error.message}`);
-            return null;
-        }
-    }
-
-    // Unknown format
-    console.warn('Unknown avatar format:', trimmed.substring(0, 50));
-    toastr.warning(t`Unknown avatar format. Use "prompt" to select a file, or provide a local file path.`);
-    return null;
-}
-
-/**
  *  An array of all supported image MIME types.
  */
 const supportedImageMimeTypes = Object.freeze([
@@ -1428,16 +1208,6 @@ export function includesIgnoreCaseAndAccents(text, searchTerm) {
 }
 
 /**
- * Performs a case-insensitive and accent-insensitive sort.
- * @param {string} a - The first string to compare
- * @param {string} b - The second string to compare
- * @returns {number} -1 if a < b, 1 if a > b, 0 if a === b
- */
-export function sortIgnoreCaseAndAccents(a, b) {
-    return compareIgnoreCaseAndAccents(a, b, (a, b) => a?.localeCompare(b));
-}
-
-/**
  * @typedef {object} Select2Option The option object for select2 controls
  * @property {string} id - The unique ID inside this select
  * @property {string} text - The text for this option
@@ -1459,129 +1229,6 @@ export function setDatasetProperty(element, name, value) {
     } else {
         element.dataset[name] = value;
     }
-}
-
-async function fetchFaFile(name) {
-    const style = document.createElement('style');
-    style.innerHTML = await (await fetchAsset(`/css/${name}`)).text();
-    document.head.append(style);
-    const sheet = style.sheet;
-    style.remove();
-    return [...sheet.cssRules]
-        .filter(rule => (rule instanceof CSSStyleRule && rule.style?.content))
-        .map(rule => rule['selectorText'].split(/,\s*/).map(selector => selector.split('::').shift().slice(1)))
-    ;
-}
-
-async function fetchFa() {
-    return [...new Set((await Promise.all([
-        fetchFaFile('fontawesome.min.css'),
-    ])).flat())];
-}
-/**
- * Opens a popup with all the available Font Awesome icons and returns the selected icon's name.
- * @prop {string[]} customList A custom list of Font Awesome icons to use instead of all available icons.
- * @returns {Promise<string>} The icon name (fa-pencil) or null if cancelled.
- */
-export async function showFontAwesomePicker(customList = null) {
-    const faList = customList ?? await fetchFa();
-    const fas = {};
-    const dom = document.createElement('div'); {
-        dom.classList.add('faPicker-container');
-        const search = document.createElement('div'); {
-            search.classList.add('faQuery-container');
-            const qry = document.createElement('input'); {
-                qry.classList.add('text_pole');
-                qry.classList.add('faQuery');
-                qry.type = 'search';
-                qry.placeholder = 'Filter icons';
-                qry.autofocus = true;
-                const qryDebounced = debounce(() => {
-                    const result = faList.filter(fa => fa.find(className => className.includes(qry.value.toLowerCase())));
-                    for (const fa of faList) {
-                        if (!result.includes(fa)) {
-                            fas[fa].classList.add('hidden');
-                        } else {
-                            fas[fa].classList.remove('hidden');
-                        }
-                    }
-                });
-                qry.addEventListener('input', () => qryDebounced());
-                search.append(qry);
-            }
-            dom.append(search);
-        }
-        const grid = document.createElement('div'); {
-            grid.classList.add('faPicker');
-            for (const fa of faList) {
-                const opt = document.createElement('div'); {
-                    fas[fa] = opt;
-                    opt.classList.add('menu_button');
-                    opt.classList.add('fa-solid');
-                    opt.classList.add(fa[0]);
-                    opt.title = fa.map(it => it.slice(3)).join(', ');
-                    opt.dataset.result = POPUP_RESULT.AFFIRMATIVE.toString();
-                    opt.addEventListener('click', () => value = fa[0]);
-                    grid.append(opt);
-                }
-            }
-            dom.append(grid);
-        }
-    }
-    let value = '';
-    const picker = new Popup(dom, POPUP_TYPE.TEXT, null, { allowVerticalScrolling: true, okButton: 'No Icon', cancelButton: 'Cancel' });
-    await picker.show();
-    if (picker.result == POPUP_RESULT.AFFIRMATIVE) {
-        return value;
-    }
-    return null;
-}
-
-/**
- * Finds a persona by name, with optional filtering and precedence for avatars
- * @param {object} [options={}] - The options for the search
- * @param {string?} [options.name=null] - The name to search for
- * @param {boolean} [options.allowAvatar=true] - Whether to allow searching by avatar
- * @param {boolean} [options.insensitive=true] - Whether the search should be case insensitive
- * @param {boolean} [options.preferCurrentPersona=true] - Whether to prefer the current persona(s)
- * @param {boolean} [options.quiet=false] - Whether to suppress warnings
- * @returns {PersonaViewModel} The persona object
- * @typedef {object} PersonaViewModel
- * @property {string} avatar - The avatar of the persona
- * @property {string} name - The name of the persona
- */
-export function findPersona({ name = null, allowAvatar = true, insensitive = true, preferCurrentPersona = true, quiet = false } = {}) {
-    /** @type {(avatar: string, record: { name: string }) => PersonaViewModel} */
-    const toViewModel = (avatar, record) => ({ avatar, name: record.name });
-    const matches = (/** @type {PersonaViewModel} */ persona) => !name || (allowAvatar && persona.avatar === name) || (insensitive ? equalsIgnoreCaseAndAccents(persona.name, name) : persona.name === name);
-
-    const currentRecord = personaStore.get(user_avatar);
-    if (preferCurrentPersona && currentRecord) {
-        const currentPersona = toViewModel(user_avatar, currentRecord);
-        if (matches(currentPersona)) {
-            return currentPersona;
-        }
-    }
-
-    if (allowAvatar && name) {
-        const recordByAvatar = personaStore.get(name);
-        if (recordByAvatar) {
-            const personaByAvatar = toViewModel(name, recordByAvatar);
-            if (matches(personaByAvatar)) {
-                return personaByAvatar;
-            }
-        }
-    }
-
-    /** @type {PersonaViewModel[]} */
-    const personas = Object.entries(personaStore.getAll()).map(([avatar, record]) => toViewModel(avatar, record));
-    const matchingPersonas = personas.filter(a => matches(a));
-    if (matchingPersonas.length > 1) {
-        if (!quiet) toastr.warning(t`Multiple personas found for given conditions.`);
-        else console.warn(t`Multiple personas found for given conditions. Returning the first match.`);
-    }
-
-    return matchingPersonas[0] || null;
 }
 
 /**
@@ -1846,33 +1493,6 @@ export function textValueMatcher(params, data) {
  */
 export function versionCompare(srcVersion, minVersion) {
     return (srcVersion || '0.0.0').localeCompare(minVersion, undefined, { numeric: true, sensitivity: 'base' }) > -1;
-}
-
-/**
- * Logs a warning to the console for slash command executions.
- * Strips internal arguments (starting with '_') from the args object for cleaner logging.
- * @param {string} message - The warning message to log.
- * @param {Object} args - The arguments object from the slash command, including named arguments and internal values.
- * @param {{[unnamedArgName: string]: string}} [valueObj=null] - The user-built object containing context for the warning (e.g., { uid: uid }).
- * @returns {void}
- */
-export function logSlashCommandWarn(message, args, valueObj = null) {
-    if (valueObj !== null && valueObj !== undefined) {
-        console.warn(message, valueObj, stripInternalArgs(args));
-    } else {
-        console.warn(message, stripInternalArgs(args));
-    }
-    return;
-    function stripInternalArgs(args) {
-        // strip all args/properties that start with an underscore
-        const result = {};
-        for (const [key, value] of Object.entries(args)) {
-            if (!key.startsWith('_')) {
-                result[key] = value;
-            }
-        }
-        return result;
-    }
 }
 
 /**

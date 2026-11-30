@@ -1,16 +1,9 @@
-import { Fuse } from '../lib.js';
-
 import { saveSettingsDebounced } from '../script.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { power_user } from './power-user.js';
 import { getPresetManager } from './preset-manager.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
-import { commonEnumProviders, enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
-import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { renderTemplateAsync } from './templates.js';
-import { isTrueBoolean, resetScrollHeight } from './utils.js';
+import { resetScrollHeight } from './utils.js';
 
 export let system_prompts = [];
 
@@ -61,54 +54,6 @@ function toggleSystemPromptDisabledControls() {
     $contentBlock.toggleClass('disabled', !power_user.sysprompt.enabled);
 }
 
-function setSystemPromptStateCallback(state) {
-    power_user.sysprompt.enabled = state;
-    $enabled.prop('checked', state);
-    toggleSystemPromptDisabledControls();
-    saveSettingsDebounced('power_user.sysprompt.enabled');
-    return '';
-}
-
-function toggleSystemPromptCallback(_args, state) {
-    if (!state || typeof state !== 'string') {
-        return String(power_user.sysprompt.enabled);
-    }
-
-    const newState = isTrueBoolean(state);
-    setSystemPromptStateCallback(newState);
-    return String(power_user.sysprompt.enabled);
-}
-
-async function selectSystemPromptCallback(args, name) {
-    if (!power_user.sysprompt.enabled && !isTrueBoolean(args.forceGet)) {
-        return '';
-    }
-
-    if (!name) {
-        return power_user.sysprompt.name ?? '';
-    }
-
-    const quiet = isTrueBoolean(args?.quiet);
-    const systemPromptNames = system_prompts.map(preset => preset.name);
-    let foundName = systemPromptNames.find(x => x.toLowerCase() === name.toLowerCase());
-
-    if (!foundName) {
-        const fuse = new Fuse(systemPromptNames);
-        const result = fuse.search(name);
-
-        if (result.length === 0) {
-            !quiet && toastr.warning(`System prompt "${name}" not found`);
-            return '';
-        }
-
-        foundName = result[0].item;
-    }
-
-    await getPresetManager('sysprompt').selectPreset(foundName);
-    !quiet && toastr.success(`System prompt "${foundName}" selected`);
-    return foundName;
-}
-
 /** Project the server's selected prompt into the remaining text controls. */
 export async function applySystemPrompt(name, current) {
     const prompt = current ?? system_prompts.find(p => p.name === name);
@@ -147,73 +92,4 @@ export function initSystemPrompts() {
         power_user.sysprompt.post_history = String($(this).val());
         saveSettingsDebounced('power_user.sysprompt.post_history');
     });
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'sysprompt',
-        aliases: ['system-prompt'],
-        callback: selectSystemPromptCallback,
-        returns: 'current prompt name',
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'quiet',
-                description: 'Suppress the toast message on prompt change',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-            SlashCommandNamedArgument.fromProps({
-                name: 'forceGet',
-                description: 'Force getting a name even if system prompt is disabled',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'system prompt name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumProvider: () => system_prompts.map(x => new SlashCommandEnumValue(x.name, null, enumTypes.enum, enumIcons.preset)),
-            }),
-        ],
-        helpString: `
-            <div>
-                Selects a system prompt by name, using fuzzy search to find the closest match.
-                Gets the current system prompt if no name is provided and sysprompt is enabled or <code>forceGet=true</code> is passed.
-            </div>
-            <div>
-                <strong>Example:</strong>
-                <ul>
-                    <li>
-                        <pre><code class="language-stscript">/sysprompt </code></pre>
-                    </li>
-                </ul>
-            </div>
-        `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'sysprompt-on',
-        aliases: ['sysprompt-enable'],
-        callback: () => setSystemPromptStateCallback(true),
-        helpString: 'Enables system prompt.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'sysprompt-off',
-        aliases: ['sysprompt-disable'],
-        callback: () => setSystemPromptStateCallback(false),
-        helpString: 'Disables system prompt',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'sysprompt-state',
-        aliases: ['sysprompt-toggle'],
-        helpString: 'Gets the current system prompt state. If an argument is provided, it will set the system prompt state.',
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'system prompt state',
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                enumList: commonEnumProviders.boolean('trueFalse')(),
-            }),
-        ],
-        callback: toggleSystemPromptCallback,
-    }));
 }

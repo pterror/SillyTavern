@@ -4,32 +4,26 @@ import {
     saveSettingsDebounced,
     menu_type,
 } from '../script.js';
-import { entitiesFilter, printCharactersDebounced, DEFAULT_PRINT_TIMEOUT, printCharacters, setFilterDataFromUser, getUncachedRowTagIds, setUncachedRowTagIds, redrawUncachedRows } from './character-list.js';
+import { entitiesFilter, printCharactersDebounced, DEFAULT_PRINT_TIMEOUT, setFilterDataFromUser, getUncachedRowTagIds, setUncachedRowTagIds, redrawUncachedRows } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { eventSource, event_types } from './events.js';
 import { characters, charactersStore } from './character-store.js';
 import { FILTER_TYPES, FILTER_STATES, DEFAULT_FILTER_STATE, isFilterState, FilterHelper } from './filters.js';
 
 import { groupCandidatesFilter, groupMembersFilter, selected_group, refreshGroupRowTags, getGroupRowTagIds, setGroupRowTagIds } from './group-chats.js';
-import { findGroupByName, groups, groupsStore } from './group-store.js';
-import { download, onlyUnique, parseJsonFile, uuidv4, flashHighlight, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, cancelDebounce, findChar, findCharAsync, escapeHtml } from './utils.js';
+import { groupsStore } from './group-store.js';
+import { download, onlyUnique, parseJsonFile, uuidv4, flashHighlight, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, cancelDebounce, escapeHtml } from './utils.js';
 import { power_user, invalidateCharactersFuseIndex, invalidateGroupsFuseIndex, invalidateTagsFuseIndex } from './power-user.js';
 import { EntityStore, onAnyEntityStoreChange } from './entity-store.js';
-import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { SlashCommand } from './slash-commands/SlashCommand.js';
-import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { debounce_timeout } from './constants.js';
-import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { t } from './i18n.js';
 import { viewStorage } from './view-state.js';
-import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { contentHashOf } from './hash-utils.js';
 import { refreshUnderlayClips, registerUnderlayClip, scrollContainerOf, underlayClip } from './util/underlay-clip.js';
 import { dropOldTagsCache } from './tags-cache.js';
 import { mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from './tag-merges.js';
 import { beginLocalTagChange, heldTagIdsRead, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
-import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { addNameStyles } from './names.js';
 import { TAG_NAME_STYLES } from './name-scopes.js';
@@ -44,7 +38,6 @@ export {
     getTagsList,
     importTags,
     compareTagsForSort,
-    getCachedAssignedTagIds,
     tagsStore,
     isTagAssignedToKey,
     mergeServerTagDefinitions,
@@ -1581,43 +1574,6 @@ async function unassignTagOnServer(id, tagId) {
 }
 
 /**
- * The tags some character or group this tab holds carries. Not every used tag: the server knows those
- * (`/api/tags/query` with `filter.used`).
- * @returns {Set<string>}
- */
-function getCachedAssignedTagIds() {
-    const ids = new Set();
-    for (const [, tagIds] of allTagIdsEntries()) {
-        for (const id of tagIds) ids.add(id);
-    }
-    return ids;
-}
-
-/**
- * Autocomplete options for used tags whose names hold the typed text, from the server, for the tags this tab
- * doesn't hold.
- * @param {(tag: Tag) => any} toOption
- * @returns {(typed: string) => Promise<any[]>}
- */
-export function searchUsedTagOptions(toOption) {
-    return searchTagOptions(toOption, { used: true });
-}
-
-/**
- * Autocomplete options for tags whose names hold the typed text, from the server, for the tags this tab doesn't hold.
- * @param {(tag: Tag) => any} toOption
- * @param {object} [options]
- * @param {boolean} [options.used] - only tags some character or group carries
- * @returns {(typed: string) => Promise<any[]>}
- */
-export function searchTagOptions(toOption, { used = false } = {}) {
-    return async (typed) => {
-        const page = await searchTagsByName(typed, { used });
-        return (page?.rows ?? []).map(toOption);
-    };
-}
-
-/**
  * Applies the basic filter for the current state of the tags and their selection on an entity list.
  * @param {Array<Object>} entities List of entities for display, consisting of tags, characters and groups.
  * @param {Object} param1 Optional parameters, explained below.
@@ -2048,27 +2004,6 @@ function getTagKeyForEntity(entityOrKey) {
 }
 
 /**
- * Gets the key for char/group by searching based on the name or avatar. If none can be found, a toastr will be shown and null returned.
- * This function is mostly used in slash commands.
- *
- * @param {string?} [charName] The optionally provided char name
- * @param {object} [options] - Optional arguments
- * @param {boolean} [options.suppressLogging=false] - Whether to suppress the toastr warning
- * @returns {string?} - The char/group key, or null if none found
- */
-export function searchCharByName(charName, { suppressLogging = false } = {}) {
-    const entity = charName
-        ? (findChar({ name: charName }) || groups.find(x => equalsIgnoreCaseAndAccents(x.name, charName)))
-        : (selected_group ? groupsStore.get(selected_group) : getCurrentCharacter());
-    const key = getTagKeyForEntity(entity);
-    if (!key) {
-        if (!suppressLogging) toastr.warning(`Character ${charName} not found.`);
-        return null;
-    }
-    return key;
-}
-
-/**
  * Adds one or more tags to a given entity
  *
  * @param {Tag|Tag[]} tag - The tag or tags to add
@@ -2178,33 +2113,6 @@ function getAllRenderedEntityKeys() {
         document.querySelectorAll('#rm_print_characters_block [data-avatar], #rm_print_characters_block [data-grid]'),
         el => el.getAttribute('data-avatar') ?? el.getAttribute('data-grid'),
     );
-}
-
-/**
- * Removes a tag from a given entity
- * @param {Tag} tag - The tag to remove
- * @param {string|string[]} entityId - The entity to remove this tag from. Has to be the entity key (e.g. `addTagToEntity`). (Also allows multiple entities to be passed in)
- * @returns {boolean} Whether at least one tag was removed
- */
-function removeTagFromEntity(tag, entityId) {
-    let result = false;
-    const entityIds = Array.isArray(entityId) ? entityId : [entityId];
-
-    /** @type {Set<string>} */
-    const affectedKeys = new Set();
-
-    // Remove tag from the map
-    entityIds.forEach((id) => {
-        const key = id !== null && id !== undefined ? getTagKeyForEntity(id) : getTagKey();
-        if (!key) return;
-        affectedKeys.add(key);
-        if (unassignTagFromKey(key, tag.id)) result = true;
-    });
-
-    // Save and redraw
-    redrawAfterTagChange([tag.id], affectedKeys);
-
-    return result;
 }
 
 const FIND_TAG_RESULT_LIMIT = 50;
@@ -2385,7 +2293,7 @@ const TAG_BY_NAMES_MAX = 100;
  * @param {string[]} names
  * @returns {Promise<Map<string, Tag | null>>}
  */
-export async function findTagsByNames(names) {
+async function findTagsByNames(names) {
     /** @type {Map<string, Tag | null>} */
     const found = new Map();
     const distinct = [...new Set(names)];
@@ -2547,31 +2455,6 @@ export async function searchTagsByName(term, { pageSize = FIND_TAG_RESULT_LIMIT,
     return { rows: tagPage.rows.filter(isTagObject), cursor: tagPage.cursor ?? null };
 }
 
-const TAG_SEARCH_REQUESTS_MAX = 5;
-
-/**
- * @param {string} name
- * @returns {Promise<string | undefined>}
- */
-export async function findUsedTagIdByName(name) {
-    const term = String(name ?? '').trim();
-    if (!term) return undefined;
-    const field = tagQuerySortField();
-    for (const match of [{ name: term }, { search: term }, { contains: term }]) {
-        /** @type {string | null} */
-        let cursor = null;
-        for (let requestCount = 0; requestCount < TAG_SEARCH_REQUESTS_MAX; requestCount++) {
-            const tagPage = await postTagQuery({ filter: { used: true, ...match }, sort: { field }, pageSize: 1, cursor });
-            if (!tagPage || tagPage === 'invalid-cursor' || !Array.isArray(tagPage.rows)) return undefined;
-            const row = tagPage.rows.find(isTagObject);
-            if (row) return row.id;
-            cursor = tagPage.cursor ?? null;
-            if (cursor === null || !tagPage.more) break;
-        }
-    }
-    return undefined;
-}
-
 /**
  * Creates of tags by name that the server hasn't answered yet, so a second request for a name waits for the first
  * instead of making another tag with it.
@@ -2626,26 +2509,8 @@ async function createNewTags(tagNames) {
 }
 
 /**
- * Creates a tag named `tagName` with default properties and a randomly generated id. The tag is in `tags` only once
- * the server has stored it.
- *
- * @param {string} tagName - name of the tag
- * @returns {Promise<Tag | null>} the new tag, or the tag that already has the name (with a warning). null if it could
- *   not be created, which the user has been told.
- */
-async function createNewTag(tagName) {
-    const existing = await findTagByName(tagName);
-    if (existing) {
-        toastr.warning(`Cannot create new tag. A tag with the name already exists:<br />${escapeHtml(existing.name)}`, 'Creating Tag', { escapeHtml: false });
-        return existing;
-    }
-    const [tag] = await createNewTags([tagName]);
-    return tag ?? null;
-}
-
-/**
  * A new tag object with default properties and no place in the manual order: the server gives it one when it creates
- * the tag. Not to be confused with `createNewTag`, which creates the tag.
+ * the tag.
  * @param {string} tagName
  * @returns {Tag}
  */
@@ -4667,330 +4532,6 @@ async function showOwnTagInViewList(id, { scrollTo = false } = {}) {
 }
 
 /**
- * @param {string?} name
- * @returns {Promise<string|null>}
- */
-async function findTagCommandEntityKey(name) {
-    if (!name) return searchCharByName(name);
-    const character = await findCharAsync({ name });
-    if (character?.avatar) return character.avatar;
-    const groupId = await findGroupByName(name).catch((error) => {
-        console.error('Could not look up the group by name:', name, error);
-        return null;
-    });
-    if (groupId) return groupId;
-    toastr.warning(`Character ${name} not found.`);
-    return null;
-}
-
-function registerTagsSlashCommands() {
-    /**
-     * Gets a tag by its name. Optionally can create the tag if it does not exist.
-     * @param {string} tagName - The name of the tag
-     * @param {object} options - Optional arguments
-     * @param {boolean} [options.allowCreate=false] - Whether a new tag should be created if no tag with the name exists
-     * @returns {Promise<Tag?>} The tag, or null if not found, or if it could not be created (the user has been told)
-     */
-    async function paraGetTag(tagName, { allowCreate = false } = {}) {
-        if (!tagName) {
-            toastr.warning('Tag name must be provided.');
-            return null;
-        }
-        const tag = await findTagByName(tagName);
-        if (tag) return tag;
-        if (allowCreate) return createNewTag(tagName);
-        toastr.warning(`Tag ${tagName} not found.`);
-        return null;
-    }
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tag-add',
-        returns: 'true/false - Whether the tag was added or was assigned already',
-        /**
-         * @param {{name: string}} namedArgs
-         * @param {string} tagName
-         * @returns {Promise<string>}
-         */
-        callback: async ({ name }, tagName) => {
-            const key = await findTagCommandEntityKey(name);
-            if (!key) return 'false';
-            const tag = await paraGetTag(tagName, { allowCreate: true });
-            if (!tag) return 'false';
-            if (!resolveTagIdsArray(key)) return String(await saveTagsOnUncachedKey(key, [tag.id], true));
-            const result = addTagsToEntity(tag, key);
-            printCharacters();
-            return String(result);
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'name',
-                description: 'Character name - or unique character identifier (avatar key)',
-                typeList: [ARGUMENT_TYPE.STRING],
-                defaultValue: '{{char}}',
-                enumProvider: commonEnumProviders.characters(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'tag name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.tagsForChar('not-existing'),
-                forceEnum: false,
-            }),
-        ],
-        helpString: `
-        <div>
-            Adds a tag to the character. If no character is provided, it adds it to the current character (<code>{{char}}</code>).
-            If the tag doesn't exist, it is created.
-        </div>
-        <div>
-            <strong>Example:</strong>
-            <ul>
-                <li>
-                    <pre><code>/tag-add name="Chloe" scenario</code></pre>
-                    will add the tag "scenario" to the character named Chloe.
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tag-remove',
-        returns: 'true/false - Whether the tag was removed or wasn\'t assigned already',
-        /**
-         * @param {{name: string}} namedArgs
-         * @param {string} tagName
-         * @returns {Promise<string>}
-         */
-        callback: async ({ name }, tagName) => {
-            const key = await findTagCommandEntityKey(name);
-            if (!key) return 'false';
-            const tag = await paraGetTag(tagName);
-            if (!tag) return 'false';
-            if (!resolveTagIdsArray(key)) return String(await saveTagsOnUncachedKey(key, [tag.id], false));
-            const result = removeTagFromEntity(tag, key);
-            printCharacters();
-            return String(result);
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'name',
-                description: 'Character name - or unique character identifier (avatar key)',
-                typeList: [ARGUMENT_TYPE.STRING],
-                defaultValue: '{{char}}',
-                enumProvider: commonEnumProviders.characters(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'tag name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                /**@param {SlashCommandExecutor} executor */
-                enumProvider: commonEnumProviders.tagsForChar('existing'),
-            }),
-        ],
-        helpString: `
-        <div>
-            Removes a tag from the character. If no character is provided, it removes it from the current character (<code>{{char}}</code>).
-        </div>
-        <div>
-            <strong>Example:</strong>
-            <ul>
-                <li>
-                    <pre><code>/tag-remove name="Chloe" scenario</code></pre>
-                    will remove the tag "scenario" from the character named Chloe.
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tag-exists',
-        returns: 'true/false - Whether the given tag name is assigned to the character',
-        /**
-         * @param {{name: string}} namedArgs
-         * @param {string} tagName
-         * @returns {Promise<string>}
-         */
-        callback: async ({ name }, tagName) => {
-            const key = await findTagCommandEntityKey(name);
-            if (!key) return 'false';
-            const tag = await paraGetTag(tagName);
-            if (!tag) return 'false';
-            const ids = await readEntityTagIds(key);
-            if (!ids) {
-                toastr.error(t`The server could not be asked which tags it has.`);
-                return 'false';
-            }
-            return String(ids.includes(tag.id));
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'name',
-                description: 'Character name - or unique character identifier (avatar key)',
-                typeList: [ARGUMENT_TYPE.STRING],
-                defaultValue: '{{char}}',
-                enumProvider: commonEnumProviders.characters(),
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'tag name',
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                /**@param {SlashCommandExecutor} executor */
-                enumProvider: commonEnumProviders.tagsForChar('all'),
-            }),
-        ],
-        helpString: `
-        <div>
-            Checks whether the given tag is assigned to the character. If no character is provided, it checks the current character (<code>{{char}}</code>).
-        </div>
-        <div>
-            <strong>Example:</strong>
-            <ul>
-                <li>
-                    <pre><code>/tag-exists name="Chloe" scenario</code></pre>
-                    will return true if the character named Chloe has the tag "scenario".
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tag-list',
-        returns: 'Comma-separated list of all assigned tags',
-        /**
-         * @param {{name: string}} namedArgs
-         * @returns {Promise<string>}
-         */
-        callback: async ({ name }) => {
-            const key = await findTagCommandEntityKey(name);
-            if (!key) return '';
-            const ids = await readEntityTagIds(key);
-            if (!ids) {
-                toastr.error(t`The server could not be asked which tags it has.`);
-                return '';
-            }
-            const fetchedTags = await readTagsForIds(ids);
-            if (!fetchedTags) {
-                toastr.error(t`The server could not be asked which tags it has.`);
-                return '';
-            }
-            const tags = [...fetchedTags.tags.values()].sort(compareTagsForSort);
-            return tags.map(x => x.name).join(', ');
-        },
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'name',
-                description: 'Character name - or unique character identifier (avatar key)',
-                typeList: [ARGUMENT_TYPE.STRING],
-                defaultValue: '{{char}}',
-                enumProvider: commonEnumProviders.characters(),
-            }),
-        ],
-        helpString: `
-        <div>
-            Lists all assigned tags of the character. If no character is provided, it uses the current character (<code>{{char}}</code>).
-            <br />
-            Note that there is no special handling for tags containing commas, they will be printed as-is.
-        </div>
-        <div>
-            <strong>Example:</strong>
-            <ul>
-                <li>
-                    <pre><code>/tag-list name="Chloe"</code></pre>
-                    could return something like <code>OC, scenario, edited, funny</code>
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'tag-import',
-        /** @param {{name: string, mode: 'all'|'existing'|'none'|'ask'}} namedArgs @returns {Promise<string>} */
-        callback: async ({ name, mode }) => {
-            if (selected_group !== null) {
-                toastr.warning(t`Tag import does not support group chats.`);
-                return 'false';
-            }
-            const key = await findTagCommandEntityKey(name);
-            if (!key) return 'false';
-
-            // Map mode argument to tag_import_setting
-            const modeMap = {
-                'all': tag_import_setting.ALL,
-                'existing': tag_import_setting.ONLY_EXISTING,
-                'none': tag_import_setting.NONE,
-                'ask': tag_import_setting.ASK,
-            };
-            if (mode && !modeMap[mode]) {
-                toastr.warning(`Invalid tag import mode: ${mode}. Valid modes are: ${Object.keys(modeMap).join(', ')}`);
-                return 'false';
-            }
-
-            const importSetting = mode ? modeMap[mode] : null;
-            const character = charactersStore.get(key) ?? await characterRepository.full(key);
-            if (!character) {
-                toastr.warning(t`Tag import does not support groups.`);
-                return 'false';
-            }
-
-            const result = await importTags(character, { importSetting });
-            return result ? 'true' : 'false';
-        },
-        returns: t`true if any tags were imported, false otherwise`,
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'name',
-                description: 'Character name - or unique character identifier (avatar key)',
-                typeList: [ARGUMENT_TYPE.STRING],
-                defaultValue: '{{char}}',
-                enumProvider: commonEnumProviders.characters(),
-            }),
-            SlashCommandNamedArgument.fromProps({
-                name: 'mode',
-                description: t`Import mode: "all" imports all tags, "existing" imports only existing ST tags, "none" skips import, "ask" shows the import popup (default: uses your saved setting)`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                enumList: [
-                    new SlashCommandEnumValue('all', t`Import all tags (create new ones if needed)`, enumTypes.enum),
-                    new SlashCommandEnumValue('existing', t`Import only existing ST tags`, enumTypes.enum),
-                    new SlashCommandEnumValue('none', t`Skip import`, enumTypes.enum),
-                    new SlashCommandEnumValue('ask', t`Show the import popup`, enumTypes.enum),
-                ],
-            }),
-        ],
-        helpString: `
-        <div>
-            ${t`Imports character card tags as SillyTavern tags for folder/filter use.`}
-        </div>
-        <div>
-            ${t`Character cards can have embedded tags (set via <code>tags</code> argument in <code>/char-create</code> or <code>/char-update</code>). This command imports those embedded tags as ST tags that can be used for filtering and organizing characters.`}
-        </div>
-        <div>
-            ${t`If no mode is specified, uses your saved tag import setting from preferences.`}
-        </div>
-        <div>
-            <strong>${t`Example:`}</strong>
-            <ul>
-                <li>
-                    <pre><code>/tag-import</code></pre>
-                    ${t`Imports tags for the current character using your default setting.`}
-                </li>
-                <li>
-                    <pre><code>/tag-import name="Alice" mode=all</code></pre>
-                    ${t`Imports all of Alice's card tags, creating new ST tags if needed.`}
-                </li>
-            </ul>
-        </div>
-        `,
-    }));
-}
-
-/**
  * Function to apply character tags to message divs when rendering the chat
  * @param {object} options Options for applying character tags
  * @param {number|number[]} [options.mesIds=[]] An id or array of message IDs to filter by.
@@ -5251,7 +4792,6 @@ export function initTags() {
     });
     eventSource.makeFirst(event_types.CHAT_CHANGED, () => selected_group ? applyTagsOnGroupSelect() : applyTagsOnCharacterSelect());
 
-    registerTagsSlashCommands();
     restoreSavedTagFilters();
     watchTagFilterBars();
 }

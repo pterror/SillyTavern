@@ -9,7 +9,6 @@ import {
     createAliasIndicator,
     renderMacroDetails,
 } from '../macros/engine/MacroHelp.js';
-import { enumIcons } from '../slash-commands/SlashCommandCommonEnumsProvider.js';
 import { ValidFlagSymbols } from '../macros/engine/MacroFlags.js';
 import { MACRO_VARIABLE_SHORTHAND_PATTERN } from '../macros/engine/MacroLexer.js';
 
@@ -83,7 +82,7 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
      * @param {MacroAutoCompleteContext|EnhancedMacroAutoCompleteOptions|null} [contextOrOptions] - Context for argument hints, or options object.
      */
     constructor(macro, contextOrOptions = null) {
-        super(macro.name, enumIcons.macro);
+        super(macro.name, '{{');
         this.#macro = macro;
 
         if (contextOrOptions && typeof contextOrOptions === 'object') {
@@ -429,10 +428,6 @@ export class MacroFlagAutoCompleteOption extends AutoCompleteOption {
         const li = this.makeItem(
             `${this.#flagDef.type} ${this.#flagDef.name}`, // Display: "? Optional"
             '🚩',
-            true, // noSlash
-            [], // namedArguments
-            [], // unnamedArguments
-            'void', // returnType
             this.#flagDef.description + (this.#flagDef.implemented ? '' : ' (planned)'), // helpString
         );
         li.setAttribute('data-name', this.name);
@@ -565,10 +560,6 @@ export class VariableShorthandAutoCompleteOption extends AutoCompleteOption {
         const li = this.makeItem(
             `${this.#varDef.type} ${this.#varDef.name}`,
             '📦',
-            true, // noSlash
-            [], // namedArguments
-            [], // unnamedArguments
-            'any', // returnType
             this.#varDef.description,
         );
         li.setAttribute('data-name', this.name);
@@ -716,10 +707,6 @@ export class VariableNameAutoCompleteOption extends AutoCompleteOption {
         const li = this.makeItem(
             this.#varName,
             this.typeIcon,
-            true, // noSlash
-            [], // namedArguments
-            [], // unnamedArguments
-            'any', // returnType
             description,
         );
         li.setAttribute('data-name', this.name);
@@ -961,10 +948,6 @@ export class VariableOperatorAutoCompleteOption extends AutoCompleteOption {
         const li = this.makeItem(
             `${this.#operatorDef.symbol} ${this.#operatorDef.name}`,
             '⚡',
-            true, // noSlash
-            [], // namedArguments
-            [], // unnamedArguments
-            'void', // returnType
             this.#operatorDef.description,
         );
         li.setAttribute('data-name', this.name);
@@ -1036,10 +1019,6 @@ export class VariableValueContextAutoCompleteOption extends AutoCompleteOption {
         const li = this.makeItem(
             '<value>',
             '📝',
-            true, // noSlash
-            [], // namedArguments
-            [], // unnamedArguments
-            'any', // returnType
             `${this.#operatorDef.name} (${this.#operatorDef.symbol}) expects a value`,
         );
         li.setAttribute('data-name', this.name);

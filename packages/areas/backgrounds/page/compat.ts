@@ -2,7 +2,6 @@ import type { Accessor } from 'solid-js';
 import { VIEW, CHAT_VIEW } from '../protocol.ts';
 import type { BackgroundsView, ChatBackgroundsView, Fitting, SortOrder } from '../protocol.ts';
 import type { Client } from '@st/page/client';
-import { pickByModel } from './Backgrounds.tsx';
 import type { BackgroundsTab } from './Backgrounds.tsx';
 
 export type BackgroundSettings = {
@@ -14,12 +13,7 @@ export type BackgroundSettings = {
     thumbnailColumns: number | undefined;
 };
 
-export function backgroundsCompat(
-    client: Client,
-    tab: Accessor<BackgroundsTab>,
-    quietPrompt: (prompt: string) => Promise<string>,
-    t: (text: string) => string,
-) {
+export function backgroundsCompat(client: Client, tab: Accessor<BackgroundsTab>) {
     const view = client.view<BackgroundsView>(VIEW);
     const chatView = client.view<ChatBackgroundsView>(CHAT_VIEW);
     const options = () => view()?.options;
@@ -73,15 +67,6 @@ export function backgroundsCompat(
             const result = await client.send('backgrounds.select', { file, chat, forUser: false });
             return result.ok ? null : result.error;
         },
-        lock: async () => {
-            const result = await client.send('backgrounds.lock', { background: null });
-            return result.ok ? null : result.error;
-        },
-        unlock: async () => {
-            const result = await client.send('backgrounds.unlock', {});
-            return result.ok ? null : result.error;
-        },
-        autoSelect: () => pickByModel(client, view, quietPrompt, t),
     };
 }
 
