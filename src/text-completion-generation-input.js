@@ -210,7 +210,6 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {number} [params.amountGen]
  * @param {object} [params.macroExtras]
  * @param {import('./macro-context.js').PageMacroContext} [params.pageContext]
- * @param {import('./prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
@@ -220,7 +219,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     type, isImpersonate = false, isContinue = false, isSwipe = false,
     textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
-    pageContext = {}, pageInjections = {}, skipWorldInfoAndNote = false, forceName2 = false,
+    pageContext = {}, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (typeof countTokens !== 'function') {
         throw new Error('resolveTextCompletionGenerationInput: countTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
@@ -315,8 +314,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
         reasoningPrefix: reasoning.prefix ?? '<think>',
         reasoningSeparator: reasoning.separator ?? '\n',
         reasoningSuffix: reasoning.suffix ?? '</think>',
-
-        pageInjections,
 
         tokenPadding: powerUser.token_padding ?? 0,
         countTokens, encodeTokens, countPromptTokens,

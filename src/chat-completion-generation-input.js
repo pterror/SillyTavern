@@ -16,6 +16,7 @@ import { buildActivationRecord } from './world-info/activation-record.js';
 import { userStore } from './user-stores.js';
 import { bucketActivatedEntries } from './world-info/result-bucketing.js';
 import { positionedEntries } from './prompt/injections.js';
+import { chatInjections } from './chat-injections.js';
 import { outletMarkers, withoutOutletMarkers } from './prompt/model.js';
 import { resolveAuthorsNote } from './authors-note.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
@@ -202,7 +203,6 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {number} [params.responseLength]
  * @param {object} [params.macroExtras]
  * @param {import('./macro-context.js').PageMacroContext} [params.pageContext]
- * @param {import('./prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
@@ -216,7 +216,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     model: modelOverride, modelList, characterId = PROMPT_ORDER_DUMMY_ID,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
     quietPrompt, quietImage, responseLength,
-    macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, pageContext = {}, pageInjections = {}, skipWorldInfoAndNote = false,
+    macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, pageContext = {}, skipWorldInfoAndNote = false,
 } = {}) {
     void isImpersonate; void isContinue;
 
@@ -392,7 +392,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     );
 
     const entries = positionedEntries({
-        pageInjections, authorsNote, anBefore, anAfter,
+        injections: chatInjections(chatMetadata), authorsNote, anBefore, anAfter,
         personaDescription: typeof activePersona.description === 'string' ? activePersona.description : '',
         personaDescriptionPosition: activePersona.position ?? persona_description_positions.IN_PROMPT,
         personaDescriptionDepth: activePersona.depth ?? persona_description_defaults.depth,

@@ -24,6 +24,7 @@ import { exampleBlocks } from '../example-blocks.js';
 import { reasoningOf } from '../../public/scripts/reasoning-block.js';
 import { collectSections, findNode, fitBudget, outletMarker, outletMarkers, place, provide, renderText, withoutOutletMarkers } from './model.js';
 import { extension_prompt_roles, extension_prompt_types, placeEntry, positionedEntries, roleName } from './injections.js';
+import { chatInjections } from '../chat-injections.js';
 import './providers.js';
 
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
@@ -71,7 +72,6 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [reasoningPrefix]
  * @property {string} [reasoningSeparator]
  * @property {string} [reasoningSuffix]
- * @property {import('./injections.js').PageInjections} [pageInjections]
  * @property {number} thisMaxContext
  * @property {number} [maxContext]
  * @property {number} [tokenPadding]
@@ -343,7 +343,7 @@ export async function buildTextCompletionPrompt(input) {
 
     const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, baseMacroContext) : [];
     const entries = positionedEntries({
-        pageInjections: input.pageInjections, authorsNote, anBefore: lore.anBefore, anAfter: lore.anAfter,
+        injections: chatInjections(chatMetadata), authorsNote, anBefore: lore.anBefore, anAfter: lore.anAfter,
         personaDescription, personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
         worldInfoDepth: lore.worldInfoDepth,
         storyStringAtDepth: storyStringAtDepth ? storyString : null, storyStringDepth, storyStringRole,

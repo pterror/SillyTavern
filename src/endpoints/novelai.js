@@ -178,7 +178,6 @@ router.post('/status', async function (req, res) {
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
  * @param {import('../macro-context.js').PageMacroContext} [params.pageContext]
- * @param {import('../prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {object} [params.userMessageExtra]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
@@ -187,7 +186,7 @@ router.post('/status', async function (req, res) {
  */
 export async function buildRawActionNovelRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {}, pageInjections = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {},
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -228,7 +227,7 @@ export async function buildRawActionNovelRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'novel', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength,
         macroExtras: { encodeTokensByType, novelTokenizerType, ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
@@ -334,13 +333,13 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         setSessionHeaders(res, chat.session);
         const turn = await generateTurnOf(res, chat, req.body);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
+        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote, forceName2 } = turn;
 
         let built;
         try {
             built = await buildRawActionNovelRequest(directories, {
                 request: req, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
+                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageContext, skipWorldInfoAndNote, forceName2,
             });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);

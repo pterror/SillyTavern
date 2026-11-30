@@ -19,7 +19,7 @@ export const extension_prompt_roles = {
 export const ROLE_NAMES = ['system', 'user', 'assistant'];
 
 /**
- * @typedef {object} PageInjection
+ * @typedef {object} Injection
  * @property {string} value
  * @property {number} position
  * @property {number} depth
@@ -27,7 +27,7 @@ export const ROLE_NAMES = ['system', 'user', 'assistant'];
  * @property {number} role
  */
 
-/** @typedef {Record<string, PageInjection>} PageInjections */
+/** @typedef {Record<string, Injection>} Injections */
 
 /**
  * @typedef {import('./model.js').Section} Section
@@ -53,7 +53,7 @@ export function roleName(role) {
 
 /**
  * @typedef {object} PositionedEntriesInput
- * @property {PageInjections} [pageInjections]
+ * @property {Injections} [injections]
  * @property {ReturnType<typeof import('../authors-note.js').resolveAuthorsNote>} authorsNote
  * @property {string[]} [anBefore]
  * @property {string[]} [anAfter]
@@ -75,7 +75,7 @@ export function roleName(role) {
  * @returns {PositionedEntry[]}
  */
 export function positionedEntries({
-    pageInjections = {}, authorsNote, anBefore = [], anAfter = [],
+    injections = {}, authorsNote, anBefore = [], anAfter = [],
     personaDescription = '', personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
     worldInfoDepth = [], storyStringAtDepth = null, storyStringDepth = 1, storyStringRole = extension_prompt_roles.SYSTEM,
     groupDepthPrompts = [], characterDepthPrompt = null, substitute,
@@ -94,7 +94,7 @@ export function positionedEntries({
         entries.set(key, { key, position: Number(position), depth: Number(depth), role: Number(role ?? extension_prompt_roles.SYSTEM), root: { ...root, id: `inject:${key}` }, children });
     };
 
-    for (const [key, entry] of Object.entries(pageInjections)) {
+    for (const [key, entry] of Object.entries(injections)) {
         if (!entry.value) continue;
         set(key, entry.position, entry.depth, entry.role, { text: substitute(entry.value), part: 'extensions' });
     }

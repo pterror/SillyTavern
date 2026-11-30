@@ -66,7 +66,7 @@ const alpaca = {
 };
 const lore = (/** @type {number} */ position, /** @type {string} */ content, extra = {}) => ({ uid: content, world: 'w', key: ['x'], constant: true, content, order: 100, position, ...extra });
 const note = (/** @type {number} */ position, depth = 1) => ({ note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: position, note_depth: depth, note_role: 0 });
-const page = {
+const injects = {
     'ext-chat0': { value: 'Page at zero.', position: 1, depth: 0, scan: false, role: 0 },
     'ext-chat2': { value: 'Page at two as assistant.', position: 1, depth: 2, scan: false, role: 2 },
     'ext-before': { value: 'Page before.', position: 2, depth: 0, scan: false, role: 0 },
@@ -94,7 +94,7 @@ function input(overrides = {}) {
 const CASES = {
     'plain': {},
     'chatml sysprompt': { isInstruct: true, instructPreset: chatml, instructWrap: true, sysPromptEnabled: true, sysPromptContent: 'Sys.', sysPromptPostHistory: 'PHI.' },
-    'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.', pageInjections: page },
+    'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.', chatMetadata: { script_injects: injects } },
     'impersonate': { type: 'impersonate', isImpersonate: true },
     'lore all positions + note in chat': {
         chatMetadata: note(1),

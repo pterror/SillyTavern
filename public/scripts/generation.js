@@ -1,5 +1,5 @@
 import {
-    cleanUpMessage, deactivateSendButtons, dropLastMessage, extension_prompts,
+    cleanUpMessage, deactivateSendButtons, dropLastMessage,
     getCurrentCharacter, hideStopButton, hideSwipeButtons,
     online_status, processCommands, removeLastMessage, resolveClientToolHandoffLoop,
     saveReply, sendMessageAsUser, setGenerationProgress, setSendButtonState, showStopButton, storeSentMessage,
@@ -18,7 +18,7 @@ import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimP
 import { takeMacroValues } from './macro-values.js';
 import { takeChatLinks } from './chat-links.js';
 import { hasPendingFileAttachment } from './chats.js';
-import { inject_ids, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
+import { SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
 import { eventSource, event_types } from './events.js';
 import { generateGroupWrapper, is_group_generating, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
@@ -74,28 +74,6 @@ export function markStoredAs(nodeId, message) {
  */
 export function forgetStored(nodeIds) {
     for (const id of nodeIds) if (typeof id === 'string') _messageSnapshots.delete(id);
-}
-
-const BUILD_INJECTIONS = new Set([inject_ids.AUTHORS_NOTE, inject_ids.PERSONA_DESCRIPTION, inject_ids.STORY_STRING, inject_ids.QUIET_PROMPT, inject_ids.DEPTH_PROMPT]);
-
-/** @param {string} key */
-const isBuildInjection = key => BUILD_INJECTIONS.has(key)
-    || key.startsWith(`${inject_ids.DEPTH_PROMPT}_`)
-    || key.startsWith(inject_ids.CUSTOM_WI_DEPTH)
-    || key.startsWith(inject_ids.CUSTOM_WI_OUTLET(''));
-
-/**
- * @returns {Promise<Record<string, { value: string, position: number, depth: number, scan: boolean, role: number }>>}
- */
-async function pageInjections() {
-    /** @type {Record<string, { value: string, position: number, depth: number, scan: boolean, role: number }>} */
-    const out = {};
-    for (const [key, prompt] of Object.entries(extension_prompts)) {
-        if (isBuildInjection(key) || !prompt?.value) continue;
-        if (typeof prompt.filter === 'function' && !await prompt.filter()) continue;
-        out[key] = { value: prompt.value, position: prompt.position, depth: prompt.depth, scan: !!prompt.scan, role: prompt.role };
-    }
-    return out;
 }
 
 /**
@@ -617,7 +595,6 @@ export async function buildPrompt(type = 'normal') {
             body: JSON.stringify({
                 ...owner, node_id: nodeId, type,
                 page_macro_context: writeMacroContext(),
-                extension_prompts: await pageInjections(),
                 settings_changes: changes,
             }),
         });
@@ -786,7 +763,6 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         draft_sent: sentMessage !== undefined ? typed?.sent ?? undefined : undefined,
         page_macro_context: writeMacroContext(),
         response_length: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
-        extension_prompts: await pageInjections(),
         client_tools: toolsHolder.tools,
         stealth_tool_names: stealthToolNames.length ? stealthToolNames : undefined,
         json_schema: jsonSchema ?? undefined,
