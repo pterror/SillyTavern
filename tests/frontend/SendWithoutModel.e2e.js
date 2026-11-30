@@ -8,7 +8,7 @@ test('stores a message sent with no model once', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+            await stTest.context().openCharacterChat('default_Seraphina.png');
         });
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
         await connectLlamaCpp(page, model.url);
@@ -27,7 +27,7 @@ test('stores a message sent with no model once', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+            await stTest.context().openCharacterChat('default_Seraphina.png');
         });
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
         // @ts-ignore

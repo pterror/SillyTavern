@@ -15,7 +15,7 @@ test.describe('character panel in create mode', () => {
     test('disables saved-character actions until saved', async ({ page }) => {
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+            await stTest.context().openCharacterChat('default_Seraphina.png');
         });
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
@@ -33,7 +33,7 @@ test.describe('character panel in create mode', () => {
         const book = 'CreateBook';
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/closechat');
+            await (await import('/script.js')).closeCurrentChat();
         });
         await makeWorld(page, book);
         await page.locator('#WIDrawerIcon').click();

@@ -6,13 +6,13 @@ test('stays at the chat end during quick swipes', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore
-        const { executeSlashCommandsWithOptions: run } = stTest.context();
-        await run('/go Seraphina');
+        const context = stTest.context();
+        await context.openCharacterChat('default_Seraphina.png');
         for (let i = 0; i < 4; i++) {
-            await run(`/send ${'user line '.repeat(30)} ${i}`);
-            await run(`/sendas name=Seraphina ${'reply text. '.repeat(80)}\n\n${'more text. '.repeat(80)} ${i}`);
+            await context.sendMessageAsUser(`${'user line '.repeat(30)} ${i}`);
+            await context.sendAs({ name: 'Seraphina', text: `${'reply text. '.repeat(80)}\n\n${'more text. '.repeat(80)} ${i}` });
         }
-        for (const n of [170, 150, 190, 160]) await run(`/addswipe ${'alt text. '.repeat(n)}\n\n${'alt more. '.repeat(n)}`);
+        for (const n of [170, 150, 190, 160]) await context.addSwipe(context.chat.length - 1, `${'alt text. '.repeat(n)}\n\n${'alt more. '.repeat(n)}`.trim());
     });
     const chat = page.locator('#chat');
     await chat.evaluate(el => {

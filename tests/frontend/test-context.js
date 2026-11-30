@@ -17,8 +17,6 @@ export function installTestContext() {
         const appSelection = await import('/scripts/app-selection-state.js');
         const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
-        const slashCommands = await import('/scripts/slash-commands.js');
-        const slashCommandParser = await import('/scripts/slash-commands/SlashCommandParser.js');
         const variables = await import('/scripts/variables.js');
         const events = await import('/scripts/events.js');
         const chatCompletion = await import('/scripts/chat-completion-settings.js');
@@ -30,6 +28,7 @@ export function installTestContext() {
         const chatStore = await import('/scripts/chat-store.js');
         const metadataStore = await import('/scripts/metadata-store.js');
         const viewState = await import('/scripts/view-state.js');
+        const constants = await import('/scripts/constants.js');
         modules = {
             get chat() { return chatState.chat; },
             get chatMetadata() { return chatState.chat_metadata; },
@@ -50,9 +49,8 @@ export function installTestContext() {
             getCharacters: characterList.getCharacters,
             getCharacterByAvatar: (/** @type {string} */ avatar) => characterStore.charactersStore.get(avatar),
             selectCharacterById: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar),
+            openCharacterChat: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar, { switchMenu: false }),
             openLineEnd: script.openLineEnd,
-            executeSlashCommandsWithOptions: slashCommands.executeSlashCommandsWithOptions,
-            SlashCommandParser: slashCommandParser.SlashCommandParser,
             variables: { local: variables.localVariables, global: variables.globalVariables },
             eventSource: events.eventSource,
             eventTypes: events.event_types,
@@ -68,6 +66,12 @@ export function installTestContext() {
             saveMetadata: metadataStore.saveMetadata,
             updateMessageBlock: script.updateMessageBlock,
             editMessage: chatStore.chatOpEdit,
+            sendMessageAsUser: script.sendMessageAsUser,
+            sendAs: chatStore.chatOpSendAs,
+            addSwipe: chatStore.chatOpAddSwipe,
+            goToSwipe: (/** @type {number} */ mesId, /** @type {string} */ nodeId) => script.swipe(null, constants.SWIPE_DIRECTION.RIGHT, {
+                source: constants.SWIPE_SOURCE.SWIPE_PICKER, forceMesId: mesId, forceSibling: { node_id: nodeId },
+            }),
             siblingsOf: chatStore.siblingsOf,
             getTagById: (/** @type {string} */ id) => tags.tagsStore.get(id),
             callGenericPopup: popup.callGenericPopup,

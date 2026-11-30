@@ -110,7 +110,7 @@ test.describe('quiet generation and backend errors', () => {
     test.afterAll(async () => { await mock.close(); });
     test.beforeEach(() => { mock.state.reject = false; });
 
-    test('wraps the /sysgen instruction in template turns in instruct mode', async ({ page }) => {
+    test('wraps a quiet instruction in template turns in instruct mode', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'SysgenInstruct');
         await openCharacter(page, avatar);
@@ -132,7 +132,7 @@ test.describe('quiet generation and backend errors', () => {
         const before = mock.state.prompts.length;
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/sysgen Describe the weather in one word.');
+            await stTest.context().generateQuietPrompt({ quietPrompt: 'Describe the weather in one word.' });
         });
         await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
         const prompt = mock.state.prompts.at(-1);

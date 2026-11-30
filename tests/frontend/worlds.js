@@ -31,6 +31,22 @@ export async function makeWorld(page, name, entries = {}, more = {}) {
 }
 
 /**
+ * Makes a world, by its name, one every chat reads.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+export async function useInEveryChat(page, name) {
+    const rejected = await page.evaluate(async (name) => {
+        const { worlds } = await import('/scripts/world-links.js');
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        const world = (worlds() ?? []).find(each => each.name === name);
+        if (!world) return `no world named ${name}`;
+        return newUi().worldbuilding.setGlobal([{ book: world.id, isGlobal: true }]);
+    }, name);
+    expect(rejected).toBeNull();
+}
+
+/**
  * Deletes a world from the world switcher, and waits for the page to drop it.
  * @param {import('@playwright/test').Page} page
  * @param {string} name

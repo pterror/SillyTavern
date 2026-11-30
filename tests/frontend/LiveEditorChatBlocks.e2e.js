@@ -24,13 +24,13 @@ async function editedMessage(page) {
         // @ts-ignore
         (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', false);
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
     const id = await page.evaluate(async (text) => {
         // @ts-ignore
         const ctx = stTest.context();
-        await ctx.SlashCommandParser.commands['send'].callback({}, text);
+        await ctx.sendMessageAsUser(text);
         return ctx.chat.length - 1;
     }, TEXT);
     const mes = page.locator(`#chat .mes[mesid="${id}"]`);

@@ -69,7 +69,7 @@ async function openChat(page) {
     await page.evaluate(async () => {
         (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', false);
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
 }
@@ -80,7 +80,7 @@ test.describe('chat text editors', () => {
         const id = await page.evaluate(async (text) => {
             // @ts-ignore
             const context = stTest.context();
-            await context.SlashCommandParser.commands['send'].callback({}, text);
+            await context.sendMessageAsUser(text);
             return context.chat.length - 1;
         }, TEXT);
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -119,7 +119,7 @@ test.describe('chat text editors', () => {
         await expectLinesWhereMeasured(box, 'chat box');
         await page.evaluate(async (text) => {
             // @ts-ignore
-            await stTest.context().SlashCommandParser.commands['send'].callback({}, text);
+            await stTest.context().sendMessageAsUser(text);
         }, TEXT);
         const sent = page.locator('#chat .mes').last();
         await expect(sent.locator('.mes_text blockquote')).toBeVisible();

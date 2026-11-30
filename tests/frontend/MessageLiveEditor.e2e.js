@@ -8,13 +8,13 @@ import { testSetup, pasteInto } from './frontent-test-utils.js';
 async function chatWithUserMessage(page, text) {
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
     return page.evaluate(async (text) => {
         // @ts-ignore
         const ctx = stTest.context();
-        await ctx.SlashCommandParser.commands['send'].callback({}, text);
+        await ctx.sendMessageAsUser(text);
         return ctx.chat.length - 1;
     }, text);
 }
@@ -254,7 +254,7 @@ test.describe('message edit diffs', () => {
 
     test('shows a typed macro\'s value once complete', async ({ page }) => {
         await setAutoSave(page, false);
-        const id = await chatWithUserMessage(page, 'Hi ');
+        const id = await chatWithUserMessage(page, 'Hi');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
         await mes.locator('.mes_edit').click();
         await expect(mes.locator('.cm-editor')).toBeVisible();

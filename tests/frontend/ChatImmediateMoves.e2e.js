@@ -19,9 +19,9 @@ async function twoSwipes(page, url) {
         const context = stTest.context();
         context.textCompletionSettings.streaming = false;
         await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
-        await context.executeSlashCommandsWithOptions('/send hello');
-        await context.executeSlashCommandsWithOptions(`/sendas name="${name}" first reply`);
-        await context.executeSlashCommandsWithOptions('/addswipe switch=true second reply');
+        await context.sendMessageAsUser('hello');
+        await context.sendAs({ name, text: 'first reply' });
+        await context.goToSwipe(context.chat.length - 1, await context.addSwipe(context.chat.length - 1, 'second reply'));
     }, name);
     await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
     const [first, second] = await page.evaluate(async () => {
@@ -168,7 +168,7 @@ test.describe('immediate chat moves', () => {
         const branch = await page.evaluate(async () => {
             // @ts-ignore
             const context = stTest.context();
-            await context.executeSlashCommandsWithOptions('/send on the first branch');
+            await context.sendMessageAsUser('on the first branch');
             return context.chat.at(-1).node_id;
         });
         await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
@@ -224,10 +224,10 @@ test.describe('immediate chat moves', () => {
 
     test('shows an inserted message at once, then the line the server answers with', async ({ page }) => {
         test.setTimeout(90000);
-        const { name } = await twoSwipes(page, mock.url);
+        await twoSwipes(page, mock.url);
         const texts = () => page.locator('#chat .mes .mes_text');
         const held = await holdResponses(page, '**/api/chats/message/graft');
-        await page.evaluate((name) => { void stTest.context().executeSlashCommandsWithOptions(`/sendas name="${name}" at=2 inserted`); }, name);
+        await page.evaluate(() => { void stTest.context().sendMessageAsUser('inserted', 2); });
         await expect.poll(() => held.arrived).toBe(true);
         await expect(texts()).toHaveText(['Hello.', 'hello', 'inserted', 'second reply']);
 

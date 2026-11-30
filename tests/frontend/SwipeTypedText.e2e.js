@@ -16,9 +16,9 @@ test('sends text typed while a swipe is generating', async ({ page }) => {
             const context = stTest.context();
             context.textCompletionSettings.streaming = false;
             await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
-            await context.executeSlashCommandsWithOptions('/send hello');
-            await context.executeSlashCommandsWithOptions(`/sendas name="${name}" first reply`);
-            await context.executeSlashCommandsWithOptions('/addswipe switch=true second reply');
+            await context.sendMessageAsUser('hello');
+            await context.sendAs({ name, text: 'first reply' });
+            await context.goToSwipe(context.chat.length - 1, await context.addSwipe(context.chat.length - 1, 'second reply'));
         }, name);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
 

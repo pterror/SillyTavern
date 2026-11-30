@@ -346,3 +346,22 @@ export async function pasteInto(content, data) {
         element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
     }, data);
 }
+
+/**
+ * Creates a persona with the persona panel's Create button, without selecting it
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name a name no other persona has
+ * @returns {Promise<string>} its avatar
+ */
+export async function createPersona(page, name) {
+    // @ts-ignore
+    await page.evaluate(() => $('#create_dummy_persona').trigger('click'));
+    await page.locator('dialog[open] .popup-input').first().fill(name);
+    await page.locator('dialog[open] .popup-button-ok').click();
+    const avatarOf = () => page.evaluate(async (name) => {
+        const { personaStore } = await import('/scripts/power-user.js');
+        return Object.entries(personaStore.getAll()).find(([, persona]) => persona.name === name)?.[0] ?? null;
+    }, name);
+    await expect.poll(avatarOf).not.toBeNull();
+    return /** @type {string} */ (await avatarOf());
+}

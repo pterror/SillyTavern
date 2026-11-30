@@ -230,7 +230,7 @@ test.describe('unstored card greeting save', () => {
     });
 });
 
-test.describe('/hide over an unstored greeting', () => {
+test.describe('hiding an unstored greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('stores the first message as hidden across reload', async ({ page }) => {
@@ -240,8 +240,7 @@ test.describe('/hide over an unstored greeting', () => {
         expect((await firstMessage(page)).node_id.startsWith('card:')).toBe(true);
 
         await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/hide 0');
+            await (await import('/scripts/chats.js')).hideChatMessageRange(0, 0, false);
         });
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveAttribute('is_system', 'true');
 

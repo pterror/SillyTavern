@@ -80,8 +80,12 @@ const visibleRows = page => list(page).locator('li.swipe:visible');
  */
 async function swipeGo(page, n) {
     await page.evaluate(async (n) => {
-        // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions(`/swipe-go message=0 ${n}`);
+        const { swipe } = await import('/script.js');
+        const { siblingNameAt } = await import('/scripts/node-navigation.js');
+        const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
+        const to = await siblingNameAt(0, n - 1);
+        if (to === null) throw new Error(`no swipe #${n}`);
+        await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: to });
     }, n);
 }
 
@@ -164,10 +168,7 @@ test.describe('swipe list', () => {
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(11);
         await expect.poll(() => page.evaluate(async () => (await import('/script.js')).isSwipingAllowed())).toBe(true);
 
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/swipe-go message=0 20');
-        });
+        await swipeGo(page, 20);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(19);
     });
 
@@ -175,10 +176,7 @@ test.describe('swipe list', () => {
         const avatar = await createCharacter(page, 'AltSearch', Array.from({ length: 60 }, (_, n) =>
             `Alternative ${n}.${n === 30 ? ' A red Lighthouse.' : n % 10 === 0 && n > 0 ? ' A lighthouse.' : ''}`));
         await openCharacter(page, avatar);
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/swipe-go message=0 55');
-        });
+        await swipeGo(page, 55);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(54);
 
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
@@ -489,7 +487,7 @@ test.describe('swipe list', () => {
         const added = 'Added';
         await page.evaluate(async (text) => {
             // @ts-ignore
-            await stTest.context().SlashCommandParser.commands['addswipe'].callback({ quiet: 'true' }, text);
+            await stTest.context().addSwipe(0, text);
         }, added);
         const firstMessageSwipes = () => page.evaluate(async (avatar) => {
             // @ts-ignore
@@ -619,13 +617,13 @@ test.describe('swipe list on a phone', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('opens on tap with finger-sized controls', async ({ page }) => {
-        await createCharacter(page, 'AltTap', ['First.', 'Second.']);
-        await page.evaluate(async (name) => {
+        const avatar = await createCharacter(page, 'AltTap', ['First.', 'Second.']);
+        await page.evaluate(async (avatar) => {
             // @ts-ignore
             await stTest.context().getCharacters();
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions(`/go ${name}`);
-        }, 'AltTap');
+            await stTest.context().openCharacterChat(avatar);
+        }, avatar);
         await expect(page.locator('#chat .mes[mesid="0"]')).toContainText('First.', { timeout: 15000 });
         const editor = page.locator('#charInfoHolder > .drawer-toggle .drawer-icon');
         if (await page.locator('div#delete_button').isVisible()) await editor.tap();

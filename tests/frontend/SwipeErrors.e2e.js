@@ -235,11 +235,11 @@ test.describe('swipe switch errors', () => {
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             // @ts-ignore
-            const { executeSlashCommandsWithOptions: run } = stTest.context();
-            await run('/send hi');
-            await run('/sendas name={{char}} first');
-            await run('/addswipe switch=true second');
-            await run('/addswipe switch=true third');
+            const context = stTest.context();
+            await context.sendMessageAsUser('hi');
+            await context.sendAs({ name: context.name2, text: 'first' });
+            await context.goToSwipe(context.chat.length - 1, await context.addSwipe(context.chat.length - 1, 'second'));
+            await context.goToSwipe(context.chat.length - 1, await context.addSwipe(context.chat.length - 1, 'third'));
         });
         await expect.poll(() => messageAndSwipe(page, 2)).toEqual({ mes: 'third', swipe_id: 2 });
         const third = await page.evaluate(() => stTest.context().chat[2].node_id);
@@ -287,7 +287,7 @@ test.describe('greeting macros', () => {
         expect((await messageAndSwipe(page, 0)).mes).toBe(g[1]);
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/send hi');
+            await stTest.context().sendMessageAsUser('hi');
         });
         const stored = await page.evaluate(async (avatar) => {
             // @ts-ignore

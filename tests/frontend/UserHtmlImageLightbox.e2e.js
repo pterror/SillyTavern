@@ -12,16 +12,6 @@ async function awaitAppReady(page) {
     }));
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} script
- */
-async function runScript(page, script) {
-    await page.evaluate(script => {
-        window['stTest'].context().executeSlashCommandsWithOptions(script);
-    }, script);
-}
-
 /** @param {import('@playwright/test').Page} page */
 function lightbox(page) {
     return page.locator('.img_enlarged_container img.img_enlarged');
@@ -35,22 +25,6 @@ async function expectLightboxThenClose(page) {
     await expect(lightbox(page)).toHaveAttribute('src', IMAGE_SRC);
     await page.keyboard.press('Escape');
     await expect(page.locator('.img_enlarged_container')).toHaveCount(0);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} text
- */
-function openPopup(page, text) {
-    return page.locator('dialog.popup[open]:not([opening])', { hasText: text });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} text
- */
-function toastWith(page, text) {
-    return page.locator('#toast-container .toast', { hasText: text });
 }
 
 /**
@@ -116,121 +90,6 @@ test.describe('user HTML image lightbox', () => {
             await expect(image).toHaveCSS('cursor', 'pointer');
 
             await image.click();
-
-            await expectLightboxThenClose(page);
-        });
-    });
-
-    test.describe('STscript popup', () => {
-        test('opens /popup body and header images in the lightbox', async ({ page }) => {
-            await runScript(page, `/popup header="<img src='${IMAGE}' alt='in header' class='in_header'>" <img src="${IMAGE}" alt="in body" class="in_body"> popup words`);
-            const popup = openPopup(page, 'popup words');
-            await expect(popup).toBeVisible();
-
-            for (const selector of ['img.in_body', 'h3 img.in_header']) {
-                await expect(popup.locator(selector)).toHaveCSS('cursor', 'pointer');
-                await popup.locator(selector).click();
-                await expectLightboxThenClose(page);
-                await expect(popup).toBeVisible();
-            }
-
-            await popup.locator('.popup-button-ok').click();
-            await expect(popup).toHaveCount(0);
-        });
-
-        test('opens a /buttons text image in the lightbox', async ({ page }) => {
-            await runScript(page, `/buttons labels=["one","two"] <img src="${IMAGE}" alt="in buttons"> buttons words`);
-            const popup = openPopup(page, 'buttons words');
-            await expect(popup).toBeVisible();
-
-            await expect(popup.locator('.popup-content img')).toHaveCSS('cursor', 'pointer');
-            await popup.locator('.popup-content img').click();
-
-            await expectLightboxThenClose(page);
-            await expect(popup).toBeVisible();
-            await popup.locator('.menu_button', { hasText: 'one' }).click();
-            await expect(popup).toHaveCount(0);
-        });
-
-        test('opens an /input prompt image in the lightbox', async ({ page }) => {
-            await runScript(page, `/input <img src="${IMAGE}" alt="in input"> input words`);
-            const popup = openPopup(page, 'input words');
-            await expect(popup).toBeVisible();
-
-            await expect(popup.locator('.popup-content img')).toHaveCSS('cursor', 'pointer');
-            await popup.locator('.popup-content img').click();
-
-            await expectLightboxThenClose(page);
-            await expect(popup).toBeVisible();
-            await popup.locator('.popup-button-ok').click();
-            await expect(popup).toHaveCount(0);
-        });
-
-        test('opens a return=popup-html image in the lightbox', async ({ page }) => {
-            await runScript(page, `/comment return=popup-html <img src="${IMAGE}" alt="in return"> returned words`);
-            const popup = openPopup(page, 'returned words');
-            await expect(popup).toBeVisible();
-
-            await expect(popup.locator('.popup-content img')).toHaveCSS('cursor', 'pointer');
-            await popup.locator('.popup-content img').click();
-
-            await expectLightboxThenClose(page);
-            await expect(popup).toBeVisible();
-            await popup.locator('.popup-button-ok').click();
-            await expect(popup).toHaveCount(0);
-        });
-    });
-
-    test.describe('STscript toast', () => {
-        test('opens an /echo escapeHtml=false image in the lightbox', async ({ page }) => {
-            await runScript(page, `/echo escapeHtml=false timeout=0 extendedTimeout=0 onClick={: /echo closure ran :} <img src="${IMAGE}" alt="in toast" width="40"> <span>toast words</span>`);
-            const toast = toastWith(page, 'toast words');
-            await expect(toast).toBeVisible();
-
-            await expect(toast.locator('img')).toHaveCSS('cursor', 'pointer');
-            await toast.locator('img').click();
-
-            await expectLightboxThenClose(page);
-            await expect(toast).toBeVisible();
-            await expect(toastWith(page, 'closure ran')).toHaveCount(0);
-
-            await toast.locator('span', { hasText: 'toast words' }).click();
-            await expect(toastWith(page, 'closure ran')).toBeVisible();
-            await expect(toast).toHaveCount(0);
-        });
-
-        test('opens an /echo escapeHtml=false title image in the lightbox', async ({ page }) => {
-            await runScript(page, `/echo escapeHtml=false timeout=0 extendedTimeout=0 title="<img src='${IMAGE}' alt='in title'>" titled words`);
-            const toast = toastWith(page, 'titled words');
-            await expect(toast).toBeVisible();
-
-            await expect(toast.locator('.toast-title img')).toHaveCSS('cursor', 'pointer');
-            await toast.locator('.toast-title img').click();
-
-            await expectLightboxThenClose(page);
-            await expect(toast).toBeVisible();
-        });
-
-        test('opens a /loader-show title image in the lightbox', async ({ page }) => {
-            await runScript(page, `/loader-show blocking=false toast=static title="<img src='${IMAGE}' alt='in loader title'>" message="loader words"`);
-            const toast = toastWith(page, 'loader words');
-            await expect(toast).toBeVisible();
-            await expect(toast.locator('.toast-title img')).toHaveCSS('cursor', 'pointer');
-            await toast.locator('.toast-title img').click();
-
-            await expectLightboxThenClose(page);
-            await expect(toast).toBeVisible();
-            await runScript(page, '/loader-hide');
-            await expect(toast).toHaveCount(0);
-        });
-
-        test('opens a return=toast-html image in the lightbox', async ({ page }) => {
-            await runScript(page, `/comment return=toast-html <img src="${IMAGE}" alt="in return"> returned words`);
-            const toast = toastWith(page, 'returned words');
-            await expect(toast).toBeVisible();
-
-            await expect(toast.locator('img')).toHaveCSS('cursor', 'pointer');
-            await toast.locator('img').click();
 
             await expectLightboxThenClose(page);
         });
