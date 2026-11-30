@@ -48,7 +48,7 @@ test.afterAll(async () => {
 async function openSeraphina(page) {
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
     model ??= startLlamaCpp();
@@ -234,40 +234,10 @@ test.describe('chat box', () => {
         });
     });
 
-    test('runs a slash command on Enter and empties', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await page.evaluate(async () => {
-            (await import('/scripts/view-state.js')).setViewState('power_user.send_on_enter', 1);
-        });
-        await chatBox(page).click();
-        await page.keyboard.type('/setvar key=chatBoxRan yes');
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Enter');
-        // @ts-ignore
-        await expect.poll(() => page.evaluate(() => stTest.context().chatMetadata.variables?.chatBoxRan)).toBe('yes');
-        expect(await boxText(page)).toBe('');
-    });
-
-    test('takes its text from /setinput', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/setinput written by a command');
-        });
-        await expect(chatBox(page)).toHaveText('written by a command');
-        expect(await boxText(page)).toBe('written by a command');
-    });
-
-    test('suggests slash commands, macros and mentions', async ({ page }) => {
+    test('suggests macros and mentions', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
-        await page.keyboard.type('/sen');
-        await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await emptyBox(page);
         await page.keyboard.type('hi {{us');
         await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
         await page.keyboard.press('Escape');

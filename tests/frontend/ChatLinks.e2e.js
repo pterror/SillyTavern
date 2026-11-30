@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld } from './worlds.js';
+import { makeWorld, useInEveryChat } from './worlds.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -9,7 +9,8 @@ import { makeWorld } from './worlds.js';
  * @returns {Promise<string>} the character's avatar
  */
 async function characterReading(page, name, book) {
-    return page.evaluate(async ({ name, book }) => {
+    await useInEveryChat(page, book);
+    return page.evaluate(async ({ name }) => {
         // @ts-ignore
         const context = stTest.context();
         const form = new FormData();
@@ -17,10 +18,9 @@ async function characterReading(page, name, book) {
         form.set('first_mes', 'Hello.');
         const created = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!created.ok) throw new Error(`create failed: ${created.status}`);
-        await context.executeSlashCommandsWithOptions(`/world silent=true ${book}`);
         await context.getCharacters();
         return created.text();
-    }, { name, book });
+    }, { name });
 }
 
 /**
@@ -47,7 +47,7 @@ test('links entry names in messages and shows their card on hover', async ({ pag
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/send We go to Ilse Varro, and her ledger.');
+        await stTest.context().sendMessageAsUser('We go to Ilse Varro, and her ledger.');
     });
 
     const text = page.locator('#chat .mes[mesid="1"] .mes_text');

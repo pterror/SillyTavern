@@ -175,6 +175,25 @@ async function setSearchTerm(page, log, term) {
     await waitForQuiet(log);
 }
 
+/**
+ * Saves a character's description from the page, as a local character edit does.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ * @param {string} description
+ */
+async function saveDescription(page, avatar, description) {
+    await page.evaluate(async ({ avatar, description }) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers, body: JSON.stringify({ avatar, description, data: { description } }) });
+        if (!response.ok) throw new Error(`merge-attributes failed: ${response.status}`);
+        const { characterSaved, getOneCharacter } = await import('/scripts/character-list.js');
+        const { charactersStore } = await import('/scripts/character-store.js');
+        const { characterRepository } = await import('/scripts/character-repository.js');
+        await getOneCharacter(avatar);
+        await characterSaved(charactersStore.get(avatar) ?? await characterRepository.full(avatar));
+    }, { avatar, description });
+}
+
 test.describe('change message ({}) on /changes/stream', () => {
     /** @type {Awaited<ReturnType<typeof instrument>>} */
     let log;
@@ -191,23 +210,19 @@ test.describe('change message ({}) on /changes/stream', () => {
     test('updates an active search on a local character edit without a stream message', async ({ page }) => {
         const name = 'Localedit';
         const term = `${name}match`;
-        await page.evaluate(async name => {
+        const avatar = await page.evaluate(async name => {
             const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
             const form = new FormData();
             form.set('ch_name', name);
             const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
             if (!response.ok) throw new Error(`create failed: ${response.status}`);
+            return response.text();
         }, name);
         await setSearchTerm(page, log, `description:${term}`);
         const rows = page.locator('#rm_print_characters_block .character_select');
         await expect(rows).toHaveCount(0);
 
-        async function editDescription(description) {
-            await page.evaluate(async ({ name, description }) => {
-                const { executeSlashCommandsWithOptions } = window['stTest'].context();
-                await executeSlashCommandsWithOptions(`/char-update char="${name}" description="${description}"`);
-            }, { name, description });
-        }
+        const editDescription = description => saveDescription(page, avatar, description);
 
         await editDescription(term);
         await expect(rows).toHaveCount(1);
@@ -666,26 +681,23 @@ test.describe('background refresh', () => {
         await expectPage2Cached(page, from);
     });
 
-    test('keeps page and scroll when /char-update saves a character off the page', async ({ page }) => {
+    test('keeps page and scroll when a character off the page is saved', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
-        await page.evaluate(async name => {
-            const { executeSlashCommandsWithOptions } = window['stTest'].context();
-            await executeSlashCommandsWithOptions(`/char-update char="${name}" description="Updated"`);
-        }, `${term} 00`);
+        await saveDescription(page, avatars[0], 'Updated');
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
         await expectPage2Cached(page, from);
     });
 
-    test('keeps page and scroll when /tag-add edits a character', async ({ page }) => {
+    test('keeps page and scroll when a tag is added to a character', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
-        await page.evaluate(async (name) => {
-            const { executeSlashCommandsWithOptions } = window['stTest'].context();
-            await executeSlashCommandsWithOptions(`/tag-add name="${name}" Keeptag`);
-        }, `${term} 00`);
+        await page.evaluate(async ({ avatar, name }) => {
+            const { importTags, tag_import_setting } = await import('/scripts/tags.js');
+            await importTags({ avatar, name, tags: ['Keeptag'] }, { importSetting: tag_import_setting.ALL, suppressSuccessToast: true });
+        }, { avatar: avatars[0], name: `${term} 00` });
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 

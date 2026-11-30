@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -140,48 +140,6 @@ test.describe('server tag name lookup', () => {
         expect(await suggestionsFor(page, name)).toEqual([]);
         expect(await serverTagsOf(page, avatar)).toEqual(['exact']);
         expect(creates).toEqual([]);
-    });
-
-    test('resolves an unloaded tag by name in /tag-add and /tag-exists', async ({ page }) => {
-        const name = 'TagNamesSlash';
-        const avatar = await openNewCharacter(page, name);
-        await createUncachedTags(page, [{ id: 'slash', name: 'Slash Tag' }]);
-        const creates = countCreates(page);
-
-        const results = await page.evaluate(async (name) => {
-            const context = window['stTest'].context();
-            const added = await context.executeSlashCommandsWithOptions(`/tag-add name="${name}" slash tag`);
-            const exists = await context.executeSlashCommandsWithOptions(`/tag-exists name="${name}" SLASH TAG`);
-            return [added.pipe, exists.pipe];
-        }, name);
-
-        expect(results).toEqual(['true', 'true']);
-        expect(await serverTagsOf(page, avatar)).toEqual(['slash']);
-        expect(creates).toEqual([]);
-    });
-
-    test('suggests only used tags in /random', async ({ page }) => {
-        await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
-        await createUncachedTags(page, [
-            { id: 'random-used', name: 'Randomused' },
-            { id: 'random-unused', name: 'Randomunused' },
-        ]);
-        const avatar = await page.evaluate(async (name) => {
-            const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-            const form = new FormData();
-            form.set('ch_name', name);
-            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-            if (!response.ok) throw new Error(`create failed: ${response.status}`);
-            return response.text();
-        }, 'TagNamesRandom');
-        await api(page, '/api/tags/assign', { id: avatar, tagId: 'random-used' });
-
-        const input = chatBox(page);
-        await input.click();
-        await input.pressSequentially('/random Random');
-        await input.press('Control+Space');
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: 'Randomused' })).toBeVisible();
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete li', { hasText: 'Randomunused' })).toHaveCount(0);
     });
 
     test('reuses existing tags by name when importing card tags', async ({ page }) => {

@@ -233,7 +233,7 @@ for (const streaming of [true, false]) {
             await page.waitForTimeout(2500);
 
             // @ts-ignore
-            await page.evaluate(() => stTest.context().executeSlashCommandsWithOptions('/impersonate'));
+            await page.evaluate(() => { void stTest.context().generate('impersonate'); });
             await expect.poll(() => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText()), { timeout: 30000 }).toBe('I wave back.');
             await expect(page.locator('#chat .mes')).toHaveCount(1);
         } finally {

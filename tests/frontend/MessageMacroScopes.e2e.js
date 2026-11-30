@@ -68,7 +68,7 @@ test('keeps stored \\r\\n until an edit saves \\n', async ({ page }) => {
     const written = 'One.\r\nTwo {{char}}.\r\nThree.';
     await page.evaluate(async (written) => {
         // @ts-ignore
-        await stTest.context().SlashCommandParser.commands['send'].callback({}, written);
+        await stTest.context().sendMessageAsUser(written);
     }, written);
     const mes = page.locator('#chat .mes[mesid="1"]');
     await expect(mes.locator('.mes_text')).toContainText('Three.');

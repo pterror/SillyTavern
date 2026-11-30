@@ -90,34 +90,10 @@ async function currentAvatar(page) {
     return page.evaluate(async () => (await import('./script.js')).getCurrentCharacter()?.avatar ?? null);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} command
- */
-async function run(page, command) {
-    return page.evaluate(async (command) => (await window['stTest'].context().executeSlashCommandsWithOptions(command)).pipe, command);
-}
-
 test.describe('unloaded character readers', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
-    });
-
-    test('opens an unloaded character with /go', async ({ page }) => {
-        const name = 'GoUncached';
-        const avatar = await createUncachedCharacter(page, name);
-
-        expect(await run(page, `/go ${name}`)).toBe(name);
-        await expect.poll(() => currentAvatar(page)).toBe(avatar);
-    });
-
-    test('selects the new character with /char-create select=true', async ({ page }) => {
-        const name = 'CreateSelect';
-        const avatar = await run(page, `/char-create name="${name}" select=true`);
-
-        expect(avatar).toBeTruthy();
-        await expect.poll(() => currentAvatar(page)).toBe(avatar);
     });
 
     test('keeps and opens an unloaded welcome page assistant', async ({ page }) => {
@@ -167,12 +143,12 @@ test.describe('unloaded character readers', () => {
         expect(sources).toEqual([thumbnail]);
     });
 
-    test('loads the full card of a character opened with /go', async ({ page }) => {
+    test('loads the full card of an unloaded character when it opens', async ({ page }) => {
         const name = 'GoWhole';
         const avatar = await createUncachedCharacter(page, name);
         await shallowRowReads(page);
 
-        await run(page, `/go ${name}`);
+        await page.evaluate(async (avatar) => window['stTest'].context().openCharacterChat(avatar), avatar);
         await expect.poll(() => currentAvatar(page)).toBe(avatar);
         expect(await cachedCharacter(page, avatar)).toEqual({ shallow: false, description: `Description of ${name}.` });
         expect(await page.evaluate(() => window['__cachedShallow'])).toEqual([]);

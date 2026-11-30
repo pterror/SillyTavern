@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { listEdit, openGreetingsList } from './swipes-list.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, createPersona } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -153,19 +153,6 @@ const openGreetingsPopup = openGreetingsList;
 const popupEdit = listEdit;
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @returns {Promise<string>}
- */
-async function createPersona(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const commands = stTest.context().SlashCommandParser.commands;
-        return String(await commands['persona-create'].callback({ name, select: 'false' }));
-    }, name);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {string} avatarId
  */
 async function switchPersona(page, avatarId) {
@@ -241,8 +228,7 @@ test.describe('persona switch and message 0', () => {
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             // @ts-ignore
-            const commands = stTest.context().SlashCommandParser.commands;
-            await commands['send'].callback({}, 'a reply');
+            await stTest.context().sendMessageAsUser('a reply');
         });
         await expect.poll(async () => {
             const state = await firstMessageState(page);

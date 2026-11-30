@@ -115,22 +115,4 @@ test.describe('empty reasoning block', () => {
         await pageReasoning.locator('.mes_reasoning_delete').click();
         await expect.poll(() => blockState(page, avatar)).toEqual(NONE);
     });
-
-    test('persists when set to nothing with /reasoning-set', async ({ page }) => {
-        const avatar = await createCharacter(page, 'EmptyBlockCmd');
-        await openCharacter(page, avatar);
-        await seedReply(page, avatar);
-
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/reasoning-set at=2 ""');
-        });
-        await expect.poll(() => blockState(page, avatar)).toEqual(EMPTY);
-
-        await page.reload();
-        await testSetup.awaitST({ page });
-        await openCharacter(page, avatar);
-        await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
-        await expect.poll(() => blockState(page, avatar)).toEqual(EMPTY);
-    });
 });

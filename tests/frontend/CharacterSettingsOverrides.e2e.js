@@ -5,7 +5,7 @@ async function setup(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
     await openCharacterManagementDrawer(page);
@@ -39,7 +39,7 @@ test('keeps chat overrides local until OK', async ({ page }) => {
     await saved;
     await expect.poll(async () => (await metadata(page)).scenario).toBe('Kept scenario.');
     await testSetup.awaitST({ page });
-    await page.evaluate(async () => window['stTest'].context().executeSlashCommandsWithOptions('/go Seraphina'));
+    await page.evaluate(async () => window['stTest'].context().openCharacterChat('default_Seraphina.png'));
     await expect.poll(async () => (await metadata(page)).scenario).toBe('Kept scenario.');
 });
 
@@ -47,7 +47,7 @@ test('leaves the new chat unchanged by a dialog from an earlier chat', async ({ 
     await setup(page);
     await open(page);
     await edit(page, 'chat_scenario', 'Earlier chat only');
-    await page.evaluate(async () => window['stTest'].context().executeSlashCommandsWithOptions('/go Alice'));
+    await page.evaluate(async () => window['stTest'].context().openCharacterChat('Alice.png'));
     const before = (await metadata(page)).scenario;
     await page.locator('dialog[open] .popup-button-ok').click();
     await expect(page.locator('.scenario_override')).toHaveCount(0);

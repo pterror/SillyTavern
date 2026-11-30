@@ -8,11 +8,11 @@ test('keeps the message and swiping intact after a rejected swipe generation', a
         await testSetup.awaitST({ page });
         await page.evaluate(async () => {
             // @ts-ignore
-            const { executeSlashCommandsWithOptions: run } = stTest.context();
-            await run('/go Seraphina');
-            await run('/send hello');
-            await run('/sendas name=Seraphina first reply');
-            await run('/addswipe switch=true second reply');
+            const context = stTest.context();
+            await context.openCharacterChat('default_Seraphina.png');
+            await context.sendMessageAsUser('hello');
+            await context.sendAs({ name: 'Seraphina', text: 'first reply' });
+            await context.goToSwipe(context.chat.length - 1, await context.addSwipe(context.chat.length - 1, 'second reply'));
         });
         await connectLlamaCpp(page, model.url);
         model.state.failCompletion = true;

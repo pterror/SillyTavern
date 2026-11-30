@@ -4,10 +4,9 @@ import { testSetup } from './frontent-test-utils.js';
 test.describe('deleting assistant messages with tool calls', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('deletes preceding tool calls unless explicitly disabled', async ({ page }) => {
+    test('deletes preceding tool calls', async ({ page }) => {
         const result = await page.evaluate(async () => {
             const { addOneMessage, chat, deleteMessage, newAssistantChat } = await import('./script.js');
-            const commands = window.stTest.context().SlashCommandParser.commands;
             const testMessages = new Set(['Run a tool', 'Tool result', 'Done']);
             const snapshot = () => chat
                 .filter(message => testMessages.has(message.mes))
@@ -41,20 +40,6 @@ test.describe('deleting assistant messages with tool calls', () => {
 
             await newAssistantChat({ temporary: true });
             await addMessages();
-            await commands.cut.callback({ toolcalls: 'false' }, String(chat.length - 1));
-            const disabled = snapshot();
-
-            await newAssistantChat({ temporary: true });
-            await addMessages();
-            chat.push({ name: 'Assistant', is_user: false, is_system: false, mes: 'Later', extra: {} });
-            await addOneMessage(chat.at(-1));
-            await commands.del.callback({ toolcalls: 'true' }, '2');
-            const range = chat
-                .filter(message => new Set([...testMessages, 'Later']).has(message.mes))
-                .map(message => message.mes);
-
-            await newAssistantChat({ temporary: true });
-            await addMessages();
             document.querySelector('#option_delete_mes').click();
             const lastMessage = window['$'](`.mes[mesid="${chat.length - 1}"]`);
             while (!lastMessage.children('.del_checkbox').is(':visible')) {
@@ -67,15 +52,10 @@ test.describe('deleting assistant messages with tool calls', () => {
             await deleted;
             const deleteMode = snapshot();
 
-            return { automatic, deleteMode, disabled, range };
+            return { automatic, deleteMode };
         });
 
         expect(result.automatic).toEqual([{ mes: 'Run a tool', toolCall: false }]);
-        expect(result.disabled).toEqual([
-            { mes: 'Run a tool', toolCall: false },
-            { mes: 'Tool result', toolCall: true },
-        ]);
-        expect(result.range).toEqual(['Run a tool']);
         expect(result.deleteMode).toEqual([{ mes: 'Run a tool', toolCall: false }]);
     });
 });

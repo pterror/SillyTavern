@@ -124,7 +124,7 @@ test.describe('Swipe animation order', () => {
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
             // @ts-ignore
-            await stTest.context().executeSlashCommandsWithOptions('/send A reply under the first greeting');
+            await stTest.context().sendMessageAsUser('A reply under the first greeting');
         });
         await expect(page.locator('#chat .mes')).toHaveCount(2, { timeout: 10000 });
         await expect.poll(() => page.evaluate(() => {

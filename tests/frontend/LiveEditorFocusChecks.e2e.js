@@ -8,13 +8,13 @@ test.describe('live editor focus checks', () => {
         await page.evaluate(async () => {
             // @ts-ignore
             const ctx = stTest.context();
-            await ctx.executeSlashCommandsWithOptions('/go Seraphina');
+            await ctx.openCharacterChat('default_Seraphina.png');
         });
         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
         await page.evaluate(async () => {
             // @ts-ignore
             const ctx = stTest.context();
-            for (let i = 0; i < 6; i++) await ctx.SlashCommandParser.commands['send'].callback({}, `filler ${i}\n\n`.repeat(8));
+            for (let i = 0; i < 6; i++) await ctx.sendMessageAsUser(`filler ${i}\n\n`.repeat(8).trim());
         });
         const chat = page.locator('#chat');
         const firstMes = page.locator('#chat .mes[mesid="0"]');

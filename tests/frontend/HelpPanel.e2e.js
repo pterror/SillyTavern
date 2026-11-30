@@ -10,13 +10,11 @@ async function awaitAppReady(page) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} command
+ * @param {string} [topic]
  */
-function runSlash(page, command) {
-    return page.evaluate(async (text) => {
-        const result = await window['stTest'].context().executeSlashCommandsWithOptions(text);
-        return result?.pipe;
-    }, command);
+async function openHelp(page, topic = '') {
+    const rejected = await page.evaluate(async (topic) => (await import('/scripts/new-ui-page.js')).newUi().help.open(topic), topic);
+    expect(rejected).toBeNull();
 }
 
 const panel = page => page.locator('.helpLayer');
@@ -24,21 +22,14 @@ test('opens Help registry entries by keyboard and focuses search on Ctrl+F', asy
     await testSetup.awaitST({ page });
     await awaitAppReady(page);
     await page.setViewportSize({ width: 1400, height: 900 });
-    await runSlash(page, '/help slash');
-    await panel(page).getByRole('searchbox', { name: 'Search slash commands', exact: true }).fill('"echo"');
-    const command = panel(page).locator('.autoComplete > button.item').filter({ has: page.locator('code.name', { hasText: /^\/echo$/ }) });
-    await command.focus(); await command.press('Enter');
-    await expect(command).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel(page).locator('.autoComplete-details h3')).toHaveText('/echo');
-    await expect(panel(page).locator('.autoComplete-details')).toContainText('Arguments');
-    await page.keyboard.press('Control+f');
-    await expect(panel(page).locator('.helpSearch')).toBeFocused();
-    await panel(page).locator('.helpTopic[data-topic="macros"]').click();
+    await openHelp(page, 'macros');
     await panel(page).getByRole('searchbox', { name: 'Search macros', exact: true }).fill('{{user}}');
     const macro = panel(page).locator('button.macro-item').filter({ has: page.locator('code.macro-signature', { hasText: /^\{\{user\}\}$/ }) });
     await macro.focus(); await macro.press('Space');
     await expect(macro).toHaveAttribute('aria-pressed', 'true');
     await expect(panel(page).locator('.macro-details')).toContainText('Returns');
+    await page.keyboard.press('Control+f');
+    await expect(panel(page).locator('.helpSearch')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel(page)).toHaveCount(0);
 });
@@ -53,7 +44,7 @@ test.describe('Help panel', () => {
 
     test('swaps with the chat in front when drawers are stacked', async ({ page }) => {
         await setStackedDrawers(page, true);
-        await runSlash(page, '/help');
+        await openHelp(page);
         await page.locator('#chatDrawerIcon').click();
         await chatBox(page).click();
         await page.keyboard.type('still usable');
@@ -63,7 +54,7 @@ test.describe('Help panel', () => {
 
     test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {
         await page.setViewportSize({ width: 800, height: 900 });
-        await runSlash(page, '/help');
+        await openHelp(page);
         const nav = page.locator('.helpLayer .helpNav');
         const button = page.locator('.helpLayer .helpMenuButton');
         await expect(nav).toBeHidden();
@@ -77,11 +68,11 @@ test.describe('Help panel', () => {
     });
 
     test('closes on X and Escape', async ({ page }) => {
-        await runSlash(page, '/help');
+        await openHelp(page);
         await page.locator('.helpLayer .editorLayerClose').click();
         await expect(panel(page)).toHaveCount(0);
 
-        await runSlash(page, '/help');
+        await openHelp(page);
         await page.locator('.helpLayer .helpSearch').focus();
         await page.keyboard.press('Escape');
         await expect(panel(page)).toHaveCount(0);

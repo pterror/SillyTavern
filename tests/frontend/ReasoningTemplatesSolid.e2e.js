@@ -89,20 +89,6 @@ test('persists reasoning template edits and syncs them to another tab', async ({
     await other.close();
 });
 
-test('applies a slash-selected reasoning template before the next command', async ({ page }) => {
-    const name = 'SlashReasoning';
-    const result = await page.evaluate(async name => {
-        const { getPresetManager } = await import('/scripts/preset-manager.js');
-        const { executeSlashCommandsWithOptions } = await import('/scripts/slash-commands.js');
-        const { power_user } = await import('/scripts/power-user.js');
-        await getPresetManager('reasoning').savePreset(name, { name, prefix: '<slash>', suffix: '</slash>', separator: ' ' }, { skipUpdate: true });
-        const result = await executeSlashCommandsWithOptions(`/reasoning-template quiet=true ${name}`);
-        return { pipe: result.pipe, name: power_user.reasoning.name, prefix: power_user.reasoning.prefix };
-    }, name);
-    expect(result).toEqual({ pipe: name, name, prefix: '<slash>' });
-    await expect(page.locator('#reasoning_prefix')).toHaveValue('<slash>');
-});
-
 test('keeps the selected template when a reasoning save is rejected', async ({ page }) => {
     const panel = page.locator('#reasoning_template_presets .st-presets');
     const before = await panel.getByRole('combobox').textContent();

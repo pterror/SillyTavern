@@ -11,11 +11,12 @@ async function openChat(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore
-        const { executeSlashCommandsWithOptions: run } = stTest.context();
-        await run('/go Seraphina');
-        await run('/send hello');
-        await run('/sendas name=Seraphina first reply');
-        await run('/addswipe switch=true second reply');
+        const context = stTest.context();
+        await context.openCharacterChat('default_Seraphina.png');
+        await context.sendMessageAsUser('hello');
+        await context.sendAs({ name: 'Seraphina', text: 'first reply' });
+        const mesId = context.chat.length - 1;
+        await context.goToSwipe(mesId, await context.addSwipe(mesId, 'second reply'));
     });
     await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
     await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
@@ -186,14 +187,12 @@ test.describe('commands', () => {
         return (await row.textContent()) ?? '';
     }
 
-    const MACRO_FIELDS = 'label[for=stscript_autocomplete_showInAllMacroFields]';
     const HOLD_OVERLAY = 'label[for=hotkey_overlay]';
 
     test('requests suggestions on Ctrl+Space', async ({ page }) => {
         const keys = await suggestionKeys(page);
         expect(keys).toContain('Ctrl');
         expect(keys).toContain('Space');
-        await expect(page.locator(MACRO_FIELDS)).toHaveAttribute('title', /pressing Ctrl\+Space\./);
         await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding Ctrl');
     });
 
@@ -203,7 +202,6 @@ test.describe('commands', () => {
         expect(keys).toContain('⌥');
         expect(keys).toContain('Esc');
         expect(keys).not.toContain('⌃');
-        await expect(page.locator(MACRO_FIELDS)).toHaveAttribute('title', /pressing ⌥\+Esc\./);
         await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding ⌘');
     });
 

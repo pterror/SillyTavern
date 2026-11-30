@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox } from './frontent-test-utils.js';
+import { testSetup } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -18,13 +18,10 @@ async function openChatWithCharacterMessage(page) {
     await page.locator('#character_name_pole').fill(name);
     await page.locator('#create_button').evaluate(el => el.click());
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
-    await chatBox(page).fill(`/sendas name="${name}" hello`);
-    await expect(async () => {
-        if (await page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText())) {
-            await chatBox(page).press('Enter');
-        }
-        await expect(page.locator('#chat .mes .avatar').first()).toBeVisible({ timeout: 2000 });
-    }).toPass();
+    await page.evaluate(async (name) => {
+        await window['stTest'].context().sendAs({ name, text: 'hello' });
+    }, name);
+    await expect(page.locator('#chat .mes .avatar').first()).toBeVisible();
     await page.locator('#chat').click({ position: { x: 10, y: 10 } });
     await expect(page.locator('#right-nav-panel')).toBeHidden();
 }

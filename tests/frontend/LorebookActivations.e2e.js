@@ -2,7 +2,7 @@ import http from 'node:http';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
-import { makeWorld } from './worlds.js';
+import { makeWorld, useInEveryChat } from './worlds.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -61,7 +61,8 @@ async function createCharacterAndBook(page, name, book, entries = { 0: LANTERN }
     await makeWorld(page, book, entries);
     await page.locator('#WIDrawerIcon').click();
     await expect(page.locator('#Worldbuilding')).not.toBeVisible();
-    return page.evaluate(async ({ name, book }) => {
+    await useInEveryChat(page, book);
+    return page.evaluate(async ({ name }) => {
         // @ts-ignore
         const context = stTest.context();
         const form = new FormData();
@@ -69,9 +70,8 @@ async function createCharacterAndBook(page, name, book, entries = { 0: LANTERN }
         form.set('first_mes', 'Welcome in.');
         const created = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!created.ok) throw new Error(`create failed: ${created.status}`);
-        await context.executeSlashCommandsWithOptions(`/world silent=true ${book}`);
         return created.text();
-    }, { name, book });
+    }, { name });
 }
 
 /**

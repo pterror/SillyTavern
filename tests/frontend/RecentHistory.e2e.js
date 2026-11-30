@@ -12,13 +12,13 @@ async function chatWithALineLeft(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore
-        const { executeSlashCommandsWithOptions: run } = stTest.context();
-        await run('/go Seraphina');
-        await run('/send hello');
-        await run('/sendas name=Seraphina reply one');
-        await run('/addswipe other one');
-        await run('/send more');
-        await run('/sendas name=Seraphina reply two');
+        const context = stTest.context();
+        await context.openCharacterChat('default_Seraphina.png');
+        await context.sendMessageAsUser('hello');
+        await context.sendAs({ name: 'Seraphina', text: 'reply one' });
+        await context.addSwipe(context.chat.length - 1, 'other one');
+        await context.sendMessageAsUser('more');
+        await context.sendAs({ name: 'Seraphina', text: 'reply two' });
     });
     await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('reply two');
     await page.evaluate(async () => {

@@ -8,7 +8,7 @@ test('marks only a message on its last swipe', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     const greeting = page.locator('#chat .mes[mesid="0"]');
     await expect(greeting).toHaveCount(1, { timeout: 10000 });
@@ -16,7 +16,7 @@ test('marks only a message on its last swipe', async ({ page }) => {
     const before = await page.evaluate(() => stTest.context().siblingsOf(stTest.context().chat[0]).count);
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().SlashCommandParser.commands['addswipe'].callback({ quiet: 'true' }, 'Another greeting.');
+        await stTest.context().addSwipe(0, 'Another greeting.');
     });
     // @ts-ignore
     await expect.poll(() => page.evaluate(() => stTest.context().siblingsOf(stTest.context().chat[0]))).toMatchObject({ index: 0, count: expect.any(Number) });

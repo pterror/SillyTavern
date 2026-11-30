@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openInfoTab, chatBox } from './frontent-test-utils.js';
+import { testSetup, openInfoTab, chatBox, createPersona } from './frontent-test-utils.js';
 import { openCharacter, startLlamaCpp, connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -33,13 +33,11 @@ function createCharacter(page, name, greetings) {
  * @param {string} name
  */
 async function usePersona(page, name) {
-    await page.evaluate(async (name) => {
-        // @ts-ignore
-        const commands = stTest.context().SlashCommandParser.commands;
-        const id = String(await commands['persona-create'].callback({ name, select: 'false' }));
+    const avatar = await createPersona(page, name);
+    await page.evaluate(async (avatar) => {
         const { setUserAvatar } = await import('/scripts/personas.js');
-        await setUserAvatar(id);
-    }, name);
+        await setUserAvatar(avatar);
+    }, avatar);
 }
 
 /**
@@ -134,7 +132,7 @@ test('keeps a typed macro in place in a message with \\r\\n line breaks', async 
     const written = 'One {{user}}.\r\nTwo {{char}}.\r\nThree.';
     await page.evaluate(async (written) => {
         // @ts-ignore
-        await stTest.context().SlashCommandParser.commands['send'].callback({}, written);
+        await stTest.context().sendMessageAsUser(written);
     }, written);
     const mes = page.locator('#chat .mes[mesid="1"]');
     const stored = () => page.evaluate(() => {

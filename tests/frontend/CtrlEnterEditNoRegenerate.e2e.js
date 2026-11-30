@@ -12,7 +12,7 @@ test('finishes a user message edit on Ctrl+Enter without regenerating', async ({
     await openCharacter(page, avatar);
     await page.evaluate(async (text) => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions(`/send ${text}`);
+        await stTest.context().sendMessageAsUser(text);
     }, 'Question');
     await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Question');
     // @ts-ignore

@@ -12,7 +12,7 @@ async function sendAudio(page, settings) {
         setViewState('power_user.media_autoplay', settings.autoplay);
         // @ts-ignore
         const ctx = stTest.context();
-        await ctx.SlashCommandParser.commands['send'].callback({}, `<audio controls autoplay src="/sounds/message.mp3"></audio> ${Date.now()}`);
+        await ctx.sendMessageAsUser(`<audio controls autoplay src="/sounds/message.mp3"></audio> ${Date.now()}`);
         return ctx.chat.length - 1;
     }, settings);
 }
@@ -21,7 +21,7 @@ test('starts message audio at the user\'s volume and paused unless allowed', asy
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
+        await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
 

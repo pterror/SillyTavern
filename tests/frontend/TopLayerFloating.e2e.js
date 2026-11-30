@@ -182,12 +182,6 @@ test.describe('top-layer floating elements', () => {
         await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
 
         await chatBox(page).click();
-        await page.keyboard.type('/sen');
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
-        await sweep('slash command suggestions');
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Control+A');
-        await page.keyboard.press('Backspace');
         await page.keyboard.type('Hi {{cha');
         await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
         await sweep('macro suggestions');

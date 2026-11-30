@@ -29,11 +29,8 @@ test('saves settings on a change but not on page load', async ({ page }) => {
 
 test('stores theme colors and settings when a theme is applied', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const run = (/** @type {string} */ command) => page.evaluate(async (command) => {
-        // @ts-ignore
-        await stTest.context().executeSlashCommandsWithOptions(command);
-    }, command);
-    await run('/theme Azure');
+    await page.locator('#user-settings-button .drawer-toggle').click();
+    await page.locator('#themes').selectOption('Azure');
     // @ts-ignore
     expect(await page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe('rgba(171, 198, 223, 1)');
     for (const key of ['theme', 'main_text_color', 'blur_strength']) await awaitPowerUserSettingStored(page, key);

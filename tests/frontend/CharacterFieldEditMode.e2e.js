@@ -275,7 +275,7 @@ async function addUserMessageWithReasoning(page) {
     const mesId = await page.evaluate(async () => {
         // @ts-ignore
         const ctx = stTest.context();
-        await ctx.SlashCommandParser.commands['send'].callback({}, 'a user message');
+        await ctx.sendMessageAsUser('a user message');
         return ctx.chat.length - 1;
     });
     await expect.poll(() => page.evaluate((mesId) => {

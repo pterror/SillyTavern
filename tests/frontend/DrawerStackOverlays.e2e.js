@@ -81,9 +81,9 @@ test.describe('stacked drawers', () => {
         await expectOccludes(page, '.view_picker_popover', '#right-nav-panel');
     });
 
-    test('cuts the chat under slash command suggestions', async ({ page }) => {
+    test('cuts the chat under chat box suggestions', async ({ page }) => {
         await chatBox(page).click();
-        await page.keyboard.type('/sen');
+        await page.keyboard.type('Hi {{cha');
         await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
         await expectOccludes(page, '#chat_box .cm-tooltip, #chat_box .cm-completionInfo', '#sheld');
     });
