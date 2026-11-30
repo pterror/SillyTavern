@@ -389,7 +389,6 @@
     "Non-markdown strings": "Nicht-Markdown-Strings",
     "Custom Stopping Strings": "Benutzerdefinierte Stoppzeichenfolgen",
     "JSON serialized array of strings": "JSON serialisierte Reihe von Zeichenfolgen",
-    "Replace Macro in Stop Strings": "Makro in benutzerdefinierten Stoppzeichenfolgen ersetzen",
     "Auto-Continue": "Automatisch fortsetzen",
     "Allow for Chat Completion APIs": "Erlaube Chat-Vervollständigungs-APIs",
     "Target length (tokens)": "Ziel-Länge (Tokens)",

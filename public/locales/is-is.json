@@ -387,7 +387,6 @@
     "Non-markdown strings": "Strengi sem ekki eru merktir með Markdown",
     "Custom Stopping Strings": "Eigin stopp-strengir",
     "JSON serialized array of strings": "JSON raðað fylki af strengjum",
-    "Replace Macro in Stop Strings": "Skiptu út í macro í sérsniðnum stoppa strengjum",
     "Auto-Continue": "Sjálfvirk Forná",
     "Allow for Chat Completion APIs": "Leyfa fyrir spjall Loka APIs",
     "Target length (tokens)": "Markaðarlengd (texti)",

@@ -389,7 +389,6 @@
     "Non-markdown strings": "Cadeias de caracteres não Markdown",
     "Custom Stopping Strings": "Cadeias de parada personalizadas",
     "JSON serialized array of strings": "Matriz de strings serializada em JSON",
-    "Replace Macro in Stop Strings": "Substituir Macro em Strings de Parada Personalizadas",
     "Auto-Continue": "Auto-Continuar",
     "Allow for Chat Completion APIs": "Permitir APIs de Completar Chat",
     "Target length (tokens)": "Comprimento alvo (tokens)",
