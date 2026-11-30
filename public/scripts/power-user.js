@@ -1844,7 +1844,7 @@ function toggleMDHotkeyIconDisplay() {
     if (markdownHotkeys()) {
         $('.mdhotkey_location').each(function () {
             $(this).parent().children('.mdhotkey_icon').remove();
-            $(this).parent().append('<i class="fa-brands fa-markdown mdhotkey_icon" title="Enable hotkeys for inserting markdown format characters in certain text input boxes. See \'/help hotkeys\'." data-i18n="[title]markdown_hotkeys_desc"></i>');
+            $(this).parent().append('<i class="fa-brands fa-markdown mdhotkey_icon" title="Enable hotkeys for inserting markdown format characters in certain text input boxes. Help lists them under Hotkeys." data-i18n="[title]Enable hotkeys for inserting markdown format characters in certain text input boxes. Help lists them under Hotkeys."></i>');
         });
     } else {
         $('.mdhotkey_icon').remove();

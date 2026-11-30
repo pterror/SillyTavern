@@ -138,7 +138,7 @@ test.describe('prompt text boxes', () => {
         await page.locator('.editor_maximize[data-for="persona_description"]').click();
         const expanded = page.locator('.expanded_editor');
         await expect(expanded.locator('.cm-content')).toBeVisible();
-        await page.getByRole('button', { name: 'Preview with macros substituted', exact: true }).click();
+        await page.getByRole('button', { name: 'Preview with names filled in', exact: true }).click();
         await expect(page.locator('dialog[open] pre')).toContainText('Hello User');
         await page.keyboard.press('Escape');
         await expect(page.locator('dialog[open] pre')).toHaveCount(0);
