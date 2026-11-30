@@ -20,7 +20,7 @@ import { readReasoningFormat, readReplyFinishSettings } from '../../reply-reason
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
-import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
+import { pageContextOf } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 export const router = express.Router();
@@ -109,7 +109,6 @@ export async function buildRawActionKoboldRequest(directories, {
         params: assembled.generate_data, prompt: assembled.combinedPrompt, anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
-        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
         itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),
         countText: tokenizer.countTokens,
     };
@@ -228,7 +227,6 @@ export const generateKobold = withGenerationStop(async function (request, respon
             if (!userNodeId) return;
             replyAnchorNodeId = userNodeId;
         }
-        await storeMacroVariables(response_generate, chat, nodeId, built.macroVariables, { withReply: !skipPersistence });
         const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
         if (!skipPersistence) {
             pendingAssistantPersist = {

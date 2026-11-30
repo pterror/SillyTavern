@@ -60,7 +60,6 @@ const CATEGORY_ICONS = Object.freeze({
     chat: 'fa-comments',
     time: 'fa-clock',
     random: 'fa-dice',
-    variable: 'fa-cube',
     state: 'fa-sliders',
     prompts: 'fa-scroll',
 });

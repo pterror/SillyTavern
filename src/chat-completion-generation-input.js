@@ -1,5 +1,5 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { apiTokenLimits, generationMacroContext, variablesBefore } from './macro-context.js';
+import { apiTokenLimits, generationMacroContext } from './macro-context.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
 import { resolveSpeakers } from './macro-scope.js';
@@ -242,7 +242,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const { chat: loadedChat, metadata: loadedChatMetadata, resolvedNodeId, ambiguous: chatResolutionAmbiguous } =
         await resolveChatHistory(chatContext, { nodeId });
     const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
-    const stateBefore = variablesBefore(chatMetadata, extensionSettings.variables?.global ?? {});
 
     const { name2, character, groupMembers: groupMemberNames, groupDisabledMembers } = await resolveSpeakers(directories, { avatar, groupId });
     const name1 = (username != null && username !== '') ? username : 'User';
@@ -263,7 +262,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     })));
 
     const generationContext = generationMacroContext({
-        powerUser, extensionSettings, mainApi: 'openai', type, pageContext,
+        powerUser, mainApi: 'openai', type, pageContext,
         ...apiTokenLimits({ oai_settings: oaiSettings }, 'openai'),
     });
     const fields = await getCharacterCardFields(directories, {
@@ -406,7 +405,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const resolved = {
         resolvedNodeId,
         chatResolutionAmbiguous: Boolean(chatResolutionAmbiguous),
-        variablesBefore: stateBefore,
 
         name2,
         charDescription: fields.description,

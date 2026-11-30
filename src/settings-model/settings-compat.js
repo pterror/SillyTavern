@@ -13,7 +13,7 @@ import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities
 import { profileToUpstream, profilesFromUpstream, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
-import { dataBankFromUpstream, dataBankToUpstream, globalVariablesFromUpstream, globalVariablesToUpstream } from './user-data.js';
+import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 
 const FAMILIES = Object.freeze({
     openai: { object: 'oai_settings', selected: 'preset_settings_openai' },
@@ -40,7 +40,7 @@ export function isAppDefault(value) {
 }
 
 export const DEAD_PATHS = Object.freeze([
-    'selected_button', 'extension_settings.note.wiAddition', 'extension_settings.quickReply', 'extension_settings.quickReplyV2',
+    'selected_button', 'extension_settings.note.wiAddition', 'extension_settings.quickReply', 'extension_settings.quickReplyV2', 'extension_settings.variables',
     'power_user.auto_sort_tags', 'power_user.charGalleryView', 'power_user.guidance_scale', 'power_user.import_card_tags',
     'power_user.negative_prompt', 'power_user.stscript.autocomplete_style', 'power_user.stscript.parser', 'power_user.world_import_dialog',
     'power_user.instruct.derived', 'power_user.instruct.separator_sequence', 'power_user.instruct.system_prompt',
@@ -371,14 +371,6 @@ export function importUpstream(upstream, { bundles, newKey }) {
         warnings.push(...presets.warnings);
         delete ext.regex_presets;
     }
-    if (ext.variables && typeof ext.variables === 'object') {
-        const variables = globalVariablesFromUpstream(ext.variables.global);
-        entities.push(...variables);
-        const rest = { ...ext.variables };
-        delete rest.global;
-        if (Object.keys(rest).length) user.overrides['ext:variables'] = rest;
-        delete ext.variables;
-    }
     if (ext.attachments || ext.character_attachments || ext.disabled_attachments) {
         const bank = dataBankFromUpstream(ext);
         entities.push(...bank.files);
@@ -529,11 +521,11 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     }
 
     for (const path of new Set(stating.flatMap(place => Object.keys(place.overrides ?? {})))) {
-        if (path.includes('/') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
-        const value = resolved(path, path.startsWith('ext:') ? undefined : path);
+        // Stores may still hold `ext:variables`, the retired global variables' other settings.
+        if (path.includes('/') || path.startsWith('ext:') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
+        const value = resolved(path, path);
         if (value === undefined) continue;
-        if (path === 'ext:variables') settings.extension_settings.variables = structuredClone(value);
-        else if (!path.startsWith('ext:')) put(settings, path, structuredClone(value));
+        put(settings, path, structuredClone(value));
     }
 
     const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
@@ -562,7 +554,6 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     if (persona.username !== undefined) settings.username = persona.username;
     if (statements.regexScripts) settings.extension_settings.regex = regexScriptsToUpstream(statements.regexScripts.map(key => entities.find(e => e.key === key)));
     if (statements.regexPresets) settings.extension_settings.regex_presets = regexPresetsToUpstream(statements.regexPresets.map(key => entities.find(e => e.key === key)), statements.regexPreset);
-    settings.extension_settings.variables = { ...settings.extension_settings.variables, global: globalVariablesToUpstream(byType(TYPE.globalVariable)) };
     if (statements.dataBank) Object.assign(settings.extension_settings, dataBankToUpstream(byType(TYPE.dataBankFile), statements.dataBank));
     const biasLists = byType(TYPE.biasList);
     if (biasLists.length) settings.oai_settings.bias_presets = Object.fromEntries(biasLists.map(list => [list.key, biasListToUpstream(list)]));
@@ -582,7 +573,7 @@ const CATALOG_PATHS = Object.freeze([
     'proxies', 'selected_proxy', 'power_user.servers', 'power_user.model_templates_mappings', 'power_user.personas',
     'power_user.persona_descriptions', 'power_user.persona_data', 'power_user.default_persona', 'user_avatar', 'username',
     'oai_settings.bias_presets', 'extension_settings.connectionManager', 'extension_settings.regex',
-    'extension_settings.regex_presets', 'extension_settings.variables', 'extension_settings.attachments',
+    'extension_settings.regex_presets', 'extension_settings.attachments',
     'extension_settings.character_attachments', 'extension_settings.disabled_attachments',
 ]);
 

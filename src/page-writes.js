@@ -23,7 +23,6 @@ function authorshipExtra(message) {
  * @property {string} ref
  * @property {Record<string, unknown>} [set]
  * @property {string[]} [unset]
- * @property {{ set?: Record<string, unknown>, unset?: string[] }} [variables]
  */
 
 /**
@@ -67,7 +66,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
             const metadata = body?.page_metadata && typeof body.page_metadata === 'object' ? body.page_metadata : null;
             const writer = (await chat.writer?.()) ?? null;
             const messages = await Promise.all(contents.map(content => authoredContent(null, content, writer)));
-            chat.pendingFirstMessage = { refs: firstMessage.refs, messages, variables: null, metadata, record: stored => recordStored(response, stored) };
+            chat.pendingFirstMessage = { refs: firstMessage.refs, messages, metadata, record: stored => recordStored(response, stored) };
             nodeId = null;
         } else {
             const made = await store.chats.appendMessages({
@@ -101,9 +100,8 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
         const at = typeof nodeId === 'string' && nodeId !== '' ? nodeId : null;
         const set = metadata.set && typeof metadata.set === 'object' && !Array.isArray(metadata.set) ? metadata.set : {};
         const unset = Array.isArray(metadata.unset) ? metadata.unset : [];
-        const variables = metadata.variables && typeof metadata.variables === 'object' && !Array.isArray(metadata.variables) ? metadata.variables : undefined;
         const actor = session.actor();
-        const merged = await store.chats.mergeMetadata({ tree, at, set, unset, variables, actor });
+        const merged = await store.chats.mergeMetadata({ tree, at, set, unset, actor });
         if (!merged.ok) {
             const chatState = await store.chats.stateAt({ tree, at, session: actor.session });
             const state = chatState !== null && 'state' in chatState ? chatState.state : undefined;

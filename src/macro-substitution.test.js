@@ -90,22 +90,6 @@ assert.equal(substituteParams('{{firstDisplayedMessageId}}', { firstDisplayedMes
 assert.equal(substituteParams('{{input}}', { currentInput: 'draft text' }), 'draft text');
 
 {
-    const chatMetadata = { variables: {} };
-    substituteParams('{{setvar::score::10}}', { chatMetadata });
-    assert.equal(chatMetadata.variables.score, '10');
-    assert.equal(substituteParams('{{getvar::score}}', { chatMetadata }), '10');
-    substituteParams('{{incvar::score}}', { chatMetadata });
-    assert.equal(substituteParams('{{getvar::score}}', { chatMetadata }), '11');
-    substituteParams('{{decvar::score}}', { chatMetadata });
-    assert.equal(substituteParams('{{getvar::score}}', { chatMetadata }), '10');
-
-    const globalVariables = {};
-    substituteParams('{{setglobalvar::flag::yes}}', { globalVariables });
-    assert.equal(globalVariables.flag, 'yes');
-    assert.equal(substituteParams('{{getglobalvar::flag}}', { globalVariables }), 'yes');
-}
-
-{
     const bannedWordsSink = [];
     assert.equal(substituteParams('before {{banned "badword"}} after', { bannedWordsSink }), 'before  after');
     assert.deepEqual(bannedWordsSink, ['badword']);

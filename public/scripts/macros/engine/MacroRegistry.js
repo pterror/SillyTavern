@@ -29,8 +29,6 @@ export const MacroCategory = Object.freeze({
     CHAT: 'chat',
     /** Date, time, and duration macros */
     TIME: 'time',
-    /** Local and global variable operations */
-    VARIABLE: 'variable',
     /** Prompt templates for text completion (instruct sequences, system prompts, author's notes, context templates) */
     PROMPTS: 'prompts',
     /** Runtime application state (model, API, lastGenerationType, isMobile) */

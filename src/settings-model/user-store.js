@@ -12,7 +12,7 @@ import { CHOICE, SELECTION_FIELD, chooseRecord, readChoices, selectionOf } from 
 
 const CATALOG_TYPES = Object.freeze([
     TYPE.connection, TYPE.connectionProfile, TYPE.proxy, TYPE.persona, TYPE.serverHistory, TYPE.modelTemplateBinding,
-    TYPE.regexScript, TYPE.regexPreset, TYPE.globalVariable, TYPE.dataBankFile, TYPE.biasList,
+    TYPE.regexScript, TYPE.regexPreset, TYPE.dataBankFile, TYPE.biasList,
 ]);
 
 const PAGE = 500;

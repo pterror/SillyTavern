@@ -184,32 +184,30 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         });
         assert.deepEqual(withoutLast(asOldStore(normalized(atFirst.messages, newNames), edit, 'at the first reply')), withoutLast(normalized(withBranchesOfLabels(oldAtFirst.messages), oldNames)));
 
-        await chats.mergeMetadata({ tree: t, at: new1.node_ids[1], set: { note_prompt: 'A', variables: { hp: 3 } }, unset: [], actor });
-        await chats.mergeMetadata({ tree: t, at: nb, set: { note_prompt: 'B', variables: { hp: 2, mp: 1 } }, unset: [], actor });
-        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { note_prompt: 'B', variables: { hp: 2, mp: 1 } });
-        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([new1.node_ids[1]]))[0]), { note_prompt: 'A', variables: { hp: 3 } });
-        await chats.mergeMetadata({ tree: t, at: nb, set: {}, unset: ['note_prompt', 'variables'], actor });
+        await chats.mergeMetadata({ tree: t, at: new1.node_ids[1], set: { note_prompt: 'A', hp: 3 }, unset: [], actor });
+        await chats.mergeMetadata({ tree: t, at: nb, set: { note_prompt: 'B', hp: 2, mp: 1 }, unset: [], actor });
+        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { note_prompt: 'B', hp: 2, mp: 1 });
+        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([new1.node_ids[1]]))[0]), { note_prompt: 'A', hp: 3 });
+        await chats.mergeMetadata({ tree: t, at: nb, set: {}, unset: ['note_prompt', 'hp', 'mp'], actor });
         assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), {});
-        await chats.mergeMetadata({ tree: t, at: nb, set: { variables: {} }, unset: [], actor });
-        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { variables: {} });
 
-        await chats.mergeMetadata({ tree: t, at: ng, set: { scene: 'inn' }, unset: [], variables: { set: { hp: 10 } }, actor });
+        await chats.mergeMetadata({ tree: t, at: ng, set: { scene: 'inn', hp: 10 }, unset: [], actor });
         const head = await store.chatQuery('nextIds', {});
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { scene: 'inn', integrity: 'x' }, unset: [], actor, author: AUTHOR.script });
         assert.deepEqual(await store.chatQuery('nextIds', {}), head, 'a key left as it is, and a derived key, record nothing');
-        await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: {}, unset: [], variables: { set: { hp: 9 } }, actor, author: AUTHOR.script });
+        await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { hp: 9 }, unset: [], actor, author: AUTHOR.script });
         const chatState = await chats.stateAt({ tree: t, at: new1.node_ids[0] });
-        assert.deepEqual(chatState.state, { variables: { hp: 9 }, scene: 'inn' });
+        assert.deepEqual(chatState.state, { scene: 'inn', hp: 9 });
         assert.deepEqual(await chats.stateAt({ tree: t, at: new1.node_ids[0], ifHash: chatState.hash }), { unchanged: true });
-        assert.deepEqual((await chats.stateAt({ tree: t, at: ng })).state, { variables: { hp: 10 }, scene: 'inn' });
+        assert.deepEqual((await chats.stateAt({ tree: t, at: ng })).state, { scene: 'inn', hp: 10 });
         assert.deepEqual(await chats.mergeMetadata({ tree: t, at: 'no such message', set: {}, unset: [], actor }), { ok: false, reason: 'unknown chat' });
-        await chats.mergeMetadata({ tree: t, at: ng, set: {}, unset: ['scene'], variables: { unset: ['hp'] }, actor });
-        await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: {}, unset: [], variables: { unset: ['hp'] }, actor });
+        await chats.mergeMetadata({ tree: t, at: ng, set: {}, unset: ['scene', 'hp'], actor });
+        await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: {}, unset: ['hp'], actor });
 
         assert.equal((await chats.load({ tree: t, at: nb, session: actor.session })).metadata.integrity, actor.session);
         const history = async () => store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 });
         await chats.mergeMetadata({ tree: t, at: nb, set: { integrity: 'other', main_chat: 'x' }, unset: ['integrity'], actor });
-        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { variables: {} });
+        assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), {});
 
         const [inTree] = (await chats.sessionsInTree({ tree: t, limit: 10 })).rows;
         const where = (await chats.pointer(actor.session)).at;

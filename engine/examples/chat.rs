@@ -313,7 +313,7 @@ fn actions(s: &Store, l: &mut Load, trees: u64, dev: &str) {
         }),
     ));
     rows.push((
-        "state change (a variable)",
+        "state change",
         isolated(s, dev, n, |i| {
             vec![rec(
                 "stateChange",
@@ -321,7 +321,7 @@ fn actions(s: &Store, l: &mut Load, trees: u64, dev: &str) {
                     Value::Id(1 + i),
                     Value::Sel(1, l.ends[(i % trees) as usize]),
                     Value::Time(1_900_000_000_000 + i as i64),
-                    Value::UInt(8),
+                    Value::UInt(0),
                     Value::Absent,
                     Value::Absent,
                     Value::Field(st_engine::log::format::FieldRef::Key(b"hp".to_vec())),

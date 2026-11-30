@@ -167,7 +167,7 @@ function _stampAssistantNodeId(nodeId) {
 /** @param {import('./state-sync.js').MetadataChanges|null|undefined} changes */
 function _noteReplyChangesStored(changes) {
     chat_metadata.tainted = true;
-    const stored = changes ?? { set: {}, unset: [], variables: { set: {}, unset: [] } };
+    const stored = changes ?? { set: {}, unset: [] };
     noteMetadataChangesStored({ ...stored, set: { ...stored.set, tainted: true } });
 }
 
@@ -384,7 +384,7 @@ async function settlePendingSends(pendingSends) {
  * @property {{ refs: string[], messages: object[] }} [first_message]
  * @property {{ refs: string[], messages: object[] }} [page_messages]
  * @property {{ ref: string } & import('./state-sync.js').MetadataChanges} [page_metadata]
- * @property {{ key: string, variable?: true, value?: unknown }[]} [reply_changes]
+ * @property {{ key: string, value?: unknown }[]} [reply_changes]
  */
 
 /**
@@ -476,7 +476,7 @@ function rawActionWritesFor(type, lastMessage, lastMessageIndex, atStart) {
     const changes = repliless ? now : atStart;
     if (changes || writes.first_message) {
         const ref = uuidv4();
-        const sent = changes ?? { set: {}, unset: [], variables: { set: {}, unset: [] } };
+        const sent = changes ?? { set: {}, unset: [] };
         noteMetadataSent(ref, sent);
         writes.page_metadata = { ref, ...sent };
     }

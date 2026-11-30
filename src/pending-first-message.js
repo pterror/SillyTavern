@@ -9,35 +9,19 @@ const AS_AUTHORED = { origin: 'upstream' };
  * @typedef {object} PendingFirstMessage
  * @property {string[]} refs
  * @property {Record<string, any>[]} messages
- * @property {{ set?: Record<string, unknown>, unset?: string[] } | null} variables the chat variables the prompt's macros changed, stored on the opening
- * @property {{ ref: string, set?: Record<string, unknown>, unset?: string[], variables?: { set?: Record<string, unknown>, unset?: string[] } } | null} [metadata] the page's chat metadata for the opening
+ * @property {{ ref: string, set?: Record<string, unknown>, unset?: string[] } | null} [metadata] the page's chat metadata for the opening
  * @property {(stored: Record<string, unknown>) => void} record
  */
 
 /**
- * @param {{ set?: Record<string, unknown>, unset?: string[] } | null} variables
- * @param {Map<string, string>} state
+ * @param {{ set?: Record<string, unknown>, unset?: string[] } | null} metadata
  * @returns {import('./chat-engine.js').StateOp[]}
  */
-function variableOps(variables, state) {
-    if (!variables) return [];
-    const set = Object.entries(variables.set ?? {}).filter(([, v]) => v !== undefined);
-    const ops = set.map(([key, value]) => ({ key, variable: true, value }));
-    for (const key of variables.unset ?? []) ops.push({ key, variable: true, value: undefined });
-    if (set.length > 0 && !state.has('k\u0000variables')) ops.unshift({ key: 'variables', value: {} });
-    return ops;
-}
-
-/**
- * @param {{ set?: Record<string, unknown>, unset?: string[], variables?: { set?: Record<string, unknown>, unset?: string[] } } | null} metadata
- * @param {Map<string, string>} state
- * @returns {import('./chat-engine.js').StateOp[]}
- */
-function metadataOps(metadata, state) {
+function metadataOps(metadata) {
     if (!metadata) return [];
     const ops = Object.entries(metadata.set ?? {}).filter(([, v]) => v !== undefined).map(([key, value]) => ({ key, value }));
     for (const key of metadata.unset ?? []) ops.push({ key, value: undefined });
-    return [...ops, ...variableOps(metadata.variables ?? null, state)];
+    return ops;
 }
 
 /**
@@ -63,8 +47,7 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
         ? await authoredContent(await authoredContent(null, /** @type {Record<string, any>} */ (pending.messages.at(-1)), person), storedForm(replaced), writer)
         : null;
     const firstMessageContents = continued ? [...pending.messages.slice(0, -1), continued] : pending.messages;
-    const state = await store.chats.stateMap(tree, null);
-    const firstMessageChanges = firstMessageContents.map((_, i) => (i === firstMessageContents.length - 1 ? [...metadataOps(pending.metadata ?? null, state), ...variableOps(pending.variables, state)] : null));
+    const firstMessageChanges = firstMessageContents.map((_, i) => (i === firstMessageContents.length - 1 ? metadataOps(pending.metadata ?? null) : null));
     const made = await store.chats.appendMessages({
         tree, treeSpeaker, after: null,
         contents: [...firstMessageContents, ...contents],
@@ -79,7 +62,6 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
     const firstMessageIds = made.node_ids.slice(0, firstMessageContents.length);
     chat.openedAt = firstMessageIds[firstMessageIds.length - 1];
     for (const [i, id] of firstMessageIds.entries()) pending.record({ ref: pending.refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
-    if (pending.variables) pending.record({ ref: 'macro-variables', node_id: firstMessageIds[firstMessageIds.length - 1], variables: pending.variables });
     if (pending.metadata) pending.record({ ref: pending.metadata.ref, node_id: firstMessageIds[firstMessageIds.length - 1], integrity: session.actor().session });
     const owner = chat.groupId === null ? { avatar: chat.avatar } : { groupId: chat.groupId };
     const p = { store, tree, actor: session.reader(), owner };

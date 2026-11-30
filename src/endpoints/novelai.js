@@ -20,7 +20,7 @@ import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning
 import { setSessionHeaders, chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
-import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../macro-context.js';
+import { pageContextOf } from '../macro-context.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
@@ -252,7 +252,6 @@ export async function buildRawActionNovelRequest(directories, {
         anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
-        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
         itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),
         countText: tokenizer.countTokens,
     };
@@ -359,7 +358,6 @@ export const generateNovel = withGenerationStop(async function (req, res) {
             if (!userNodeId) return;
             replyAnchorNodeId = userNodeId;
         }
-        await storeMacroVariables(res, chat, nodeId, built.macroVariables, { withReply: !skipPersistence });
         const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
         if (!skipPersistence) {
             pendingAssistantPersist = {

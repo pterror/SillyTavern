@@ -635,7 +635,6 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreErro
             .into_iter()
             .map(|e| {
                 Js::Obj(vec![
-                    ("variable", Js::Bool(e.variable)),
                     ("field", field_js(&e.key)),
                     ("json", Js::Text(e.json)),
                 ])
@@ -791,12 +790,13 @@ pub fn subtree_drops(
         .map(|(c, _)| (c, None))
         .chain(changes.into_iter().map(|(c, m)| (c, Some(m))))
     {
-        let (key, variable) = change_key(view, c)?;
+        let Some(key) = change_key(view, c)? else {
+            continue;
+        };
         cs.push(Js::Obj(vec![
             ("id", Js::Big(c)),
             ("message", m.map_or(Js::Null, Js::Big)),
             ("key", key),
-            ("variable", Js::Bool(variable)),
         ]));
     }
     Ok(Js::Obj(vec![
@@ -823,8 +823,7 @@ pub fn produced(view: &View, ms: &[u64]) -> Result<Js, StoreError> {
                 let l = state::change_loc(view, c)?
                     .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
                 let (r, _) = view.record(l.pos)?;
-                let author = super::kinds::id(&r, 3);
-                if author & state::PRODUCED == 0 {
+                if super::kinds::id(&r, 3) & state::PRODUCED == 0 || state::is_variable(&r) {
                     continue;
                 }
                 cs.push(Js::Obj(vec![
@@ -835,7 +834,6 @@ pub fn produced(view: &View, ms: &[u64]) -> Result<Js, StoreError> {
                             _ => unreachable!("checked by Record::new"),
                         },
                     ),
-                    ("variable", Js::Bool(author & state::VARIABLE != 0)),
                     (
                         "value",
                         match &r.values[7] {
@@ -851,15 +849,18 @@ pub fn produced(view: &View, ms: &[u64]) -> Result<Js, StoreError> {
     Ok(Js::Arr(out))
 }
 
-fn change_key(view: &View, c: u64) -> Result<(Js, bool), StoreError> {
+/// The key change `c` sets; none for a chat variable's
+fn change_key(view: &View, c: u64) -> Result<Option<Js>, StoreError> {
     let l = state::change_loc(view, c)?
         .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
     let (r, _) = view.record(l.pos)?;
-    let key = match &r.values[6] {
+    if state::is_variable(&r) {
+        return Ok(None);
+    }
+    Ok(Some(match &r.values[6] {
         Value::Field(f) => field_js(f),
         _ => unreachable!("checked by Record::new"),
-    };
-    Ok((key, super::kinds::id(&r, 3) & state::VARIABLE != 0))
+    }))
 }
 
 pub fn active_changes(view: &View, m: u64) -> Result<Js, StoreError> {
@@ -871,6 +872,9 @@ pub fn active_changes(view: &View, m: u64) -> Result<Js, StoreError> {
         let l = state::change_loc(view, c)?
             .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
         let (r, _) = view.record(l.pos)?;
+        if state::is_variable(&r) {
+            continue;
+        }
         let text = |i: usize| match &r.values[i] {
             Value::Text(t) => Js::Text(t.clone()),
             _ => Js::Null,

@@ -86,7 +86,7 @@ import { getCookieSecret } from '../../users.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
 import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
-import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
+import { pageContextOf } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
@@ -2595,7 +2595,6 @@ export async function buildRawActionChatCompletionRequest(directories, {
         params: generate_data, prompt: messages, promptManagerParts, settings, anchorNodeId, anchorContent, name1: orchestratorInput.macroContext.name1, name2: orchestratorInput.name2, enabledClientToolNames, enabledStealthClientToolNames, warnings, tokenCountRows, itemize,
         countText: (/** @type {string} */ text) => orchestratorInput.tokenHandler.countTokenAsyncFn([{ content: text }]),
         activations: orchestratorInput.activations,
-        macroVariables: macroVariableChanges(orchestratorInput.macroContext.chatMetadata, orchestratorInput.macroContext.globalVariables, orchestratorInput.variablesBefore),
     };
 }
 
@@ -3173,7 +3172,6 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 if (!userNodeId) return;
                 replyAnchorNodeId = userNodeId;
             }
-            await storeMacroVariables(response, chat, nodeId, built.macroVariables, { withReply: !skipPersistence });
 
             const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
             if (!skipPersistence) {

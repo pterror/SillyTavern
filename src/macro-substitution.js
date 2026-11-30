@@ -6,7 +6,6 @@ import seedrandom from 'seedrandom';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { initMacroEngine, registerBuiltinMacros } from '../public/scripts/macros/macro-engine-init.js';
 import { MacroEngine } from '../public/scripts/macros/engine/MacroEngine.js';
-import { createVariableScope } from '../public/scripts/variable-store.js';
 import { parseTimestamp } from './timestamps.js';
 
 /**
@@ -50,7 +49,6 @@ import { parseTimestamp } from './timestamps.js';
  * @property {CharacterCardFields} [characterCard]
  * @property {ChatMessage[]} [chat]
  * @property {object} [chatMetadata]
- * @property {object} [globalVariables]
  * @property {string} [currentInput]
  * @property {number|null} [firstDisplayedMessageId]
  * @property {string[]} [bannedWordsSink]
@@ -105,8 +103,6 @@ function groupValue({ name1 = '', name2 = '', group, groupMembers, groupDisabled
 export function buildEnv(content, context) {
     const { name1 = '', name2 = '', original, model = '', replaceCharacterCard = true, characterCard = {}, dynamicMacros, postProcessFn } = context;
     const chatMetadata = /** @type {Record<string, any> | undefined} */ (context.chatMetadata);
-    const localVariables = chatMetadata ?? {};
-    const globalVariables = /** @type {Record<string, any>} */ (context.globalVariables ?? {});
 
     /** @type {import('../public/scripts/macros/engine/MacroEnv.types.js').MacroEnvCharacter} */
     const character = replaceCharacterCard ? {
@@ -151,10 +147,6 @@ export function buildEnv(content, context) {
         state: {
             chat: context.chat,
             chatMetadata,
-            variables: {
-                local: createVariableScope(() => (localVariables.variables ??= {})),
-                global: createVariableScope(() => globalVariables),
-            },
             input: context.currentInput,
             firstDisplayedMessageId: context.firstDisplayedMessageId,
             maxPromptTokens: context.maxPromptTokens,

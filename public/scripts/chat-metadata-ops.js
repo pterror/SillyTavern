@@ -34,7 +34,7 @@ async function postForOpenChat(path, body) {
  */
 function takeStored(owner, key, value) {
     if (value === undefined || JSON.stringify(currentChatOwner()) !== JSON.stringify(owner)) return;
-    const changes = { set: { [key]: value }, unset: [], variables: { set: {}, unset: [] } };
+    const changes = { set: { [key]: value }, unset: [] };
     applyChanges(chat_metadata, changes);
     noteMetadataChangesStored(changes);
 }

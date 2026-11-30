@@ -15,7 +15,7 @@ export const MACRO_COLOR_SCHEMES = Object.freeze(['spread', 'analogous', 'comple
 /** @type {MacroColors} */
 export const DEFAULT_MACRO_COLORS = Object.freeze({ scheme: 'spread', seed: 250, chroma: 0.14, overrides: Object.freeze({}) });
 
-export const MACRO_CATEGORY_ORDER = Object.freeze(['names', 'character', 'chat', 'time', 'random', 'variable', 'state', 'prompts', 'utility', 'misc', 'uncategorized']);
+export const MACRO_CATEGORY_ORDER = Object.freeze(['names', 'character', 'chat', 'time', 'random', 'state', 'prompts', 'utility', 'misc', 'uncategorized']);
 
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
 const ARC = 60;

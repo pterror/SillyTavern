@@ -165,7 +165,6 @@ import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIR
 
 import { extension_settings } from './scripts/extension-settings.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
-import { initVariables } from './scripts/variables.js';
 import {
     loadTagsFromServer,
     reindexTagAssignments,
@@ -1227,7 +1226,6 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
 
 //MARK: firstLoadInit
 async function firstLoadInit() {
-    initVariables();
     observeSessionHeaders();
     try {
         const tokenResponse = await fetch('/csrf-token');

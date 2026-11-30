@@ -101,7 +101,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const preview = await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, preview: true });
         const drops = {
             bookmarks: [{ id: String(/** @type {any} */ (pinned).bookmark), name: 'Pinned', node_id: id.b1 }],
-            changes: [{ id: change, key: 'scene', variable: false, node_id: id.b1 }],
+            changes: [{ id: change, key: 'scene', node_id: id.b1 }],
         };
         assert.deepEqual(preview, { ok: true, preview: true, drops });
         assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a }), { ok: false, reason: 'confirm', drops });
@@ -121,7 +121,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send('g', ['u1', 'b1', 'u2', 'b2', 'u3']);
         await chats.goTo({ tree: t, node_id: id.b2, actor: b });
         await send('b2', ['u3x'], b);
-        await chats.mergeMetadata({ tree: t, at: id.b2, set: { mood: 'calm' }, unset: [], variables: { set: { hp: 5 } }, actor: a });
+        await chats.mergeMetadata({ tree: t, at: id.b2, set: { mood: 'calm', hp: 5 }, unset: [], actor: a });
         await chats.mergeMetadata({ tree: t, at: id.b2, set: {}, unset: ['mood'], actor: a });
         const stateBefore = (await chats.stateAt({ tree: t, at: id.u3 }))?.state;
 

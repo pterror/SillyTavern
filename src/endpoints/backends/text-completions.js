@@ -36,7 +36,7 @@ import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinish
 import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
-import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
+import { pageContextOf } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 export const router = express.Router();
@@ -483,7 +483,6 @@ export async function buildRawActionTextCompletionRequest(directories, {
     return {
         params: assembled.generate_data, prompt: assembled.combinedPrompt, backend, anchorNodeId, anchorContent, activations: assembled.activations, tokenizerIdentity: tokenizer.identity,
         stream: Boolean(textgenSettings.streaming) && type !== 'quiet',
-        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
         model: backend.model
             ?? (llamaCppProps.props ? llamaCppPropsModelName(llamaCppProps.props) : undefined)
             ?? lookupBackendModel({ api: 'textgenerationwebui', type: backend.type, url: backend.serverUrl, directories }),
@@ -613,7 +612,6 @@ export const generateTextCompletion = withGenerationStop(async function (request
                 if (!userNodeId) return;
                 replyAnchorNodeId = userNodeId;
             }
-            await storeMacroVariables(response, chat, nodeId, built.macroVariables, { withReply: !skipPersistence });
 
             const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
             if (!skipPersistence) {

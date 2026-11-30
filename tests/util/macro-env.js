@@ -1,32 +1,22 @@
 import { afterEach, beforeEach, jest } from '@jest/globals';
 import { format } from 'node:util';
 import { buildEnv } from '../../src/macro-substitution.js';
-import { createVariableScope } from '../../public/scripts/variable-store.js';
 
 /**
- * The chat a test's macros run in: its metadata (local variables, the chat id hash pick seeds from) and the global
- * variables, fresh for each test.
+ * The chat a test's macros run in: its metadata (the chat id hash pick seeds from), fresh for each test.
  */
 export const macroState = {
     /** @type {Record<string, any>} */
     chatMetadata: {},
-    /** @type {Record<string, any>} */
-    globalVariables: {},
 };
 
 beforeEach(() => {
     macroState.chatMetadata = {};
-    macroState.globalVariables = {};
     for (const level of /** @type {const} */ (['log', 'debug', 'info', 'warn', 'error'])) {
         jest.spyOn(console, level).mockImplementation(() => {});
     }
 });
 afterEach(() => jest.restoreAllMocks());
-
-export const variables = {
-    local: createVariableScope(() => (macroState.chatMetadata.variables ??= {})),
-    global: createVariableScope(() => macroState.globalVariables),
-};
 
 /**
  * @typedef {object} RawEnv
@@ -54,7 +44,6 @@ export function buildFromRawEnv(raw) {
         dynamicMacros: raw.dynamicMacros ?? undefined,
         postProcessFn: raw.postProcessFn,
         chatMetadata: macroState.chatMetadata,
-        globalVariables: macroState.globalVariables,
     });
 }
 

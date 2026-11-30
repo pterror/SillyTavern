@@ -861,29 +861,17 @@ test.describe('character field edit mode', () => {
         for (const id of ['description_textarea']) {
             test(`${id}: substitutes only safe macros in the preview`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
-                const key = 'pvkey';
-                const text = `{{setvar::${key}::set}}{{incvar::${key}n}}[{{char}}] {{random::aa::bb}} {{reverse::{{random::cc::dd}}}}`;
+                const text = '{{roll::d6}}{{pick::x::y}}[{{char}}] {{random::aa::bb}} {{reverse::{{random::cc::dd}}}}';
                 await withCharacter(page, field, text, async (_avatar, name) => {
                     await openInfoTab(page, field.tab);
                     const preview = fieldLocators(page, field.id).preview;
                     await expect(preview.locator('.macro-pill-mention')).toHaveText(name);
                     expect(await preview.locator('.macro-pill-later').evaluateAll(els => els.map(el => el.getAttribute('data-macro-source')))).toEqual([
-                        `{{setvar::${key}::set}}`,
-                        `{{incvar::${key}n}}`,
+                        '{{roll::d6}}',
+                        '{{pick::x::y}}',
                         '{{random::aa::bb}}',
                         '{{reverse::{{random::cc::dd}}}}',
                     ]);
-                    for (let i = 0; i < 3; i++) {
-                        await enterEdit(page, field);
-                        await fieldLocators(page, field.id).cancel.click();
-                        await expectPreviewMode(page, field);
-                    }
-                    const vars = await page.evaluate((k) => {
-                        // @ts-ignore
-                        const ctx = stTest.context();
-                        return [Boolean(ctx.variables.local.has(k)), Boolean(ctx.variables.local.has(`${k}n`))];
-                    }, key);
-                    expect(vars).toEqual([false, false]);
                 });
             });
         }

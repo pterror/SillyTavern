@@ -17,7 +17,6 @@ export function installTestContext() {
         const appSelection = await import('/scripts/app-selection-state.js');
         const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
-        const variables = await import('/scripts/variables.js');
         const events = await import('/scripts/events.js');
         const chatCompletion = await import('/scripts/chat-completion-settings.js');
         const textgen = await import('/scripts/textgen-settings.js');
@@ -51,7 +50,6 @@ export function installTestContext() {
             selectCharacterById: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar),
             openCharacterChat: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar, { switchMenu: false }),
             openLineEnd: script.openLineEnd,
-            variables: { local: variables.localVariables, global: variables.globalVariables },
             eventSource: events.eventSource,
             eventTypes: events.event_types,
             chatCompletionSettings: chatCompletion.oai_settings,

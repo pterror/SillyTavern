@@ -17,9 +17,6 @@ async function openWithDescription(page, description, notes = '') {
     const avatar = await page.evaluate(async ({ description, notes }) => {
         // @ts-ignore
         const context = stTest.context();
-        context.variables.global.set('mood', 'sunny');
-        const { saveSettings } = await import('/script.js');
-        await saveSettings();
         const form = new FormData();
         form.set('ch_name', 'Macro values');
         form.set('first_mes', 'Hello.');
@@ -32,8 +29,8 @@ async function openWithDescription(page, description, notes = '') {
 }
 
 test('previews server-filled macro values and leaves send-time macros as written', async ({ page }) => {
-    const valuesFetch = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('getglobalvar'));
-    await openWithDescription(page, 'Feeling {{getglobalvar::mood}}, rolled {{roll::d6}}.');
+    const valuesFetch = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('reverse'));
+    await openWithDescription(page, 'Feeling {{reverse::ynnus}}, rolled {{roll::d6}}.');
     await valuesFetch;
     const preview = page.locator('.field_preview[data-for="description_textarea"]');
     await expect(preview).toContainText('Feeling sunny, rolled');
@@ -41,13 +38,13 @@ test('previews server-filled macro values and leaves send-time macros as written
 });
 
 test('colors a rendered macro value like its editor pill', async ({ page }) => {
-    await openWithDescription(page, 'Feeling {{getglobalvar::mood}}.');
-    const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="getglobalvar"]');
+    await openWithDescription(page, 'Feeling {{reverse::ynnus}}.');
+    const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="reverse"]');
     await expect(value).toHaveCount(1);
     const colors = await value.evaluate((element) => {
         const pill = document.createElement('span');
         pill.className = 'macro-pill';
-        pill.setAttribute('data-macro-name', 'getglobalvar');
+        pill.setAttribute('data-macro-name', 'reverse');
         element.parentElement.append(pill);
         const result = { value: getComputedStyle(element).color, pill: getComputedStyle(pill).color, text: getComputedStyle(element.parentElement).color };
         pill.remove();
@@ -58,7 +55,7 @@ test('colors a rendered macro value like its editor pill', async ({ page }) => {
 });
 
 test('shows a character mention\'s creator notes with macros and markdown rendered', async ({ page }) => {
-    await openWithDescription(page, 'I am **{{char}}**, not shown on the card.', 'I am **{{char}}**, feeling {{getglobalvar::mood}}. ![x](/img/ai4.png)');
+    await openWithDescription(page, 'I am **{{char}}**, not shown on the card.', 'I am **{{char}}**, feeling {{reverse::ynnus}}. ![x](/img/ai4.png)');
     const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="char"]');
     await expect(value).toHaveCount(1);
     const name = await value.textContent();
@@ -68,18 +65,4 @@ test('shows a character mention\'s creator notes with macros and markdown render
     await expect(about).toHaveText(`I am ${name}, feeling sunny. x`);
     await expect(about.locator('strong')).toHaveText(String(name));
     await expect(about.locator('img')).toHaveCount(0);
-});
-
-test('keeps nothing a macro sets when filling in a whole preview', async ({ page }) => {
-    await openWithDescription(page, 'Hi.');
-    const values = await page.evaluate(async () => {
-        const { fetchMacroValues } = await import('/scripts/macro-values.js');
-        const { openChatMacroScope } = await import('/script.js');
-        const scope = openChatMacroScope();
-        const [whole] = await fetchMacroValues(['{{setvar::seen::yes}}{{getvar::seen}} and {{getglobalvar::mood}}'], scope, { all: true });
-        const [after] = await fetchMacroValues(['{{getvar::seen}}'], scope);
-        const [roll] = await fetchMacroValues(['{{roll::d6}}'], scope);
-        return { whole, after, roll };
-    });
-    expect(values).toEqual({ whole: 'yes and sunny', after: '', roll: null });
 });

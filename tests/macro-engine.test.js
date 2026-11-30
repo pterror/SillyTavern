@@ -1,11 +1,37 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { format } from 'node:util';
 import seedrandom from 'seedrandom';
-import { buildFromRawEnv, captureWarnings, macroState, variables } from './util/macro-env.js';
+import { buildFromRawEnv, captureWarnings, macroState } from './util/macro-env.js';
 import { buildEnv } from '../src/macro-substitution.js';
 import { getStringHash } from '/scripts/hash-utils.js';
 import { MacroEngine } from '/scripts/macros/engine/MacroEngine.js';
 import { MacroCategory, MacroRegistry } from '/scripts/macros/engine/MacroRegistry.js';
+
+/** @type {Map<string, string>} the values the test macros keep, by name, for one test */
+const kept = new Map();
+beforeEach(() => kept.clear());
+
+MacroRegistry.registerMacro('testset', {
+    unnamedArgs: [{ name: 'name' }, { name: 'value' }],
+    description: 'Keeps a value under a name.',
+    handler: ({ unnamedArgs: [name, value] }) => {
+        kept.set(name, value);
+        return '';
+    },
+});
+MacroRegistry.registerMacro('testget', {
+    unnamedArgs: [{ name: 'name' }],
+    description: 'The value kept under a name.',
+    handler: ({ unnamedArgs: [name] }) => kept.get(name) ?? '',
+});
+MacroRegistry.registerMacro('testadd', {
+    unnamedArgs: [{ name: 'name' }, { name: 'value' }],
+    description: 'Adds a number to the one kept under a name.',
+    handler: ({ unnamedArgs: [name, value] }) => {
+        kept.set(name, String(Number(kept.get(name) ?? 0) + Number(value)));
+        return '';
+    },
+});
 
 describe('MacroEngine', () => {
     describe('Basic evaluation', () => {
@@ -22,7 +48,7 @@ describe('MacroEngine', () => {
         });
 
         test('should evaluate multiple macros in order', async () => {
-            const input = 'A {{setvar::test::4}}{{getvar::test}} B {{setvar::test::2}}{{getvar::test}} C';
+            const input = 'A {{testset::test::4}}{{testget::test}} B {{testset::test::2}}{{testget::test}} C';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('A 4 B 2 C');
         });
@@ -77,14 +103,14 @@ describe('MacroEngine', () => {
 
     describe('Nested macros', () => {
         test('should resolve nested macros inside arguments inside-out', async () => {
-            const input = 'Result: {{setvar::test::0}}{{reverse::{{addvar::test::100}}{{getvar::test}}}}{{setvar::test::0}}';
+            const input = 'Result: {{testset::test::0}}{{reverse::{{testadd::test::100}}{{testget::test}}}}{{testset::test::0}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Result: 001');
         });
 
         // {{wrap::{{upper::x}}::[::]}} -> '[X]'
         test('should resolve nested macros across multiple arguments', async () => {
-            const input = 'Result: {{setvar::addvname::test}}{{addvar::{{getvar::addvname}}::{{setvar::test::5}}{{getvar::test}}}}{{getvar::test}}';
+            const input = 'Result: {{testset::addvname::test}}{{testadd::{{testget::addvname}}::{{testset::test::5}}{{testget::test}}}}{{testget::test}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Result: 10');
         });
@@ -662,7 +688,7 @@ describe('MacroEngine', () => {
             /** @param {Record<string, any>} opening */
             const pickedUnder = async opening => {
                 delete macroState.chatMetadata.chat_id_hash;
-                return MacroEngine.evaluate(input, buildEnv(input, { chat: [opening], chatMetadata: macroState.chatMetadata, globalVariables: macroState.globalVariables }));
+                return MacroEngine.evaluate(input, buildEnv(input, { chat: [opening], chatMetadata: macroState.chatMetadata }));
             };
             const greeting = { mes: 'Hello.', extra: { greeting_id: 2 } };
             const unstored = await pickedUnder({ ...greeting, node_id: 'card:2:ann.png' });
@@ -729,10 +755,10 @@ describe('MacroEngine', () => {
             await registerTestablePick();
 
             // Key regression test: picks inside scoped content must use global offsets
-            // Two identical pick macros inside different setvar scopes
+            // Two identical pick macros inside different testset scopes
             // Before the fix, both would get startOffset=0 relative to their argument
             // After the fix, they get different globalOffset values
-            const input = '{{setvar::first}}{{testablePick::A::B::C}}{{/setvar}}{{setvar::second}}{{testablePick::A::B::C}}{{/setvar}}{{.first}}###{{.second}}';
+            const input = '{{testset::first}}{{testablePick::A::B::C}}{{/testset}}{{testset::second}}{{testablePick::A::B::C}}{{/testset}}{{testget::first}}###{{testget::second}}';
             const env = buildFromRawEnv({ content: input });
             const output = MacroEngine.evaluate(input, env);
 
@@ -752,8 +778,8 @@ describe('MacroEngine', () => {
         test('should use different seeds for identical picks in inline arguments', async () => {
             await registerTestablePick();
 
-            // Two identical pick macros inside different setvar inline arguments
-            const input = '{{setvar::first::{{testablePick::A::B::C}}}}{{setvar::second::{{testablePick::A::B::C}}}}{{.first}}###{{.second}}';
+            // Two identical pick macros inside different testset inline arguments
+            const input = '{{testset::first::{{testablePick::A::B::C}}}}{{testset::second::{{testablePick::A::B::C}}}}{{testget::first}}###{{testget::second}}';
             const env = buildFromRawEnv({ content: input });
             const output = MacroEngine.evaluate(input, env);
 
@@ -772,7 +798,7 @@ describe('MacroEngine', () => {
 
         test('should maintain stability across evaluations for picks in scoped content', async () => {
             // Picks inside scoped content should still be deterministic (same result each time)
-            const input = '{{setvar::val}}{{pick::X::Y::Z}}{{/setvar}}{{.val}}';
+            const input = '{{testset::val}}{{pick::X::Y::Z}}{{/testset}}{{testget::val}}';
             const env1 = buildFromRawEnv({ content: input });
             const env2 = buildFromRawEnv({ content: input });
             const result1 = MacroEngine.evaluate(input, env1);
@@ -1216,9 +1242,9 @@ describe('MacroEngine', () => {
 
         test('should keep unmatched closing block macro with arguments as raw text', async () => {
             // Closing block with arguments should stay raw (closing macros don't take args anyway)
-            const input = '{{/getvar::test}}';
+            const input = '{{/testget::test}}';
             const output = await evaluateWithEngine(input);
-            expect(output).toBe('{{/getvar::test}}');
+            expect(output).toBe('{{/testget::test}}');
         });
 
         test('should keep closing macro raw when surrounded by other content', async () => {
@@ -1230,7 +1256,7 @@ describe('MacroEngine', () => {
 
         test('should resolve scoped macro while keeping unrelated closing raw', async () => {
             // Scoped macro resolves normally, unrelated closing stays raw
-            const input = '{{setvar::x}}value{{/setvar}}{{/user}}{{getvar::x}}';
+            const input = '{{testset::x}}value{{/testset}}{{/user}}{{testget::x}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('{{/user}}value');
         });
@@ -1315,14 +1341,14 @@ describe('MacroEngine', () => {
 
     describe('Scoped macros', () => {
         test('should merge scoped content as last unnamed argument', async () => {
-            const input = '{{setvar::myvar}}Hello World{{/setvar}}{{getvar::myvar}}';
+            const input = '{{testset::myvar}}Hello World{{/testset}}{{testget::myvar}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Hello World');
         });
 
         test('should be equivalent to inline argument syntax', async () => {
-            const input1 = '{{setvar::myvar::test value}}{{getvar::myvar}}';
-            const input2 = '{{setvar::myvar}}test value{{/setvar}}{{getvar::myvar}}';
+            const input1 = '{{testset::myvar::test value}}{{testget::myvar}}';
+            const input2 = '{{testset::myvar}}test value{{/testset}}{{testget::myvar}}';
 
             const output1 = await evaluateWithEngine(input1);
             const output2 = await evaluateWithEngine(input2);
@@ -1331,59 +1357,59 @@ describe('MacroEngine', () => {
         });
 
         test('should resolve nested macros inside scoped content', async () => {
-            const input = '{{setvar::myvar}}Hello {{user}}!{{/setvar}}{{getvar::myvar}}';
+            const input = '{{testset::myvar}}Hello {{user}}!{{/testset}}{{testget::myvar}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Hello User!');
         });
 
         test('should handle nested scoped macros with same name', async () => {
             // Outer scope sets 'outer', inner scope sets 'inner'
-            // Since setvar returns '', the inner macro contributes nothing to outer's content
-            const input = '{{setvar::outer}}before {{setvar::inner}}nested{{/setvar}} after{{/setvar}}{{getvar::outer}} | {{getvar::inner}}';
+            // Since testset returns '', the inner macro contributes nothing to outer's content
+            const input = '{{testset::outer}}before {{testset::inner}}nested{{/testset}} after{{/testset}}{{testget::outer}} | {{testget::inner}}';
             const output = await evaluateWithEngine(input);
-            expect(output).toBe('before  after | nested'); // Note: double space where inner setvar was
+            expect(output).toBe('before  after | nested'); // Note: double space where inner testset was
         });
 
         test('should handle multiple independent scoped macros', async () => {
-            const input = '{{setvar::a}}first{{/setvar}}{{setvar::b}}second{{/setvar}}[{{getvar::a}}][{{getvar::b}}]';
+            const input = '{{testset::a}}first{{/testset}}{{testset::b}}second{{/testset}}[{{testget::a}}][{{testget::b}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[first][second]');
         });
 
         test('should keep unmatched closing tag as raw text', async () => {
-            const input = 'Before {{/setvar}} After';
+            const input = 'Before {{/testset}} After';
             const output = await evaluateWithEngine(input);
-            expect(output).toBe('Before {{/setvar}} After');
+            expect(output).toBe('Before {{/testset}} After');
         });
 
         test('should keep second closing tag as raw when already closed', async () => {
-            const input = '{{setvar::myvar}}content{{/setvar}}{{/setvar}}{{getvar::myvar}}';
+            const input = '{{testset::myvar}}content{{/testset}}{{/testset}}{{testget::myvar}}';
             const output = await evaluateWithEngine(input);
-            expect(output).toBe('{{/setvar}}content');
+            expect(output).toBe('{{/testset}}content');
         });
 
         test('should work with empty scoped content', async () => {
-            const input = '{{setvar::empty}}{{/setvar}}[{{getvar::empty}}]';
+            const input = '{{testset::empty}}{{/testset}}[{{testget::empty}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[]');
         });
 
         test('should work with multi-line scoped content', async () => {
-            const input = '{{setvar::multi}}Line 1\nLine 2\nLine 3{{/setvar}}{{getvar::multi}}';
+            const input = '{{testset::multi}}Line 1\nLine 2\nLine 3{{/testset}}{{testget::multi}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Line 1\nLine 2\nLine 3');
         });
 
         test('should preserve plaintext around scoped macros', async () => {
-            const input = 'Before {{setvar::x}}value{{/setvar}} After {{getvar::x}}';
+            const input = 'Before {{testset::x}}value{{/testset}} After {{testget::x}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Before  After value');
         });
 
         test('should handle deeply nested scoped macros', async () => {
-            // Since setvar returns '', nested setvars contribute nothing to parent content
+            // Since testset returns '', nested testsets contribute nothing to parent content
             // l3 = "C", l2 = "B" + "" + "B" = "BB", l1 = "A" + "" + "A" = "AA"
-            const input = '{{setvar::l1}}A{{setvar::l2}}B{{setvar::l3}}C{{/setvar}}B{{/setvar}}A{{/setvar}}{{getvar::l1}}|{{getvar::l2}}|{{getvar::l3}}';
+            const input = '{{testset::l1}}A{{testset::l2}}B{{testset::l3}}C{{/testset}}B{{/testset}}A{{/testset}}{{testget::l1}}|{{testget::l2}}|{{testget::l3}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('AA|BB|C');
         });
@@ -1396,16 +1422,16 @@ describe('MacroEngine', () => {
         });
 
         test('should not match closing tag for different macro name', async () => {
-            // Opening setvar, closing getvar - should not match
-            const input = '{{setvar::x}}content{{/getvar}}{{getvar::x}}';
+            // Opening testset, closing testget - should not match
+            const input = '{{testset::x}}content{{/testget}}{{testget::x}}';
             const output = await evaluateWithEngine(input);
-            // setvar without proper closing keeps looking, finds none, so it stays as is
-            // getvar closing has no opener, stays as raw
-            expect(output).toBe('{{setvar::x}}content{{/getvar}}');
+            // testset without proper closing keeps looking, finds none, so it stays as is
+            // testget closing has no opener, stays as raw
+            expect(output).toBe('{{testset::x}}content{{/testget}}');
         });
 
         test('should handle scoped content with special characters', async () => {
-            const input = '{{setvar::special}}Hello { world } :: test{{/setvar}}{{getvar::special}}';
+            const input = '{{testset::special}}Hello { world } :: test{{/testset}}{{testget::special}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('Hello { world } :: test');
         });
@@ -1449,11 +1475,11 @@ describe('MacroEngine', () => {
         });
 
         test('should keep scoped macro raw when argument count exceeds maximum', async () => {
-            // setvar takes 2 args (name, value). With scoped content as 3rd arg, it exceeds max.
+            // testset takes 2 args (name, value). With scoped content as 3rd arg, it exceeds max.
             // When already at max args, scoped content would be extra - should stay raw
-            const input = '{{setvar::myvar::existing}}extra{{/setvar}}{{getvar::myvar}}';
+            const input = '{{testset::myvar::existing}}extra{{/testset}}{{testget::myvar}}';
             const output = await evaluateWithEngine(input);
-            expect(output).toBe('{{setvar::myvar::existing}}extra{{/setvar}}');
+            expect(output).toBe('{{testset::myvar::existing}}extra{{/testset}}');
         });
 
         test('should keep scoped macro raw when argument count is below minimum', async () => {
@@ -1511,105 +1537,105 @@ describe('MacroEngine', () => {
 
         test('should handle scoped macro inside another scoped macro content', async () => {
             // Both scoped macros should resolve, inner first
-            const input = '{{setvar::outer}}A{{setvar::inner}}B{{/setvar}}C{{/setvar}}{{getvar::outer}}|{{getvar::inner}}';
+            const input = '{{testset::outer}}A{{testset::inner}}B{{/testset}}C{{/testset}}{{testget::outer}}|{{testget::inner}}';
             const output = await evaluateWithEngine(input);
-            // inner = "B", outer = "A" + "" + "C" = "AC" (setvar returns empty string)
+            // inner = "B", outer = "A" + "" + "C" = "AC" (testset returns empty string)
             expect(output).toBe('AC|B');
         });
 
         test('should auto-trim whitespace-only scoped content to empty', async () => {
-            const input = '{{setvar::ws}}   {{/setvar}}[{{getvar::ws}}]';
+            const input = '{{testset::ws}}   {{/testset}}[{{testget::ws}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[]');
         });
 
         test('should preserve whitespace-only scoped content with # flag', async () => {
-            const input = '{{#setvar::ws}}   {{/setvar}}[{{getvar::ws}}]';
+            const input = '{{#testset::ws}}   {{/testset}}[{{testget::ws}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[   ]');
         });
 
         test('should handle scoped macro at start of input', async () => {
-            const input = '{{setvar::x}}value{{/setvar}}result:{{getvar::x}}';
+            const input = '{{testset::x}}value{{/testset}}result:{{testget::x}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('result:value');
         });
 
         test('should handle scoped macro at end of input', async () => {
-            const input = 'prefix {{setvar::x}}value{{/setvar}}';
+            const input = 'prefix {{testset::x}}value{{/testset}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('prefix ');
         });
 
         test('should handle consecutive scoped macros', async () => {
-            const input = '{{setvar::a}}1{{/setvar}}{{setvar::b}}2{{/setvar}}{{setvar::c}}3{{/setvar}}{{getvar::a}}{{getvar::b}}{{getvar::c}}';
+            const input = '{{testset::a}}1{{/testset}}{{testset::b}}2{{/testset}}{{testset::c}}3{{/testset}}{{testget::a}}{{testget::b}}{{testget::c}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('123');
         });
 
         test('should handle scoped macro with only macro content (no plaintext)', async () => {
-            const input = '{{setvar::x}}{{user}}{{/setvar}}{{getvar::x}}';
+            const input = '{{testset::x}}{{user}}{{/testset}}{{testget::x}}';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('User');
         });
 
         test('should not match closing tag across different macro instances', async () => {
-            // Two separate setvar macros - second closing should not match first opening
-            const input = '{{setvar::a}}first{{/setvar}}middle{{setvar::b}}second{{/setvar}}[{{getvar::a}}][{{getvar::b}}]';
+            // Two separate testset macros - second closing should not match first opening
+            const input = '{{testset::a}}first{{/testset}}middle{{testset::b}}second{{/testset}}[{{testget::a}}][{{testget::b}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('middle[first][second]');
         });
 
         describe('scoped macros nested inside arguments', () => {
             test('should resolve scoped macro inside another macro argument', async () => {
-                // {{reverse}}hello{{/reverse}} inside setvar's value argument should resolve first
-                const input = '{{setvar::testvar::{{reverse}}hello{{/reverse}}}} {{getvar::testvar}}';
+                // {{reverse}}hello{{/reverse}} inside testset's value argument should resolve first
+                const input = '{{testset::testvar::{{reverse}}hello{{/reverse}}}} {{testget::testvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' olleh');
             });
 
-            test('should resolve scoped if macro inside setvar argument', async () => {
-                // {{if true}}true branch{{/if}} inside setvar should resolve to "true branch"
-                const input = '{{setvar::testvar::{{if true}}true branch{{/if}}}} {{getvar::testvar}}';
+            test('should resolve scoped if macro inside testset argument', async () => {
+                // {{if true}}true branch{{/if}} inside testset should resolve to "true branch"
+                const input = '{{testset::testvar::{{if true}}true branch{{/if}}}} {{testget::testvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' true branch');
             });
 
-            test('should resolve scoped if/else macro inside setvar argument', async () => {
-                const input = '{{setvar::testvar::{{if 0}}wrong{{else}}correct{{/if}}}} {{getvar::testvar}}';
+            test('should resolve scoped if/else macro inside testset argument', async () => {
+                const input = '{{testset::testvar::{{if 0}}wrong{{else}}correct{{/if}}}} {{testget::testvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' correct');
             });
 
             test('should resolve multiple scoped macros inside single argument', async () => {
                 // Two scoped macros in the same argument
-                const input = '{{setvar::testvar::{{reverse}}ab{{/reverse}}-{{reverse}}cd{{/reverse}}}} {{getvar::testvar}}';
+                const input = '{{testset::testvar::{{reverse}}ab{{/reverse}}-{{reverse}}cd{{/reverse}}}} {{testget::testvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' ba-dc');
             });
 
             test('should resolve deeply nested scoped macros in arguments', async () => {
                 // Scoped macro inside scoped macro inside argument
-                const input = '{{setvar::outer::{{setvar::inner::{{reverse}}xyz{{/reverse}}}}{{getvar::inner}}}} {{getvar::outer}}';
+                const input = '{{testset::outer::{{testset::inner::{{reverse}}xyz{{/reverse}}}}{{testget::inner}}}} {{testget::outer}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' zyx');
             });
 
             test('should resolve scoped macro with text before and after in argument', async () => {
-                const input = '{{setvar::testvar::before {{reverse}}mid{{/reverse}} after}} {{getvar::testvar}}';
+                const input = '{{testset::testvar::before {{reverse}}mid{{/reverse}} after}} {{testget::testvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' before dim after');
             });
 
             test('should handle scoped macro inside first argument when macro has multiple args', async () => {
-                // setvar has two args: name and value. Test scoped in value position.
-                const input = '{{setvar::myvar::prefix-{{reverse}}abc{{/reverse}}-suffix}}{{getvar::myvar}}';
+                // testset has two args: name and value. Test scoped in value position.
+                const input = '{{testset::myvar::prefix-{{reverse}}abc{{/reverse}}-suffix}}{{testget::myvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe('prefix-cba-suffix');
             });
 
             test('should handle multiline scoped content inside argument', async () => {
-                const input = '{{setvar::testvar::{{if true}}\ntrue\nbranch\n{{/if}}}} {{getvar::testvar}}';
+                const input = '{{testset::testvar::{{if true}}\ntrue\nbranch\n{{/if}}}} {{testget::testvar}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe(' true\nbranch');
             });
@@ -1693,19 +1719,19 @@ describe('MacroEngine', () => {
 
         describe('with nested macros in condition', () => {
             test('should evaluate nested macro in condition (truthy)', async () => {
-                const input = '{{setvar::flag::yes}}{{if {{getvar::flag}}}}shown{{/if}}';
+                const input = '{{testset::flag::yes}}{{if {{testget::flag}}}}shown{{/if}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe('shown');
             });
 
             test('should evaluate nested macro in condition (falsy)', async () => {
-                const input = '{{setvar::flag::}}{{if {{getvar::flag}}}}hidden{{/if}}[end]';
+                const input = '{{testset::flag::}}{{if {{testget::flag}}}}hidden{{/if}}[end]';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe('[end]');
             });
 
             test('should evaluate nested macro in condition (false string)', async () => {
-                const input = '{{setvar::flag::false}}{{if {{getvar::flag}}}}hidden{{/if}}[end]';
+                const input = '{{testset::flag::false}}{{if {{testget::flag}}}}hidden{{/if}}[end]';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe('[end]');
             });
@@ -1884,16 +1910,16 @@ describe('MacroEngine', () => {
             });
 
             test('should work with ! prefix and nested macro', async () => {
-                // Set a variable to empty, then check !{{getvar}}
-                const input = '{{setvar::emptyVar::}}{{if !{{getvar::emptyVar}}}}Empty var{{/if}}';
+                // Keep an empty value, then check !{{testget}}
+                const input = '{{testset::emptyVar::}}{{if !{{testget::emptyVar}}}}Empty var{{/if}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe('Empty var');
             });
 
             test('should NOT invert when ! comes from resolved value', async () => {
-                // Set a variable starting with !, then check without ! prefix
+                // Keep a value starting with !, then check without ! prefix
                 // The ! in the value should NOT cause inversion
-                const input = '{{setvar::bangVar::!hello}}{{if {{getvar::bangVar}}}}Has value{{else}}No value{{/if}}';
+                const input = '{{testset::bangVar::!hello}}{{if {{testget::bangVar}}}}Has value{{else}}No value{{/if}}';
                 const output = await evaluateWithEngine(input);
                 expect(output).toBe('Has value');
             });
@@ -1914,56 +1940,56 @@ describe('MacroEngine', () => {
 
     describe('scoped content auto-trim', () => {
         test('should auto-trim scoped content by default', async () => {
-            const input = '{{setvar::myvar}}\n  content with whitespace  \n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  content with whitespace  \n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[content with whitespace]');
         });
 
         test('should auto-trim leading newlines in scoped content', async () => {
-            const input = '{{setvar::myvar}}\n\n\ntext{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n\n\ntext{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[text]');
         });
 
         test('should auto-trim trailing newlines in scoped content', async () => {
-            const input = '{{setvar::myvar}}text\n\n\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}text\n\n\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[text]');
         });
 
         test('should dedent consistent indentation when auto-trimming', async () => {
         // Both lines have 2-space indent, so dedent removes it from both
-            const input = '{{setvar::myvar}}\n  line1\n  line2  \n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  line1\n  line2  \n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[line1\nline2]');
         });
 
         test('should preserve whitespace with # flag', async () => {
-            const input = '{{#setvar::myvar}}\n  content  \n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{#testset::myvar}}\n  content  \n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[\n  content  \n]');
         });
 
         test('should preserve leading newlines with # flag', async () => {
-            const input = '{{#setvar::myvar}}\n\ntext{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{#testset::myvar}}\n\ntext{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[\n\ntext]');
         });
 
         test('should preserve trailing newlines with # flag', async () => {
-            const input = '{{#setvar::myvar}}text\n\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{#testset::myvar}}text\n\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[text\n\n]');
         });
 
         test('should work with # flag and nested macros', async () => {
-            const input = '{{#setvar::myvar}}\n  {{char}}  \n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{#testset::myvar}}\n  {{char}}  \n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[\n  Character  \n]');
         });
 
         test('should auto-trim with nested macros by default', async () => {
-            const input = '{{setvar::myvar}}\n  {{char}}  \n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  {{char}}  \n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[Character]');
         });
@@ -1994,25 +2020,25 @@ describe('MacroEngine', () => {
         });
 
         test('should dedent consistent indentation from multiline content', async () => {
-            const input = '{{setvar::myvar}}\n  # Heading\n  Content here\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  # Heading\n  Content here\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[# Heading\nContent here]');
         });
 
         test('should dedent based on first non-empty line indentation', async () => {
-            const input = '{{setvar::myvar}}\n    line1\n    line2\n    line3\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n    line1\n    line2\n    line3\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[line1\nline2\nline3]');
         });
 
         test('should preserve relative indentation when dedenting', async () => {
-            const input = '{{setvar::myvar}}\n  parent\n    child\n  sibling\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  parent\n    child\n  sibling\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[parent\n  child\nsibling]');
         });
 
         test('should handle mixed indentation levels correctly', async () => {
-            const input = '{{setvar::myvar}}\n  # Header\n    - item1\n    - item2\n  Paragraph\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  # Header\n    - item1\n    - item2\n  Paragraph\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[# Header\n  - item1\n  - item2\nParagraph]');
         });
@@ -2030,19 +2056,19 @@ describe('MacroEngine', () => {
         });
 
         test('should not dedent when # flag is set', async () => {
-            const input = '{{#setvar::myvar}}\n  # Heading\n  Content\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{#testset::myvar}}\n  # Heading\n  Content\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[\n  # Heading\n  Content\n]');
         });
 
         test('should handle single line content without dedent issues', async () => {
-            const input = '{{setvar::myvar}}\n  single line\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  single line\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[single line]');
         });
 
         test('should handle empty lines in multiline content', async () => {
-            const input = '{{setvar::myvar}}\n  line1\n\n  line2\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  line1\n\n  line2\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[line1\n\nline2]');
         });
@@ -2050,7 +2076,7 @@ describe('MacroEngine', () => {
         test('should dedent based on first non-empty line and preserve relative indentation', async () => {
             // First non-empty line has 2-space indent, subsequent lines have varying indentation
             // The 2-space base indent should be removed, preserving relative indentation
-            const input = '{{setvar::myvar}}\n  First Line\n    Second Line, more indented\n  Third line\n    Fourth line, also more indented\n{{/setvar}}[{{getvar::myvar}}]';
+            const input = '{{testset::myvar}}\n  First Line\n    Second Line, more indented\n  Third line\n    Fourth line, also more indented\n{{/testset}}[{{testget::myvar}}]';
             const output = await evaluateWithEngine(input);
             expect(output).toBe('[First Line\n  Second Line, more indented\nThird line\n  Fourth line, also more indented]');
         });
@@ -2212,682 +2238,78 @@ describe('MacroEngine', () => {
         });
     });
 
-    describe('Variable Shorthand Syntax', () => {
-        // {{.myvar}} - get local variable
-        test('should get local variable with . shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar}}', { local: { myvar: 'hello' } });
-            expect(output).toBe('hello');
-        });
-
-        // {{$myvar}} - get global variable
-        test('should get global variable with $ shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar}}', { global: { myvar: 'world' } });
-            expect(output).toBe('world');
-        });
-
-        // {{.myvar = value}} - set local variable (setvar returns empty string)
-        test('should set local variable with = shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar = test}}Value: {{.myvar}}', { local: {} });
-            // setvar returns '', then "Value: ", then getvar returns "test"
-            expect(output).toBe('Value: test');
-        });
-
-        // {{.counter++}} - increment local variable (incvar returns new value)
-        test('should increment local variable with ++ shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.counter++}}', { local: { counter: '5' } });
-            expect(output).toBe('6');
-        });
-
-        // {{$counter--}} - decrement global variable (decvar returns new value)
-        test('should decrement global variable with -- shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$counter--}}', { global: { counter: '10' } });
-            expect(output).toBe('9');
-        });
-
-        // {{.myvar += 5}} - add to local variable (addvar returns empty string)
-        test('should add to local variable with += shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar += 3}}Then: {{.myvar}}', { local: { myvar: '7' } });
-            // addvar returns '', then "Then: ", then getvar returns "10"
-            expect(output).toBe('Then: 10');
-        });
-
-        // Nested macro in value: {{.myvar = {{user}}}}
-        test('should support nested macro in variable value', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.greeting = Hello {{user}}}}{{.greeting}}', { local: {} });
-            // setvar returns '', then getvar returns "Hello User"
-            expect(output).toBe('Hello User');
-        });
-
-        // Whitespace handling: {{ .myvar = value }}
-        test('should handle whitespace in variable shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{ .myvar = spaced }}{{.myvar}}', { local: {} });
-            // setvar returns '', then getvar returns "spaced"
-            expect(output).toBe('spaced');
-        });
-
-        // Variable with hyphen in name: {{.my-var}}
-        test('should handle variable name with hyphens', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.my-var}}', { local: { 'my-var': 'hyphenated' } });
-            expect(output).toBe('hyphenated');
-        });
-
-        // Variable with underscore: {{.my_var}}
-        test('should handle variable name with underscores', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.my_var}}', { local: { 'my_var': 'underscored' } });
-            expect(output).toBe('underscored');
-        });
-
-        // Non-existent variable returns empty string
-        test('should return empty string for non-existent variable', async () => {
-            const output = await evaluateWithEngineAndVariables('Value:[{{.nonexistent}}]', { local: {} });
-            expect(output).toBe('Value:[]');
-        });
-
-        // Increment non-existent variable (should start from 0)
-        test('should increment non-existent variable starting from 0', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.newcounter++}}', { local: {} });
-            expect(output).toBe('1');
-        });
-
-        // Chain multiple operations
-        test('should handle multiple variable operations in sequence', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.x = 5}}{{.x++}}{{.x += 10}}{{.x}}', { local: {} });
-            // setvar returns '', incvar returns '6', addvar returns '', getvar returns '16'
-            expect(output).toBe('616');
-        });
-
-        // {{.myvar -= 5}} - subtract from local variable
-        test('should subtract from local variable with -= shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar -= 3}}Then: {{.myvar}}', { local: { myvar: '10' } });
-            // subvar returns '', then "Then: ", then getvar returns "7"
-            expect(output).toBe('Then: 7');
-        });
-
-        // {{$myvar -= 5}} - subtract from global variable
-        test('should subtract from global variable with -= shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar -= 5}}{{$myvar}}', { global: { myvar: '20' } });
-            expect(output).toBe('15');
-        });
-
-        // {{.myvar || default}} - returns default when falsy
-        test('should return default value with || when variable is falsy (empty)', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar || fallback}}', { local: { myvar: '' } });
-            expect(output).toBe('fallback');
-        });
-
-        test('should return default value with || when variable is falsy (zero)', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar || fallback}}', { local: { myvar: '0' } });
-            expect(output).toBe('fallback');
-        });
-
-        test('should return variable value with || when truthy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar || fallback}}', { local: { myvar: 'existing' } });
-            expect(output).toBe('existing');
-        });
-
-        test('should return default value with || when variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.nonexistent || default}}', { local: {} });
-            expect(output).toBe('default');
-        });
-
-        // {{.myvar ?? default}} - returns default only when undefined
-        test('should return default value with ?? when variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ?? fallback}}', { local: {} });
-            expect(output).toBe('fallback');
-        });
-
-        test('should return empty string with ?? when variable exists but is empty', async () => {
-            const output = await evaluateWithEngineAndVariables('[{{.myvar ?? fallback}}]', { local: { myvar: '' } });
-            expect(output).toBe('[]');
-        });
-
-        test('should return zero with ?? when variable exists and is zero', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ?? fallback}}', { local: { myvar: '0' } });
-            expect(output).toBe('0');
-        });
-
-        test('should return variable value with ?? when it exists', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ?? fallback}}', { local: { myvar: 'value' } });
-            expect(output).toBe('value');
-        });
-
-        // {{.myvar ||= default}} - sets and returns default when falsy
-        test('should set and return default with ||= when variable is falsy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ||= newval}}{{.myvar}}', { local: { myvar: '' } });
-            // ||= returns 'newval', then getvar also returns 'newval'
-            expect(output).toBe('newvalnewval');
-        });
-
-        test('should not set and return current with ||= when variable is truthy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ||= newval}}{{.myvar}}', { local: { myvar: 'existing' } });
-            // ||= returns 'existing', then getvar returns 'existing'
-            expect(output).toBe('existingexisting');
-        });
-
-        test('should set and return default with ||= when variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ||= created}}{{.myvar}}', { local: {} });
-            expect(output).toBe('createdcreated');
-        });
-
-        // {{.myvar ??= default}} - sets and returns default only when undefined
-        test('should set and return default with ??= when variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ??= created}}{{.myvar}}', { local: {} });
-            expect(output).toBe('createdcreated');
-        });
-
-        test('should not set and return current with ??= when variable exists but is empty', async () => {
-            const output = await evaluateWithEngineAndVariables('[{{.myvar ??= newval}}][{{.myvar}}]', { local: { myvar: '' } });
-            // ??= returns '' (current value), then getvar returns '' (unchanged)
-            expect(output).toBe('[][]');
-        });
-
-        test('should not set and return current with ??= when variable exists and is zero', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ??= newval}}{{.myvar}}', { local: { myvar: '0' } });
-            // ??= returns '0', then getvar returns '0'
-            expect(output).toBe('00');
-        });
-
-        // {{.myvar == value}} - equality comparison
-        test('should return true when variable equals value with ==', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar == hello}}', { local: { myvar: 'hello' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when variable does not equal value with ==', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar == world}}', { local: { myvar: 'hello' } });
-            expect(output).toBe('false');
-        });
-
-        test('should compare empty variable correctly with ==', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ==}}', { local: { myvar: '' } });
-            expect(output).toBe('true');
-        });
-
-        test('should compare numeric value correctly with ==', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar == 42}}', { local: { myvar: '42' } });
-            expect(output).toBe('true');
-        });
-
-        // {{.myvar != value}} - inequality comparison
-        test('should return true when variable does not equal value with !=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar != world}}', { local: { myvar: 'hello' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when variable equals value with !=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar != hello}}', { local: { myvar: 'hello' } });
-            expect(output).toBe('false');
-        });
-
-        test('should compare empty variable correctly with !=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar !=}}', { local: { myvar: '' } });
-            expect(output).toBe('false');
-        });
-
-        test('should compare non-empty to empty with !=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar != }}', { local: { myvar: 'value' } });
-            expect(output).toBe('true');
-        });
-
-        test('should compare numeric value correctly with !=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar != 99}}', { local: { myvar: '42' } });
-            expect(output).toBe('true');
-        });
-
-        // {{.myvar > value}} - greater than comparison (numeric)
-        test('should return true when variable is greater than value with >', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar > 5}}', { local: { myvar: '10' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when variable is not greater than value with >', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar > 10}}', { local: { myvar: '5' } });
-            expect(output).toBe('false');
-        });
-
-        test('should return false when variable equals value with >', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar > 10}}', { local: { myvar: '10' } });
-            expect(output).toBe('false');
-        });
-
-        test('should return false for non-numeric values with >', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar > 5}}', { local: { myvar: 'abc' } });
-            expect(output).toBe('false');
-        });
-
-        // {{.myvar >= value}} - greater than or equal comparison (numeric)
-        test('should return true when variable is greater than value with >=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar >= 5}}', { local: { myvar: '10' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return true when variable equals value with >=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar >= 10}}', { local: { myvar: '10' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when variable is less than value with >=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar >= 10}}', { local: { myvar: '5' } });
-            expect(output).toBe('false');
-        });
-
-        // {{.myvar < value}} - less than comparison (numeric)
-        test('should return true when variable is less than value with <', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar < 10}}', { local: { myvar: '5' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when variable is not less than value with <', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar < 5}}', { local: { myvar: '10' } });
-            expect(output).toBe('false');
-        });
-
-        test('should return false when variable equals value with <', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar < 10}}', { local: { myvar: '10' } });
-            expect(output).toBe('false');
-        });
-
-        test('should return false for non-numeric values with <', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar < 5}}', { local: { myvar: 'abc' } });
-            expect(output).toBe('false');
-        });
-
-        // {{.myvar <= value}} - less than or equal comparison (numeric)
-        test('should return true when variable is less than value with <=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar <= 10}}', { local: { myvar: '5' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return true when variable equals value with <=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar <= 10}}', { local: { myvar: '10' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when variable is greater than value with <=', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar <= 5}}', { local: { myvar: '10' } });
-            expect(output).toBe('false');
-        });
-
-        // Negative numbers with comparison operators
-        test('should handle negative numbers with > operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar > -5}}', { local: { myvar: '0' } });
-            expect(output).toBe('true');
-        });
-
-        test('should handle negative numbers with < operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar < 0}}', { local: { myvar: '-5' } });
-            expect(output).toBe('true');
-        });
-
-        // Decimal numbers with comparison operators
-        test('should handle decimal numbers with >= operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar >= 3.14}}', { local: { myvar: '3.14' } });
-            expect(output).toBe('true');
-        });
-
-        test('should handle decimal numbers with <= operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar <= 2.5}}', { local: { myvar: '2.49' } });
-            expect(output).toBe('true');
-        });
-
-        // Global variable versions of new operators
-        test('should use || with global variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar || globaldefault}}', { global: { myvar: '' } });
-            expect(output).toBe('globaldefault');
-        });
-
-        test('should use ?? with global variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar ?? globaldefault}}', { global: {} });
-            expect(output).toBe('globaldefault');
-        });
-
-        test('should use ||= with global variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar ||= gset}}{{$myvar}}', { global: { myvar: '' } });
-            expect(output).toBe('gsetgset');
-        });
-
-        test('should use ??= with global variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar ??= gcreated}}{{$myvar}}', { global: {} });
-            expect(output).toBe('gcreatedgcreated');
-        });
-
-        test('should use == with global variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{$myvar == test}}', { global: { myvar: 'test' } });
-            expect(output).toBe('true');
-        });
-
-        // Nested macro in fallback value
-        test('should support nested macro in || fallback value', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar || Hello {{user}}}}', { local: {} });
-            expect(output).toBe('Hello User');
-        });
-
-        test('should support nested macro in ?? fallback value', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ?? Hello {{user}}}}', { local: {} });
-            expect(output).toBe('Hello User');
-        });
-
-        // Whitespace handling with new operators
-        test('should handle whitespace with || operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{ .myvar || spaced }}', { local: {} });
-            expect(output).toBe('spaced');
-        });
-
-        test('should handle whitespace with ?? operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{ .myvar ?? spaced }}', { local: {} });
-            expect(output).toBe('spaced');
-        });
-    });
-
-    describe('Variable Shorthand Lazy Evaluation', () => {
-        // Tests to verify that fallback value expressions are only evaluated when needed.
-        // This is important for performance and because some macros are stateful.
-
-        // ?? should NOT evaluate fallback when variable exists
-        test('should NOT evaluate ?? fallback when variable exists', async () => {
-            // Use setvar in the fallback - if lazy evaluation works, tracker should remain unset
-            const output = await evaluateWithEngineAndVariables('{{.myvar ?? {{.tracker = evaluated}}fallback}}[{{.tracker}}]', { local: { myvar: 'exists' } });
-            // myvar exists, so ?? returns 'exists' and the fallback (which would set tracker) is NOT evaluated
-            expect(output).toBe('exists[]');
-        });
-
-        test('should evaluate ?? fallback when variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ?? {{.tracker = evaluated}}fallback}}[{{.tracker}}]', { local: {} });
-            // myvar doesn't exist, so ?? evaluates and returns the fallback, setting tracker
-            expect(output).toBe('fallback[evaluated]');
-        });
-
-        // || should NOT evaluate fallback when variable is truthy
-        test('should NOT evaluate || fallback when variable is truthy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar || {{.tracker = evaluated}}fallback}}[{{.tracker}}]', { local: { myvar: 'truthy' } });
-            // myvar is truthy, so || returns 'truthy' and the fallback is NOT evaluated
-            expect(output).toBe('truthy[]');
-        });
-
-        test('should evaluate || fallback when variable is falsy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar || {{.tracker = evaluated}}fallback}}[{{.tracker}}]', { local: { myvar: '' } });
-            // myvar is falsy, so || evaluates and returns the fallback, setting tracker
-            expect(output).toBe('fallback[evaluated]');
-        });
-
-        // ??= should NOT evaluate value when variable exists
-        test('should NOT evaluate ??= value when variable exists', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ??= {{.tracker = evaluated}}newval}}[{{.tracker}}]', { local: { myvar: 'exists' } });
-            // myvar exists, so ??= returns current value and the value expression is NOT evaluated
-            expect(output).toBe('exists[]');
-        });
-
-        test('should evaluate ??= value when variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ??= {{.tracker = evaluated}}newval}}[{{.tracker}}]', { local: {} });
-            // myvar doesn't exist, so ??= evaluates value, sets myvar, and returns it
-            expect(output).toBe('newval[evaluated]');
-        });
-
-        // ||= should NOT evaluate value when variable is truthy
-        test('should NOT evaluate ||= value when variable is truthy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ||= {{.tracker = evaluated}}newval}}[{{.tracker}}]', { local: { myvar: 'truthy' } });
-            // myvar is truthy, so ||= returns current value and the value expression is NOT evaluated
-            expect(output).toBe('truthy[]');
-        });
-
-        test('should evaluate ||= value when variable is falsy', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar ||= {{.tracker = evaluated}}newval}}[{{.tracker}}]', { local: { myvar: '' } });
-            // myvar is falsy, so ||= evaluates value, sets myvar, and returns it
-            expect(output).toBe('newval[evaluated]');
-        });
-
-        // Operators that ALWAYS evaluate value should still work
-        test('should always evaluate = value expression', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar = {{.tracker = evaluated}}value}}[{{.tracker}}]', { local: {} });
-            expect(output).toBe('[evaluated]');
-        });
-
-        test('should always evaluate += value expression', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar += {{.tracker = evaluated}}5}}[{{.tracker}}]', { local: { myvar: '10' } });
-            expect(output).toBe('[evaluated]');
-        });
-
-        test('should always evaluate == value expression', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar == {{.tracker = evaluated}}test}}[{{.tracker}}]', { local: { myvar: 'test' } });
-            expect(output).toBe('true[evaluated]');
-        });
-
-        // Value should only be evaluated once (caching test)
-        test('should only evaluate value expression once when needed', async () => {
-            // Use addvar to track how many times the value is evaluated (addvar returns empty string)
-            const output = await evaluateWithEngineAndVariables('{{.counter = 0}}{{.myvar ??= {{.counter += 1}}value}}{{.counter}}', { local: {} });
-            // counter should be 1 (value evaluated exactly once)
-            expect(output).toBe('value1');
-        });
-    });
-
-    describe('Variable Shorthand Edge Cases', () => {
-        // Operators requiring a value but value is empty
-        test('should handle = operator with empty value', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar = }}[{{.myvar}}]', { local: {} });
-            // Empty value after = should set the variable to empty string
-            expect(output).toBe('[]');
-        });
-
-        test('should handle += operator with empty value', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar += }}[{{.myvar}}]', { local: { myvar: 'existing' } });
-            // Empty value after += should add nothing
-            expect(output).toBe('[existing]');
-        });
-
-        test('should handle -= operator with empty value (non-numeric)', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar -= }}[{{.myvar}}]', { local: { myvar: '10' } });
-            // Empty value is NaN, so subtraction fails silently and returns empty
-            expect(output).toBe('[10]');
-        });
-
-        test('should handle || operator with empty fallback', async () => {
-            const output = await evaluateWithEngineAndVariables('[{{.myvar || }}]', { local: { myvar: '' } });
-            // Falsy myvar, empty fallback - returns empty string
-            expect(output).toBe('[]');
-        });
-
-        test('should handle ?? operator with empty fallback', async () => {
-            const output = await evaluateWithEngineAndVariables('[{{.myvar ?? }}]', { local: {} });
-            // Undefined myvar, empty fallback - returns empty string
-            expect(output).toBe('[]');
-        });
-
-        test('should handle == operator with empty comparison value', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar == }}', { local: { myvar: '' } });
-            // Empty var equals empty value - should be true
-            expect(output).toBe('true');
-        });
-
-        test('should handle == operator comparing non-empty to empty', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar == }}', { local: { myvar: 'value' } });
-            // Non-empty var vs empty value - should be false
-            expect(output).toBe('false');
-        });
-
-        // Operators that don't take values - should return raw if invalid
-        test('should return raw with trailing content after ++ operator', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.myvar++5}}', { local: { myvar: '5' } });
-            expect(output).toBe('{{.myvar++5}}');
-        });
-
-        test('should return empty with trailing content after -- operator', async () => {
-            // This is a weird case. The "--" operator does not accept value expression, but writing it like this,
-            // makes the parser treat "myvar--5" as the variable identifier, as dashes and numbers are allowed.
-            // This is intended, so this resolving to null, as the variable does not exist, is also intended.
-            const output = await evaluateWithEngineAndVariables('{{.myvar--5}}', { local: { myvar: '10' } });
-            expect(output).toBe('');
-        });
-
-        test('should return raw with trailing content after -- operator separated by spaces', async () => {
-            // This is a weird case. The "--" operator does not accept value expression, but writing it like this,
-            // makes the parser treat "myvar--5" as the variable identifier, as dashes and numbers are allowed.
-            // This is intended, so this resolving to null, as the variable does not exist, is also intended.
-            const output = await evaluateWithEngineAndVariables('{{.myvar -- 5}}', { local: { myvar: '10' } });
-            expect(output).toBe('{{.myvar -- 5}}');
-        });
-    });
-
-    describe('Variable Shorthand in {{if}} Macro', () => {
-        // {{if .myvar}}...{{/if}} - truthy local variable
-        test('should evaluate truthy local variable in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .flag}}Yes{{/if}}', { local: { flag: '1' } });
-            expect(output).toBe('Yes');
-        });
-
-        // {{if .myvar}}...{{/if}} - falsy local variable
-        test('should evaluate falsy local variable in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .flag}}Yes{{/if}}', { local: { flag: '' } });
-            expect(output).toBe('');
-        });
-
-        // {{if $globalvar}}...{{/if}} - truthy global variable
-        test('should evaluate truthy global variable in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if $enabled}}Active{{/if}}', { global: { enabled: 'true' } });
-            expect(output).toBe('Active');
-        });
-
-        // {{if !.myvar}}...{{/if}} - inverted condition
-        test('should evaluate inverted variable condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if !.flag}}Not set{{/if}}', { local: { flag: '' } });
-            expect(output).toBe('Not set');
-        });
-
-        // {{if !$globalvar}}...{{/if}} - inverted global
-        test('should evaluate inverted global variable condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if !$disabled}}Enabled{{/if}}', { global: { disabled: '' } });
-            expect(output).toBe('Enabled');
-        });
-
-        // {{if ! .myvar}}...{{/if}} - inverted with whitespace
-        test('should evaluate inverted condition with whitespace after !', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if ! .empty}}Empty{{/if}}', { local: { empty: '' } });
-            expect(output).toBe('Empty');
-        });
-
-        // Non-existent variable is falsy
-        test('should treat non-existent variable as falsy in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .nonexistent}}Yes{{else}}No{{/if}}', { local: {} });
-            expect(output).toBe('No');
-        });
-
-        // {{if .myvar}}...{{else}}...{{/if}} - with else branch
-        test('should handle else branch with variable shorthand', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .active}}On{{else}}Off{{/if}}', { local: { active: 'yes' } });
-            expect(output).toBe('On');
-        });
-
-        // Variable with hyphen in if condition
-        test('should handle variable with hyphen in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .is-valid}}Valid{{/if}}', { local: { 'is-valid': '1' } });
-            expect(output).toBe('Valid');
-        });
-
-        // Combine set and if
-        test('should work with variable set before if check', async () => {
-            const output = await evaluateWithEngineAndVariables('{{.ready = yes}}{{if .ready}}Ready!{{/if}}', { local: {} });
-            expect(output).toBe('Ready!');
-        });
-
-        // Zero is falsy
-        test('should treat zero as falsy in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .count}}Has count{{else}}No count{{/if}}', { local: { count: '0' } });
-            expect(output).toBe('No count');
-        });
-
-        // Non-zero number is truthy
-        test('should treat non-zero number as truthy in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if .count}}Count: {{.count}}{{/if}}', { local: { count: '42' } });
-            expect(output).toBe('Count: 42');
-        });
-    });
-
-    const getUniqueVariableId = () => `dt_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-
     describe('Delayed Argument Resolution ({{if}} branch isolation)', () => {
-        // Core feature: setvar in non-chosen branch should NOT execute
-        test('should NOT execute setvar in false branch', async () => {
-            const id = getUniqueVariableId();
-            variables.local.del(id);
+        // Core feature: testset in non-chosen branch should NOT execute
+        test('should NOT execute testset in false branch', async () => {
+            const id = 'kept';
 
-            const input = `{{if 0}}{{setvar::${id}::should-not-set}}{{/if}}`;
+            const input = `{{if 0}}{{testset::${id}::should-not-set}}{{/if}}`;
             const env = buildFromRawEnv({ content: input });
             MacroEngine.evaluate(input, env);
 
-            // Variable should NOT be set because the branch was not taken
-            const result = variables.local.get(id);
-            variables.local.del(id);
+            // Nothing is kept because the branch was not taken
+            const result = kept.get(id) ?? '';
             const output = result;
 
 
             expect(output).toBe('');
         });
 
-        // setvar in true branch SHOULD execute
-        test('should execute setvar in true branch', async () => {
-            const id = getUniqueVariableId();
-            variables.local.del(id);
+        // testset in true branch SHOULD execute
+        test('should execute testset in true branch', async () => {
+            const id = 'kept';
 
-            const input = `{{if 1}}{{setvar::${id}::was-set}}{{/if}}`;
+            const input = `{{if 1}}{{testset::${id}::was-set}}{{/if}}`;
             const env = buildFromRawEnv({ content: input });
             MacroEngine.evaluate(input, env);
 
-            const result = variables.local.get(id);
-            variables.local.del(id);
+            const result = kept.get(id) ?? '';
             const output = result;
 
 
             expect(output).toBe('was-set');
         });
 
-        // With else branch: only the chosen branch's setvar should execute
-        test('should only execute setvar in chosen else branch', async () => {
-            const id = getUniqueVariableId();
-            variables.local.del(id);
+        // With else branch: only the chosen branch's testset should execute
+        test('should only execute testset in chosen else branch', async () => {
+            const id = 'kept';
 
-            const input = `{{if 0}}{{setvar::${id}::then-branch}}{{else}}{{setvar::${id}::else-branch}}{{/if}}`;
+            const input = `{{if 0}}{{testset::${id}::then-branch}}{{else}}{{testset::${id}::else-branch}}{{/if}}`;
             const env = buildFromRawEnv({ content: input });
             MacroEngine.evaluate(input, env);
 
-            const result = variables.local.get(id);
-            variables.local.del(id);
+            const result = kept.get(id) ?? '';
             const output = result;
 
 
             expect(output).toBe('else-branch');
         });
 
-        // Verify then branch setvar executes, not else branch
-        test('should only execute setvar in chosen then branch', async () => {
-            const id = getUniqueVariableId();
-            variables.local.del(id);
+        // Verify then branch testset executes, not else branch
+        test('should only execute testset in chosen then branch', async () => {
+            const id = 'kept';
 
-            const input = `{{if 1}}{{setvar::${id}::then-branch}}{{else}}{{setvar::${id}::else-branch}}{{/if}}`;
+            const input = `{{if 1}}{{testset::${id}::then-branch}}{{else}}{{testset::${id}::else-branch}}{{/if}}`;
             const env = buildFromRawEnv({ content: input });
             MacroEngine.evaluate(input, env);
 
-            const result = variables.local.get(id);
-            variables.local.del(id);
+            const result = kept.get(id) ?? '';
             const output = result;
 
 
             expect(output).toBe('then-branch');
         });
 
-        // Multiple setvars in branches - only chosen branch's setvars execute
-        test('should execute multiple setvars only in chosen branch', async () => {
-            const id = getUniqueVariableId();
-            variables.local.del(`${id}_a`);
-            variables.local.del(`${id}_b`);
+        // Multiple testsets in branches - only chosen branch's testsets execute
+        test('should execute multiple testsets only in chosen branch', async () => {
+            const id = 'kept';
 
-            const input = `{{if 0}}{{setvar::${id}_a::wrong}}{{setvar::${id}_b::wrong}}{{else}}{{setvar::${id}_a::right}}{{setvar::${id}_b::right}}{{/if}}`;
+            const input = `{{if 0}}{{testset::${id}_a::wrong}}{{testset::${id}_b::wrong}}{{else}}{{testset::${id}_a::right}}{{testset::${id}_b::right}}{{/if}}`;
             const env = buildFromRawEnv({ content: input });
             MacroEngine.evaluate(input, env);
 
-            const a = variables.local.get(`${id}_a`);
-            const b = variables.local.get(`${id}_b`);
-            variables.local.del(`${id}_a`);
-            variables.local.del(`${id}_b`);
+            const a = kept.get(`${id}_a`);
+            const b = kept.get(`${id}_b`);
             const output = `a=${a},b=${b}`;
 
 
@@ -2896,42 +2318,19 @@ describe('MacroEngine', () => {
 
         // Nested if with delayed resolution - inner if should also work correctly
         test('should handle nested if with delayed resolution', async () => {
-            const id = `dt_nested_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-            variables.local.del(`${id}_outer`);
-            variables.local.del(`${id}_inner`);
+            const id = 'kept';
 
             // Outer if is true, inner if is false
-            const input = `{{if 1}}{{setvar::${id}_outer::yes}}{{if 0}}{{setvar::${id}_inner::wrong}}{{else}}{{setvar::${id}_inner::correct}}{{/if}}{{/if}}`;
+            const input = `{{if 1}}{{testset::${id}_outer::yes}}{{if 0}}{{testset::${id}_inner::wrong}}{{else}}{{testset::${id}_inner::correct}}{{/if}}{{/if}}`;
             const env = buildFromRawEnv({ content: input });
             MacroEngine.evaluate(input, env);
 
-            const outer = variables.local.get(`${id}_outer`);
-            const inner = variables.local.get(`${id}_inner`);
-            variables.local.del(`${id}_outer`);
-            variables.local.del(`${id}_inner`);
+            const outer = kept.get(`${id}_outer`);
+            const inner = kept.get(`${id}_inner`);
             const output = `outer=${outer},inner=${inner}`;
 
 
             expect(output).toBe('outer=yes,inner=correct');
-        });
-
-        // Variable-based condition with delayed resolution
-        test('should work with variable shorthand condition and delayed resolution', async () => {
-            const id = `dt_varsh_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-            variables.local.set(`${id}_flag`, '');
-            variables.local.del(`${id}_result`);
-
-            const input = `{{if .${id}_flag}}{{setvar::${id}_result::truthy}}{{else}}{{setvar::${id}_result::falsy}}{{/if}}`;
-            const env = buildFromRawEnv({ content: input });
-            MacroEngine.evaluate(input, env);
-
-            const result = variables.local.get(`${id}_result`);
-            variables.local.del(`${id}_flag`);
-            variables.local.del(`${id}_result`);
-            const output = result;
-
-
-            expect(output).toBe('falsy');
         });
 
         // Inline {{if}} should not break outer {{else}} detection
@@ -2947,52 +2346,6 @@ describe('MacroEngine', () => {
         });
     });
 
-    describe('Variable Macros (hasvar, deletevar)', () => {
-        // {{hasvar::name}} - check if local variable exists
-        test('should return true when local variable exists', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasvar::myvar}}', { local: { myvar: 'value' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when local variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasvar::nonexistent}}', { local: {} });
-            expect(output).toBe('false');
-        });
-
-        test('should return true when local variable exists but is empty', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasvar::myvar}}', { local: { myvar: '' } });
-            expect(output).toBe('true');
-        });
-
-        // {{hasglobalvar::name}} - check if global variable exists
-        test('should return true when global variable exists', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasglobalvar::myvar}}', { global: { myvar: 'value' } });
-            expect(output).toBe('true');
-        });
-
-        test('should return false when global variable does not exist', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasglobalvar::nonexistent}}', { global: {} });
-            expect(output).toBe('false');
-        });
-
-        // {{deletevar::name}} - delete local variable
-        test('should delete local variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasvar::myvar}}{{deletevar::myvar}}{{hasvar::myvar}}', { local: { myvar: 'value' } });
-            expect(output).toBe('truefalse');
-        });
-
-        // {{deleteglobalvar::name}} - delete global variable
-        test('should delete global variable', async () => {
-            const output = await evaluateWithEngineAndVariables('{{hasglobalvar::myvar}}{{deleteglobalvar::myvar}}{{hasglobalvar::myvar}}', { global: { myvar: 'value' } });
-            expect(output).toBe('truefalse');
-        });
-
-        // Combining hasvar with if
-        test('should use hasvar in if condition', async () => {
-            const output = await evaluateWithEngineAndVariables('{{if {{hasvar::myvar}} == true}}exists{{else}}missing{{/if}}', { local: { myvar: '' } });
-            expect(output).toBe('exists');
-        });
-    });
 });
 
 /**
@@ -3018,15 +2371,4 @@ function evaluateWithEngineAndCaptureMacroLogs(input) {
         hasMacroWarnings: warnings.some(text => text.includes('[Macro] Warning:')),
         hasMacroErrors: errors.some(text => text.includes('[Macro] Error:')),
     };
-}
-
-/**
- * @param {string} input
- * @param {{ local?: Record<string, string>, global?: Record<string, string> }} values
- * @returns {string}
- */
-function evaluateWithEngineAndVariables(input, values) {
-    for (const [key, value] of Object.entries(values.local ?? {})) variables.local.set(key, value);
-    for (const [key, value] of Object.entries(values.global ?? {})) variables.global.set(key, value);
-    return evaluateWithEngine(input);
 }

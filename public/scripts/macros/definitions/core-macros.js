@@ -2,7 +2,6 @@ import { seedrandom, droll } from '../engine/MacroLibraries.js';
 import { getStringHash } from '../../hash-utils.js';
 import { isFalseBoolean } from '../../util/string-args.js';
 import { MacroRegistry, MacroCategory, MacroValueType } from '../engine/MacroRegistry.js';
-import { MACRO_VARIABLE_SHORTHAND_PATTERN } from '../engine/MacroLexer.js';
 import { MacroParser } from '../engine/MacroParser.js';
 import { MacroCstWalker } from '../engine/MacroCstWalker.js';
 
@@ -117,11 +116,11 @@ export function registerCoreMacros() {
 
     MacroRegistry.registerMacro('if', {
         category: MacroCategory.UTILITY,
-        description: 'Conditional macro. Returns the content if the condition is truthy, otherwise returns nothing (or the else branch if present). Prefix the condition with ! to invert. If the condition is a registered macro name (without braces), it will be resolved first. Variable shorthands (.varname for local, $varname for global) are also supported.',
+        description: 'Conditional macro. Returns the content if the condition is truthy, otherwise returns nothing (or the else branch if present). Prefix the condition with ! to invert. If the condition is a registered macro name (without braces), it will be resolved first.',
         unnamedArgs: [
             {
                 name: 'condition',
-                description: 'The condition to evaluate. Prefix with ! to invert. Can be a macro name (auto-resolved), variable shorthand (.var or $var), or a value. Falsy: empty string, "false", "off", "0".',
+                description: 'The condition to evaluate. Prefix with ! to invert. Can be a macro name (auto-resolved) or a value. Falsy: empty string, "false", "off", "0".',
             },
             {
                 name: 'content',
@@ -133,9 +132,6 @@ export function registerCoreMacros() {
             '{{if description}}# Description\n{{description}}{{/if}}',
             '{{if charVersion}}{{charVersion}}{{else}}No version{{/if}}',
             '{{if !personality}}No personality defined{{/if}}',
-            '{{if {{getvar::showHeader}}}}# Header{{/if}}',
-            '{{if .myvar}}Local var exists{{/if}}',
-            '{{if $globalFlag}}Global flag is set{{/if}}',
         ],
         returns: 'The content if condition is truthy, else branch or empty string otherwise.',
         // Delay argument resolution so nested macros are only evaluated in the chosen branch
@@ -150,17 +146,9 @@ export function registerCoreMacros() {
 
             condition = resolve(condition);
 
-            const varShorthandRegex = new RegExp(`^([.$])(${MACRO_VARIABLE_SHORTHAND_PATTERN.source})$`);
-            const varShorthandMatch = condition.match(varShorthandRegex);
-            if (varShorthandMatch) {
-                const [, prefix, varName] = varShorthandMatch;
-                const varMacro = prefix === '.' ? 'getvar' : 'getglobalvar';
-                condition = resolve(`{{${varMacro}::${varName}}}`);
-            } else {
-                const macroDef = MacroRegistry.getPrimaryMacro(condition);
-                if (macroDef && macroDef.minArgs === 0) {
-                    condition = resolve(`{{${condition}}}`);
-                }
+            const macroDef = MacroRegistry.getPrimaryMacro(condition);
+            if (macroDef && macroDef.minArgs === 0) {
+                condition = resolve(`{{${condition}}}`);
             }
 
             let isFalsy = condition === '' || isFalseBoolean(condition);

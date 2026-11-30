@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
 import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
-import { dataBankFromUpstream, dataBankToUpstream, globalVariablesFromUpstream, globalVariablesToUpstream } from './user-data.js';
+import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 
 const json = value => JSON.parse(JSON.stringify(value));
 function keys() {
@@ -54,13 +54,6 @@ test('stores regex presets as script lists with a selected slot', () => {
     const twice = regexPresetsFromUpstream([{ ...presets[0], isSelected: true }, presets[1]], keys());
     assert.equal(twice.selected, 'p1');
     assert.equal(twice.warnings.length, 1);
-});
-
-test('stores each global variable as its own entity', () => {
-    const variables = { score: 3, name: 'x', list: '[1,2]' };
-    const drafts = globalVariablesFromUpstream(variables);
-    assert.deepEqual(drafts.map(d => [d.type, d.key, d.values.value]), [[TYPE.globalVariable, 'score', 3], [TYPE.globalVariable, 'name', 'x'], [TYPE.globalVariable, 'list', '[1,2]']]);
-    assert.deepEqual(globalVariablesToUpstream(json(drafts)), variables);
 });
 
 test('stores data bank files once by url', () => {

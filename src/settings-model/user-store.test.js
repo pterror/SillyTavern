@@ -64,7 +64,6 @@ function everything() {
             { id: 'r1', scriptName: 'first', findRegex: '/a/', replaceString: '', trimStrings: [], placement: [1], disabled: false, markdownOnly: false, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null },
         ],
         regex_presets: [{ id: 'rp', name: 'Mine', isSelected: true, global: [{ id: 'r1' }], scoped: [], preset: [] }],
-        variables: { global: { score: 3 } },
         attachments: [{ url: '/f.txt', size: 1, name: 'f.txt', created: 1 }],
         character_attachments: { 'Bob.png': [{ url: '/g.txt', size: 2, name: 'g.txt', created: 2 }] },
         disabled_attachments: ['/f.txt'],
