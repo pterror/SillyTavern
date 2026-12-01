@@ -1,4 +1,4 @@
-import { macroDescription, macroPersonCard } from './macro-pill.js';
+import { macroDescription, macroPeopleCards, macroPersonCard } from './macro-pill.js';
 import { unclippedSpace } from './util/unclipped-space.js';
 
 const MACRO_TOOLTIP_ANCHOR = '[data-macro-source]';
@@ -25,8 +25,10 @@ let placed = '';
 function tooltipContent(el) {
     const source = el.getAttribute('data-macro-source') ?? '';
     const person = el.getAttribute('data-macro-person');
+    const people = el.getAttribute('data-macro-people');
     const description = macroDescription(el.getAttribute('data-macro-name'));
     if (person) return [macroPersonCard(JSON.parse(person), source), ...description];
+    if (people) return [...macroPeopleCards(JSON.parse(people), source), ...description];
     const code = document.createElement('code');
     code.textContent = source;
     const note = el.getAttribute('data-macro-note');
@@ -34,6 +36,11 @@ function tooltipContent(el) {
     const text = document.createElement('div');
     text.textContent = note;
     return [code, ...description, text];
+}
+
+/** @returns {boolean} whether the tooltip shown can be scrolled, so the pointer may move onto it and stay */
+function holdsPointer() {
+    return Boolean(visibleFor && tooltip?.querySelector('.macro-people'));
 }
 
 function tooltipElement() {
@@ -108,8 +115,12 @@ function hover(el) {
     underPointer = el;
     clearTimeout(hoverTimer);
     if (!el) {
-        hovered = null;
-        update();
+        const leave = () => {
+            hovered = null;
+            update();
+        };
+        if (holdsPointer()) hoverTimer = window.setTimeout(leave, HOVER_DELAY);
+        else leave();
         return;
     }
     hoverTimer = window.setTimeout(() => {
@@ -120,10 +131,13 @@ function hover(el) {
 
 export function initMacroTooltips() {
     document.addEventListener('pointerover', (event) => {
-        hover(event.target instanceof Element ? event.target.closest(MACRO_TOOLTIP_ANCHOR) : null);
+        const target = event.target instanceof Element ? event.target : null;
+        hover(target && holdsPointer() && tooltip?.contains(target) ? visibleFor : target?.closest(MACRO_TOOLTIP_ANCHOR) ?? null);
     });
     document.addEventListener('pointerout', (event) => {
         if (!event.relatedTarget) hover(null);
     });
-    document.addEventListener('pointerdown', () => hover(null), true);
+    document.addEventListener('pointerdown', (event) => {
+        if (!(event.target instanceof Node && tooltip?.contains(event.target))) hover(null);
+    }, true);
 }

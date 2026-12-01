@@ -37,7 +37,10 @@ export type Item = {
 };
 
 /** name macros' values, by each macro's source, with what the mentions of the persona and the character say */
-export type MacroValues = { values: Record<string, string | null>; about?: { user?: string; char?: string } };
+export type MacroValues = {
+    values: Record<string, string | null>;
+    about?: { user?: string; char?: string; group?: { avatar: string; name: string; about: string }[] };
+};
 
 /**
  * the persona its name macros are filled in with (null for the chat's now) and the ranges `[from, to)` of its text a

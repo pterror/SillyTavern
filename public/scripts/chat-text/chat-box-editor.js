@@ -66,7 +66,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     let view;
     const opened = openableMacros(() => view, () => view.dispatch({ effects: lookChanged.of(undefined) }));
     let rawMacros = false;
-    const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name) };
+    const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name), members: () => macroValues?.members?.() };
     const pill = macroPills(valueSource, name => page.person(name, ''), page.t, () => rawMacros, opened.isOpen);
     const placeholders = new Compartment();
     const drawing = new Compartment();
