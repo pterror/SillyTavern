@@ -17,9 +17,15 @@ const MAX_MACROS = 1000;
 const MAX_MACRO_LENGTH = 100_000;
 
 /**
- * What a person's mention says about them, on the card a name macro's pill shows: the persona's description for
- * `{{user}}`, for `{{char}}` what the card of the character it names says (`characterAbout`)
- * @typedef {{ user?: string, char?: string }} MentionAbout
+ * What a character's card says about them, with who they are
+ * @typedef {{ avatar: string, name: string, about: string }} CharacterAboutCard
+ */
+
+/**
+ * What the people a name macro's pill shows say about themselves on their cards: the persona's description for
+ * `{{user}}`; for `{{char}}` what the card of the character it names says (`characterAbout`), and for `{{group}}` each
+ * member's card (the character's in a chat with one)
+ * @typedef {{ user?: string, char?: string, group?: CharacterAboutCard[] }} MentionAbout
  */
 
 /**
@@ -64,13 +70,16 @@ export async function scopeNamesOf(directories, { avatar, groupId, chat = null, 
     const own = { name1, name2: speakers.name2, isGroup: groupId !== null, groupMembers: speakers.groupMembers };
     const names = scopedContext(own, { speaker: typeof speaker === 'string' ? speaker : null, persona }, powerUser);
     const personaAvatar = knownPersona(powerUser, persona) ?? userAvatar;
+    /** @param {Record<string, any> | null | undefined} card */
+    const aboutOf = card => baseChatReplace(characterAbout(card), { ...names, name2: card?.name || undefined }) ?? '';
     const character = speakers.memberCards.find(member => member.name === names.name2) ?? speakers.character;
-    const cardNames = { ...names, name2: character?.name || undefined };
+    const members = groupId !== null ? speakers.memberCards : speakers.character ? [{ ...speakers.character, avatar }] : [];
     return {
         names,
         about: {
-            user: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), cardNames) ?? '',
-            char: baseChatReplace(characterAbout(character), cardNames) ?? '',
+            user: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), { ...names, name2: character?.name || undefined }) ?? '',
+            char: aboutOf(character),
+            group: members.map(card => ({ avatar: String(card.avatar ?? ''), name: String(card.name ?? ''), about: aboutOf(card) })),
         },
     };
 }
@@ -88,6 +97,7 @@ function macroValues({ names, about }, macros) {
         about: {
             ...(named.includes('user') ? { user: about.user } : {}),
             ...(named.includes('char') ? { char: about.char } : {}),
+            ...(named.includes('group') ? { group: about.group } : {}),
         },
     };
 }

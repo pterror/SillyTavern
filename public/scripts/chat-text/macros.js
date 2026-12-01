@@ -1,5 +1,5 @@
 import { lookChanged, state as cmState, syntaxTree, view as cmView, walk } from '../../live-editor-lib.js';
-import { macroDescription, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes, withFilledAbout } from '../macro-pill.js';
+import { macroDescription, macroPeopleCards, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes, memberPeople, withFilledAbout } from '../macro-pill.js';
 
 /** @typedef {import('../text-authorship.js').AuthorshipLookup} AuthorshipLookup */
 
@@ -15,7 +15,16 @@ const { EditorView, ViewPlugin, showTooltip } = cmView;
  * @typedef {object} MacroValueSource
  * @property {(source: string) => string | null | undefined} get a macro's value: undefined when the text came without it
  * @property {(macroName: string) => string | undefined} about what a mention says; undefined when the text came without it
+ * @property {() => { avatar: string, name: string, about: string }[] | undefined} [members] who `{{group}}` names, with
+ *   what their cards say; undefined when the text came without them
  */
+
+/**
+ * @param {MacroValueSource} values
+ * @param {string | undefined} name a macro's name
+ * @returns {MacroPerson[] | null} the people a `{{group}}` pill shows; none for any other macro
+ */
+const groupPeople = (values, name) => (name?.toLowerCase() === 'group' ? memberPeople(values.members?.()) : null);
 
 /**
  * @param {string} source
@@ -63,7 +72,7 @@ export function macroValuePieces(values, person, t, authorship) {
             draw() {
                 const macro = { source, name, value: values.get(source) };
                 const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
-                const pill = macroPill(macro, { t, person: displayedPerson });
+                const pill = macroPill(macro, { t, person: displayedPerson, people: groupPeople(values, name) });
                 pill.classList.add('macro-value');
                 return pill;
             },
@@ -91,11 +100,14 @@ export function macroPills(values, person, t, rawMacros, opened = () => false, a
         const name = macroNameOf(source);
         const macro = { source, name, value };
         const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
+        const people = groupPeople(values, name);
         return {
-            same: other => 'source' in other && other.source === source && 'value' in other && other.value === value,
+            same: other => 'source' in other && other.source === source && 'value' in other && other.value === value
+                && JSON.stringify('people' in other ? other.people : null) === JSON.stringify(people),
             source,
             value,
-            draw: () => macroPill(macro, { t, compact: true, person: displayedPerson }),
+            people,
+            draw: () => macroPill(macro, { t, compact: true, person: displayedPerson, people }),
         };
     };
 }
@@ -121,6 +133,11 @@ function fillMacroDetails(dom, source, values, person, t) {
     const displayedPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
     if (displayedPerson) {
         dom.replaceChildren(macroPersonCard(displayedPerson, source), ...macroDescription(name));
+        return;
+    }
+    const people = groupPeople(values, name);
+    if (people?.length) {
+        dom.replaceChildren(...macroPeopleCards(people, source), ...macroDescription(name));
         return;
     }
     const code = document.createElement('code');
@@ -170,7 +187,7 @@ export function macroCursorTooltip(values, person, t, authorship = () => undefin
             const macro = macroAtCursor(state);
             if (!macro) return;
             const source = state.sliceDoc(macro.from, macro.to);
-            const key = JSON.stringify([source, values.get(source), values.about(macroNameOf(source) ?? '')]);
+            const key = JSON.stringify([source, values.get(source), values.about(macroNameOf(source) ?? ''), values.members?.()]);
             if (key === renderedKey) return;
             renderedKey = key;
             fillMacroDetails(dom, source, values, person, t);
@@ -264,6 +281,8 @@ export function openableMacros(viewOf, redraw) {
  * @property {(sources: string[]) => Promise<boolean>} [refresh] asks for the values of macros known again, answering
  *   whether any changed
  * @property {(macroName: string) => string | undefined} [about] what a mention says, as it came with the values
+ * @property {() => { avatar: string, name: string, about: string }[] | undefined} [members] who `{{group}}` names, as
+ *   they came with the values
  */
 
 /**

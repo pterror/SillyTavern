@@ -67,3 +67,41 @@ test('shows a character\'s creator notes on its mention\'s card, or its descript
     const speaker = await greeting.locator('[data-macro-name="char"]').innerText();
     await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe(speaker === 'Ann' ? 'Notes about Ann.' : 'Bo is short, says Bo.');
 });
+
+test('shows each member\'s card on the {{group}} pill, in a grid', async ({ page }) => {
+    const ann = await createCharacter(page, 'Ann', { first_mes: 'We are {{group}}.', creator_notes: 'Notes about {{char}}.' });
+    const bo = await createCharacter(page, 'Bo', { first_mes: 'We are {{group}}.', description: 'Bo is short, says {{char}}.' });
+    const tiles = page.locator('.macro-tooltip:popover-open .macro-people .macro-person-card');
+    const shown = async () => tiles.evaluateAll(cards => cards.map(card => [
+        card.querySelector('.macro-person-name')?.textContent ?? '',
+        card.querySelector('.macro-person-about')?.textContent?.trim() ?? '',
+    ]));
+    const pill = page.locator('#chat .mes[mesid="0"] .mes_text [data-macro-name="group"]');
+
+    await openCharacter(page, bo);
+    await page.mouse.move(0, 0);
+    await pill.hover();
+    await expect.poll(shown).toEqual([['Bo', 'Bo is short, says Bo.']]);
+
+    await page.evaluate(async (members) => {
+        // @ts-ignore
+        const context = stTest.context();
+        await context.getCharacters();
+        const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Pair', members }) });
+        const { openGroupById } = await import('/scripts/group-chats.js');
+        await openGroupById(String((await response.json()).id));
+    }, [ann, bo]);
+    await expect(pill).toHaveText('Ann, Bo');
+    await page.mouse.move(0, 0);
+    await pill.hover();
+    await expect.poll(shown).toEqual([['Ann', 'Notes about Ann.'], ['Bo', 'Bo is short, says Bo.']]);
+    const grid = await page.locator('.macro-tooltip:popover-open .macro-people').evaluate(element => {
+        const style = getComputedStyle(element);
+        return { columns: style.gridTemplateColumns.split(' ').length, scrolls: style.overflowY };
+    });
+    expect(grid).toEqual({ columns: 2, scrolls: 'auto' });
+    const opened = await page.evaluate(() => performance.now());
+    await page.locator('.macro-tooltip:popover-open .macro-people').hover();
+    await page.waitForFunction(since => performance.now() > since + 600, opened);
+    await expect(tiles).toHaveCount(2);
+});

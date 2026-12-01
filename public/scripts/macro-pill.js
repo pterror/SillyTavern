@@ -51,6 +51,7 @@ function macroColorAttributes(name, category) {
 const MAX_LABEL_LENGTH = 24;
 const TOOLTIP_VALUE_LENGTH = 200;
 const ABOUT_LENGTH = 600;
+const MAX_PEOPLE_COLUMNS = 3;
 
 const CATEGORY_ICONS = Object.freeze({ [NAMES_CATEGORY]: 'fa-user' });
 const DEFAULT_ICON = 'fa-code';
@@ -105,31 +106,46 @@ export function macroPillContent({ source, name, category, value }, t, compact =
 }
 
 /**
+ * @param {MacroPerson} person
+ * @returns {MacroPerson} as a tooltip holds it: what they say shortened
+ */
+const heldPerson = person => ({ ...person, about: shorten(person.about, ABOUT_LENGTH) });
+
+/**
+ * @typedef {object} MacroPillPeople
+ * @property {Translate} t
+ * @property {boolean} [compact]
+ * @property {MacroPerson | null} [person] who a mention names
+ * @property {MacroPerson[] | null} [people] who `{{group}}` names
+ */
+
+/**
  * @param {DisplayedMacro} macro
- * @param {{ t: Translate, compact?: boolean, person?: MacroPerson | null }} options
+ * @param {MacroPillPeople} options
  * @returns {Record<string, string>}
  */
-export function macroTooltipAttributes(macro, { t, compact = false, person = null }) {
+export function macroTooltipAttributes(macro, { t, compact = false, person = null, people = null }) {
     const { kind, note } = macroPillContent(macro, t, compact);
     return {
         ...macroColorAttributes(macro.name, macro.category),
         'data-macro-source': macro.source,
         ...(note ? { 'data-macro-note': note } : {}),
-        ...(kind === 'mention' && person ? { 'data-macro-person': JSON.stringify({ ...person, about: shorten(person.about, ABOUT_LENGTH) }) } : {}),
+        ...(kind === 'mention' && person ? { 'data-macro-person': JSON.stringify(heldPerson(person)) } : {}),
+        ...(people?.length ? { 'data-macro-people': JSON.stringify(people.map(heldPerson)) } : {}),
     };
 }
 
 /**
  * @param {DisplayedMacro} macro
- * @param {{ t: Translate, compact?: boolean, person?: MacroPerson | null }} options
+ * @param {MacroPillPeople} options
  * @returns {HTMLElement}
  */
-export function macroPill(macro, { t, compact = false, person = null }) {
+export function macroPill(macro, { t, compact = false, person = null, people = null }) {
     macro = { ...macro, category: macro.category ?? (nameMacro(macro.name) ? NAMES_CATEGORY : undefined) };
     const { kind, label, icon } = macroPillContent(macro, t, compact);
     const pill = document.createElement('span');
     pill.className = `macro-pill macro-pill-${kind}`;
-    for (const [attribute, value] of Object.entries(macroTooltipAttributes(macro, { t, compact, person }))) pill.setAttribute(attribute, value);
+    for (const [attribute, value] of Object.entries(macroTooltipAttributes(macro, { t, compact, person, people }))) pill.setAttribute(attribute, value);
     if (icon) {
         const i = document.createElement('i');
         i.className = `macro-pill-icon fa-solid ${icon}`;
@@ -149,7 +165,7 @@ export function macroPill(macro, { t, compact = false, person = null }) {
 
 /**
  * @param {MacroPerson} person
- * @param {string} source
+ * @param {string | null} source the macro naming them; none for a tile among a group's
  * @returns {HTMLElement}
  */
 export function macroPersonCard(person, source) {
@@ -164,9 +180,12 @@ export function macroPersonCard(person, source) {
     const name = document.createElement('div');
     name.className = 'macro-person-name';
     name.textContent = person.name;
-    const code = document.createElement('code');
-    code.textContent = source;
-    text.append(name, code);
+    text.append(name);
+    if (source !== null) {
+        const code = document.createElement('code');
+        code.textContent = source;
+        text.append(code);
+    }
     if (person.about.trim()) {
         const about = document.createElement('div');
         about.className = 'macro-person-about';
@@ -188,4 +207,38 @@ export function withFilledAbout(person, macroName, aboutOf) {
     if (!person) return person;
     const about = aboutOf(macroName);
     return { ...person, about: typeof about === 'string' ? about : '' };
+}
+
+/**
+ * The cards of the people `{{group}}` names, one tile each, in a grid that scrolls when they are many
+ * @param {MacroPerson[]} people
+ * @param {string} source the macro naming them
+ * @returns {HTMLElement[]}
+ */
+export function macroPeopleCards(people, source) {
+    const code = document.createElement('code');
+    code.textContent = source;
+    const grid = document.createElement('div');
+    grid.className = 'macro-people';
+    grid.style.setProperty('--macro-people-columns', String(Math.min(people.length, MAX_PEOPLE_COLUMNS)));
+    grid.append(...people.map(person => macroPersonCard(person, null)));
+    return [code, grid];
+}
+
+/** @type {(avatar: string) => string} */
+let characterAvatarUrl = () => '';
+
+/**
+ * @param {(avatar: string) => string} avatarUrl a character's avatar's URL, by its avatar
+ */
+export function setCharacterAvatarUrl(avatarUrl) {
+    characterAvatarUrl = avatarUrl;
+}
+
+/**
+ * @param {{ avatar: string, name: string, about: string }[] | undefined} members as the values of a scope carry them
+ * @returns {MacroPerson[] | null} each member as their tile shows them; none while they aren't known
+ */
+export function memberPeople(members) {
+    return members ? members.map(({ avatar, name, about }) => ({ name, avatarUrl: characterAvatarUrl(avatar), about })) : null;
 }

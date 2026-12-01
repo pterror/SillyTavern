@@ -45,8 +45,10 @@ function settingsSavedOf(response) {
  */
 
 /**
- * What the mentions of the persona and the character say, on the card their pills show
- * @typedef {{ user?: string, char?: string }} MentionAbout
+ * What the people the name macros' pills show say about themselves on their cards: the persona and the character, and
+ * each of the group's members
+ * @typedef {{ avatar: string, name: string, about: string }} MemberAbout
+ * @typedef {{ user?: string, char?: string, group?: MemberAbout[] }} MentionAbout
  * @typedef {{ values: (string | null)[], about: MentionAbout }} MacroFill
  */
 
@@ -206,7 +208,7 @@ function learn(entry, values, about = {}) {
         any = true;
     }
     for (const [name, text] of Object.entries(about)) {
-        if (entry.about[/** @type {keyof MentionAbout} */ (name)] === text) continue;
+        if (JSON.stringify(entry.about[/** @type {keyof MentionAbout} */ (name)]) === JSON.stringify(text)) continue;
         entry.about = { ...entry.about, [name]: text };
         any = true;
     }
@@ -231,8 +233,14 @@ function valuesIn(values) {
  */
 function aboutIn(about) {
     if (!about || typeof about !== 'object') return {};
-    const { user, char } = /** @type {Record<string, unknown>} */ (about);
-    return { ...(typeof user === 'string' ? { user } : {}), ...(typeof char === 'string' ? { char } : {}) };
+    const { user, char, group } = /** @type {Record<string, unknown>} */ (about);
+    /** @type {(member: any) => member is MemberAbout} */
+    const isMember = member => Boolean(member) && typeof member.avatar === 'string' && typeof member.name === 'string' && typeof member.about === 'string';
+    return {
+        ...(typeof user === 'string' ? { user } : {}),
+        ...(typeof char === 'string' ? { char } : {}),
+        ...(Array.isArray(group) ? { group: group.filter(isMember) } : {}),
+    };
 }
 
 /**
@@ -390,7 +398,15 @@ export class MacroValues {
      * @returns {string | undefined} what the mention says; undefined while it isn't known
      */
     about(name) {
-        return cachedScopes.get(macroScopeKey(this.scope()))?.about[/** @type {keyof MentionAbout} */ (name.toLowerCase())];
+        const about = cachedScopes.get(macroScopeKey(this.scope()))?.about[/** @type {'user' | 'char'} */ (name.toLowerCase())];
+        return typeof about === 'string' ? about : undefined;
+    }
+
+    /**
+     * @returns {MemberAbout[] | undefined} the group's members with what their cards say; undefined while it isn't known
+     */
+    members() {
+        return cachedScopes.get(macroScopeKey(this.scope()))?.about.group;
     }
 
     get aboutOf() {

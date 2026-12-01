@@ -1704,6 +1704,24 @@ textarea.autoSetHeight {
     width: max-content;
 }
 
+.macro-tooltip:has(.macro-people) {
+    max-width: min(48em, calc(100vw - 8px));
+    pointer-events: auto;
+}
+
+.macro-people {
+    display: grid;
+    grid-template-columns: repeat(var(--macro-people-columns, 1), minmax(0, 15em));
+    gap: 0.5em;
+    margin-top: 0.3em;
+    max-height: min(24em, 50vh);
+    overflow-y: auto;
+}
+
+.macro-people .macro-person-card {
+    width: auto;
+}
+
 div.cm-tooltip.macro-tooltip.macro-cursor-tooltip {
     background: var(--ac-style-color-background, rgba(32 32 32 / 1));
     border: 1px solid var(--ac-style-color-border, rgba(69 69 69 / 1));

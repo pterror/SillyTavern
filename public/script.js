@@ -228,6 +228,7 @@ import { initCharInfoTab, showCharInfoTab } from './scripts/char-info-tab.js';
 import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
 import { initPresetManager, presetUi } from './scripts/preset-manager.js';
 import { initMacroTooltips } from './scripts/macro-tooltip.js';
+import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
 import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs, raiseToasts } from './scripts/popup.js';
@@ -5482,6 +5483,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         selected_button = settings.selected_button;
 
         initMacroTooltips();
+        setCharacterAvatarUrl(avatar => characterThumbnail(avatar));
 
         Object.assign(extension_settings, settings.extension_settings ?? {});
 
