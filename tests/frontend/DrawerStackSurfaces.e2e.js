@@ -151,7 +151,7 @@ test.describe('stacked drawer surfaces', () => {
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
         await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);
         await chatBox(page).click();
-        await page.keyboard.type('{{');
+        await page.keyboard.type('@');
         const list = page.locator('#chat_box .cm-tooltip-autocomplete');
         await expect(list).toBeVisible();
         await settle(page);
