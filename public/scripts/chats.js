@@ -58,7 +58,7 @@ import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION } from './constants.js';
+import { MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SWIPE_DIRECTION } from './constants.js';
 
 /**
  * @typedef {Object} FileAttachment
@@ -339,7 +339,7 @@ async function deleteMessageFile(messageBlock, messageId, fileIndex) {
         console.error('Could not save the file removal for that message:', error));
     await deleteFileFromServer(url);
 
-    appendMediaToMessage(updated, messageBlock, SCROLL_BEHAVIOR.KEEP);
+    appendMediaToMessage(updated, messageBlock);
 }
 
 /**
@@ -406,7 +406,7 @@ export function embedMessageFile(messageId) {
         }
 
         await populateFileAttachment(message, 'embed_file_input');
-        appendMediaToMessage(chat[messageId], chatElement.children('.mes').filter(`[mesid="${messageId}"]`), SCROLL_BEHAVIOR.KEEP);
+        appendMediaToMessage(chat[messageId], chatElement.children('.mes').filter(`[mesid="${messageId}"]`));
         await chatOpEdit(messageId).catch(error =>
             console.error('Could not save the embedded file for that message:', error));
     }
@@ -932,7 +932,7 @@ async function deleteMessageMedia(messageId, mediaIndex, messageBlock) {
 
     await chatOpEdit(messageId).catch(error =>
         console.error('Could not save the media removal for that message:', error));
-    appendMediaToMessage(updatedMessage, messageBlock, SCROLL_BEHAVIOR.KEEP);
+    appendMediaToMessage(updatedMessage, messageBlock);
 }
 
 /**
@@ -960,7 +960,7 @@ async function switchMessageMediaDisplay(messageId, messageBlock, targetDisplay)
 
     await chatOpEdit(messageId).catch(error =>
         console.error('Could not save the media display mode for that message:', error));
-    appendMediaToMessage(message, messageBlock, SCROLL_BEHAVIOR.KEEP);
+    appendMediaToMessage(message, messageBlock);
 }
 
 /**
