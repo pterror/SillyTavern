@@ -4,19 +4,15 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { USER_DIRECTORY_TEMPLATE } from '../constants.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const { setStoreEngine, closeUserStores, userStore } = await import('../user-stores.js');
-const { openSettingsDocument } = await import('../settings-document.js');
-const { setSettingsDocument } = await import('../settings-documents.js');
 const { loadEngine } = await import('../../engine/load.js');
-const { writeDrafts, readDraft } = await import('./model-store.js');
-const { draft } = await import('./entity-draft.js');
-const { readUserModel, writeUserModel } = await import('./user-store.js');
+const { readDraft } = await import('./model-store.js');
+const { readUserModel } = await import('./user-store.js');
+const { legacyStoryStringUser } = await import('../../tests/util/legacy-story-strings.js');
 const { TYPE } = await import('../library-codes.js');
 
-const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SCRIPT = path.join(import.meta.dirname, '../../scripts/convert-story-strings.mjs');
 setStoreEngine(() => loadEngine().binding);
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'story-string-store-test-'));
@@ -26,39 +22,12 @@ after(async () => {
 });
 
 /**
- * @param {string} handle
- * @returns {Promise<any>}
- */
-async function legacyUser(handle) {
-    /** @type {any} */
-    const directories = Object.fromEntries(Object.entries(USER_DIRECTORY_TEMPLATE).map(([key, sub]) => [key, path.join(dataRoot, handle, sub)]));
-    for (const dir of Object.values(directories)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(directories.root, 'settings.json'), fs.readFileSync(path.join(CONTENT, 'settings.json')));
-    await openSettingsDocument(directories, handle);
-    const { lib } = await userStore(directories);
-    const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'X', data: { name: 'X', description: '', first_mes: '', extensions: {} } });
-    await lib.writeCard(directories, 'x.png', card);
-    await writeDrafts(lib, [draft(TYPE.template, 'context:Legacy', {
-        name: 'Legacy', story_string: '{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0,
-    })]);
-    const model = /** @type {any} */ (await readUserModel(lib, handle));
-    await writeUserModel(lib, handle, {
-        ...model,
-        user: { ...model.user, overrides: { ...model.user.overrides, 'template.context/story_string': '{{persona}}' } },
-        statements: { ...model.statements, levels: { 'character:x.png': { bundles: {}, overrides: { 'template.context/story_string': '{{description}}{{group}}' } } } },
-    }, { previous: model });
-    setSettingsDocument(directories, undefined);
-    await closeUserStores();
-    return directories;
-}
-
-/**
  * @param {string[]} flags
  */
 const run = (...flags) => execFileSync(process.execPath, [SCRIPT, '--data-root', dataRoot, ...flags], { encoding: 'utf8' });
 
 test('reports the stored story strings without writing, and converts them with --write', async () => {
-    const directories = await legacyUser('converts');
+    const directories = await legacyStoryStringUser(dataRoot, 'converts');
     const report = [
         'converts: 3 story strings to convert',
         '  context:Legacy: leaves out',
