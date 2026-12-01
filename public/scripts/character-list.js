@@ -18,7 +18,8 @@ import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
 import { updatePersonaConnectionsAvatarList } from './personas.js';
 import { Popup } from './popup.js';
-import { viewStorage } from './view-state.js';
+import { setViewState, viewState, viewStorage } from './view-state.js';
+import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
 import { getPermanentAssistantAvatar } from './welcome-screen.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -33,6 +34,91 @@ let saveCharactersPage = 0;
 let saveCharactersTotal = 0;
 
 let resetListPositionOnNextPrint = false;
+
+const LIST_PLACE = 'view/characterList/place';
+/** @type {import('./list-place.js').ListPlace | null} what the list shows at its top, as the person left it */
+let listPlace = null;
+let listPlaceRead = false;
+/** Until the app is ready, the list's prints are its first and resume the place the tab kept. */
+let resumingListPlace = true;
+const storeListPlace = debounce(() => setViewState(LIST_PLACE, listPlace ?? undefined), debounce_timeout.quick);
+/** @type {ResizeObserver | null} */
+let listResize = null;
+/** Set from a resize of the list or its rows until two frames pass without one: its scrolls are the layout's. */
+let listLayoutMoving = 0;
+
+/** @param {import('./list-place.js').ListPlace | null} place */
+function setListPlace(place) {
+    listPlace = place;
+    storeListPlace();
+}
+
+/** @param {HTMLElement} list */
+function listShowsRows(list) {
+    return list.clientHeight > 0 && isCharacterListShowing();
+}
+
+/**
+ * @param {HTMLElement} list
+ * @returns {boolean} whether the list now shows its place
+ */
+function showListPlace(list) {
+    if (!listPlace || !listShowsRows(list)) return false;
+    const row = placeRow(list, listPlace);
+    if (!row) return false;
+    list.scrollTop = placeScrollTop(list, row, listPlace);
+    const position = Number(row.dataset.listPosition);
+    if (row.dataset.searchResultId !== listPlace.row) setListPlace(placeInView(list));
+    else if (position !== listPlace.position) setListPlace({ ...listPlace, position });
+    return true;
+}
+
+/** @param {HTMLElement} list */
+function onListResize(list) {
+    showListPlace(list);
+    settleListLayout(list);
+}
+
+/**
+ * Waits for two frames without a resize; then a list without a place takes what it shows as its place.
+ * @param {HTMLElement} list
+ */
+function settleListLayout(list) {
+    cancelAnimationFrame(listLayoutMoving);
+    listLayoutMoving = requestAnimationFrame(() => {
+        listLayoutMoving = requestAnimationFrame(() => {
+            listLayoutMoving = 0;
+            if (!listPlace && listShowsRows(list)) setListPlace(placeInView(list));
+        });
+    });
+}
+
+/**
+ * A scroll the place doesn't account for, while the layout holds still, is the person's and moves the place; one
+ * that only clamps the place against a shorter list does not.
+ * @param {HTMLElement} list
+ */
+function onListScroll(list) {
+    if (!listShowsRows(list)) return;
+    if (listLayoutMoving) {
+        showListPlace(list);
+        return;
+    }
+    if (listPlace) {
+        const row = placeRow(list, listPlace);
+        if (!row) return;
+        const target = placeScrollTop(list, row, listPlace);
+        const end = list.scrollHeight - list.clientHeight;
+        if (Math.abs(target - list.scrollTop) < 1 || (target > end && list.scrollTop >= end - 1)) return;
+    }
+    const place = placeInView(list);
+    if (place) setListPlace(place);
+}
+
+/** @param {Entity} entity */
+function rowKey(entity) {
+    return `${entity.type}:${entity.id}`;
+}
 
 export function resetCharacterListPositionOnNextPrint() {
     resetListPositionOnNextPrint = true;
@@ -267,7 +353,12 @@ function replaceRenderedCharacterEntity(previousId, character) {
 
 export async function printCharacters(fullRefresh = false) {
     if (!newUiStarted()) return;
-    const reset = fullRefresh || resetListPositionOnNextPrint;
+    if (!listPlaceRead) {
+        listPlaceRead = true;
+        listPlace = listPlaceOf(viewState(LIST_PLACE, null));
+    }
+    const resumed = resumingListPlace ? listPlace : null;
+    const reset = !resumed && (fullRefresh || resetListPositionOnNextPrint);
     resetListPositionOnNextPrint = false;
     if (reset) saveCharactersPage = 1;
     verifyCharactersSearchSortRule();
@@ -281,26 +372,32 @@ export async function printCharacters(fullRefresh = false) {
     listPageSize = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
     activeListQuery = buildCharacterQueryFromCurrentFilterState();
     serverPagedList = true;
-    await loadCharacterPage(saveCharactersPage || 1, listPageSize, { reset });
+    const page = resumed ? Math.floor(resumed.position / listPageSize) + 1 : saveCharactersPage || 1;
+    await loadCharacterPage(page, listPageSize, { reset, keepScroll: resumed !== null });
     updatePersonaConnectionsAvatarList();
 }
 
-/** The repository retains its cache, query pins and fresh-answer callbacks. Solid owns the DOM. */
-async function loadCharacterPage(page, size, { reset = false, keepScroll = false } = {}) {
+/**
+ * The repository retains its cache, query pins and fresh-answer callbacks. Solid owns the DOM.
+ * `keepScroll`, or a reload of the same page, keeps the list's place: when its row has moved to another page of the
+ * same query (and `follow`), that page is loaded instead.
+ */
+async function loadCharacterPage(page, size, { reset = false, keepScroll = false, follow = true } = {}) {
     if (!activeListQuery || !newUiStarted()) return;
     const request = ++listRequest;
     const query = activeListQuery;
-    const list = document.getElementById('rm_print_characters_block');
+    const list = /** @type {HTMLElement} */ (document.getElementById('rm_print_characters_block'));
     const oldPage = saveCharactersPage || 1;
     const top = list.scrollTop;
     const bottom = top + list.clientHeight >= list.scrollHeight - 1;
-    const scrollTo = reset ? 0 : keepScroll ? top : page > oldPage && bottom ? 'top' : page < oldPage && top <= 1 ? 'bottom' : top;
+    const scrollTo = reset ? 'top' : keepScroll || page === oldPage ? 'place' : page > oldPage && bottom ? 'top' : page < oldPage && top <= 1 ? 'bottom' : top;
     let fresh = null;
     let committed = false;
     let resolvedSort = query.sort;
     const commit = async (result, preserveScroll = false) => {
         if (request !== listRequest || query !== activeListQuery) return;
-        const scroll = preserveScroll ? list.scrollTop : scrollTo;
+        const scroll = preserveScroll ? 'place' : scrollTo;
+        const keptTop = preserveScroll ? list.scrollTop : top;
         const rows = Array.isArray(result.rows) ? result.rows : [];
         const total = Number(String(result.total ?? 0).replace(/^~/, ''));
         saveCharactersTotal = Number.isFinite(total) ? total : 0;
@@ -324,7 +421,25 @@ async function loadCharacterPage(page, size, { reset = false, keepScroll = false
         await drawCharacterRows();
         if (request !== listRequest) return;
         drawSearchReadDivider?.(list, listPageContext.queryKey, listPageContext.pageOffset);
-        list.scrollTop = scroll === 'bottom' ? list.scrollHeight : scroll === 'top' ? 0 : scroll;
+        if (scroll === 'place' && listPlace) {
+            const { row } = listPlace;
+            if (follow && !renderedPageEntities.some(entity => rowKey(entity) === row)) {
+                const found = await findCharacterListPage(entity => rowKey(entity) === row, size);
+                if (request !== listRequest) return;
+                if (found > 0 && found !== page) {
+                    await loadCharacterPage(found, size, { keepScroll: true, follow: false });
+                    return;
+                }
+            }
+            if (!showListPlace(list) && listShowsRows(list)) {
+                list.scrollTop = keptTop;
+                setListPlace(placeInView(list) ?? listPlace);
+            }
+        } else {
+            list.scrollTop = scroll === 'bottom' ? list.scrollHeight : scroll === 'top' ? 0 : scroll === 'place' ? keptTop : scroll;
+            setListPlace(null);
+            settleListLayout(list);
+        }
         await eventSource.emit(event_types.CHARACTER_PAGE_LOADED);
     };
     pageFetchesInFlight++;
@@ -387,6 +502,11 @@ async function drawCharacterRows() {
     if (!newUiStarted()) return;
     await newUi().characterBrowser.show({ rows: renderedPageEntities.map(browserRow), page: saveCharactersPage || 1,
         size: listPageSize, total: saveCharactersTotal, approximate: listPageContext.totalApprox });
+    const list = document.getElementById('rm_print_characters_block');
+    if (!listResize || !list) return;
+    listResize.disconnect();
+    listResize.observe(list);
+    for (const row of list.querySelectorAll('[data-search-result-id]')) listResize.observe(row);
 }
 
 export function characterBrowserUi() {
@@ -405,6 +525,12 @@ export function characterBrowserUi() {
     onceStarted(() => { showViewInSearchBox(); refreshSavedViewState(); printTagFilters(tag_filter_type.character); return () => {}; });
     const pagination = document.createElement('div');
     document.getElementById('rm_print_characters_pagination').append(pagination);
+    const list = /** @type {HTMLElement} */ (document.getElementById('rm_print_characters_block'));
+    // The list keeps its place by the row at its top; the browser's own anchoring would move it by another node.
+    list.style.overflowAnchor = 'none';
+    list.addEventListener('scroll', () => onListScroll(list), { passive: true });
+    listResize = new ResizeObserver(() => onListResize(list));
+    listResize.observe(list);
     return {
         rows: document.getElementById('rm_print_characters_block'), pagination, search, sort, saved, tagFilters, folderBreadcrumbs,
         bulk: document.getElementById('character-bulk-controls'),
@@ -1125,6 +1251,7 @@ export function initCharacterSearch() {
 
     eventSource.on(event_types.SETTINGS_LOADED, () => applySavedView());
     eventSource.on(event_types.APP_READY, () => {
+        resumingListPlace = false;
         void restoreCurrentView();
         void leaveMissingFolderCase();
         const isVisible = viewStorage.getItem(storageKey) === 'true';
