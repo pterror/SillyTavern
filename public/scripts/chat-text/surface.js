@@ -206,24 +206,201 @@ export function readerSelection(rendered) {
     return { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
 }
 
-/** @type {WeakMap<Element, { key: string, reader: Reader, fade: ReturnType<typeof fadeIn>, text: string }>} */
+/**
+ * @typedef {object} ContainerSurface
+ * @property {string} key
+ * @property {Reader} reader
+ * @property {ReturnType<typeof fadeIn>} fade
+ * @property {string} text
+ * @property {boolean} keepsView
+ * @property {ViewTop | null} view the line held at the view's top edge since the text was last drawn again, until the
+ *   person scrolls
+ */
+
+/**
+ * @typedef {object} ViewTop
+ * @property {Element} scroller
+ * @property {number} at the line's source position
+ * @property {number} top where the line is on screen
+ */
+
+/** @type {WeakMap<Element, ContainerSurface>} */
 const readersByContainer = new WeakMap();
+
+/** @type {WeakMap<Element, ContainerSurface>} each surface holding its view, by its reader's element */
+const holdingByElement = new WeakMap();
+
+/** @type {WeakMap<Element, Set<ContainerSurface>>} the surfaces holding their view in each scroller */
+const holdingIn = new WeakMap();
+
+/** What the person does to scroll; a view is held only until they do */
+const SCROLL_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+
+/** @type {ResizeObserver | null} made when a view is first held */
+let heldSizes = null;
+
+/**
+ * Puts the held line back where it was on screen
+ * @param {ContainerSurface} surface
+ */
+function keepHeld(surface) {
+    const view = surface.view;
+    if (!view) return;
+    if (!surface.reader.element.isConnected) {
+        release(surface);
+        return;
+    }
+    const top = topOfPosition(surface.reader, view.at);
+    if (top !== undefined && top !== view.top) view.scroller.scrollTop += top - view.top;
+}
+
+/**
+ * @param {ContainerSurface} surface
+ * @param {ViewTop} view
+ */
+function hold(surface, view) {
+    release(surface);
+    surface.view = view;
+    holdingByElement.set(surface.reader.element, surface);
+    heldSizes ??= new ResizeObserver((entries) => {
+        for (const entry of entries) {
+            const held = holdingByElement.get(entry.target);
+            if (held) keepHeld(held);
+        }
+    });
+    heldSizes.observe(surface.reader.element);
+    let holding = holdingIn.get(view.scroller);
+    if (!holding) {
+        const set = holding = new Set();
+        holdingIn.set(view.scroller, set);
+        const scrolled = () => { for (const each of [...set]) release(each); };
+        for (const type of SCROLL_INPUT) view.scroller.addEventListener(type, scrolled, { capture: true, passive: true });
+    }
+    holding.add(surface);
+    keepHeld(surface);
+}
+
+/** @param {ContainerSurface} surface */
+function release(surface) {
+    if (!surface.view) return;
+    holdingIn.get(surface.view.scroller)?.delete(surface);
+    surface.view = null;
+    holdingByElement.delete(surface.reader.element);
+    heldSizes?.unobserve(surface.reader.element);
+}
+
+/**
+ * @param {Element} element
+ * @returns {Element | null} the nearest ancestor that scrolls its content vertically
+ */
+function scrollerOf(element) {
+    for (let at = element.parentElement; at; at = at.parentElement) {
+        if (at.scrollHeight > at.clientHeight && /^(auto|scroll|overlay)$/.test(getComputedStyle(at).overflowY)) return at;
+    }
+    return null;
+}
+
+/**
+ * @param {Text} node
+ * @param {number} offset
+ * @returns {number | undefined} the top of the line the place in the text node is on, in the viewport
+ */
+function lineTop(node, offset) {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, Math.min(offset + 1, node.length));
+    return range.getClientRects()[0]?.top;
+}
+
+/**
+ * @param {Reader} reader
+ * @returns {Generator<{ node: Text, from: number }>} the text nodes the reader drew, with where each starts in its text
+ */
+function* drawnText(reader) {
+    const walker = document.createTreeWalker(reader.element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const from = reader.positionAt(node, 0);
+        if (from !== undefined) yield { node: /** @type {Text} */ (node), from };
+    }
+}
+
+/**
+ * What of a container's text is at the top edge of the scroll container it is read in: the source position of the
+ * first line there and where that line is on screen. None when the edge doesn't cross the text.
+ * @param {Element} container
+ * @param {Reader} reader
+ * @returns {ViewTop | null}
+ */
+function textAtViewTop(container, reader) {
+    const scroller = scrollerOf(container);
+    if (!scroller) return null;
+    const edge = scroller.getBoundingClientRect().top + scroller.clientTop;
+    const box = container.getBoundingClientRect();
+    if (box.top >= edge || box.bottom <= edge) return null;
+    for (const { node, from } of drawnText(reader)) {
+        const rects = [...node.parentElement?.getClientRects() ?? []];
+        if (!rects.some(rect => rect.bottom > edge)) continue;
+        for (let offset = 0; offset < node.length; offset++) {
+            const top = lineTop(node, offset);
+            if (top !== undefined && top >= edge) return { scroller, at: from + offset, top };
+        }
+    }
+    return null;
+}
+
+/**
+ * @param {Reader} reader
+ * @param {number} at a source position
+ * @returns {number | undefined} the top of the line the reader drew the position on, in the viewport
+ */
+function topOfPosition(reader, at) {
+    for (const { node, from } of drawnText(reader)) {
+        if (at >= from && at < from + node.length) return lineTop(node, at - from);
+        if (from > at) return lineTop(node, 0);
+    }
+    return undefined;
+}
+
+/**
+ * @param {string} was
+ * @param {string} now
+ * @param {number} at a position in `was`
+ * @returns {number} the position in `now` of the same text, or where the change that replaced it starts
+ */
+function mapPosition(was, now, at) {
+    let start = 0;
+    while (start < was.length && start < now.length && was[start] === now[start]) start++;
+    let end = 0;
+    while (end < was.length - start && end < now.length - start && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+    if (at < start) return at;
+    if (at >= was.length - end) return at + now.length - was.length;
+    return start;
+}
 
 /**
  * Shows a text in a container through the reader it keeps there, drawing only what changed since it last showed one.
  * @param {Element} container
  * @param {string} text
  * @param {TextSetup} setup
- * @param {{ fade?: boolean }} [options] fade: the text is a streamed reply, and what it adds fades in
+ * @param {{ fade?: boolean, keepView?: boolean }} [options] fade: the text is a streamed reply, and what it adds fades
+ *   in. keepView: the text is read in a scroll container whose view stays on what it shows: when the text is drawn
+ *   again, the line at the view's top edge keeps its place on screen, through the drawing and the changes in height that
+ *   follow it (images settling), until the person scrolls; kept by the container for later drawing.
  * @returns {Reader}
  */
-export function showText(container, text, setup, { fade = false } = {}) {
+export function showText(container, text, setup, { fade = false, keepView } = {}) {
     let containerSurface = readersByContainer.get(container);
+    const keepsView = keepView ?? containerSurface?.keepsView ?? false;
+    const was = containerSurface && keepsView
+        ? { text: containerSurface.text, view: containerSurface.view ?? textAtViewTop(container, containerSurface.reader) }
+        : null;
     if (!containerSurface || containerSurface.key !== setup.key) {
+        if (containerSurface) release(containerSurface);
         containerSurface?.reader.stop();
         // Text the container already shows doesn't fade in again in a new reader
         const fader = containerSurface?.fade ?? fadeIn();
-        const made = { key: setup.key, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '' };
+        /** @type {ContainerSurface} */
+        const made = { key: setup.key, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '', keepsView, view: null };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
             if (next && next.key !== made.key && readersByContainer.get(container) === made) showText(container, made.text, next);
@@ -231,6 +408,7 @@ export function showText(container, text, setup, { fade = false } = {}) {
         containerSurface = made;
         readersByContainer.set(container, containerSurface);
     }
+    containerSurface.keepsView = keepsView;
     if (fade) {
         let start = 0;
         while (start < containerSurface.text.length && start < text.length && containerSurface.text[start] === text[start]) start++;
@@ -241,6 +419,7 @@ export function showText(container, text, setup, { fade = false } = {}) {
     if (container.firstChild !== containerSurface.reader.element || container.childNodes.length !== 1) {
         container.replaceChildren(containerSurface.reader.element);
     }
+    if (was?.view) hold(containerSurface, { ...was.view, at: mapPosition(was.text, text, was.view.at) });
     return containerSurface.reader;
 }
 
@@ -249,7 +428,9 @@ export function showText(container, text, setup, { fade = false } = {}) {
  * @param {Element} container
  */
 export function stopText(container) {
-    readersByContainer.get(container)?.reader.stop();
+    const surface = readersByContainer.get(container);
+    if (surface) release(surface);
+    surface?.reader.stop();
     readersByContainer.delete(container);
 }
 

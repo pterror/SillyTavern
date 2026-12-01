@@ -761,9 +761,9 @@ export function characterFieldsUi() {
                 return {
                     show(text) {
                         const current = ++request;
-                        host.textContent = text;
+                        showText(host, text, fieldSetup(id, values), { keepView: true });
                         void values.requestMacrosIn(text).then(() => {
-                            if (!stopped && request === current) showText(host, text, fieldSetup(id, values));
+                            if (!stopped && request === current) showText(host, text, fieldSetup(id, values), { keepView: true });
                         });
                     },
                     stop() { stopped = true; request++; stopText(host); },
