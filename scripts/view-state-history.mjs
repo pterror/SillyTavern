@@ -8,7 +8,8 @@ const USAGE = `Usage: node scripts/view-state-history.mjs --data-root <data fold
 Opens each user's store read-only and lists every recorded change of the pinned side panels, the character list's
 page size and whether its search box is open, at every place a setting is stated (tabs, devices, the user, characters,
 groups, worlds, bookmarks), with who made it and the value before and after; then the statements at each session's
-chat line, the sessions in the order a new tab claims them (--sessions, default 20), and what each tab reads now.
+chat line, the sessions by latest chat activity (--sessions, default 20), the tab a new tab starts from, and what each
+tab reads now.
 Prints those settings' values only. Writes nothing. Run it with the server stopped.`;
 
 const args = process.argv.slice(2);
@@ -32,6 +33,7 @@ const { TYPE, CHAT_SETTING } = await import('../src/library-codes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { PLACE_FIELD, BOOKMARK_FIELD, DEVICE_FIELDS } = await import('../src/settings-places.js');
 const { ORDER_PREFIX, ON_PREFIX } = await import('../src/settings-cascade.js');
+const { LAST_USED } = await import('../src/tab-start.js');
 
 // The names the page states them under: public/scripts/RossAscends-mods.js (PINNED) and public/scripts/character-list.js
 // (viewStorage keys, kept as `view/<key>`).
@@ -235,6 +237,11 @@ for (const handle of users) {
             tabNow.set(view.key, await printHistory(store, names, label, view.id, PLACE_FIELD, json => picked(overridesOf(json))));
         }
         console.log(`  (${tabViews} tab view${tabViews === 1 ? '' : 's'} in all; only those with a change of these settings are listed)`);
+        for await (const used of entitiesOf(store, TYPE.tabUse)) {
+            if (used.key !== LAST_USED.key) continue;
+            const json = used.values.find(v => v.field === LAST_USED.field)?.json;
+            if (json !== undefined) console.log(`  the tab used last, which a new tab starts from: ${JSON.parse(json)}`);
+        }
 
         console.log(' devices:');
         /** @type {Map<string, Record<string, unknown>>} */
@@ -312,7 +319,7 @@ for (const handle of users) {
             const tab = tabNow.get(session) ?? {};
             return SETTINGS.map(n => `${n.slice('view/'.length)}=${shown(tab[n])}`).join(' ');
         };
-        console.log(` sessions by latest chat activity (${recent.length} in all; with every tab closed, a new tab claims the first; one an open tab holds is skipped):`);
+        console.log(` sessions by latest chat activity (${recent.length} in all):`);
         for (const [i, s] of recent.slice(0, sessionsShown).entries()) {
             const named = typeof s.name === 'string' ? ` "${s.name}"` : '';
             console.log(`  ${i + 1}. ${s.key}${named} made ${iso(madeAt(s.key))}: stated at its tab: ${reads(s.key)}`);
