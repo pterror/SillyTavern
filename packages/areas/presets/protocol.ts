@@ -44,3 +44,9 @@ export const actions = {
     }),
     'presets.order': v.object({ family, names: v.array(v.string()) }),
 } satisfies ActionSchemas;
+
+/** What of an imported preset couldn't be imported, from the answer to `presets.import`. */
+export function importWarnings(outcome: unknown): string[] {
+    const warnings = (outcome as { warnings?: unknown } | undefined)?.warnings;
+    return Array.isArray(warnings) ? warnings.filter((warning): warning is string => typeof warning === 'string') : [];
+}

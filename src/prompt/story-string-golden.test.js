@@ -100,33 +100,33 @@ async function inputFor(on, context, instruct, position) {
     };
 }
 
+// Captured from the Handlebars story string renderer, with each preset's story string, before the renderer was removed.
+const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-golden.json'), 'utf8'));
+
 /**
  * @param {string} name
- * @param {Record<string, any>} context
+ * @param {Record<string, any>} context a context template with its prompt list
  * @param {(Record<string, any> | null)[]} instructs
  */
-async function assertSame(name, context, instructs) {
-    const converted = contextWithStoryPrompts(context);
-    assert.deepEqual(converted.unconverted, [], name);
+async function assertGolden(name, context, instructs) {
     for (const instruct of instructs) {
         for (const position of [0, 1]) {
             for (const on of PRESENCE) {
                 const input = await inputFor(on, context, instruct, position);
-                const old = await buildTextCompletionPrompt({ ...input, storyStringTemplate: context.story_string });
-                const now = await buildTextCompletionPrompt({ ...input, prompts: converted.context.prompts, promptOrder: converted.context.prompt_order });
+                const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts: context.prompts, promptOrder: context.prompt_order });
                 const where = `${name}, instruct ${instruct?.name ?? 'off'}, position ${position}, on: ${FIELDS.filter(field => on[field]).join(' ') || 'none'}`;
-                assert.equal(now.combinedPrompt, old.combinedPrompt, where);
+                assert.equal(combinedPrompt, golden.prompts[golden.cases[where]], where);
             }
         }
     }
 }
 
 for (const file of fs.readdirSync(path.join(presets, 'context')).filter(file => file.endsWith('.json')).sort()) {
-    test(`the converted ${file} context template renders what its story string rendered`, async () => {
+    test(`the ${file} context template renders what its story string rendered`, async () => {
         const context = JSON.parse(fs.readFileSync(path.join(presets, 'context', file), 'utf8'));
         const pairedPath = path.join(presets, 'instruct', file);
         const paired = fs.existsSync(pairedPath) ? JSON.parse(fs.readFileSync(pairedPath, 'utf8')) : null;
-        await assertSame(file, context, paired ? [null, paired] : [null]);
+        await assertGolden(file, context, paired ? [null, paired] : [null]);
     });
 }
 
@@ -138,8 +138,10 @@ const SHAPES = {
 };
 
 for (const [name, storyString] of Object.entries(SHAPES)) {
-    test(`a story string of ${name} renders the same converted`, async () => {
+    test(`a story string of ${name} renders converted what it rendered`, async () => {
         const chatml = JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'ChatML.json'), 'utf8'));
-        await assertSame(name, { story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' }, [null, chatml]);
+        const { context, unconverted } = contextWithStoryPrompts({ story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' });
+        assert.deepEqual(unconverted, []);
+        await assertGolden(name, context, [null, chatml]);
     });
 }

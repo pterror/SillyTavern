@@ -16,7 +16,8 @@ export type Ports = {
     list(scope: Scope, family: Family): Promise<Catalog>;
     select(scope: Scope, family: Family, name: string): Promise<void>;
     current(scope: Scope, family: Family): Promise<Record<string, unknown>>;
-    save(user: User, family: Family, preset: Preset): Promise<string | null>;
+    /** `warnings`: what of the preset couldn't be imported. */
+    save(user: User, family: Family, preset: Preset): Promise<{ name: string; warnings: string[] } | null>;
     rename(user: User, family: Family, name: string, to: string): Promise<string | null>;
     remove(user: User, family: Family, name: string): Promise<boolean>;
     defaults(user: User, family: Family, name: string): Promise<Record<string, unknown> | null>;
@@ -37,8 +38,9 @@ export function presetsArea(ports: Ports) {
         if (family === 'kobold' && name === 'gui') return { rejected: 'GUI settings are not a saved preset.' };
         if (activate && scope.range.to === 'default') return atDefaults;
         const saved = await ports.save(scope.user, family, { name, data });
-        if (saved === null || saved === '') return { rejected: 'The preset could not be saved.' };
-        return activate ? select(scope, family, saved) : changed;
+        if (saved === null || saved.name === '') return { rejected: 'The preset could not be saved.' };
+        const done = activate ? await select(scope, family, saved.name) : changed;
+        return saved.warnings.length > 0 ? { ...done, outcome: { warnings: saved.warnings } } : done;
     };
     return defineArea({
         schemas: actions,

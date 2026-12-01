@@ -6,7 +6,6 @@ import { resolveSpeakers } from './macro-scope.js';
 import { extension_prompt_types, extension_prompt_roles } from './prompt/injections.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 
 const DEFAULT_STORY_STRING_POSITION = extension_prompt_types.IN_PROMPT;
@@ -31,7 +30,8 @@ const DEFAULT_STORY_STRING_ROLE = extension_prompt_roles.SYSTEM;
 
 /**
  * @typedef {object} PowerUserContextSettings
- * @property {string} [story_string]
+ * @property {import('../public/scripts/story-prompts.js').StoryPrompt[]} [prompts]
+ * @property {import('../public/scripts/story-prompts.js').StoryPromptOrder[]} [prompt_order]
  * @property {number} [story_string_position]
  * @property {number} [story_string_depth]
  * @property {number} [story_string_role]
@@ -324,7 +324,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
         noteSettings, hasCharacterOrGroup,
 
-        storyStringTemplate: storyStringWithAnchors(context),
+        prompts: context.prompts ?? [], promptOrder: context.prompt_order ?? [],
         storyStringPosition: context.story_string_position ?? DEFAULT_STORY_STRING_POSITION,
         storyStringDepth: context.story_string_depth ?? DEFAULT_STORY_STRING_DEPTH,
         storyStringRole: context.story_string_role ?? DEFAULT_STORY_STRING_ROLE,

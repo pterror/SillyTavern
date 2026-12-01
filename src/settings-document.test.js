@@ -166,7 +166,8 @@ test('applies linked context and instruct templates together', async () => {
     await presetPorts.select(userScope(user), 'context', 'Paired');
     let savedSettings = settingsStore.readAllSettings(directories);
     assert.equal(savedSettings.power_user.context.preset, 'Paired');
-    assert.equal(savedSettings.power_user.context.story_string, 'Paired story');
+    assert.deepEqual(savedSettings.power_user.context.prompts.map((/** @type {any} */ prompt) => prompt.content), ['Paired story']);
+    assert.equal(savedSettings.power_user.context.story_string, undefined);
     assert.equal(savedSettings.power_user.instruct.preset, 'Paired');
     assert.equal(savedSettings.power_user.instruct.enabled, true);
     assert.equal(savedSettings.power_user.instruct.bind_to_context, true);
@@ -179,7 +180,7 @@ test('applies linked context and instruct templates together', async () => {
     await presetPorts.select(userScope(user), 'instruct', 'Other');
     savedSettings = settingsStore.readAllSettings(directories);
     assert.equal(savedSettings.power_user.context.preset, 'Other');
-    assert.equal(savedSettings.power_user.context.story_string, 'Other story');
+    assert.deepEqual(savedSettings.power_user.context.prompts.map((/** @type {any} */ prompt) => prompt.content), ['Other story']);
     assert.equal(savedSettings.power_user.always_force_name2, true);
     assert.equal(savedSettings.power_user.single_line, false);
     assert.equal(savedSettings.power_user.context.story_string_depth, 1);
@@ -203,17 +204,17 @@ test('carries overrides in template views until reload', async () => {
     } });
     await presetPorts.select(userScope(user), 'context', 'Current');
     const original = /** @type {Record<string, any>} */ ((await presetPorts.list(userScope(user), 'context')).current);
-    assert.match(original.story_string, /anchorBefore/);
-    assert.match(original.story_string, /anchorAfter/);
-    await settingsStore.writeSettingsKeys(directories, { 'power_user.context.story_string': 'Edited story' });
-    assert.equal((await presetPorts.list(userScope(user), 'context')).current.story_string, 'Edited story');
+    assert.deepEqual(original.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['anchorBefore', 'charDescription', 'anchorAfter']);
+    const edited = [{ identifier: 'storyText1', name: 'Text 1', content: 'Edited story' }];
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.context.prompts': edited });
+    assert.deepEqual((await presetPorts.list(userScope(user), 'context')).current.prompts, edited);
     const updated = await presetPorts.current(userScope(user), 'context');
     assert.equal(updated.custom_metadata, 7);
-    assert.equal(updated.story_string, 'Edited story');
+    assert.deepEqual(updated.prompts, edited);
     assert.equal(updated.always_force_name2, false);
     assert.deepEqual(updated.extensions, { example: { retained: true } });
     await presetPorts.select(userScope(user), 'context', 'Current');
-    assert.equal((await presetPorts.list(userScope(user), 'context')).current.story_string, original.story_string);
+    assert.deepEqual((await presetPorts.list(userScope(user), 'context')).current.prompts, original.prompts);
 });
 
 test('keeps runtime options when selecting a reasoning template', async () => {
@@ -550,4 +551,36 @@ test('keeps only real books in a book choice', async () => {
     const back = settingsStore.readAllSettings(directories);
     assert.deepEqual(back.world_info_settings.world_info, { globalSelect: ['Here'] });
     assert.equal(back.power_user.persona_data['me.png'].lorebook, 'Here');
+});
+
+test('converts the story strings a store holds into prompt lists when it opens, naming what it left out', async () => {
+    const handle = 'story-strings';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const { userStore } = await import('./user-stores.js');
+    const { writeDrafts } = await import('./settings-model/model-store.js');
+    const { draft } = await import('./settings-model/entity-draft.js');
+    const { readUserModel, writeUserModel } = await import('./settings-model/user-store.js');
+    const { TYPE } = await import('./library-codes.js');
+    const { lib } = await userStore(directories);
+    await writeDrafts(lib, [draft(TYPE.template, 'context:Legacy', { name: 'Legacy', story_string: '{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0 })]);
+    const model = /** @type {any} */ (await readUserModel(lib, handle));
+    await writeUserModel(lib, handle, { ...model, user: { ...model.user, overrides: { ...model.user.overrides, 'template.context/story_string': '{{persona}}' } } }, { previous: model });
+
+    /** @type {string[]} */
+    const warned = [];
+    const warn = console.warn;
+    console.warn = (/** @type {unknown} */ message) => warned.push(String(message));
+    try {
+        await reopen(directories, handle);
+    } finally {
+        console.warn = warn;
+    }
+    const legacy = /** @type {Record<string, any>} */ (await readBundle(directories, 'template.context', 'Legacy'));
+    assert.equal(legacy.story_string, undefined);
+    assert.deepEqual(legacy.prompts, [{ identifier: 'scenario', name: 'Scenario', marker: true, prefix: 'Scenario: ', suffix: '\n' }]);
+    const context = settingsStore.readAllSettings(directories).power_user.context;
+    assert.equal(context.story_string, undefined);
+    assert.deepEqual(context.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['personaDescription']);
+    assert.ok(warned.some(line => line.includes('context template "Legacy"') && line.includes('{{#unless x}}y{{/unless}}')), warned.join('\n'));
 });

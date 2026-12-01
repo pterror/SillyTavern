@@ -6,8 +6,7 @@ import { routeOf } from './settings-document.js';
 import { getDefaultPresets, getDefaultPresetFile } from './endpoints/content-manager.js';
 import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../public/scripts/preset-file-keys.js';
-import { contextControls, instructControls, migrateInstructModeSettings } from '../public/scripts/formatting-template-fields.js';
-import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
+import { CONTEXT_PROMPT_KEYS, contextControls, instructControls, migrateInstructModeSettings } from '../public/scripts/formatting-template-fields.js';
 import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { pageSettings } from './settings-hash.js';
 import { settingsContextOf } from './settings-reads.js';
@@ -49,7 +48,7 @@ function templateWrites(family, name, data) {
         }
         set('enabled', true);
     } else if (family === 'context') {
-        preset.story_string = storyStringWithAnchors(preset);
+        for (const key of CONTEXT_PROMPT_KEYS) set(key, preset[key] ?? []);
         for (const { property, defaultValue, isGlobalSetting } of contextControls) {
             const value = preset[property] ?? defaultValue;
             if (value === undefined) continue;
@@ -216,7 +215,10 @@ export const presetPorts = {
     },
     async save(user, family, { name, data }) {
         if (sanitize(name) !== name) return null;
-        return await writeBundle(/** @type {any} */ (user.directories), bundleGroup(family), name, isTemplate(family) ? { ...data, name } : data) ?? null;
+        /** @type {string[]} */
+        const warnings = [];
+        const saved = await writeBundle(/** @type {any} */ (user.directories), bundleGroup(family), name, isTemplate(family) ? { ...data, name } : data, warnings);
+        return saved ? { name: saved, warnings } : null;
     },
     async rename(user, family, name, to) {
         const result = await renameBundle(/** @type {any} */ (user.directories), bundleGroup(family), name, to);

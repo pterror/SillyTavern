@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 
 import { write as writeCard } from '../../character-card-parser.js';
+import { contextWithStoryPrompts } from '../../settings-model/story-string.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 
@@ -1043,7 +1044,7 @@ async function run() {
 
         const groupSettings = buildSettingsFixture();
         groupSettings.power_user.context.names_as_stop_strings = true;
-        groupSettings.power_user.context.story_string = '{{#if description}}{{description}}\n{{/if}}';
+        Object.assign(groupSettings.power_user.context, contextWithStoryPrompts({ story_string: '{{#if description}}{{description}}\n{{/if}}', story_string_position: 0 }).context);
         writeAllSettings(directories, groupSettings);
 
         await saveBranch(user.store, { group: groupId }, groupChatId, [
@@ -1965,7 +1966,7 @@ async function run() {
         const tokenizeBodies = () => backend.requests.filter(r => r.url === '/tokenize').map(r => JSON.parse(r.body));
         const settings = buildSettingsFixture();
         settings.power_user.tokenizer = 99;
-        settings.power_user.context = { story_string: '{{wiBefore}}\n{{description}}\n{{wiAfter}}' };
+        settings.power_user.context = contextWithStoryPrompts({ story_string: '{{wiBefore}}\n{{description}}\n{{wiAfter}}' }).context;
         settings.world_info_settings = {
             world_info: { globalSelect: ['StoreLore'], charLore: [] },
             world_info_depth: 10,

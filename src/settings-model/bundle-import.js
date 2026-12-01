@@ -60,7 +60,10 @@ export function bundleDraftOf(group, name, file, connections, newKey) {
     }
     if (group.startsWith('template.')) {
         const kind = group.slice('template.'.length);
-        return TEMPLATE_KINDS.includes(kind) ? { drafts: [templateFromUpstream(kind, name, file)], warnings: [] } : undefined;
+        if (!TEMPLATE_KINDS.includes(kind)) return undefined;
+        /** @type {string[]} */
+        const warnings = [];
+        return { drafts: [templateFromUpstream(kind, name, file, warnings)], warnings };
     }
     if (group === 'theme') return { drafts: [themeFromUpstream(name, file)], warnings: [] };
     return undefined;
@@ -101,7 +104,7 @@ export function bundleDraftsFromFiles(directories, connections, newKey) {
         }
     }
     for (const kind of TEMPLATE_KINDS) {
-        for (const { name, file } of listBundleFiles(directories, `template.${kind}`, { skipped })) bundles.push(templateFromUpstream(kind, name, file));
+        for (const { name, file } of listBundleFiles(directories, `template.${kind}`, { skipped })) bundles.push(templateFromUpstream(kind, name, file, warnings));
     }
     for (const { name, file } of listBundleFiles(directories, 'theme', { skipped })) bundles.push(themeFromUpstream(name, file));
     return { bundles, connections: made, warnings };

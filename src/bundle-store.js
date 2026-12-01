@@ -46,9 +46,10 @@ export async function readBundle(directories, group, name) {
  * @param {string} group
  * @param {unknown} name
  * @param {unknown} content
+ * @param {string[]} [warnings] gets what of the content couldn't be imported
  * @returns {Promise<string | undefined>}
  */
-export async function writeBundle(directories, group, name, content) {
+export async function writeBundle(directories, group, name, content, warnings = []) {
     const at = await modelOf(directories);
     if (!at) return writeBundleFile(directories, group, name, content);
     const safe = safeName(name);
@@ -56,6 +57,7 @@ export async function writeBundle(directories, group, name, content) {
     const made = bundleDraftOf(group, safe, /** @type {Record<string, any>} */ (content), userConnections(at.model), hint => keyOf(at.handle, hint));
     if (!made) return undefined;
     for (const warning of made.warnings) console.warn(`[settings] ${at.handle}: ${warning}`);
+    warnings.push(...made.warnings);
     await writeDrafts(at.lib, made.drafts);
     return safe;
 }

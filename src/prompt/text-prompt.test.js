@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
+import { contextWithStoryPrompts } from '../settings-model/story-string.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -45,6 +46,10 @@ for (const [avatar, cardV2] of [['aria.png', card()], ['outlet.png', card({ desc
     await (await stores.userStore(directories)).lib.writeCard(directories, avatar, json);
 }
 
+const storyList = (/** @type {string} */ storyString) => {
+    const { context } = contextWithStoryPrompts({ story_string: storyString, story_string_position: 0 });
+    return { prompts: context.prompts, promptOrder: context.prompt_order };
+};
 const storyString = '{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}\n{{/if}}{{#if wiBefore}}{{wiBefore}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if wiAfter}}{{wiAfter}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}{{trim}}';
 const chat = [
     { name: 'Aria', mes: 'Hello there!', is_user: false },
@@ -84,7 +89,7 @@ function input(overrides = {}) {
         thisMaxContext: 100000, countTokens: async (/** @type {string} */ text) => text.length,
         encodeTokens: (/** @type {string} */ text) => Array.from(text).map(c => /** @type {number} */ (c.codePointAt(0))),
         amountGen: 80, mainApi: 'textgenerationwebui', worldInfoCandidates: [], worldInfoRandom: () => 0.5,
-        worldInfoGlobals: worldInfoGlobalsOf({}), storyStringTemplate: storyString, hasCharacterOrGroup: true,
+        worldInfoGlobals: worldInfoGlobalsOf({}), ...storyList(storyString), hasCharacterOrGroup: true,
         contextSettings: { example_separator: '***', chat_start: '' }, alwaysForceName2: true,
         settings: { type: 'ooba' }, model: 'm', isDryRun: true,
         ...overrides,
@@ -107,7 +112,7 @@ const CASES = {
     'persona top of note': { chatMetadata: note(1), personaDescription: '{{user}} is tall.', personaDescriptionPosition: 2 },
     'cfg depth 1': { chatGuidanceScale: 1.5, chatMetadataPrompts: { positivePrompt: 'Be vivid.', negativePrompt: 'Be dull.' }, promptInsertionDepth: 1, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.' },
     'story string at depth': { storyStringPosition: 1, storyStringDepth: 2, storyStringRole: 0 },
-    'outlet in a card field': { avatar: 'outlet.png', storyStringTemplate: '{{description}}\n{{trim}}', worldInfoCandidates: [lore(7, 'Outlet lore.', { outletName: 'spot' })] },
+    'outlet in a card field': { avatar: 'outlet.png', ...storyList('{{description}}\n{{trim}}'), worldInfoCandidates: [lore(7, 'Outlet lore.', { outletName: 'spot' })] },
 };
 
 /** @type {Record<string, string>} */

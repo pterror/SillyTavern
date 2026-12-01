@@ -1,5 +1,112 @@
 {
-    "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}\n{{/if}}{{#if wiBefore}}{{wiBefore}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if wiAfter}}{{wiAfter}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+    "prompts": [
+        {
+            "identifier": "anchorBefore",
+            "name": "Extension Prompts (before)",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "main",
+            "name": "System Prompt",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "worldInfoBefore",
+            "name": "World Info (before)",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "charDescription",
+            "name": "Char Description",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "charPersonality",
+            "name": "Char Personality",
+            "marker": true,
+            "prefix": "{{char}}'s personality: ",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "scenario",
+            "name": "Scenario",
+            "marker": true,
+            "prefix": "Scenario: ",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "worldInfoAfter",
+            "name": "World Info (after)",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "personaDescription",
+            "name": "Persona Description",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        },
+        {
+            "identifier": "anchorAfter",
+            "name": "Extension Prompts (after)",
+            "marker": true,
+            "prefix": "",
+            "suffix": "\n"
+        }
+    ],
+    "prompt_order": [
+        {
+            "character_id": 100001,
+            "order": [
+                {
+                    "identifier": "anchorBefore",
+                    "enabled": true
+                },
+                {
+                    "identifier": "main",
+                    "enabled": true
+                },
+                {
+                    "identifier": "worldInfoBefore",
+                    "enabled": true
+                },
+                {
+                    "identifier": "charDescription",
+                    "enabled": true
+                },
+                {
+                    "identifier": "charPersonality",
+                    "enabled": true
+                },
+                {
+                    "identifier": "scenario",
+                    "enabled": true
+                },
+                {
+                    "identifier": "worldInfoAfter",
+                    "enabled": true
+                },
+                {
+                    "identifier": "personaDescription",
+                    "enabled": true
+                },
+                {
+                    "identifier": "anchorAfter",
+                    "enabled": true
+                }
+            ]
+        }
+    ],
     "example_separator": "### New Roleplay:",
     "chat_start": "### New Roleplay:",
     "use_stop_strings": false,

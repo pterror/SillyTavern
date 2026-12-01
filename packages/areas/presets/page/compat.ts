@@ -1,6 +1,6 @@
 import { createEffect, createRoot, createSignal, snapshot } from 'solid-js';
 import type { Client } from '@st/page/client';
-import { VIEW } from '../protocol.ts';
+import { VIEW, importWarnings } from '../protocol.ts';
 import type { Family, PresetsView } from '../protocol.ts';
 
 export type OldPage = {
@@ -52,6 +52,7 @@ export function presetsCompat(client: Client, old: OldPage) {
         const result = await client.send(type, payload);
         if (!result.ok) throw new Error(result.error);
         await settled();
+        return result.outcome;
     };
     return {
         prepareImport: (family: Family, data: Record<string, unknown>, name?: string) =>
@@ -66,10 +67,12 @@ export function presetsCompat(client: Client, old: OldPage) {
         },
         settled,
         select: (family: Family, name: string) => send('presets.select', { family, name }),
-        save: (family: Family, name: string, data?: Record<string, unknown>, activate = true) =>
-            send(
-                data === undefined ? 'presets.save' : 'presets.import',
-                data === undefined ? { family, name, activate } : { family, name, data, overwrite: true, activate },
+        save: async (family: Family, name: string, data?: Record<string, unknown>, activate = true) =>
+            importWarnings(
+                await send(
+                    data === undefined ? 'presets.save' : 'presets.import',
+                    data === undefined ? { family, name, activate } : { family, name, data, overwrite: true, activate },
+                ),
             ),
         rename: (family: Family, name: string, to: string) => send('presets.rename', { family, name, to }),
         remove: (family: Family, name: string) => send('presets.delete', { family, name }),

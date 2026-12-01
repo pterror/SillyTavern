@@ -54,7 +54,7 @@ import {
 } from './personas.js';
 import { DictEntityStore } from './entity-store.js';
 import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-colors.js';
-import { storyStringWithAnchors } from './story-string-anchors.js';
+import { defaultStoryPrompts } from './story-prompts.js';
 import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, attachActions, newUi, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
@@ -157,7 +157,6 @@ export const MAX_CONTEXT_DEFAULT = 8192;
 export const MAX_RESPONSE_DEFAULT = 2048;
 const MAX_CONTEXT_UNLOCKED = 512 * 1024;
 
-const defaultStoryString = '{{#if system}}{{system}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}';
 const defaultExampleSeparator = '***';
 const defaultChatStart = '***';
 const defaultToastPosition = 'toast-top-center';
@@ -293,7 +292,7 @@ export const power_user = {
 
     context: {
         preset: 'Default',
-        story_string: defaultStoryString,
+        ...defaultStoryPrompts(),
         chat_start: defaultChatStart,
         example_separator: defaultExampleSeparator,
         use_stop_strings: true,
@@ -503,10 +502,10 @@ installPersonaCompatProxies();
 
 
 let themes = [];
-/** @type {ContextSettings[]} */
+/** @type {(ContextSettings & { name: string })[]} */
 export let context_presets = [];
 
-import { contextControls } from './formatting-template-fields.js';
+import { CONTEXT_PROMPT_KEYS, contextControls } from './formatting-template-fields.js';
 
 let browser_has_focus = true;
 const debug_functions = [];
@@ -1903,6 +1902,7 @@ export function getContextSettings() {
 
         compiledSettings[control.property] = value;
     });
+    for (const key of CONTEXT_PROMPT_KEYS) compiledSettings[key] = structuredClone(power_user.context[key]);
 
     return compiledSettings;
 }
@@ -1912,7 +1912,8 @@ export async function applyContextTemplate(name, current) {
     const settings = structuredClone(current ?? context_presets.find(preset => preset.name === name));
     if (!settings) return;
     power_user.context.preset = name;
-    power_user.context.extensions = structuredClone(settings.extensions ?? {});
+    /** @type {Record<string, any>} */ (power_user.context).extensions = structuredClone(settings.extensions ?? {});
+    for (const key of CONTEXT_PROMPT_KEYS) power_user.context[key] = structuredClone(settings[key] ?? []);
     for (const control of contextControls) {
         const value = settings[control.property] ?? control.defaultValue;
         if (value === undefined) continue;
@@ -1928,17 +1929,6 @@ export async function applyContextTemplate(name, current) {
 // TODO: Maybe add a refresh button to reset settings to preset
 // TODO: Add "global state" if a preset doesn't set the power_user checkboxes
 async function loadContextSettings() {
-    /**
-     * Auto-fix missing fields in the story string
-     * @param {ContextSettings} contextSettings Context settings instance
-     */
-    function autoFixStoryString(contextSettings) {
-        if (contextSettings) contextSettings.story_string = storyStringWithAnchors(contextSettings);
-    }
-
-    // Migrate story string to add missing fields
-    autoFixStoryString(power_user.context);
-
     contextControls.forEach(control => {
         const $element = $(`#${control.id}`);
 

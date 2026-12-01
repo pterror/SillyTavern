@@ -1,5 +1,6 @@
 import { TYPE } from '../library-codes.js';
 import { draft, without } from './entity-draft.js';
+import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
 export const TEMPLATE_KINDS = Object.freeze(['instruct', 'context', 'sysprompt', 'reasoning']);
 
@@ -17,13 +18,19 @@ export function templateKey(kind, name) {
 }
 
 /**
+ * A context template's story string becomes its prompt list.
  * @param {string} kind
  * @param {string} name
  * @param {Record<string, unknown>} file
+ * @param {string[]} warnings what of the file couldn't be imported
  * @returns {EntityDraft}
  */
-export function templateFromUpstream(kind, name, file) {
-    return draft(TYPE.template, templateKey(kind, name), { ...file });
+export function templateFromUpstream(kind, name, file, warnings) {
+    const key = templateKey(kind, name);
+    if (kind !== 'context') return draft(TYPE.template, key, { ...file });
+    const { context, unconverted } = contextWithStoryPrompts(file);
+    warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
+    return draft(TYPE.template, key, { ...context });
 }
 
 /**

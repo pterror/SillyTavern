@@ -217,7 +217,7 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
     const { textCountKey } = await import('../../public/scripts/text-count-key.js');
     await writeCharacter('Noted.png', 'Noted', 'Hello.');
     writeAllSettings(directories, {
-        username: 'Tester', main_api: 'textgenerationwebui', user_avatar: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller.' } }, context: { story_string: '{{description}}' } },
+        username: 'Tester', main_api: 'textgenerationwebui', user_avatar: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller.' } } },
         textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } },
         extension_settings: { note: { default: 'Keep it short.', chara: [{ name: 'Noted', prompt: 'Noted limps.' }] } },
     });
@@ -226,7 +226,7 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
 
     const tab = newSessionKey();
     const opened = await open({ avatar_url: 'Noted.png', parts: { text_counts: {} } }, tab);
-    const shown = ['A tall traveller.', '{{description}}', 'Keep it short.', 'Noted limps.'];
+    const shown = ['A tall traveller.', 'Keep it short.', 'Noted limps.'];
     const counts = await countOf(shown);
     for (const [i, text] of shown.entries()) assert.equal(opened.body.parts.text_counts.counts[textCountKey(text)], counts[i], text);
 
