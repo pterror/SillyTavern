@@ -4,6 +4,13 @@ import { storyMarker, storyPromptOrderOf } from '../../public/scripts/story-prom
 
 /** @typedef {import('../../public/scripts/story-prompts.js').StoryPrompt} StoryPrompt */
 
+/**
+ * A part of a story string its list leaves out, as written.
+ * @typedef {object} Unconverted
+ * @property {string} part
+ * @property {boolean} renderedNothing a field the story string renderer didn't know, which it rendered as nothing
+ */
+
 const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 /** @type {Readonly<Record<string, string>>} */
@@ -70,12 +77,11 @@ function fieldOf(node) {
  * the marker for that field with the block's text around the field as its prefix and suffix, bare `{{field}}` a marker
  * without them, and the text between them literal entries. The list renders what the story string rendered.
  * @param {string} storyString
- * @returns {{ prompts: StoryPrompt[], unconverted: string[] }} `unconverted`: each part of the story string that
- *   isn't in the list, as written
+ * @returns {{ prompts: StoryPrompt[], unconverted: Unconverted[] }}
  */
 export function storyStringToPrompts(storyString) {
     const source = String(storyString ?? '').replace(OUTLET_REFERENCE, reference => `\\${reference}`);
-    /** @type {string[]} */
+    /** @type {Unconverted[]} */
     const unconverted = [];
 
     /** @type {any} */
@@ -83,7 +89,7 @@ export function storyStringToPrompts(storyString) {
     try {
         ast = Handlebars.parse(source);
     } catch (error) {
-        return { prompts: [], unconverted: [`the whole story string (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`] };
+        return { prompts: [], unconverted: [{ part: `the whole story string (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`, renderedNothing: false }] };
     }
 
     const lineStarts = [0];
@@ -106,7 +112,7 @@ export function storyStringToPrompts(storyString) {
     const addMarker = (/** @type {string} */ field, /** @type {any} */ node, prefix = '', suffix = '') => {
         const identifier = FIELD_MARKERS[field];
         if (prompts.some(prompt => prompt.identifier === identifier)) {
-            unconverted.push(written(node));
+            unconverted.push({ part: written(node), renderedNothing: false });
             return;
         }
         flush();
@@ -124,7 +130,7 @@ export function storyStringToPrompts(storyString) {
         if (field !== null && NAMES.includes(field)) return `{{${field}}}`;
         if (field !== null && NOTHING.includes(field)) return '';
         if (field !== null && !Object.hasOwn(FIELD_MARKERS, field)) {
-            unconverted.push(written(node));
+            unconverted.push({ part: written(node), renderedNothing: true });
             return '';
         }
         return null;
@@ -143,7 +149,7 @@ export function storyStringToPrompts(storyString) {
         }
         const wrapped = node.type === 'BlockStatement' ? wrappedField(node, textOf) : null;
         if (wrapped) addMarker(wrapped.field, node, wrapped.prefix, wrapped.suffix);
-        else unconverted.push(written(node));
+        else unconverted.push({ part: written(node), renderedNothing: false });
     }
     flush();
     return { prompts, unconverted };
@@ -174,7 +180,7 @@ function wrappedField(block, textOf) {
  * A context template with its story string converted into its list (`prompts` and `prompt_order`, as chat
  * completion's), and what couldn't be converted.
  * @param {Record<string, any>} context
- * @returns {{ context: Record<string, any>, unconverted: string[] }}
+ * @returns {{ context: Record<string, any>, unconverted: Unconverted[] }}
  */
 export function contextWithStoryPrompts(context) {
     if (typeof context?.story_string !== 'string') return { context, unconverted: [] };
@@ -187,11 +193,13 @@ export function contextWithStoryPrompts(context) {
 
 /**
  * @param {string} where
- * @param {string[]} unconverted
+ * @param {Unconverted[]} unconverted
  * @returns {string[]}
  */
 export function unconvertedWarnings(where, unconverted) {
-    return unconverted.map(part => `${where}: the story string's ${part} couldn't be converted into the prompt list; left out`);
+    return unconverted.map(({ part, renderedNothing }) => (renderedNothing
+        ? `${where}: ${part} rendered nothing in a story string; left out`
+        : `${where}: the story string's ${part} couldn't be converted into the prompt list; left out`));
 }
 
 const STORY_STRING_FIELD = 'template.context/story_string';
