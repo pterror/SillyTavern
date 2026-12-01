@@ -512,6 +512,13 @@ test.describe('background refresh', () => {
 
     const listPageQueries = (from) => pageQueries(log, from).filter(q => q.pageSize === PAGE_SIZE);
     const listScrollTop = page => page.locator('#rm_print_characters_block').evaluate(el => el.scrollTop);
+    /** @returns {Promise<string | null>} the row at the top of the list's view */
+    const topRow = page => page.locator('#rm_print_characters_block').evaluate((list) => {
+        const top = list.getBoundingClientRect().top + list.clientTop;
+        return [...list.querySelectorAll('[data-search-result-id]')].find(r => r.getBoundingClientRect().bottom > top)?.getAttribute('data-search-result-id') ?? null;
+    });
+    /** @type {string | null} */
+    let scrolledTo = null;
     const currentPage = page => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().characterBrowser.view().page);
 
     test.beforeEach(async ({ page }) => {
@@ -551,8 +558,15 @@ test.describe('background refresh', () => {
         await page.evaluate(async () => (await import('/scripts/character-list.js')).goToCharacterListPage(2));
         await waitForQuiet(log);
         expect(await currentPage(page)).toBe(2);
+        const listSize = () => page.locator('#rm_print_characters_block').evaluate(el => `${el.clientHeight}:${el.scrollHeight}`);
+        await expect.poll(async () => {
+            const before = await listSize();
+            await page.waitForTimeout(100);
+            return before === await listSize();
+        }).toBe(true);
         await page.locator('#rm_print_characters_block').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
         expect(await listScrollTop(page)).toBe(SCROLLED_TO);
+        scrolledTo = await topRow(page);
         return log.queries.length;
     }
 
@@ -560,7 +574,7 @@ test.describe('background refresh', () => {
         expect(listPageQueries(from).length).toBeGreaterThan(0);
         expect(listPageQueries(from).at(-1).page).toBe(2);
         expect(await currentPage(page)).toBe(2);
-        expect(await listScrollTop(page)).toBe(SCROLLED_TO);
+        expect(await topRow(page)).toBe(scrolledTo);
     }
 
     async function coverList(page) {
