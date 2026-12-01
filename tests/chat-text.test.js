@@ -64,7 +64,7 @@ function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {
         key: JSON.stringify([mediaAllowed, autoplay, values, grammar, authorship]),
         grammar: { dialogueQuotes: true, ...grammar },
         html: policy.chatHtmlPolicy({ mediaAllowed: () => mediaAllowed, autoplay: () => autoplay, styleScope: '.mes_text ' }),
-        macro: macros.macroValuePieces({ get: source => values[source] }, () => null, translate, textAuthorship.authorshipLookup(authorship)),
+        macro: macros.macroValuePieces({ get: source => values[source], about: () => undefined }, () => null, translate, textAuthorship.authorshipLookup(authorship)),
         macroValue: source => values[source],
         authorship,
     };
@@ -329,7 +329,7 @@ describe('name macros in chat text', () => {
 
 describe('editor macro pill', () => {
     test('renders as a pill whatever its value', () => {
-        const pill = macros.macroPills({ get: source => ({ '{{char}}': 'Mac', '{{input}}': null })[source] }, () => null, translate, () => false);
+        const pill = macros.macroPills({ get: source => ({ '{{char}}': 'Mac', '{{input}}': null })[source], about: () => undefined }, () => null, translate, () => false);
         const renderHtml = (/** @type {string} */ source) => /** @type {HTMLElement} */ (pill(source)?.draw());
         expect(renderHtml('{{char}}').className).toBe('macro-pill macro-pill-mention');
         expect(renderHtml('{{char}}').textContent).toBe('Mac');
@@ -338,7 +338,7 @@ describe('editor macro pill', () => {
         expect(unknown.className).toBe('macro-pill macro-pill-unknown');
         expect(unknown.textContent).toBe('random · a · b');
         expect(unknown.hasAttribute('data-macro-note')).toBe(false);
-        expect(macros.macroPills({ get: () => 'x' }, () => null, translate, () => true)('{{char}}')).toBeUndefined();
+        expect(macros.macroPills({ get: () => 'x', about: () => undefined }, () => null, translate, () => true)('{{char}}')).toBeUndefined();
     });
 });
 

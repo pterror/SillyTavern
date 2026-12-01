@@ -4960,14 +4960,14 @@ function displayedAvatar(mes) {
 function macroPerson(macroName, { avatar, name } = {}) {
     const which = macroName.toLowerCase();
     if (which === 'user') {
-        return { name: name1, avatarUrl: personaThumbnail(user_avatar), about: getPersonaDescription() };
+        return { name: name1, avatarUrl: personaThumbnail(user_avatar), about: '' };
     }
     if (which !== 'char') return null;
     const found = (avatar ? charactersStore.get(avatar) : undefined)
         ?? (name ? characters.find(c => c?.name === name) : undefined)
         ?? getCurrentCharacter();
     if (!found) return null;
-    return { name: name || found.name, avatarUrl: characterThumbnail(found), about: String(found.data?.creator_notes ?? found.creatorcomment ?? '') };
+    return { name: name || found.name, avatarUrl: characterThumbnail(found), about: '' };
 }
 
 export function buildAvatarList(block, entities, { templateId = 'inline_avatar_template', empty = true, interactable = false, highlightFavs = true } = {}) {

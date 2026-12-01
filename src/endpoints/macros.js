@@ -2,7 +2,7 @@ import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
 
 import { chatContext } from '../chat-request.js';
-import { resolveSpeakers } from '../macro-scope.js';
+import { characterAbout, resolveSpeakers } from '../macro-scope.js';
 import { knownPersona, scopedContext } from '../message-scope.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
@@ -18,7 +18,7 @@ const MAX_MACRO_LENGTH = 100_000;
 
 /**
  * What a person's mention says about them, on the card a name macro's pill shows: the persona's description for
- * `{{user}}`, the character's creator notes for `{{char}}`
+ * `{{user}}`, for `{{char}}` what the card of the character it names says (`characterAbout`)
  * @typedef {{ user?: string, char?: string }} MentionAbout
  */
 
@@ -64,12 +64,13 @@ export async function scopeNamesOf(directories, { avatar, groupId, chat = null, 
     const own = { name1, name2: speakers.name2, isGroup: groupId !== null, groupMembers: speakers.groupMembers };
     const names = scopedContext(own, { speaker: typeof speaker === 'string' ? speaker : null, persona }, powerUser);
     const personaAvatar = knownPersona(powerUser, persona) ?? userAvatar;
-    const card = { ...names, name2: speakers.character?.name || undefined };
+    const character = speakers.memberCards.find(member => member.name === names.name2) ?? speakers.character;
+    const cardNames = { ...names, name2: character?.name || undefined };
     return {
         names,
         about: {
-            user: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), card) ?? '',
-            char: baseChatReplace(speakers.character?.data?.creator_notes?.trim(), card) ?? '',
+            user: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), cardNames) ?? '',
+            char: baseChatReplace(characterAbout(character), cardNames) ?? '',
         },
     };
 }
