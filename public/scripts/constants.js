@@ -128,17 +128,6 @@ export const MEDIA_TYPE = {
 };
 
 /**
- * Scroll behavior options when appending media to messages.
- * @readonly
- * @enum {string}
- */
-export const SCROLL_BEHAVIOR = {
-    NONE: 'none',
-    KEEP: 'keep',
-    ADJUST: 'adjust',
-};
-
-/**
  * @readonly
  * @enum {string}
  */

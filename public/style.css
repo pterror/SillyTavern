@@ -922,6 +922,8 @@ body .panelControlBar {
     overflow-x: hidden;
     padding-bottom: 0;
     overflow-y: scroll;
+    /* The chat keeps its place by the top edge of its topmost message in view (chat-pin.js), not by a node inside it. */
+    overflow-anchor: none;
     display: flex;
     bottom: 10px;
     /*     border-bottom: 1px solid var(--SmartThemeBorderColor);

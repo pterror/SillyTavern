@@ -147,7 +147,6 @@ import {
     isValidUrl,
     ensureImageFormatSupported,
     flashHighlight,
-    isElementInViewport,
     copyText,
     escapeHtml,
     importFromExternalUrl,
@@ -161,10 +160,10 @@ import {
 import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore, normalizeFav } from './scripts/hash-utils.js';
 import { tokenCountedCardFieldValue, isTokenCountedCardField } from './scripts/card-token-texts.js';
 import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
-import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
+import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
-import { chatPinned, watchChatContent } from './scripts/chat-pin.js';
+import { watchChatContent } from './scripts/chat-pin.js';
 import {
     loadTagsFromServer,
     reindexTagAssignments,
@@ -1803,9 +1802,7 @@ export async function showMoreMessages(messagesToLoad = null) {
         messageId = chat.length;
     }
 
-    const prevHeight = chatElement.prop('scrollHeight');
     const showMoreButton = $('#show_more_messages');
-    const isButtonInView = isElementInViewport(showMoreButton[0]);
 
     const firstId = clamp(messageId - count, 0, Infinity);
     const messageElements = [];
@@ -1824,11 +1821,6 @@ export async function showMoreMessages(messagesToLoad = null) {
 
     if (firstId === 0) {
         showMoreButton.remove();
-    }
-
-    if (isButtonInView) {
-        const newHeight = chatElement.prop('scrollHeight');
-        chatElement.scrollTop(newHeight - prevHeight);
     }
 
     applyStylePins();
@@ -2509,9 +2501,8 @@ export function getMediaIndex(mes) {
  * Appends image or file to the message element.
  * @param {ChatMessage} mes Message object
  * @param {JQuery<HTMLElement>} messageElement Message element
- * @param {string} [scrollBehavior] Scroll behavior when adjusting scroll position
  */
-export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROLL_BEHAVIOR.ADJUST) {
+export function appendMediaToMessage(mes, messageElement) {
     ensureMessageMediaIsArray(mes);
 
     const fileWrapper = messageElement.find('.mes_file_wrapper');
@@ -2524,24 +2515,6 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
 
     const mediaBlocks = [];
     const mediaPromises = [];
-
-    const chatHeight = (hasMedia || hasFiles) ? chatElement.prop('scrollHeight') : 0;
-    const scrollPosition = (hasMedia || hasFiles) ? chatElement.scrollTop() : 0;
-    const doAdjustScroll = () => {
-        if (!hasMedia && !hasFiles) {
-            return;
-        }
-        if (scrollBehavior === SCROLL_BEHAVIOR.NONE || chatPinned()) {
-            return;
-        }
-        if (scrollBehavior === SCROLL_BEHAVIOR.KEEP) {
-            chatElement.scrollTop(scrollPosition);
-            return;
-        }
-        const newChatHeight = chatElement.prop('scrollHeight');
-        const diff = newChatHeight - chatHeight;
-        chatElement.scrollTop(scrollPosition + diff);
-    };
 
     // Set media display attribute
     messageElement.attr('data-media-display', mediaDisplay);
@@ -2763,7 +2736,6 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
     // Early return if no media
     if (!hasMedia) {
         mediaWrapper.empty();
-        doAdjustScroll();
         return;
     }
 
@@ -2772,7 +2744,6 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
         const states = saveMediaStates();
         mediaWrapper.empty().append(mediaBlocks);
         restoreMediaStates(states);
-        doAdjustScroll();
     });
 }
 
@@ -2854,9 +2825,9 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
     if (type === 'swipe') {
         //This keeps listeners intact.
         messageElement = chatElement.find(`[mesid="${messageId}"]`);
-        updateMessageElement(mes, { messageId, messageElement, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
+        updateMessageElement(mes, { messageId, messageElement });
     } else {
-        messageElement = updateMessageElement(mes, { messageId, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
+        messageElement = updateMessageElement(mes, { messageId });
         if (typeof insertAfter === 'number' && insertAfter >= 0) {
             const target = chatElement.find(`.mes[mesid="${insertAfter}"]`);
             $(messageElement).insertAfter(target);
@@ -2961,10 +2932,9 @@ function messageThing(mes) {
  * @param {object} [options] Options
  * @param {number} [options.messageId=chat.length - 1] Force the message ID
  * @param {JQuery<HTMLElement>} [options.messageElement=messageTemplate.clone()] This message element will be updated with the ChatMessage object.
- * @param {SCROLL_BEHAVIOR} [options.adjustMediaScroll=SCROLL_BEHAVIOR.NONE] Scroll behavior option passed to appendMediaToMessage.
  * @returns {JQuery<HTMLElement>} Rendered HTMLElement.
  */
-export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE } = {}) {
+export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone() } = {}) {
     let avatarImg = personaThumbnail(user_avatar);
 
     //for non-user messages
@@ -3030,7 +3000,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         $(this).parent().html('<div class="missing-avatar fa-solid fa-user-slash"></div>');
     });
 
-    appendMediaToMessage(mes, messageElement, adjustMediaScroll);
+    appendMediaToMessage(mes, messageElement);
     showMessageText(messageElement.find('.mes_text')[0], mes);
     addCopyToCodeBlocks(messageElement);
 
@@ -10299,7 +10269,6 @@ jQuery(async function () {
         }
 
         hideSwipeButtons();
-        const oldScroll = chatElement[0].scrollTop;
         const clone = structuredClone(chat[this_edit_mes_id]);
         clone.send_date = Date.now();
         const this_edit_mes_element = $(this).closest('.mes');
@@ -10317,7 +10286,6 @@ jQuery(async function () {
         updateViewMessageIds();
         await chatOpGraft(targetId).catch(error =>
             console.error('Could not save the copied message:', error));
-        chatElement[0].scrollTop = oldScroll;
         showSwipeButtons();
     });
 
