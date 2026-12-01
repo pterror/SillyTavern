@@ -2,7 +2,8 @@ import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
 
 /**
  * One entry of a context template's prompt list: literal text (`content`), or a marker standing for a part of the
- * prompt, sent between `prefix` and `suffix` only when that part isn't empty.
+ * prompt, sent between `prefix` and `suffix`. It is sent while its condition holds; a condition's `empty` names a
+ * marker by its identifier.
  * @typedef {object} StoryPrompt
  * @property {string} identifier
  * @property {string} name
@@ -10,6 +11,7 @@ import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
  * @property {string} [content]
  * @property {string} [prefix]
  * @property {string} [suffix]
+ * @property {import('../../src/prompt/model.js').Condition} [when]
  */
 
 /**
@@ -35,10 +37,12 @@ const STORY_MARKERS = Object.freeze({
  * @param {string} identifier
  * @param {string} [prefix]
  * @param {string} [suffix]
+ * @param {import('../../src/prompt/model.js').Condition} [when]
  * @returns {StoryPrompt}
  */
-export function storyMarker(identifier, prefix = '', suffix = '') {
-    return { identifier, name: STORY_MARKERS[/** @type {keyof typeof STORY_MARKERS} */ (identifier)], marker: true, prefix, suffix };
+export function storyMarker(identifier, prefix = '', suffix = '', when = undefined) {
+    const marker = { identifier, name: STORY_MARKERS[/** @type {keyof typeof STORY_MARKERS} */ (identifier)], marker: true, prefix, suffix };
+    return when ? { ...marker, when } : marker;
 }
 
 /**
@@ -63,12 +67,13 @@ export function storyPromptsInOrder(prompts, promptOrder) {
 
 /** @returns {{ prompts: StoryPrompt[], prompt_order: StoryPromptOrder[] }} the app's own list, before a context template is chosen */
 export function defaultStoryPrompts() {
+    const filled = (/** @type {string} */ identifier, /** @type {string} */ prefix) => storyMarker(identifier, prefix, '\n', { not: { empty: identifier } });
     const prompts = [
-        storyMarker('main', '', '\n'),
-        storyMarker('charDescription', '', '\n'),
-        storyMarker('charPersonality', '{{char}}\'s personality: ', '\n'),
-        storyMarker('scenario', 'Scenario: ', '\n'),
-        storyMarker('personaDescription', '', '\n'),
+        filled('main', ''),
+        filled('charDescription', ''),
+        filled('charPersonality', '{{char}}\'s personality: '),
+        filled('scenario', 'Scenario: '),
+        filled('personaDescription', ''),
     ];
     return { prompts, prompt_order: storyPromptOrderOf(prompts) };
 }

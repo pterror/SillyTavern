@@ -26,7 +26,9 @@ const OUTLET_PATTERN = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
  */
 
 /**
- * @typedef {{ always: true } | { types: string[] } | { all: Condition[] } | { any: Condition[] } | { not: Condition } | { is: boolean, by: string }} Condition
+ * `empty`: the section with that id renders no text, or isn't in the prompt. It is settled while rendering, the rest
+ * before placement.
+ * @typedef {{ always: true } | { types: string[] } | { all: Condition[] } | { any: Condition[] } | { not: Condition } | { is: boolean, by: string } | { empty: string }} Condition
  */
 
 /**
@@ -43,7 +45,8 @@ const OUTLET_PATTERN = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
  * @property {Position} [at]
  * @property {number} [order] The sort key among siblings at the same position, then id.
  * @property {string} [fallback] The parent to use when its own isn't in this prompt (placed last there).
- * @property {Condition} [when] An entry's condition; a section without one is always there.
+ * @property {Condition} [when] An entry's condition; a section without one is always there. Once collected, only
+ *   what is settled while rendering is left of it.
  * @property {string} [text] Its own text, names already substituted. `{{outlet::name}}` in it declares an outlet there.
  * @property {(args: ComposeArgs) => string} [compose] A template over its children, instead of joining them.
  * @property {string[]} [outlets] The outlets a template declares.
@@ -148,19 +151,44 @@ export async function provide(id, state) {
 }
 
 /**
+ * A condition with what the generation settles of it settled: true, false, or what's left to settle while rendering.
  * @param {Condition|undefined} condition
  * @param {{ type?: string }} generation
- * @returns {boolean}
+ * @returns {boolean | Condition}
  */
-export function isActive(condition, generation) {
+export function settle(condition, generation) {
     if (!condition) return true;
     if ('always' in condition) return true;
     if ('types' in condition) return condition.types.length === 0 || condition.types.includes(String(generation.type ?? 'normal'));
-    if ('all' in condition) return condition.all.every(c => isActive(c, generation));
-    if ('any' in condition) return condition.any.some(c => isActive(c, generation));
-    if ('not' in condition) return !isActive(condition.not, generation);
     if ('is' in condition) return condition.is;
+    if ('empty' in condition) return condition;
+    if ('not' in condition) {
+        const inner = settle(condition.not, generation);
+        return typeof inner === 'boolean' ? !inner : { not: inner };
+    }
+    if ('all' in condition || 'any' in condition) {
+        const every = 'all' in condition;
+        const parts = (every ? condition.all : condition.any).map(c => settle(c, generation));
+        if (parts.includes(!every)) return !every;
+        const left = /** @type {Condition[]} */ (parts.filter(part => part !== every));
+        if (left.length === 0) return every;
+        if (left.length === 1) return left[0];
+        return every ? { all: left } : { any: left };
+    }
     return false;
+}
+
+/**
+ * @param {Condition} condition one `settle` left
+ * @param {(id: string) => boolean} isEmpty
+ * @returns {boolean}
+ */
+function holds(condition, isEmpty) {
+    if ('empty' in condition) return isEmpty(condition.empty);
+    if ('not' in condition) return !holds(condition.not, isEmpty);
+    if ('all' in condition) return condition.all.every(c => holds(c, isEmpty));
+    if ('any' in condition) return condition.any.some(c => holds(c, isEmpty));
+    return settle(condition, {}) === true;
 }
 
 /**
@@ -170,15 +198,27 @@ export function isActive(condition, generation) {
  * @returns {Promise<Section[]>}
  */
 export async function collectSections(sections, generation, providerState = {}) {
-    const active = sections.filter(s => isActive(s.when, generation));
+    /**
+     * @param {Section} section
+     * @returns {Section | null} the section with its condition settled, or null when it isn't active
+     */
+    const settled = section => {
+        if (!section.when) return section;
+        const when = settle(section.when, generation);
+        if (when === false) return null;
+        return { ...section, when: when === true ? undefined : when };
+    };
     /** @type {Section[]} */
     const out = [];
-    for (const section of active) {
+    for (const given of sections) {
+        const section = settled(given);
+        if (!section) continue;
         out.push(section);
         if (!section.provider) continue;
         const made = await provide(section.provider, providerState[section.provider]);
-        for (const child of made) {
-            if (!isActive(child.when, generation)) continue;
+        for (const provided of made) {
+            const child = settled(provided);
+            if (!child) continue;
             out.push(child.parent ? child : { ...child, parent: section.id, providedBy: section.id });
         }
     }
@@ -489,12 +529,15 @@ export async function fitBudget(root, { budget, render, measure }) {
 /**
  * @param {PlacedNode} root
  * @param {Set<string>} excluded
- * @returns {{ collapse: (node: PlacedNode) => string, outletText: (name: string) => string, rendered: Map<string, string> }}
+ * @returns {{ collapse: (node: PlacedNode) => string, outletText: (name: string) => string, rendered: Map<string, string>, shown: (section: Section) => boolean }}
  */
 function textCollapser(root, excluded) {
     /** @type {Map<string, PlacedNode>} */
     const outletNodes = new Map();
+    /** @type {Map<string, PlacedNode>} */
+    const nodes = new Map();
     (function collect(node) {
+        nodes.set(node.section.id, node);
         for (const [name, child] of node.outlets) if (!outletNodes.has(name)) outletNodes.set(name, child);
         for (const child of [...node.items, ...node.outlets.values(), ...node.deferred]) if (child !== TEXT) collect(child);
     })(root);
@@ -524,12 +567,30 @@ function textCollapser(root, excluded) {
     }
 
     /**
+     * @param {string} id
+     * @returns {boolean}
+     */
+    function isEmpty(id) {
+        const node = nodes.get(id);
+        if (!node || collapsing.has(id)) return true;
+        return collapse(node) === '';
+    }
+
+    /**
+     * @param {Section} section
+     * @returns {boolean} whether what its condition left to settle while rendering holds
+     */
+    function shown(section) {
+        return !section.when || holds(section.when, isEmpty);
+    }
+
+    /**
      * @param {PlacedNode} node
      * @returns {string}
      */
     function collapse(node) {
         const section = node.section;
-        if (excluded.has(section.id)) return '';
+        if (excluded.has(section.id) || !shown(section)) return '';
         collapsing.add(section.id);
 
         /** @type {string[]} */
@@ -565,7 +626,7 @@ function textCollapser(root, excluded) {
         return text;
     }
 
-    return { collapse, outletText, rendered };
+    return { collapse, outletText, rendered, shown };
 }
 
 /**
@@ -585,7 +646,7 @@ function textCollapser(root, excluded) {
  * @returns {{ text: string, pieces: RenderedPiece[], rendered: Map<string, string> }}
  */
 export function renderText(root, { excluded, unitOf, formatMessage, lastUserVariant = true }) {
-    const { collapse, rendered } = textCollapser(root, excluded);
+    const { collapse, rendered, shown } = textCollapser(root, excluded);
 
     /**
      * @param {PlacedNode} node
@@ -595,7 +656,7 @@ export function renderText(root, { excluded, unitOf, formatMessage, lastUserVari
      */
     function pieces(node, container, unit) {
         const section = node.section;
-        if (excluded.has(section.id)) return [];
+        if (excluded.has(section.id) || !shown(section)) return [];
         const ownUnit = unitOf.get(section.id) ?? unit;
         if (section.role) {
             const inner = collapse(node);
@@ -686,7 +747,7 @@ export function renderText(root, { excluded, unitOf, formatMessage, lastUserVari
  * @returns {{ specs: ChatSpec[], rendered: Map<string, string> }}
  */
 export function renderChat(root, { excluded, unitOf }) {
-    const { collapse, rendered } = textCollapser(root, excluded);
+    const { collapse, rendered, shown } = textCollapser(root, excluded);
 
     /** @type {ChatSpec[]} */
     const specs = [];
@@ -697,7 +758,7 @@ export function renderChat(root, { excluded, unitOf }) {
      */
     function walk(node, unit) {
         const section = node.section;
-        if (excluded.has(section.id)) return;
+        if (excluded.has(section.id) || !shown(section)) return;
         const ownUnit = unitOf.get(section.id) ?? unit;
         if (section.role) {
             const content = collapse(node);

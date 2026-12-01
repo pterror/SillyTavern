@@ -5,63 +5,108 @@
             "name": "Extension Prompts (before)",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "anchorBefore"
+                }
+            }
         },
         {
             "identifier": "main",
             "name": "System Prompt",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "main"
+                }
+            }
         },
         {
             "identifier": "worldInfoBefore",
             "name": "World Info (before)",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "worldInfoBefore"
+                }
+            }
         },
         {
             "identifier": "charDescription",
             "name": "Char Description",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "charDescription"
+                }
+            }
         },
         {
             "identifier": "charPersonality",
             "name": "Char Personality",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "charPersonality"
+                }
+            }
         },
         {
             "identifier": "scenario",
             "name": "Scenario",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "scenario"
+                }
+            }
         },
         {
             "identifier": "worldInfoAfter",
             "name": "World Info (after)",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "worldInfoAfter"
+                }
+            }
         },
         {
             "identifier": "personaDescription",
             "name": "Persona Description",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "personaDescription"
+                }
+            }
         },
         {
             "identifier": "anchorAfter",
             "name": "Extension Prompts (after)",
             "marker": true,
             "prefix": "",
-            "suffix": "\n"
+            "suffix": "\n",
+            "when": {
+                "not": {
+                    "empty": "anchorAfter"
+                }
+            }
         }
     ],
     "prompt_order": [
