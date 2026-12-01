@@ -3081,17 +3081,7 @@ export function scrollChatToBottom({ waitForFrame } = {}) {
     }
 
     const doScroll = () => {
-        let position = chatElement[0].scrollHeight;
-
-        if (power_user.waifuMode) {
-            const lastMessage = chatElement.find('.mes').last();
-            if (lastMessage.length) {
-                const lastMessagePosition = lastMessage.position().top;
-                position = chatElement.scrollTop() + lastMessagePosition;
-            }
-        }
-
-        chatElement.scrollTop(position);
+        chatElement.scrollTop(chatElement[0].scrollHeight);
         requestId = null;
     };
 
@@ -9465,11 +9455,6 @@ jQuery(async function () {
 
     const chatElementScroll = document.getElementById('chat');
     const chatScrollHandler = function () {
-        if (power_user.waifuMode) {
-            scrollLock = true;
-            return;
-        }
-
         const scrollIsAtBottom = Math.abs(chatElementScroll.scrollHeight - chatElementScroll.clientHeight - chatElementScroll.scrollTop) < 5;
 
         // Resume autoscroll if the user scrolls to the bottom
@@ -9990,12 +9975,10 @@ jQuery(async function () {
         } else if (id == 'option_delete_mes') {
             setTimeout(() => openMessageDelete(), animation_duration);
         } else if (id === 'option_settings') {
-            //var checkBox = document.getElementById("waifuMode");
             var topBar = document.getElementById('top-bar');
             var topSettingsHolder = document.getElementById('top-settings-holder');
             var divchat = document.getElementById('chat');
 
-            //if (checkBox.checked) {
             if (topBar.style.display === 'none') {
                 topBar.style.display = ''; // or "inline-block" if that's the original display value
                 topSettingsHolder.style.display = ''; // or "inline-block" if that's the original display value
@@ -10009,7 +9992,6 @@ jQuery(async function () {
                 topBar.style.display = 'none';
                 topSettingsHolder.style.display = 'none';
             }
-            //}
         }
         hideMenu();
     });

@@ -461,8 +461,6 @@
   "No Blur Effect": "ไม่มีเอฟเฟกต์เบลอ",
   "Remove text shadow effect": "ลบเงาตัวอักษร",
   "No Text Shadows": "ไม่มีเงาข้อความ",
-  "Reduce chat height, and put a static sprite behind the chat window": "ลดความสูงของหน้าต่างแชทและวาง sprite ตัวละครไว้ด้านหลังหน้าต่างแชท",
-  "Waifu Mode": "โหมด Waifu",
   "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "แสดงบริบทการบรรยายข้อความทั้งหมดเสมอโดยไม่ใส่ไว้หลัง '....'",
   "Auto-Expand Message Actions": "ขยายตัวอักษรอัตโนมัติ",
   "Alternative UI for numeric sampling parameters with fewer steps": "Alternative UI for numeric sampling parameters with fewer steps",
