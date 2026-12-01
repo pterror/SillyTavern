@@ -1,0 +1,194 @@
+import Handlebars from 'handlebars';
+
+import { storyMarker, storyPromptOrderOf } from '../../public/scripts/story-prompts.js';
+
+/** @typedef {import('../../public/scripts/story-prompts.js').StoryPrompt} StoryPrompt */
+
+const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
+
+/** @type {Readonly<Record<string, string>>} */
+const FIELD_MARKERS = Object.freeze({
+    system: 'main',
+    description: 'charDescription',
+    personality: 'charPersonality',
+    scenario: 'scenario',
+    persona: 'personaDescription',
+    wiBefore: 'worldInfoBefore',
+    loreBefore: 'worldInfoBefore',
+    wiAfter: 'worldInfoAfter',
+    loreAfter: 'worldInfoAfter',
+    anchorBefore: 'anchorBefore',
+    anchorAfter: 'anchorAfter',
+    mesExamples: 'dialogueExamples',
+    mesExamplesRaw: 'dialogueExamplesRaw',
+});
+
+const NAMES = Object.freeze(['char', 'user']);
+
+// No helper or field has these names: they render nothing.
+const NOTHING = Object.freeze(['trim']);
+
+/**
+ * A story string from before the injection anchors existed (no `story_string_position`) gets them, at its start and
+ * end, as rendering it did.
+ * @param {{ story_string?: string, story_string_position?: number }} context
+ * @returns {string}
+ */
+function withAnchors(context) {
+    let storyString = context.story_string || '';
+    if (Object.hasOwn(context, 'story_string_position')) return storyString;
+    const add = (/** @type {string} */ field, /** @type {'start'|'end'} */ position) => {
+        if (storyString.includes(`{{${field}}}`)) return;
+        const fieldTemplate = `{{#if ${field}}}{{${field}}}\n{{/if}}`;
+        const firstCurly = storyString.includes('{{') ? storyString.indexOf('{{') : 0;
+        const lastCurly = storyString.includes('}}') ? storyString.lastIndexOf('}}') + '}}'.length : storyString.length;
+        const lastTrim = storyString.includes('{{trim}}') ? storyString.lastIndexOf('{{trim}}') : storyString.length;
+        const end = Math.min(lastTrim, lastCurly);
+        storyString = position === 'start'
+            ? storyString.substring(0, firstCurly) + fieldTemplate + storyString.substring(firstCurly)
+            : storyString.substring(0, end) + fieldTemplate + storyString.substring(end);
+    };
+    add('anchorBefore', 'start');
+    add('anchorAfter', 'end');
+    return storyString;
+}
+
+/**
+ * @param {any} node
+ * @returns {string | null} the field a plain `{{field}}` names, or null for anything else
+ */
+function fieldOf(node) {
+    if (node?.type !== 'MustacheStatement' && node?.type !== 'PathExpression') return null;
+    const path = node.type === 'PathExpression' ? node : node.path;
+    if (path?.type !== 'PathExpression' || path.data || path.depth !== 0 || path.parts.length !== 1) return null;
+    if (node.type === 'MustacheStatement' && (node.params.length || node.hash)) return null;
+    return path.parts[0];
+}
+
+/**
+ * Converts a Handlebars story string into a context template's list: each `{{#if field}}…{{field}}…{{/if}}` becomes
+ * the marker for that field with the block's text around the field as its prefix and suffix, bare `{{field}}` a marker
+ * without them, and the text between them literal entries. The list renders what the story string rendered.
+ * @param {string} storyString
+ * @returns {{ prompts: StoryPrompt[], unconverted: string[] }} `unconverted`: each part of the story string that
+ *   isn't in the list, as written
+ */
+export function storyStringToPrompts(storyString) {
+    const source = String(storyString ?? '').replace(OUTLET_REFERENCE, reference => `\\${reference}`);
+    /** @type {string[]} */
+    const unconverted = [];
+
+    /** @type {any} */
+    let ast;
+    try {
+        ast = Handlebars.parse(source);
+    } catch (error) {
+        return { prompts: [], unconverted: [`the whole story string (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`] };
+    }
+
+    const lineStarts = [0];
+    for (let i = 0; i < source.length; i++) if (source[i] === '\n') lineStarts.push(i + 1);
+    const written = (/** @type {any} */ node) => {
+        const offset = (/** @type {{ line: number, column: number }} */ at) => lineStarts[at.line - 1] + at.column;
+        return source.slice(offset(node.loc.start), offset(node.loc.end)).replace(/\\(\{\{\s*outlet\s*::)/gi, '$1');
+    };
+
+    /** @type {StoryPrompt[]} */
+    const prompts = [];
+    let literal = '';
+    let texts = 0;
+    const flush = () => {
+        if (literal === '') return;
+        texts++;
+        prompts.push({ identifier: `storyText${texts}`, name: `Text ${texts}`, content: literal });
+        literal = '';
+    };
+    const addMarker = (/** @type {string} */ field, /** @type {any} */ node, prefix = '', suffix = '') => {
+        const identifier = FIELD_MARKERS[field];
+        if (prompts.some(prompt => prompt.identifier === identifier)) {
+            unconverted.push(written(node));
+            return;
+        }
+        flush();
+        prompts.push(storyMarker(identifier, prefix, suffix));
+    };
+
+    /**
+     * @param {any} node
+     * @returns {string | null} the literal text a node in a run of text renders, or null when it isn't one
+     */
+    const textOf = node => {
+        if (node.type === 'ContentStatement') return node.value;
+        if (node.type === 'CommentStatement') return '';
+        const field = fieldOf(node);
+        if (field !== null && NAMES.includes(field)) return `{{${field}}}`;
+        if (field !== null && NOTHING.includes(field)) return '';
+        if (field !== null && !Object.hasOwn(FIELD_MARKERS, field)) {
+            unconverted.push(written(node));
+            return '';
+        }
+        return null;
+    };
+
+    for (const node of ast.body) {
+        const text = textOf(node);
+        if (text !== null) {
+            literal += text;
+            continue;
+        }
+        const field = fieldOf(node);
+        if (field !== null) {
+            addMarker(field, node);
+            continue;
+        }
+        const wrapped = node.type === 'BlockStatement' ? wrappedField(node, textOf) : null;
+        if (wrapped) addMarker(wrapped.field, node, wrapped.prefix, wrapped.suffix);
+        else unconverted.push(written(node));
+    }
+    flush();
+    return { prompts, unconverted };
+}
+
+/**
+ * @param {any} block
+ * @param {(node: any) => string | null} textOf
+ * @returns {{ field: string, prefix: string, suffix: string } | null}
+ */
+function wrappedField(block, textOf) {
+    if (fieldOf(block.path) !== 'if' || block.params.length !== 1 || block.hash || block.inverse) return null;
+    const field = fieldOf(block.params[0]);
+    if (field === null || !Object.hasOwn(FIELD_MARKERS, field)) return null;
+    const at = block.program.body.findIndex((/** @type {any} */ node) => {
+        const inner = fieldOf(node);
+        return inner !== null && Object.hasOwn(FIELD_MARKERS, inner);
+    });
+    if (at < 0 || FIELD_MARKERS[fieldOf(block.program.body[at]) ?? ''] !== FIELD_MARKERS[field]) return null;
+    const around = [block.program.body.slice(0, at), block.program.body.slice(at + 1)];
+    if (around.some(nodes => nodes.some((/** @type {any} */ node) => node.type !== 'ContentStatement' && node.type !== 'CommentStatement' && fieldOf(node) === null))) return null;
+    if (around.some(nodes => nodes.some((/** @type {any} */ node) => Object.hasOwn(FIELD_MARKERS, fieldOf(node) ?? '')))) return null;
+    const [prefix, suffix] = around.map(nodes => nodes.map(textOf).join(''));
+    return { field, prefix, suffix };
+}
+
+/**
+ * A context template with its story string converted into its list (`prompts` and `prompt_order`, as chat
+ * completion's), and what couldn't be converted.
+ * @param {Record<string, any>} context
+ * @returns {{ context: Record<string, any>, unconverted: string[] }}
+ */
+export function contextWithStoryPrompts(context) {
+    if (typeof context?.story_string !== 'string') return { context, unconverted: [] };
+    const { prompts, unconverted } = storyStringToPrompts(withAnchors(context));
+    const converted = { ...context, prompts, prompt_order: storyPromptOrderOf(prompts) };
+    delete converted.story_string;
+    return { context: converted, unconverted };
+}
+
+/**
+ * @param {string} where
+ * @param {string[]} unconverted
+ * @returns {string[]}
+ */
+export function unconvertedWarnings(where, unconverted) {
+    return unconverted.map(part => `${where}: the story string's ${part} couldn't be converted into the prompt list; left out`);
+}
