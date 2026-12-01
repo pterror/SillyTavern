@@ -6,6 +6,9 @@ export const names_behavior_types = {
     ALWAYS: 'always',
 };
 
+/**
+ * `canBeEmpty`: a sequence that stands in for another one; '' is not set (the other one is used), null is set to nothing.
+ */
 export const instructControls = [
     { id: 'instruct_enabled', property: 'enabled', isCheckbox: true },
     { id: 'instruct_wrap', property: 'wrap', isCheckbox: true },
@@ -18,13 +21,13 @@ export const instructControls = [
     { id: 'instruct_output_suffix', property: 'output_suffix', isCheckbox: false },
     { id: 'instruct_system_sequence', property: 'system_sequence', isCheckbox: false },
     { id: 'instruct_system_suffix', property: 'system_suffix', isCheckbox: false },
-    { id: 'instruct_last_system_sequence', property: 'last_system_sequence', isCheckbox: false },
+    { id: 'instruct_last_system_sequence', property: 'last_system_sequence', isCheckbox: false, canBeEmpty: true },
     { id: 'instruct_user_alignment_message', property: 'user_alignment_message', isCheckbox: false },
     { id: 'instruct_stop_sequence', property: 'stop_sequence', isCheckbox: false },
-    { id: 'instruct_first_output_sequence', property: 'first_output_sequence', isCheckbox: false },
-    { id: 'instruct_last_output_sequence', property: 'last_output_sequence', isCheckbox: false },
-    { id: 'instruct_first_input_sequence', property: 'first_input_sequence', isCheckbox: false },
-    { id: 'instruct_last_input_sequence', property: 'last_input_sequence', isCheckbox: false },
+    { id: 'instruct_first_output_sequence', property: 'first_output_sequence', isCheckbox: false, canBeEmpty: true },
+    { id: 'instruct_last_output_sequence', property: 'last_output_sequence', isCheckbox: false, canBeEmpty: true },
+    { id: 'instruct_first_input_sequence', property: 'first_input_sequence', isCheckbox: false, canBeEmpty: true },
+    { id: 'instruct_last_input_sequence', property: 'last_input_sequence', isCheckbox: false, canBeEmpty: true },
     { id: 'instruct_activation_regex', property: 'activation_regex', isCheckbox: false },
     { id: 'instruct_bind_to_context', property: 'bind_to_context', isCheckbox: true },
     { id: 'instruct_skip_examples', property: 'skip_examples', isCheckbox: true },

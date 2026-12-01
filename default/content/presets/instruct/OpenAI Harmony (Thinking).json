@@ -1,7 +1,7 @@
 {
     "input_sequence": "<|start|>user<|message|>",
     "output_sequence": "<|start|>assistant<|channel|>final<|message|>",
-    "last_output_sequence": "{{noop}}",
+    "last_output_sequence": null,
     "system_sequence": "<|start|>developer<|message|>",
     "stop_sequence": "",
     "wrap": false,

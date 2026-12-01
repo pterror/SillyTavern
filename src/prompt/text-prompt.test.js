@@ -193,3 +193,13 @@ test('fills user macros in history from each message scope', async () => {
     const { combinedPrompt } = await buildTextCompletionPrompt(input({ chat: written, macroPersonas: { personas: { 'sam.png': 'Sam' } } }));
     assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled {{roll:d20}}.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
 });
+
+test('falls back to the output sequence for a last output sequence not set, and sends nothing for one set to empty', async () => {
+    const build = async (/** @type {string|null} */ last_output_sequence) => (await buildTextCompletionPrompt(input({
+        isInstruct: true, instructPreset: { ...alpaca, last_output_sequence }, instructWrap: false,
+    }))).combinedPrompt;
+    const notSet = await build('');
+    const empty = await build(null);
+    assert.ok(notSet.endsWith('### LastIn:User: Any danger?### Response:Aria:'), notSet);
+    assert.ok(empty.endsWith('### LastIn:User: Any danger?Aria:'), empty);
+});

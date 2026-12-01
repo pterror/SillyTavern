@@ -153,3 +153,38 @@ assert.equal(
 }
 
 console.log('instruct-template-format.test.js: all assertions passed');
+
+{
+    const sequences = {
+        input_sequence: '[U]', output_sequence: '[A]', first_input_sequence: '', last_input_sequence: '',
+        first_output_sequence: '', last_output_sequence: '', last_system_sequence: '',
+    };
+    const notSet = { ...preset, ...sequences, names_behavior: 'none' };
+    const empty = {
+        ...notSet, first_input_sequence: null, last_input_sequence: null,
+        first_output_sequence: null, last_output_sequence: null, last_system_sequence: null,
+    };
+    const chat = (/** @type {any} */ p, /** @type {boolean} */ isUser, /** @type {number} */ force) => formatInstructModeChat('X', 'm', isUser, false, false, undefined, 'U', 'A', force, p);
+    const prompt = (/** @type {any} */ p, /** @type {boolean} */ isImpersonate, /** @type {boolean} */ isQuiet) => formatInstructModePrompt('X', isImpersonate, '', 'U', 'A', isQuiet, false, false, p);
+
+    assert.equal(chat(notSet, true, force_output_sequence.FIRST), '[U]m<|im_end|>\n');
+    assert.equal(chat(notSet, true, force_output_sequence.LAST), '[U]m<|im_end|>\n');
+    assert.equal(chat(notSet, false, force_output_sequence.FIRST), '[A]m<|im_end|>\n');
+    assert.equal(chat(notSet, false, force_output_sequence.LAST), '[A]m<|im_end|>\n');
+    assert.equal(prompt(notSet, false, false), '[A]');
+    assert.equal(prompt(notSet, true, false), '[U]');
+    assert.equal(prompt(notSet, false, true), '[A]');
+
+    assert.equal(chat(empty, true, force_output_sequence.FIRST), 'm<|im_end|>\n');
+    assert.equal(chat(empty, true, force_output_sequence.LAST), 'm<|im_end|>\n');
+    assert.equal(chat(empty, false, force_output_sequence.FIRST), 'm<|im_end|>\n');
+    assert.equal(chat(empty, false, force_output_sequence.LAST), 'm<|im_end|>\n');
+    assert.equal(prompt(empty, false, false), '');
+    assert.equal(prompt(empty, true, false), '');
+    assert.equal(prompt(empty, false, true), '');
+    assert.equal(chat(empty, false, undefined), '[A]m<|im_end|>\n');
+
+    const stopPreset = { ...empty, enabled: true, sequences_as_stop_strings: true, stop_sequence: '' };
+    const stops = getInstructStoppingSequences(stopPreset, {});
+    assert.deepEqual(stops, ['[U]', '[A]', '<|im_start|>system']);
+}

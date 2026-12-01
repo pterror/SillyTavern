@@ -5,6 +5,16 @@ export const force_output_sequence = { FIRST: 1, LAST: 2 };
 const extension_prompt_types = { IN_PROMPT: 0, IN_CHAT: 1 };
 
 /**
+ * A sequence that stands in for another one: '' (or absent) is not set and gives `fallback`, null is set to nothing.
+ * @param {string|null|undefined} sequence
+ * @param {string|undefined} fallback
+ * @returns {string|undefined}
+ */
+function sequenceOr(sequence, fallback) {
+    return sequence === null ? '' : sequence || fallback;
+}
+
+/**
  * @typedef {object} InstructSettings
  * @property {boolean} [enabled]
  * @property {boolean} [wrap]
@@ -12,16 +22,16 @@ const extension_prompt_types = { IN_PROMPT: 0, IN_CHAT: 1 };
  * @property {string} [names_behavior]
  * @property {string} [input_sequence]
  * @property {string} [output_sequence]
- * @property {string} [first_input_sequence]
- * @property {string} [last_input_sequence]
- * @property {string} [first_output_sequence]
- * @property {string} [last_output_sequence]
+ * @property {string|null} [first_input_sequence]
+ * @property {string|null} [last_input_sequence]
+ * @property {string|null} [first_output_sequence]
+ * @property {string|null} [last_output_sequence]
  * @property {string} [input_suffix]
  * @property {string} [output_suffix]
  * @property {string} [system_sequence]
  * @property {string} [system_suffix]
  * @property {boolean} [system_same_as_user]
- * @property {string} [last_system_sequence]
+ * @property {string|null} [last_system_sequence]
  * @property {string} [story_string_prefix]
  * @property {string} [story_string_suffix]
  */
@@ -53,12 +63,12 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
             return instruct.system_same_as_user ? instruct.input_sequence : instruct.system_sequence;
         }
         if (isUser) {
-            if (forceOutputSequence === force_output_sequence.FIRST) return instruct.first_input_sequence || instruct.input_sequence;
-            if (forceOutputSequence === force_output_sequence.LAST) return instruct.last_input_sequence || instruct.input_sequence;
+            if (forceOutputSequence === force_output_sequence.FIRST) return sequenceOr(instruct.first_input_sequence, instruct.input_sequence);
+            if (forceOutputSequence === force_output_sequence.LAST) return sequenceOr(instruct.last_input_sequence, instruct.input_sequence);
             return instruct.input_sequence;
         }
-        if (forceOutputSequence === force_output_sequence.FIRST) return instruct.first_output_sequence || instruct.output_sequence;
-        if (forceOutputSequence === force_output_sequence.LAST) return instruct.last_output_sequence || instruct.output_sequence;
+        if (forceOutputSequence === force_output_sequence.FIRST) return sequenceOr(instruct.first_output_sequence, instruct.output_sequence);
+        if (forceOutputSequence === force_output_sequence.LAST) return sequenceOr(instruct.last_output_sequence, instruct.output_sequence);
         return instruct.output_sequence;
     }
 
@@ -103,10 +113,10 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
     const includeNames = name && (instruct.names_behavior === names_behavior_types.ALWAYS || (!!isGroup && instruct.names_behavior === names_behavior_types.FORCE)) && !(isQuiet && !isQuietToLoud);
 
     function getSequence() {
-        if (isImpersonate) return instruct.last_input_sequence || instruct.input_sequence;
-        if (isQuiet && !isQuietToLoud) return instruct.last_system_sequence || instruct.output_sequence;
-        if (isQuiet && isQuietToLoud) return instruct.last_output_sequence || instruct.output_sequence;
-        return instruct.last_output_sequence || instruct.output_sequence;
+        if (isImpersonate) return sequenceOr(instruct.last_input_sequence, instruct.input_sequence);
+        if (isQuiet && !isQuietToLoud) return sequenceOr(instruct.last_system_sequence, instruct.output_sequence);
+        if (isQuiet && isQuietToLoud) return sequenceOr(instruct.last_output_sequence, instruct.output_sequence);
+        return sequenceOr(instruct.last_output_sequence, instruct.output_sequence);
     }
 
     let sequence = getSequence() || '';
