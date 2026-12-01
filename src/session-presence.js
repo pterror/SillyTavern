@@ -1,5 +1,3 @@
-import { newSessionKey } from './chat-engine.js';
-
 /** @type {Map<string, Map<string, Map<string, number>>>} */
 const live = new Map();
 /** @type {Map<string, Promise<unknown>>} */
@@ -42,37 +40,17 @@ export function hold(root, session, token) {
 }
 
 /**
+ * Holds the tab's session for its token, unless another tab's token holds it (`held`).
  * @param {object} p
  * @param {string} p.root
- * @param {string} p.user
- * @param {import('./chat-engine.js').ChatEngine} p.chats
- * @param {string | null} p.requestedSession
+ * @param {string} p.session
  * @param {string} p.token
- * @returns {Promise<{ session: string, held: boolean, reused: boolean, release: () => void }>}
+ * @returns {Promise<{ session: string, held: boolean, release: () => void }>}
  */
-export function claimTabSession({ root, user, chats, requestedSession, token }) {
+export function claimTabSession({ root, session, token }) {
     return claimSerialized(root, async () => {
-        if (requestedSession !== null) {
-            if (heldByOther(root, requestedSession, token)) return { session: requestedSession, held: true, reused: false, release: () => {} };
-            return { session: requestedSession, held: false, reused: false, release: hold(root, requestedSession, token) };
-        }
-        const limit = 64;
-        /** @type {bigint | null} */
-        let newest = null;
-        /** @type {bigint | undefined} */
-        let before;
-        for (;;) {
-            const page = await chats.recentSessionKeys({ before, limit });
-            for (const row of page) {
-                if (row.session === null) continue;
-                newest ??= row.id;
-                if (!heldByOther(root, row.session)) return { session: row.session, held: false, reused: true, release: hold(root, row.session, token) };
-            }
-            if (page.length < limit) break;
-            before = page[page.length - 1].position;
-        }
-        const session = newest === null ? newSessionKey() : await chats.sessionAt(newest, user);
-        return { session, held: false, reused: false, release: hold(root, session, token) };
+        if (heldByOther(root, session, token)) return { session, held: true, release: () => {} };
+        return { session, held: false, release: hold(root, session, token) };
     });
 }
 

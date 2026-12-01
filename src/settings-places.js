@@ -367,6 +367,29 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
 }
 
 /**
+ * Gives a tab that states nothing the statements another tab makes, as one change by the tab given.
+ * @param {Stores} stores
+ * @param {string} from the tab (session) whose statements are copied
+ * @param {string} to the tab that takes them
+ * @param {import('./world-info-engine.js').Actor | null} actor
+ * @returns {Promise<boolean>} whether `to` took them: false when it states something already, or `from` states nothing
+ */
+export async function copyTabStatements(stores, from, to, actor) {
+    const { overrides = {}, bundles = {} } = tabStatements(await stores.lib.entity(TYPE.tabView, from));
+    if (!Object.keys(overrides).length && !Object.keys(bundles).length) return false;
+    let took = false;
+    await writePlace(stores, { level: 'tab', id: to }, {
+        set: overrides,
+        bundles,
+        unless: (statements) => {
+            took = !statements.overrides && !statements.bundles;
+            return !took;
+        },
+    }, { actor });
+    return took;
+}
+
+/**
  * Marks a device seen now, when it has a record.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {string} device

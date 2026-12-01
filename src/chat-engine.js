@@ -963,40 +963,6 @@ export class ChatEngine {
     }
 
     /**
-     * @param {bigint} from
-     * @param {string} user
-     * @returns {Promise<string>}
-     */
-    async sessionAt(from, user) {
-        const session = newSessionKey();
-        const [s] = await this.store.chatQuery('sessions', { ids: [from] });
-        if (!s || s.tree === null) return session;
-        return this.serialized(s.tree, async () => {
-            const records = [];
-            const ids = await this.actorIds({ user, session }, records);
-            const [now] = await this.store.chatQuery('sessions', { ids: [from] });
-            if (!now || now.tree === null) return session;
-            records.push(now.at === null
-                ? { kind: 'pointerRoot', session: ids.session, user: ids.user, tree: now.tree, time: this.now() }
-                : { kind: 'pointerMove', session: ids.session, user: ids.user, target: now.at });
-            await this.store.commit(records);
-            return session;
-        });
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} [p.before]
-     * @param {number} p.limit
-     */
-    async recentSessionKeys({ before, limit }) {
-        const page = await this.store.chatQuery('recent', { limit, ...(before === undefined ? {} : { before }) });
-        const rows = page.length ? await this.store.chatQuery('sessions', { ids: page.map((/** @type {any} */ e) => e.session) }) : [];
-        return page.map((/** @type {any} */ e, /** @type {number} */ i) => ({ position: e.position, id: e.session, session: rows[i]?.key ?? null }));
-    }
-
-
-    /**
      * @param {bigint[]} ids
      * @returns {Promise<Map<bigint, any>>}
      */

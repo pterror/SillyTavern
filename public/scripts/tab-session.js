@@ -14,7 +14,7 @@ let inMemory = null;
 /** @type {string | null} */
 let tokenInMemory = null;
 let ready = false;
-let streamMissing = false;
+/** How long a page waits for the stream to say whether another tab holds its session before it loads anyway, as its own */
 export const STREAM_WAIT_MS = 3000;
 /** @type {Promise<void> | null} */
 let preparing = null;
@@ -78,23 +78,6 @@ function mintToken() {
 }
 
 /**
- * @returns {string}
- */
-export function newSessionId() {
-    const b = new Uint8Array(16);
-    globalThis.crypto.getRandomValues(b);
-    let ms = Date.now();
-    for (let i = 5; i >= 0; i--) {
-        b[i] = ms % 256;
-        ms = Math.floor(ms / 256);
-    }
-    b[6] = (b[6] & 0x0f) | 0x70;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
-/**
  * @returns {{ length: number, cursor: number }}
  */
 export function tabPosition() {
@@ -152,25 +135,23 @@ function holdLock(session) {
 
 /**
  * @param {string | null} session
- * @param {{ keepPosition?: boolean, follow?: boolean }} [o]
+ * @param {{ keepPosition?: boolean }} [o]
  */
-function setSession(session, { keepPosition = false, follow = true } = {}) {
+function setSession(session, { keepPosition = false } = {}) {
     const before = tabSession();
     inMemory = session;
     write(globalThis.sessionStorage, TAB_KEY, session ?? '');
     if (session === before) return;
     if (!keepPosition) setPosition(null);
     holdLock(session);
-    if (ready && follow && session !== null) reconnect();
+    if (ready && session !== null) reconnect();
 }
 
+/**
+ * @returns {string} the tab's session; `none` only before the tab's page has started, or while a deleted one is replaced
+ */
 export function sessionHeaderValue() {
-    const sessionId = tabSession();
-    if (sessionId !== null) return sessionId;
-    if (!ready || streamMissing) return 'none';
-    const made = newSessionId();
-    setSession(made);
-    return made;
+    return tabSession() ?? 'none';
 }
 
 /**
@@ -182,6 +163,7 @@ export function sessionMoved(session) {
 
 export function sessionDeleted() {
     setSession(null);
+    void startTab(null);
 }
 
 export const SESSION_MOVED_HEADER = 'X-ST-Session-Moved';
@@ -222,31 +204,51 @@ export function observeSessionHeaders(scope = globalThis) {
 }
 
 /**
- * Moves the tab to a fork of `from`, kept at the tab's place; when there is none to make or making it fails, to a new
- * session of its own. It never throws, so a tab whose session is held elsewhere always loads.
+ * Asks the server to start the tab's page (`/api/chats/session/start`) until it answers; there is no session to load
+ * with until it does.
+ * @param {{ session: string | null, from?: string, length?: number, cursor?: number }} body
+ * @returns {Promise<{ session: string, position: { length: number, cursor: number } | null }>}
+ */
+async function started(body) {
+    for (let tries = 0; ; tries++) {
+        try {
+            const response = await globalThis.fetch('/api/chats/session/start', { method: 'POST', headers: requestHeaders(), body: JSON.stringify(body) });
+            if (response.ok) {
+                const answer = await response.json();
+                if (typeof answer?.session === 'string') return answer;
+            }
+            console.error(`Starting the tab's session answered ${response.status}; trying again.`);
+        } catch (err) {
+            console.error('Starting the tab\'s session failed; trying again:', err);
+        }
+        await new Promise(resolve => setTimeout(resolve, changeStreamRetryDelayMs(tries)));
+    }
+}
+
+/**
+ * Starts the tab's page as `session`, or, with none, as a new session the server starts from an existing one.
+ * @param {string | null} session
+ */
+async function startTab(session) {
+    const answer = await started({ session });
+    if (session === null && tabSession() !== null) return;
+    if (answer.session === tabSession()) holdLock(answer.session);
+    else setSession(answer.session);
+    if (answer.position) setPosition(answer.position);
+}
+
+/**
+ * Moves the tab, which shares `from` with another tab, to a session of its own that the server starts from an existing
+ * one: from `from` at the tab's place when `from` is that one.
  * @param {string} from
  * @param {boolean} [newToken]
  */
 async function forkFrom(from, newToken = false) {
     const { length, cursor } = tabPosition();
-    let session = null;
-    try {
-        const response = await globalThis.fetch('/api/chats/session/fork', {
-            method: 'POST',
-            headers: requestHeaders(),
-            body: JSON.stringify({ from, length, cursor }),
-        });
-        if (response.ok) session = (await response.json()).session ?? null;
-        else if (response.status !== 404) console.error(`Forking the tab's session answered ${response.status}; the tab starts a session of its own.`);
-    } catch (err) {
-        console.error('Forking the tab\'s session failed; the tab starts a session of its own:', err);
-    }
+    const answer = await started({ session: null, from, length, cursor });
     if (newToken) mintToken();
-    if (session === null) {
-        setSession(newSessionId());
-        return;
-    }
-    setSession(session, { keepPosition: true });
+    setSession(answer.session);
+    if (answer.position) setPosition(answer.position);
 }
 
 const CHANNEL_NAME = 'st-tab-token';
@@ -318,11 +320,11 @@ function deliver(kind, message) {
     else handlers[kind]();
 }
 
-function streamUrl() {
-    const p = new URLSearchParams({ token: tabToken(), device: deviceId() });
-    const session = tabSession();
-    if (session !== null) p.set('session', session);
-    else if (!ready || streamMissing) p.set('claim', '1');
+/**
+ * @param {string} session
+ */
+function streamUrl(session) {
+    const p = new URLSearchParams({ token: tabToken(), device: deviceId(), session });
     return `/api/characters/changes/stream?${p}`;
 }
 
@@ -330,9 +332,9 @@ function streamUrl() {
  * @param {boolean} [isRebuild]
  */
 function connect(isRebuild = false) {
-    const url = streamUrl();
-    const named = new URLSearchParams(url.slice(url.indexOf('?'))).get('session');
-    const es = new EventSource(url);
+    const named = tabSession();
+    if (named === null) return;
+    const es = new EventSource(streamUrl(named));
     source = es;
     let opened = false;
     es.onopen = () => {
@@ -363,8 +365,8 @@ function connect(isRebuild = false) {
 }
 
 function reconnect() {
-    if (typeof EventSource === 'undefined' || source === null) return;
-    source.close();
+    if (typeof EventSource === 'undefined') return;
+    source?.close();
     connect();
 }
 
@@ -386,13 +388,13 @@ function takeSessionFrame(message) {
                 const es = source;
                 es?.close();
                 source = null;
-                forkFrom(message.session).then(() => connect(), () => setTimeout(() => connect(true), changeStreamRetryDelayMs(failedTries++)));
+                void forkFrom(message.session).then(() => {
+                    if (source === null) connect();
+                });
                 return true;
             }
-            const before = tabSession();
-            if (message.session !== before) setSession(message.session, { follow: false });
+            if (message.session !== tabSession()) return true;
             if (message.position) setPosition(message.position);
-            streamMissing = false;
             gotSession?.();
             gotSession = null;
             newPage?.connected();
@@ -448,13 +450,10 @@ export function prepareTabSession(headers) {
         write(globalThis.sessionStorage, LEFT_KEY, null);
         watchPageLife();
         if (stored !== null && !sameTab && await lockHeld(stored)) await forkFrom(stored);
-        else holdLock(stored);
+        else await startTab(stored);
         if (typeof EventSource !== 'undefined') {
             await new Promise(resolve => {
-                const timer = setTimeout(() => {
-                    streamMissing = true;
-                    resolve(undefined);
-                }, STREAM_WAIT_MS);
+                const timer = setTimeout(() => resolve(undefined), STREAM_WAIT_MS);
                 gotSession = () => {
                     clearTimeout(timer);
                     resolve(undefined);

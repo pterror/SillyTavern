@@ -2374,11 +2374,11 @@ async function tabStreamSession(request, store, send) {
     const token = typeof request.query.token === 'string' && TAB_TOKEN.test(request.query.token) ? request.query.token : null;
     if (token === null) return null;
     const requestedSession = typeof request.query.session === 'string' && SESSION_KEY.test(request.query.session) ? request.query.session : null;
-    if (requestedSession === null && request.query.claim !== '1') return null;
+    if (requestedSession === null) return null;
     const { chats } = store;
     let closed = false;
     request.once('close', () => closed = true);
-    const claim = await claimTabSession({ root: request.user.directories.root, user: request.user.profile.handle, chats, requestedSession, token });
+    const claim = await claimTabSession({ root: request.user.directories.root, session: requestedSession, token });
     if (closed) {
         claim.release();
         return null;

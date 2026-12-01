@@ -75,7 +75,7 @@ async function frameArrives(frames, match, within = 4000) {
 }
 
 test('pushes chat state changed by another session only', async () => {
-    const stream = await openStream('?token=statetab0001&claim=1');
+    const stream = await openStream('?token=statetab0001&session=0190a1b2-0000-7000-8000-0000000000c1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
         const session = stream.frames.find(f => f?.type === 'session').session;
@@ -112,7 +112,7 @@ test('pushes chat state changed by another session only', async () => {
 });
 
 test('pushes the state without a deleted linked lorebook', async () => {
-    const stream = await openStream('?token=statetab0002&claim=1');
+    const stream = await openStream('?token=statetab0002&session=0190a1b2-0000-7000-8000-0000000000c2');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
         const session = stream.frames.find(f => f?.type === 'session').session;

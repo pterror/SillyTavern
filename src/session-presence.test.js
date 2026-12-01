@@ -24,45 +24,24 @@ const S1 = '0190a1b2-0000-7000-8000-000000000001';
 const S2 = '0190a1b2-0000-7000-8000-000000000002';
 const say = (/** @type {string} */ mes) => ({ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes, extra: {} });
 
+test('holds a tab\'s session for its token, and tells another token it is held', async () => {
+    const userRoot = 'claim';
+    const claim = (/** @type {string} */ token) => claimTabSession({ root: userRoot, session: S2, token });
+    const first = await claim('tab-one-1');
+    assert.equal(first.held, false);
+    assert.equal(heldByOther(userRoot, S2, 'tab-one-1'), false);
+    assert.equal((await claim('tab-two-2')).held, true);
+    const reload = await claim('tab-one-1');
+    assert.equal(reload.held, false);
+    first.release();
+    reload.release();
+    assert.equal(heldByOther(userRoot, S2), false);
+    const next = await claim('tab-two-2');
+    assert.equal(next.held, false);
+    next.release();
+});
+
 for (const kind of ['native', 'wasm']) {
-    test(`assigns a fresh tab the latest free session (${kind})`, async () => {
-        const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
-        const store = await engine.Store.open(path.join(root, `claim-${kind}`));
-        const userRoot = `claim-${kind}`;
-        try {
-            const chats = await ChatEngine.open(store, people);
-            const claim = (/** @type {string} */ token, /** @type {string | null} */ requestedSession = null) => claimTabSession({ root: userRoot, user, chats, requestedSession, token });
-
-            const none = await claim('tab-zero-0');
-            assert.equal(none.reused, false);
-            assert.equal(await chats.sessionPosition(none.session), null);
-            none.release();
-
-            const [a] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a')], actor: { user, session: S1 } })).node_ids;
-            await chats.appendMessages({ tree: t, treeSpeaker: cara, after: a, contents: [say('b')], actor: { user, session: S2 } });
-
-            const [one, two] = await Promise.all([claim('device-one'), claim('device-two')]);
-            assert.deepEqual([one.session, two.session], [S2, S1]);
-            const three = await claim('device-three');
-            assert.ok(![S1, S2].includes(three.session));
-            assert.deepEqual(await chats.pointer(three.session), await chats.pointer(S2));
-            assert.deepEqual(await chats.sessionPosition(three.session), { length: 1, cursor: 1 });
-
-            one.release();
-            assert.equal(heldByOther(userRoot, S2), false);
-            const reopened = await claim('device-four');
-            assert.equal(reopened.session, S2);
-
-            assert.equal((await claim('device-five', S2)).held, true);
-            const reload = await claim('device-four', S2);
-            assert.equal(reload.held, false);
-            reload.release();
-            for (const c of [two, three, reopened]) c.release();
-        } finally {
-            await store.close();
-        }
-    });
-
     test(`forks with the original history (${kind})`, async () => {
         const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
         const store = await engine.Store.open(path.join(root, `fork-${kind}`));

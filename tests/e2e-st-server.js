@@ -31,12 +31,13 @@ function getFreePort() {
 
 /**
  * @param {string} dataRoot
- * @param {{ accounts?: boolean }} [options] `accounts`: with user accounts on, each request is served as the account
- *   its session logged into
- * @returns {Promise<{ baseURL: string, stop: () => Promise<void> }>}
+ * @param {{ accounts?: boolean, port?: number }} [options] `accounts`: with user accounts on, each request is served as
+ *   the account its session logged into; `port`: the port to serve on, for a server started again at the same address
+ *   (a free one when not given)
+ * @returns {Promise<{ baseURL: string, port: number, stop: () => Promise<void> }>}
  */
-export async function startServer(dataRoot, { accounts = false } = {}) {
-    const port = await getFreePort();
+export async function startServer(dataRoot, { accounts = false, port: given } = {}) {
+    const port = given ?? await getFreePort();
     const server = spawn(process.execPath, [
         '--import', pathToFileURL(loopbackOnly).href,
         'server.js',
@@ -72,5 +73,5 @@ export async function startServer(dataRoot, { accounts = false } = {}) {
         await stop();
         throw error;
     }
-    return { baseURL, stop };
+    return { baseURL, port, stop };
 }
