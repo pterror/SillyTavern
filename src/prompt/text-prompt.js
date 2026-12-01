@@ -26,6 +26,7 @@ import { reasoningOf } from '../../public/scripts/reasoning-block.js';
 import { collectSections, findNode, fitBudget, place, provide, renderText, withoutOutletReferences } from './model.js';
 import { extension_prompt_roles, extension_prompt_types, placeEntry, positionedEntries, roleName } from './injections.js';
 import { chatInjections } from '../chat-injections.js';
+import { storyPromptsInOrder } from '../../public/scripts/story-prompts.js';
 import './providers.js';
 
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
@@ -97,6 +98,8 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {import('../authors-note.js').AuthorsNoteSettings} [noteSettings]
  * @property {boolean} [hasCharacterOrGroup]
  * @property {string} [storyStringTemplate]
+ * @property {import('../../public/scripts/story-prompts.js').StoryPrompt[]} [prompts] The context template's list.
+ * @property {import('../../public/scripts/story-prompts.js').StoryPromptOrder[]} [promptOrder]
  * @property {number} [storyStringPosition]
  * @property {number} [storyStringDepth]
  * @property {number} [storyStringRole]
@@ -179,6 +182,49 @@ function storyStringTemplate({ template, position, instructPreset, isInstruct, c
     };
 }
 
+/** The section of the story string each marker of a context template's list stands for. */
+const STORY_MARKER_SECTIONS = Object.freeze({
+    main: 'system',
+    worldInfoBefore: 'lore-before',
+    worldInfoAfter: 'lore-after',
+    charDescription: 'card:description',
+    charPersonality: 'card:personality',
+    scenario: 'card:scenario',
+    personaDescription: 'persona',
+    anchorBefore: 'anchor-before',
+    anchorAfter: 'anchor-after',
+});
+
+/**
+ * @param {object} options
+ * @returns {(args: import('./model.js').ComposeArgs) => string}
+ */
+function storyStringList({ list, position, instructPreset, isInstruct, contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw }) {
+    return ({ child }) => {
+        const valueOf = (/** @type {string} */ identifier) => {
+            if (identifier === 'dialogueExamples') return mesExamples;
+            if (identifier === 'dialogueExamplesRaw') return mesExamplesRaw;
+            const section = STORY_MARKER_SECTIONS[identifier];
+            return section ? child(section) : '';
+        };
+        let output = '';
+        for (const prompt of list) {
+            if (!prompt.marker) {
+                output += prompt.content ?? '';
+                continue;
+            }
+            const value = valueOf(prompt.identifier);
+            if (value) output += (prompt.prefix ?? '') + value + (prompt.suffix ?? '');
+        }
+        output = substituteNames(output, { ...macroContext, name1, name2 });
+        output = output.replace(/^\n+/, '');
+        if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT) {
+            if (!instructPreset.enabled || (instructPreset.wrap && !instructPreset.story_string_suffix)) output += '\n';
+        }
+        return isInstruct ? formatInstructModeStoryString(output, instructPreset, { ...contextSettings, name1, name2, macroContext }) : output;
+    };
+}
+
 /**
  * @param {TextCompletionPromptInput} input
  */
@@ -209,7 +255,7 @@ export async function buildTextCompletionPrompt(input) {
         worldInfoCandidates = [], worldInfoGlobals,
         worldInfoRandom = Math.random,
         noteSettings = {}, hasCharacterOrGroup = false,
-        storyStringTemplate: template = '', storyStringPosition = 0, storyStringDepth = 1, storyStringRole = 0,
+        storyStringTemplate: template = '', prompts, promptOrder, storyStringPosition = 0, storyStringDepth = 1, storyStringRole = 0,
         sysPromptEnabled = false, sysPromptContent = '', personaDescriptionPosition = 0, stripExamples = false,
         personaDescriptionDepth = persona_description_defaults.depth, personaDescriptionRole = persona_description_defaults.role,
         isInstruct = false, instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
@@ -322,13 +368,16 @@ export async function buildTextCompletionPrompt(input) {
     const storyStringAtDepth = storyStringPosition === extension_prompt_types.IN_CHAT;
     const storyStringId = storyStringAtDepth ? `inject:${inject_ids.STORY_STRING}` : 'story-string';
 
+    const storyOptions = {
+        position: storyStringPosition, instructPreset, isInstruct,
+        contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw: rawExampleBlocks.join(''),
+    };
+    const list = prompts ? storyPromptsInOrder(prompts, promptOrder) : null;
+    const storyText = list ? list.map(prompt => [prompt.content, prompt.prefix, prompt.suffix].join('')).join('') : String(template);
     const storyString = {
         id: storyStringId, part: 'story_string',
-        compose: storyStringTemplate({
-            template, position: storyStringPosition, instructPreset, isInstruct,
-            contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw: rawExampleBlocks.join(''),
-        }),
-        outlets: [...String(template).matchAll(OUTLET_REFERENCE)].map(match => match[1]),
+        compose: list ? storyStringList({ ...storyOptions, list }) : storyStringTemplate({ ...storyOptions, template }),
+        outlets: [...storyText.matchAll(OUTLET_REFERENCE)].map(match => match[1]),
     };
 
     const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [];
