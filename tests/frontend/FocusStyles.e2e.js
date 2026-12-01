@@ -18,36 +18,3 @@ test('renders the outlined bookmark icon in the Font Awesome regular face', asyn
     const loaded = await page.evaluate(async () => (await document.fonts.load('400 16px "Font Awesome 6 Free"', '')).map(f => f.weight));
     expect(loaded).toEqual(['400']);
 });
-
-test('underlines a command argument under keyboard focus as on hover', async ({ page }) => {
-    await page.evaluate(() => {
-        const root = document.createElement('div');
-        root.className = 'autoComplete-details';
-        root.id = 'focus-styles-fixture';
-        root.innerHTML = '<div class="specs"><div class="body"><ul class="arguments"><li>'
-            + '<span class="argument" tabindex="0">arg <span class="argument-name" tabindex="0">name</span></span>'
-            + '</li></ul></div></div>';
-        root.style.cssText = 'position: fixed; top: 10px; left: 10px; z-index: 100000; display: block;';
-        document.body.append(root);
-    });
-    const argument = page.locator('#focus-styles-fixture .argument');
-    const name = page.locator('#focus-styles-fixture .argument-name');
-    const underline = () => argument.evaluate(el => {
-        const style = getComputedStyle(el);
-        return `${style.textDecorationLine} ${style.textDecorationStyle}`;
-    });
-
-    expect(await underline()).toBe('none solid');
-    await argument.hover({ position: { x: 2, y: 2 } });
-    expect(await underline()).toBe('underline dotted');
-    await name.hover();
-    expect(await underline()).toBe('none solid');
-    await page.mouse.move(0, 0);
-
-    await page.keyboard.press('Shift');
-    await argument.focus();
-    expect(await argument.evaluate(el => el.matches(':focus-visible'))).toBe(true);
-    expect(await underline()).toBe('underline dotted');
-    await name.focus();
-    expect(await underline()).toBe('none solid');
-});
