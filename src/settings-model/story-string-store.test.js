@@ -34,7 +34,7 @@ test('reports the stored story strings without writing, and converts them with -
         '    context template "Legacy": the story string\'s {{#unless x}}y{{/unless}} couldn\'t be converted into the prompt list; left out',
         '  user: converts whole',
         '  character:x.png: leaves out',
-        '    character:x.png: the story string\'s {{group}} couldn\'t be converted into the prompt list; left out',
+        '    character:x.png: {{group}} rendered nothing in a story string; left out',
         'Dry run: nothing was written. Run again with --write to convert.',
         '',
     ].join('\n');

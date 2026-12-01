@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { contextWithStoryPrompts, storyStringToPrompts } from './story-string.js';
+import { contextWithStoryPrompts, storyStringToPrompts, unconvertedWarnings } from './story-string.js';
 
 test('each if-block becomes its field\'s marker, wrapped in the text around the field', () => {
     const { prompts, unconverted } = storyStringToPrompts('Hi {{user}}.\n{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{scenario}}{{trim}}');
@@ -18,19 +18,19 @@ test('names exactly what it can\'t convert, and leaves it out', () => {
         '{{#unless scenario}}None.{{/unless}}{{#if description}}{{description}}{{else}}No one.{{/if}}{{group}}'
         + '{{#if persona}}{{#if system}}{{system}}{{/if}}{{persona}}{{/if}}{{description}}{{#if wiBefore}}{{random}}{{wiBefore}}{{/if}}',
     );
-    assert.deepEqual(unconverted, [
-        '{{#unless scenario}}None.{{/unless}}',
-        '{{#if description}}{{description}}{{else}}No one.{{/if}}',
-        '{{group}}',
-        '{{#if persona}}{{#if system}}{{system}}{{/if}}{{persona}}{{/if}}',
-        '{{random}}',
+    assert.deepEqual(unconvertedWarnings('t', unconverted), [
+        't: the story string\'s {{#unless scenario}}None.{{/unless}} couldn\'t be converted into the prompt list; left out',
+        't: the story string\'s {{#if description}}{{description}}{{else}}No one.{{/if}} couldn\'t be converted into the prompt list; left out',
+        't: {{group}} rendered nothing in a story string; left out',
+        't: the story string\'s {{#if persona}}{{#if system}}{{system}}{{/if}}{{persona}}{{/if}} couldn\'t be converted into the prompt list; left out',
+        't: {{random}} rendered nothing in a story string; left out',
     ]);
     assert.deepEqual(prompts.map(prompt => prompt.identifier), ['charDescription', 'worldInfoBefore']);
 });
 
 test('a field a story string has twice is converted once', () => {
     const { prompts, unconverted } = storyStringToPrompts('{{description}} and {{description}}');
-    assert.deepEqual(unconverted, ['{{description}}']);
+    assert.deepEqual(unconverted, [{ part: '{{description}}', renderedNothing: false }]);
     assert.deepEqual(prompts.map(prompt => prompt.identifier), ['charDescription', 'storyText1']);
 });
 
@@ -38,7 +38,8 @@ test('a story string that doesn\'t parse is left out whole', () => {
     const { prompts, unconverted } = storyStringToPrompts('{{#if description}}{{description}}');
     assert.deepEqual(prompts, []);
     assert.equal(unconverted.length, 1);
-    assert.match(unconverted[0], /^the whole story string/);
+    assert.match(unconverted[0].part, /^the whole story string/);
+    assert.equal(unconverted[0].renderedNothing, false);
 });
 
 test('a context template gets its list in place of its story string, with the anchors a template before them lacked', () => {
