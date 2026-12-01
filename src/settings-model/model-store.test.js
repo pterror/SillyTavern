@@ -11,6 +11,7 @@ import { biasListFromUpstream, presetFromUpstream } from './sampler-presets.js';
 import { profilesFromUpstream } from './connection-catalogs.js';
 import { regexPresetsFromUpstream } from './regex.js';
 import { draft } from './entity-draft.js';
+import { templateFromUpstream, templateToUpstream } from './templates.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'model-store-test-'));
@@ -119,4 +120,15 @@ test('keeps character statements through a card write', async () => {
     const parts = cardParts(stored);
     assert.equal(parts.columns.name, 'Cara Prime');
     assert.deepEqual(parts.extra.filter(x => x.path.startsWith(STATEMENT_PREFIX)), []);
+});
+
+test('keeps an instruct sequence not set apart from one set to empty', async () => {
+    const lib = await open('instruct-empty');
+    const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/instruct/OpenAI Harmony (Thinking).json'), 'utf8'));
+    assert.equal(file.last_output_sequence, null);
+    assert.equal(file.first_output_sequence, '');
+    await writeDrafts(lib, [templateFromUpstream('instruct', 'Harmony', file)]);
+    const read = await readDraft(lib, TYPE.template, 'instruct:Harmony');
+    assert.ok(read);
+    assert.deepEqual(templateToUpstream(read), file);
 });

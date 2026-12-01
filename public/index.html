@@ -3045,26 +3045,46 @@
                                     <div class="flexAuto" title="Inserted before the first Assistant's message." data-i18n="[title]Inserted before the first Assistant's message.">
                                         <small data-i18n="First Assistant Prefix">First Assistant Prefix</small>
                                         <textarea id="instruct_first_output_sequence" data-text-box="literal" data-macros class="text_pole textarea_compact autoSetHeight"></textarea>
+                                        <label class="checkbox_label" for="instruct_first_output_sequence_empty" title="Checked: nothing is inserted. Unchecked and blank: the Assistant Message Prefix is used." data-i18n="[title]instruct_empty_sequence_assistant">
+                                            <input id="instruct_first_output_sequence_empty" type="checkbox" />
+                                            <small data-i18n="Empty, no fallback">Empty, no fallback</small>
+                                        </label>
                                     </div>
                                     <div class="flexAuto" title="Inserted before the last Assistant's message or as a last prompt line when generating an AI reply (except a neutral/system role)." data-i18n="[title]instruct_last_output_sequence">
                                         <small data-i18n="Last Assistant Prefix">Last Assistant Prefix</small>
                                         <textarea id="instruct_last_output_sequence" data-text-box="literal" data-macros class="text_pole wide100p textarea_compact autoSetHeight"></textarea>
+                                        <label class="checkbox_label" for="instruct_last_output_sequence_empty" title="Checked: nothing is inserted. Unchecked and blank: the Assistant Message Prefix is used." data-i18n="[title]instruct_empty_sequence_assistant">
+                                            <input id="instruct_last_output_sequence_empty" type="checkbox" />
+                                            <small data-i18n="Empty, no fallback">Empty, no fallback</small>
+                                        </label>
                                     </div>
                                 </div>
                                 <div class="flex-container">
                                     <div class="flexAuto" title="Inserted before the first User's message." data-i18n="[title]Inserted before the first User's message.">
                                         <small data-i18n="First User Prefix">First User Prefix</small>
                                         <textarea id="instruct_first_input_sequence" data-text-box="literal" data-macros class="text_pole textarea_compact autoSetHeight"></textarea>
+                                        <label class="checkbox_label" for="instruct_first_input_sequence_empty" title="Checked: nothing is inserted. Unchecked and blank: the User Message Prefix is used." data-i18n="[title]instruct_empty_sequence_user">
+                                            <input id="instruct_first_input_sequence_empty" type="checkbox" />
+                                            <small data-i18n="Empty, no fallback">Empty, no fallback</small>
+                                        </label>
                                     </div>
                                     <div class="flexAuto" title="Inserted before the last User's message or as a last prompt line when generating an impersonation." data-i18n="[title]instruct_last_input_sequence">
                                         <small data-i18n="Last User Prefix">Last User Prefix</small>
                                         <textarea id="instruct_last_input_sequence" data-text-box="literal" data-macros class="text_pole wide100p textarea_compact autoSetHeight"></textarea>
+                                        <label class="checkbox_label" for="instruct_last_input_sequence_empty" title="Checked: nothing is inserted. Unchecked and blank: the User Message Prefix is used." data-i18n="[title]instruct_empty_sequence_user">
+                                            <input id="instruct_last_input_sequence_empty" type="checkbox" />
+                                            <small data-i18n="Empty, no fallback">Empty, no fallback</small>
+                                        </label>
                                     </div>
                                 </div>
                                 <div class="flex-container">
                                     <div class="flexAuto" title="Will be inserted as a last prompt line when using system/neutral generation." data-i18n="[title]Will be inserted as a last prompt line when using system/neutral generation.">
                                         <small data-i18n="System Instruction Prefix">System Instruction Prefix</small>
                                         <textarea id="instruct_last_system_sequence" data-text-box="literal" data-macros class="text_pole textarea_compact autoSetHeight"></textarea>
+                                        <label class="checkbox_label" for="instruct_last_system_sequence_empty" title="Checked: nothing is inserted. Unchecked and blank: the Assistant Message Prefix is used." data-i18n="[title]instruct_empty_sequence_assistant">
+                                            <input id="instruct_last_system_sequence_empty" type="checkbox" />
+                                            <small data-i18n="Empty, no fallback">Empty, no fallback</small>
+                                        </label>
                                     </div>
                                     <div class="flexAuto" title="If a stop sequence is generated, everything past it will be removed from the output (inclusive)." data-i18n="[title]If a stop sequence is generated, everything past it will be removed from the output (inclusive).">
                                         <small data-i18n="Stop Sequence">Stop Sequence</small>

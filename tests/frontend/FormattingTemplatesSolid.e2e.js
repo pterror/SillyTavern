@@ -146,3 +146,39 @@ test('leaves both templates unchanged after a rejected linked selection', async 
     await expect(page.locator('#context_template_control')).toHaveText(before);
     await expect(page.locator('#instruct_template_control')).toHaveText(instruct);
 });
+
+test('tells an instruct sequence set to empty from one not set', async ({ page }) => {
+    const name = 'Empty sequences';
+    const panel = page.locator('#instruct_template_presets .st-presets');
+    await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+        name, input_sequence: 'U', output_sequence: 'A', last_output_sequence: null, first_output_sequence: '',
+    })) });
+    await expect(panel.getByRole('combobox')).toContainText(name);
+    await page.locator('#InstructSequencesColumn summary', { hasText: 'Misc. Sequences' }).click();
+    const lastEmpty = page.locator('#instruct_last_output_sequence_empty');
+    const firstEmpty = page.locator('#instruct_first_output_sequence_empty');
+    await expect(lastEmpty).toBeChecked();
+    await expect(firstEmpty).not.toBeChecked();
+    await expect.poll(async () => (await stored(page)).power_user.instruct.last_output_sequence).toBe(null);
+
+    await firstEmpty.check();
+    await lastEmpty.uncheck();
+    await expect.poll(async () => {
+        const { first_output_sequence, last_output_sequence } = (await stored(page)).power_user.instruct;
+        return { first_output_sequence, last_output_sequence };
+    }).toEqual({ first_output_sequence: null, last_output_sequence: '' });
+
+    await panel.getByRole('button', { name: 'Update current preset', exact: true }).click();
+    await expect(panel).toHaveAttribute('aria-busy', 'false');
+    await page.reload();
+    await page.locator('#advanced-formatting-button .drawer-toggle').click();
+    await page.locator('#InstructSequencesColumn summary', { hasText: 'Misc. Sequences' }).click();
+    await expect(firstEmpty).toBeChecked();
+    await expect(lastEmpty).not.toBeChecked();
+    const saved = await page.evaluate(async name => {
+        const { getPresetManager } = await import('/scripts/preset-manager.js');
+        const { first_output_sequence, last_output_sequence } = getPresetManager('instruct').getCompletionPresetByName(name);
+        return { first_output_sequence, last_output_sequence };
+    }, name);
+    expect(saved).toEqual({ first_output_sequence: null, last_output_sequence: '' });
+});
