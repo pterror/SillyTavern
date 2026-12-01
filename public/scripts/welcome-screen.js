@@ -852,10 +852,4 @@ export function initWelcomeScreen() {
         }
         assignCharacterAsAssistant(getCurrentCharacter()?.avatar);
     });
-
-    charactersStore.onChange((change) => {
-        if (change.op === 'renamed' && change.oldId === getPermanentAssistantAvatar()) {
-            accountStorage.setItem(assistantAvatarKey, change.newId);
-        }
-    });
 }

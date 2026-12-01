@@ -106,7 +106,7 @@ describe('EntityStore', () => {
         expect(listener).not.toHaveBeenCalled();
     });
 
-    test('reportCreated()/reportRemoved()/reportRenamed() emit without mutating the array themselves', () => {
+    test('reportCreated()/reportRemoved() emit without mutating the array themselves', () => {
         const { array, store } = makeStore([{ id: 'a' }]);
         array.push({ id: 'new' });
         store.reindex();
@@ -121,18 +121,12 @@ describe('EntityStore', () => {
         const removedChange = store.reportRemoved('new', removedEntity);
         expect(removedChange).toEqual({ op: 'removed', id: 'new', entity: removedEntity });
 
-        array[0].id = 'renamed';
-        store.reindex();
-        const renamedChange = store.reportRenamed('a', 'renamed');
-        expect(renamedChange).toEqual({ op: 'renamed', oldId: 'a', newId: 'renamed', entity: array[0] });
-
-        expect(listener).toHaveBeenCalledTimes(3);
+        expect(listener).toHaveBeenCalledTimes(2);
     });
 
-    test('reportCreated()/reportRenamed() return null when the id is not present in the index', () => {
+    test('reportCreated() returns null when the id is not present in the index', () => {
         const { store } = makeStore([]);
         expect(store.reportCreated('ghost')).toBeNull();
-        expect(store.reportRenamed('a', 'ghost')).toBeNull();
     });
 
     test('onChange() unsubscribe stops further notifications', () => {

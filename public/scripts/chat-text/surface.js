@@ -8,6 +8,7 @@ import { htmlInChatText } from './html-text.js';
 import { chatLook } from './look.js';
 import { macrosInCode } from './macro-text.js';
 import { authorshipLookup } from '../text-authorship.js';
+import { nameMacrosIn } from '../name-macros.js';
 
 /**
  * @typedef {import('@pterror/interact-editor/reader').Overlay} Overlay
@@ -20,7 +21,10 @@ import { authorshipLookup } from '../text-authorship.js';
 /**
  * How a kind of text is drawn
  * @typedef {object} TextSetup
- * @property {string} key what tells this setup from another; a container's reader is made again when it changes
+ * @property {string} key what tells this setup from another, but for its name macros' values; a container's reader is
+ *   made again when it changes
+ * @property {string} [macrosKey] what tells the values its name macros are drawn with, and whose they are, from others:
+ *   a text with a name macro is drawn again when it changes
  * @property {Omit<GrammarOptions, 'emojis'>} grammar
  * @property {Html} html
  * @property {(source: string, from: number) => Piece} macro the piece the macro starting at `from` is drawn as in
@@ -37,6 +41,16 @@ import { authorshipLookup } from '../text-authorship.js';
  */
 
 const TEXT_CLASS = 'chat-text';
+
+/**
+ * @param {TextSetup} drawn the setup a text is drawn with
+ * @param {TextSetup} next
+ * @param {string | null} text the text; null where it can change while drawn, as an editor's
+ * @returns {boolean} whether the text drawn with `next` is drawn as it is
+ */
+function drawsSame(drawn, next, text) {
+    return drawn.key === next.key && (drawn.macrosKey === next.macrosKey || (text !== null && nameMacrosIn(text).length === 0));
+}
 
 /** The class of chat's styles for message text: how each construct a message draws looks, apart from its box */
 export const MESSAGE_TEXT = 'message-text';
@@ -134,7 +148,7 @@ export function redrawEditor(content, setup, drawWith) {
     let current = setup;
     redraws.set(content, () => {
         const next = current.now?.();
-        if (!next || next.key === current.key) return;
+        if (!next || drawsSame(current, next, null)) return;
         current = next;
         drawWith(next);
     });
@@ -208,7 +222,7 @@ export function readerSelection(rendered) {
 
 /**
  * @typedef {object} ContainerSurface
- * @property {string} key
+ * @property {TextSetup} setup what its reader was made with
  * @property {Reader} reader
  * @property {ReturnType<typeof fadeIn>} fade
  * @property {string} text
@@ -394,16 +408,16 @@ export function showText(container, text, setup, { fade = false, keepView } = {}
     const was = containerSurface && keepsView
         ? { text: containerSurface.text, view: containerSurface.view ?? textAtViewTop(container, containerSurface.reader) }
         : null;
-    if (!containerSurface || containerSurface.key !== setup.key) {
+    if (!containerSurface || !drawsSame(containerSurface.setup, setup, text)) {
         if (containerSurface) release(containerSurface);
         containerSurface?.reader.stop();
         // Text the container already shows doesn't fade in again in a new reader
         const fader = containerSurface?.fade ?? fadeIn();
         /** @type {ContainerSurface} */
-        const made = { key: setup.key, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '', keepsView, view: null };
+        const made = { setup, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '', keepsView, view: null };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
-            if (next && next.key !== made.key && readersByContainer.get(container) === made) showText(container, made.text, next);
+            if (next && !drawsSame(made.setup, next, made.text) && readersByContainer.get(container) === made) showText(container, made.text, next);
         });
         containerSurface = made;
         readersByContainer.set(container, containerSurface);
@@ -467,7 +481,7 @@ export function textReader(setup, host = null) {
     let text = null;
     const redraw = () => {
         const next = current.now?.();
-        if (!next || next.key === current.key) return;
+        if (!next || drawsSame(current, next, text)) return;
         const was = made;
         current = next;
         made = createReader(next, next.overlays?.() ?? []);
