@@ -116,7 +116,7 @@ const heldPerson = person => ({ ...person, about: shorten(person.about, ABOUT_LE
  * @property {Translate} t
  * @property {boolean} [compact]
  * @property {MacroPerson | null} [person] who a mention names
- * @property {MacroPerson[] | null} [people] who `{{group}}` names
+ * @property {MacroPerson[] | null} [people] who a macro naming a group names, in place of one person
  */
 
 /**
@@ -130,8 +130,8 @@ export function macroTooltipAttributes(macro, { t, compact = false, person = nul
         ...macroColorAttributes(macro.name, macro.category),
         'data-macro-source': macro.source,
         ...(note ? { 'data-macro-note': note } : {}),
-        ...(kind === 'mention' && person ? { 'data-macro-person': JSON.stringify(heldPerson(person)) } : {}),
-        ...(people?.length ? { 'data-macro-people': JSON.stringify(people.map(heldPerson)) } : {}),
+        ...(people?.length ? { 'data-macro-people': JSON.stringify(people.map(heldPerson)) }
+            : kind === 'mention' && person ? { 'data-macro-person': JSON.stringify(heldPerson(person)) } : {}),
     };
 }
 
@@ -210,7 +210,7 @@ export function withFilledAbout(person, macroName, aboutOf) {
 }
 
 /**
- * The cards of the people `{{group}}` names, one tile each, in a grid that scrolls when they are many
+ * The cards of the members a macro naming a group names, one tile each, in a grid that scrolls when they are many
  * @param {MacroPerson[]} people
  * @param {string} source the macro naming them
  * @returns {HTMLElement[]}

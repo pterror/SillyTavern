@@ -37,9 +37,11 @@ export type Item = {
 };
 
 /** name macros' values, by each macro's source, with what the mentions of the persona and the character say */
+type MemberAbout = { avatar: string; name: string; about: string };
+
 export type MacroValues = {
     values: Record<string, string | null>;
-    about?: { user?: string; char?: string; group?: { avatar: string; name: string; about: string }[] };
+    about?: { user?: string; char?: string | MemberAbout[]; group?: MemberAbout[] };
 };
 
 /**

@@ -437,7 +437,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     const opened = openableMacros(() => view, () => redraw());
     const kept = authorshipField(initial, setup.authorship);
     const authorship = kept.at;
-    const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name), members: () => macroValues?.members?.() };
+    const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name), people: (/** @type {string} */ name) => macroValues?.people?.(name) };
     const pill = macroPills(valueSource, person, page.t, () => rawMacros, opened.isOpen, authorship);
     const drawing = new Compartment();
     const holder = document.createElement('div');

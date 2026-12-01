@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openInfoTab, chatBox } from './frontent-test-utils.js';
 import { openCharacter } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -104,4 +104,48 @@ test('shows each member\'s card on the {{group}} pill, in a grid', async ({ page
     await page.locator('.macro-tooltip:popover-open .macro-people').hover();
     await page.waitForFunction(since => performance.now() > since + 600, opened);
     await expect(tiles).toHaveCount(2);
+});
+
+test('shows the members\' cards on {{char}} where a person\'s text in a group chat names the group', async ({ page }) => {
+    const ann = await createCharacter(page, 'Ann', { first_mes: 'I am {{char}}.', creator_notes: 'Notes about {{char}}.' });
+    const bo = await createCharacter(page, 'Bo', { first_mes: 'I am {{char}}.', description: 'Bo is short, says {{char}}.' });
+    await page.evaluate(async (members) => {
+        // @ts-ignore
+        const context = stTest.context();
+        await context.getCharacters();
+        const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Pair', members }) });
+        const { openGroupById } = await import('/scripts/group-chats.js');
+        await openGroupById(String((await response.json()).id));
+    }, [ann, bo]);
+    const greeting = page.locator('#chat .mes[mesid="0"] .mes_text');
+    await expect(greeting).toContainText('I am');
+    const tiles = page.locator('.macro-tooltip:popover-open .macro-people .macro-person-card');
+    const shown = async () => tiles.evaluateAll(cards => cards.map(card => [
+        card.querySelector('.macro-person-name')?.textContent ?? '',
+        card.querySelector('.macro-person-about')?.textContent?.trim() ?? '',
+    ]));
+    const members = [['Ann', 'Notes about Ann.'], ['Bo', 'Bo is short, says Bo.']];
+    /** @param {import('@playwright/test').Locator} pill */
+    const hoverShown = async (pill) => {
+        await page.mouse.move(0, 0);
+        await pill.hover();
+        return shown();
+    };
+
+    const speaker = await greeting.locator('[data-macro-name="char"]').innerText();
+    await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe(speaker === 'Ann' ? 'Notes about Ann.' : 'Bo is short, says Bo.');
+
+    await chatBox(page).click();
+    await page.keyboard.type('Hello {{char}} ');
+    const boxPill = page.locator('#chat_box [data-macro-name="char"]');
+    await expect(boxPill).toHaveText('Pair');
+    await expect.poll(() => hoverShown(boxPill)).toEqual(members);
+
+    await page.evaluate(async () => {
+        // @ts-ignore
+        await stTest.context().sendMessageAsUser('Stored, {{char}}.');
+    });
+    const stored = page.locator('#chat .mes[mesid="1"] .mes_text [data-macro-name="char"]');
+    await expect(stored).toHaveText('Pair');
+    await expect.poll(() => hoverShown(stored)).toEqual(members);
 });

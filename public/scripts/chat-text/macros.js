@@ -15,16 +15,17 @@ const { EditorView, ViewPlugin, showTooltip } = cmView;
  * @typedef {object} MacroValueSource
  * @property {(source: string) => string | null | undefined} get a macro's value: undefined when the text came without it
  * @property {(macroName: string) => string | undefined} about what a mention says; undefined when the text came without it
- * @property {() => { avatar: string, name: string, about: string }[] | undefined} [members] who `{{group}}` names, with
- *   what their cards say; undefined when the text came without them
+ * @property {(macroName: string) => { avatar: string, name: string, about: string }[] | undefined} [people] the members a
+ *   macro names where it names a group, with what their cards say; undefined where it names one person, or when the text
+ *   came without them
  */
 
 /**
  * @param {MacroValueSource} values
  * @param {string | undefined} name a macro's name
- * @returns {MacroPerson[] | null} the people a `{{group}}` pill shows; none for any other macro
+ * @returns {MacroPerson[] | null} the people its pill shows where it names a group; none where it names one person
  */
-const groupPeople = (values, name) => (name?.toLowerCase() === 'group' ? memberPeople(values.members?.()) : null);
+const groupPeople = (values, name) => (name ? memberPeople(values.people?.(name)) : null);
 
 /**
  * @param {string} source
@@ -130,14 +131,14 @@ function fillMacroDetails(dom, source, values, person, t) {
         if (attribute in colors) dom.setAttribute(attribute, colors[attribute]);
         else dom.removeAttribute(attribute);
     }
-    const displayedPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
-    if (displayedPerson) {
-        dom.replaceChildren(macroPersonCard(displayedPerson, source), ...macroDescription(name));
-        return;
-    }
     const people = groupPeople(values, name);
     if (people?.length) {
         dom.replaceChildren(...macroPeopleCards(people, source), ...macroDescription(name));
+        return;
+    }
+    const displayedPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
+    if (displayedPerson) {
+        dom.replaceChildren(macroPersonCard(displayedPerson, source), ...macroDescription(name));
         return;
     }
     const code = document.createElement('code');
@@ -187,7 +188,7 @@ export function macroCursorTooltip(values, person, t, authorship = () => undefin
             const macro = macroAtCursor(state);
             if (!macro) return;
             const source = state.sliceDoc(macro.from, macro.to);
-            const key = JSON.stringify([source, values.get(source), values.about(macroNameOf(source) ?? ''), values.members?.()]);
+            const key = JSON.stringify([source, values.get(source), values.about(macroNameOf(source) ?? ''), values.people?.(macroNameOf(source) ?? '')]);
             if (key === renderedKey) return;
             renderedKey = key;
             fillMacroDetails(dom, source, values, person, t);
@@ -281,8 +282,8 @@ export function openableMacros(viewOf, redraw) {
  * @property {(sources: string[]) => Promise<boolean>} [refresh] asks for the values of macros known again, answering
  *   whether any changed
  * @property {(macroName: string) => string | undefined} [about] what a mention says, as it came with the values
- * @property {() => { avatar: string, name: string, about: string }[] | undefined} [members] who `{{group}}` names, as
- *   they came with the values
+ * @property {(macroName: string) => { avatar: string, name: string, about: string }[] | undefined} [people] the members
+ *   a macro names where it names a group, as they came with the values
  */
 
 /**
