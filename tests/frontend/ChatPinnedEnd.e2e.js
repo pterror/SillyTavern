@@ -42,6 +42,26 @@ test.describe('a chat pinned to its end', () => {
         await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
     });
 
+    test('is left by a wheel scroll while its content grows', async ({ page }) => {
+        await page.evaluate(() => {
+            const block = document.createElement('div');
+            block.className = 'pin-test-block';
+            document.querySelector('#chat .mes[mesid="6"] .mes_text')?.append(block);
+            let height = 0;
+            const grow = () => {
+                if (!block.isConnected) return;
+                block.style.height = `${height += 2}px`;
+                requestAnimationFrame(grow);
+            };
+            requestAnimationFrame(grow);
+        });
+        const box = /** @type {{ x: number, y: number, width: number, height: number }} */ (await page.locator('#chat').boundingBox());
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, -300);
+        await expect.poll(() => distanceFromEnd(page)).toBeGreaterThan(150);
+        await page.evaluate(() => document.querySelector('#chat .pin-test-block')?.remove());
+    });
+
     test('stays where it was read when not at its end', async ({ page }) => {
         await page.evaluate(() => {
             const chat = /** @type {HTMLElement} */ (document.getElementById('chat'));
