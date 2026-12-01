@@ -250,8 +250,7 @@ let fieldEditor = null;
 
 /** The shared editor is a widget inside a host owned and disposed by Solid. */
 function mountFieldEditor(host, id, text, at) {
-    const scope = macroScopeOf(id);
-    const values = new MacroValues(() => scope);
+    const values = new MacroValues(() => macroScopeOf(id));
     const holder = { id, editor: null, ended: false, stopped: false, values };
     fieldEditor = holder;
     const config = fieldConfigs.get(id);
@@ -757,8 +756,7 @@ export function characterFieldsUi() {
             editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
             image: handleLightboxImage,
             reader(host, id) {
-                const scope = macroScopeOf(id);
-                const values = new MacroValues(() => scope);
+                const values = new MacroValues(() => macroScopeOf(id));
                 let request = 0, stopped = false;
                 return {
                     show(text) {
