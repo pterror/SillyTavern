@@ -12,9 +12,7 @@ import { editField, resolveField } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { writeBundle } from './bundle-store.js';
 import { bundleDraftOf, bundleDraftsFromFiles, bundleEntityOf, bundleFileFromStore, statedBundleFiles } from './settings-model/bundle-import.js';
-import { readCatalog, readDraft, writeDrafts } from './settings-model/model-store.js';
-import { overridesWithStoryPrompts } from './settings-model/story-string.js';
-import { templateFromUpstream } from './settings-model/templates.js';
+import { readDraft, writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
 import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
@@ -156,46 +154,6 @@ async function bundlesOf(lib, settings, connections) {
 }
 
 /**
- * Converts the story strings a store holds from before context templates had prompt lists: in its context templates,
- * and stated at the user's, characters' and groups' levels.
- * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {string} handle
- * @param {import('./settings-model/settings-compat.js').UserModel} model
- * @returns {Promise<boolean>} whether there were any
- */
-async function convertStoryStrings(lib, handle, model) {
-    /** @type {string[]} */
-    const warnings = [];
-    /** @type {import('./settings-model/entity-draft.js').EntityDraft[]} */
-    const templates = [];
-    for (let after = null; ;) {
-        const page = await readCatalog(lib, TYPE.template, { after, limit: 500 });
-        for (const template of page.drafts) {
-            if (!template.key.startsWith('context:') || typeof template.values.story_string !== 'string') continue;
-            templates.push(templateFromUpstream('context', template.key.slice('context:'.length), template.values, warnings));
-        }
-        if (!page.more) break;
-        after = page.last;
-    }
-    const user = overridesWithStoryPrompts(model.user.overrides, 'your settings', warnings);
-    /** @type {Record<string, any>} */
-    const levels = structuredClone(model.statements.levels ?? {});
-    let levelsChanged = false;
-    for (const [id, level] of Object.entries(levels)) {
-        const overrides = overridesWithStoryPrompts(level.overrides, id, warnings);
-        if (!overrides) continue;
-        level.overrides = overrides;
-        levelsChanged = true;
-    }
-    if (!templates.length && !user && !levelsChanged) return false;
-    if (templates.length) await writeDrafts(lib, templates);
-    const next = { ...model, user: { ...model.user, overrides: user ?? model.user.overrides }, statements: levelsChanged ? { ...model.statements, levels } : model.statements };
-    const written = await writeUserModel(lib, handle, next, { previous: model });
-    for (const warning of [...warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
-    return true;
-}
-
-/**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} handle
  */
@@ -231,7 +189,6 @@ async function open(directories, handle) {
         model = await readUserModel(lib, handle);
         if (!model) throw new Error(`the settings of ${handle} weren't there after their conversion`);
     }
-    if (await convertStoryStrings(lib, handle, model)) model = /** @type {typeof model} */ (await readUserModel(lib, handle));
     /** @type {import('./settings-model/entity-draft.js').EntityDraft[]} */
     const arrived = [];
     for (const group of Object.keys(BUNDLE_FOLDERS)) {

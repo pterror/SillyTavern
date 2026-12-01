@@ -552,35 +552,3 @@ test('keeps only real books in a book choice', async () => {
     assert.deepEqual(back.world_info_settings.world_info, { globalSelect: ['Here'] });
     assert.equal(back.power_user.persona_data['me.png'].lorebook, 'Here');
 });
-
-test('converts the story strings a store holds into prompt lists when it opens, naming what it left out', async () => {
-    const handle = 'story-strings';
-    const directories = seedUser(handle);
-    await openSettingsDocument(directories, handle);
-    const { userStore } = await import('./user-stores.js');
-    const { writeDrafts } = await import('./settings-model/model-store.js');
-    const { draft } = await import('./settings-model/entity-draft.js');
-    const { readUserModel, writeUserModel } = await import('./settings-model/user-store.js');
-    const { TYPE } = await import('./library-codes.js');
-    const { lib } = await userStore(directories);
-    await writeDrafts(lib, [draft(TYPE.template, 'context:Legacy', { name: 'Legacy', story_string: '{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0 })]);
-    const model = /** @type {any} */ (await readUserModel(lib, handle));
-    await writeUserModel(lib, handle, { ...model, user: { ...model.user, overrides: { ...model.user.overrides, 'template.context/story_string': '{{persona}}' } } }, { previous: model });
-
-    /** @type {string[]} */
-    const warned = [];
-    const warn = console.warn;
-    console.warn = (/** @type {unknown} */ message) => warned.push(String(message));
-    try {
-        await reopen(directories, handle);
-    } finally {
-        console.warn = warn;
-    }
-    const legacy = /** @type {Record<string, any>} */ (await readBundle(directories, 'template.context', 'Legacy'));
-    assert.equal(legacy.story_string, undefined);
-    assert.deepEqual(legacy.prompts, [{ identifier: 'scenario', name: 'Scenario', marker: true, prefix: 'Scenario: ', suffix: '\n' }]);
-    const context = settingsStore.readAllSettings(directories).power_user.context;
-    assert.equal(context.story_string, undefined);
-    assert.deepEqual(context.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['personaDescription']);
-    assert.ok(warned.some(line => line.includes('context template "Legacy"') && line.includes('{{#unless x}}y{{/unless}}')), warned.join('\n'));
-});
