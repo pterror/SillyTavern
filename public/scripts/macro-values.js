@@ -45,10 +45,10 @@ function settingsSavedOf(response) {
  */
 
 /**
- * What the people the name macros' pills show say about themselves on their cards: the persona and the character, and
- * each of the group's members
+ * What the people the name macros' pills show say about themselves on their cards: the persona; the character, or each
+ * of the group's members where `{{char}}` names a group; and each of the group's members
  * @typedef {{ avatar: string, name: string, about: string }} MemberAbout
- * @typedef {{ user?: string, char?: string, group?: MemberAbout[] }} MentionAbout
+ * @typedef {{ user?: string, char?: string | MemberAbout[], group?: MemberAbout[] }} MentionAbout
  * @typedef {{ values: (string | null)[], about: MentionAbout }} MacroFill
  */
 
@@ -238,7 +238,7 @@ function aboutIn(about) {
     const isMember = member => Boolean(member) && typeof member.avatar === 'string' && typeof member.name === 'string' && typeof member.about === 'string';
     return {
         ...(typeof user === 'string' ? { user } : {}),
-        ...(typeof char === 'string' ? { char } : {}),
+        ...(typeof char === 'string' ? { char } : Array.isArray(char) ? { char: char.filter(isMember) } : {}),
         ...(Array.isArray(group) ? { group: group.filter(isMember) } : {}),
     };
 }
@@ -403,10 +403,13 @@ export class MacroValues {
     }
 
     /**
-     * @returns {MemberAbout[] | undefined} the group's members with what their cards say; undefined while it isn't known
+     * @param {string} name a name macro's name
+     * @returns {MemberAbout[] | undefined} the group's members with what their cards say, where the macro names a group;
+     *   undefined where it names one person, or while it isn't known
      */
-    members() {
-        return cachedScopes.get(macroScopeKey(this.scope()))?.about.group;
+    people(name) {
+        const about = cachedScopes.get(macroScopeKey(this.scope()))?.about[/** @type {'char' | 'group'} */ (name.toLowerCase())];
+        return Array.isArray(about) ? about : undefined;
     }
 
     get aboutOf() {

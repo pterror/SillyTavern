@@ -94,7 +94,7 @@ const messageMacroValues = message => chatMacroValues(speakerOf(message), typeof
  * @returns {import('./chat-text/macros.js').MacroValueSource} the values as a text being drawn reads them: one not known
  *   is asked for
  */
-const macroValueReader = values => ({ get: source => values.read(source), about: name => values.about(name), members: () => values.members() });
+const macroValueReader = values => ({ get: source => values.read(source), about: name => values.about(name), people: name => values.people(name) });
 
 /**
  * @param {MacroValues} values

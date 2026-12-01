@@ -23,9 +23,9 @@ const MAX_MACRO_LENGTH = 100_000;
 
 /**
  * What the people a name macro's pill shows say about themselves on their cards: the persona's description for
- * `{{user}}`; for `{{char}}` what the card of the character it names says (`characterAbout`), and for `{{group}}` each
- * member's card (the character's in a chat with one)
- * @typedef {{ user?: string, char?: string, group?: CharacterAboutCard[] }} MentionAbout
+ * `{{user}}`; for `{{group}}` each member's card (the character's in a chat with one); for `{{char}}` what the card of
+ * the character it names says (`characterAbout`), or the members' cards when it names a group
+ * @typedef {{ user?: string, char?: string | CharacterAboutCard[], group?: CharacterAboutCard[] }} MentionAbout
  */
 
 /**
@@ -72,14 +72,17 @@ export async function scopeNamesOf(directories, { avatar, groupId, chat = null, 
     const personaAvatar = knownPersona(powerUser, persona) ?? userAvatar;
     /** @param {Record<string, any> | null | undefined} card */
     const aboutOf = card => baseChatReplace(characterAbout(card), { ...names, name2: card?.name || undefined }) ?? '';
-    const character = speakers.memberCards.find(member => member.name === names.name2) ?? speakers.character;
-    const members = groupId !== null ? speakers.memberCards : speakers.character ? [{ ...speakers.character, avatar }] : [];
+    const member = speakers.memberCards.find(card => card.name === names.name2);
+    const character = member ?? speakers.character;
+    const members = (groupId !== null ? speakers.memberCards : speakers.character ? [{ ...speakers.character, avatar }] : [])
+        .map(card => ({ avatar: String(card.avatar ?? ''), name: String(card.name ?? ''), about: aboutOf(card) }));
+    const charNamesGroup = groupId !== null && avatar === null && typeof speaker !== 'string';
     return {
         names,
         about: {
             user: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), { ...names, name2: character?.name || undefined }) ?? '',
-            char: aboutOf(character),
-            group: members.map(card => ({ avatar: String(card.avatar ?? ''), name: String(card.name ?? ''), about: aboutOf(card) })),
+            char: charNamesGroup ? members : aboutOf(character),
+            group: members,
         },
     };
 }
