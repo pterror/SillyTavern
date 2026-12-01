@@ -5,7 +5,7 @@ export const TYPE = Object.freeze({
     connection: 18, connectionProfile: 19, proxy: 20, persona: 21, theme: 22,
     regexScript: 25, regexPreset: 26, dataBankFile: 28, modelTemplateBinding: 29, bookmarkSettings: 30,
     movingUiPreset: 31, serverHistory: 32, movingUiLayout: 33, device: 34, background: 35, personaImage: 36,
-    userImage: 37, tabView: 38, nameStyle: 39,
+    userImage: 37, tabView: 38, nameStyle: 39, tabUse: 40,
 });
 
 export const HASH = Object.freeze({ identity: 0, content: 1, avatarIdentity: 3, animated: 4 });

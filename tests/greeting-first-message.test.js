@@ -103,7 +103,7 @@ async function frameArrives(frames, match, within = 4000) {
 const displayedText = (/** @type {any} */ greetingModel) => greetingModel.first_message?.mes;
 
 test('returns and pushes first messages after a greeting change', async () => {
-    const stream = await openStream('?token=greetingtab01&claim=1');
+    const stream = await openStream('?token=greetingtab01&session=0190a1b2-0000-7000-8000-0000000000c3');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
         const session = stream.frames.find(f => f?.type === 'session').session;

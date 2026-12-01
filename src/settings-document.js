@@ -25,6 +25,7 @@ import { LIMITS } from '@st/settings/protocol';
 import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { placesFor, writePlace } from './settings-places.js';
+import { markTabUsed } from './tab-start.js';
 import { reading } from '../engine/reads.js';
 
 
@@ -495,6 +496,7 @@ async function open(directories, handle) {
             if (change) {
                 await document.statePlace(stating[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });
             }
+            if (session && session !== 'none') await markTabUsed(lib, session);
             const after = await document.placesOf({ session, device, avatar, groupId, ...(line ? { tree: String(line.tree), nodeId: line.at } : {}) });
             return document.resolve(after, [name])[name];
         },

@@ -11,6 +11,7 @@ import { readAllSettings } from '../settings-store.js';
 import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
 import { chatTexts, textCounts } from '../text-token-counts.js';
 import { selectedGreeting } from '../tab-views.js';
+import { startTab } from '../tab-start.js';
 import { hashGreetingText } from '../greeting-ops.js';
 import { applyPageWrites } from '../page-writes.js';
 import { storedMessagesOf } from '../stored-messages.js';
@@ -1732,21 +1733,24 @@ const LEAVES_PAGE = 50;
 
 const RECENT_MAX = 1000;
 
-const FORK_SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TAB_SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-router.post('/session/fork', async function (request, response) {
+/**
+ * Starts a page of a tab (`startTab`): `session`, the tab's own, else none for a tab that needs one, leaving `from` at
+ * its place `length` and `cursor`. Answers the tab's session and its place.
+ */
+router.post('/session/start', async function (request, response) {
     try {
-        const { from, length, cursor } = request.body ?? {};
+        const { session = null, from = null, length = 0, cursor = 0 } = request.body ?? {};
         const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
-        if (typeof from !== 'string' || !FORK_SESSION_KEY.test(from) || !count(length) || !count(cursor)) {
-            return response.status(400).send({ error: 'invalid fork' });
+        const key = (/** @type {unknown} */ k) => k === null || (typeof k === 'string' && TAB_SESSION_KEY.test(k));
+        if (!key(session) || !key(from) || (session !== null && from !== null) || !count(length) || !count(cursor)) {
+            return response.status(400).send({ error: 'invalid tab start' });
         }
         const store = await requestStore(request);
-        const forked = await store.chats.forkSession({ from, length, cursor, user: request.user.profile.handle });
-        if (!forked.ok) return response.status(404).send({ error: forked.reason });
-        return response.send({ session: forked.session });
+        return response.send(await startTab(store, { user: request.user.profile.handle, session, from, position: from === null ? null : { length, cursor } }));
     } catch (error) {
-        console.error(error);
+        console.error('Starting a tab failed:', error);
         return response.sendStatus(500);
     }
 });
