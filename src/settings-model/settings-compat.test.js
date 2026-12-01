@@ -233,3 +233,13 @@ test('reads every setting at the closer places before the user’s', () => {
     assert.equal(shown.settings.power_user.chat_display, 1);
     assert.equal(shown.sources['power_user.chat_display'], 'device');
 });
+
+test('imports a story string as the context template\'s list, against a template file that still has one', () => {
+    const settings = structuredClone(SHIPPED);
+    settings.power_user.context = { preset: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0 };
+    const old = { name: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}', story_string_position: 0 };
+    const bundles = (/** @type {string} */ group, /** @type {string} */ name) => (group === 'template.context' && name === 'Old' ? old : shippedBundles(group, name));
+    const model = importUpstream(settings, { bundles, newKey: keys() });
+    assert.deepEqual(Object.keys(model.user.overrides).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'the list is the template\'s own');
+    assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: the story string\'s {{#unless x}}y{{/unless}} couldn\'t be converted into the prompt list; left out']);
+});

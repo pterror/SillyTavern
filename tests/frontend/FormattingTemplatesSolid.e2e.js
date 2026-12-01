@@ -1,6 +1,10 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
+async function storyTexts(page) {
+    return page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.context.prompts.map(prompt => prompt.content));
+}
+
 async function stored(page) {
     return page.evaluate(async () => {
         const { getRequestHeaders } = await import('/scripts/request-headers.js');
@@ -49,7 +53,7 @@ test('syncs a linked pair selection to another tab without cascading actions', a
     await expect(page.locator('#instruct_template_control')).toContainText(name);
     await expect(page.locator('#instruct_enabled')).toBeChecked();
     await expect(page.locator('#instruct_bind_to_context')).toBeChecked();
-    await expect(page.locator('#context_story_string')).toHaveValue('Story ');
+    await expect.poll(() => storyTexts(page)).toEqual(['Story ']);
     await expect(page.locator('#instruct_output_suffix')).toHaveValue('Legacy suffix');
     await expect(page.locator('#instruct_system_sequence')).toHaveAttribute('readonly', '');
     await expect(other.locator('#context_template_control')).toContainText(name);
@@ -61,7 +65,7 @@ test('syncs a linked pair selection to another tab without cascading actions', a
     await page.locator('#instruct_template_control').press('Enter');
     await expect(page.locator('#context_template_control')).toContainText(`${name}-other`);
     await expect(page.locator('#instruct_system_sequence')).not.toHaveAttribute('readonly', '');
-    await expect(other.locator('#context_story_string')).toHaveValue('Story -other');
+    await expect.poll(() => storyTexts(other)).toEqual(['Story -other']);
     expect(selections).toHaveLength(2);
     await page.evaluate(async name => {
         const { power_user } = await import('/scripts/power-user.js');
@@ -80,19 +84,22 @@ test('preserves metadata and global fields across context edits', async ({ page 
     const name = 'Edited context';
     const panel = page.locator('#context_template_presets .st-presets');
     await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
-        name, story_string: 'Original story', story_string_position: 1, always_force_name2: false, single_line: true,
-        extensions: { example: true }, custom_metadata: 7,
+        name, story_string: 'Original story{{#unless scenario}} No scenario.{{/unless}}', story_string_position: 1, chat_start: 'Original start',
+        always_force_name2: false, single_line: true, extensions: { example: true }, custom_metadata: 7,
     })) });
-    await expect(page.locator('#context_story_string')).toHaveValue('Original story');
+    await expect(panel.getByRole('status', { name: 'Not imported' })).toContainText('{{#unless scenario}} No scenario.{{/unless}}');
+    await expect.poll(() => storyTexts(page)).toEqual(['Original story']);
+    await expect(page.locator('#context_chat_start')).toHaveValue('Original start');
     await expect.poll(async () => (await stored(page)).power_user.always_force_name2).toBe(false);
-    const box = page.locator('#context_story_string + .text_box');
+    const box = page.locator('#context_chat_start + .text_box');
     await box.locator('.fa-pencil').click();
-    await box.locator('.cm-content').fill('Edited story');
+    await box.locator('.cm-content').fill('Edited start');
     await box.locator('.fa-check').click();
-    await expect.poll(async () => (await stored(page)).power_user.context.story_string).toBe('Edited story');
+    await expect.poll(async () => (await stored(page)).power_user.context.chat_start).toBe('Edited start');
     await panel.getByRole('button', { name: 'Restore current preset', exact: true }).click();
     await page.locator('dialog').getByRole('button', { name: 'OK', exact: true }).click();
-    await expect(page.locator('#context_story_string')).toHaveValue('Original story');
+    await expect(page.locator('#context_chat_start')).toHaveValue('Original start');
+    expect(await storyTexts(page)).toEqual(['Original story']);
     await panel.getByRole('button', { name: 'Update current preset', exact: true }).click();
     await expect(panel).toHaveAttribute('aria-busy', 'false');
     await panel.getByRole('button', { name: 'Rename current preset', exact: true }).click();

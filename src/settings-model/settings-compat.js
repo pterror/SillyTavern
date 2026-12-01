@@ -7,6 +7,7 @@ import { resolveField, statedBundleAlong } from '../settings-cascade.js';
 import { schemaOf } from '../settings-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { bindingFromUpstream, bindingToUpstream, templateFromUpstream, templateKey } from './templates.js';
+import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CC_PREFERENCE_KEYS, COVERED, connectionsFromUpstream, connectionsToUpstream } from './connections.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
@@ -217,6 +218,19 @@ export function importUpstream(upstream, { bundles, newKey }) {
     /** @type {Record<string, any>} */
     const statements = {};
 
+    const context = at(settings, 'power_user.context');
+    if (context && typeof context === 'object') {
+        const converted = contextWithStoryPrompts(context);
+        settings.power_user.context = converted.context;
+        warnings.push(...unconvertedWarnings('power_user.context', converted.unconverted));
+    }
+    // Template files read from the user's folder still hold story strings: their fields are compared as converted.
+    const files = bundles;
+    bundles = (group, name) => {
+        const file = files(group, name);
+        return group === 'template.context' && file ? contextWithStoryPrompts(file).context : file;
+    };
+
     // Older settings stored custom delimiters without choosing a template. Convert them with the settings,
     // before a page opens, rather than manufacturing a file from a browser's startup handler.
     const reasoning = at(settings, 'power_user.reasoning');
@@ -232,7 +246,7 @@ export function importUpstream(upstream, { bundles, newKey }) {
             let suffix = 1;
             while (originalBundles('template.reasoning', name)) name = `[Migrated] Custom (${suffix++})`;
             const file = { name, prefix: values.prefix, suffix: values.suffix, separator: values.separator };
-            entities.push(templateFromUpstream('reasoning', name, file));
+            entities.push(templateFromUpstream('reasoning', name, file, warnings));
             reasoning.name = name;
             bundles = (group, found) => group === 'template.reasoning' && found === name ? file : originalBundles(group, found);
         }

@@ -47,7 +47,7 @@ function world() {
                 ...catalogs[family].presets.filter((item) => item.name !== preset.name),
                 preset,
             ];
-            return preset.name;
+            return { name: preset.name, warnings: preset.name === 'Lossy' ? ['part left out'] : [] };
         },
         rename: async (_user, family, name, to) => {
             if (catalogs[family].presets.some((preset) => preset.name === to)) return null;
@@ -122,6 +122,16 @@ test('rejects an unexpected import collision', async () => {
         'rejected',
     );
     expect(w.catalogs.openai.presets[0]?.data).toEqual({ temperature: 1 });
+});
+
+test('answers an import with what of it could not be imported', async () => {
+    const w = world();
+    expect(await w.act('presets.import', { name: 'Lossy', data: { temperature: 5 }, overwrite: false })).toMatchObject({
+        outcome: { warnings: ['part left out'] },
+    });
+    expect(
+        await w.act('presets.import', { name: 'Whole', data: { temperature: 5 }, overwrite: false }),
+    ).not.toHaveProperty('outcome');
 });
 
 test('keeps the selection on a failed delete and clears it after the last', async () => {

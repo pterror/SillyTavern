@@ -1,5 +1,3 @@
-import Handlebars from 'handlebars';
-
 import { getBiasStrings, formatMessageHistoryItem, lastPromptLineParts } from '../prompt-line-formatting.js';
 import { getCharacterCardFields, getGroupCharacterDepthPrompts } from '../character-card-fields.js';
 import { buildCoreChat, finalizeCoreChatMessage } from '../core-chat-build.js';
@@ -97,7 +95,6 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {() => number} [worldInfoRandom]
  * @property {import('../authors-note.js').AuthorsNoteSettings} [noteSettings]
  * @property {boolean} [hasCharacterOrGroup]
- * @property {string} [storyStringTemplate]
  * @property {import('../../public/scripts/story-prompts.js').StoryPrompt[]} [prompts] The context template's list.
  * @property {import('../../public/scripts/story-prompts.js').StoryPromptOrder[]} [promptOrder]
  * @property {number} [storyStringPosition]
@@ -145,41 +142,6 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  */
 function stripCarriageReturns(text) {
     return text.replace(/\r/gm, '');
-}
-
-/**
- * @param {object} options
- * @returns {(args: import('./model.js').ComposeArgs) => string}
- */
-function storyStringTemplate({ template, position, instructPreset, isInstruct, contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw }) {
-    const compiled = Handlebars.compile(String(template ?? '').replace(OUTLET_REFERENCE, reference => `\\${reference}`), { noEscape: true });
-    return ({ child }) => {
-        const loreBefore = child('lore-before');
-        const loreAfter = child('lore-after');
-        let output = compiled({
-            description: child('card:description'),
-            personality: child('card:personality'),
-            persona: child('persona'),
-            scenario: child('card:scenario'),
-            system: child('system'),
-            char: name2,
-            user: name1,
-            wiBefore: loreBefore,
-            wiAfter: loreAfter,
-            loreBefore,
-            loreAfter,
-            anchorBefore: child('anchor-before'),
-            anchorAfter: child('anchor-after'),
-            mesExamples,
-            mesExamplesRaw,
-        });
-        output = substituteNames(output, { ...macroContext, name1, name2 });
-        output = output.replace(/^\n+/, '');
-        if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT) {
-            if (!instructPreset.enabled || (instructPreset.wrap && !instructPreset.story_string_suffix)) output += '\n';
-        }
-        return isInstruct ? formatInstructModeStoryString(output, instructPreset, { ...contextSettings, name1, name2, macroContext }) : output;
-    };
 }
 
 /** The section of the story string each marker of a context template's list stands for. */
@@ -255,7 +217,7 @@ export async function buildTextCompletionPrompt(input) {
         worldInfoCandidates = [], worldInfoGlobals,
         worldInfoRandom = Math.random,
         noteSettings = {}, hasCharacterOrGroup = false,
-        storyStringTemplate: template = '', prompts, promptOrder, storyStringPosition = 0, storyStringDepth = 1, storyStringRole = 0,
+        prompts = [], promptOrder = [], storyStringPosition = 0, storyStringDepth = 1, storyStringRole = 0,
         sysPromptEnabled = false, sysPromptContent = '', personaDescriptionPosition = 0, stripExamples = false,
         personaDescriptionDepth = persona_description_defaults.depth, personaDescriptionRole = persona_description_defaults.role,
         isInstruct = false, instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
@@ -372,11 +334,11 @@ export async function buildTextCompletionPrompt(input) {
         position: storyStringPosition, instructPreset, isInstruct,
         contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw: rawExampleBlocks.join(''),
     };
-    const list = prompts ? storyPromptsInOrder(prompts, promptOrder) : null;
-    const storyText = list ? list.map(prompt => [prompt.content, prompt.prefix, prompt.suffix].join('')).join('') : String(template);
+    const list = storyPromptsInOrder(prompts, promptOrder);
+    const storyText = list.map(prompt => [prompt.content, prompt.prefix, prompt.suffix].join('')).join('');
     const storyString = {
         id: storyStringId, part: 'story_string',
-        compose: list ? storyStringList({ ...storyOptions, list }) : storyStringTemplate({ ...storyOptions, template }),
+        compose: storyStringList({ ...storyOptions, list }),
         outlets: [...storyText.matchAll(OUTLET_REFERENCE)].map(match => match[1]),
     };
 

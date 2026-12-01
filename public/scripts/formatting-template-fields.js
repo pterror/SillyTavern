@@ -94,9 +94,11 @@ export function migrateInstructModeSettings(settings) {
 }
 
 
+/** A context template's prompt list, which no control edits. */
+export const CONTEXT_PROMPT_KEYS = Object.freeze(['prompts', 'prompt_order']);
+
 export const contextControls = [
     // Power user context scoped settings
-    { id: 'context_story_string', property: 'story_string', isCheckbox: false },
     { id: 'context_example_separator', property: 'example_separator', isCheckbox: false },
     { id: 'context_chat_start', property: 'chat_start', isCheckbox: false },
     { id: 'context_use_stop_strings', property: 'use_stop_strings', isCheckbox: true, defaultValue: false },

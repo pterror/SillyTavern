@@ -22,7 +22,7 @@ The prompt is a tree of **sections**. Each has exactly one parent and a position
   last) when the prompt is over the context; and its priority among what's dropped.
 
 A section can also join the pieces it holds with a separator (the note, lore, the messages joined at one depth), and
-a template can stand in for its text over its children (the story string, World Info format).
+a template can stand in for its text over its children (World Info format).
 
 The builder knows sections, placement, entries and **providers**, and no section names. A provider makes sections from
 the generation's state; providers are registered in a server-side registry (`registerProvider`, `src/prompt/model.js`)
@@ -60,13 +60,13 @@ Upstream's lore positions, and extensions' prompts, are each one case:
 
 | Upstream | In the model |
 |---|---|
-| ↑Char / ↓Char | last in `lore-before` / `lore-after`, which the story string has at `{{wiBefore}}` / `{{wiAfter}}` and the prompt manager at its World Info markers |
+| ↑Char / ↓Char | last in `lore-before` / `lore-after`, which the context template's list and the prompt manager have at their World Info markers |
 | ↑AN / ↓AN | first in / last in `note`, so before and after the note's own text |
 | ↑EM / ↓EM | first in / last in `examples` |
 | @D n with a role | in history, n from the end, with that role |
 | outlet `name` | last in `name` |
 | `order` | the sort key (ascending where upstream lists lower orders first, descending for ↑EM and outlets, which upstream lists highest first), and the priority when the lore budget is short |
-| `setExtensionPrompt` IN_CHAT / BEFORE_PROMPT / IN_PROMPT / NONE | entries in an extensions book: by depth and role / at the layout's matching places (the story string's anchors; before and after the prompt manager's Main Prompt) / scanned for lore, never placed |
+| `setExtensionPrompt` IN_CHAT / BEFORE_PROMPT / IN_PROMPT / NONE | entries in an extensions book: by depth and role / at the layout's matching places (the context template's extension prompt markers; before and after the prompt manager's Main Prompt) / scanned for lore, never placed |
 
 Upstream joins all @D entries with the same depth and role into one message, so the import wraps them in one section
 per depth and role that joins its children, each trimmed, ordered by their upstream key; the prompt manager also keeps
@@ -178,7 +178,11 @@ The request format renders the same tree:
   the previous one first loses one trailing newline when the join says so, then a newline goes between them unless
   the previous one already ends with one, or a space unless it ends with whitespace, as the join says. The reply's
   start, the quiet prompt, the bias and a depth-0 CFG prompt join the last chat item this way. The story string is a
-  layout section whose template references its children, so it survives as a text template.
+  layout section rendered from the context template's list (`prompts` and `prompt_order`, chat completion's shape):
+  literal entries, and markers for its children, each sent between its prefix and suffix only when it isn't empty.
+  An upstream Handlebars story string is converted into that list where settings are imported (template files,
+  settings, and once for what a store held before); what isn't an `{{#if field}}…{{field}}…{{/if}}` block, a bare
+  field, `{{char}}`/`{{user}}` or text is left out, named in the import's warnings.
 
 So one prompt preset works over both formats, and choosing a backend never switches prompt systems.
 

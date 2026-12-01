@@ -2,7 +2,7 @@ import { For, Show, createEffect, createSignal } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { Select } from '@st/page/select';
-import { VIEW } from '../protocol.ts';
+import { VIEW, importWarnings } from '../protocol.ts';
 import type { Family, PresetsView } from '../protocol.ts';
 
 import type { PresetsCompat } from './compat.ts';
@@ -37,6 +37,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
     const catalog = () => view()?.[props.family];
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal('');
+    const [warnings, setWarnings] = createSignal<string[]>([]);
     const [ordering, setOrdering] = createSignal<string[] | null>(null);
     createEffect(
         () => props.old.orderRequest(),
@@ -53,6 +54,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
         if (busy()) return;
         setBusy(true);
         setError('');
+        setWarnings([]);
         try {
             await props.old.settled();
             await operation();
@@ -66,6 +68,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
     const send = async (type: string, payload: Record<string, unknown>) => {
         const result = await client.send(type, { family: props.family, ...payload });
         if (!result.ok) throw new Error(result.error);
+        return result.outcome;
     };
     const save = async (as: boolean) => {
         const name = as ? await ask({ kind: 'input', message: t('Preset name:'), value: selected() }, t) : selected();
@@ -146,7 +149,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
         const overwrite = catalog()?.presets.some((preset) => preset.name === name) === true;
         if (overwrite && !(await ask({ kind: 'confirm', message: t('Preset name already exists. Overwrite?') }, t)))
             return;
-        await send('presets.import', { name, data, overwrite });
+        setWarnings(importWarnings(await send('presets.import', { name, data, overwrite })));
     };
     const exportFile = async () => {
         const name = selected();
@@ -229,7 +232,9 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
                     disabled={busy() || !catalog()}
                     onChange={(name, reject) => {
                         reject();
-                        void run(() => send('presets.select', { name }));
+                        void run(async () => {
+                            await send('presets.select', { name });
+                        });
                     }}
                 />
                 <div class="flex-container gap3px">
@@ -257,6 +262,11 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
             />
             <Show when={error() !== '' ? error() : props.old.error()}>
                 {(message) => <p role="alert">{message()}</p>}
+            </Show>
+            <Show when={warnings().length > 0}>
+                <ul role="status" aria-label={t('Not imported')}>
+                    <For each={warnings()}>{(warning) => <li>{warning}</li>}</For>
+                </ul>
             </Show>
             <Show when={ordering() !== null}>
                 <div class="st-preset-order" role="group" aria-label={t('Reorder presets')}>

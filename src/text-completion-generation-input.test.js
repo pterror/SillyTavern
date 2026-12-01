@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCard } from './character-card-parser.js';
+import { contextWithStoryPrompts } from './settings-model/story-string.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -101,7 +102,7 @@ function buildSettingsFixture() {
                 user_alignment_message: '',
             },
             context: {
-                story_string: '{{#if system}}{{system}}\n{{/if}}{{wiBefore}}{{description}}{{wiAfter}}',
+                ...contextWithStoryPrompts({ story_string: '{{#if system}}{{system}}\n{{/if}}{{wiBefore}}{{description}}{{wiAfter}}' }).context,
                 chat_start: '***',
                 example_separator: '***',
                 names_as_stop_strings: true,
@@ -255,7 +256,8 @@ async function run() {
     assert.equal(input.reasoningMaxAdditions, 2);
     assert.equal(input.isInstruct, true, 'isInstruct resolves from power_user.instruct.enabled');
     assert.equal(input.instructWrap, true);
-    assert.equal(input.storyStringTemplate, '{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}\n{{/if}}{{wiBefore}}{{description}}{{wiAfter}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}', 'a template from before the injection anchors gets them, as the page\'s settings load adds them');
+    assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['anchorBefore', 'main', 'worldInfoBefore', 'charDescription', 'worldInfoAfter', 'anchorAfter'], 'the context template\'s list');
+    assert.deepEqual(input.promptOrder, [{ character_id: 100001, order: input.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })) }]);
     assert.equal(input.chatStart, '***', 'chatStart is the context template\'s chat_start');
     assert.equal(input.namesAsStopStrings, true, 'namesAsStopStrings resolves from power_user.context.names_as_stop_strings');
     assert.equal(input.customStoppingStringsRaw, '"CUSTOM_STOP"');

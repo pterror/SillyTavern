@@ -31,7 +31,8 @@ test.describe('Preset files', () => {
         expect(preset.name).toBe('Probe');
         expect(preset.trim_sentences).toBe(true);
         expect(typeof preset.always_force_name2).toBe('boolean');
-        expect(typeof preset.story_string).toBe('string');
+        expect(Array.isArray(preset.prompts)).toBe(true);
+        expect(Object.hasOwn(preset, 'story_string')).toBe(false);
         expect(Object.hasOwn(preset, 'genamt')).toBe(false);
     });
 

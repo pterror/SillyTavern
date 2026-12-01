@@ -124,10 +124,10 @@ class PresetManager {
                 const name = manager.getSelectedPresetName();
                 return manager.getPresetSettings(name);
             },
-            setData: (data) => {
+            setData: async (data) => {
                 const manager = getPresetManager('context');
                 const name = data.name;
-                return manager.savePreset(name, data);
+                showNotImported(await manager.savePreset(name, data));
             },
             isValid: (data) => PresetManager.isPossiblyContextData(data),
         },
@@ -197,8 +197,7 @@ class PresetManager {
     }
 
     static isPossiblyContextData(data) {
-        const contextProps = ['name', 'story_string'];
-        return data && contextProps.every(prop => Object.keys(data).includes(prop));
+        return data && Object.hasOwn(data, 'name') && (Object.hasOwn(data, 'story_string') || Object.hasOwn(data, 'prompt_order'));
     }
 
     static isPossiblySystemPromptData(data) {
@@ -236,31 +235,36 @@ class PresetManager {
         // 1. Instruct Template
         if (this.isPossiblyInstructData(data)) {
             toastr.info(t`Importing instruct template...`, t`Instruct template detected`);
-            return await getPresetManager('instruct').savePreset(data.name, data);
+            await getPresetManager('instruct').savePreset(data.name, data);
+            return;
         }
 
         // 2. Context Template
         if (this.isPossiblyContextData(data)) {
             toastr.info(t`Importing as context template...`, t`Context template detected`);
-            return await getPresetManager('context').savePreset(data.name, data);
+            showNotImported(await getPresetManager('context').savePreset(data.name, data));
+            return;
         }
 
         // 3. System Prompt
         if (this.isPossiblySystemPromptData(data)) {
             toastr.info(t`Importing as system prompt...`, t`System prompt detected`);
-            return await getPresetManager('sysprompt').savePreset(data.name, data);
+            await getPresetManager('sysprompt').savePreset(data.name, data);
+            return;
         }
 
         // 4. Text Completion settings
         if (this.isPossiblyTextCompletionData(data)) {
             toastr.info(t`Importing as settings preset...`, t`Text Completion settings detected`);
-            return await getPresetManager('textgenerationwebui').savePreset(fileName, data);
+            await getPresetManager('textgenerationwebui').savePreset(fileName, data);
+            return;
         }
 
         // 5. Reasoning Template
         if (this.isPossiblyReasoningData(data)) {
             toastr.info(t`Importing as reasoning template...`, t`Reasoning template detected`);
-            return await getPresetManager('reasoning').savePreset(data.name, data);
+            await getPresetManager('reasoning').savePreset(data.name, data);
+            return;
         }
 
         const validSections = [];
@@ -435,11 +439,12 @@ class PresetManager {
      * @param {object} [settings] Settings to save as the preset. If not provided, uses the current preset settings.
      * @param {object} [options] Options for saving the preset
      * @param {boolean} [options.skipUpdate=false] If true, skips updating the preset list after saving.
+     * @returns {Promise<string[]>} what of the settings couldn't be imported
      */
     async savePreset(name, settings, { skipUpdate = false } = {}) {
         if (this.apiId === 'instruct' && settings) await checkForSystemPromptInInstructTemplate(name, settings);
         if (this.apiId === 'novel' && settings) settings = convertNovelPreset(settings);
-        await newUi().presets.save(this.apiId, name, settings ?? undefined, !skipUpdate);
+        return await newUi().presets.save(this.apiId, name, settings ?? undefined, !skipUpdate);
     }
 
     /**
@@ -742,6 +747,13 @@ class PresetManager {
             console.error('Preset extension field could not be saved', response);
         }
     }
+}
+
+/**
+ * @param {string[]} warnings what of an imported preset couldn't be imported
+ */
+function showNotImported(warnings) {
+    if (warnings.length) toastr.warning(warnings.join('\n'), t`Not imported`, { timeOut: 0, extendedTimeOut: 0, closeButton: true });
 }
 
 export async function initPresetManager() {
