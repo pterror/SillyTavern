@@ -48,10 +48,6 @@ body.stackedDrawers .stackCovered {
         box-shadow: 0 -2px 20px 0 var(--black70a);
     }
 
-    body.waifuMode.drawerBarBottom:not(.forceMobileView) #top-bar {
-        border-radius: 20px 20px 0 0;
-    }
-
     body.drawerBarBottom:not(.forceMobileView) #top-settings-holder {
         position: fixed;
         top: auto;
@@ -94,14 +90,6 @@ body.stackedDrawers .stackCovered {
     body.drawerBarRight:not(.forceMobileView) #top-bar {
         left: auto;
         box-shadow: -2px 0 20px 0 var(--black70a);
-    }
-
-    body.waifuMode.drawerBarLeft:not(.forceMobileView) #top-bar {
-        border-radius: 0 20px 20px 0;
-    }
-
-    body.waifuMode.drawerBarRight:not(.forceMobileView) #top-bar {
-        border-radius: 20px 0 0 20px;
     }
 
     body:is(.drawerBarLeft, .drawerBarRight):not(.forceMobileView) #top-settings-holder {
@@ -720,45 +708,6 @@ body.no-blur #bg_custom {
 body.no-blur #top-bar,
 body.no-blur #send_form {
     background-color: var(--SmartThemeBlurTintColor) !important;
-}
-
-/* wAIfu mode*/
-
-body.waifuMode #top-bar {
-    border-radius: 0 0 20px 20px;
-    border: 1px solid var(--SmartThemeBorderColor);
-}
-
-body.waifuMode #sheld {
-    height: 40vh;
-    height: 40dvh;
-    top: calc(100% - 40vh - var(--drawerBarBottom));
-    bottom: var(--drawerBarBottom);
-}
-
-body.waifuMode #chat {
-    border-top: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 20px 20px 0 0;
-}
-
-body.waifuMode .zoomed_avatar {
-    min-width: 100px;
-    min-height: 100px;
-    max-height: 90vh;
-    max-width: 90vh;
-    width: calc((var(--besideDrawerBarWidth) - var(--sheldWidth)) /2);
-    position: absolute;
-    padding: 0;
-    filter: drop-shadow(2px 2px 2px #51515199);
-    z-index: 29;
-    overflow: hidden;
-    display: none;
-    left: var(--drawerBarLeft);
-    right: var(--drawerBarRight);
-    margin: 0 auto;
-    top: 50px;
-    aspect-ratio: 2 / 3;
-    height: auto;
 }
 
 /* movingUI*/

@@ -227,7 +227,6 @@ export const power_user = {
 
     custom_css: '',
 
-    waifuMode: false,
     stacked_drawers: false,
     drawer_bar_position: 'top',
     drawer_bar_position_mobile: 'top',
@@ -1040,12 +1039,6 @@ function switchUiMode() {
     }
 }
 
-function switchWaifuMode() {
-    $('body').toggleClass('waifuMode', power_user.waifuMode);
-    $('#waifuMode').prop('checked', power_user.waifuMode);
-    scrollChatToBottom();
-}
-
 function switchStackedDrawers() {
     $('body').toggleClass('stackedDrawers', power_user.stacked_drawers);
     $('#stackedDrawers').prop('checked', power_user.stacked_drawers);
@@ -1381,12 +1374,6 @@ function applyTheme(name) {
             },
         },
         {
-            key: 'waifuMode',
-            action: () => {
-                switchWaifuMode();
-            },
-        },
-        {
             key: 'stacked_drawers',
             action: () => {
                 switchStackedDrawers();
@@ -1690,10 +1677,6 @@ export async function loadPowerUserSettings(settings, data) {
         power_user.chat_display = chat_styles.DEFAULT;
     }
 
-    if (typeof power_user.waifuMode !== 'boolean') {
-        power_user.waifuMode = false;
-    }
-
     if (typeof power_user.stacked_drawers !== 'boolean') {
         power_user.stacked_drawers = false;
     }
@@ -1753,7 +1736,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#disable_group_trimming').prop('checked', power_user.disable_group_trimming);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
     $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
-    $('#waifuMode').prop('checked', power_user.waifuMode);
     $('#forceMobileView').prop('checked', power_user.forceMobileView);
     $('#noShadowsmode').prop('checked', power_user.noShadows);
     $('#start_reply_with').text(power_user.user_prompt_bias);
@@ -1828,7 +1810,6 @@ export async function loadPowerUserSettings(settings, data) {
     await loadSystemPrompts(data);
     await loadReasoningTemplates(data);
     loadMaxContextUnlocked();
-    switchWaifuMode();
     switchStackedDrawers();
     applyDrawerBarPosition();
     applyDrawerBarMobilePosition();
@@ -2881,12 +2862,6 @@ jQuery(() => {
         power_user.fast_ui_mode = $(this).prop('checked');
         switchUiMode();
         saveSettingsDebounced('power_user.fast_ui_mode');
-    });
-
-    $('#waifuMode').on('change', () => {
-        power_user.waifuMode = !!$('#waifuMode').prop('checked');
-        switchWaifuMode();
-        saveSettingsDebounced('power_user.waifuMode');
     });
 
     $('#stackedDrawers').on('change', () => {

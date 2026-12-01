@@ -172,7 +172,7 @@
         flex: 1 1 auto;
     }
 
-    body:not(.waifuMode) .zoomed_avatar {
+    body .zoomed_avatar {
         min-width: 100px;
         min-height: 100px;
         position: absolute;
@@ -348,26 +348,6 @@
 
     .drawer33pWidth {
         flex-basis: max(calc(100% / 3 - 10px), 190px);
-    }
-
-    body.waifuMode #sheld {
-        height: 40vh;
-        height: 40dvh;
-        top: 60vh;
-        top: 60dvh;
-        bottom: 0 !important;
-    }
-
-    body.waifuMode .zoomed_avatar_container {
-        height: 100%;
-    }
-
-    body.waifuMode .zoomed_avatar {
-        width: fit-content;
-        max-height: calc(60vh - 60px);
-        max-height: calc(60dvh - 60px);
-        max-width: 90vw;
-        max-width: 90dvw;
     }
 
     .scrollableInner {
@@ -559,7 +539,7 @@ body.forceMobileView #bg_current_folder_name {
         flex: 1 1 auto;
     }
 
-body.forceMobileView:not(.waifuMode) .zoomed_avatar {
+body.forceMobileView .zoomed_avatar {
         min-width: 100px;
         min-height: 100px;
         position: absolute;
@@ -737,26 +717,6 @@ body.forceMobileView .drawer33pWidth {
         flex-basis: max(calc(100% / 3 - 10px), 190px);
     }
 
-body.forceMobileView.waifuMode #sheld {
-        height: 40vh;
-        height: 40dvh;
-        top: 60vh;
-        top: 60dvh;
-        bottom: 0 !important;
-    }
-
-body.forceMobileView.waifuMode .zoomed_avatar_container {
-        height: 100%;
-    }
-
-body.forceMobileView.waifuMode .zoomed_avatar {
-        width: fit-content;
-        max-height: calc(60vh - 60px);
-        max-height: calc(60dvh - 60px);
-        max-width: 90vw;
-        max-width: 90dvw;
-    }
-
 body.forceMobileView .scrollableInner {
         overflow-y: auto;
         overflow-x: hidden;
@@ -786,10 +746,6 @@ body.forceMobileView select[multiple] {
         box-shadow: 0 -2px 20px 0 var(--black70a);
     }
 
-    body.waifuMode.drawerBarMobileBottom #top-bar {
-        border-radius: 20px 20px 0 0;
-    }
-
     body.drawerBarMobileBottom #top-settings-holder {
         top: calc(100vh - var(--topBarBlockSize));
         top: calc(100dvh - var(--topBarBlockSize));
@@ -816,12 +772,6 @@ body.forceMobileView select[multiple] {
     :where(body.drawerBarMobileBottom) #movingDivs>div {
         border-radius: 20px 20px 0 0;
     }
-
-    body.waifuMode:where(.drawerBarMobileBottom) #sheld {
-        top: calc(60vh - var(--drawerBarBottom));
-        top: calc(60dvh - var(--drawerBarBottom));
-        bottom: var(--drawerBarBottom) !important;
-    }
 }
 
 :root:has(> body.forceMobileView.drawerBarMobileBottom) {
@@ -834,10 +784,6 @@ body.forceMobileView.drawerBarMobileBottom #top-bar {
     top: 100dvh;
     transform: translateY(-100%);
     box-shadow: 0 -2px 20px 0 var(--black70a);
-}
-
-body.forceMobileView.waifuMode.drawerBarMobileBottom #top-bar {
-    border-radius: 20px 20px 0 0;
 }
 
 body.forceMobileView.drawerBarMobileBottom #top-settings-holder {
@@ -867,19 +813,13 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
     border-radius: 20px 20px 0 0;
 }
 
-body.forceMobileView.waifuMode:where(.drawerBarMobileBottom) #sheld {
-    top: calc(60vh - var(--drawerBarBottom));
-    top: calc(60dvh - var(--drawerBarBottom));
-    bottom: var(--drawerBarBottom) !important;
-}
-
 @media screen and (max-width: 1000px) and (orientation: landscape) {
     .tag.excluded:after {
         top: unset;
         bottom: unset;
     }
 
-    body:not(.waifuMode) .zoomed_avatar {
+    body .zoomed_avatar {
         max-height: calc(60vh - 60px);
         max-height: calc(60dvh - 60px);
         max-width: 90vw;
@@ -896,7 +836,7 @@ body.forceMobileView.waifuMode:where(.drawerBarMobileBottom) #sheld {
 
 @media screen and (max-width: 450px) {
 
-    body:not(.waifuMode) .zoomed_avatar {
+    body .zoomed_avatar {
         min-width: 100px;
         min-height: 100px;
         max-height: 50vh;
