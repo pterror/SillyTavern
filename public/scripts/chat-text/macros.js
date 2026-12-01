@@ -62,7 +62,7 @@ export function macroValuePieces(values, person, t, authorship) {
             source,
             draw() {
                 const macro = { source, name, value: values.get(source) };
-                const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
+                const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
                 const pill = macroPill(macro, { t, person: displayedPerson });
                 pill.classList.add('macro-value');
                 return pill;
@@ -90,7 +90,7 @@ export function macroPills(values, person, t, rawMacros, opened = () => false, a
         const value = values.get(source);
         const name = macroNameOf(source);
         const macro = { source, name, value };
-        const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
+        const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
         return {
             same: other => 'source' in other && other.source === source && 'value' in other && other.value === value,
             source,
