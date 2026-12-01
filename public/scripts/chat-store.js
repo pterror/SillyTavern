@@ -557,14 +557,14 @@ export function lineSentFrom(mesId) {
 
 /**
  * The page shows `messages` as its line: those it holds as they are, those the server sent (`sibling_index`) taken
- * from what it sent. What changed is drawn again.
+ * from what it sent. What changed is drawn again (`showLineChanges`).
  * @param {Record<string, any>[]} messages
  */
 export function showLine(messages) {
     let from = 0;
     while (from < messages.length && from < chat.length && messages[from] === chat[from]) from++;
     if (from === messages.length && from === chat.length) return;
-    const drawn = chat.slice(from).map(m => JSON.stringify(m));
+    const drawn = drawnLine();
     forgetStored(chat.slice(from).map(m => m.node_id).filter(isStoredNodeId));
     const sent = new Set(messages.slice(from).filter(m => 'sibling_index' in m));
     const next = /** @type {ChatMessage[]} */ (messages.slice(from).map(m => (sent.has(m) ? takeSiblingPlace(m) : m)));
@@ -572,8 +572,34 @@ export function showLine(messages) {
     for (const message of next) {
         if (isStoredNodeId(message.node_id) && !messages.includes(message)) markStoredAs(message.node_id, message);
     }
-    const same = drawn.length === next.length && next.every((m, i) => JSON.stringify(m) === drawn[i]);
-    showChanged(same ? chat.length : from);
+    showLineChanges(drawn);
+}
+
+/**
+ * @typedef {{ nodeId: unknown, json: string }[]} DrawnLine the line as the page drew it, message by message
+ */
+
+/** @returns {DrawnLine} the line as the page holds it now, for `showLineChanges` once it changed */
+export function drawnLine() {
+    return chat.map(m => ({ nodeId: m.node_id, json: JSON.stringify(m) }));
+}
+
+/**
+ * Draws what changed in the line since it was `drawn`: when it holds the same messages, each changed one again in its
+ * own element and the others not at all; otherwise the line from the first change down.
+ * @param {DrawnLine} drawn
+ */
+export function showLineChanges(drawn) {
+    const changed = chat.flatMap((m, i) => (i < drawn.length && JSON.stringify(m) === drawn[i].json ? [] : [i]));
+    const sameMessages = drawn.length === chat.length && chat.every((m, i) => m.node_id != null && m.node_id === drawn[i].nodeId);
+    const drawnIn = (/** @type {number} */ mesId) => chatElement.children('.mes').filter(`[mesid="${mesId}"]`).length > 0;
+    if (sameMessages && changed.every(drawnIn)) {
+        for (const mesId of changed) addOneMessage(chat[mesId], { type: 'swipe', forceId: mesId, scroll: false, showSwipes: false });
+        updateViewMessageIds();
+        refreshSwipeButtons(true);
+        return;
+    }
+    showChanged(changed[0] ?? chat.length);
 }
 
 /**

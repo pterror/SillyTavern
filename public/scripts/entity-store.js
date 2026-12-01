@@ -119,12 +119,6 @@ export class EntityStore {
         return this._emit({ op: 'removed', id, entity });
     }
 
-    reportRenamed(oldId, newId) {
-        const entity = this.byId.get(newId);
-        if (!entity) return null;
-        return this._emit({ op: 'renamed', oldId, newId, entity });
-    }
-
     /**
      * @param {(change: EntityChange<T>) => void} listener
      * @returns {() => void}

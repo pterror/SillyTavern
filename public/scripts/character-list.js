@@ -216,14 +216,6 @@ export function characterSaved(character) {
     return eventSource.emit(event_types.CHARACTER_EDITED, { detail: { character } });
 }
 
-export function renameCharacterListRow(previousId, id) {
-    const character = charactersStore.get(id);
-    if (!character || !renderedPageEntities.some(entity => entity.type === 'character' && entity.id === previousId)) return false;
-    replaceRenderedCharacterEntity(previousId, character);
-    void drawCharacterRows();
-    return true;
-}
-
 /**
  * @param {Entity} entity
  * @returns {boolean}
@@ -346,9 +338,9 @@ export function getCharacterListPageContext() {
     return listPageContext;
 }
 
-function replaceRenderedCharacterEntity(previousId, character) {
+function replaceRenderedCharacterEntity(id, character) {
     renderedPageEntities = renderedPageEntities.map(entity =>
-        entity.type === 'character' && entity.id === previousId ? characterToEntity(character) : entity);
+        entity.type === 'character' && entity.id === id ? characterToEntity(character) : entity);
 }
 
 export async function printCharacters(fullRefresh = false) {

@@ -851,10 +851,11 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
             : undefined;
         await writeCharacter(request, avatarName, JSON.stringify(data), { renamed });
 
+        const macroValues = await displayedMacroValues(request, request.body.displayed_macros);
         if (request.body.rename_past_chats === true) {
-            return response.send({ avatar: avatarName, past_chats_renamed: 0 });
+            return response.send({ avatar: avatarName, past_chats_renamed: 0, ...macroValues });
         }
-        return response.send({ avatar: avatarName });
+        return response.send({ avatar: avatarName, ...macroValues });
     } catch (err) {
         console.error(err);
         return response.sendStatus(500);

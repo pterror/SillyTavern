@@ -7,7 +7,7 @@ import {
 
 import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
 import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
-import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, renameCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, characterListFetchMark, characterListFetchedSince, entitiesFilter } from './scripts/character-list.js';
+import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, characterListFetchMark, characterListFetchedSince, entitiesFilter } from './scripts/character-list.js';
 import { onSavedViewsChanged } from './scripts/saved-views.js';
 export { entitiesFilter };
 import {
@@ -37,7 +37,6 @@ import {
     takeAuxBooks,
     takeCharLore,
     extraBooksOf,
-    renameCharLore,
     worldNames,
     openCharacterBook,
 } from './scripts/world-links.js';
@@ -308,6 +307,8 @@ import {
     showLineFrom,
     showChanged,
     showLine,
+    drawnLine,
+    showLineChanges,
     lineSentFrom,
     takeShownLine,
     cutRangeOf,
@@ -2107,6 +2108,24 @@ export async function showCut(range, before, { ask = false } = {}) {
     if (!await takeShownLine(owner, shown)) await reloadCurrentChat();
     const kept = new Set(chat.map(m => m.node_id));
     forgetStored(before.map(m => m.node_id).filter(nodeId => isStoredNodeId(nodeId) && !kept.has(nodeId)));
+}
+
+/**
+ * Shows the open chat's line as the server gives it now, each message drawn again in its own element where it changed:
+ * for a change the server makes to what the messages show, as their speaker's rename
+ */
+async function showOpenLineAgain() {
+    const owner = currentChatOwner();
+    if (!owner) return;
+    const opened = await requestChatOpen(owner);
+    const drawn = drawnLine();
+    forgetNearSiblings(owner);
+    chat.splice(0, chat.length, ...opened.messages.map(takeSiblingPlace));
+    chat.forEach(ensureMessageMediaIsArray);
+    _snapshotMessages();
+    await takeFirstMessage(owner, opened, { render: false });
+    _snapshotMessages();
+    showLineChanges(drawn);
 }
 
 const reloadChatMutex = new SimpleMutex(reloadCurrentChatUnsafe);
@@ -4720,7 +4739,7 @@ function beginInlineCharacterRename() {
  * If no name is provided, a popup prompts for a new name. If the new name matches the current name,
  * the renaming process is aborted.
  *
- * If the renaming is successful, the character list is reloaded and the renamed character is selected.
+ * What shows the character's name shows the new one; the rest of the page stays as it is.
  *
  * @param {string?} [name=null] - The new name for the character. If not provided, a popup will prompt for it.
  * @param {object} [options] - Additional options.
@@ -4742,7 +4761,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
         return false;
     }
 
-    const oldAvatar = getCurrentCharacter().avatar;
+    const avatar = getCurrentCharacter().avatar;
     const newValue = name || await callGenericPopup('<h3>' + t`New name:` + '</h3>', POPUP_TYPE.INPUT, getCurrentCharacter().name);
 
     if (!newValue) {
@@ -4754,7 +4773,8 @@ export async function renameCharacter(name = null, { silent = false, renameChats
     }
 
     const renamePastChats = renameChats ?? true;
-    const body = JSON.stringify({ avatar_url: oldAvatar, new_name: newValue, rename_past_chats: renamePastChats });
+    const displayedMacros = displayedMessageMacros();
+    const body = JSON.stringify({ avatar_url: avatar, new_name: newValue, rename_past_chats: renamePastChats, ...(displayedMacros ? { displayed_macros: displayedMacros } : {}) });
     const response = await fetch('/api/characters/rename', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -4762,65 +4782,21 @@ export async function renameCharacter(name = null, { silent = false, renameChats
     });
 
     try {
-        if (response.ok) {
-            const data = await response.json();
-            const newAvatar = data.avatar;
-
-            const oldName = getCharaFilename(oldAvatar);
-            const newName = getCharaFilename(newAvatar);
-
-
-            // Additional lore books
-            renameCharLore(oldName, newName);
-
-            // Char-bound Author's Notes
-            const charNote = extension_settings.note.chara?.find(x => x.name == oldName);
-            if (charNote) {
-                charNote.name = newName;
-                saveSettingsDebounced('extension_settings');
-            }
-
-            // Update active character, if the current one was the currently active one
-            if (active_character === oldAvatar) {
-                setActiveCharacter(newAvatar);
-                saveSettingsDebounced('active_character');
-            }
-
-            // Unload current character
-            setCharacterId(undefined);
-            // Reload characters list
-            await getCharacters({ silent: true, skipPrint: true });
-            if (!charactersStore.has(newAvatar)) {
-                const { characterRepository } = await import('./scripts/character-repository.js');
-                const renamed = await characterRepository.full(newAvatar);
-                if (renamed) cacheCharacter(renamed);
-            }
-            charactersStore.reportRenamed(oldAvatar, newAvatar);
-            renameCharacterListRow(oldAvatar, newAvatar);
-
-            // Find newly renamed character
-            const renamedEntity = charactersStore.get(data.avatar);
-
-            if (renamedEntity) {
-                // Select the character after the renaming
-                await selectCharacterByAvatar(data.avatar);
-
-                // Async delay to update UI
-                await delay(1);
-
-                if (getSelectionState().type !== 'character') {
-                    throw new Error('New character not selected');
-                }
-
-                if (renamePastChats) {
-                    await reloadCurrentChat();
-                }
-            } else {
-                throw new Error('Newly renamed character was lost?');
-            }
-        } else {
-            throw new Error('Could not rename the character');
+        if (!response.ok) throw new Error('Could not rename the character');
+        const answer = await response.json();
+        if (!await getOneCharacter(avatar)) throw new Error('The renamed character could not be read');
+        const character = charactersStore.get(avatar);
+        if (!character) throw new Error('Newly renamed character was lost?');
+        if (displayedMacros) replaceMacroValues(answer.macro_values);
+        if (getSelectionState().type === 'character' && getCurrentCharacter()?.avatar === avatar) {
+            setCharacterName(character.name);
+            drawName($('#rm_button_selected_ch').children('h2'), character.thing, character.name);
+            $('#character_name_pole').val(characterFormValue(character, '#character_name_pole'));
+            $('#chat_import_character_name').val(character.name);
+            macroScopesChanged();
+            if (renamePastChats) await showOpenLineAgain();
         }
+        await characterSaved(character);
     } catch (error) {
         // Reloading to prevent data corruption
         if (!silent) await Popup.show.text(t`Rename Character`, t`Something went wrong. The page will be reloaded.`);

@@ -93,15 +93,6 @@ export function extraBooksOf(fileName) {
 }
 
 /**
- * @param {string} oldName
- * @param {string} newName
- */
-export function renameCharLore(oldName, newName) {
-    const characterLore = charLore.find(e => e.name === oldName);
-    if (characterLore) characterLore.name = newName;
-}
-
-/**
  * Holds a character's additional books as the server answered them.
  * @param {string} fileName The character's file name, without its extension.
  * @param {string[]} extraBooks
