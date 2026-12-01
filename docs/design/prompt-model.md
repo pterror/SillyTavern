@@ -114,10 +114,12 @@ One condition per entry, made of these, combined with all / any / not:
 | for n messages after it's active / not within n after | sticky, cooldown |
 | chance p | probability |
 | a variable or chat state | (new: the backlog's conditional entries, WI1) |
+| a section is empty (renders no text, or isn't in the prompt) | the story string's `{{#if field}}` / `{{else}}` |
 
 The core evaluates always, generation type and all / any / not; the others are evaluated by their own evaluators
 (world info scanning for keywords, sticky, cooldown, chance and groups; the note's interval) and reach the core as
-their outcome.
+their outcome. Whether a section is empty is settled while rendering, on that section's rendered text; the rest
+before placement.
 
 **Groups**: of the active entries in a group, keep one (by weight, or by scoring), as inclusion groups do. A group
 is an entry its members are in (`worldbuilding.md`, The model) with that rule as a field. An always-active
@@ -179,7 +181,9 @@ The request format renders the same tree:
   the previous one already ends with one, or a space unless it ends with whitespace, as the join says. The reply's
   start, the quiet prompt, the bias and a depth-0 CFG prompt join the last chat item this way. The story string is a
   layout section rendered from the context template's list (`prompts` and `prompt_order`, chat completion's shape):
-  literal entries, and markers for its children, each sent between its prefix and suffix only when it isn't empty.
+  literal entries, and markers for its children, each sent between its prefix and suffix; an entry with a condition
+  is sent while it holds. `{{#if field}}A{{field}}B{{/if}}` converts to the field's marker with A and B around it,
+  sent while the field isn't empty, and `{{else}}C` to an entry C sent while it is.
   An upstream Handlebars story string is converted into that list where settings are imported (template files,
   settings, and once for what a store held before); what isn't an `{{#if field}}…{{field}}…{{/if}}` block, a bare
   field, `{{char}}`/`{{user}}` or text is left out, named in the import's warnings.

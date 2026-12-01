@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-    PromptOverBudgetError, PromptPlacementError, childrenOf, collectSections, findNode, fitBudget, isActive,
+    PromptOverBudgetError, PromptPlacementError, childrenOf, collectSections, findNode, fitBudget, settle,
     place, registerProvider, renderChat, renderText,
 } from './model.js';
 
@@ -150,12 +150,27 @@ test('renders each section with a role as a chat message', () => {
     assert.deepEqual(renderChat(root, { excluded: new Set(), unitOf: new Map() }).specs.map(s => [s.role, s.content]), [['system', 'one\ntwo'], ['user', 'hello']]);
 });
 
-test('evaluates always, generation type, all/any/not and evaluator conditions', () => {
-    assert.equal(isActive(undefined, {}), true);
-    assert.equal(isActive({ types: ['impersonate'] }, { type: 'impersonate' }), true);
-    assert.equal(isActive({ types: ['impersonate'] }, { type: 'normal' }), false);
-    assert.equal(isActive({ all: [{ always: true }, { not: { types: ['quiet'] } }] }, { type: 'normal' }), true);
-    assert.equal(isActive({ any: [{ is: false, by: 'keywords' }, { types: ['continue'] }] }, { type: 'normal' }), false);
+test('settles always, generation type, all/any/not and evaluator conditions, leaving what rendering settles', () => {
+    assert.equal(settle(undefined, {}), true);
+    assert.equal(settle({ types: ['impersonate'] }, { type: 'impersonate' }), true);
+    assert.equal(settle({ types: ['impersonate'] }, { type: 'normal' }), false);
+    assert.equal(settle({ all: [{ always: true }, { not: { types: ['quiet'] } }] }, { type: 'normal' }), true);
+    assert.equal(settle({ any: [{ is: false, by: 'keywords' }, { types: ['continue'] }] }, { type: 'normal' }), false);
+    assert.deepEqual(settle({ all: [{ types: ['normal'] }, { not: { empty: 'x' } }] }, { type: 'normal' }), { not: { empty: 'x' } });
+    assert.equal(settle({ all: [{ types: ['quiet'] }, { empty: 'x' }] }, { type: 'normal' }), false);
+    assert.equal(settle({ any: [{ types: ['normal'] }, { empty: 'x' }] }, { type: 'normal' }), true);
+});
+
+test('renders a section only while its condition on another section\'s text holds', async () => {
+    const render = async (/** @type {string} */ field) => text(await collectSections([
+        { id: 'if', text: 'Is: ', when: { not: { empty: 'field' } } },
+        { id: 'field', parent: 'if', at: { last: true }, text: field },
+        { id: 'else', order: 1, text: 'None.', when: { all: [{ types: ['normal'] }, { empty: 'field' }] } },
+        { id: 'never', order: 2, text: 'Never.', when: { all: [{ types: ['quiet'] }, { empty: 'field' }] } },
+        { id: 'gone', order: 3, text: 'Gone.', when: { not: { empty: 'missing' } } },
+    ], { type: 'normal' }));
+    assert.equal(await render('here'), 'Is: here');
+    assert.equal(await render(''), 'None.');
 });
 
 test('rejects kept parts alone over the budget, naming them', async () => {

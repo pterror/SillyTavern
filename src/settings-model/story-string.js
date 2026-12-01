@@ -109,14 +109,28 @@ export function storyStringToPrompts(storyString) {
         prompts.push({ identifier: `storyText${texts}`, name: `Text ${texts}`, content: literal });
         literal = '';
     };
-    const addMarker = (/** @type {string} */ field, /** @type {any} */ node, prefix = '', suffix = '') => {
+    /**
+     * @param {string} field
+     * @param {any} node
+     * @param {{ prefix: string, suffix: string, otherwise: string } | null} [wrapped] an if-block's text around the field,
+     *   and its else branch's
+     */
+    const addMarker = (field, node, wrapped = null) => {
         const identifier = FIELD_MARKERS[field];
         if (prompts.some(prompt => prompt.identifier === identifier)) {
             unconverted.push({ part: written(node), renderedNothing: false });
             return;
         }
         flush();
-        prompts.push(storyMarker(identifier, prefix, suffix));
+        if (!wrapped) {
+            prompts.push(storyMarker(identifier));
+            return;
+        }
+        prompts.push(storyMarker(identifier, wrapped.prefix, wrapped.suffix, { not: { empty: identifier } }));
+        if (wrapped.otherwise === '') return;
+        literal = wrapped.otherwise;
+        flush();
+        prompts[prompts.length - 1].when = { empty: identifier };
     };
 
     /**
@@ -148,7 +162,7 @@ export function storyStringToPrompts(storyString) {
             continue;
         }
         const wrapped = node.type === 'BlockStatement' ? wrappedField(node, textOf) : null;
-        if (wrapped) addMarker(wrapped.field, node, wrapped.prefix, wrapped.suffix);
+        if (wrapped) addMarker(wrapped.field, node, wrapped);
         else unconverted.push({ part: written(node), renderedNothing: false });
     }
     flush();
@@ -156,24 +170,34 @@ export function storyStringToPrompts(storyString) {
 }
 
 /**
+ * @param {any} node
+ * @returns {boolean} whether it renders text with no field of the story string in it
+ */
+function isText(node) {
+    if (node.type === 'ContentStatement' || node.type === 'CommentStatement') return true;
+    const field = fieldOf(node);
+    return field !== null && !Object.hasOwn(FIELD_MARKERS, field);
+}
+
+/**
+ * An `{{#if field}}…{{field}}…{{/if}}` block, with a plain `{{else}}` branch or none.
  * @param {any} block
  * @param {(node: any) => string | null} textOf
- * @returns {{ field: string, prefix: string, suffix: string } | null}
+ * @returns {{ field: string, prefix: string, suffix: string, otherwise: string } | null}
  */
 function wrappedField(block, textOf) {
-    if (fieldOf(block.path) !== 'if' || block.params.length !== 1 || block.hash || block.inverse) return null;
+    if (fieldOf(block.path) !== 'if' || block.params.length !== 1 || block.hash) return null;
+    if (block.inverse && (block.inverse.chained || !block.inverse.body.every(isText))) return null;
     const field = fieldOf(block.params[0]);
     if (field === null || !Object.hasOwn(FIELD_MARKERS, field)) return null;
-    const at = block.program.body.findIndex((/** @type {any} */ node) => {
-        const inner = fieldOf(node);
-        return inner !== null && Object.hasOwn(FIELD_MARKERS, inner);
-    });
-    if (at < 0 || FIELD_MARKERS[fieldOf(block.program.body[at]) ?? ''] !== FIELD_MARKERS[field]) return null;
-    const around = [block.program.body.slice(0, at), block.program.body.slice(at + 1)];
-    if (around.some(nodes => nodes.some((/** @type {any} */ node) => node.type !== 'ContentStatement' && node.type !== 'CommentStatement' && fieldOf(node) === null))) return null;
-    if (around.some(nodes => nodes.some((/** @type {any} */ node) => Object.hasOwn(FIELD_MARKERS, fieldOf(node) ?? '')))) return null;
+    const body = block.program.body;
+    const at = body.findIndex((/** @type {any} */ node) => !isText(node));
+    if (at < 0 || fieldOf(body[at]) === null || FIELD_MARKERS[fieldOf(body[at]) ?? ''] !== FIELD_MARKERS[field]) return null;
+    const around = [body.slice(0, at), body.slice(at + 1)];
+    if (!around[1].every(isText)) return null;
     const [prefix, suffix] = around.map(nodes => nodes.map(textOf).join(''));
-    return { field, prefix, suffix };
+    const otherwise = block.inverse ? block.inverse.body.map(textOf).join('') : '';
+    return { field, prefix, suffix, otherwise };
 }
 
 /**

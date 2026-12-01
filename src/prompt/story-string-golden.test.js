@@ -100,7 +100,8 @@ async function inputFor(on, context, instruct, position) {
     };
 }
 
-// Captured from the Handlebars story string renderer, with each preset's story string, before the renderer was removed.
+// Captured from the Handlebars story string renderer (src/prompt/text-prompt.js at e83579180), with each template's story
+// string as shipped before it was converted, and upstream's DreamGen templates (story-string-upstream.json).
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-golden.json'), 'utf8'));
 
 /**
@@ -135,6 +136,7 @@ const SHAPES = {
     'examples': '{{#if description}}{{description}}\n{{/if}}{{#if mesExamples}}Examples:\n{{mesExamples}}{{/if}}{{#if mesExamplesRaw}}Raw:\n{{mesExamplesRaw}}{{/if}}',
     'standalone lines and whitespace control': '{{#if system}}\n{{system}}\n{{/if}}\n{{#if personality}}  {{~personality~}}  \n{{/if}}{{! a comment }}\n  End.',
     'an outlet in the text': '{{#if description}}{{description}}\n{{/if}}Outlet: {{outlet::spot}}\n',
+    'else branches': '{{#if scenario}}Scenario: {{scenario}}{{else}}No scenario for {{char}}.{{/if}}\n{{#if persona}}{{persona}}\n{{else}}\n{{user}} has no persona.\n{{/if}}{{#if wiBefore}}{{wiBefore}}{{else}}{{/if}}',
 };
 
 for (const [name, storyString] of Object.entries(SHAPES)) {
@@ -143,5 +145,15 @@ for (const [name, storyString] of Object.entries(SHAPES)) {
         const { context, unconverted } = contextWithStoryPrompts({ story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' });
         assert.deepEqual(unconverted, []);
         await assertGolden(name, context, [null, chatml]);
+    });
+}
+
+const UPSTREAM = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-upstream.json'), 'utf8'));
+
+for (const [name, { context: file, instruct }] of Object.entries(UPSTREAM)) {
+    test(`upstream's ${name} context template renders converted what its story string rendered`, async () => {
+        const { context, unconverted } = contextWithStoryPrompts(file);
+        assert.deepEqual(unconverted, []);
+        await assertGolden(name, context, [null, instruct]);
     });
 }

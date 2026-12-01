@@ -29,7 +29,6 @@ import './providers.js';
 
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
 const FORMAT_TOKEN = '\u0000\ufffc\u0000\ufffd';
-const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_prompt_roles.USER]: 1, [extension_prompt_roles.SYSTEM]: 2 };
 
@@ -144,47 +143,53 @@ function stripCarriageReturns(text) {
     return text.replace(/\r/gm, '');
 }
 
-/** The section of the story string each marker of a context template's list stands for. */
-const STORY_MARKER_SECTIONS = Object.freeze({
-    main: 'system',
-    worldInfoBefore: 'lore-before',
-    worldInfoAfter: 'lore-after',
-    charDescription: 'card:description',
-    charPersonality: 'card:personality',
-    scenario: 'card:scenario',
-    personaDescription: 'persona',
-    anchorBefore: 'anchor-before',
-    anchorAfter: 'anchor-after',
-});
-
 /**
+ * The story string's own text over its entries: names filled, leading newlines dropped, a trailing one added where
+ * its position wants one, and wrapped in the instruct template's story string sequences.
  * @param {object} options
  * @returns {(args: import('./model.js').ComposeArgs) => string}
  */
-function storyStringList({ list, position, instructPreset, isInstruct, contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw }) {
-    return ({ child }) => {
-        const valueOf = (/** @type {string} */ identifier) => {
-            if (identifier === 'dialogueExamples') return mesExamples;
-            if (identifier === 'dialogueExamplesRaw') return mesExamplesRaw;
-            const section = STORY_MARKER_SECTIONS[identifier];
-            return section ? child(section) : '';
-        };
-        let output = '';
-        for (const prompt of list) {
-            if (!prompt.marker) {
-                output += prompt.content ?? '';
-                continue;
-            }
-            const value = valueOf(prompt.identifier);
-            if (value) output += (prompt.prefix ?? '') + value + (prompt.suffix ?? '');
-        }
-        output = substituteNames(output, { ...macroContext, name1, name2 });
+function storyStringText({ position, instructPreset, isInstruct, contextSettings, name1, name2, macroContext }) {
+    return ({ inner }) => {
+        let output = substituteNames(inner, { ...macroContext, name1, name2 });
         output = output.replace(/^\n+/, '');
         if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT) {
             if (!instructPreset.enabled || (instructPreset.wrap && !instructPreset.story_string_suffix)) output += '\n';
         }
         return isInstruct ? formatInstructModeStoryString(output, instructPreset, { ...contextSettings, name1, name2, macroContext }) : output;
     };
+}
+
+/**
+ * The sections of a context template's list, in the story string: literal entries, and each marker an entry holding the
+ * section it stands for between its prefix and suffix. A condition's `empty` names a marker; it is made to name that
+ * marker's section.
+ * @param {import('../../public/scripts/story-prompts.js').StoryPrompt[]} list
+ * @param {string} parent
+ * @param {Record<string, Section | undefined>} marked each marker's section, by its identifier
+ * @returns {Section[]}
+ */
+function storyEntries(list, parent, marked) {
+    const sectionOf = (/** @type {string} */ identifier) => marked[identifier]?.id ?? `story:none:${identifier}`;
+    /** @type {(condition: import('./model.js').Condition) => import('./model.js').Condition} */
+    const resolved = condition => {
+        if ('empty' in condition) return { empty: sectionOf(condition.empty) };
+        if ('not' in condition) return { not: resolved(condition.not) };
+        if ('all' in condition) return { all: condition.all.map(resolved) };
+        if ('any' in condition) return { any: condition.any.map(resolved) };
+        return condition;
+    };
+    return list.flatMap((prompt, order) => {
+        const id = `story:${prompt.identifier}`;
+        const when = prompt.when ? resolved(prompt.when) : undefined;
+        if (!prompt.marker) return [{ id, parent, order, text: prompt.content ?? '', when }];
+        const field = marked[prompt.identifier];
+        return [
+            { id, parent, order, text: prompt.prefix ?? '', when },
+            ...(field ? [{ ...field, parent: id, at: /** @type {const} */ ({ last: true }), order: 0 }] : []),
+            { id: `${id}:suffix`, parent: id, at: { last: true }, order: 1, text: prompt.suffix ?? '' },
+        ];
+    });
 }
 
 /**
@@ -330,16 +335,9 @@ export async function buildTextCompletionPrompt(input) {
     const storyStringAtDepth = storyStringPosition === extension_prompt_types.IN_CHAT;
     const storyStringId = storyStringAtDepth ? `inject:${inject_ids.STORY_STRING}` : 'story-string';
 
-    const storyOptions = {
-        position: storyStringPosition, instructPreset, isInstruct,
-        contextSettings, name1, name2, macroContext, mesExamples, mesExamplesRaw: rawExampleBlocks.join(''),
-    };
-    const list = storyPromptsInOrder(prompts, promptOrder);
-    const storyText = list.map(prompt => [prompt.content, prompt.prefix, prompt.suffix].join('')).join('');
     const storyString = {
         id: storyStringId, part: 'story_string',
-        compose: storyStringList({ ...storyOptions, list }),
-        outlets: [...storyText.matchAll(OUTLET_REFERENCE)].map(match => match[1]),
+        compose: storyStringText({ position: storyStringPosition, instructPreset, isInstruct, contextSettings, name1, name2, macroContext }),
     };
 
     const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [];
@@ -358,17 +356,25 @@ export async function buildTextCompletionPrompt(input) {
     const card = await provide('card', fields);
     const persona = personaDescriptionPosition == persona_description_positions.IN_PROMPT ? await provide('persona', { description: fields.persona }) : [];
     if (!storyStringAtDepth) sections.push({ ...storyString, order: 0 });
-    for (const field of [...card, ...persona]) sections.push({ ...field, parent: storyStringId });
-    sections.push({ id: 'system', parent: storyStringId, text: system, part: 'system_prompt' });
-    sections.push({ id: 'lore-before', parent: storyStringId, join: '\n', part: 'world_info' });
-    sections.push({ id: 'lore-after', parent: storyStringId, join: '\n', part: 'world_info' });
+    const fieldSection = (/** @type {string} */ id) => [...card, ...persona].find(field => field.id === id);
+    sections.push(...storyEntries(storyPromptsInOrder(prompts, promptOrder), storyStringId, {
+        main: { id: 'system', text: system, part: 'system_prompt' },
+        worldInfoBefore: { id: 'lore-before', join: '\n', part: 'world_info' },
+        worldInfoAfter: { id: 'lore-after', join: '\n', part: 'world_info' },
+        charDescription: fieldSection('card:description'),
+        charPersonality: fieldSection('card:personality'),
+        scenario: fieldSection('card:scenario'),
+        personaDescription: fieldSection('persona'),
+        anchorBefore: { id: 'anchor-before', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
+        anchorAfter: { id: 'anchor-after', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
+        dialogueExamples: { id: 'story:examples', text: mesExamples },
+        dialogueExamplesRaw: { id: 'story:examples:raw', text: rawExampleBlocks.join('') },
+    }));
     lore.worldInfoBeforeEntries.forEach((text, i) => sections.push({ id: `lore:before:${i}`, parent: 'lore-before', order: i, text, part: 'world_info' }));
     lore.worldInfoAfterEntries.forEach((text, i) => sections.push({ id: `lore:after:${i}`, parent: 'lore-after', order: i, text, part: 'world_info' }));
     for (const [name, texts] of Object.entries(lore.outletEntries)) {
         texts.forEach((text, i) => sections.push({ id: `lore:outlet:${name}:${i}`, parent: `outlet:${name}`, order: i, text, part: 'world_info' }));
     }
-    sections.push({ id: 'anchor-before', parent: storyStringId, join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' });
-    sections.push({ id: 'anchor-after', parent: storyStringId, join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' });
 
     sections.push({
         id: 'examples', order: 1, provider: 'examples', budget: 'trim', trimFrom: 'end', priority: pinExamples ? -1 : 1, part: 'examples',
