@@ -61,21 +61,26 @@ async function moveToNewCharacter(page) {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 500));
 
-test('gives two open tabs separate sessions', async ({ browser, baseURL }) => {
+test('gives each new tab a session of its own that starts as a copy of the tab used last', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
         await moveToNewCharacter(first);
-        const { session } = await tabState(first);
-        expect(session).not.toBeNull();
+        const before = await tabState(first);
+        expect(before.session).not.toBeNull();
 
         const second = await freshTab(context);
-        expect((await tabState(second)).session).not.toBe(session);
+        const copied = await tabState(second);
+        expect(copied.session).not.toBeNull();
+        expect(copied.session).not.toBe(before.session);
+        expect(copied.position).toEqual(before.position);
 
         await first.close();
         await settle();
-        const reopened = await freshTab(context);
-        expect((await tabState(reopened)).session).toBe(session);
+        const reopened = await tabState(await freshTab(context));
+        expect(reopened.session).not.toBeNull();
+        expect([before.session, copied.session]).not.toContain(reopened.session);
+        expect(reopened.position).toEqual(copied.position);
     } finally {
         await context.close();
     }
@@ -139,23 +144,31 @@ test('forks a duplicated tab without Web Locks', async ({ browser, baseURL }) =>
     }
 });
 
-test('continues without a session when the stream fails to connect', async ({ browser, baseURL }) => {
+test('loads with a session only once the server starts the tab, whether or not the stream connects', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
-        let down = true;
-        await context.route('**/api/characters/changes/stream*', route => (down ? route.abort() : route.continue()));
+        let startsRefused = 2;
+        await context.route('**/api/chats/session/start', route => (startsRefused-- > 0 ? route.abort() : route.continue()));
+        let streamDown = true;
+        await context.route('**/api/characters/changes/stream*', route => (streamDown ? route.abort() : route.continue()));
         const page = await context.newPage();
-        /** @type {string[]} */
-        const sessionsSent = [];
+        /** @type {{ path: string, session: string }[]} */
+        const sent = [];
         page.on('request', r => {
-            const h = r.headers()['x-st-session'];
-            if (h !== undefined) sessionsSent.push(h);
+            const session = r.headers()['x-st-session'];
+            if (session !== undefined) sent.push({ path: new URL(r.url()).pathname, session });
         });
         await testSetup.awaitST({ page });
-        expect((await tabState(page)).session).toBeNull();
-        expect(sessionsSent).toContain('none');
-        down = false;
-        await expect.poll(async () => (await tabState(page)).session, { timeout: 30000 }).not.toBeNull();
+
+        expect(startsRefused).toBeLessThan(0);
+        const { session } = await tabState(page);
+        expect(session).not.toBeNull();
+        expect(sent.filter(r => r.path !== '/api/chats/session/start' && r.session !== session)).toEqual([]);
+
+        const streamed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/changes/stream' && r.ok(), { timeout: 30000 });
+        streamDown = false;
+        expect(new URL((await streamed).url()).searchParams.get('session')).toBe(session);
+        expect((await tabState(page)).session).toBe(session);
     } finally {
         await context.close();
     }
