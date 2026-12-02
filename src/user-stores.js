@@ -9,6 +9,7 @@ import { TokenCache } from './token-cache-engine.js';
 import { markUpstreamImportPending } from './upstream-import.js';
 import { countCommits } from './store-revision.js';
 import { openReading } from '../engine/reads.js';
+import { flushTabUse } from './tab-use.js';
 
 export const STORE_DIR = 'store';
 export const GREETINGS_BY_ID = 'greetings-by-id';
@@ -262,6 +263,7 @@ export async function closeUserStore(directories) {
         if (store) {
             store.events.emit('close');
             await store.tokens.idle?.();
+            await flushTabUse(store.lib).catch(err => console.error('Recording the tab used last failed:', err));
             await store.lib.close();
         }
     }
@@ -286,6 +288,7 @@ export async function closeUserStores() {
         try {
             const s = await p;
             await s.tokens.idle?.();
+            await flushTabUse(s.lib).catch(err => console.error('Recording the tab used last failed:', err));
             await s.lib.close();
         } catch {
             // A store that failed to open has nothing to close.

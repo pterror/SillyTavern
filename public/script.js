@@ -255,6 +255,7 @@ import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMess
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
 import { observeSessionHeaders, onChangeStream, prepareTabSession } from './scripts/tab-session.js';
+import { watchUserInput } from './scripts/user-acting.js';
 import { onStoppedReply, replyJson, wholeReplyOf } from './scripts/generation-request.js';
 import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
 import { active_character, active_group, name1, default_user_name, setActiveCharacter, setActiveGroup, setActiveCharacterAndGroupFromSettings, setName1Raw } from './scripts/app-selection-state.js';
@@ -1220,6 +1221,7 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
 //MARK: firstLoadInit
 async function firstLoadInit() {
     observeSessionHeaders();
+    watchUserInput();
     try {
         const tokenResponse = await fetch('/csrf-token');
         const tokenData = await tokenResponse.json();

@@ -4,7 +4,8 @@ import { request } from '@playwright/test';
 import { test, expect } from './fixtures.js';
 import { startServer } from '../e2e-st-server.js';
 import { ACCOUNT_HANDLE, logIn } from '../e2e-accounts.js';
-import { awaitLoaderGone } from './frontent-test-utils.js';
+import { awaitLoaderGone, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { USER_ACTING_WINDOW_MS } from '../../public/scripts/user-acting.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -74,13 +75,14 @@ function viewOf(page) {
 }
 
 /**
- * Sets the tab's view settings as its controls do, and waits until the server keeps them.
+ * Sets the tab's view settings as its controls do, with the user's input, and waits until the server keeps them.
  * @param {import('@playwright/test').Page} page
  * @param {{ pin?: boolean, size?: string, search?: string }} change
  */
 async function setView(page, { pin, size, search }) {
     const names = [...(pin === undefined ? [] : [`view/${PINNED}`]), ...(size === undefined ? [] : [`view/${PAGE_SIZE}`]), ...(search === undefined ? [] : [`view/${SEARCH_OPEN}`])];
     const kept = names.map(name => page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && JSON.parse(response.request().postData() ?? '{}').name === name));
+    await page.keyboard.press('Shift');
     await page.evaluate(([pin, size, search, sizeName, searchName]) => {
         const { viewStorage } = window['stTest'].context();
         const box = /** @type {HTMLInputElement} */ (document.getElementById('lm_button_panel_pin'));
@@ -151,6 +153,53 @@ test.describe('a tab session\'s state', () => {
             const fourth = await context.newPage();
             await opened(fourth);
             expect(await viewOf(fourth)).toMatchObject({ pinned: 'true', pinChecked: true, size: '25', search: 'false' });
+        } finally {
+            await server.stop();
+        }
+    });
+
+    test('a new tab copies the tab the user acted in last, not one that only asked for something of its own', async ({ browser }) => {
+        const server = await ownServer();
+        try {
+            const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
+            const first = await context.newPage();
+            await opened(first);
+            await setView(first, { size: '50' });
+            await openCharacterManagementDrawer(first);
+            const chatOpened = first.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/open' && r.ok());
+            await first.locator('#rm_print_characters_block .character_select').first().click();
+            await chatOpened;
+            await first.locator('#chat_box .cm-content').click();
+            const second = await context.newPage();
+            await opened(second);
+            await setView(second, { size: '10' });
+            await second.waitForTimeout(USER_ACTING_WINDOW_MS);
+
+            /** @type {string[]} */
+            const used = [];
+            first.on('request', r => {
+                if (r.headers()['x-st-tab-use'] === '1') used.push(new URL(r.url()).pathname);
+            });
+            const counted = first.waitForResponse(r => new URL(r.url()).pathname === '/api/tokenizers/count' && r.ok());
+            await first.keyboard.type('Hello');
+            await counted;
+            expect(used).toContain('/api/tokenizers/count');
+            expect(used).not.toContain('/api/settings/state');
+
+            const own = await second.evaluate(async () => {
+                const { getRequestHeaders } = await import('/scripts/request-headers.js');
+                const headers = getRequestHeaders();
+                const response = await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' });
+                return { ok: response.ok, use: headers['X-ST-Tab-Use'] ?? null };
+            });
+            expect(own).toEqual({ ok: true, use: null });
+
+            const reconnected = second.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/changes/stream' && r.ok(), { timeout: 60000 });
+            await server.restart();
+            await reconnected;
+            const third = await (await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState })).newPage();
+            await opened(third);
+            expect(await viewOf(third)).toMatchObject({ size: '50' });
         } finally {
             await server.stop();
         }

@@ -8,7 +8,8 @@ import { write as writeCardIntoPng } from './character-card-parser.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TYPE } from './library-codes.js';
 import { readPlaces, writePlace } from './settings-places.js';
-import { markTabUsed, startSource, startTab } from './tab-start.js';
+import { startSource, startTab } from './tab-start.js';
+import { useTab } from './tab-use.js';
 
 const stores = await import('./user-stores.js');
 const { loadEngine } = await import('../engine/load.js');
@@ -79,7 +80,7 @@ test('a new tab starts as a copy of the tab used last, then goes its own way', a
     assert.equal((await tabOverrides(store, fresh.session))['view/Characters_PerPage'], '10');
 });
 
-test('the tab used last is the one started or stating a setting last', async () => {
+test('the tab used last is the one started or used last', async () => {
     const store = await newStore();
     await startTab(store, { user, session: A });
     await state(store, A, { 'view/Characters_PerPage': 'A' });
@@ -91,7 +92,7 @@ test('the tab used last is the one started or stating a setting last', async () 
     await startTab(store, { user, session: A });
     assert.equal((await tabOverrides(store, (await startTab(store, { user, session: null })).session))['view/Characters_PerPage'], 'A');
 
-    await markTabUsed(store.lib, B);
+    useTab(store.lib, B);
     assert.equal(await startSource(store.lib), B);
 });
 
