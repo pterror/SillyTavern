@@ -2,7 +2,7 @@ import { drawerStackChanged } from './drawer-stack.js';
 import { handleLightboxImage } from './image-lightbox.js';
 import { MacroValues, fetchMacroValues } from './macro-values.js';
 import { attachActions, onceStarted, newUi } from './new-ui-page.js';
-import { cardTextSetup } from './message-text.js';
+import { cardTextSetup, ownStyleScope } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
 import { withFilledAbout } from './macro-pill.js';
@@ -133,6 +133,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
         image: handleLightboxImage,
         reader(element) {
             const values = new MacroValues(scope);
+            const styles = ownStyleScope();
             let round = 0, stopped = false;
             return {
                 show(text) {
@@ -140,7 +141,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                     element.textContent = text;
                     void values.requestMacrosIn(text).then(() => {
                         if (!stopped && current === round) showText(element, text, withOverlays(cardTextSetup(kind, {
-                            values, person: name => deps.macroPerson(name),
+                            values, person: name => deps.macroPerson(name), scope: styles,
                         })));
                     });
                 },
@@ -149,13 +150,14 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
         },
         editor(element, text, at, changed, done) {
             const values = new MacroValues(scope);
+            const styles = ownStyleScope();
             let stopped = false, desired = text, editor = null, detachActions = null;
             void values.requestMacrosIn(text);
             void loadChatEditor().then(({ chatEditor, tabKeys }) => {
                 if (stopped) return;
                 editor = chatEditor({
                     parent: element,
-                    setup: cardTextSetup(kind, { values, person: name => deps.macroPerson(name) }),
+                    setup: cardTextSetup(kind, { values, person: name => deps.macroPerson(name), scope: styles }),
                     macroValue: values.valueOf, macroValues: values, speaker: '',
                     person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf),
                     initial: desired, edited: changed, save: async () => {},

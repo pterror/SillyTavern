@@ -3,7 +3,7 @@ import { keepViewState } from './editor-layer.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { MacroValues } from './macro-values.js';
 import { registerCommands } from './new-ui-page.js';
-import { cardTextSetup } from './message-text.js';
+import { cardTextSetup, ownStyleScope, styleScopeOf } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
 import { drawerStackChanged, addLayer } from './drawer-stack.js';
@@ -64,14 +64,16 @@ const FIELDS = {
 /**
  * @param {string} id
  * @param {MacroValues} values
+ * @param {import('./message-text.js').StyleScope} own the scope of the place the field's text is shown in, for a field
+ *   whose styles apply only there
  * @returns {import('./chat-text/surface.js').TextSetup}
  */
-function fieldSetup(id, values) {
+function fieldSetup(id, values, own) {
     const field = FIELDS[id];
     return cardTextSetup(field.kind, {
         values,
         person: name => deps.macroPerson(name),
-        styleScope: field.styleScope === undefined ? '' : deps.notesStyleScope(field.styleScope),
+        scope: field.styleScope === undefined ? own : styleScopeOf(deps.notesStyleScope(field.styleScope)),
     });
 }
 
@@ -250,6 +252,7 @@ let fieldEditor = null;
 /** The shared editor is a widget inside a host owned and disposed by Solid. */
 function mountFieldEditor(host, id, text, at) {
     const values = new MacroValues(() => macroScopeOf(id));
+    const scope = ownStyleScope();
     const holder = { id, editor: null, ended: false, stopped: false, values };
     fieldEditor = holder;
     const config = fieldConfigs.get(id);
@@ -260,7 +263,7 @@ function mountFieldEditor(host, id, text, at) {
             if (holder.ended) return;
             const classes = config.previewClass.split(' ').filter(name => !name.startsWith('field_preview')).join(' ');
             holder.editor = chatEditor({
-                parent: host, setup: fieldSetup(id, values), macroValue: values.valueOf, macroValues: values, speaker: '',
+                parent: host, setup: fieldSetup(id, values, scope), macroValue: values.valueOf, macroValues: values, speaker: '',
                 person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf), initial: text,
                 edited: edited => fieldEdited(id, edited),
                 save: async saved => { if (!await FIELDS[id].save()(originalValue(id, saved))) throw new Error('The field was not saved'); },
@@ -756,13 +759,14 @@ export function characterFieldsUi() {
             image: handleLightboxImage,
             reader(host, id) {
                 const values = new MacroValues(() => macroScopeOf(id));
+                const scope = ownStyleScope();
                 let request = 0, stopped = false;
                 return {
                     show(text) {
                         const current = ++request;
-                        showText(host, text, fieldSetup(id, values), { keepView: true });
+                        showText(host, text, fieldSetup(id, values, scope), { keepView: true });
                         void values.requestMacrosIn(text).then(() => {
-                            if (!stopped && request === current) showText(host, text, fieldSetup(id, values), { keepView: true });
+                            if (!stopped && request === current) showText(host, text, fieldSetup(id, values, scope), { keepView: true });
                         });
                     },
                     stop() { stopped = true; request++; stopText(host); },
