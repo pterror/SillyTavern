@@ -38,7 +38,8 @@ export const GROUP_FIELD = Object.freeze({
     auto_mode_delay: 54,
     generation_mode_join_prefix: 55,
     generation_mode_join_suffix: 56,
-    hideMutedSprites: 57,
+    /** Visual Novel mode's hideMutedSprites, which is no longer read. Reserved so stored groups still decode: never reuse 57. */
+    retiredHideMutedSprites: 57,
 });
 
 export const GROUP_LIST = Object.freeze({ members: 3, disabled_members: 4 });

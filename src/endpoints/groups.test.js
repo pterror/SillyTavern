@@ -67,7 +67,6 @@ async function writeGroupFixture(id) {
         auto_mode_delay: 5,
         allow_self_responses: false,
         avatar_url: '',
-        hideMutedSprites: false,
         fav: false,
         date_last_chat: 1000,
     };
@@ -143,20 +142,14 @@ test('saves both generation mode template fields in one call', async () => {
         'every other field is untouched',
     );
 });
-test('saves allow_self_responses and hideMutedSprites independently', async () => {
+test('saves only allow_self_responses', async () => {
     const id = 'group-toggles';
     const fixture = await writeGroupFixture(id);
-    const { status: s1 } = await postJson(app, '/api/groups/save-partial', { id, props: { allow_self_responses: true } });
-    assert.equal(s1, 200);
-    let onDisk = await readGroupFromDisk(id);
+    const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { allow_self_responses: true } });
+    assert.equal(status, 200);
+    const onDisk = await readGroupFromDisk(id);
     assert.equal(onDisk.allow_self_responses, true);
-    assert.deepEqual({ ...onDisk, allow_self_responses: fixture.allow_self_responses }, fixture, 'hideMutedSprites/everything else untouched by the self-responses save');
-
-    const { status: s2 } = await postJson(app, '/api/groups/save-partial', { id, props: { hideMutedSprites: true } });
-    assert.equal(s2, 200);
-    onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.hideMutedSprites, true);
-    assert.equal(onDisk.allow_self_responses, true, 'the earlier self-responses save is still in effect');
+    assert.deepEqual({ ...onDisk, allow_self_responses: fixture.allow_self_responses }, fixture, 'every other field is untouched');
 });
 test('saves an empty avatar_url', async () => {
     const id = 'group-avatar';

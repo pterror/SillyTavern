@@ -162,7 +162,7 @@ const GROUP_PARTIAL_ALLOWED_FIELDS = new Set([
     'name', 'members', 'disabled_members',
     'generation_mode', 'generation_mode_join_prefix', 'generation_mode_join_suffix',
     'activation_strategy', 'auto_mode_delay', 'allow_self_responses',
-    'avatar_url', 'hideMutedSprites', 'fav', 'date_last_chat',
+    'avatar_url', 'fav', 'date_last_chat',
 ]);
 
 const GROUP_READ_TIME_FIELDS = new Set(['date_last_chat']);
