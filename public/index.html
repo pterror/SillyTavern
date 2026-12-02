@@ -3614,6 +3614,23 @@
                             </div>
                             <hr>
                             <div name="themeToggles">
+                                <label for="expandMessageActions" class="checkbox_label" title="Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'." data-i18n="[title]Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'">
+                                    <input id="expandMessageActions" type="checkbox" />
+                                    <small data-i18n="Auto-Expand Message Actions">Expand Message Actions</small>
+                                </label>
+                                <label for="compact_input_area" class="checkbox_label" title="Single-row message input area. Mobile only, no effect on PC." data-i18n="[title]Single-row message input area. Mobile only, no effect on PC">
+                                    <input id="compact_input_area" type="checkbox" />
+                                    <small data-i18n="Compact Input Area (Mobile)">Compact Input Area</small><i class="fa-solid fa-mobile-screen-button"></i>
+                                </label>
+                                <label for="click_to_edit" class="checkbox_label" title="Click the message text in the chat log to edit it." data-i18n="[title]Click the message text in the chat log to edit it.">
+                                    <input id="click_to_edit" type="checkbox" />
+                                    <small data-i18n="Click to Edit">Click to Edit</small>
+                                </label>
+                                <label class="checkbox_label" for="stream_fade_in" title="Fade in streamed text when it appears, instead of it just popping in." data-i18n="[title]Fade in streamed text when it appears, instead of it just popping in">
+                                    <input id="stream_fade_in" type="checkbox" />
+                                    <small data-i18n="Stream Fade-In">Stream Fade-In</small>
+                                    <i class="fa-solid fa-flask" data-i18n="[title]Experimental feature. May not work for all backends." title="Experimental feature. May not work for all backends."></i>
+                                </label>
                                 <!-- <h4 data-i18n="Theme Toggles">Theme Toggles</h4> -->
 
                                 <label for="reduced_motion" class="checkbox_label" title="Disable animations and transitions" data-i18n="[title]Disables animations and transitions">
@@ -3636,6 +3653,13 @@
                             <h4 data-i18n="Character Handling">
                                 Character Handling
                             </h4>
+                            <div class="flex-container alignitemscenter" title="If set in the advanced character definitions, this field will be displayed in the characters list." data-i18n="[title]If set in the advanced character definitions, this field will be displayed in the characters list.">
+                                <label for="aux_field"><small data-i18n="Char List Subheader">Char List Subheader</small></label>
+                                <select id="aux_field" class="widthNatural flex1 margin0">
+                                    <option data-i18n="Character Version" value="character_version">Character Version</option>
+                                    <option data-i18n="Created by" value="creator">Created by</option>
+                                </select>
+                            </div>
                             <div class="flex-container alignitemscenter" title="Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog." data-i18n="[title]Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog.">
                                 <label for="tag_import_setting"><small data-i18n="Import Card Tags">Import Card Tags</small></label>
                                 <select id="tag_import_setting" class="widthNatural flex1 margin0">
@@ -4827,9 +4851,6 @@
                     <div class="avatar">
                         <img src="">
                     </div>
-                    <div class="mesIDDisplay"></div>
-                    <div class="mes_timer"></div>
-                    <div class="tokenCounterDisplay"></div>
                 </div>
                 <div class="swipe_left fa-solid fa-chevron-left"></div>
                 <div class="mes_block">
@@ -4838,7 +4859,12 @@
                             <div class="flex-container alignItemsBaseline">
                                 <span class="name_text">${characterName}</span>
                                 <i class="mes_ghost fa-solid fa-ghost" title="This message is invisible for the AI" data-i18n="[title]This message is invisible for the AI"></i>
-                                <small class="timestamp"></small>
+                                <span class="mes_metadata">
+                                    <small class="mesIDDisplay"></small>
+                                    <small class="timestamp"></small>
+                                    <small class="mes_timer"></small>
+                                    <small class="tokenCounterDisplay"></small>
+                                </span>
                                 <span class="mes_lore interactable" role="button" tabindex="0" hidden title="Worldbuilding entries used for this reply" data-i18n="[title]Worldbuilding entries used for this reply"><i class="fa-solid fa-book-atlas"></i><span class="mes_lore_count"></span></span>
                             </div>
                         </div>

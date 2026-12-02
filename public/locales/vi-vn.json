@@ -869,5 +869,14 @@
     "openrouter_interleaved_thinking_hint": "Gửi lập luận từ các lượt trợ lý trước đó cùng với yêu cầu gọi công cụ để duy trì ngữ cảnh lập luận xen kẽ.",
     "SillyTavern Logo": "Logo SillyTavern",
     "Initializing…": "Đang khởi tạo…",
-    "Bulk Delete": "Xóa hàng loạt"
+    "Bulk Delete": "Xóa hàng loạt",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Luôn hiển thị danh sách đầy đủ các mục context Hành động Tin nhắn cho các tin nhắn trò chuyện, thay vì ẩn chúng sau '...'",
+    "Auto-Expand Message Actions": "Tự động mở rộng Hành động Tin nhắn",
+    "Char List Subheader": "Tiêu đề phụ danh sách Char",
+    "Character Version": "Phiên bản Nhân vật",
+    "Compact Input Area (Mobile)": "Khu vực Nhập Dữ liệu Gọn nhẹ (Di động)",
+    "Created by": "Được tạo bởi",
+    "Experimental feature. May not work for all backends.": "Tính năng thực nghiệm. Có thể không hoạt động cho tất cả các Backends.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Nếu được thiết lập trong các định nghĩa nhân vật nâng cao, trường này sẽ được hiển thị trong danh sách nhân vật.",
+    "Single-row message input area. Mobile only, no effect on PC": "Khu vực nhập tin nhắn một hàng. Chỉ dành cho điện thoại di động, không ảnh hưởng đến PC"
 }

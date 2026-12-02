@@ -3,7 +3,7 @@ import { showHotswapFavs } from './RossAscends-mods.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
 import { getGroupAvatarView, applyCachedGroupChanges } from './group-chats.js';
 import { groupsStore, cacheGroup } from './group-store.js';
-import { power_user, sortEntitiesList } from './power-user.js';
+import { auxiliaryField, power_user, sortEntitiesList } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
@@ -482,6 +482,7 @@ function browserRow(entity, index) {
         name, thing: String(item.thing ?? ''), image: folder || group ? '' : characterThumbnail(item),
         favorite: normalizeFav(item.fav), assistant: !folder && !group && item.avatar === getPermanentAssistantAvatar(),
         description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
+        creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
         filename: !folder && !group ? item.avatar : '',
         position: listPageContext.pageOffset + index,
         count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',

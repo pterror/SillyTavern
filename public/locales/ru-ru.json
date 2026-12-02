@@ -1514,5 +1514,16 @@
     "openrouter_interleaved_thinking_hint": "Отправляет рассуждение из предыдущих ходов ассистента вместе с запросами вызова инструментов, чтобы сохранять контекст чередующегося рассуждения.",
     "SillyTavern Logo": "Логотип SillyTavern",
     "Initializing…": "Инициализация…",
-    "Bulk Delete": "Массовое удаление"
+    "Bulk Delete": "Массовое удаление",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Всегда показывать полный список действий с сообщением, а не прятать их за '...'.",
+    "Auto-Expand Message Actions": "Развернуть действия",
+    "Char List Subheader": "Доп. заголовок в списке персонажей",
+    "Character Version": "Версия персонажа",
+    "Click the message text in the chat log to edit it.": "Нажмите на текст сообщения в чате, чтобы приступить к редактированию.",
+    "Click to Edit": "Редактирование по клику",
+    "Compact Input Area (Mobile)": "Компактная зона ввода",
+    "Created by": "Автор",
+    "Experimental feature. May not work for all backends.": "Экспериментальная возможность, на некоторых бэкендах может не работать.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Если это поле задано в расширенных параметрах персонажа, оно будет отображаться в списке персонажей.",
+    "Single-row message input area. Mobile only, no effect on PC": "Однорядная область ввода сообщений. Только для мобильных устройств, на ПК не работает."
 }

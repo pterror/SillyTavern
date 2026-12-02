@@ -15,6 +15,8 @@ const SCHEMAS = Object.freeze({
     'power_user.forbid_external_media': Object.freeze({ default: true }),
     'power_user.external_media_allowed_overrides': Object.freeze({ default: Object.freeze([]) }),
     'power_user.external_media_forbidden_overrides': Object.freeze({ default: Object.freeze([]) }),
+    'power_user.stream_fade_in': Object.freeze({ default: false }),
+    'power_user.aux_field': Object.freeze({ default: 'character_version' }),
     'power_user.streaming_fps': Object.freeze({ default: 30 }),
     'power_user.smooth_streaming': Object.freeze({ default: false }),
     'power_user.smooth_streaming_no_think': Object.freeze({ default: false }),

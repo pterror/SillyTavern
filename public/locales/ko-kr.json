@@ -912,5 +912,14 @@
     "openrouter_interleaved_thinking_hint": "인터리브드 사고 컨텍스트를 유지하기 위해 이전 어시스턴트 턴의 추론을 도구 호출 요청과 함께 전송합니다.",
     "SillyTavern Logo": "SillyTavern 로고",
     "Initializing…": "초기화 중…",
-    "Bulk Delete": "대량 삭제"
+    "Bulk Delete": "대량 삭제",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "채팅 메시지의 메시지 액션 컨텍스트 항목의 전체 목록을 항상 표시하세요. 대신 '...' 뒤에 숨기지 않습니다.",
+    "Auto-Expand Message Actions": "메시지 액션 자동 확장",
+    "Char List Subheader": "캐릭터 목록 하위 제목",
+    "Character Version": "캐릭터 버전",
+    "Compact Input Area (Mobile)": "조그마한 입력 영역 (모바일)",
+    "Created by": "제작자",
+    "Experimental feature. May not work for all backends.": "실험적인 기능으로, 모든 백엔드에서 작동이 보장되지는 않을 수 있습니다.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "고급 캐릭터 정의에서 설정된 경우 이 필드가 캐릭터 목록에 표시됩니다.",
+    "Single-row message input area. Mobile only, no effect on PC": "한 줄짜리 메시지 입력 영역. 모바일 전용, PC에는 영향 없음"
 }

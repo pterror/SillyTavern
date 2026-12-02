@@ -12,7 +12,7 @@ import {
     extension_prompt_types,
     extension_prompt_roles,
 } from '../script.js';
-import { entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
+import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -64,6 +64,8 @@ const MEDIA_VOLUME = 'power_user.media_volume';
 const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
 const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
 const STREAMING_FPS = 'power_user.streaming_fps';
+const STREAM_FADE_IN = 'power_user.stream_fade_in';
+const AUX_FIELD = 'power_user.aux_field';
 const SEND_ON_ENTER = 'power_user.send_on_enter';
 const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
@@ -187,6 +189,9 @@ export const power_user = {
 
     avatar_style: avatar_styles.ROUND,
     chat_display: chat_styles.DEFAULT,
+    expand_message_actions: false,
+    compact_input_area: true,
+    click_to_edit: false,
     toastr_position: defaultToastPosition,
     chat_width: 50,
     chat_width_max: 120,
@@ -514,6 +519,17 @@ export function collapseNewlines(x) {
     return x.replaceAll(/\n+/g, '\n');
 }
 
+function switchMessageActions() {
+    $('body').toggleClass('expandMessageActions', power_user.expand_message_actions);
+    $('#expandMessageActions').prop('checked', power_user.expand_message_actions);
+    $('.extraMesButtons, .extraMesButtonsHint').removeAttr('style');
+}
+
+function switchCompactInputArea() {
+    $('#send_form').toggleClass('compact', power_user.compact_input_area);
+    $('#compact_input_area').prop('checked', power_user.compact_input_area);
+}
+
 function switchReducedMotion() {
     const osReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (osReduced) {
@@ -818,6 +834,18 @@ function applyTheme(name) {
             },
         },
         {
+            key: 'expand_message_actions',
+            action: switchMessageActions,
+        },
+        {
+            key: 'compact_input_area',
+            action: switchCompactInputArea,
+        },
+        {
+            key: 'click_to_edit',
+            action: () => $('#click_to_edit').prop('checked', power_user.click_to_edit),
+        },
+        {
             key: 'custom_css',
             action: () => {
                 applyCustomCSS();
@@ -944,6 +972,9 @@ async function showDebugMenu() {
 }
 
 export function applyPowerUserSettings() {
+    switchMessageActions();
+    switchCompactInputArea();
+    $('#click_to_edit').prop('checked', power_user.click_to_edit);
     applyFontScale('forced');
     applyThemeColor();
     applyMacroColors(macroColorsOf(power_user.macro_colors));
@@ -1068,6 +1099,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#chat_width_slider').val(power_user.chat_width);
     $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
+    $('#aux_field').val(auxiliaryField());
     $('#tag_import_setting').val(power_user.tag_import_setting);
 
     $('#chat_truncation').val(power_user.chat_truncation);
@@ -1747,7 +1779,17 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
-/** @returns {string[]} the commands put on a text editor's toolbar, in order; with none it holds every formatting command */
+/** @returns {string} the card field shown below its name */
+export function auxiliaryField() {
+    return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
+}
+
+/** @returns {boolean} whether streamed text fades in */
+export function streamFadesIn() {
+    return pageBoolean(STREAM_FADE_IN, false);
+}
+
+/** @returns {string[]} the commands on a text editor's toolbar */
 export function editorToolbar() {
     const buttons = viewState(EDITOR_TOOLBAR, []);
     return Array.isArray(buttons) ? buttons.map(String) : [];
@@ -2184,6 +2226,7 @@ jQuery(() => {
     });
 
     bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
+    bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
     bindPageControl('power_user.smooth_streaming', '#smooth_streaming', false);
     bindPageControl('power_user.smooth_streaming_no_think', '#smooth_streaming_no_think', false);
     bindPageControl('power_user.smooth_streaming_speed', '#smooth_streaming_speed', 50);
@@ -2394,6 +2437,29 @@ jQuery(() => {
 
     $('#debug_menu').on('click', function () {
         showDebugMenu();
+    });
+
+    $('#expandMessageActions').on('input', function () {
+        power_user.expand_message_actions = !!$(this).prop('checked');
+        switchMessageActions();
+        saveSettingsDebounced('power_user.expand_message_actions');
+    });
+    $('#compact_input_area').on('input', function () {
+        power_user.compact_input_area = !!$(this).prop('checked');
+        switchCompactInputArea();
+        saveSettingsDebounced('power_user.compact_input_area');
+    });
+    $('#click_to_edit').on('input', function () {
+        power_user.click_to_edit = !!$(this).prop('checked');
+        saveSettingsDebounced('power_user.click_to_edit');
+    });
+    $('#aux_field').on('change', function () {
+        setViewState(AUX_FIELD, String($(this).val()));
+        printCharactersDebounced();
+    });
+    watchViewState(AUX_FIELD, () => {
+        $('#aux_field').val(auxiliaryField());
+        printCharactersDebounced();
     });
 
     $('#tag_import_setting').on('change', function () {

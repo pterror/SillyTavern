@@ -20,6 +20,7 @@ import { textCount } from './text-count.js';
  * @typedef {object} TextBoxDeps
  * @property {() => import('./macro-values.js').MacroScope} macroScope
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
+ * @property {{ click_to_edit: boolean }} power_user
  * @property {import('./macro-pill.js').Translate} t
  * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens the server's count of a text no
  *   request saves; never rejects
@@ -129,7 +130,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
     return {
         changed() {},
         count: (host, { draft = false } = {}) => textCount(host, { t: deps.t, ...(draft ? { draft: { count: deps.countTokens, after: DRAFT_COUNT_AFTER_MS } } : {}) }),
-        editAt: (event, element) => editPosition(event, element),
+        editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
         image: handleLightboxImage,
         reader(element) {
             const values = new MacroValues(scope);

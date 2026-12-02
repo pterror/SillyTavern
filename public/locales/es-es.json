@@ -876,5 +876,14 @@
     "openrouter_interleaved_thinking_hint": "Envía razonamiento de turnos anteriores del asistente junto con solicitudes de herramientas para mantener el contexto del razonamiento intercalado.",
     "SillyTavern Logo": "Logo de SillyTavern",
     "Initializing…": "Inicializando…",
-    "Bulk Delete": "Eliminación masiva"
+    "Bulk Delete": "Eliminación masiva",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Mostrar siempre la lista completa de elementos de contexto de Acciones de Mensaje para mensajes de chat, en lugar de ocultarlos detrás de '...'",
+    "Auto-Expand Message Actions": "Expandir Automáticamente de Acciones de Mensaje",
+    "Char List Subheader": "Subtítulo de lista de caracteres",
+    "Character Version": "Versión del Personaje",
+    "Compact Input Area (Mobile)": "Área de Entrada Compacta (Móvil)",
+    "Created by": "Creado por",
+    "Experimental feature. May not work for all backends.": "Característica experimental. Puede que no funcione para todos los backends.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Si se establece en las definiciones avanzadas de personajes, este campo se mostrará en la lista de personajes.",
+    "Single-row message input area. Mobile only, no effect on PC": "Área de entrada de mensaje de una sola fila. Solo móvil, sin efecto en PC"
 }

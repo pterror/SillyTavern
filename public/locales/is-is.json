@@ -869,5 +869,14 @@
     "openrouter_interleaved_thinking_hint": "Sendir röksemdir úr fyrri aðstoðarskilaboðum með verkfæraköllum til að viðhalda samhengi fléttaðrar hugsunar.",
     "SillyTavern Logo": "SillyTavern merki",
     "Initializing…": "Ræsir…",
-    "Bulk Delete": "Fjöldaeyðing"
+    "Bulk Delete": "Fjöldaeyðing",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Sýna alltaf fulla listann yfir hluti efnis í boðum um skilaboð, frekar en að fela þá fyrir aftan '...'",
+    "Auto-Expand Message Actions": "Sjálfvirk auka boða aðgerðir",
+    "Char List Subheader": "Char List Undirhaus",
+    "Character Version": "Útgáfa á persónu",
+    "Compact Input Area (Mobile)": "Þjappað svæði fyrir inntak (farsími)",
+    "Created by": "Búið til af",
+    "Experimental feature. May not work for all backends.": "Tilraunaeiginleiki. Virkar kannski ekki fyrir alla bakenda.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Ef stillt í nákvæmum skilgreiningum á persónum, verður þessi reitur sýndur í lista yfir persónur.",
+    "Single-row message input area. Mobile only, no effect on PC": "Einn röð skilaboða innskots svæði. Aðeins fyrir farsíma, engin áhrif á PC"
 }

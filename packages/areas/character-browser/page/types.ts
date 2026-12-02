@@ -14,6 +14,8 @@ export type Row = {
     assistant: boolean;
     description: string;
     version: string;
+    creator?: string;
+    auxiliary?: string;
     filename: string;
     position: number;
     count: string;

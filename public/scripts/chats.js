@@ -21,9 +21,10 @@ import {
     getMediaDisplay,
     chatElement,
     updateIn,
+    editMessage,
     messageIdOf,
 } from '../script.js';
-import { renderedText } from './chat-text/surface.js';
+import { renderedText, editPosition } from './chat-text/surface.js';
 import { openExpandedText } from './text-box-editor.js';
 import { cardTextSetup, styleScopeOf } from './message-text.js';
 import { MacroValues } from './macro-values.js';
@@ -33,7 +34,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { selected_group } from './group-chats.js';
-import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume } from './power-user.js';
+import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume, power_user } from './power-user.js';
 import { setViewState, viewState } from './view-state.js';
 import {
     extractTextFromHTML,
@@ -1276,6 +1277,15 @@ export function initChatUtilities() {
                 if (document.activeElement !== bro[0] && this.isConnected) this.focus({ preventScroll: true });
             },
         });
+    });
+
+    $(document).on('click dblclick', 'body .mes .mes_text, body .mes .mes_reasoning', function (event) {
+        if ($('.mes_editor').length) return;
+        const at = editPosition(/** @type {MouseEvent} */ (event.originalEvent), this, power_user.click_to_edit);
+        if (at === null) return;
+        const inReasoning = this.classList.contains('mes_reasoning');
+        if (inReasoning) $(this).closest('.mes').find('.mes_reasoning_edit').trigger('click');
+        else void editMessage(messageIdOf(this));
     });
 
     $(document).on('click', '.open_media_overrides', openExternalMediaOverridesDialog);

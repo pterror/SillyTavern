@@ -13,7 +13,7 @@ import { event_types, eventSource } from './events.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { getChatCompletionModel } from './chat-completion-settings.js';
 import { Popup } from './popup.js';
-import { autoSavesEdits, power_user } from './power-user.js';
+import { autoSavesEdits, power_user, streamFadesIn } from './power-user.js';
 import { showReasoningText } from './message-text.js';
 import { cancelDebounce, copyText, debounce, setDatasetProperty, trimSpaces } from './utils.js';
 import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from './reasoning-block.js';
@@ -427,7 +427,9 @@ export class ReasoningHandler {
         const hasStoredReasoning = Boolean(reasoning);
         const hasReasoningContent = Boolean(reasoning.trim());
         setDatasetProperty(this.messageReasoningDetailsDom, 'hasContent', hasReasoningContent ? 'true' : null);
-        showReasoningText(this.messageReasoningContentDom, chat[messageId], reasoning);
+        showReasoningText(this.messageReasoningContentDom, chat[messageId], reasoning, {
+            fade: streamFadesIn() && this.state === ReasoningState.Thinking,
+        });
 
         /** @type {HTMLElement} */
         const button = this.messageDom.querySelector('.mes_edit_add_reasoning');

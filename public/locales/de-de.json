@@ -871,5 +871,14 @@
     "openrouter_interleaved_thinking_hint": "Sendet Begründungen aus vorherigen Assistentennachrichten mit Tool-Aufrufen, um den Kontext für verschränktes Denken zu erhalten.",
     "SillyTavern Logo": "SillyTavern-Logo",
     "Initializing…": "Initialisierung…",
-    "Bulk Delete": "Massenlöschung"
+    "Bulk Delete": "Massenlöschung",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Zeige immer die vollständige Liste der Nachrichtenaktionen-Kontextelemente für Chat-Nachrichten an, anstatt sie hinter '...' zu verstecken",
+    "Auto-Expand Message Actions": "Automatische Erweiterung von Nachrichtenaktionen",
+    "Char List Subheader": "Zeichenliste - Unterüberschrift",
+    "Character Version": "Charakterversion",
+    "Compact Input Area (Mobile)": "Kompakter Eingabebereich (Mobil)",
+    "Created by": "Erstellt von",
+    "Experimental feature. May not work for all backends.": "Experimentelle Funktion. Funktioniert möglicherweise nicht für alle Backends.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Wenn in den erweiterten Charakterdefinitionen festgelegt, wird dieses Feld in der Charakterliste angezeigt.",
+    "Single-row message input area. Mobile only, no effect on PC": "Einzeln Zeile Nachrichteneingabebereich. Nur auf Mobilgeräten, keine Auswirkungen auf PC"
 }

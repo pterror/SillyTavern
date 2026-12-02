@@ -871,5 +871,14 @@
     "openrouter_interleaved_thinking_hint": "يرسل الاستدلال من رسائل المساعد السابقة مع طلبات استدعاء الأدوات للحفاظ على سياق التفكير المتداخل.",
     "SillyTavern Logo": "شعار SillyTavern",
     "Initializing…": "جارٍ التهيئة…",
-    "Bulk Delete": "حذف جماعي"
+    "Bulk Delete": "حذف جماعي",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "إظهار دائمًا القائمة الكاملة لبنود سياق إجراءات الرسائل لرسائل الدردشة بدلاً من إخفائها خلف '...' ",
+    "Auto-Expand Message Actions": "توسيع إجراءات الرسالة تلقائيًا",
+    "Char List Subheader": "العنوان الفرعي لقائمة الأحرف",
+    "Character Version": "إصدار الشخصية",
+    "Compact Input Area (Mobile)": "منطقة إدخال مضغوطة (الهاتف المحمول)",
+    "Created by": "تم إنشاؤه بواسطة",
+    "Experimental feature. May not work for all backends.": "الميزة التجريبية. قد لا تعمل مع جميع الواجهات الخلفية.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "إذا تم تعيينه في تعريفات الشخصيات المتقدمة، سيتم عرض هذا الحقل في قائمة الشخصيات.",
+    "Single-row message input area. Mobile only, no effect on PC": "منطقة إدخال رسالة بصف واحد. فقط للهواتف المحمولة، لا تؤثر على الكمبيوتر الشخصي"
 }

@@ -18,7 +18,7 @@ const MEDIA = Object.freeze(['power_user.media_volume', 'power_user.media_autopl
 const EXTERNAL_MEDIA = Object.freeze(['power_user.forbid_external_media', 'power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides']);
 
 /** How a streamed reply is drawn: how often, and how smoothly. */
-const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed']);
+const STREAMING = Object.freeze(['power_user.stream_fade_in', 'power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed']);
 
 /** What Enter and an empty send do. */
 const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_on_send']);
@@ -44,4 +44,4 @@ const KEYS = Object.freeze(['power_user.enable_md_hotkeys']);
 /** The buttons a text editor's toolbar shows. */
 const EDITOR_TOOLBAR = Object.freeze(['power_user.editor_toolbar']);
 
-export const PAGE_SETTINGS = Object.freeze([...EDITOR_TOOLBAR, ...KEYS, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+export const PAGE_SETTINGS = Object.freeze(['power_user.aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

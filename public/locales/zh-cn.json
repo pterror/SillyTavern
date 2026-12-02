@@ -1782,5 +1782,18 @@
     "Show Tag List": "显示标签列表",
     "SillyTavern Logo": "SillyTavern 徽标",
     "Initializing…": "正在初始化…",
-    "Bulk Delete": "批量删除"
+    "Bulk Delete": "批量删除",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "始终显示聊天消息的操作菜单完整列表，而不是将它们隐藏在“...”后面",
+    "Auto-Expand Message Actions": "自动展开消息操作菜单",
+    "Char List Subheader": "角色列表子标题",
+    "Character Version": "角色版本",
+    "Click the message text in the chat log to edit it.": "单机聊天记录中的消息就可以直接编辑。",
+    "Click to Edit": "单击编辑消息",
+    "Compact Input Area (Mobile)": "紧凑输入区域（移动端）",
+    "Created by": "创作者",
+    "Experimental feature. May not work for all backends.": "实验性功能。可能不适用于所有后端。",
+    "Fade in streamed text when it appears, instead of it just popping in": "流式传输的文本淡入显示，而不是直接弹出",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "如果在高级角色定义中设置，此字段将显示在角色列表中。",
+    "Single-row message input area. Mobile only, no effect on PC": "将输入框限制为一行。仅适用于移动设备，对PC无影响",
+    "Stream Fade-In": "流式淡入"
 }

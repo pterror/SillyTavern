@@ -168,3 +168,14 @@ test('updates row chips in place and keeps their expansion', async () => {
     expect(s.host.querySelector('#tag-0')).not.toBe(chip);
     expect(s.host.querySelector('.placeholder-expander')).not.toBeNull();
 });
+
+test('shows the chosen creator subtitle even when the card has no version', async () => {
+    const s = mount();
+    const card = { ...row('a.png', 'A card'), creator: 'A creator', version: '', auxiliary: 'creator' };
+    await s.show([card]);
+    const subtitle = s.host.querySelector('.character_version')!;
+    expect(subtitle.textContent).toBe('A creator');
+    expect(subtitle.classList.contains('displayNone')).toBe(false);
+    await s.show([{ ...card, version: 'v2', auxiliary: 'character_version' }]);
+    expect(subtitle.textContent).toBe('v2');
+});

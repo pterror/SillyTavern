@@ -871,5 +871,14 @@
     "openrouter_interleaved_thinking_hint": "Надсилає міркування з попередніх ходів асистента разом із запитами виклику інструментів, щоб зберегти контекст чергованого мислення.",
     "SillyTavern Logo": "Логотип SillyTavern",
     "Initializing…": "Ініціалізація…",
-    "Bulk Delete": "Масове видалення"
+    "Bulk Delete": "Масове видалення",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Завжди показувати повний список контекстних дій для повідомлень чату, а не приховувати їх за '...' ",
+    "Auto-Expand Message Actions": "Автоматично розгортати дії повідомлень",
+    "Char List Subheader": "Підзаголовок списку символів",
+    "Character Version": "Версія персонажа",
+    "Compact Input Area (Mobile)": "Компактна область введення",
+    "Created by": "Ім'я автора",
+    "Experimental feature. May not work for all backends.": "Експериментальна функція. Може працювати не для всіх серверних програм.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Якщо встановлено у розширених визначеннях персонажа, це поле буде відображено в списку персонажів.",
+    "Single-row message input area. Mobile only, no effect on PC": "Область введення повідомлення з одним рядком. Тільки для мобільних пристроїв, не впливає на ПК"
 }

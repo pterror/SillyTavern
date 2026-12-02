@@ -871,5 +871,14 @@
     "openrouter_interleaved_thinking_hint": "インターリーブ思考の文脈を維持するため、直前のアシスタントターンの推論をツール呼び出しリクエストとともに送信します。",
     "SillyTavern Logo": "SillyTavernロゴ",
     "Initializing…": "初期化中…",
-    "Bulk Delete": "一括削除"
+    "Bulk Delete": "一括削除",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "チャットメッセージのメッセージアクションコンテキスト項目の完全なリストを常に表示し、それらを '...' の後ろに隠す代わりに",
+    "Auto-Expand Message Actions": "メッセージアクションを自動展開する",
+    "Char List Subheader": "キャラクターリストサブヘッダー",
+    "Character Version": "キャラクターバージョン",
+    "Compact Input Area (Mobile)": "コンパクトな入力エリア（モバイル）",
+    "Created by": "作成者",
+    "Experimental feature. May not work for all backends.": "実験的な機能です。すべてのバックエンドで動作するとは限りません。",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "高度なキャラクター定義で設定されている場合、このフィールドがキャラクターリストに表示されます。",
+    "Single-row message input area. Mobile only, no effect on PC": "一行のメッセージ入力エリア。モバイル専用で、PCには影響がありません"
 }

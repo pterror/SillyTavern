@@ -875,5 +875,15 @@
     "openrouter_interleaved_thinking_hint": "ส่งเหตุผลจากเทิร์นก่อนหน้าของผู้ช่วยไปพร้อมกับคำขอเรียกใช้เครื่องมือ เพื่อคงบริบทการคิดแบบสลับขั้นไว้",
     "SillyTavern Logo": "โลโก้ SillyTavern",
     "Initializing…": "กำลังเริ่มต้น…",
-    "Bulk Delete": "ลบจำนวนมาก"
+    "Bulk Delete": "ลบจำนวนมาก",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "แสดงบริบทการบรรยายข้อความทั้งหมดเสมอโดยไม่ใส่ไว้หลัง '....'",
+    "Auto-Expand Message Actions": "ขยายตัวอักษรอัตโนมัติ",
+    "Char List Subheader": "หัวข้อย่อยรายการตัวละคร",
+    "Character Version": "เวอร์ชั่นของตัวละคร",
+    "Click to Edit": "คลิกเพื่อแก้ไข",
+    "Compact Input Area (Mobile)": "พื้นที่ป้อนข้อความขนาดกระทัดรัด (มือถือ)",
+    "Created by": "สร้างโดย",
+    "Experimental feature. May not work for all backends.": "ฟีเจอร์ทดลอง อาจไม่ทำงานกับแบ็กเอนด์ทั้งหมด",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "หากตั้งค่าในคำจำกัดความตัวละครขั้นสูง ฟิลด์นี้จะแสดงในรายการตัวละคร",
+    "Single-row message input area. Mobile only, no effect on PC": "พื้นที่ป้อนข้อความแบบแถวเดียวไม่ขึ้นบรรทัดใหม่ เฉพาะในมือถือเท่านั้น"
 }
