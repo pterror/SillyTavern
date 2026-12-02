@@ -2,13 +2,16 @@ import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { contextWithStoryPrompts, storyStringToPrompts, unconvertedWarnings } from './story-string.js';
 
 const PAGE = 500;
-const STORY_STRING = 'template.context/story_string';
-const USER_FIELD = `o:${STORY_STRING}`;
-const LEVEL_FIELD = `${STATEMENT_PREFIX}settings`;
+export const STORY_STRING = 'template.context/story_string';
+export const USER_FIELD = `o:${STORY_STRING}`;
+export const LEVEL_FIELD = `${STATEMENT_PREFIX}settings`;
 
 /**
  * @typedef {object} ConvertedStoryString
  * @property {string} where the context template's key, `user`, or `character <avatar>` / `group <id>`
+ * @property {'template' | 'user' | 'character' | 'group'} kind what holds the field
+ * @property {string} key that entity's key
+ * @property {bigint} entity that entity's id
  * @property {string} field the field the conversion changed
  * @property {bigint} change the conversion's change of that field
  * @property {number} time when it was made (ms)
@@ -42,28 +45,25 @@ export async function findStoryStringConversions(store) {
         const warnings = typeof old === 'string'
             ? unconvertedWarnings(entity.key, contextWithStoryPrompts({ ...context, story_string: old }).unconverted)
             : null;
-        found.push({ where: entity.key, field: 'story_string', ...done, warnings });
+        found.push({ where: entity.key, kind: 'template', key: entity.key, entity: entity.id, field: 'story_string', ...done, warnings });
     }
 
     for await (const entity of entitiesOf(store, TYPE.user)) {
         const done = await conversionOf(store, entity.id, USER_FIELD, 'delete');
         if (!done) continue;
         const old = done.revertTo === null ? undefined : await valueAt(store, entity.id, USER_FIELD, done.revertTo);
-        found.push({ where: 'user', field: USER_FIELD, ...done, warnings: storyStringWarnings('user', old) });
+        found.push({ where: 'user', kind: 'user', key: entity.key, entity: entity.id, field: USER_FIELD, ...done, warnings: storyStringWarnings('user', old) });
     }
 
     for (const [type, kind] of /** @type {const} */ ([[TYPE.character, 'character'], [TYPE.group, 'group']])) {
         for await (const entity of entitiesOf(store, type)) {
-            if (!entity.values.some(v => v.field === LEVEL_FIELD)) continue;
-            const done = await conversionOf(store, entity.id, LEVEL_FIELD, 'edit');
-            if (!done || done.revertTo === null) continue;
-            const before = await valueAt(store, entity.id, LEVEL_FIELD, done.revertTo);
             const now = entity.values.find(v => v.field === LEVEL_FIELD)?.json;
-            const was = /** @type {any} */ (before)?.overrides ?? {};
-            const is = now === undefined ? {} : JSON.parse(now)?.overrides ?? {};
-            if (!Object.hasOwn(was, STORY_STRING) || Object.hasOwn(is, STORY_STRING)) continue;
+            if (now === undefined || Object.hasOwn(JSON.parse(now)?.overrides ?? {}, STORY_STRING)) continue;
+            const done = await levelConversionOf(store, entity.id);
+            if (!done) continue;
+            const was = /** @type {any} */ (await valueAt(store, entity.id, LEVEL_FIELD, done.revertTo)).overrides;
             const where = `${kind} ${entity.key}`;
-            found.push({ where, field: LEVEL_FIELD, ...done, warnings: storyStringWarnings(where, was[STORY_STRING]) });
+            found.push({ where, kind, key: entity.key, entity: entity.id, field: LEVEL_FIELD, ...done, warnings: storyStringWarnings(where, was[STORY_STRING]) });
         }
     }
     return found;
@@ -95,13 +95,51 @@ async function conversionOf(store, entity, field, kind) {
 }
 
 /**
+ * A level's latest change with no user or session that removed the story string it stated, with the change before it.
  * @param {any} store
  * @param {bigint} entity
- * @param {string} field
+ * @returns {Promise<{ change: bigint, time: number, revertTo: bigint } | null>}
+ */
+async function levelConversionOf(store, entity) {
+    const states = (/** @type {unknown} */ value) => Object.hasOwn(/** @type {any} */ (value)?.overrides ?? {}, STORY_STRING);
+    /** @type {{ change: Change, kept: boolean, states: boolean } | null} */
+    let later = null;
+    for await (const change of changesOf(store, entity, LEVEL_FIELD)) {
+        const kept = change.kind === 'set' || change.kind === 'edit';
+        const stated = kept && states(await valueAt(store, entity, LEVEL_FIELD, change.id));
+        if (stated && later && later.kept && !later.states && later.change.user === null && later.change.session === null) {
+            return { change: later.change.id, time: later.change.time, revertTo: change.id };
+        }
+        later = { change, kept, states: stated };
+    }
+    return null;
+}
+
+/**
+ * @param {any} store
+ * @param {bigint} entity
+ * @param {string | number} field
+ * @returns {AsyncGenerator<Change>} the field's changes, latest first
+ */
+export async function* changesOf(store, entity, field) {
+    /** @type {bigint | undefined} */
+    let before;
+    for (;;) {
+        const { changes, more } = /** @type {{ changes: Change[], more: boolean }} */ (await store.worldQuery('history', { entity, field, before, limit: PAGE }));
+        yield* changes;
+        if (!more || changes.length === 0) return;
+        before = changes[changes.length - 1].id;
+    }
+}
+
+/**
+ * @param {any} store
+ * @param {bigint} entity
+ * @param {string | number} field
  * @param {bigint} change
  * @returns {Promise<unknown>} the field's value as that change left it; undefined when it left none
  */
-async function valueAt(store, entity, field, change) {
+export async function valueAt(store, entity, field, change) {
     const value = await store.worldQuery('historyValue', { entity, field, id: change });
     if (value === null) return undefined;
     return value.json ? JSON.parse(value.value) : value.value;
