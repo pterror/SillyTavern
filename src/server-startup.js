@@ -40,6 +40,7 @@ import { router as textCompletionsRouter } from './endpoints/backends/text-compl
 import { router as generationRouter } from './endpoints/generation.js';
 import { router as dataMaidRouter } from './endpoints/data-maid.js';
 import { readingPerRequest } from './user-stores.js';
+import { noteTabUse } from './request-session.js';
 
 /**
  * @typedef {object} ServerStartupResult
@@ -57,6 +58,7 @@ import { readingPerRequest } from './user-stores.js';
  */
 export function setupPrivateEndpoints(app) {
     app.use(readingPerRequest);
+    app.use(noteTabUse);
     app.use('/api', settingsDocumentMiddleware);
     app.use('/', userDataRouter);
     app.use('/api/users', usersPrivateRouter);

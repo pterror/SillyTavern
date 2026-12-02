@@ -1,10 +1,8 @@
 import { TYPE } from './library-codes.js';
-import { basedOn } from './entity-values.js';
 import { newSessionKey } from './chat-engine.js';
 import { copyTabStatements } from './settings-places.js';
+import { lastUsedTab, useTab } from './tab-use.js';
 
-/** The record of the tab session used last: its one entity's key, and the field holding the session. */
-export const LAST_USED = Object.freeze({ key: 'last', field: 'session' });
 const PAGE = 500;
 
 /**
@@ -13,15 +11,14 @@ const PAGE = 500;
  */
 
 /**
- * The tab session whose state a tab with none starts from: the one used last (started, or stating a setting at its
- * tab), else, in a store that has no such record yet, the newest tab that states anything.
+ * The tab session whose state a tab with none starts from: the one used last (`useTab`: started, or asking for
+ * something on its user's behalf), else, in a store that has no such record yet, the newest tab that states anything.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @returns {Promise<string | null>}
  */
 export async function startSource(lib) {
-    const record = await lib.entity(TYPE.tabUse, LAST_USED.key);
-    const json = record?.values.find(v => v.field === LAST_USED.field)?.json;
-    if (json !== undefined) return JSON.parse(json);
+    const used = await lastUsedTab(lib);
+    if (used !== null) return used;
     /** @type {string | null} */
     let newest = null;
     /** @type {string | null} */
@@ -34,24 +31,6 @@ export async function startSource(lib) {
         after = newest;
     }
     return newest;
-}
-
-/**
- * Records the tab session as the one used last.
- * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {string} session
- */
-export async function markTabUsed(lib, session) {
-    const json = JSON.stringify(session);
-    await lib.serialized(TYPE.tabUse, LAST_USED.key, async () => {
-        const entity = await lib.entity(TYPE.tabUse, LAST_USED.key);
-        if (entity?.values.find(v => v.field === LAST_USED.field)?.json === json) return;
-        const id = entity ? entity.id : lib.nextId++;
-        /** @type {object[]} */
-        const records = entity ? [] : [{ kind: 'entityCreate', entity: id, type: TYPE.tabUse, key: LAST_USED.key, added: Date.now() }];
-        records.push({ kind: 'jsonValue', entity: id, field: LAST_USED.field, json });
-        await lib.store.commit(basedOn(entity, records));
-    });
 }
 
 /**
@@ -77,6 +56,6 @@ export async function startTab(stores, { user, session, from = null, position = 
         started = forked?.ok ? forked.session : newSessionKey();
     }
     if (source !== null && source !== started) await copyTabStatements(stores, source, started, { user, session: started });
-    await markTabUsed(lib, started);
+    useTab(lib, started);
     return { session: started, position: await chats.sessionPosition(started) };
 }
