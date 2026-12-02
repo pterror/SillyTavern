@@ -25,7 +25,7 @@ import {
 } from '../script.js';
 import { renderedText } from './chat-text/surface.js';
 import { openExpandedText } from './text-box-editor.js';
-import { cardTextSetup } from './message-text.js';
+import { cardTextSetup, styleScopeOf } from './message-text.js';
 import { MacroValues } from './macro-values.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
 import { chat, chat_metadata } from './chat-state.js';
@@ -606,7 +606,7 @@ async function getStyleContentsFromMarkdown(text) {
 
     const values = new MacroValues(openChatMacroScope);
     await values.requestMacrosIn(text);
-    const notesElement = renderedText(text, cardTextSetup('notes', { values, person: () => null }));
+    const notesElement = renderedText(text, cardTextSetup('notes', { values, person: () => null, scope: styleScopeOf('') }));
     return Array.from(notesElement.querySelectorAll('style'))
         .filter(s => s.textContent.trim().length > 0)
         .map(s => s.textContent.trim())

@@ -25,7 +25,7 @@ jest.unstable_mockModule('../public/scripts/macro-values.js', () => ({
     fetchMacroValues: async () => ({ values: [], about: {} }),
 }));
 jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({ attachActions: () => () => {}, onceStarted: () => () => {}, newUi: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/message-text.js', () => ({ cardTextSetup: () => ({}) }));
+jest.unstable_mockModule('../public/scripts/message-text.js', () => ({ cardTextSetup: () => ({}), ownStyleScope: () => ({}) }));
 jest.unstable_mockModule('../public/scripts/chat-text/editors.js', () => ({ loadChatEditor: () => new Promise(() => {}) }));
 jest.unstable_mockModule('../public/scripts/chat-text/surface.js', () => ({ editPosition: () => 0, showText: () => {}, stopText: () => {} }));
 jest.unstable_mockModule('../public/scripts/macro-pill.js', () => ({ withFilledAbout: (/** @type {any} */ person) => person }));

@@ -56,7 +56,43 @@ const policyFor = styleScope => chatHtmlPolicy({
     blocked: () => page.mediaBlocked(),
 });
 
-const MESSAGE_POLICY = policyFor('.mes_text ');
+/**
+ * Where the style elements of a text apply
+ * @typedef {object} StyleScope
+ * @property {string} selector the selector their rules are limited to, '' for none
+ * @property {import('@pterror/interact-markdown/look').Html} html the HTML policy, with style elements so limited
+ * @property {string} [className] the class of the element the text is drawn in, for a scope of that element alone
+ */
+
+/**
+ * @param {string} selector
+ * @param {string} [className]
+ * @returns {StyleScope}
+ */
+const styleScope = (selector, className) => ({ selector, html: policyFor(selector), ...(className ? { className } : {}) });
+
+/** @type {StyleScope} the open chat's: every message's styles apply in the text of each of its messages */
+const CHAT_STYLES = styleScope('#chat .mes_text ');
+
+let ownScopes = 0;
+
+/**
+ * @returns {StyleScope} a scope for a text shown by itself, outside the chat: its styles apply only in the element it
+ *   is drawn in
+ */
+export function ownStyleScope() {
+    const className = `text-scope-${++ownScopes}`;
+    return styleScope(`.${className} `, className);
+}
+
+/**
+ * @param {string} selector
+ * @returns {StyleScope} a scope of the elements the selector picks, '' for anywhere
+ */
+export const styleScopeOf = selector => styleScope(selector);
+
+/** @type {StyleScope} the chat box's: its text is drawn only in its editor */
+const CHAT_BOX_STYLES = ownStyleScope();
 
 /**
  * @param {boolean} dialogueQuotes
@@ -106,6 +142,12 @@ const valuesKey = values => `${macroScopeKey(values.scope())}#${values.version()
 const STYLES_OF_KIND = { message: MESSAGE_TEXT, swipe: MESSAGE_TEXT, 'chat-box': MESSAGE_TEXT, reasoning: REASONING_TEXT };
 
 /**
+ * @param {StyleScope} scope
+ * @returns {Pick<TextSetup, 'html' | 'scopeClass'>}
+ */
+const scopedHtml = scope => ({ html: scope.html, ...(scope.className ? { scopeClass: scope.className } : {}) });
+
+/**
  * @param {string | null} speaker
  * @param {string} kind
  * @param {MacroValues} values the values of the text's macros
@@ -113,22 +155,23 @@ const STYLES_OF_KIND = { message: MESSAGE_TEXT, swipe: MESSAGE_TEXT, 'chat-box':
  *   text without them
  * @param {import('./text-authorship.js').MacroAuthorship | null} [authorship] who wrote the text, as its macros are drawn;
  *   none for a text whose macros are all drawn from its scope
+ * @param {StyleScope} [scope] where its styles apply; by default the open chat's
  * @returns {TextSetup}
  */
-function chatSetup(speaker, kind, values, loreIn = null, authorship = null) {
+function chatSetup(speaker, kind, values, loreIn = null, authorship = null, scope = CHAT_STYLES) {
     const grammar = grammarOptions(true);
     const valueReader = macroValueReader(values);
     return {
-        key: JSON.stringify([kind, grammar, authorship]),
+        key: JSON.stringify([kind, grammar, authorship, scope.selector]),
         macrosKey: JSON.stringify([speaker, valuesKey(values)]),
         grammar,
-        html: MESSAGE_POLICY,
+        ...scopedHtml(scope),
         macro: macroValuePieces(valueReader, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, valueReader.about), page.t, authorshipLookup(authorship)),
         macroValue: valueReader.get,
         authorship,
         ...(kind in STYLES_OF_KIND ? { styles: STYLES_OF_KIND[kind] } : {}),
         ...(loreIn ? { overlays: () => [page.loreMarks(loreIn, () => messageDisplayedIn(loreIn)), page.chatLinks(loreIn, () => messageDisplayedIn(loreIn))] } : {}),
-        now: () => chatSetup(speaker, kind, values, loreIn, authorship),
+        now: () => chatSetup(speaker, kind, values, loreIn, authorship, scope),
     };
 }
 
@@ -245,6 +288,7 @@ export function showReasoningText(element, message, reasoning) {
  * @returns {{ text: () => string, focus: (at?: number) => void, stop: () => void }}
  */
 export function swipeEditor({ host: element, name, isUser, values, authorship = null, text, changed }) {
+    const scope = ownStyleScope();
     let current = text;
     let stopped = false;
     /** @type {import('./chat-text/editor.js').ChatEditor | null} */
@@ -261,7 +305,7 @@ export function swipeEditor({ host: element, name, isUser, values, authorship = 
         if (stopped) return;
         editor = chatEditor({
             parent: element,
-            setup: chatSetup(isUser ? null : name, 'swipe', values, null, authorship),
+            setup: chatSetup(isUser ? null : name, 'swipe', values, null, authorship, scope),
             macroValue: values.valueOf,
             macroValues: values,
             speaker: isUser ? '' : name,
@@ -322,6 +366,7 @@ function renderedMessageText(text, { name, isUser }) {
  * @returns {{ show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
  */
 export function swipeReader({ host, name, isUser, values, authorship = null }) {
+    const scope = ownStyleScope();
     /** @type {readonly number[] | null} */
     let matches = null;
     /** @type {Set<() => void>} */
@@ -340,7 +385,7 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
         },
     };
     /** @returns {TextSetup} */
-    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'swipe', values, null, authorship), overlays: () => [search], now: setupNow });
+    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'swipe', values, null, authorship, scope), overlays: () => [search], now: setupNow });
     const messageReader = textReader(setupNow(), host);
     return {
         show(text, found) {
@@ -355,25 +400,25 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
 
 /**
  * How a card's text is drawn where it is previewed: a greeting as a message, the creator's notes and the description
- * with HTML and their styles limited to the given scope, the rest with HTML shown as text and markdown's links and
- * images drawn
+ * with HTML, the rest with HTML shown as text and markdown's links and images drawn
  * @param {'greeting' | 'notes' | 'literal'} kind
- * @param {{ values: MacroValues, person: (macroName: string) => import('./macro-pill.js').MacroPerson | null, styleScope?: string }} options
+ * @param {{ values: MacroValues, person: (macroName: string) => import('./macro-pill.js').MacroPerson | null, scope: StyleScope }} options
+ *   scope: where its styles apply
  * @returns {TextSetup}
  */
-export function cardTextSetup(kind, { values, person, styleScope = '' }) {
+export function cardTextSetup(kind, { values, person, scope }) {
     const valueReader = macroValueReader(values);
     const macro = macroValuePieces(valueReader, name => withFilledAbout(person(name), name, valueReader.about), page.t);
-    const now = () => cardTextSetup(kind, { values, person, styleScope });
-    const drawn = { macro, macroValue: valueReader.get, styles: MESSAGE_TEXT, now };
+    const now = () => cardTextSetup(kind, { values, person, scope });
+    const drawn = { macro, macroValue: valueReader.get, styles: MESSAGE_TEXT, now, ...scopedHtml(scope) };
     if (kind === 'greeting') {
         const grammar = grammarOptions(true);
-        return { key: JSON.stringify([kind, grammar]), macrosKey: valuesKey(values), grammar, html: MESSAGE_POLICY, ...drawn };
+        return { key: JSON.stringify([kind, grammar, scope.selector]), macrosKey: valuesKey(values), grammar, ...drawn };
     }
     if (kind === 'notes') {
-        return { key: JSON.stringify([kind, styleScope]), macrosKey: valuesKey(values), grammar: {}, html: policyFor(styleScope), ...drawn };
+        return { key: JSON.stringify([kind, scope.selector]), macrosKey: valuesKey(values), grammar: {}, ...drawn };
     }
-    return { key: JSON.stringify([kind]), macrosKey: valuesKey(values), grammar: { encodeTags: true }, html: MESSAGE_POLICY, ...drawn };
+    return { key: JSON.stringify([kind, scope.selector]), macrosKey: valuesKey(values), grammar: { encodeTags: true }, ...drawn };
 }
 
 /**
@@ -405,7 +450,7 @@ export function messageStyles(message) {
  * @returns {TextSetup}
  */
 export function chatBoxSetup(values) {
-    return chatSetup(null, 'chat-box', values);
+    return chatSetup(null, 'chat-box', values, null, null, CHAT_BOX_STYLES);
 }
 
 /**

@@ -144,6 +144,29 @@ describe('chat text rendering', () => {
         );
     });
 
+    test('draws a style element written inside a line, with the text around it', () => {
+        expect(renderHtml('Zero <style>.x { color: red }</style> one *two*')).toBe(
+            '<p>Zero <style>.mes_text .custom-x {\n  color: red;\n}</style> one <em>two</em></p>',
+        );
+        expect(renderHtml('a <style>* { margin: 0 } .y > * { color: red }</style>\n<b>b</b>')).toBe(
+            '<p>a <style>.mes_text * {\n  margin: 0;\n}\n\n.mes_text .custom-y > * {\n  color: red;\n}</style>\n<b>b</b></p>',
+        );
+    });
+
+    test('keeps the content of a raw text element inside a line as written', () => {
+        expect(renderHtml('x <textarea>*a* <b></textarea> y')).toBe('<p>x <textarea>*a* &lt;b&gt;</textarea> y</p>');
+    });
+
+    test('draws a style element without its close tag as before', () => {
+        expect(renderHtml('x <style>.a { color: red }')).toBe('<p>x <style></style>.a { color: red }</p>');
+    });
+
+    test('marks the element a text is drawn in with its scope', () => {
+        const element = surface.renderedText('x', { ...setup(), scopeClass: 'text-scope-7' });
+        expect(element.classList.contains('text-scope-7')).toBe(true);
+        expect(element.classList.contains('chat-text')).toBe(true);
+    });
+
     test('renders HTML blocks with HTML whitespace or markdown', () => {
         expect(renderHtml('<div class="k">\n\n  <i>x</i>\n\n</div>')).toBe('<div class="html-block"><div class="custom-k">\n  <i>x</i>\n</div></div>');
         expect(renderHtml('<div markdown="1">\n*hi*\n</div>')).toBe('<div><p><em>hi</em></p></div>');

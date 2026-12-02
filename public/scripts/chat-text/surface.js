@@ -37,6 +37,8 @@ import { nameMacrosIn } from '../name-macros.js';
  *   drawn with again when they change (`textSettingsChanged`); none for a setup that reads no settings
  * @property {string} [styles] the classes whose rules style the text, on the element it is read in and an editor's
  *   content alike: `MESSAGE_TEXT` or `REASONING_TEXT`; none for text drawn without chat's styles
+ * @property {string} [scopeClass] a class of the element the text is drawn in, unique to the place it is shown, which
+ *   `html` limits the text's style elements to; none for a text whose styles apply elsewhere
  */
 
 const TEXT_CLASS = 'chat-text';
@@ -62,7 +64,7 @@ export const REASONING_TEXT = `${MESSAGE_TEXT} reasoning-text`;
  * @returns {string} the classes of the element a text of the setup is drawn in
  */
 export function textClasses(setup) {
-    return setup.styles ? `${TEXT_CLASS} ${setup.styles}` : TEXT_CLASS;
+    return [TEXT_CLASS, setup.styles, setup.scopeClass].filter(Boolean).join(' ');
 }
 
 /** @type {Map<string, import('@lezer/markdown').MarkdownParser>} */
