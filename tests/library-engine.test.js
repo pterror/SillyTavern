@@ -376,6 +376,11 @@ describe('library engine', () => {
         }
     });
 
+    test('decodes a group stored with the retired hideMutedSprites code', () => {
+        const stored = { key: 'g', values: [{ field: lib.GROUP_FIELD.name, text: 'G' }, { field: 57, json: 'true' }], items: [] };
+        expect(lib.groupObject(/** @type {any} */ (stored))).toEqual({ id: 'g', name: 'G', retiredHideMutedSprites: true });
+    });
+
     test('gives a new entity an unowned tree\'s id and messages', async () => {
         const [stem, gid] = [101n, 102n];
         library.nextId = 200n;

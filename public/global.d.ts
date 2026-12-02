@@ -34,7 +34,6 @@ declare global {
         auto_mode_delay?: number;
         allow_self_responses?: boolean;
         avatar_url?: string;
-        hideMutedSprites?: boolean;
         fav?: boolean;
         date_last_chat?: MessageTimestamp;
     }
