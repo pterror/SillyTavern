@@ -198,11 +198,16 @@ test('shows the count of a swipe without a count request', async ({ page }) => {
     const before = await expectCountersShowChat(page, 3);
 
     // @ts-ignore
-    const { swipeId, other } = await page.evaluate(() => { const m = stTest.context().chat[2]; return { swipeId: m.swipe_id, other: m.swipes[1 - m.swipe_id] }; });
+    const { place, shown } = await page.evaluate(() => { const m = stTest.context().chat[2]; return { place: stTest.context().siblingsOf(m), shown: m.mes }; });
+    expect(place.count).toBe(2);
+    const other = shown === 'Far.' ? 'Two days on foot, if the bridge still stands.' : 'Far.';
     const requested = countRequests(page);
-    await page.locator(`#chat .mes[mesid="2"] ${swipeId === 0 ? '.swipe_right' : '.swipe_left'}`).click();
+    await page.locator(`#chat .mes[mesid="2"] ${place.index === 0 ? '.swipe_right' : '.swipe_left'}`).click();
     await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toHaveText(other);
-    await expect.poll(async () => (await visibleCounts(page))[2]).not.toBe(before[2]);
+    await expect.poll(async () => {
+        const count = (await visibleCounts(page))[2];
+        return typeof count === 'number' && count !== before[2];
+    }).toBe(true);
     await expectCountersShowChat(page, 3);
     await page.waitForTimeout(500);
     expect(requested).toEqual([]);
