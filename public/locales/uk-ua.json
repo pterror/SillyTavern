@@ -446,8 +446,6 @@
     "Width of the main chat window in % of screen width": "Ширина головного вікна чату у % ширини екрана",
     "Font Scale": "Масштаб шрифту",
     "Font size": "Розмір шрифту",
-    "Blur Strength": "Сила розмиття",
-    "Blur strength on UI panels.": "Сила розмиття на панелях інтерфейсу.",
     "Text Shadow Width": "Ширина тіні тексту",
     "Strength of the text shadows": "Інтенсивність тіні тексту",
     "Disables animations and transitions": "Вимикає анімації та переходи",

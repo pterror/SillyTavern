@@ -450,8 +450,6 @@
   "Width of the main chat window in % of screen width": "ความกว้างของแชทเป็น % ของหน้าจอ",
   "Font Scale": "ขนาดตัวอักษร",
   "Font size": "ขนาดของตัวอักษร",
-  "Blur Strength": "ระดับความเบลอภาพพื้นหลัง",
-  "Blur strength on UI panels.": "ระดับความเบลอแผง UI",
   "Text Shadow Width": "ขนาดของเงาอักษร",
   "Strength of the text shadows": "ความหนาของเงาอักษร",
   "Disables animations and transitions": "ปิดแอนิเมชั่นและการเปลี่ยนภาพ",

@@ -1,6 +1,5 @@
 {
     "name": "Azure",
-    "blur_strength": 11,
     "main_text_color": "rgba(171, 198, 223, 1)",
     "italics_text_color": "rgba(255, 255, 255, 1)",
     "underline_text_color": "rgba(188, 231, 207, 1)",

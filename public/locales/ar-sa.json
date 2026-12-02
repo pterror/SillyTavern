@@ -446,8 +446,6 @@
     "Width of the main chat window in % of screen width": "عرض نافذة الدردشة الرئيسية بنسبة % من عرض الشاشة",
     "Font Scale": "مقياس الخط",
     "Font size": "حجم الخط",
-    "Blur Strength": "قوة التمويه",
-    "Blur strength on UI panels.": "قوة التمويه على لوحات واجهة المستخدم.",
     "Text Shadow Width": "عرض ظل النص",
     "Strength of the text shadows": "قوة ظلال النص",
     "Disables animations and transitions": "تعطيل الرسوم المتحركة والانتقالات",

@@ -446,8 +446,6 @@
     "Width of the main chat window in % of screen width": "メインチャットウィンドウの幅（画面幅に対する％）",
     "Font Scale": "フォントスケール",
     "Font size": "フォントサイズ",
-    "Blur Strength": "ぼかしの強さ",
-    "Blur strength on UI panels.": "UI パネルのぼかしの強度。",
     "Text Shadow Width": "テキストシャドウの幅",
     "Strength of the text shadows": "テキストの影の強さ",
     "Disables animations and transitions": "アニメーションとトランジションを無効にする",
