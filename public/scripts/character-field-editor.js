@@ -16,6 +16,7 @@ import { textCount } from './text-count.js';
  * @property {() => import('./macro-values.js').MacroScope} macroScope
  * @property {(styleScope: string) => string} notesStyleScope the scope a card's creator's notes limit their styles to,
  *   given the element they are previewed in
+ * @property {{ click_to_edit: boolean }} power_user
  * @property {() => boolean} autoSavesEdits whether an edit saves itself as it is typed
  * @property {(strings: TemplateStringsArray, ...values: any[]) => string} t
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
@@ -755,7 +756,7 @@ export function characterFieldsUi() {
                 if (action === 'expand') toggleMaximize(id);
             },
             original: (id, checked) => { void changeOriginal(id, checked); },
-            editAt: (event, element) => editPosition(event, element),
+            editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
             image: handleLightboxImage,
             reader(host, id) {
                 const values = new MacroValues(() => macroScopeOf(id));

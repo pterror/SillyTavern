@@ -457,7 +457,7 @@ body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_blo
 body.big-avatars .character_select .avatar,
 body.big-avatars .group_select .avatar,
 body.big-avatars .bogus_folder_select .avatar {
-    flex: unset;
+    flex: none;
 }
 
 body.big-avatars .avatar {
@@ -499,19 +499,8 @@ body.big-avatars .bogus_folder_select_back .bogus_folder_back_placeholder {
     width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
 }
 
-body:not(.big-avatars) .avatar_collage {
-    min-width: var(--avatar-base-width);
-    aspect-ratio: 1 / 1;
-}
-
 body:not(.big-avatars) .avatar_collage img {
     border-radius: 0% !important;
-}
-
-body.big-avatars .avatar_collage {
-    min-width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
-    max-width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
-    aspect-ratio: 2 / 3;
 }
 
 body.big-avatars .ch_description,
@@ -543,15 +532,6 @@ body.big-avatars .avatars_inline.avatars_inline_small {
 
 body.big-avatars .avatars_inline.avatars_inline_small.avatars_multiline {
     height: inherit;
-}
-
-body:not(.big-avatars) .avatars_inline_small .avatar_collage {
-    min-width: calc(var(--avatar-base-width) * var(--inline-avatar-small-factor));
-}
-
-body.big-avatars .avatars_inline_small .avatar_collage {
-    min-width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor) * var(--inline-avatar-small-factor));
-    max-width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor) * var(--inline-avatar-small-factor));
 }
 
 /* border radius for big avatars collages */
@@ -645,10 +625,7 @@ body.documentstyle #chat .last_mes .swipe_left {
 }
 
 body.documentstyle #chat .mes .mesAvatarWrapper,
-body.documentstyle #chat .mes .mes_block .ch_name .name_text,
-body.documentstyle #chat .mes .mes_block .ch_name .timestamp,
-body.documentstyle #chat .mes .mes_block .ch_name .timestamp-icon,
-body.documentstyle .mes:not(.last_mes) .ch_name .mes_buttons {
+body.documentstyle #chat .mes .mes_block .ch_name .name_text {
     display: none !important;
 }
 
@@ -668,6 +645,17 @@ body.movingUI .zoomed_avatar,
 body.movingUI .draggable,
 body.movingUI #floatingPrompt {
     resize: both;
+}
+
+body.expandMessageActions .mes .mes_buttons .extraMesButtons,
+.mes:is(:hover, :focus-within) .mes_buttons .extraMesButtons {
+    display: flex !important;
+    opacity: 1 !important;
+}
+
+body.expandMessageActions .mes .mes_buttons .extraMesButtonsHint,
+.mes:is(:hover, :focus-within) .mes_buttons .extraMesButtonsHint {
+    display: none !important;
 }
 
 #smooth_streaming_control:has(#smooth_streaming:not(:checked))~#smooth_streaming_speed_control,

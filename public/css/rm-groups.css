@@ -219,10 +219,6 @@
     justify-content: center;
 }
 
-.group_select .avatar {
-    flex: 0;
-}
-
 .group_select .group_icon {
     width: 20px;
     height: 20px;

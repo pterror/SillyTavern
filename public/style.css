@@ -652,18 +652,40 @@ input[type='checkbox']:focus-visible {
     margin-inline: auto;
 }
 
-.mes .mes_timer,
-.mes .mesIDDisplay,
-.mes .tokenCounterDisplay {
-    cursor: default;
-    opacity: 0.7;
-    font-size: calc(var(--mainFontSize) * 0.9);
-    font-weight: 600;
-    text-align: center;
+.chat-text .text-fade-in {
+    animation-name: fade-in;
+    animation-timing-function: ease-in-out;
+    /* Not using variables for duration as they are zeroed when reduced motion is enabled */
+    animation-duration: 300ms;
 }
 
-.mes .tokenCounterDisplay {
-    min-height: 1lh;
+.mes .mes_metadata {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    margin-inline-start: 0.4em;
+    font-size: calc(var(--mainFontSize) * 0.8);
+    font-weight: 400;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+    cursor: default;
+}
+
+.mes .mes_metadata > small {
+    font: inherit;
+    white-space: nowrap;
+}
+
+.mes .mes_metadata > :empty,
+.mes .mes_metadata > .tokenCounterDisplay:not(:has(.token-count-value:not(:empty))) {
+    display: none;
+}
+
+.mes .mes_metadata > .icon-svg {
+    height: 1em;
+    flex: none;
 }
 
 .mes_ghost {
@@ -1506,8 +1528,14 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
 
 .bogus_folder_select .avatar,
 .character_select .avatar,
+.group_select .avatar,
 .avatars_inline .avatar {
-    flex: unset;
+    flex: none;
+}
+
+.character_select .avatar > img,
+.group_select .avatar > img {
+    display: block;
 }
 
 .avatars_inline {
@@ -4484,10 +4512,11 @@ input[type="range"]::-webkit-slider-thumb {
     position: relative;
     display: flex;
     gap: 4px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: flex-end;
     transition: all var(--animation-duration-2x);
-    overflow-x: hidden;
+    max-width: 100%;
+    min-width: 0;
     padding: 1px;
 }
 
@@ -4650,9 +4679,10 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0.4;
 }
 
-.mes .tokenCounterDisplay .token-count {
-    inline-size: 100%;
-    text-align: center;
+.mes .mes_metadata .token-count {
+    inline-size: auto;
+    overflow: visible;
+    text-align: start;
     font-size: inherit;
     opacity: 1;
 }

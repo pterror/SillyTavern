@@ -203,9 +203,17 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                             </small>
                         </Show>
                         <small
-                            class={['ch_additional_info character_version', { displayNone: props.row.version === '' }]}
+                            class={[
+                                'ch_additional_info character_version',
+                                {
+                                    displayNone:
+                                        (props.row.auxiliary === 'creator'
+                                            ? (props.row.creator ?? '')
+                                            : props.row.version) === '',
+                                },
+                            ]}
                         >
-                            {props.row.version}
+                            {props.row.auxiliary === 'creator' ? props.row.creator : props.row.version}
                         </small>
                         <small class="ch_additional_info ch_avatar_url">{props.row.filename}</small>
                     </Show>

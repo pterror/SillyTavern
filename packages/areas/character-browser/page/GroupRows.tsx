@@ -68,8 +68,14 @@ function GroupRow(props: { row: Row; old: GroupPorts }) {
                             <Name named={{ thing: props.row.thing, text: props.row.name, labelKind: 'name' }} />
                         </Show>
                     </span>
-                    <Show when={props.row.version !== ''}>
-                        <small class="ch_additional_info character_version">{props.row.version}</small>
+                    <Show
+                        when={
+                            (props.row.auxiliary === 'creator' ? (props.row.creator ?? '') : props.row.version) !== ''
+                        }
+                    >
+                        <small class="ch_additional_info character_version">
+                            {props.row.auxiliary === 'creator' ? props.row.creator : props.row.version}
+                        </small>
                     </Show>
                 </div>
                 <InlineTags tags={props.row.tags} />

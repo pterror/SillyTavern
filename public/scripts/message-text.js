@@ -218,10 +218,10 @@ const isAppMessage = message => Boolean(message.is_system) && message.name === p
  * reader from the text as stored.
  * @param {Element} element the message's `.mes_text`
  * @param {ChatMessage} message
- * @param {{ streamedFrom?: number }} [options] streamedFrom: where the text a model is streaming into it starts, which
- *   is the model's
+ * @param {{ fade?: boolean, streamedFrom?: number }} [options] fade: the text is a reply being streamed, and what it
+ *   adds fades in; streamedFrom: where the text a model is streaming into it starts, which is the model's
  */
-export function showMessageText(element, message, { streamedFrom } = {}) {
+export function showMessageText(element, message, { fade = false, streamedFrom } = {}) {
     const text = String(message.mes ?? '');
     if (isAppMessage(message)) {
         stopText(element);
@@ -232,7 +232,7 @@ export function showMessageText(element, message, { streamedFrom } = {}) {
         return;
     }
     displayedMessages.set(element, message);
-    showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? macroAuthorshipOf(message) : streamedMacros(message, streamedFrom)));
+    showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? macroAuthorshipOf(message) : streamedMacros(message, streamedFrom)), { fade });
 }
 
 /** @type {WeakMap<Element, { redraw: () => void }>} the editor open on a message's text or reasoning element */
@@ -269,10 +269,11 @@ export function redrawMessageText(element, message) {
  * @param {Element} element the message's `.mes_reasoning`
  * @param {ChatMessage} message
  * @param {string} reasoning
+ * @param {{ fade?: boolean }} [options] fade: the reasoning is being streamed
  */
-export function showReasoningText(element, message, reasoning) {
+export function showReasoningText(element, message, reasoning, { fade = false } = {}) {
     openEditors.get(element)?.redraw();
-    showText(element, reasoning, chatSetup(speakerOf(message), 'reasoning', messageMacroValues(message), null, MODEL_TEXT));
+    showText(element, reasoning, chatSetup(speakerOf(message), 'reasoning', messageMacroValues(message), null, MODEL_TEXT), { fade });
 }
 
 /**

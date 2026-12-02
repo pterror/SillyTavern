@@ -1367,5 +1367,16 @@
     "openrouter_interleaved_thinking_hint": "會在工具呼叫請求中附帶先前助理回合的推理，以維持交錯思維的上下文。",
     "SillyTavern Logo": "SillyTavern 標誌",
     "Initializing…": "正在初始化…",
-    "Bulk Delete": "批次刪除"
+    "Bulk Delete": "批次刪除",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "始終顯示聊天訊息的訊息動作上下文項目的完整列表，而不是將它們隱藏在「⋯」後面。",
+    "Auto-Expand Message Actions": "展開訊息快速編輯選單",
+    "Char List Subheader": "角色列表子標題",
+    "Character Version": "角色版本",
+    "Click the message text in the chat log to edit it.": "點選對話訊息文字後即可編輯內容。",
+    "Click to Edit": "點選以編輯聊天訊息",
+    "Compact Input Area (Mobile)": "緊湊的聊天訊息輸入欄（行動版）",
+    "Created by": "創作者",
+    "Experimental feature. May not work for all backends.": "實驗性功能。可能不適用於所有後端",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "如果在進階角色定義中設定，這個欄位將顯示在角色清單中。",
+    "Single-row message input area. Mobile only, no effect on PC": "將聊天訊息輸入欄預設為單行顯示。僅適用於行動版，電腦版無效。"
 }

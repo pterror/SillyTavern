@@ -80,6 +80,7 @@ import {
     autoContinueSettings,
     mediaAutoplay,
     mediaVolume,
+    streamFadesIn,
     streamingFps,
     continuesOnSend,
     autoSavesEdits,
@@ -1332,6 +1333,7 @@ async function firstLoadInit() {
     await initLocales();
     initChatUtilities();
     initCharacterFieldEditor({
+        power_user,
         macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterAvatar() }),
         notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, displayedIn),
         autoSavesEdits,
@@ -1370,6 +1372,7 @@ async function firstLoadInit() {
         t,
     });
     initTextBoxes({
+        power_user,
         macroScope: openChatMacroScope,
         macroPerson: macroName => macroPerson(macroName, {}),
         t,
@@ -3608,7 +3611,7 @@ export class StreamingProcessor {
             processedText = chat[messageId].mes;
 
             if (this.messageTextDom instanceof HTMLElement) {
-                showMessageText(this.messageTextDom, chat[messageId], { streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
+                showMessageText(this.messageTextDom, chat[messageId], { fade: streamFadesIn(), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
             }
 
             const timePassed = formatGenerationTimer(this.timeStarted, currentTime, 0, this.reasoningHandler.getDuration(), this.timeToFirstToken);
@@ -10126,6 +10129,8 @@ jQuery(async function () {
     });
 
     $(document).on('click', function (e) {
+        if (power_user.expand_message_actions) return;
+
         // Check if the click was outside the relevant elements
         if (!$(e.target).closest('.extraMesButtons, .extraMesButtonsHint').length) {
             const $visibleButtons = $('.extraMesButtons.visible');

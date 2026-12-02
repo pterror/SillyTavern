@@ -868,5 +868,14 @@
     "openrouter_interleaved_thinking_hint": "Verstuurt redenering uit eerdere assistentbeurten met tool-aanvragen om de context van verweven redenering te behouden.",
     "SillyTavern Logo": "SillyTavern-logo",
     "Initializing…": "Initialiseren…",
-    "Bulk Delete": "Bulkverwijdering"
+    "Bulk Delete": "Bulkverwijdering",
+    "Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'": "Toon altijd de volledige lijst met berichtacties voor chatberichten, in plaats van ze te verbergen achter '...' ",
+    "Auto-Expand Message Actions": "Automatisch uitbreiden van berichtacties",
+    "Char List Subheader": "Subkop van Char-lijst",
+    "Character Version": "Karakterversie",
+    "Compact Input Area (Mobile)": "Compacte invoergebied (Mobiel)",
+    "Created by": "Gemaakt door",
+    "Experimental feature. May not work for all backends.": "Experimentele functie. Werkt mogelijk niet voor alle backends.",
+    "If set in the advanced character definitions, this field will be displayed in the characters list.": "Als dit is ingesteld in de geavanceerde karakterdefinities, wordt dit veld weergegeven in de lijst met personages.",
+    "Single-row message input area. Mobile only, no effect on PC": "Enkele rij bericht invoergebied. Alleen mobiel, geen effect op pc"
 }
