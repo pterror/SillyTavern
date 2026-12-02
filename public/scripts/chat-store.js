@@ -311,15 +311,56 @@ export function takePushedMessageCounts(pushed) {
     claimPushedCounts();
 }
 
+/**
+ * @param {Record<string, any>} extra
+ * @param {unknown} text
+ * @param {{ count: number, hash: number, key?: string } | undefined} counted
+ * @returns {boolean} whether `counted` is the count `extra` waits for: of this text, by the tokenizer it waits on
+ */
+function _isCountWaitedFor(extra, text, counted) {
+    const waiting = extra.token_count_waiting;
+    return counted !== undefined && (waiting === true || (typeof waiting === 'string' && waiting === counted.key)) && counted.hash === tokenCountTextHash(extra, text);
+}
+
 export function claimPushedCounts() {
     if (!_unclaimedCounts.size) return;
     _changeCounts((nodeId, extra, text) => {
         const push = typeof nodeId === 'string' ? _unclaimedCounts.get(nodeId) : undefined;
-        const waiting = extra.token_count_waiting;
-        if (!push || (waiting !== true && waiting !== push.key) || push.hash !== tokenCountTextHash(extra, text)) return null;
+        if (!push || !_isCountWaitedFor(extra, text, push)) return null;
         _unclaimedCounts.delete(push.node_id);
         return _withTokenCount(extra, push);
     });
+}
+
+/**
+ * A message the server sent, to replace the page's copy `held`, with the count it waits for when that count came
+ * before it: held by `held`, or pushed and not yet claimed. Only a count of the same node, text and tokenizer is taken.
+ * @param {Record<string, any>} sent
+ * @param {Record<string, any> | undefined} held
+ * @returns {Record<string, any>}
+ */
+function _withArrivedCount(sent, held) {
+    const extra = sent.extra ?? {};
+    if (typeof sent.node_id !== 'string' || !extra.token_count_waiting) return sent;
+    const heldExtra = held?.node_id === sent.node_id ? held.extra : undefined;
+    const heldCount = typeof heldExtra?.token_count === 'number'
+        ? { count: heldExtra.token_count, hash: heldExtra.token_count_hash, ...(typeof heldExtra.token_count_key === 'string' ? { key: heldExtra.token_count_key } : {}) }
+        : undefined;
+    const pushed = _unclaimedCounts.get(sent.node_id);
+    const counted = [heldCount, pushed].find(c => _isCountWaitedFor(extra, sent.mes, c));
+    if (counted === undefined) return sent;
+    if (counted === pushed) _unclaimedCounts.delete(sent.node_id);
+    return { ...sent, extra: _withTokenCount(extra, counted) };
+}
+
+/**
+ * @param {Record<string, any>[]} messages the server sent, to replace those the page shows from `from` down
+ * @param {number} from
+ * @returns {Record<string, any>[]} them with the counts that came before them (`_withArrivedCount`)
+ */
+function _withArrivedCounts(messages, from) {
+    const held = new Map(chat.slice(from).map(m => [m.node_id, m]));
+    return messages.map(m => _withArrivedCount(m, held.get(m.node_id)));
 }
 
 /**
@@ -517,8 +558,9 @@ function _firstMessageSaved(mesId, came) {
  * @param {Record<string, any>[]} messages
  */
 export function showLineFrom(mesId, messages) {
+    const counted = _withArrivedCounts(messages, mesId);
     forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
-    const shown = /** @type {ChatMessage[]} */ (messages.map(takeSiblingPlace));
+    const shown = /** @type {ChatMessage[]} */ (counted.map(takeSiblingPlace));
     chat.splice(mesId, chat.length - mesId, ...shown);
     for (const message of chat.slice(mesId)) {
         if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
@@ -565,9 +607,11 @@ export function showLine(messages) {
     while (from < messages.length && from < chat.length && messages[from] === chat[from]) from++;
     if (from === messages.length && from === chat.length) return;
     const drawn = drawnLine();
+    const sent = messages.slice(from).filter(m => 'sibling_index' in m);
+    const counted = _withArrivedCounts(sent, from);
+    const taken = new Map(sent.map((m, i) => [m, takeSiblingPlace(counted[i])]));
     forgetStored(chat.slice(from).map(m => m.node_id).filter(isStoredNodeId));
-    const sent = new Set(messages.slice(from).filter(m => 'sibling_index' in m));
-    const next = /** @type {ChatMessage[]} */ (messages.slice(from).map(m => (sent.has(m) ? takeSiblingPlace(m) : m)));
+    const next = /** @type {ChatMessage[]} */ (messages.slice(from).map(m => taken.get(m) ?? m));
     chat.splice(from, chat.length - from, ...next);
     for (const message of next) {
         if (isStoredNodeId(message.node_id) && !messages.includes(message)) markStoredAs(message.node_id, message);
