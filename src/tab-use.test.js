@@ -6,7 +6,8 @@ import path from 'node:path';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TYPE } from './library-codes.js';
 import { LAST_USED, flushTabUse, lastUsedTab, useTab } from './tab-use.js';
-import { noteTabUse } from './request-session.js';
+import express from 'express';
+import { router as tabUseRouter } from './endpoints/tab-use.js';
 
 const stores = await import('./user-stores.js');
 const { loadEngine } = await import('../engine/load.js');
@@ -77,26 +78,36 @@ test('the tab used last outlasts its store closing, as a server stopping closes 
 });
 
 /**
- * @param {Record<string, string>} headers
+ * Reports the use of `session`'s tab, as a page does.
  * @param {{ root: string }} directories
+ * @param {string | null} session
  */
-async function sent(headers, directories) {
-    const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
-    const request = /** @type {any} */ ({ get: (/** @type {string} */ name) => lower[name.toLowerCase()], user: { directories, profile: { handle: user } } });
-    let passed = false;
-    await noteTabUse(request, /** @type {any} */ ({}), () => passed = true);
-    assert.ok(passed);
+async function reported(directories, session) {
+    const app = express();
+    app.use((request, _response, next) => {
+        /** @type {any} */ (request).user = { directories, profile: { handle: user } };
+        next();
+    });
+    app.use('/api/tab', tabUseRouter);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    try {
+        const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+        const response = await fetch(`http://127.0.0.1:${port}/api/tab/used`, { method: 'POST', headers: session === null ? {} : { 'X-ST-Session': session } });
+        return response.status;
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+    }
 }
 
-test('a request makes its tab the one used last only when sent on its user\'s behalf', async () => {
+test('a report of the user acting in a tab makes it the one used last', async () => {
     const directories = newDirectories();
     const { lib } = await stores.userStore(directories, user);
-    await sent({ 'X-ST-Session': A, 'X-ST-Tab-Use': '1' }, directories);
+    assert.equal(await reported(directories, A), 204);
     assert.equal(await lastUsedTab(lib), A);
-    await sent({ 'X-ST-Session': B }, directories);
-    await sent({ 'X-ST-Session': 'none', 'X-ST-Tab-Use': '1' }, directories);
-    await sent({ 'X-ST-Tab-Use': '1' }, directories);
-    assert.equal(await lastUsedTab(lib), A);
-    await sent({ 'X-ST-Session': B, 'X-ST-Tab-Use': '1' }, directories);
+    assert.equal(await reported(directories, B), 204);
+    assert.equal(await lastUsedTab(lib), B);
+    assert.equal(await reported(directories, 'none'), 400);
+    assert.equal(await reported(directories, null), 400);
     assert.equal(await lastUsedTab(lib), B);
 });
