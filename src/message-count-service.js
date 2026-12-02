@@ -15,7 +15,7 @@ export const MESSAGE_COUNTS_EVENT = 'message-counts';
 /**
  * @typedef {object} Counting
  * @property {string} key which tokenizer counts: its identity when it has one
- * @property {(text: string) => Promise<number | null>} stored
+ * @property {(text: string) => Promise<number | null>} known its count known without waiting, or null when it must be counted
  * @property {(text: string) => Promise<number | null>} count
  * @property {() => Promise<void>} write
  */
@@ -35,7 +35,7 @@ export function countingWith(counter, api, key, write) {
     const asMessage = (/** @type {string} */ text) => [{ content: text }];
     return {
         key,
-        stored: async text => (text.length === 0 ? 0 : api === 'openai' ? counter.storedChatMessage(asMessage(text)) : counter.storedText(text)),
+        known: async text => (text.length === 0 ? 0 : api === 'openai' ? counter.knownChatMessage(asMessage(text)) : counter.knownText(text)),
         count: async text => (text.length === 0 ? 0 : api === 'openai' ? counter.countChatMessage(asMessage(text)) : counter.countText(text)),
         write,
     };
@@ -152,12 +152,12 @@ function countLater(store, counting, items) {
  * @param {import('./user-stores.js').UserStore} store
  * @param {Counting} counting
  * @param {import('./message-counts.js').CountSources} sources
- * @param {{ pushStored?: boolean }} [options] pushStored: also push the stored counts, for an answer already sent
+ * @param {{ pushStored?: boolean }} [options] pushStored: also push the known counts, for an answer already sent
  * @returns {Promise<Record<string, CountRecord>>}
  */
 export async function countForPage(store, counting, sources, { pushStored = false } = {}) {
     const targets = targetsOf(sources);
-    const found = await Promise.all(targets.map(target => counting.stored(target.text).catch(() => null)));
+    const found = await Promise.all(targets.map(target => counting.known(target.text).catch(() => null)));
     /** @type {Record<string, CountRecord>} */
     const records = {};
     const misses = [];
@@ -207,8 +207,8 @@ async function countFor(directories, store, owner, sources, options) {
 }
 
 /**
- * Counts messages without waiting on a count: each gets its stored count, or `token_count_waiting` and its count is
- * pushed once made.
+ * Counts messages without waiting on a count: each gets its count known without waiting (`Counting.known`), or
+ * `token_count_waiting` and its count is pushed once made.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {Owner} owner

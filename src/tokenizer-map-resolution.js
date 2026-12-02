@@ -176,7 +176,7 @@ export function localResolution(local, localCopy) {
  * @returns {import('./tokenizer-resolve.js').ResolvedTokenizer}
  */
 export function estimateResolution(basis) {
-    return { kind: 'estimate', id: tokenizers.NONE, name: TOKENIZER_NAMES[tokenizers.NONE], basis, localCopy: null };
+    return { kind: 'estimate', id: tokenizers.NONE, name: TOKENIZER_NAMES[tokenizers.NONE], basis, localCopy: null, countedInPlace: true };
 }
 
 /**

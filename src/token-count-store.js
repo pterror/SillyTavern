@@ -110,8 +110,9 @@ async function readOrMiss(read) {
  * @property {(messages: object[]) => Promise<number>} countChatMessage
  * @property {(text: string) => Promise<ArrayLike<number> | null>} encodeText
  * @property {(text: string) => Promise<{ ids: ArrayLike<number> | null, chunks?: string[] | null }>} encodeTextWithChunks
- * @property {(text: string) => Promise<number | null>} storedText the stored count of a text, never counting it
- * @property {(messages: object[]) => Promise<number | null>} storedChatMessage the stored count of chat messages, never counting them
+ * @property {(text: string) => Promise<number | null>} knownText the count of a text known without waiting: its stored
+ *   count, or its count when the tokenizer is counted in place; null when only counting it would tell
+ * @property {(messages: object[]) => Promise<number | null>} knownChatMessage as `knownText`, for chat messages
  * @property {PendingTokenRows} pending
  */
 
@@ -149,17 +150,21 @@ export function createStoredCounter({
             ?? ((messages, tokenizerSlot) => countChatCompletionMessages(resolved, messages, encodeOptions.outcome, directories, tokenizerSlot)),
     };
 
-    if (identity === null || identity === undefined) {
+    if (resolved.countedInPlace || identity === null || identity === undefined) {
+        /** @type {(text: string) => Promise<number>} */
+        const countText = text => countWithTokenizer(resolved, text, encodeOptions);
+        /** @type {(messages: object[]) => Promise<number>} */
+        const countChatMessage = messages => (countMessages
+            ? countMessages(messages, {})
+            : countChatCompletionMessages(resolved, messages, encodeOptions.outcome, directories));
         return {
-            countText: text => countWithTokenizer(resolved, text, encodeOptions),
+            countText,
             countPromptText: text => countWithTokenizer(resolved, text, { ...encodeOptions, promptStart: true }),
             encodeText: text => (encode ? encode(text, {}) : encodeWithTokenizer(resolved, text, encodeOptions)),
-            countChatMessage: messages => (countMessages
-                ? countMessages(messages, {})
-                : countChatCompletionMessages(resolved, messages, encodeOptions.outcome, directories)),
+            countChatMessage,
             encodeTextWithChunks: text => encodeWithTokenizerAndChunks(resolved, text, encodeOptions),
-            storedText: async () => null,
-            storedChatMessage: async () => null,
+            knownText: resolved.countedInPlace ? countText : async () => null,
+            knownChatMessage: resolved.countedInPlace ? countChatMessage : async () => null,
             pending,
         };
     }
@@ -293,8 +298,8 @@ export function createStoredCounter({
         encodeText: text => stored(TOKEN_KEY_KINDS.IDS, text),
         encodeTextWithChunks: storedWithChunks,
         countChatMessage: messages => stored(TOKEN_KEY_KINDS.CC_MESSAGE, messages),
-        storedText: text => readStored(TOKEN_KEY_KINDS.TEXT, text),
-        storedChatMessage: messages => readStored(TOKEN_KEY_KINDS.CC_MESSAGE, messages),
+        knownText: text => readStored(TOKEN_KEY_KINDS.TEXT, text),
+        knownChatMessage: messages => readStored(TOKEN_KEY_KINDS.CC_MESSAGE, messages),
         pending,
     };
 }

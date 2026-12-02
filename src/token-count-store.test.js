@@ -20,6 +20,7 @@ const {
 const { tokenizers, tokenizerIdentity } = await import('./tokenizer-resolve.js');
 const { countChatCompletionMessages } = await import('./endpoints/tokenizers.js');
 const { TABLE } = await import('./token-cache-engine.js');
+const { estimateResolution } = await import('./tokenizer-map-resolution.js');
 const { convertedUser } = await import('../tests/converted-user.fixture.js');
 
 const user = await convertedUser('token-count-store-test-');
@@ -305,7 +306,7 @@ try {
         assert.deepEqual(noCopy.pending, { counts: [], ids: [] });
         assert.deepEqual(withCopy.pending, { counts: [], ids: [] });
 
-        const estimate = { kind: /** @type {const} */ ('estimate'), id: tokenizers.NONE, name: 'Estimate', basis: /** @type {const} */ ('unknown'), localCopy: null };
+        const estimate = estimateResolution('unknown');
         const estimated = createStoredCounter({ resolved: estimate, identity: 'given-anyway', directories: storedDirs });
         await estimated.countText(t4);
         await estimated.countChatMessage([{ role: 'user', content: t4 }]);

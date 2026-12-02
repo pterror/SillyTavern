@@ -305,6 +305,8 @@ const EXPLICIT_OPENAI_MODEL = 'gpt-3.5-turbo';
  * @property {'remote'|'local'|'unknown'|'none'|'fallback'|'failed'} basis
  * @property {LocalTokenizer|null} localCopy
  * @property {import('./custom-llamacpp.js').CustomLlamaCppEndpoint & { model: string }} [llamaCpp]
+ * @property {true} [countedInPlace] its counts are a pure, cheap function of the text: counted wherever a count is
+ *   answered, never stored, waited for or pushed
  */
 
 /**
