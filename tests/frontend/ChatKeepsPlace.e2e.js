@@ -78,7 +78,6 @@ test.describe('a chat not pinned to its end', () => {
         await page.setViewportSize({ width: 1280, height: 700 });
         await testSetup.awaitST({ page });
         await page.evaluate(async () => {
-            (await import('/scripts/view-state.js')).setViewState('power_user.auto_scroll_chat_to_bottom', false);
             // @ts-ignore
             await stTest.context().openCharacterChat('default_Seraphina.png');
         });

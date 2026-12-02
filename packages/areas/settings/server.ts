@@ -200,7 +200,6 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 source: textAt(settingsView.settings, 'oai_settings.chat_completion_source'),
                 textgen: textAt(settingsView.settings, 'textgenerationwebui_settings.type'),
             },
-            zen: valueAt(settingsView.settings, 'power_user.enableZenSliders') === true,
             samplerSelects: samplerSelectsOf(settingsView.settings),
         };
     };

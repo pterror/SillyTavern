@@ -33,7 +33,6 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
         counts: { user: 1, character: 3 },
         ranges: {},
         api: { main: 'openai', source: 'openai', textgen: '' },
-        zen: false,
         samplerSelects: {},
         ...over,
     };
@@ -256,17 +255,6 @@ test('shows text generation fields for their backends unless samplers decide', (
     setCurrent(textgen({ samplerSelects: { llamacpp: { manual: false, visible: ['top_a'] } } }));
     flushSync();
     expect(host.querySelector('#top_a_textgenerationwebui')).toBeNull();
-});
-
-test("shows a zen slider's value in its handle", () => {
-    const { host, setCurrent } = mount(textgen({ zen: true }), () => <TgSamplers />);
-    expect(host.querySelector('#temp_textgenerationwebui_zenslider .ui-slider-handle')?.textContent).toBe('0.70');
-    expect(host.querySelector('#min_p_textgenerationwebui_zenslider .ui-slider-handle')?.textContent).toBe('Off');
-    expect(host.querySelector<HTMLInputElement>('#temp_textgenerationwebui')?.value).toBe('0.7');
-    setCurrent(textgen({ zen: false }));
-    flushSync();
-    expect(host.querySelector('#temp_textgenerationwebui_zenslider')).toBeNull();
-    expect(host.querySelector('#temp_counter_textgenerationwebui')).not.toBeNull();
 });
 
 test('sends neutralize as one action', () => {

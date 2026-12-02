@@ -16,19 +16,9 @@
     "fast_ui_mode": false,
     "avatar_style": 1,
     "chat_display": 1,
-    "noShadows": false,
     "chat_width": 50,
-    "timer_enabled": true,
-    "timestamps_enabled": true,
-    "timestamp_model_icon": false,
-    "mesIDDisplay_enabled": true,
-    "hideChatAvatars_enabled": false,
-    "message_token_count_enabled": false,
     "expand_message_actions": false,
-    "enableZenSliders": false,
     "enableLabMode": false,
-    "hotswap_enabled": true,
     "custom_css": "",
-    "reduced_motion": false,
-    "compact_input_area": false
+    "reduced_motion": false
 }

@@ -11,7 +11,6 @@ let drawnEnd = 0;
 let seenTop = 0;
 /** Whether the chat had no box when its size was last seen */
 let boxless = false;
-let follows = () => true;
 
 /**
  * The topmost message in view and where its top edge is below the chat's top edge, taken when the chat last scrolled
@@ -66,7 +65,7 @@ function keepPlace(placeLost) {
     const height = chat.offsetHeight;
     const boxDelta = height - lastHeight;
     lastHeight = height;
-    if (pinned && follows()) {
+    if (pinned) {
         if (!atEnd()) scrollBy(endOf() - chat.scrollTop + THRESHOLD);
         return;
     }
@@ -98,7 +97,7 @@ const sizes = new ResizeObserver((entries) => {
     // A scroll made since the frame began, in an animation frame callback, has its event only in the next frame.
     if (!placeLost && chat.scrollTop !== seenTop) scrolled();
     keepPlace(placeLost);
-    pinned = (pinned && follows()) || atEnd();
+    pinned = pinned || atEnd();
     drawnEnd = endOf();
     seenTop = chat.scrollTop;
 });
@@ -106,15 +105,13 @@ const sizes = new ResizeObserver((entries) => {
 /**
  * Keeps the chat where it is read when its box or its content changes height. The chat is pinned while it is at its
  * end, whatever brought it there, including content too short to scroll; only a scroll that leaves the end unpins it.
- * While pinned and following its end, any change in height keeps it at its end. Otherwise a change in the box's own
- * height keeps what is at its bottom edge in place, and a change in its content's height keeps the top edge of the
- * topmost message in view where it is on screen. What is in view is taken again each time the chat scrolls.
+ * While pinned, any change in height keeps it at its end. Otherwise a change in the box's own height keeps what is at
+ * its bottom edge in place, and a change in its content's height keeps the top edge of the topmost message in view
+ * where it is on screen. What is in view is taken again each time the chat scrolls.
  * @param {HTMLElement} element the chat
- * @param {() => boolean} followsEnd whether a pinned chat follows its end now (the auto-scroll setting)
  */
-export function initChatPin(element, followsEnd) {
+export function initChatPin(element) {
     chat = element;
-    follows = followsEnd;
     lastHeight = chat.offsetHeight;
     pinned = atEnd();
     drawnEnd = endOf();

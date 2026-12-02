@@ -3,7 +3,6 @@ import { watchChatContent } from './chat-pin.js';
 
 import {
     saveSettingsDebounced,
-    scrollChatToBottom,
     reloadCurrentChat,
     substituteNames,
     getSelectionState,
@@ -30,7 +29,7 @@ import {
 } from './instruct-mode.js';
 
 import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
-import { recountVisibleMessages, tokenizers } from './tokenizers.js';
+import { tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { debounce, delay, download, getFileText, getSanitizedFilename, resetScrollHeight, sortMoments, timestampToMoment } from './utils.js';
@@ -56,7 +55,7 @@ import { DictEntityStore } from './entity-store.js';
 import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-colors.js';
 import { defaultStoryPrompts } from './story-prompts.js';
 import { THEME_FIELDS } from './theme-fields.js';
-import { SERVER_OWNED, attachActions, newUi, newUiStarted } from './new-ui-page.js';
+import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
 
@@ -71,9 +70,6 @@ const STREAM_FADE_IN = 'power_user.stream_fade_in';
 const SEND_ON_ENTER = 'power_user.send_on_enter';
 const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
-const GESTURES = 'power_user.gestures';
-const AUTO_SCROLL = 'power_user.auto_scroll_chat_to_bottom';
-const GROUP_CHAT_QUEUE = 'power_user.show_group_chat_queue';
 const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
 const PIN_STYLES = 'power_user.pin_styles';
 const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
@@ -82,11 +78,8 @@ const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
 const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
 const HOLD_SHOWS_KEYS = 'power_user.hotkey_overlay';
 const AUX_FIELD = 'power_user.aux_field';
-const SHOW_AVATAR_FILENAMES = 'power_user.show_card_avatar_urls';
 const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
-const QUICK_CONTINUE = 'power_user.quick_continue';
-const QUICK_IMPERSONATE = 'power_user.quick_impersonate';
 
 /** @type {(() => void)[]} shows each page setting bound to a control in it */
 const pageControls = [];
@@ -231,28 +224,18 @@ export const power_user = {
     drawer_bar_position: 'top',
     drawer_bar_position_mobile: 'top',
     forceMobileView: false,
-    noShadows: false,
     theme: 'Default (Dark) 1.7.1',
 
     request_token_probabilities: false,
     allow_name1_display: false,
     allow_name2_display: false,
-    hotswap_enabled: true,
-    timer_enabled: true,
-    timestamps_enabled: true,
-    timestamp_model_icon: false,
-    mesIDDisplay_enabled: false,
-    hideChatAvatars_enabled: false,
     max_context_unlocked: false,
-    message_token_count_enabled: false,
     expand_message_actions: false,
-    enableZenSliders: false,
     enableLabMode: false,
     advancedMode: false,
     prefer_character_prompt: true,
     prefer_character_jailbreak: true,
     trim_spaces: true,
-    world_import_dialog: true,
     /** The person's own bindings of the page's commands, by command id */
     keybindings: {},
     tag_import_setting: tag_import_setting.ASK,
@@ -332,14 +315,10 @@ export const power_user = {
     fuzzy_search: false,
     encode_tags: false,
     servers: [],
-    zoomed_avatar_magnification: false,
     show_tag_filters: false,
     reduced_motion: false,
-    compact_input_area: true,
     auto_connect: false,
-    auto_load_chat: false,
     forbid_linked_lorebooks: true,
-    click_to_edit: false,
     media_display: MEDIA_DISPLAY.LIST,
 };
 
@@ -547,41 +526,6 @@ export function collapseNewlines(x) {
     return x.replaceAll(/\n+/g, '\n');
 }
 
-function switchHotswap() {
-    $('body').toggleClass('no-hotswap', !power_user.hotswap_enabled);
-    $('#hotswapEnabled').prop('checked', power_user.hotswap_enabled);
-}
-
-function switchTimer() {
-    $('body').toggleClass('no-timer', !power_user.timer_enabled);
-    $('#messageTimerEnabled').prop('checked', power_user.timer_enabled);
-}
-
-function switchTimestamps() {
-    $('body').toggleClass('no-timestamps', !power_user.timestamps_enabled);
-    $('#messageTimestampsEnabled').prop('checked', power_user.timestamps_enabled);
-}
-
-function switchIcons() {
-    $('body').toggleClass('no-modelIcons', !power_user.timestamp_model_icon);
-    $('#messageModelIconEnabled').prop('checked', power_user.timestamp_model_icon);
-}
-
-function switchTokenCount() {
-    $('body').toggleClass('no-tokenCount', !power_user.message_token_count_enabled);
-    $('#messageTokensEnabled').prop('checked', power_user.message_token_count_enabled);
-}
-
-function switchMesIDDisplay() {
-    $('body').toggleClass('no-mesIDDisplay', !power_user.mesIDDisplay_enabled);
-    $('#mesIDDisplayEnabled').prop('checked', power_user.mesIDDisplay_enabled);
-}
-
-function switchHideChatAvatars() {
-    $('body').toggleClass('hideChatAvatars', power_user.hideChatAvatars_enabled);
-    $('#hideChatAvatarsEnabled').prop('checked', power_user.hideChatAvatars_enabled);
-}
-
 function switchAdvancedMode() {
     $('body').toggleClass('advancedMode', power_user.advancedMode);
     $('#advancedModeEnabled').prop('checked', power_user.advancedMode);
@@ -611,20 +555,9 @@ function switchReducedMotion() {
     $('body').toggleClass('reduced-motion', power_user.reduced_motion);
 }
 
-function switchCompactInputArea() {
-    $('#send_form').toggleClass('compact', power_user.compact_input_area);
-    $('#compact_input_area').prop('checked', power_user.compact_input_area);
-}
-
 var originalSliderValues = [];
 
 async function switchLabMode({ noReset = false } = {}) {
-    /*     if (power_user.enableZenSliders && power_user.enableLabMode) {
-            toastr.warning("Can't start Lab Mode while Zen Sliders are active")
-            return
-            //$("#enableZenSliders").trigger('click')
-        }
-     */
     await delay(100);
     $('body').toggleClass('enableLabMode', power_user.enableLabMode);
     $('#enableLabMode').prop('checked', power_user.enableLabMode);
@@ -663,370 +596,6 @@ async function switchLabMode({ noReset = false } = {}) {
     }
 }
 
-async function switchZenSliders() {
-    await delay(100);
-    $('body').toggleClass('enableZenSliders', power_user.enableZenSliders);
-    $('#enableZenSliders').prop('checked', power_user.enableZenSliders);
-
-    if (power_user.enableZenSliders) {
-        $('#clickSlidersTips').hide();
-        $('#pro-settings-block input[type=\'number\']').hide();
-        //hide number inputs that are not 'seed' inputs
-        $(`#textgenerationwebui_api-settings :input[type='number']:not([id^='seed']):not([id^='n_']),
-            #kobold_api-settings :input[type='number']:not([id^='seed'])`).not('[data-field] input').hide();
-        //hide original sliders
-        $(`#textgenerationwebui_api-settings input[type='range'],
-            #kobold_api-settings input[type='range'],
-            #pro-settings-block input[type='range']:not(#max_context)`).not('[data-field] input')
-            .hide()
-            .each(function () {
-                //make a zen slider for each original slider
-                CreateZenSliders($(this));
-            });
-        //this is for when zensliders is toggled after pageload
-        switchMaxContextSize();
-    } else {
-        $('#clickSlidersTips').show();
-        revertOriginalSliders();
-    }
-
-    function revertOriginalSliders() {
-        $('#pro-settings-block input[type=\'number\']').show();
-        $(`#textgenerationwebui_api-settings input[type='number'],
-            #kobold_api-settings input[type='number']`).not('[data-field] input').show();
-        $(`#textgenerationwebui_api-settings input[type='range'],
-            #kobold_api-settings input[type='range'],
-            #pro-settings-block input[type='range']`).not('[data-field] input').each(function () {
-            $(this).show();
-        });
-        $('div[id$="_zenslider"]').remove();
-    }
-}
-async function CreateZenSliders(elmnt) {
-    var originalSlider = elmnt;
-    var sliderID = originalSlider.attr('id');
-    var sliderMin = Number(originalSlider.attr('min'));
-    var sliderMax = Number(originalSlider.attr('max'));
-    var sliderValue = originalSlider.val();
-    var sliderRange = sliderMax - sliderMin;
-    var numSteps = 20;
-    var decimals = 2;
-    var offVal, allVal;
-    var stepScale;
-    var steps;
-    if (sliderID == 'amount_gen') {
-        decimals = 0;
-        steps = [16, 50, 100, 150, 200, 256, 300, 400, 512, 1024];
-        sliderMin = 0;
-        sliderMax = steps.length - 1;
-        stepScale = 1;
-        numSteps = 10;
-        sliderValue = steps.indexOf(Number(sliderValue));
-        if (sliderValue === -1) { sliderValue = 4; } // default to '200' if origSlider has value we can't use
-    }
-    if (sliderID == 'rep_pen_range_textgenerationwebui') {
-        if (power_user.max_context_unlocked) {
-            steps = [0, 256, 512, 768, 1024, 2048, 4096, 8192, 16355, 24576, 32768, 49152, 65536, -1];
-            numSteps = 13;
-            allVal = 13;
-        } else {
-            steps = [0, 256, 512, 768, 1024, 2048, 4096, 8192, -1];
-            numSteps = 8;
-            allVal = 8;
-        }
-        decimals = 0;
-        offVal = 0;
-        sliderMin = 0;
-        sliderMax = steps.length - 1;
-        stepScale = 1;
-        sliderValue = steps.indexOf(Number(sliderValue));
-        if (sliderValue === -1) { sliderValue = allVal; } // default to allValue if origSlider has value we can't use
-    }
-    //customize decimals
-    if (sliderID == 'max_context' ||
-        sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'num_beams_textgenerationwebui' ||
-        sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
-        sliderID == 'min_length_textgenerationwebui' ||
-        sliderID == 'top_k' ||
-        sliderID == 'mirostat_mode_kobold' ||
-        sliderID == 'rep_pen_range' ||
-        sliderID == 'dry_allowed_length_textgenerationwebui' ||
-        sliderID == 'rep_pen_decay_textgenerationwebui' ||
-        sliderID == 'dry_penalty_last_n_textgenerationwebui' ||
-        sliderID == 'max_tokens_second_textgenerationwebui') {
-        decimals = 0;
-    }
-    if (sliderID == 'min_temp_textgenerationwebui' ||
-        sliderID == 'max_temp_textgenerationwebui' ||
-        sliderID == 'smoothing_curve_textgenerationwebui' ||
-        sliderID == 'smoothing_factor_textgenerationwebui' ||
-        sliderID == 'dry_multiplier_textgenerationwebui' ||
-        sliderID == 'dry_base_textgenerationwebui') {
-        decimals = 2;
-    }
-    if (sliderID == 'eta_cutoff_textgenerationwebui' ||
-        sliderID == 'epsilon_cutoff_textgenerationwebui') {
-        numSteps = 50;
-        decimals = 1;
-    }
-    if (sliderID == 'nsigma') {
-        numSteps = 50;
-        decimals = 1;
-    }
-    //customize steps
-    if (sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_mode_kobold') {
-        numSteps = 2;
-    }
-    if (sliderID == 'encoder_rep_pen_textgenerationwebui') {
-        numSteps = 14;
-    }
-    if (sliderID == 'max_context') {
-        numSteps = 15;
-    }
-    if (sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'num_beams_textgenerationwebui' ||
-        sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
-        sliderID == 'epsilon_cutoff_textgenerationwebui' ||
-        sliderID == 'tfs_textgenerationwebui' ||
-        sliderID == 'min_p_textgenerationwebui' ||
-        sliderID == 'temp_textgenerationwebui' ||
-        sliderID == 'temp') {
-        numSteps = 20;
-    }
-    if (sliderID == 'mirostat_eta_textgenerationwebui' ||
-        sliderID == 'penalty_alpha_textgenerationwebui' ||
-        sliderID == 'length_penalty_textgenerationwebui' ||
-        sliderID == 'min_temp_textgenerationwebui' ||
-        sliderID == 'max_temp_textgenerationwebui') {
-        numSteps = 50;
-    }
-    //customize off values
-    if (sliderID == 'presence_pen_textgenerationwebui' ||
-        sliderID == 'freq_pen_textgenerationwebui' ||
-        sliderID == 'mirostat_mode_textgenerationwebui' ||
-        sliderID == 'mirostat_mode_kobold' ||
-        sliderID == 'mirostat_tau_textgenerationwebui' ||
-        sliderID == 'mirostat_tau_kobold' ||
-        sliderID == 'mirostat_eta_textgenerationwebui' ||
-        sliderID == 'mirostat_eta_kobold' ||
-        sliderID == 'min_p_textgenerationwebui' ||
-        sliderID == 'min_p' ||
-        sliderID == 'no_repeat_ngram_size_textgenerationwebui' ||
-        sliderID == 'penalty_alpha_textgenerationwebui' ||
-        sliderID == 'length_penalty_textgenerationwebui' ||
-        sliderID == 'epsilon_cutoff_textgenerationwebui' ||
-        sliderID == 'nsigma' ||
-        sliderID == 'rep_pen_range' ||
-        sliderID == 'eta_cutoff_textgenerationwebui' ||
-        sliderID == 'top_a_textgenerationwebui' ||
-        sliderID == 'top_a' ||
-        sliderID == 'top_k_textgenerationwebui' ||
-        sliderID == 'top_k' ||
-        sliderID == 'rep_pen_slope' ||
-        sliderID == 'smoothing_factor_textgenerationwebui' ||
-        sliderID == 'smoothing_curve_textgenerationwebui' ||
-        sliderID == 'skew_textgenerationwebui' ||
-        sliderID == 'dry_multiplier_textgenerationwebui' ||
-        sliderID == 'min_length_textgenerationwebui') {
-        offVal = 0;
-    }
-    if (sliderID == 'rep_pen_textgenerationwebui' ||
-        sliderID == 'rep_pen' ||
-        sliderID == 'tfs_textgenerationwebui' ||
-        sliderID == 'tfs' ||
-        sliderID == 'top_p_textgenerationwebui' ||
-        sliderID == 'top_p' ||
-        sliderID == 'typical_p_textgenerationwebui' ||
-        sliderID == 'typical_p' ||
-        sliderID == 'encoder_rep_pen_textgenerationwebui' ||
-        sliderID == 'temp_textgenerationwebui' ||
-        sliderID == 'temp' ||
-        sliderID == 'min_temp_textgenerationwebui' ||
-        sliderID == 'max_temp_textgenerationwebui' ||
-        sliderID == 'dynatemp_exponent_textgenerationwebui' ||
-        sliderID == 'guidance_scale_textgenerationwebui' ||
-        sliderID == 'rep_pen_slope_textgenerationwebui' ||
-        sliderID == 'guidance_scale') {
-        offVal = 1;
-    }
-    if (sliderID == 'guidance_scale_textgenerationwebui') {
-        numSteps = 78;
-    }
-    if (sliderID == 'top_k_textgenerationwebui') {
-        sliderMin = 0;
-    }
-    //customize amt gen steps
-    if (sliderID !== 'amount_gen' && sliderID !== 'rep_pen_range_textgenerationwebui') {
-        stepScale = sliderRange / numSteps;
-    }
-    var newSlider = $('<div>')
-        .attr('id', `${sliderID}_zenslider`)
-        .css('width', '100%')
-        .insertBefore(originalSlider);
-    newSlider.slider({
-        value: sliderValue,
-        step: stepScale,
-        min: sliderMin,
-        max: sliderMax,
-        create: async function () {
-            await delay(100);
-            var handle = $(this).find('.ui-slider-handle');
-            var handleText, stepNumber, leftMargin;
-
-            //handling creation of amt_gen
-            if (newSlider.attr('id') == 'amount_gen_zenslider') {
-                handleText = steps[sliderValue];
-                stepNumber = sliderValue;
-                leftMargin = ((stepNumber) / numSteps) * 50 * -1;
-                handle.text(handleText)
-                    .css('margin-left', `${leftMargin}px`);
-                //console.log(`${newSlider.attr('id')} initial value:${handleText}, stepNum:${stepNumber}, numSteps:${numSteps}, left-margin:${leftMargin}`)
-            } else if (newSlider.attr('id') == 'rep_pen_range_textgenerationwebui_zenslider') {
-                //handling creation of rep_pen_range for ooba
-                if ($('#rep_pen_range_textgenerationwebui_zensliders').length !== 0) {
-                    $('#rep_pen_range_textgenerationwebui_zensliders').remove();
-                }
-                handleText = steps[sliderValue];
-                stepNumber = sliderValue;
-                leftMargin = ((stepNumber) / numSteps) * 50 * -1;
-                if (sliderValue === offVal) {
-                    handleText = 'Off';
-                    handle.css('color', 'rgba(128,128,128,0.5)');
-                } else if (sliderValue === allVal) { handleText = 'All'; } else { handle.css('color', ''); }
-                handle.text(handleText)
-                    .css('margin-left', `${leftMargin}px`);
-                //console.log(sliderValue, handleText, offVal, allVal)
-                //console.log(`${newSlider.attr('id')} sliderValue = ${sliderValue}, handleText:${handleText}, stepNum:${stepNumber}, numSteps:${numSteps}, left-margin:${leftMargin}`)
-                originalSlider.val(steps[sliderValue]);
-            } else {
-                //create all other sliders
-                var numVal = Number(sliderValue).toFixed(decimals);
-                offVal = Number(offVal).toFixed(decimals);
-                if (numVal === offVal) {
-                    handle.text('Off').css('color', 'rgba(128,128,128,0.5)');
-                } else {
-                    handle.text(numVal).css('color', '');
-                }
-                stepNumber = ((sliderValue - sliderMin) / stepScale);
-                leftMargin = (stepNumber / numSteps) * 50 * -1;
-                originalSlider.val(numVal)
-                    .data('newSlider', newSlider);
-                //console.log(`${newSlider.attr('id')} sliderValue = ${sliderValue}, handleText:${handleText, numVal}, stepNum:${stepNumber}, numSteps:${numSteps}, left-margin:${leftMargin}`)
-                var isManualInput = false;
-                var valueBeforeManualInput;
-                handle.css('margin-left', `${leftMargin}px`)
-
-                    .attr('contenteditable', 'true')
-                    //these sliders need listeners for manual inputs
-                    .on('click', function () {
-                        //this just selects all the text in the handle so user can overwrite easily
-                        //needed because JQUery UI uses left/right arrow keys as well as home/end to move the slider..
-                        valueBeforeManualInput = newSlider.val();
-                        let handleElement = handle.get(0);
-                        let range = document.createRange();
-                        range.selectNodeContents(handleElement);
-                        let selection = window.getSelection();
-                        selection.removeAllRanges();
-                        selection.addRange(range);
-                    })
-                    .on('input', function () {
-                        valueBeforeManualInput = numVal;
-                        isManualInput = true;
-                    })
-                    //trigger slider changes when user clicks away
-                    .on('mouseup blur', function () {
-                        let manualInput = parseFloat(parseFloat(handle.text()).toFixed(decimals));
-                        if (isManualInput) {
-                            //disallow manual inputs outside acceptable range
-                            if (manualInput >= sliderMin && manualInput <= sliderMax) {
-                                //if value is ok, assign to slider and update handle text and position
-                                newSlider.val(manualInput);
-                                handleSlideEvent.call(newSlider, null, { value: manualInput }, 'manual');
-                                valueBeforeManualInput = manualInput;
-                            } else {
-                                //if value not ok, warn and reset to last known valid value
-                                toastr.warning(`Invalid value. Must be between ${sliderMin} and ${sliderMax}`);
-                                newSlider.val(valueBeforeManualInput);
-                                handle.text(valueBeforeManualInput);
-                                handleSlideEvent.call(newSlider, null, { value: parseFloat(valueBeforeManualInput) }, 'manual');
-                            }
-                        }
-                        isManualInput = false;
-                    });
-                attachActions(handle.get(0), {
-                    confirm: () => {
-                        valueBeforeManualInput = numVal;
-                        isManualInput = true;
-                        handle.trigger('blur');
-                    },
-                });
-            }
-            //zenSlider creation done, hide the original
-            originalSlider.hide();
-        },
-        slide: handleSlideEvent,
-    });
-
-    function handleSlideEvent(event, ui, type) {
-        var handle = $(this).find('.ui-slider-handle');
-        var numVal = parseFloat(Number(ui.value).toFixed(decimals));
-        offVal = parseFloat(Number(offVal).toFixed(decimals));
-        allVal = parseFloat(Number(allVal).toFixed(decimals));
-        if (numVal > sliderMax) { numVal = sliderMax; }
-        if (numVal < sliderMin) { numVal = sliderMin; }
-        var stepNumber = parseFloat(((ui.value - sliderMin) / stepScale).toFixed(0));
-        var handleText = (ui.value);
-        var leftMargin = (stepNumber / numSteps) * 50 * -1;
-        var perStepPercent = 1 / numSteps; //how far in % each step should be on the slider
-        var leftPos = newSlider.width() * (stepNumber * perStepPercent); //how big of a left margin to give the slider for manual inputs
-        /*         console.log(`
-                numVal: ${numVal},
-                sliderMax: ${sliderMax}
-                sliderMin: ${sliderMin}
-                sliderValRange: ${sliderValRange}
-                stepScale: ${stepScale}
-                Step: ${stepNumber} of ${numSteps}
-                offVal: ${offVal}
-                allVal = ${allVal}
-                initial value: ${handleText}
-                left-margin: ${leftMargin}
-                width: ${newSlider.width()}
-                percent of max: ${percentOfMax}
-                left: ${leftPos}`) */
-        if (newSlider.attr('id') == 'amount_gen_zenslider') {
-            //special handling for response length slider, pulls text aliases for step values from an array
-            handleText = steps[stepNumber];
-            handle.text(handleText);
-            newSlider.val(stepNumber);
-            numVal = steps[stepNumber];
-        } else if (newSlider.attr('id') == 'rep_pen_range_textgenerationwebui_zenslider') {
-            //special handling for TextCompletion rep pen range slider, pulls text aliases for step values from an array
-            handleText = steps[stepNumber];
-            handle.text(handleText);
-            newSlider.val(stepNumber);
-            if (numVal === offVal) { handle.text('Off').css('color', 'rgba(128,128,128,0.5)'); } else if (numVal === allVal) { handle.text('All'); } else { handle.css('color', ''); }
-            numVal = steps[stepNumber];
-        } else {
-            //everything else uses the flat slider value
-            //also note: the above sliders are not custom inputtable due to the array aliasing
-            //show 'off' if disabled value is set
-            if (numVal === offVal) { handle.text('Off').css('color', 'rgba(128,128,128,0.5)'); } else { handle.text(ui.value.toFixed(decimals)).css('color', ''); }
-            newSlider.val(handleText);
-        }
-        //for manually typed-in values we must adjust left position because JQUI doesn't do it for us
-        handle.css('left', leftPos);
-        //adjust a negative left margin to avoid overflowing right side of slider body
-        handle.css('margin-left', `${leftMargin}px`);
-        originalSlider.val(numVal);
-        originalSlider.trigger('input');
-        originalSlider.trigger('change');
-    }
-}
 function switchUiMode() {
     $('body').toggleClass('no-blur', power_user.fast_ui_mode);
     $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
@@ -1097,19 +666,6 @@ function switchSpoilerMode() {
         $('#descriptionTabButton').show();
         $('#firstMessageTabButton').show();
     }
-}
-
-function applyNoShadows() {
-    $('body').toggleClass('noShadows', power_user.noShadows);
-    $('#noShadowsmode').prop('checked', power_user.noShadows);
-    if (power_user.noShadows) {
-        $('#shadow-width-block').css('opacity', '0.2');
-        $('#shadow_width').prop('disabled', true);
-    } else {
-        $('#shadow-width-block').css('opacity', '1');
-        $('#shadow_width').prop('disabled', false);
-    }
-    scrollChatToBottom();
 }
 
 function applyAvatarStyle() {
@@ -1410,12 +966,6 @@ function applyTheme(name) {
             },
         },
         {
-            key: 'noShadows',
-            action: () => {
-                applyNoShadows();
-            },
-        },
-        {
             key: 'chat_width',
             action: () => {
                 // If chat width is not set, set it to 50
@@ -1435,49 +985,7 @@ function applyTheme(name) {
             },
         },
         {
-            key: 'timer_enabled',
-            action: () => {
-                switchTimer();
-            },
-        },
-        {
-            key: 'timestamps_enabled',
-            action: () => {
-                switchTimestamps();
-            },
-        },
-        {
-            key: 'timestamp_model_icon',
-            action: () => {
-                switchIcons();
-            },
-        },
-        {
-            key: 'message_token_count_enabled',
-            action: () => {
-                switchTokenCount();
-            },
-        },
-        {
-            key: 'mesIDDisplay_enabled',
-            action: () => {
-                switchMesIDDisplay();
-            },
-        },
-        {
-            key: 'hideChatAvatars_enabled',
-            action: () => {
-                switchHideChatAvatars();
-            },
-        },
-        {
             key: 'expand_message_actions',
-            action: () => {
-                switchMessageActions();
-            },
-        },
-        {
-            key: 'enableZenSliders',
             action: () => {
                 switchMessageActions();
             },
@@ -1489,36 +997,10 @@ function applyTheme(name) {
             },
         },
         {
-            key: 'hotswap_enabled',
-            action: () => {
-                switchHotswap();
-            },
-        },
-        {
-            key: 'zoomed_avatar_magnification',
-            action: () => {
-                $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
-                printCharactersDebounced();
-            },
-        },
-        {
             key: 'reduced_motion',
             action: () => {
                 $('#reduced_motion').prop('checked', power_user.reduced_motion);
                 switchReducedMotion();
-            },
-        },
-        {
-            key: 'compact_input_area',
-            action: () => {
-                $('#compact_input_area').prop('checked', power_user.compact_input_area);
-                switchCompactInputArea();
-            },
-        },
-        {
-            key: 'click_to_edit',
-            action: () => {
-                $('#click_to_edit').prop('checked', power_user.click_to_edit);
             },
         },
         {
@@ -1577,14 +1059,6 @@ export function applyPowerUserSettings() {
     applyBlurStrength();
     applyShadowWidth();
     applyCustomCSS();
-    applyNoShadows();
-    switchHotswap();
-    switchTimer();
-    switchTimestamps();
-    switchIcons();
-    switchMesIDDisplay();
-    switchHideChatAvatars();
-    switchTokenCount();
     switchMessageActions();
     switchAdvancedMode();
 }
@@ -1646,10 +1120,6 @@ function getExampleMessagesBehavior() {
 export async function loadPowerUserSettings(settings, data) {
     // Load from settings.json
     if (settings.power_user !== undefined) {
-        // Migrate old preference to a new setting
-        if (settings.power_user.click_to_edit === undefined && settings.power_user.chat_display === chat_styles.DOCUMENT) {
-            settings.power_user.click_to_edit = true;
-        }
         if (Object.hasOwn(settings.power_user, 'auto_sort_tags') && !Object.hasOwn(settings.power_user, 'tag_sort_mode')) {
             settings.power_user.tag_sort_mode = settings.power_user.auto_sort_tags ? tag_sort_mode.ALPHABETICAL : tag_sort_mode.MANUAL;
             delete settings.power_user.auto_sort_tags;
@@ -1708,9 +1178,7 @@ export async function loadPowerUserSettings(settings, data) {
     power_user.chat_template_hash = '';
 
     $('#single_line').prop('checked', power_user.single_line);
-    $('#world_import_dialog').prop('checked', power_user.world_import_dialog);
     $('#trim_spaces').prop('checked', power_user.trim_spaces);
-    showQuickButtons();
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
@@ -1726,7 +1194,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
 
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
-    $('#zoomed_avatar_magnification').prop('checked', power_user.zoomed_avatar_magnification);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
     $('#spoiler_free_mode').prop('checked', power_user.spoiler_free_mode);
@@ -1737,7 +1204,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
     $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
     $('#forceMobileView').prop('checked', power_user.forceMobileView);
-    $('#noShadowsmode').prop('checked', power_user.noShadows);
     $('#start_reply_with').text(power_user.user_prompt_bias);
     showAutoContinue();
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
@@ -1746,16 +1212,9 @@ export async function loadPowerUserSettings(settings, data) {
     $('#allow_name1_display').prop('checked', power_user.allow_name1_display);
     $('#allow_name2_display').prop('checked', power_user.allow_name2_display);
     //$("#removeXML").prop("checked", power_user.removeXML);
-    $('#hotswapEnabled').prop('checked', power_user.hotswap_enabled);
-    $('#messageTimerEnabled').prop('checked', power_user.timer_enabled);
-    $('#messageTimestampsEnabled').prop('checked', power_user.timestamps_enabled);
-    $('#messageModelIconEnabled').prop('checked', power_user.timestamp_model_icon);
-    $('#mesIDDisplayEnabled').prop('checked', power_user.mesIDDisplay_enabled);
-    $('#hideChatAvatarsEnabled').prop('checked', power_user.hideChatAvatars_enabled);
     $('#advancedModeEnabled').prop('checked', power_user.advancedMode);
     $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
-    $('#enableZenSliders').prop('checked', power_user.enableZenSliders).trigger('input');
     $('#enableLabMode').prop('checked', power_user.enableLabMode).trigger('input', { fromInit: true });
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
     $(`#chat_display option[value=${power_user.chat_display}]`).prop('selected', true).trigger('change');
@@ -1785,10 +1244,8 @@ export async function loadPowerUserSettings(settings, data) {
     }
     $('#reduced_motion').prop('checked', power_user.reduced_motion);
     $('#auto-connect-checkbox').prop('checked', power_user.auto_connect);
-    $('#auto-load-chat-checkbox').prop('checked', power_user.auto_load_chat);
     $('#forbid_external_media').prop('checked', externalMediaForbidden());
     $('#forbid_linked_lorebooks').prop('checked', power_user.forbid_linked_lorebooks);
-    $('#click_to_edit').prop('checked', power_user.click_to_edit);
     $('#media_display').val(power_user.media_display);
     showImageOverswipe();
 
@@ -1804,7 +1261,6 @@ export async function loadPowerUserSettings(settings, data) {
     refreshCharacterSearchControls();
     updateRandomSortRerollVisibility();
     switchReducedMotion();
-    switchCompactInputArea();
     await loadInstructMode(data);
     await loadContextSettings();
     await loadSystemPrompts(data);
@@ -2454,11 +1910,6 @@ export function auxiliaryField() {
     return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
 }
 
-/** @returns {boolean} whether the character list shows each card's file name */
-export function showsAvatarFilenames() {
-    return pageBoolean(SHOW_AVATAR_FILENAMES, false);
-}
-
 /** @returns {string[]} the commands put on a text editor's toolbar, in order; with none it holds every formatting command */
 export function editorToolbar() {
     const buttons = viewState(EDITOR_TOOLBAR, []);
@@ -2494,21 +1945,6 @@ export function alwaysAllowsCardStyles() {
     return pageBoolean(ALWAYS_ALLOW_CARD_CSS, false);
 }
 
-/** @returns {boolean} whether a group chat shows who speaks next */
-export function showsGroupChatQueue() {
-    return pageBoolean(GROUP_CHAT_QUEUE, false);
-}
-
-/** @returns {boolean} whether the chat scrolls to its end as messages arrive */
-export function autoScrollsChat() {
-    return pageBoolean(AUTO_SCROLL, true);
-}
-
-/** @returns {boolean} whether swiping on the chat swipes its last message */
-export function swipeGestures() {
-    return pageBoolean(GESTURES, true);
-}
-
 /** @returns {boolean} whether deleting a message or a swipe asks first */
 export function confirmsDelete() {
     return pageBoolean(CONFIRM_DELETE, true);
@@ -2526,17 +1962,6 @@ function showSendOnEnter() {
 /** @returns {boolean} whether sending with an empty box continues the last reply */
 export function continuesOnSend() {
     return pageBoolean(CONTINUE_ON_SEND, false);
-}
-
-function showQuickButtons() {
-    const quickContinue = pageBoolean(QUICK_CONTINUE, false);
-    const quickImpersonate = pageBoolean(QUICK_IMPERSONATE, false);
-    $('#quick_continue').prop('checked', quickContinue);
-    $('#quick_impersonate').prop('checked', quickImpersonate);
-    $('#mes_continue').css('display', quickContinue ? '' : 'none');
-    $('#option_continue').css('display', quickContinue ? 'none' : '');
-    $('#mes_impersonate').css('display', quickImpersonate ? '' : 'none');
-    $('#option_impersonate').css('display', quickImpersonate ? 'none' : '');
 }
 
 /** @returns {number} how many times a second a streamed reply is drawn */
@@ -2882,12 +2307,6 @@ jQuery(() => {
         applyCustomCSS();
     });
 
-    $('#noShadowsmode').on('change', function () {
-        power_user.noShadows = $(this).prop('checked');
-        applyNoShadows();
-        saveSettingsDebounced('power_user.noShadows');
-    });
-
     $('#avatar_style').on('change', function () {
         const value = $(this).find(':selected').val();
         power_user.avatar_style = Number(value);
@@ -2996,10 +2415,6 @@ jQuery(() => {
     $('#ui-preset-update-button').on('click', () => updateTheme());
     $('#ui-preset-delete-button').on('click', () => deleteTheme());
 
-    bindPageControl(SHOW_AVATAR_FILENAMES, '#show_card_avatar_urls', false);
-    $('#show_card_avatar_urls').on('input', () => printCharactersDebounced());
-    watchViewState(SHOW_AVATAR_FILENAMES, () => printCharactersDebounced());
-
     $('#play_message_sound').on('input', function () {
         setViewState(MESSAGE_SOUND, !!$(this).prop('checked'));
     });
@@ -3025,8 +2440,6 @@ jQuery(() => {
     bindPageControl(AUTO_SAVE_EDITS, '#auto_save_msg_edits', false);
 
     updateRandomSortRerollVisibility();
-
-    bindPageControl(GESTURES, '#gestures-checkbox', true, { event: 'change' });
 
     $('#auto_swipe').on('input', function () {
         setViewState(AUTO_SWIPE, !!$(this).prop('checked'));
@@ -3058,10 +2471,6 @@ jQuery(() => {
         power_user.request_token_probabilities = !!$(this).prop('checked');
         saveSettingsDebounced('power_user.request_token_probabilities');
     });
-
-    bindPageControl(GROUP_CHAT_QUEUE, '#show_group_chat_queue', false);
-
-    bindPageControl(AUTO_SCROLL, '#auto_scroll_chat_to_bottom', true);
 
     $('#tokenizer').on('change', function () {
         const value = $(this).find(':selected').val();
@@ -3100,35 +2509,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.token_padding');
     });
 
-    $('#messageTimerEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.timer_enabled = value;
-        switchTimer();
-        saveSettingsDebounced('power_user.timer_enabled');
-    });
-
-    $('#messageTimestampsEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.timestamps_enabled = value;
-        switchTimestamps();
-        saveSettingsDebounced('power_user.timestamps_enabled');
-    });
-
-    $('#messageModelIconEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.timestamp_model_icon = value;
-        switchIcons();
-        saveSettingsDebounced('power_user.timestamp_model_icon');
-    });
-
-    $('#messageTokensEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.message_token_count_enabled = value;
-        switchTokenCount();
-        saveSettingsDebounced('power_user.message_token_count_enabled');
-        if (value) void recountVisibleMessages();
-    });
-
     $('#expandMessageActions').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.expand_message_actions = value;
@@ -3136,31 +2516,8 @@ jQuery(() => {
         saveSettingsDebounced('power_user.expand_message_actions');
     });
 
-    $('#enableZenSliders').on('input', function () {
-        const value = !!$(this).prop('checked');
-        if (power_user.enableLabMode === true && value === true) {
-            //disallow zenSliders while Lab Mode is active
-            toastr.warning('Disable Mad Lab Mode before enabling Zen Sliders');
-            $(this).prop('checked', false).trigger('input');
-            return;
-        }
-        const changed = power_user.enableZenSliders !== value;
-        power_user.enableZenSliders = value;
-        switchZenSliders();
-        if (changed) {
-            saveSettingsDebounced('power_user.enableZenSliders');
-        }
-    });
-
     $('#enableLabMode').on('input', function (event, { fromInit = false } = {}) {
         const value = !!$(this).prop('checked');
-        if (power_user.enableZenSliders === true && value === true) {
-            //disallow Lab Mode if ZenSliders are active
-            toastr.warning('Disable Zen Sliders before enabling Mad Lab Mode');
-            $(this).prop('checked', false).trigger('input');
-            return;
-        }
-
         const changed = power_user.enableLabMode !== value;
         power_user.enableLabMode = value;
         switchLabMode({ noReset: fromInit });
@@ -3169,32 +2526,11 @@ jQuery(() => {
         }
     });
 
-    $('#mesIDDisplayEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.mesIDDisplay_enabled = value;
-        switchMesIDDisplay();
-        saveSettingsDebounced('power_user.mesIDDisplay_enabled');
-    });
-
-    $('#hideChatAvatarsEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.hideChatAvatars_enabled = value;
-        switchHideChatAvatars();
-        saveSettingsDebounced('power_user.hideChatAvatars_enabled');
-    });
-
     $('#advancedModeEnabled').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.advancedMode = value;
         switchAdvancedMode();
         saveSettingsDebounced('power_user.advancedMode');
-    });
-
-    $('#hotswapEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.hotswap_enabled = value;
-        switchHotswap();
-        saveSettingsDebounced('power_user.hotswap_enabled');
     });
 
     $('#prefer_character_prompt').on('input', function () {
@@ -3210,13 +2546,6 @@ jQuery(() => {
     });
 
     bindPageControl(CONTINUE_ON_SEND, '#continue_on_send', false);
-    for (const [name, selector] of [[QUICK_CONTINUE, '#quick_continue'], [QUICK_IMPERSONATE, '#quick_impersonate']]) {
-        $(selector).on('input', function () {
-            setViewState(name, !!$(this).prop('checked'));
-            showQuickButtons();
-        });
-        watchViewState(name, showQuickButtons);
-    }
 
     $('#trim_spaces').on('input', function () {
         const value = !!$(this).prop('checked');
@@ -3225,12 +2554,6 @@ jQuery(() => {
     });
 
     bindPageControl(RELAXED_API_URLS, '#relaxed_api_urls', false);
-
-    $('#world_import_dialog').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.world_import_dialog = value;
-        saveSettingsDebounced('power_user.world_import_dialog');
-    });
 
     bindPageControl(AUTO_SELECT_INPUT, '#enable_auto_select_input', false);
 
@@ -3295,12 +2618,6 @@ jQuery(() => {
         showDebugMenu();
     });
 
-    $('#zoomed_avatar_magnification').on('input', function () {
-        power_user.zoomed_avatar_magnification = !!$(this).prop('checked');
-        printCharactersDebounced();
-        saveSettingsDebounced('power_user.zoomed_avatar_magnification');
-    });
-
     $('#aux_field').on('change', function () {
         setViewState(AUX_FIELD, String($(this).find(':selected').val()));
         printCharactersDebounced();
@@ -3322,20 +2639,9 @@ jQuery(() => {
         saveSettingsDebounced('power_user.reduced_motion');
     });
 
-    $('#compact_input_area').on('input', function () {
-        power_user.compact_input_area = !!$(this).prop('checked');
-        switchCompactInputArea();
-        saveSettingsDebounced('power_user.compact_input_area');
-    });
-
     $('#auto-connect-checkbox').on('input', function () {
         power_user.auto_connect = !!$(this).prop('checked');
         saveSettingsDebounced('power_user.auto_connect');
-    });
-
-    $('#auto-load-chat-checkbox').on('input', function () {
-        power_user.auto_load_chat = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_load_chat');
     });
 
     $('#forbid_external_media').on('input', function () {
@@ -3354,11 +2660,6 @@ jQuery(() => {
     bindPageControl(PIN_STYLES, '#pin_styles', true);
     $('#pin_styles').on('input', applyStylePins);
     watchViewState(PIN_STYLES, applyStylePins);
-
-    $('#click_to_edit').on('input', function () {
-        power_user.click_to_edit = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.click_to_edit');
-    });
 
     $('#ui_preset_import_button').on('click', function () {
         $('#ui_preset_import_file').trigger('click');

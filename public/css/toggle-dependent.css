@@ -140,35 +140,6 @@ body.chat-completion-selected .text-completion-only {
     display: none !important;
 }
 
-body.no-hotswap .hotswap,
-body.no-hotswap .hotswap~hr,
-body.no-timer .mes_timer,
-body.no-timestamps .timestamp,
-body.no-tokenCount .tokenCounterDisplay,
-body.no-mesIDDisplay .mesIDDisplay,
-body.no-modelIcons .icon-svg,
-body.hideChatAvatars .mesAvatarWrapper .avatar {
-    display: none !important;
-}
-
-body.no-hotswap #CharListButtonAndHotSwaps .flex-container {
-    flex-wrap: nowrap;
-    align-items: flex-end;
-    flex-flow: row;
-}
-
-body.hideChatAvatars .last_mes:not(.smallSysMes) {
-    padding-bottom: 20px !important;
-}
-
-body.hideChatAvatars.no-timer.no-tokenCount.no-mesIDDisplay .swipe_left {
-    left: 0px;
-}
-
-body.hideChatAvatars .swipe_left {
-    left: 7px;
-}
-
 body.square-avatars .avatar,
 body.square-avatars .avatar img {
     border-radius: var(--avatar-base-border-radius) !important;
@@ -722,12 +693,6 @@ body.movingUI .zoomed_avatar,
 body.movingUI .draggable,
 body.movingUI #floatingPrompt {
     resize: both;
-}
-
-/*No Text Shadows Mode*/
-
-body.noShadows * {
-    text-shadow: none !important;
 }
 
 body.expandMessageActions .mes .mes_buttons .extraMesButtons {

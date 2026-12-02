@@ -247,8 +247,6 @@ test.describe('swipe list', () => {
         const avatar = await createCharacter(page, 'AltClickEdit', g);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.click_to_edit = false;
             document.addEventListener('click', event => {
                 if (/** @type {Element} */ (event.target).closest('a[href]')) event.preventDefault();
             }, true);
@@ -276,18 +274,7 @@ test.describe('swipe list', () => {
         await expect(editor).toHaveCount(0);
         await page.mouse.dblclick(charlie.x, charlie.y);
         await expect(editor).toBeFocused();
-        let caret = await headOf(page);
-        expect(caret).toBeGreaterThanOrEqual(start);
-        expect(caret).toBeLessThanOrEqual(start + 'charlie'.length);
-        await rows(page).nth(0).getByRole('button', { name: 'Cancel' }).click();
-
-        await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.click_to_edit = true;
-        });
-        await page.mouse.click(charlie.x, charlie.y);
-        await expect(editor).toBeFocused();
-        caret = await headOf(page);
+        const caret = await headOf(page);
         expect(caret).toBeGreaterThanOrEqual(start);
         expect(caret).toBeLessThanOrEqual(start + 'charlie'.length);
         await rows(page).nth(0).getByRole('button', { name: 'Cancel' }).click();

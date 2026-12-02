@@ -187,18 +187,15 @@ function caretAt(event) {
 }
 
 /**
- * Where in its source a click or double-click on read text starts an edit: the source position the reader drew there.
- * A click that something else handles starts none: one a handler marked with `preventDefault`, which it does before
- * this runs, or one on interactive content inside the text. Nor does a click when click to edit is off or text is
- * selected.
+ * Where in its source a double-click on read text starts an edit: the source position the reader drew there. A single
+ * click starts none, nor does a double-click that something else handles: one a handler marked with `preventDefault`,
+ * which it does before this runs, or one on interactive content inside the text.
  * @param {MouseEvent} event
  * @param {HTMLElement} rendered the element the text is read in
- * @param {boolean} clickToEdit
  * @returns {number | null}
  */
-export function editPosition(event, rendered, clickToEdit) {
-    if (event.defaultPrevented) return null;
-    if (event.type === 'click' && (!clickToEdit || window.getSelection()?.toString())) return null;
+export function editPosition(event, rendered) {
+    if (event.defaultPrevented || event.type !== 'dblclick') return null;
     if (handledInside(event.target, rendered)) return null;
     const caret = caretAt(event);
     if (!caret || !rendered.contains(caret.node)) return 0;

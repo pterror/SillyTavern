@@ -876,14 +876,6 @@ function setSettingByName(setting, value, trigger) {
         const val = parseFloat(value);
         $(`#${setting}_textgenerationwebui`).val(val);
         $(`#${setting}_counter_textgenerationwebui`).val(val);
-        if (power_user.enableZenSliders) {
-            let zenSlider = $(`#${setting}_textgenerationwebui_zenslider`).slider();
-            zenSlider.slider('option', 'value', val);
-            zenSlider.slider('option', 'slide')
-                .call(zenSlider, null, {
-                    handle: $('.ui-slider-handle', zenSlider), value: val,
-                });
-        }
     }
 
     if (trigger) {

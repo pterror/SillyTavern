@@ -7,17 +7,6 @@ async function openPersona(page) {
     await expect(page.locator('#persona_description + .text_box')).toBeVisible();
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {boolean} on
- */
-async function clickToEdit(page, on) {
-    await page.evaluate(async (on) => {
-        const { power_user } = await import('/scripts/power-user.js');
-        power_user.click_to_edit = on;
-    }, on);
-}
-
 const description = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#persona_description').inputValue();
 
 test.describe('prompt text boxes', () => {
@@ -25,7 +14,6 @@ test.describe('prompt text boxes', () => {
 
     test('starts an edit in the shared editor on double-click', async ({ page }) => {
         await openPersona(page);
-        await clickToEdit(page, false);
         await page.evaluate(() => {
             /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Hello world';
         });
@@ -45,14 +33,13 @@ test.describe('prompt text boxes', () => {
         expect(await description(page)).toBe('Hello world!');
     });
 
-    test('starts an edit on click when click to edit is on', async ({ page }) => {
+    test('starts an edit with the edit button', async ({ page }) => {
         await openPersona(page);
-        await clickToEdit(page, true);
         await page.evaluate(() => {
             /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Original';
         });
         const box = page.locator('#persona_description + .text_box');
-        await box.locator('.text_box_view').click();
+        await box.locator('.fa-pencil').click();
         await expect(box.locator('.cm-editor')).toBeVisible();
         await page.keyboard.type(' changed');
         expect(await description(page)).not.toBe('Original');
@@ -62,7 +49,6 @@ test.describe('prompt text boxes', () => {
         await expect(box.locator('.cm-editor')).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(box.locator('.cm-editor')).toHaveCount(0);
-        await clickToEdit(page, false);
     });
 
     test('updates a live editor from outside writes without replacing it', async ({ page }) => {

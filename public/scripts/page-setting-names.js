@@ -20,23 +20,14 @@ const EXTERNAL_MEDIA = Object.freeze(['power_user.forbid_external_media', 'power
 /** How a streamed reply is drawn: how often, smoothly, and fading in. */
 const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed', 'power_user.stream_fade_in']);
 
-/** What Enter and an empty send do, and whether Continue and Impersonate have buttons by the chat box. */
-const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_on_send', 'power_user.quick_continue', 'power_user.quick_impersonate']);
+/** What Enter and an empty send do. */
+const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_on_send']);
 
 /** Whether an edit of a message or a card's field saves itself as it is typed. */
 const AUTO_SAVE_EDITS = Object.freeze(['power_user.auto_save_msg_edits']);
 
 /** Whether deleting a message or a swipe asks first. */
 const CONFIRM_DELETE = Object.freeze(['power_user.confirm_message_delete']);
-
-/** Whether swiping on the chat swipes its last message. */
-const GESTURES = Object.freeze(['power_user.gestures']);
-
-/** Whether the chat scrolls to its end as messages arrive. */
-const AUTO_SCROLL = Object.freeze(['power_user.auto_scroll_chat_to_bottom']);
-
-/** Whether a group chat shows who speaks next. */
-const GROUP_CHAT_QUEUE = Object.freeze(['power_user.show_group_chat_queue']);
 
 /** Whether a card's styles are applied without asking, and kept while the messages holding them aren't shown. */
 const CARD_STYLES = Object.freeze(['power_user.always_allow_custom_css', 'power_user.pin_styles']);
@@ -56,7 +47,7 @@ const KEYS = Object.freeze(['power_user.enable_md_hotkeys', 'power_user.hotkey_o
 /** The buttons a text editor's toolbar shows. */
 const EDITOR_TOOLBAR = Object.freeze(['power_user.editor_toolbar']);
 
-/** What the character list shows of each card: the field under its name, and its file name. */
-const CHARACTER_LIST_ROWS = Object.freeze(['power_user.aux_field', 'power_user.show_card_avatar_urls']);
+/** What the character list shows of each card under its name. */
+const CHARACTER_LIST_ROWS = Object.freeze(['power_user.aux_field']);
 
-export const PAGE_SETTINGS = Object.freeze([...EDITOR_TOOLBAR, ...CHARACTER_LIST_ROWS, ...KEYS, ...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...GROUP_CHAT_QUEUE, ...AUTO_SCROLL, ...GESTURES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+export const PAGE_SETTINGS = Object.freeze([...EDITOR_TOOLBAR, ...CHARACTER_LIST_ROWS, ...KEYS, ...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

@@ -39,16 +39,14 @@ async function openCharacter(page, avatar) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {{ enabled?: boolean, tokenizer?: number }} settings
+ * @param {number} tokenizer
  */
-async function saveCounterSettings(page, { enabled = true, tokenizer }) {
-    await page.evaluate(async ({ enabled, tokenizer }) => {
+async function saveTokenizer(page, tokenizer) {
+    await page.evaluate(async (tokenizer) => {
         // @ts-ignore
-        const context = stTest.context();
-        context.powerUserSettings.message_token_count_enabled = enabled;
-        if (tokenizer !== undefined) context.powerUserSettings.tokenizer = tokenizer;
+        stTest.context().powerUserSettings.tokenizer = tokenizer;
         await (await import('/script.js')).saveSettings();
-    }, { enabled, tokenizer });
+    }, tokenizer);
 }
 
 /**
@@ -123,7 +121,6 @@ async function expectCountersShowChat(page, length) {
 test('takes message token counts from the opened chat', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Counters');
-    await saveCounterSettings(page, { enabled: true });
     await openCharacter(page, avatar);
     await expect(page.locator('#chat .mes')).toHaveCount(1);
     await appendExchange(page, avatar);
@@ -139,7 +136,6 @@ test('takes message token counts from the opened chat', async ({ page }) => {
 test('shows the new count of an edited message without a count request', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Edit counts');
-    await saveCounterSettings(page, { enabled: true });
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);
     await reopenChat(page);
@@ -161,7 +157,7 @@ test('shows the new count of an edited message without a count request', async (
 test('recounts visible messages in the tokenizer change response', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Tokenizer counts');
-    await saveCounterSettings(page, { enabled: true, tokenizer: 0 });
+    await saveTokenizer(page, 0);
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);
     await reopenChat(page);
@@ -182,30 +178,9 @@ test('recounts visible messages in the tokenizer change response', async ({ page
     expect(await expectCountersShowChat(page, 3)).toEqual(recounted);
 });
 
-test('shows visible message counts in the response to enabling the counter', async ({ page }) => {
-    await testSetup.awaitST({ page });
-    const avatar = await createCharacter(page, 'Toggle counts');
-    await openCharacter(page, avatar);
-    await appendExchange(page, avatar);
-    await reopenChat(page);
-    await expect(page.locator('#chat .mes')).toHaveCount(3);
-
-    const requested = countRequests(page);
-    await page.locator('#messageTokensEnabled').evaluate((box) => {
-        /** @type {HTMLInputElement} */ (box).checked = true;
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-        box.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await expect.poll(() => visibleCounts(page)).not.toContain(null);
-    await expectCountersShowChat(page, 3);
-    await page.waitForTimeout(500);
-    expect(requested).toEqual([]);
-});
-
 test('shows the count of a swipe without a count request', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Swipe counts');
-    await saveCounterSettings(page, { enabled: true });
     await openCharacter(page, avatar);
     await appendExchange(page, avatar);
     await reopenChat(page);

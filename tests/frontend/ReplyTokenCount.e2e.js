@@ -6,11 +6,10 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
  * @param {import('@playwright/test').Page} page
  * @param {boolean} streaming
  */
-async function enableCounts(page, streaming) {
+async function setStreaming(page, streaming) {
     await page.evaluate(async (streaming) => {
         // @ts-ignore
         const context = stTest.context();
-        context.powerUserSettings.message_token_count_enabled = true;
         context.textCompletionSettings.streaming = streaming;
         await (await import('/script.js')).saveSettings();
     }, streaming);
@@ -80,7 +79,7 @@ test.describe('streamed reply token count', () => {
             const avatar = await createCharacter(page, 'Stream count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            await enableCounts(page, true);
+            await setStreaming(page, true);
 
             const counted = countRequestTexts(page);
             await chatBox(page).fill('Hello');
@@ -99,7 +98,7 @@ test.describe('streamed reply token count', () => {
             const avatar = await createCharacter(page, 'Swipe count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            await enableCounts(page, true);
+            await setStreaming(page, true);
 
             await chatBox(page).fill('Hello');
             await page.locator('#send_but').click();
@@ -131,7 +130,7 @@ test.describe('streamed reply token count', () => {
             const avatar = await createCharacter(page, 'Stop count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            await enableCounts(page, true);
+            await setStreaming(page, true);
 
             const counted = countRequestTexts(page);
             await chatBox(page).fill('Hello');
@@ -153,7 +152,7 @@ test.describe('streamed reply token count', () => {
             const avatar = await createCharacter(page, 'Group count', 'Greeting');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            await enableCounts(page, true);
+            await setStreaming(page, true);
             const groupId = await page.evaluate(async (members) => {
                 // @ts-ignore
                 const context = stTest.context();

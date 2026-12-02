@@ -1,8 +1,7 @@
-import { elementSetup } from '@st/page/element';
 import { Select as PageSelect } from '@st/page/select';
 import { Show, createEffect, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { FIELDS, VIEW, samplerSelectOf, zenOf } from '../protocol.ts';
+import { FIELDS, VIEW, samplerSelectOf } from '../protocol.ts';
 import type { Field, Level, Range, SamplerSelect, SettingsView } from '../protocol.ts';
 import { useUi } from '@st/page/context';
 
@@ -53,7 +52,6 @@ export function useField(id: string) {
             const settingsView = view();
             return !!settingsView && isVisible(field, settingsView.api, samplerSelectOf(settingsView));
         },
-        zen: () => view()?.zen === true,
         level: (): Level | 'unset' | undefined => {
             const settingsView = view();
             if (!settingsView) return undefined;
@@ -153,27 +151,7 @@ function wheelStep(field: FieldState, input: HTMLInputElement, event: WheelEvent
     void field.set(Number(next.toFixed(decimals)), () => (input.value = String(field.number())));
 }
 
-export function Slider(props: {
-    field: FieldState;
-    counterId: string;
-    variant?: 'block' | 'neo' | 'neo-wide';
-    unlocked?: boolean;
-}) {
-    return (
-        <Show
-            when={props.field.zen()}
-            fallback={<PlainSlider field={props.field} counterId={props.counterId} variant={props.variant} />}
-        >
-            <ZenSlider field={props.field} unlocked={props.unlocked === true} />
-        </Show>
-    );
-}
-
-function PlainSlider(props: {
-    field: FieldState;
-    counterId: string;
-    variant: 'block' | 'neo' | 'neo-wide' | undefined;
-}) {
+export function Slider(props: { field: FieldState; counterId: string; variant?: 'block' | 'neo' | 'neo-wide' }) {
     const field = () => props.field;
     const send = (input: HTMLInputElement) =>
         void field().set(Number(input.value), () => (input.value = String(field().number())));
@@ -345,98 +323,6 @@ export function Radio(props: { field: FieldState; index: number; name: string })
                 void field().set(option()?.value, () => (radio.checked = field().value() === option()?.value));
             }}
         />
-    );
-}
-
-function ZenSlider(props: { field: FieldState; unlocked: boolean }) {
-    const { focusActions, t } = useUi();
-    const field = () => props.field;
-    const zen = () => zenOf(field().field.id);
-    const values = () => (props.unlocked ? zen().unlockedValues : undefined) ?? zen().values;
-    const [dragged, setDragged] = createSignal<number | null>(null);
-    const range = () => {
-        const named = values();
-        if (named) return { min: 0, max: named.length - 1, step: 1 };
-        const { min = 0, max = 1 } = field().range();
-        return { min, max, step: (max - min) / zen().steps };
-    };
-    const positionOf = (value: number) => {
-        const named = values();
-        if (!named) return value;
-        const index = named.indexOf(value);
-        if (index !== -1) return index;
-        const standIn = zen().standIn;
-        return standIn === undefined ? 0 : Math.max(0, named.indexOf(standIn));
-    };
-    const valueAt = (position: number) => values()?.[position] ?? position;
-    const position = () => dragged() ?? positionOf(field().number());
-    const fraction = () => {
-        const { min, max } = range();
-        return max === min ? 0 : (position() - min) / (max - min);
-    };
-    const text = () => {
-        const value = valueAt(position());
-        if (value === zen().off) return t('Off');
-        if (zen().all !== undefined && value === zen().all) return t('All');
-        return values() ? String(value) : value.toFixed(zen().decimals);
-    };
-    const snap = (track: HTMLElement, clientX: number) => {
-        const rect = track.getBoundingClientRect();
-        const { min, max, step } = range();
-        const raw = min + Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * (max - min);
-        return Math.min(max, Math.max(min, min + Math.round((raw - min) / step) * step));
-    };
-    const commit = (value: number) => {
-        const decimals = values() ? 0 : zen().decimals;
-        void field().set(Number(value.toFixed(decimals)), () => setDragged(null));
-    };
-    return (
-        <>
-            <input type="range" id={field().field.id} ref={numeric(field())} hidden />
-            <div
-                id={`${field().field.id}_zenslider`}
-                class="ui-slider ui-corner-all ui-slider-horizontal ui-widget ui-widget-content"
-                style={{ width: '100%' }}
-                onPointerDown={(event) => {
-                    if (field().disabled() || event.target !== event.currentTarget) return;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    setDragged(snap(event.currentTarget, event.clientX));
-                }}
-                onPointerMove={(event) => {
-                    if (dragged() !== null) setDragged(snap(event.currentTarget, event.clientX));
-                }}
-                onPointerUp={() => {
-                    const at = dragged();
-                    if (at === null) return;
-                    setDragged(null);
-                    commit(valueAt(at));
-                }}
-            >
-                <span
-                    class="ui-slider-handle ui-corner-all ui-state-default"
-                    tabindex="0"
-                    contenteditable={values() === undefined && !field().disabled()}
-                    style={{
-                        left: `${fraction() * 100}%`,
-                        'margin-left': `${-fraction() * 50}px`,
-                        color: valueAt(position()) === zen().off ? 'rgba(128,128,128,0.5)' : '',
-                    }}
-                    ref={elementSetup<HTMLSpanElement>((handle) =>
-                        focusActions.attach(handle, { confirm: () => handle.blur() }),
-                    )}
-                    onBlur={(event) => {
-                        if (values() !== undefined) return;
-                        const typed = Number.parseFloat(event.currentTarget.textContent);
-                        const handle = event.currentTarget;
-                        if (Number.isFinite(typed) && typed !== field().number()) {
-                            void field().set(typed, () => (handle.textContent = text()));
-                        } else handle.textContent = text();
-                    }}
-                >
-                    {text()}
-                </span>
-            </div>
-        </>
     );
 }
 

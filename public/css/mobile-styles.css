@@ -18,8 +18,8 @@
         align-items: center;
     }
 
-    #send_form.compact #leftSendForm,
-    #send_form.compact #rightSendForm {
+    #send_form #leftSendForm,
+    #send_form #rightSendForm {
         flex-wrap: nowrap;
         width: unset;
     }
@@ -385,8 +385,8 @@ body.forceMobileView #CharListButtonAndHotSwaps {
         align-items: center;
     }
 
-body.forceMobileView #send_form.compact #leftSendForm,
-body.forceMobileView #send_form.compact #rightSendForm {
+body.forceMobileView #send_form #leftSendForm,
+body.forceMobileView #send_form #rightSendForm {
         flex-wrap: nowrap;
         width: unset;
     }
@@ -872,8 +872,6 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
 
     #leftSendForm,
     #rightSendForm {
-        width: 1.15em;
-        flex-wrap: wrap;
         height: unset;
     }
 }
