@@ -1,10 +1,6 @@
 import { newSessionKey } from './chat-engine.js';
-import { requestStore } from './user-stores.js';
-import { useTab } from './tab-use.js';
 
 export const SESSION_HEADER = 'X-ST-Session';
-/** Sent ('1') by a request the tab makes on its user's behalf, rather than on its own (`public/scripts/user-acting.js`). */
-export const TAB_USE_HEADER = 'X-ST-Tab-Use';
 export const SESSION_MOVED_HEADER = 'X-ST-Session-Moved';
 export const SESSION_DELETED_HEADER = 'X-ST-Session-Deleted';
 export const DEVICE_HEADER = 'X-ST-Device';
@@ -36,6 +32,15 @@ export function sessionHeaderOf(req) {
     return value === undefined || value === '' ? undefined : value;
 }
 
+/**
+ * @param {{ get(name: string): string | undefined }} req
+ * @returns {string | null} the tab's session, when the request names one
+ */
+export function tabSessionOf(req) {
+    const value = sessionHeaderOf(req);
+    return value !== undefined && UUID.test(value) ? value : null;
+}
+
 /** A request that doesn't say which session it is from: every caller sends X-ST-Session ('none' when it has none). */
 export class SessionHeaderMissing extends Error {
     constructor() {
@@ -51,24 +56,6 @@ export class SessionHeaderMissing extends Error {
  */
 export function requireSessionHeader(req, res, next) {
     if (sessionHeaderOf(req) === undefined) return res.status(400).send({ error: new SessionHeaderMissing().message });
-    next();
-}
-
-/**
- * Makes the tab of a request it sends on its user's behalf the one used last (`useTab`).
- * @param {import('express').Request} req
- * @param {import('express').Response} _res
- * @param {import('express').NextFunction} next
- */
-export async function noteTabUse(req, _res, next) {
-    const session = sessionHeaderOf(req);
-    if (req.get(TAB_USE_HEADER) === '1' && session !== undefined && UUID.test(session) && req.user) {
-        try {
-            useTab((await requestStore(req)).lib, session);
-        } catch (err) {
-            console.error('Noting the tab\'s use failed:', err);
-        }
-    }
     next();
 }
 

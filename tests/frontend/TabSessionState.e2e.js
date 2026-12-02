@@ -5,7 +5,6 @@ import { test, expect } from './fixtures.js';
 import { startServer } from '../e2e-st-server.js';
 import { ACCOUNT_HANDLE, logIn } from '../e2e-accounts.js';
 import { awaitLoaderGone, openCharacterManagementDrawer } from './frontent-test-utils.js';
-import { USER_ACTING_WINDOW_MS } from '../../public/scripts/user-acting.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -158,7 +157,7 @@ test.describe('a tab session\'s state', () => {
         }
     });
 
-    test('a new tab copies the tab the user acted in last, not one that only asked for something of its own', async ({ browser }) => {
+    test('a new tab copies the tab the user acted in last, even by scrolling alone, not one that only asked for something of its own', async ({ browser }) => {
         const server = await ownServer();
         try {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
@@ -169,34 +168,37 @@ test.describe('a tab session\'s state', () => {
             const chatOpened = first.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/open' && r.ok());
             await first.locator('#rm_print_characters_block .character_select').first().click();
             await chatOpened;
-            await first.locator('#chat_box .cm-content').click();
             const second = await context.newPage();
             await opened(second);
+            const secondUsed = second.waitForResponse(r => new URL(r.url()).pathname === '/api/tab/used' && r.ok());
             await setView(second, { size: '10' });
-            await second.waitForTimeout(USER_ACTING_WINDOW_MS);
+            await secondUsed;
 
             /** @type {string[]} */
-            const used = [];
-            first.on('request', r => {
-                if (r.headers()['x-st-tab-use'] === '1') used.push(new URL(r.url()).pathname);
-            });
-            const counted = first.waitForResponse(r => new URL(r.url()).pathname === '/api/tokenizers/count' && r.ok());
-            await first.keyboard.type('Hello');
-            await counted;
-            expect(used).toContain('/api/tokenizers/count');
-            expect(used).not.toContain('/api/settings/state');
+            const asked = [];
+            first.on('request', r => asked.push(new URL(r.url()).pathname));
+            const firstUsed = first.waitForResponse(r => new URL(r.url()).pathname === '/api/tab/used' && r.ok());
+            await first.locator('#chat').hover();
+            await first.mouse.wheel(0, -200);
+            await firstUsed;
+            expect(asked.filter(p => p !== '/api/tab/used')).toEqual([]);
 
+            /** @type {string[]} */
+            const secondReports = [];
+            second.on('request', r => {
+                if (new URL(r.url()).pathname === '/api/tab/used') secondReports.push(r.url());
+            });
             const own = await second.evaluate(async () => {
                 const { getRequestHeaders } = await import('/scripts/request-headers.js');
-                const headers = getRequestHeaders();
-                const response = await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' });
-                return { ok: response.ok, use: headers['X-ST-Tab-Use'] ?? null };
+                const response = await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' });
+                return response.ok;
             });
-            expect(own).toEqual({ ok: true, use: null });
+            expect(own).toBe(true);
 
             const reconnected = second.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/changes/stream' && r.ok(), { timeout: 60000 });
             await server.restart();
             await reconnected;
+            expect(secondReports).toEqual([]);
             const third = await (await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState })).newPage();
             await opened(third);
             expect(await viewOf(third)).toMatchObject({ size: '50' });
