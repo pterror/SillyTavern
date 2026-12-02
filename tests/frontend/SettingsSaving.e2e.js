@@ -33,15 +33,15 @@ test('stores theme colors and settings when a theme is applied', async ({ page }
     await page.locator('#themes').selectOption('Azure');
     // @ts-ignore
     expect(await page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe('rgba(171, 198, 223, 1)');
-    for (const key of ['theme', 'main_text_color', 'blur_strength']) await awaitPowerUserSettingStored(page, key);
+    for (const key of ['theme', 'main_text_color', 'shadow_width']) await awaitPowerUserSettingStored(page, key);
     await page.reload();
     await testSetup.awaitST({ page });
     const after = await page.evaluate(() => {
         // @ts-ignore
-        const { theme, main_text_color, blur_strength } = stTest.context().powerUserSettings;
-        return { theme, main_text_color, blur_strength };
+        const { theme, main_text_color, shadow_width } = stTest.context().powerUserSettings;
+        return { theme, main_text_color, shadow_width };
     });
-    expect(after).toEqual({ theme: 'Azure', main_text_color: 'rgba(171, 198, 223, 1)', blur_strength: 11 });
+    expect(after).toEqual({ theme: 'Azure', main_text_color: 'rgba(171, 198, 223, 1)', shadow_width: 5 });
 });
 
 test('shows stored colors after a reload', async ({ page }) => {

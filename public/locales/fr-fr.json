@@ -441,8 +441,6 @@
     "Width of the main chat window in % of screen width": "Largeur de la fenêtre de discussion principale en % de la largeur de l'écran",
     "Font Scale": "Échelle de police",
     "Font size": "Taille de police",
-    "Blur Strength": "Force du flou",
-    "Blur strength on UI panels.": "Force du flou sur les panneaux de l'interface utilisateur.",
     "Text Shadow Width": "Largeur de l'ombre du texte",
     "Strength of the text shadows": "Force des ombres du texte",
     "Disables animations and transitions": "Désactive les animations et transitions",

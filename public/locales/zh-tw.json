@@ -445,8 +445,6 @@
     "Width of the main chat window in % of screen width": "主聊天視窗寬度佔螢幕寬度的百分比",
     "Font Scale": "字型比例",
     "Font size": "字型大小",
-    "Blur Strength": "模糊強度",
-    "Blur strength on UI panels.": "UI 面板上的模糊強度",
     "Text Shadow Width": "文字陰影寬度",
     "Strength of the text shadows": "文字陰影的強度",
     "Disables animations and transitions": "停用動畫和過渡效果",

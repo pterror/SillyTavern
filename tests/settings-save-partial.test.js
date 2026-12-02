@@ -256,20 +256,20 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
     });
 
     test('persists concurrent updates to different nested fields', async () => {
-        const baseline = writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1, blur_strength: 10 } });
+        const baseline = writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1, shadow_width: 2 } });
         const baselineObj = JSON.parse(baseline);
         const hashesA = hashSettingsKeys(baselineObj, ['power_user.font_scale']);
-        const hashesB = hashSettingsKeys(baselineObj, ['power_user.blur_strength']);
+        const hashesB = hashSettingsKeys(baselineObj, ['power_user.shadow_width']);
 
         const [responseA, responseB] = await Promise.all([
             postPartialSave({ 'power_user.font_scale': 2 }, hashesA),
-            postPartialSave({ 'power_user.blur_strength': 20 }, hashesB),
+            postPartialSave({ 'power_user.shadow_width': 5 }, hashesB),
         ]);
 
         expect(responseA.status).toBe(200);
         expect(responseB.status).toBe(200);
         expect(readSettingsFile()).toEqual({
-            power_user: { theme: 'dark', font_scale: 2, blur_strength: 20 },
+            power_user: { theme: 'dark', font_scale: 2, shadow_width: 5 },
         });
     });
 });

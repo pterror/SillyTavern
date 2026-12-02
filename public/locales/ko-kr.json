@@ -448,8 +448,6 @@
     "Width of the main chat window in % of screen width": "화면 너비의 %로 표시되는 기본 채팅창 너비",
     "Font Scale": "글꼴 크기",
     "Font size": "글꼴 크기",
-    "Blur Strength": "흐림 강도",
-    "Blur strength on UI panels.": "UI 패널의 흐림 강도.",
     "Text Shadow Width": "텍스트 그림자 너비",
     "Strength of the text shadows": "텍스트 그림자의 강도",
     "Disables animations and transitions": "애니메이션 및 전환 비활성화",

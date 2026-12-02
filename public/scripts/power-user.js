@@ -195,7 +195,6 @@ export const power_user = {
     sort_order: 'asc',
     sort_rule: null,
     font_scale: 1,
-    blur_strength: 10,
     shadow_width: 2,
 
     main_text_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBodyColor').trim()}`,
@@ -730,12 +729,6 @@ function applyCustomCSS() {
     style.innerHTML = power_user.custom_css;
 }
 
-function applyBlurStrength() {
-    document.documentElement.style.setProperty('--blurStrength', String(power_user.blur_strength));
-    $('#blur_strength_counter').val(power_user.blur_strength);
-    $('#blur_strength').val(power_user.blur_strength);
-}
-
 function applyShadowWidth() {
     document.documentElement.style.setProperty('--shadowWidth', String(power_user.shadow_width));
     $('#shadow_width_counter').val(power_user.shadow_width);
@@ -822,12 +815,6 @@ function applyTheme(name) {
             key: 'macro_colors',
             action: () => {
                 applyMacroColors(macroColorsOf(power_user.macro_colors));
-            },
-        },
-        {
-            key: 'blur_strength',
-            action: () => {
-                applyBlurStrength();
             },
         },
         {
@@ -962,7 +949,6 @@ export function applyPowerUserSettings() {
     applyMacroColors(macroColorsOf(power_user.macro_colors));
     applyChatWidth('forced');
     applyAvatarStyle();
-    applyBlurStrength();
     applyShadowWidth();
     applyCustomCSS();
 }
@@ -1091,9 +1077,6 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#font_scale').val(power_user.font_scale);
     $('#font_scale_counter').val(power_user.font_scale);
-
-    $('#blur_strength').val(power_user.blur_strength);
-    $('#blur_strength_counter').val(power_user.blur_strength);
 
     $('#shadow_width').val(power_user.shadow_width);
     $('#shadow_width_counter').val(power_user.shadow_width);
@@ -2211,13 +2194,6 @@ jQuery(() => {
         $('#font_scale_counter').val(power_user.font_scale);
         applyFontScale(applyMode);
         saveSettingsDebounced('power_user.font_scale');
-    });
-
-    $('input[name="blur_strength"]').on('input', async function (e) {
-        power_user.blur_strength = Number($(this).val());
-        $('#blur_strength_counter').val(power_user.blur_strength);
-        applyBlurStrength();
-        saveSettingsDebounced('power_user.blur_strength');
     });
 
     $('input[name="shadow_width"]').on('input', async function (e) {

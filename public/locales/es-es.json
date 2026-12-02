@@ -446,8 +446,6 @@
     "Width of the main chat window in % of screen width": "Ancho de la ventana principal de chat en % del ancho de la pantalla",
     "Font Scale": "Tamaño de fuente",
     "Font size": "Tamaño de fuente",
-    "Blur Strength": "Fuerza de desenfoque",
-    "Blur strength on UI panels.": "Fuerza de desenfoque en los paneles de la interfaz de usuario.",
     "Text Shadow Width": "Ancho de sombra de texto",
     "Strength of the text shadows": "Fuerza de las sombras del texto.",
     "Disables animations and transitions": "Deshabilita animaciones y transiciones",
