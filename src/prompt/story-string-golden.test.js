@@ -8,6 +8,11 @@ import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 import { contextWithStoryPrompts } from '../settings-model/story-string.js';
+import { readDraft, writeDrafts } from '../settings-model/model-store.js';
+import { draft } from '../settings-model/entity-draft.js';
+import { restoreConversions } from '../settings-model/story-string-restore.js';
+import { TYPE } from '../library-codes.js';
+import { convertTemplatesAsBeforeConditions } from '../../tests/util/legacy-story-strings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -157,3 +162,24 @@ for (const [name, { context: file, instruct }] of Object.entries(UPSTREAM)) {
         await assertGolden(name, context, [null, instruct]);
     });
 }
+
+test('a story string converted into a list without conditions, taken back from history and converted again, renders what it rendered', async () => {
+    const chatml = JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'ChatML.json'), 'utf8'));
+    /** @type {Record<string, { context: Record<string, any>, instructs: (Record<string, any> | null)[] }>} */
+    const cases = {
+        ...Object.fromEntries(Object.entries(UPSTREAM).map(([name, { context, instruct }]) => [name, { context, instructs: [null, instruct] }])),
+        ...Object.fromEntries(Object.entries(SHAPES).map(([name, storyString]) => [name, {
+            context: { story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' }, instructs: [null, chatml],
+        }])),
+    };
+    const { lib } = await stores.userStore(directories);
+    await writeDrafts(lib, Object.entries(cases).map(([name, { context }]) => draft(TYPE.template, `context:${name}`, { ...context })));
+    await convertTemplatesAsBeforeConditions(lib);
+    const restored = await restoreConversions(lib, 'golden', { write: true });
+    const conditioned = (/** @type {string} */ name) => contextWithStoryPrompts(cases[name].context).context.prompts.some((/** @type {any} */ prompt) => prompt.when);
+    assert.deepEqual(restored.map(r => [r.conversion.key, r.state]).sort(), Object.keys(cases).map(name => [`context:${name}`, conditioned(name) ? 'convert' : 'current']).sort());
+    for (const [name, { instructs }] of Object.entries(cases)) {
+        const template = /** @type {any} */ (await readDraft(lib, TYPE.template, `context:${name}`));
+        await assertGolden(name, template.values, instructs);
+    }
+});
