@@ -898,13 +898,13 @@ test.describe('change stream reconnection', () => {
 
         await expect(disconnectedNotice(page)).toHaveCount(1, { timeout: 30000 });
         const { events, notice } = await page.evaluate(() => ({ events: window['__streamEvents'], notice: window['__notice'] }));
-        const steady = [['create', EVENT_SOURCE_CONNECTING], ['open', EVENT_SOURCE_OPEN], ['error', EVENT_SOURCE_CONNECTING]];
-        expect(events.map(e => [e.type, e.readyState])).toEqual([...steady, ...steady]);
-        expect(notice.addedAt - events[5].at).toBeGreaterThanOrEqual(10000);
+        // The mocked stream opens, then its body ends: the browser keeps it CONNECTING and the page doesn't rebuild it.
+        expect(events.map(e => [e.type, e.readyState])).toEqual([['create', EVENT_SOURCE_CONNECTING], ['open', EVENT_SOURCE_OPEN], ['error', EVENT_SOURCE_CONNECTING]]);
+        expect(notice.addedAt - events[2].at).toBeGreaterThanOrEqual(10000);
 
         await fireStreamEvents(page, ['open']);
         await expect(disconnectedNotice(page)).toHaveCount(0);
-        expect(log.streamRequests).toHaveLength(2);
+        expect(log.streamRequests).toHaveLength(1);
     });
 
 });
