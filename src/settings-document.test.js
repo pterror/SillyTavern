@@ -287,12 +287,12 @@ test('shows a write at once and keeps it after reopen', async () => {
     assert.equal(back.power_user.auto_swipe, true);
     assert.equal(back.oai_settings.temp_openai, 0.42);
     assert.equal(back.main_api, 'openai');
-    await settingsStore.writeNamedSettings(directories, { ...back, swipes: false });
+    await settingsStore.writeNamedSettings(directories, { ...back, firstRun: false });
     await reopen(directories, 'writes');
-    assert.equal(settingsStore.readAllSettings(directories).swipes, false);
+    assert.equal(settingsStore.readAllSettings(directories).firstRun, false);
     await settingsStore.deleteAllSettings(directories);
     await reopen(directories, 'writes');
-    assert.equal(settingsStore.readAllSettings(directories).swipes, SHIPPED.swipes);
+    assert.equal(settingsStore.readAllSettings(directories).firstRun, SHIPPED.firstRun);
 });
 
 test('warns once about statements at a missing character', async () => {

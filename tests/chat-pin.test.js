@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from '@jest/globals';
 
 /**
  * A browser's frame, as far as the chat's place depends on it: scroll events for the scrolls made since the last
@@ -143,7 +143,6 @@ const { initChatPin, watchChatContent } = await import('../public/scripts/chat-p
 
 /** @type {FakeChat} */
 let chat;
-let autoScroll = true;
 
 /**
  * @param {number[]} heights the messages in the chat
@@ -155,7 +154,7 @@ function open(heights, top) {
     chat.append(...heights.map(message));
     chat.scrollTop = top ?? chat.scrollHeight;
     chat.scrollPending = false;
-    initChatPin(/** @type {any} */ (chat), () => autoScroll);
+    initChatPin(/** @type {any} */ (chat));
     frame(chat);
 }
 
@@ -165,9 +164,7 @@ function topMessageEdge() {
     return /** @type {FakeElement} */ (shown).getBoundingClientRect().top;
 }
 
-describe('a chat with auto-scroll on', () => {
-    beforeEach(() => { autoScroll = true; });
-
+describe('a chat', () => {
     test('stays at its end as its content grows', () => {
         open([100, 100, 100, 100, 100]);
         const last = message(10);
@@ -274,19 +271,6 @@ describe('a chat with auto-scroll on', () => {
         frame(chat);
         frame(chat);
         expect(chat.scrollTop).toBe(150);
-        expect(topMessageEdge()).toBe(edge);
-    });
-});
-
-describe('a chat with auto-scroll off', () => {
-    beforeEach(() => { autoScroll = false; });
-
-    test('keeps the top edge of its topmost message in view at its end', () => {
-        open([100, 100, 100, 100, 100, 100]);
-        const edge = topMessageEdge();
-        chat.append(message(100));
-        frame(chat);
-        expect(chat.distanceFromEnd).toBe(100);
         expect(topMessageEdge()).toBe(edge);
     });
 });

@@ -40,14 +40,14 @@ test.describe('Zoomed avatar lightbox', () => {
     test('shows the zoomed avatar\'s image in the lightbox on click', async ({ page }) => {
         const zoomedImage = page.locator('.zoomed_avatar[forChar] .zoomed_avatar_img');
         await expect(zoomedImage).toHaveAttribute('src', /.+/);
-        const src = await zoomedImage.getAttribute('src');
+        const src = await zoomedImage.evaluate(img => /** @type {HTMLImageElement} */ (img).src);
         await expect(zoomedImage).toHaveCSS('cursor', 'pointer');
 
         await zoomedImage.click();
 
         const enlarged = page.locator('.img_enlarged_container img.img_enlarged');
         await expect(enlarged).toBeVisible();
-        await expect(enlarged).toHaveAttribute('src', src);
+        await expect.poll(() => enlarged.evaluate(img => /** @type {HTMLImageElement} */ (img).src)).toBe(src);
         await expect(page.locator('.zoomed_avatar[forChar]')).toHaveCount(1);
     });
 

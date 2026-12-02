@@ -35,68 +35,6 @@ export function labRangeOf(field: Field): Range | undefined {
     return numeric && (field.lab === true || field.family === 'textgen') ? { ...LAB_RANGE } : undefined;
 }
 
-export type Zen = {
-    steps: number;
-    decimals: number;
-    off?: number;
-    values?: readonly number[];
-    unlockedValues?: readonly number[];
-    all?: number;
-    standIn?: number;
-};
-
-const ZEN_DEFAULT: Zen = { steps: 20, decimals: 2 };
-const textgenZen = (ids: string[], zen: Partial<Zen>) =>
-    ids.map((id): [string, Partial<Zen>] => [`${id}_textgenerationwebui`, zen]);
-const ZEN_RULES: [string, Partial<Zen>][] = [
-    ['amount_gen', { steps: 10, decimals: 0, values: [16, 50, 100, 150, 200, 256, 300, 400, 512, 1024], standIn: 200 }],
-    ['max_context', { steps: 15, decimals: 0 }],
-    [
-        'rep_pen_range_textgenerationwebui',
-        {
-            decimals: 0,
-            off: 0,
-            all: -1,
-            standIn: -1,
-            values: [0, 256, 512, 768, 1024, 2048, 4096, 8192, -1],
-            unlockedValues: [0, 256, 512, 768, 1024, 2048, 4096, 8192, 16355, 24576, 32768, 49152, 65536, -1],
-        },
-    ],
-    ...textgenZen(['mirostat_mode'], { steps: 2, decimals: 0, off: 0 }),
-    ...textgenZen(['mirostat_tau', 'top_k', 'num_beams', 'no_repeat_ngram_size'], { steps: 20, decimals: 0 }),
-    ...textgenZen(['min_length', 'dry_allowed_length', 'rep_pen_decay', 'dry_penalty_last_n', 'max_tokens_second'], {
-        decimals: 0,
-    }),
-    ...textgenZen(['eta_cutoff', 'nsigma'], { steps: 50, decimals: 1 }),
-    ...textgenZen(['epsilon_cutoff'], { steps: 20, decimals: 1 }),
-    ...textgenZen(['tfs', 'min_p', 'temp'], { steps: 20 }),
-    ...textgenZen(['mirostat_eta', 'penalty_alpha', 'length_penalty', 'min_temp', 'max_temp'], { steps: 50 }),
-    ...textgenZen(['encoder_rep_pen'], { steps: 14 }),
-    ...textgenZen(['guidance_scale'], { steps: 78 }),
-];
-const ZEN_OFF: [number, string[]][] = [
-    [
-        0,
-        ['presence_pen', 'freq_pen', 'mirostat_mode', 'mirostat_tau', 'mirostat_eta', 'min_p', 'no_repeat_ngram_size']
-            .concat(['penalty_alpha', 'length_penalty', 'epsilon_cutoff', 'nsigma', 'eta_cutoff', 'top_a', 'top_k'])
-            .concat(['smoothing_factor', 'smoothing_curve', 'skew', 'dry_multiplier', 'min_length']),
-    ],
-    [
-        1,
-        ['rep_pen', 'tfs', 'top_p', 'typical_p', 'encoder_rep_pen', 'temp', 'min_temp', 'max_temp'].concat([
-            'dynatemp_exponent',
-            'guidance_scale',
-            'rep_pen_slope',
-        ]),
-    ],
-];
-
-export function zenOf(id: string): Zen {
-    const rules = ZEN_RULES.filter(([ruleId]) => ruleId === id).map(([, rule]) => rule);
-    const off = ZEN_OFF.find(([, ids]) => ids.some((name) => `${name}_textgenerationwebui` === id))?.[0];
-    return Object.assign({}, ZEN_DEFAULT, off === undefined ? {} : { off }, ...rules) as Zen;
-}
-
 export type SamplerSelect = { manual: boolean; visible: readonly string[] };
 
 export const SERVER_FAMILIES: readonly Field['family'][] = ['cc', 'textgen', 'common', 'worldInfo'];
@@ -1772,7 +1710,6 @@ export type SettingsView = {
     counts: Partial<Record<Level, number>>;
     ranges: Record<string, Range>;
     api: { main: string; source: string; textgen: string };
-    zen: boolean;
     samplerSelects: Record<string, SamplerSelect>;
 };
 

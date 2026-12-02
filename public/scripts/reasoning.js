@@ -776,7 +776,7 @@ function setReasoningEventHandlers() {
         e.preventDefault();
     });
 
-    $(document).on('click', '.mes_reasoning_edit', async function (e, /** @type {number | undefined} */ at) {
+    $(document).on('click', '.mes_reasoning_edit', async function (e) {
         e.stopPropagation();
         e.preventDefault();
         const { message, messageId, messageBlock } = getMessageFromJquery(this);
@@ -828,7 +828,7 @@ function setReasoningEventHandlers() {
         reasoningEditors.set(holder, { editor, autosave });
         editingIn(reasoningBlock[0], editor);
         drawerStackChanged();
-        editor.place(Math.min(at ?? reasoning.length, reasoning.length));
+        editor.place(reasoning.length);
         editor.view.focus();
 
         const holderRect = holder.getBoundingClientRect();

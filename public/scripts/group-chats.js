@@ -22,7 +22,7 @@ import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer, bringChatForward } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
-import { auxiliaryField, externalMediaForbidden, power_user, showsGroupChatQueue, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
+import { auxiliaryField, externalMediaForbidden, power_user, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getRandomSortSeed } from './random-sort.js';
 import { characterRepository, buildCharacterQuery } from './character-repository.js';
@@ -716,10 +716,8 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
         groupChatQueueOrder = new Map();
 
-        if (showsGroupChatQueue()) {
-            for (let i = 0; i < activatedMembers.length; ++i) {
-                groupChatQueueOrder.set(activatedMembers[i], i + 1);
-            }
+        for (let i = 0; i < activatedMembers.length; ++i) {
+            groupChatQueueOrder.set(activatedMembers[i], i + 1);
         }
         // now the real generation begins: cycle through every activated character
         for (const avatar of activatedMembers) {
@@ -727,9 +725,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             deactivateSendButtons();
             setCharacterId(avatar);
             setCharacterName(charactersStore.get(avatar).name);
-            if (showsGroupChatQueue()) {
-                printGroupMembers();
-            }
+            printGroupMembers();
 
             // Wait for generation to finish
             const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
@@ -743,19 +739,15 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                     messageChunk = textResult?.messageChunk;
                 }
             }
-            if (showsGroupChatQueue()) {
-                groupChatQueueOrder.delete(avatar);
-                groupChatQueueOrder.forEach((value, key, map) => map.set(key, value - 1));
-            }
+            groupChatQueueOrder.delete(avatar);
+            groupChatQueueOrder.forEach((value, key, map) => map.set(key, value - 1));
         }
     } finally {
         is_group_generating = false;
         setSendButtonState(false);
         setCharacterId(undefined);
-        if (showsGroupChatQueue()) {
-            groupChatQueueOrder = new Map();
-            printGroupMembers();
-        }
+        groupChatQueueOrder = new Map();
+        printGroupMembers();
         setCharacterName('');
         activateSendButtons();
         showSwipeButtons();

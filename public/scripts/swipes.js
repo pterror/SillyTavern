@@ -1,6 +1,6 @@
 import { SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
 import { t } from './i18n.js';
-import { confirmsDelete, power_user } from './power-user.js';
+import { confirmsDelete } from './power-user.js';
 import { getTokenizerState } from './tokenizers.js';
 import { copyText, timestampToMoment } from './utils.js';
 import { swipeEditor, swipeReader, chatMacroValues } from './message-text.js';
@@ -103,7 +103,7 @@ export const swipesOldPage = {
         void applyServerGreetings(card.avatar, card, /** @type {{ firstMessage?: unknown } | undefined} */ (outcome)?.firstMessage ?? null);
     },
     editAt(event, rendered) {
-        return editPosition(event, rendered, power_user.click_to_edit);
+        return editPosition(event, rendered);
     },
 };
 

@@ -66,7 +66,6 @@ function TgSlider(props: {
     tip?: string;
     tipI18n?: string;
     class?: string;
-    unlocked?: boolean;
 }) {
     const { t } = useUi();
     return (
@@ -78,12 +77,7 @@ function TgSlider(props: {
                         <Show when={props.tip}>{(tip) => <Info tip={tip()} i18n={props.tipI18n} />}</Show>
                         <UnsetButton field={field} />
                     </small>
-                    <Slider
-                        field={field}
-                        counterId={`${props.name}_counter${KEY}`}
-                        variant="neo"
-                        unlocked={props.unlocked === true}
-                    />
+                    <Slider field={field} counterId={`${props.name}_counter${KEY}`} variant="neo" />
                 </>
             )}
         </FieldBlock>
@@ -335,12 +329,7 @@ export function TgSamplers() {
                 tipI18n="Eta_Cutoff_desc"
             />
             <TgSlider name="rep_pen" label="Repetition Penalty" i18n="rep.pen" />
-            <TgSlider
-                name="rep_pen_range"
-                label="Repetition Penalty Range"
-                i18n="rep.pen range"
-                unlocked={useUnlocked()()}
-            />
+            <TgSlider name="rep_pen_range" label="Repetition Penalty Range" i18n="rep.pen range" />
             <TgSlider name="rep_pen_slope" label="Repetition Penalty Slope" i18n="Rep. Pen. Slope" />
             <TgSlider name="rep_pen_decay" label="Repetition Penalty Decay" i18n="rep.pen decay" />
             <TgSlider name="encoder_rep_pen" label="Encoder Repetition Penalty" i18n="Encoder Rep. Pen." />
@@ -803,9 +792,4 @@ export function TgCfg() {
             </FieldBlock>
         </Block>
     );
-}
-
-function useUnlocked() {
-    const view = useView();
-    return () => view()?.values['power_user.max_context_unlocked'] === true;
 }

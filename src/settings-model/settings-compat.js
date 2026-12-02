@@ -59,7 +59,7 @@ export const DERIVED_PATHS = Object.freeze([
 
 const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
 
-const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'swipes', 'active_character', 'active_group']);
+const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group']);
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft

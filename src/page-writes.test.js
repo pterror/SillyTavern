@@ -213,7 +213,7 @@ async function generateServer(t, reply) {
     t.after(() => new Promise(resolve => backend.close(() => resolve(undefined))));
     writeAllSettings(user.directories, {
         main_api: 'textgenerationwebui', username: 'Tester', amount_gen: 100, max_context: 4096,
-        power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {}, message_token_count_enabled: true },
+        power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {} },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
         textgenerationwebui_settings: { type: 'generic', generic_model: 'm', server_urls: { generic: `http://127.0.0.1:${backend.address().port}` } },
         extension_settings: { note: {}, cfg: {} },

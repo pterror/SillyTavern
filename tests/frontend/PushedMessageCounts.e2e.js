@@ -5,11 +5,10 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
 /**
  * @param {import('@playwright/test').Page} page
  */
-async function enableCounts(page, streaming = false) {
+async function setStreaming(page, streaming = false) {
     await page.evaluate(async (streaming) => {
         // @ts-ignore
         const context = stTest.context();
-        context.powerUserSettings.message_token_count_enabled = true;
         context.textCompletionSettings.streaming = streaming;
         await (await import('/script.js')).saveSettings();
     }, streaming);
@@ -77,7 +76,7 @@ async function setUp(page, name, { streaming = false, mockOptions = {} } = {}) {
     const avatar = await createCharacter(page, name, `Greeting of ${name}`);
     await openCharacter(page, avatar);
     await connectLlamaCpp(page, mock.url);
-    await enableCounts(page, streaming);
+    await setStreaming(page, streaming);
     return { mock, avatar };
 }
 

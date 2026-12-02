@@ -29,11 +29,9 @@ import { main_api, max_context } from './generation-params.js';
 import { charactersStore } from './character-store.js';
 
 import {
-    autoScrollsChat,
     power_user,
     send_on_enter_options,
     sendOnEnter,
-    swipeGestures,
 } from './power-user.js';
 
 import { selected_group, is_group_generating, openGroupById } from './group-chats.js';
@@ -543,9 +541,7 @@ export function onStackedDrawersChanged() {
 export function initRossMods() {
     checkStatusDebounced();
 
-    if (power_user.auto_load_chat) {
-        RA_autoloadchat();
-    }
+    RA_autoloadchat();
 
     if (power_user.auto_connect) {
         RA_autoconnect();
@@ -629,14 +625,11 @@ export function initRossMods() {
         setActiveGroup(groupId);
     });
 
-    initChatPin(chatBlock, autoScrollsChat);
+    initChatPin(chatBlock);
 
 
     // Swipe gestures (see: https://www.npmjs.com/package/swiped-events)
     document.addEventListener('swiped-left', function (e) {
-        if (!swipeGestures()) {
-            return;
-        }
         if (Popup.util.isPopupOpen()) {
             return;
         }
@@ -655,9 +648,6 @@ export function initRossMods() {
         }
     });
     document.addEventListener('swiped-right', function (e) {
-        if (!swipeGestures()) {
-            return;
-        }
         if (Popup.util.isPopupOpen()) {
             return;
         }

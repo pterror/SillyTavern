@@ -149,18 +149,12 @@ async function getAutoSaveTimeout(page) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {'auto_save_msg_edits' | 'click_to_edit'} key
  * @param {boolean} value
  */
-async function setPowerUserSetting(page, key, value) {
-    await page.evaluate(async ({ key, value }) => {
-        if (key === 'auto_save_msg_edits') {
-            (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', value);
-            return;
-        }
-        const { power_user } = await import('/scripts/power-user.js');
-        power_user[key] = value;
-    }, { key, value });
+async function setAutoSaveEdits(page, value) {
+    await page.evaluate(async (value) => {
+        (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', value);
+    }, value);
 }
 
 /**
@@ -421,7 +415,7 @@ test.describe('character field edit mode', () => {
 
             test.describe('with auto_save_msg_edits on', () => {
                 test('saves after the debounce and stays in edit mode', async ({ page }) => {
-                    await setPowerUserSetting(page, 'auto_save_msg_edits', true);
+                    await setAutoSaveEdits(page, true);
                     await withCharacter(page, field, 'original', async (avatar) => {
                         await enterEdit(page, field);
                         const f = fieldLocators(page, field.id);
@@ -433,7 +427,7 @@ test.describe('character field edit mode', () => {
                 });
 
                 test('confirms on Escape', async ({ page }) => {
-                    await setPowerUserSetting(page, 'auto_save_msg_edits', true);
+                    await setAutoSaveEdits(page, true);
                     await withCharacter(page, field, 'original', async (avatar) => {
                         await enterEdit(page, field);
                         const f = fieldLocators(page, field.id);
@@ -449,7 +443,7 @@ test.describe('character field edit mode', () => {
                 });
 
                 test('keeps the autosaved value on cancel', async ({ page }) => {
-                    await setPowerUserSetting(page, 'auto_save_msg_edits', true);
+                    await setAutoSaveEdits(page, true);
                     await withCharacter(page, field, 'original', async (avatar) => {
                         await enterEdit(page, field);
                         const f = fieldLocators(page, field.id);
@@ -687,35 +681,30 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            for (const clickToEdit of [true, false]) {
-                test(`stays in the preview on a link click (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
-                    await withCharacter(page, field, 'plain words\n\n[the link](https://example.invalid/page)', async () => {
-                        await openInfoTab(page, field.tab);
-                        await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
-                        await page.evaluate(() => document.addEventListener('click', (event) => {
-                            if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
-                        }, true));
-                        const f = fieldLocators(page, field.id);
-                        const link = f.preview.locator('a[href]');
-                        await expect(link).toHaveText('the link');
+            test('stays in the preview on a link click', async ({ page }) => {
+                await withCharacter(page, field, 'plain words\n\n[the link](https://example.invalid/page)', async () => {
+                    await openInfoTab(page, field.tab);
+                    await page.evaluate(() => document.addEventListener('click', (event) => {
+                        if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
+                    }, true));
+                    const f = fieldLocators(page, field.id);
+                    const link = f.preview.locator('a[href]');
+                    await expect(link).toHaveText('the link');
 
-                        await link.click();
-                        await expectPreviewMode(page, field);
-                        await link.dblclick();
-                        await expectPreviewMode(page, field);
+                    await link.click();
+                    await expectPreviewMode(page, field);
+                    await link.dblclick();
+                    await expectPreviewMode(page, field);
 
-                        const words = f.preview.getByText('plain words');
-                        if (clickToEdit) {
-                            await words.click();
-                        } else {
-                            await words.dblclick();
-                        }
-                        await expectEditMode(page, field);
-                        await f.cancel.click();
-                        await expectPreviewMode(page, field);
-                    });
+                    const words = f.preview.getByText('plain words');
+                    await words.click();
+                    await expectPreviewMode(page, field);
+                    await words.dblclick();
+                    await expectEditMode(page, field);
+                    await f.cancel.click();
+                    await expectPreviewMode(page, field);
                 });
-            }
+            });
 
             test('shows the placeholder hint when empty', async ({ page }) => {
                 await withCharacter(page, field, '', async () => {

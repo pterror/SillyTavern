@@ -38,7 +38,7 @@ beforeAll(async () => {
     globalThis.HTMLTextAreaElement = /** @type {any} */ (class {});
     globalThis.document = /** @type {any} */ ({ querySelectorAll: () => [] });
     textBoxes = await import('../public/scripts/text-box-editor.js');
-    textBoxes.initTextBoxes({ macroScope: () => open, macroPerson: () => null, power_user: { click_to_edit: false }, t: (/** @type {any} */ s) => s });
+    textBoxes.initTextBoxes({ macroScope: () => open, macroPerson: () => null, t: (/** @type {any} */ s) => s });
 });
 
 test('fills macros from the open chat in a text box made at page start', () => {

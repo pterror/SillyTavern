@@ -361,26 +361,31 @@ describe('chat text clicks', () => {
     /**
      * @param {string} html what the text is drawn as
      * @param {string} selector the element in it clicked
-     * @param {{ before?: (event: Event) => void, outside?: string }} [options] before: a handler the click reaches
-     * first; outside: markup the text is drawn inside, its slot an element with id slot
+     * @param {{ before?: (event: Event) => void, outside?: string, type?: 'click' | 'dblclick' }} [options] before: a
+     * handler the click reaches first; outside: markup the text is drawn inside, its slot an element with id slot; type:
+     * a double-click unless given
      * @returns {number | null} the edit the click starts
      */
-    function clicked(html, selector, { before, outside } = {}) {
+    function clicked(html, selector, { before, outside, type = 'dblclick' } = {}) {
         const page = document.createElement('div');
         page.innerHTML = outside ?? '<div id="slot"></div>';
         const rendered = /** @type {HTMLElement} */ (page.querySelector('#slot'));
         rendered.innerHTML = html;
         const target = /** @type {HTMLElement} */ (rendered.querySelector(selector));
-        if (before) target.addEventListener('click', before);
+        if (before) target.addEventListener(type, before);
         /** @type {number | null | undefined} */
         let at;
-        rendered.addEventListener('click', event => { at = surface.editPosition(/** @type {MouseEvent} */ (event), rendered, true); });
-        target.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        rendered.addEventListener(type, event => { at = surface.editPosition(/** @type {MouseEvent} */ (event), rendered); });
+        target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true }));
         return /** @type {number | null} */ (at);
     }
 
     test('starts an edit on text', () => {
         expect(clicked('<p><b>text</b></p>', 'b')).not.toBeNull();
+    });
+
+    test('starts no edit on a single click', () => {
+        expect(clicked('<p><b>text</b></p>', 'b', { type: 'click' })).toBeNull();
     });
 
     test('starts no edit when a handler handled it', () => {
@@ -444,7 +449,7 @@ describe('chat text image clicks', () => {
         });
         /** @type {number | null} */
         let edit = null;
-        rendered.addEventListener(type, event => { edit = surface.editPosition(/** @type {MouseEvent} */ (event), rendered, true); });
+        rendered.addEventListener(type, event => { edit = surface.editPosition(/** @type {MouseEvent} */ (event), rendered); });
         const event = new window.MouseEvent(type, { bubbles: true, cancelable: true });
         image.dispatchEvent(event);
         return { openedUrls, prevented: event.defaultPrevented, edit };

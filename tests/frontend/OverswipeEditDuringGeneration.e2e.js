@@ -160,13 +160,11 @@ test('rejects an overswipe edit while its reply streams', async ({ page }) => {
     const mock = await startLlamaCpp();
     try {
         await chatWithOneReply(page, mock, true);
-        // @ts-ignore
-        await page.evaluate(() => { stTest.context().powerUserSettings.click_to_edit = true; });
         expect(await storedSwipes(page, 2)).toEqual(['Reply number 1.']);
 
         await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
         await expect.poll(() => page.locator('#chat .mes[mesid="2"] .mes_text').textContent(), { timeout: 30000 }).toMatch(/^\s*Reply(?! number 1)/);
-        await page.locator('#chat .mes[mesid="2"] .mes_text').click();
+        await page.locator('#chat .mes[mesid="2"] .mes_edit').dispatchEvent('click');
         const opened = await page.locator('#chat .mes[mesid="2"] .mes_editor .cm-content').count();
         if (opened) {
             await page.locator('#chat .mes[mesid="2"] .mes_editor .cm-content').fill('Edited while streaming.');

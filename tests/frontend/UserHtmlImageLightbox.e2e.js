@@ -27,17 +27,6 @@ async function expectLightboxThenClose(page) {
     await expect(page.locator('.img_enlarged_container')).toHaveCount(0);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {boolean} value
- */
-async function setClickToEdit(page, value) {
-    await page.evaluate(async (value) => {
-        const { power_user } = await import('/scripts/power-user.js');
-        power_user.click_to_edit = value;
-    }, value);
-}
-
 test.describe('user HTML image lightbox', () => {
     test.beforeEach(testSetup.awaitST);
 
@@ -67,22 +56,19 @@ test.describe('user HTML image lightbox', () => {
             await expect(page.locator('#chat .mes').last().locator('.mes_text')).toHaveText('message words');
         });
 
-        for (const clickToEdit of [true, false]) {
-            test(`opens a reasoning block image in the lightbox (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
-                await setClickToEdit(page, clickToEdit);
-                const message = page.locator('#chat .mes').last();
-                await message.locator('.mes_reasoning_details').evaluate(el => el.setAttribute('open', ''));
-                const image = message.locator('.mes_reasoning img');
-                await expect(image).toBeVisible();
-                await expect(image).toHaveCSS('cursor', 'pointer');
+        test('opens a reasoning block image in the lightbox', async ({ page }) => {
+            const message = page.locator('#chat .mes').last();
+            await message.locator('.mes_reasoning_details').evaluate(el => el.setAttribute('open', ''));
+            const image = message.locator('.mes_reasoning img');
+            await expect(image).toBeVisible();
+            await expect(image).toHaveCSS('cursor', 'pointer');
 
-                await image.click();
+            await image.click();
 
-                await expectLightboxThenClose(page);
-                await expect(page.locator('.mes_editor')).toHaveCount(0);
-                await expect(page.locator('.reasoning_editor')).toHaveCount(0);
-            });
-        }
+            await expectLightboxThenClose(page);
+            await expect(page.locator('.mes_editor')).toHaveCount(0);
+            await expect(page.locator('.reasoning_editor')).toHaveCount(0);
+        });
 
         test('opens a bias image in the lightbox', async ({ page }) => {
             const image = page.locator('#chat .mes').last().locator('.mes_bias img');

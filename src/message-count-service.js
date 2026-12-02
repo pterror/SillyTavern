@@ -1,5 +1,5 @@
 import { getStringHash } from '../public/scripts/hash-utils.js';
-import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { settingsContextOf } from './settings-reads.js';
 import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { firstMessageState } from './first-message-state.js';
@@ -23,19 +23,6 @@ export const MESSAGE_COUNTS_EVENT = 'message-counts';
 /** @typedef {{ count: number, hash: number, key: string } | { waiting: string }} CountRecord */
 /** @typedef {{ node_id: string, hash: number, key: string, count: number }} PushedCount */
 /** @typedef {{ avatar?: string | null, groupId?: string | null }} Owner */
-
-/**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./settings-reads.js').SettingsContext} settingsContext
- */
-export function messageCountsEnabled(directories, settingsContext) {
-    try {
-        return readSettingsFor(directories, settingsContext, ['power_user']).power_user?.message_token_count_enabled === true;
-    } catch (error) {
-        console.warn('Could not read whether message counts are shown:', error);
-        return false;
-    }
-}
 
 /**
  * @param {import('./token-count-store.js').StoredCounter} counter
@@ -215,7 +202,6 @@ export async function countForPage(store, counting, sources, { pushStored = fals
  */
 async function countFor(directories, store, owner, sources, options) {
     const context = await settingsContextOf(directories, { avatar: owner.avatar ?? null, groupId: owner.groupId ?? null });
-    if (!messageCountsEnabled(directories, context)) return {};
     const counting = await openCounting(directories, context);
     return counting ? countForPage(store, counting, { avatar: owner.avatar ?? null, ...sources }, options) : {};
 }

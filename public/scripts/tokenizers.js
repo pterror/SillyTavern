@@ -442,23 +442,21 @@ let refreshedKey = null;
  * Asks for the tokenizer as the settings choose it now. When it counts otherwise than the one the shown counts are of,
  * the answer carries the counts of everything shown: the chat's messages, the card's fields and every other text a
  * count is shown of, drafts among them; no count of the tokenizer before stays shown.
- * @param {{ recount?: boolean }} [options] recount: the shown counts are wanted whatever they were counted with.
  */
-async function refreshCurrentTokenizer({ recount = false } = {}) {
+async function refreshCurrentTokenizer() {
     const state = getTokenizerState();
     if (!state) {
         return;
     }
     const stateKey = JSON.stringify(state);
-    const owner = power_user.message_token_count_enabled ? currentChatOwner() : null;
+    const owner = currentChatOwner();
     const card = shownCard()?.avatar() ?? null;
-    const previousKey = refreshedKey;
     const data = await postCurrent('tokenizer', {
         state,
         ...(owner ? { displayed_chat: owner } : {}),
         ...(card ? { displayed_card: card } : {}),
         shown_texts: shownTexts(),
-        counts_key: recount ? null : previousKey,
+        counts_key: refreshedKey,
     }, true, getRequestHeaders());
     if (typeof data?.counts_key === 'string') refreshedKey = data.counts_key;
     rememberTokenizer(stateKey, data?.tokenizer);
@@ -466,10 +464,6 @@ async function refreshCurrentTokenizer({ recount = false } = {}) {
     if (data?.text_counts) takeTextCounts({ ...data.text_counts, tokenizer: data.tokenizer });
     if (data?.card_token_counts) shownCard()?.take({ ...data.card_token_counts, tokenizer: data.tokenizer });
     takeMessageCounts(data?.message_counts);
-}
-
-export function recountVisibleMessages() {
-    return refreshCurrentTokenizer({ recount: true });
 }
 
 const refreshCurrentTokenizerDebounced = debounce(() => refreshCurrentTokenizer());

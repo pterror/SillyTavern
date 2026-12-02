@@ -85,7 +85,6 @@ import {
     continuesOnSend,
     autoSavesEdits,
     confirmsDelete,
-    autoScrollsChat,
     autoSelectsInput,
     holdShowsKeys,
     markdownHotkeys,
@@ -1208,8 +1207,6 @@ function takeServerKeyHashes(keyHashes, tops) {
 /** @type {{ full: boolean }} */
 let _settingsSaveWindow = { full: false };
 let _saveQueue = Promise.resolve();
-/** User preference for swipeable messages */
-let swipes = true;
 /** Forcefully hide swipes. */
 let swipesHidden = false;
 /** @type {{ now: number, direction: string }} */
@@ -1339,7 +1336,6 @@ async function firstLoadInit() {
     initCharacterFieldEditor({
         macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterAvatar() }),
         notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, displayedIn),
-        power_user,
         autoSavesEdits,
         t,
         macroPerson: macroName => macroPerson(macroName, { avatar: menu_type === 'create' ? '' : getEditorCharacterAvatar(), name: String($('#character_name_pole').val() ?? '') }),
@@ -1378,7 +1374,6 @@ async function firstLoadInit() {
     initTextBoxes({
         macroScope: openChatMacroScope,
         macroPerson: macroName => macroPerson(macroName, {}),
-        power_user,
         t,
         countTokens: countDraft,
     });
@@ -2998,7 +2993,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     updateReasoningUI(messageElement);
 
-    if (power_user.timestamp_model_icon && mes.extra?.api) {
+    if (mes.extra?.api) {
         insertSVGIcon(messageElement, mes.extra);
     }
 
@@ -3071,15 +3066,11 @@ function formatGenerationTimer(gen_started, gen_finished, tokenCount, reasoningD
 let requestId = null;
 
 /**
- * Scrolls the chat to the bottom if configured to do so.
+ * Scrolls the chat to the bottom.
  * @param {object} [options] Options
  * @param {boolean} [options.waitForFrame] If true, waits for the animation frame before scrolling
  */
 export function scrollChatToBottom({ waitForFrame } = {}) {
-    if (!autoScrollsChat()) {
-        return;
-    }
-
     const doScroll = () => {
         chatElement.scrollTop(chatElement[0].scrollHeight);
         requestId = null;
@@ -5360,8 +5351,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
                 setMaxContext(parseInt(settings.max_context));
         }
 
-        swipes = settings.swipes !== undefined ? !!settings.swipes : true;  // enable swipes by default
-        $('#swipes-checkbox').prop('checked', swipes); /// swipecode
         refreshSwipeButtons();
 
         // Kobold
@@ -5496,7 +5485,6 @@ function settingsPayload() {
         max_context: max_context,
         main_api: main_api,
         textgenerationwebui_settings: textgen_settings,
-        swipes: swipes,
         horde_settings: horde_settings,
         power_user: power_user,
         extension_settings: extension_settings,
@@ -5945,22 +5933,18 @@ export function canEditMessage(mesId) {
     return !is_delete_mode && chatIsOpen() && chat[mesId] !== undefined;
 }
 
-/** @typedef {{ text?: number, reasoning?: number }} MessageEditCursor where in the text or the reasoning an edit opens */
-
 /**
- * Opens the message for editing, saving the edit open on another one first. The editor opens at `cursor`, else with
- * what is selected in the message's text.
+ * Opens the message for editing, saving the edit open on another one first. The editor opens with what is selected in
+ * the message's text.
  * @param {number} mesId
- * @param {MessageEditCursor} [cursor]
  */
-export async function editMessage(mesId, cursor) {
+export async function editMessage(mesId) {
     if (!canEditMessage(mesId)) return;
     if (this_edit_mes_id >= 0) {
         await messageEditDone(chatElement.find(`[mesid="${this_edit_mes_id}"]`).find('.mes_edit_done'));
     }
     const textElement = chatElement.children('.mes').filter(`[mesid="${mesId}"]`).find('.mes_text')[0];
-    const textSelection = cursor?.text !== undefined ? { from: cursor.text, to: cursor.text } : textElement ? readerSelection(textElement) : undefined;
-    await messageEdit(mesId, textSelection, cursor?.reasoning);
+    await messageEdit(mesId, textElement ? readerSelection(textElement) : undefined);
 }
 
 /**
@@ -5968,9 +5952,8 @@ export async function editMessage(mesId, cursor) {
  * @param {number} editMessageId The ID of the message to edit
  * @param {{ from: number, to: number }} [selection] where in the text the editor opens selected: where the reader was, or
  *   the end of the text
- * @param {number} [reasoningAt] where the cursor goes in the reasoning, when the edit was opened from there
  */
-export async function messageEdit(editMessageId, selection, reasoningAt) {
+export async function messageEdit(editMessageId, selection) {
     const editMessage = chat[editMessageId];
     if (!editMessage) {
         console.warn(`Message with id ${editMessageId} not found in chat array.`);
@@ -6009,7 +5992,7 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
     // Also edit reasoning, if it exists
     const reasoningEdit = messageBlock.find('.mes_reasoning_edit:visible');
     if (reasoningEdit.length > 0) {
-        reasoningEdit.trigger('click', [reasoningAt]);
+        reasoningEdit.trigger('click');
     }
 
     const text = String(editMessage.mes ?? '');
@@ -6053,7 +6036,7 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
     drawerStackChanged();
     const from = Math.min(selection?.from ?? text.length, text.length);
     editor.place(from, Math.min(selection?.to ?? from, text.length));
-    if (reasoningAt === undefined) editor.view.focus();
+    editor.view.focus();
 
     if (Number(this_edit_mes_id) === chat.length - 1) {
         chatElement.scrollTop(chatScrollPosition);
@@ -6968,8 +6951,8 @@ export function isSwipingAllowed() {
     return (
         //Swipe cannot be called on an empty chat.
         chat.length !== 0 &&
-        //The swipes setting must be enabled, and swipes can't be hidden.
-        swipes && !swipesHidden &&
+        //Swipes can't be hidden.
+        !swipesHidden &&
         //Cannot swipe while generating.
         !isGenerating() &&
         //If mid-swipe, the message cannot be swiped.
@@ -7032,7 +7015,7 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
     //Never show swipe buttons on an empty chat.
     if (chat?.length === 0) return false;
 
-    //If swipes are disabled or hidden, hide all swipe buttons.
+    //If swipes are hidden, hide all swipe buttons.
     if (!isSwipingAllowed()) {
         $('body').addClass('hideAllSwipeButtons');
         return;
@@ -8468,7 +8451,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 
     if (![SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
-        if (isGenerating() && (swipes && !swipesHidden && (swipeState === SWIPE_STATE.NONE))) {
+        if (isGenerating() && !swipesHidden && swipeState === SWIPE_STATE.NONE) {
             toastr.warning(t`Cannot swipe while generating. Stop the request and try again.`, t`Swipe aborted`);
             return;
         }
@@ -9382,17 +9365,6 @@ jQuery(async function () {
         if (typeof event?.character?.avatar === 'string') dropChatBoxChat({ avatar_url: event.character.avatar });
     });
 
-    $('#swipes-checkbox').on('change', function () {
-        swipes = !!$('#swipes-checkbox').prop('checked');
-        if (swipes) {
-            //console.log('toggle change calling showswipebtns');
-            showSwipeButtons();
-        } else {
-            hideSwipeButtons();
-        }
-        saveSettingsDebounced('swipes');
-    });
-
     ///// SWIPE BUTTON CLICKS ///////
 
     //limit swiping to only last message clicks
@@ -10101,8 +10073,8 @@ jQuery(async function () {
     //***Message Editor***
     // A press on Edit leaves the read text's selection alone, so the edit opens with it selected
     $(document).on('mousedown', '.mes_edit', event => event.preventDefault());
-    $(document).on('click', '.mes_edit', function (_event, /** @type {MessageEditCursor | undefined} */ clickedAt) {
-        void editMessage(messageIdOf(this), clickedAt);
+    $(document).on('click', '.mes_edit', function () {
+        void editMessage(messageIdOf(this));
     });
 
     $(document).on('click', '.extraMesButtonsHint', function (e) {
@@ -10520,9 +10492,7 @@ jQuery(async function () {
             $(`.zoomed_avatar[forChar="${charname}"]`).css('display', 'flex');
             dragElement(newElement);
 
-            if (power_user.zoomed_avatar_magnification) {
-                $('.zoomed_avatar_container').izoomify();
-            }
+            $('.zoomed_avatar_container').izoomify();
 
             $('.zoomed_avatar, .zoomed_avatar .dragClose').on('click touchend', (e) => {
                 if (e.target.closest('.dragClose')) {
