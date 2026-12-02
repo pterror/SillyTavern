@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, stateViewStorage } from './frontent-test-utils.js';
 
 const BAR = '#rm_characters_block .rm_tag_filter';
 
@@ -116,7 +116,7 @@ function pillOrder(page) {
  * @param {string} key
  */
 function stored(page, key) {
-    return page.evaluate(key => localStorage.getItem(key), key);
+    return page.evaluate(key => window['stTest'].context().viewStorage.getItem(key), key);
 }
 
 /**
@@ -204,10 +204,7 @@ test.describe('tag filter bar', () => {
             await api(other, '/api/tags/assign', { id: card, tagId: used });
         });
         await loadApp(page);
-        await page.evaluate(({ used, unused }) => {
-            localStorage.setItem(`CharacterList_tag_${used}`, 'SELECTED');
-            localStorage.setItem(`CharacterList_tag_${unused}`, 'EXCLUDED');
-        }, { used, unused });
+        await stateViewStorage(page, { [`CharacterList_tag_${used}`]: 'SELECTED', [`CharacterList_tag_${unused}`]: 'EXCLUDED' });
 
         const failing = ['**/api/tags/query', '**/api/tags/by-ids'];
         for (const url of failing) await page.route(url, route => route.fulfill({ status: 500 }));
@@ -239,12 +236,12 @@ test.describe('tag filter bar', () => {
         await loadApp(page);
         await openBar(page);
 
-        await page.evaluate(({ deleted, kept }) => {
-            localStorage.setItem(`CharacterList_tag_${deleted}`, 'SELECTED');
-            localStorage.setItem(`CharacterList_tagname_${deleted}`, 'A Deleted Tag');
-            localStorage.setItem(`CharacterList_tag_${kept}`, 'SELECTED');
-            localStorage.setItem('GroupCandidates_tag_never-existed', 'EXCLUDED');
-        }, { deleted, kept });
+        await stateViewStorage(page, {
+            [`CharacterList_tag_${deleted}`]: 'SELECTED',
+            [`CharacterList_tagname_${deleted}`]: 'A Deleted Tag',
+            [`CharacterList_tag_${kept}`]: 'SELECTED',
+            'GroupCandidates_tag_never-existed': 'EXCLUDED',
+        });
         await page.goto('about:blank');
         await elsewhere(browser, other => api(other, '/api/tags/delete', { id: deleted, mergeInto: null }));
 

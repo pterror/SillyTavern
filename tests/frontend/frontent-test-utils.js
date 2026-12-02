@@ -110,6 +110,18 @@ export async function openInfoTab(page, tab) {
 }
 
 /**
+ * The page reads these only on its next load.
+ * @param {import('@playwright/test').Page} page
+ * @param {Record<string, string>} entries `viewStorage` keys and their values
+ */
+export async function stateViewStorage(page, entries) {
+    await page.evaluate(async (entries) => {
+        const { stateSetting } = await import('/scripts/settings-state.js');
+        for (const [key, value] of Object.entries(entries)) await stateSetting(`view/${key}`, value);
+    }, entries);
+}
+
+/**
  * @param {import('@playwright/test').Page} page
  * @param {string} key
  */
