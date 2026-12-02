@@ -326,7 +326,6 @@
         "fuzzy_search": true,
         "encode_tags": false,
         "experimental_macro_engine": true,
-        "ui_mode": 1,
         "forbid_external_media": true
     },
     "extension_settings": {
