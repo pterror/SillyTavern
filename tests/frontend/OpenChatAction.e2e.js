@@ -28,13 +28,13 @@ async function createCharacter(page, name, greeting) {
  * @param {() => Promise<void>} run
  */
 async function requestsDuring(page, run) {
-    /** @type {string[]} */
+    /** @type {{ path: string, body: any }[]} */
     const seen = [];
     const listener = (/** @type {import('@playwright/test').Request} */ request) => {
         const path = new URL(request.url()).pathname;
         if (/^\/api\/(chats|itemized-prompts|settings|groups|tokenizers|sprites|avatars|macros)\//.test(path) || ['/api/characters/chats', '/api/characters/get'].includes(path)) {
             if (path === '/api/settings/save-partial' && !/active_(character|group)/.test(request.postData() ?? '')) return;
-            seen.push(path);
+            seen.push({ path, body: request.postDataJSON() });
         }
     };
     page.on('request', listener);
@@ -63,7 +63,10 @@ test('opens a character in one request with no extra writes', async ({ page }) =
         }, avatar);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Welcome in.');
     });
-    expect(seen).toEqual(['/api/chats/open']);
+    const statements = seen.filter(r => r.path === '/api/settings/state');
+    expect(seen.filter(r => r.path !== '/api/settings/state').map(r => r.path)).toEqual(['/api/chats/open', '/api/settings/resolve']);
+    expect(seen.find(r => r.path === '/api/settings/resolve')?.body.prefixes).toEqual(['view/']);
+    expect(statements.map(r => r.body.name).filter(name => !name.startsWith('view/'))).toEqual([]);
 
     const state = await page.evaluate(async (avatar) => {
         // @ts-ignore
