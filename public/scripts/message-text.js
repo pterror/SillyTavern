@@ -175,10 +175,10 @@ const isAppMessage = message => Boolean(message.is_system) && message.name === p
  * reader from the text as stored.
  * @param {Element} element the message's `.mes_text`
  * @param {ChatMessage} message
- * @param {{ fade?: boolean, streamedFrom?: number }} [options] fade: the text is a reply being streamed, and what it
- *   adds fades in; streamedFrom: where the text a model is streaming into it starts, which is the model's
+ * @param {{ streamedFrom?: number }} [options] streamedFrom: where the text a model is streaming into it starts, which
+ *   is the model's
  */
-export function showMessageText(element, message, { fade = false, streamedFrom } = {}) {
+export function showMessageText(element, message, { streamedFrom } = {}) {
     const text = String(message.mes ?? '');
     if (isAppMessage(message)) {
         stopText(element);
@@ -189,7 +189,7 @@ export function showMessageText(element, message, { fade = false, streamedFrom }
         return;
     }
     displayedMessages.set(element, message);
-    showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? macroAuthorshipOf(message) : streamedMacros(message, streamedFrom)), { fade });
+    showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? macroAuthorshipOf(message) : streamedMacros(message, streamedFrom)));
 }
 
 /** @type {WeakMap<Element, { redraw: () => void }>} the editor open on a message's text or reasoning element */
@@ -226,11 +226,10 @@ export function redrawMessageText(element, message) {
  * @param {Element} element the message's `.mes_reasoning`
  * @param {ChatMessage} message
  * @param {string} reasoning
- * @param {{ fade?: boolean }} [options] fade: the reasoning is being streamed
  */
-export function showReasoningText(element, message, reasoning, { fade = false } = {}) {
+export function showReasoningText(element, message, reasoning) {
     openEditors.get(element)?.redraw();
-    showText(element, reasoning, chatSetup(speakerOf(message), 'reasoning', messageMacroValues(message), null, MODEL_TEXT), { fade });
+    showText(element, reasoning, chatSetup(speakerOf(message), 'reasoning', messageMacroValues(message), null, MODEL_TEXT));
 }
 
 /**
@@ -394,7 +393,10 @@ export function displayedMessageMacros() {
  */
 export function messageStyles(message) {
     if (!message || isAppMessage(message)) return [];
-    return [...renderedMessageText(String(message.mes ?? ''), { name: String(message.name ?? ''), isUser: Boolean(message.is_user) }).querySelectorAll('style')];
+    const text = String(message.mes ?? '');
+    // A style element is drawn only from one written in the text; macros are drawn as their values, never as HTML
+    if (!/<style/i.test(text)) return [];
+    return [...renderedMessageText(text, { name: String(message.name ?? ''), isUser: Boolean(message.is_user) }).querySelectorAll('style')];
 }
 
 /**

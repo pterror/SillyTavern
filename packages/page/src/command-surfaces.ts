@@ -26,8 +26,6 @@ export type SurfaceOptions = {
     commands: Commands;
     focusActions: FocusActions;
     t: (text: string) => string;
-    /** Whether holding Ctrl (Cmd on a Mac) shows the cheatsheet */
-    holdShowsKeys: () => boolean;
 };
 
 // The class the app frames floating surfaces with (public/style.css)
@@ -141,7 +139,7 @@ function keySettingsIn(commands: Commands, element: HTMLElement, strings: String
  * The palette, the right-click menu and the cheatsheet over the page's commands, and the commands that open the
  * palette and the cheatsheet
  */
-export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: SurfaceOptions) {
+export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     const strings = keyStrings(t);
     let paletteCommands = new Map<string, Command>();
     let menuCommands = new Map<string, Command>();
@@ -192,19 +190,12 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
     sheetElement.setAttribute('aria-label', t('Keyboard shortcuts'));
     const sheetOpen = cell(false);
     const stopSheet = cheatsheetOver(commands, sheetElement, sheetOpen, strings);
-    // Its trigger listens nowhere while holding the modifier isn't to show it
-    const quiet = document.createElement('div');
-    let stopTrigger: () => void = () => undefined;
-    const makeTrigger = () => {
-        stopTrigger();
-        stopTrigger = cheatsheetTrigger({
-            delay: 250,
-            open: sheetOpen,
-            target: holdShowsKeys() ? globalThis : quiet,
-            to: sheetOpen.set,
-        });
-    };
-    makeTrigger();
+    const stopTrigger = cheatsheetTrigger({
+        delay: 250,
+        open: sheetOpen,
+        target: globalThis,
+        to: sheetOpen.set,
+    });
 
     const stopCommands = commands.register([
         {
@@ -255,8 +246,6 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
         },
         /** Shows the key settings in an element, until the returned function is called */
         keySettings: (element: HTMLElement) => keySettingsIn(commands, element, strings),
-        /** Takes in a change to whether holding the modifier shows the cheatsheet */
-        holdChanged: makeTrigger,
         stop() {
             for (const stopCancel of stopCancels) stopCancel();
             stopCommands();

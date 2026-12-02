@@ -80,16 +80,12 @@ import {
     autoContinueSettings,
     mediaAutoplay,
     mediaVolume,
-    streamFadesIn,
     streamingFps,
     continuesOnSend,
     autoSavesEdits,
     confirmsDelete,
-    autoSelectsInput,
-    holdShowsKeys,
     markdownHotkeys,
     editorToolbar,
-    applyStylePins,
     invalidateCharactersFuseIndex,
 } from './scripts/power-user.js';
 
@@ -268,7 +264,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
-import { editingIn, initMessageText, messageEditorSetup, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
+import { editingIn, initMessageText, messageEditorSetup, messageStyles, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
 import { cachedPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
 import {
     updateMessage,
@@ -1424,7 +1420,6 @@ async function firstLoadInit() {
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
-        holdShowsKeys,
     });
     newUi().commands.keepBindingsIn({
         load: () => (power_user.keybindings && typeof power_user.keybindings === 'object' ? power_user.keybindings : {}),
@@ -1819,7 +1814,27 @@ export async function showMoreMessages(messagesToLoad = null) {
         showMoreButton.remove();
     }
 
-    applyStylePins();
+    pinMessageStyles();
+}
+
+/**
+ * Keeps the styles of the open chat's messages that aren't rendered applied, each message's as its shown text draws
+ * them. They are put ahead of the rendered messages in chat order: the rendered messages are the chat's last ones, so
+ * the styles cascade as they would with every message rendered.
+ */
+function pinMessageStyles() {
+    const rendered = new Set(chatElement.children('.mes').toArray().map(element => Number(element.getAttribute('mesid'))));
+    const styles = chat.flatMap((message, mesId) => (rendered.has(mesId) ? [] : messageStyles(message)));
+    const pins = chatElement.children('.style-pins')[0];
+    const pinned = pins ? [...pins.children].map(style => style.textContent) : [];
+    if (styles.length === pinned.length && styles.every((style, i) => style.textContent === pinned[i])) return;
+    pins?.remove();
+    if (styles.length === 0) return;
+    const pinsElement = document.createElement('div');
+    pinsElement.classList.add('style-pins');
+    pinsElement.append(...styles);
+    chatElement.prepend(pinsElement);
+    watchChatContent(pinsElement);
 }
 
 export async function printMessages() {
@@ -1877,7 +1892,7 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     });
 
     refreshSwipeButtons(false, fade);
-    applyStylePins();
+    pinMessageStyles();
     updateEditArrowClasses();
 }
 
@@ -1984,6 +1999,7 @@ async function deleteLastMessage() {
     chat.length = chat.length - 1;
     chatElement.children('.mes').last().remove();
     streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null), { deleting: true });
+    pinMessageStyles();
     await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
 }
 
@@ -2076,6 +2092,7 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
 
     const startIndex = firstMessageId <= minId ? firstMessageId : null;
     updateViewMessageIds(startIndex);
+    pinMessageStyles();
 
     refreshSwipeButtons();
 
@@ -2324,6 +2341,10 @@ function modelIconSvg(apiName) {
  */
 export function updateMessageBlock(messageId, message, { rerenderMessage = true } = {}) {
     const messageElement = chatElement.find(`[mesid="${messageId}"]`);
+    if (messageElement.length === 0) {
+        pinMessageStyles();
+        return;
+    }
     if (rerenderMessage) {
         const textElement = messageElement.find('.mes_text')[0];
         if (textElement) redrawMessageText(textElement, message);
@@ -3585,7 +3606,7 @@ export class StreamingProcessor {
             processedText = chat[messageId].mes;
 
             if (this.messageTextDom instanceof HTMLElement) {
-                showMessageText(this.messageTextDom, chat[messageId], { fade: streamFadesIn(), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
+                showMessageText(this.messageTextDom, chat[messageId], { streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
             }
 
             const timePassed = formatGenerationTimer(this.timeStarted, currentTime, 0, this.reasoningHandler.getDuration(), this.timeToFirstToken);
@@ -10103,11 +10124,6 @@ jQuery(async function () {
     });
 
     $(document).on('click', function (e) {
-        // Expanded options don't need to be closed
-        if (power_user.expand_message_actions) {
-            return;
-        }
-
         // Check if the click was outside the relevant elements
         if (!$(e.target).closest('.extraMesButtons, .extraMesButtonsHint').length) {
             const $visibleButtons = $('.extraMesButtons.visible');
@@ -10525,14 +10541,6 @@ jQuery(async function () {
     $(document).on('click', '.open_alternate_greetings', openGreetingsList);
     /* $('#set_character_world').on('click', openCharacterWorldPopup); */
 
-    $(document).on('focus', 'input.auto-select, textarea.auto-select', function () {
-        if (!autoSelectsInput()) return;
-        const control = $(this)[0];
-        if (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) {
-            control.select();
-            console.debug('Auto-selecting content of input control', control);
-        }
-    });
 
     $('#char-management-dropdown').on('change', async (e) => {
         const targetElement = /** @type {HTMLSelectElement} */ (e.target);

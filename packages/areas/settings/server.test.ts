@@ -1,5 +1,5 @@
 import type { ChatOwner } from '@st/protocol';
-import { LAB_RANGE, LEVELS, LIMITS, samplerSelectOf } from './protocol.ts';
+import { LEVELS, LIMITS, samplerSelectOf } from './protocol.ts';
 import type { Level, LevelRange, SettingsView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsArea } from './server.ts';
@@ -188,15 +188,10 @@ test('derives ranges from the chat completion source and model', async () => {
     });
 });
 
-test('frees named ranges and their validation in lab mode', async () => {
+test('rejects a value beyond a named range', async () => {
     const w = world();
     expect(await w.act('settings.set', { path: 'oai_settings.tool_call_recurse_limit', value: 500 })).toMatchObject({
         rejected: expect.any(String),
-    });
-    w.levels.user['power_user.enableLabMode'] = true;
-    expect((await w.view()).ranges['tool_call_recurse_limit']).toEqual(LAB_RANGE);
-    expect(await w.act('settings.set', { path: 'oai_settings.tool_call_recurse_limit', value: 500 })).toEqual({
-        changed: ['settings'],
     });
 });
 

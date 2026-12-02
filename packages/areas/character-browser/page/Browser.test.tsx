@@ -22,7 +22,7 @@ const row = (id: string, name: string): Row => ({
     favorite: false,
     assistant: false,
     description: 'Notes',
-    auxiliary: '',
+    version: '',
     filename: '',
     position: 0,
     count: '',

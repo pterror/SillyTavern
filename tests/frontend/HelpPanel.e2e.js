@@ -167,19 +167,4 @@ test.describe('Hotkeys', () => {
         await expect(overlay(page)).toHaveCount(0);
         await page.keyboard.up('Control');
     });
-
-    test('turns off with its setting', async ({ page }) => {
-        await page.keyboard.down('Control');
-        await expect(overlay(page)).toContainText('Command palette');
-        await expect(overlay(page)).not.toContainText('at the pointer');
-        await page.keyboard.up('Control');
-
-        const toggle = page.locator('#hotkey_overlay');
-        await expect(toggle).toBeChecked();
-        await toggle.evaluate(el => { /** @type {HTMLInputElement} */ (el).checked = false; el.dispatchEvent(new Event('input', { bubbles: true })); });
-        await page.keyboard.down('Control');
-        await page.waitForTimeout(1500);
-        await expect(overlay(page)).toHaveCount(0);
-        await page.keyboard.up('Control');
-    });
 });

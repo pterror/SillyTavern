@@ -16,7 +16,6 @@ function setup() {
     const surfaces = commandSurfaces({
         commands,
         focusActions: createFocusActions(commands, (text) => text),
-        holdShowsKeys: () => true,
         t: (text) => text,
     });
     stops.push(() => surfaces.stop());

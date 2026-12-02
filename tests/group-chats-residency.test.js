@@ -44,7 +44,6 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     invalidateGroupsFuseIndex: jest.fn(),
     externalMediaForbidden: () => true,
     showsGroupChatQueue: () => false,
-    auxiliaryField: () => 'character_version',
 }));
 
 jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({

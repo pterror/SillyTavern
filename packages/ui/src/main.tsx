@@ -166,8 +166,6 @@ export type StartOptions = {
     t: (text: string, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
     currentChat: () => ChatOwner | null;
-    /** Whether holding Ctrl (Cmd on a Mac) shows the cheatsheet */
-    holdShowsKeys: () => boolean;
     swipes: OldPage;
     activations: ActivationsOldPage;
     usageStats: UsageStatsOldPage;
@@ -200,7 +198,7 @@ export function start(options: StartOptions) {
     client.view(RENDERED_VIEW);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
-    const surfaces = commandSurfaces({ commands, focusActions, holdShowsKeys: options.holdShowsKeys, t: options.t });
+    const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
     const mount = (container: HTMLElement, surface: () => JSX.Element) =>
         render(() => <UiProvider value={ui}>{surface()}</UiProvider>, container);
@@ -477,7 +475,6 @@ export function start(options: StartOptions) {
             openPalette: () => {
                 surfaces.palette.set(true);
             },
-            holdChanged: surfaces.holdChanged,
             keySettings: surfaces.keySettings,
             overrides: commands.overrides,
             attachActions: focusActions.attach,

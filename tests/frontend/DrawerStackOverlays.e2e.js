@@ -45,21 +45,6 @@ test.describe('stacked drawers', () => {
         await expectOccludes(page, 'dialog[open]', '#sheld');
     });
 
-    test('blurs behind a layer from the layer itself', async ({ page }) => {
-        const found = await page.evaluate(() => {
-            document.body.classList.remove('no-blur');
-            const blurs = (/** @type {Element} */ el) => getComputedStyle(el).backdropFilter !== 'none';
-            const layers = [...document.querySelectorAll('#sheld, .drawer-content, #movingDivs > *, body > .draggable')];
-            return {
-                sheld: blurs(document.getElementById('sheld')),
-                inside: layers.flatMap(layer => [...layer.querySelectorAll('*')])
-                    .filter(el => !el.closest('dialog, [popover]') && blurs(el))
-                    .map(el => el.id || el.className),
-            };
-        });
-        expect(found).toEqual({ sheld: true, inside: [] });
-    });
-
     test('cuts character info under the talkativeness popover', async ({ page }) => {
         await page.locator('#talkativeness_button').click();
         await expect(page.locator('#talkativeness_div')).toBeVisible();

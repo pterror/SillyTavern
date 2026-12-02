@@ -18,9 +18,9 @@ const helpOldPage = {
 };
 
 /**
- * @param {{ characterBrowser: import('/ui/entry.js').StartOptions['characterBrowser'], presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null, holdShowsKeys: () => boolean }} options
+ * @param {{ characterBrowser: import('/ui/entry.js').StartOptions['characterBrowser'], presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
  */
-export function startNewUi({ quietPrompt, currentChat, swipes, activations, worldbuilding, currentCharacter, holdShowsKeys, presets, characterBrowser, groupLists, characterTags, characterFields }) {
+export function startNewUi({ quietPrompt, currentChat, swipes, activations, worldbuilding, currentCharacter, presets, characterBrowser, groupLists, characterTags, characterFields }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -42,7 +42,6 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         t: (text, key) => translate(text, key ?? null),
         quietPrompt,
         currentChat,
-        holdShowsKeys,
         swipes,
         activations,
         worldbuilding,

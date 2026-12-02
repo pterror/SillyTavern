@@ -185,11 +185,11 @@ test('keeps the KoboldAI \'gui\' choice without a preset', () => {
 });
 
 test('keeps the page default for a missing field', () => {
-    assert.equal(Object.hasOwn(SHIPPED.power_user, 'expand_message_actions'), false);
-    assert.equal(shippedBundles('theme', SHIPPED.power_user.theme).expand_message_actions, false);
+    assert.equal(Object.hasOwn(SHIPPED.power_user, 'reduced_motion'), false);
+    assert.equal(shippedBundles('theme', SHIPPED.power_user.theme).reduced_motion, false);
     const { model, back } = roundTrip(SHIPPED);
-    assert.equal(Object.hasOwn(back.power_user, 'expand_message_actions'), false);
-    assert.deepEqual(model.user.overrides['theme/expand_message_actions'], { $default: true });
+    assert.equal(Object.hasOwn(back.power_user, 'reduced_motion'), false);
+    assert.deepEqual(model.user.overrides['theme/reduced_motion'], { $default: true });
 });
 
 test('drops the "Tags as folders" setting', () => {

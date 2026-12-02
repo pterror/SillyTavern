@@ -30,8 +30,6 @@ let surface;
 let policy;
 /** @type {typeof import('../public/scripts/chat-text/macros.js')} */
 let macros;
-/** @type {typeof import('../public/scripts/chat-text/fade-in.js')} */
-let fade;
 /** @type {typeof import('../public/scripts/chat-text/lore-marks.js')} */
 let lore;
 /** @type {typeof import('../public/scripts/hash-utils.js')} */
@@ -43,7 +41,6 @@ beforeAll(async () => {
     surface = await import('../public/scripts/chat-text/surface.js');
     policy = await import('../public/scripts/chat-text/policy.js');
     macros = await import('../public/scripts/chat-text/macros.js');
-    fade = await import('../public/scripts/chat-text/fade-in.js');
     lore = await import('../public/scripts/chat-text/lore-marks.js');
     hashes = await import('../public/scripts/hash-utils.js');
     textAuthorship = await import('../public/scripts/text-authorship.js');
@@ -524,27 +521,20 @@ describe('chat text settings changes', () => {
 });
 
 describe('chat text in a container', () => {
-    test('rerenders and fades in streamed additions', () => {
+    test('rerenders only what streamed additions changed', () => {
         const container = document.createElement('div');
         const at = setup();
-        surface.showText(container, 'first\n\nsec', at, { fade: true });
+        surface.showText(container, 'first\n\nsec', at);
         const first = container.querySelector('p');
-        surface.showText(container, 'first\n\nsecond', at, { fade: true });
+        surface.showText(container, 'first\n\nsecond', at);
         const [kept, last] = container.querySelectorAll('p');
         expect(kept).toBe(first);
-        expect([...(last?.querySelectorAll('.text-fade-in') ?? [])].map(span => span.textContent)).toEqual(['sec', 'ond']);
+        expect(last?.textContent).toBe('second');
     });
 
     test('appends nothing to unclosed marks while streaming', () => {
         const container = document.createElement('div');
         surface.showText(container, 'a *b', setup());
         expect(container.innerHTML).toBe('<div class="chat-text"><p>a *b</p></div>');
-    });
-
-    test('fades only what was added since', () => {
-        const overlay = fade.fadeIn();
-        overlay.added(0, 5);
-        overlay.added(3, 8);
-        expect(/** @type {any[]} */ (overlay.ranges(0, 8, /** @type {any} */ ({}))).map(r => [r.from, r.to])).toEqual([[3, 8]]);
     });
 });

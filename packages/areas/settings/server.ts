@@ -6,7 +6,6 @@ import {
     LIMITS,
     SAMPLER_NAMES,
     actions,
-    labRangeOf,
     fieldAt,
     rangeOf,
     errorOf,
@@ -78,11 +77,6 @@ function rangesFor(settings: Record<string, unknown>, models: ModelLists) {
     const minusOne = MINUS_ONE_BACKENDS.includes(textAt(settings, 'textgenerationwebui_settings.type'));
     ranges['top_k_textgenerationwebui'] = { min: minusOne ? -1 : 0, max: 500, step: 1 };
     ranges['mirostat_mode_textgenerationwebui'] = { min: 0, max: 2, step: minusOne ? 2 : 1 };
-    if (valueAt(settings, 'power_user.enableLabMode') === true)
-        for (const field of FIELDS) {
-            const lab = labRangeOf(field);
-            if (lab !== undefined) ranges[field.id] = lab;
-        }
     return ranges;
 }
 
