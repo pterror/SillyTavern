@@ -1,0 +1,87 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 84deb589d080cb5209ff333c8f50eb9da36d4d04..c209814be833ffe14e4b588550d07e1d0b12c478 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -188,12 +188,13 @@ const endTag = new lr.ExternalTokenizer((input, stack) => {
+ 
+ function contentTokenizer(tag, textToken, endToken) {
+   let lastState = 2 + tag.length;
++  let upperTag = tag.toUpperCase();
+   return new lr.ExternalTokenizer(input => {
+     // state means:
+     // - 0 nothing matched
+     // - 1 '<' matched
+     // - 2 '</'
+-    // - 3-(1+tag.length) part of the tag matched
++    // - 3-(1+tag.length) part of the tag matched, in any letter case
+     // - lastState whole tag + possibly whitespace matched
+     for (let state = 0, matchedLen = 0, i = 0;; i++) {
+       if (input.next < 0) {
+@@ -202,7 +203,8 @@ function contentTokenizer(tag, textToken, endToken) {
+       }
+       if (state == 0 && input.next == lessThan ||
+           state == 1 && input.next == slash ||
+-          state >= 2 && state < lastState && input.next == tag.charCodeAt(state - 2)) {
++          state >= 2 && state < lastState &&
++          (input.next == tag.charCodeAt(state - 2) || input.next == upperTag.charCodeAt(state - 2))) {
+         state++;
+         matchedLen++;
+       } else if (state == lastState && input.next == greaterThan) {
+diff --git a/dist/index.js b/dist/index.js
+index 2955179ff376f68ac4e2571f46c4c92350b91c9b..2d1b50ca0f8b04453b8d13c58191ccc222290f2e 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -184,12 +184,13 @@ const endTag = new ExternalTokenizer((input, stack) => {
+ 
+ function contentTokenizer(tag, textToken, endToken) {
+   let lastState = 2 + tag.length;
++  let upperTag = tag.toUpperCase();
+   return new ExternalTokenizer(input => {
+     // state means:
+     // - 0 nothing matched
+     // - 1 '<' matched
+     // - 2 '</'
+-    // - 3-(1+tag.length) part of the tag matched
++    // - 3-(1+tag.length) part of the tag matched, in any letter case
+     // - lastState whole tag + possibly whitespace matched
+     for (let state = 0, matchedLen = 0, i = 0;; i++) {
+       if (input.next < 0) {
+@@ -198,7 +199,8 @@ function contentTokenizer(tag, textToken, endToken) {
+       }
+       if (state == 0 && input.next == lessThan ||
+           state == 1 && input.next == slash ||
+-          state >= 2 && state < lastState && input.next == tag.charCodeAt(state - 2)) {
++          state >= 2 && state < lastState &&
++          (input.next == tag.charCodeAt(state - 2) || input.next == upperTag.charCodeAt(state - 2))) {
+         state++;
+         matchedLen++;
+       } else if (state == lastState && input.next == greaterThan) {
+diff --git a/src/tokens.js b/src/tokens.js
+index e2fc3bd9929a645116633a50bc00b7ecd2e7ad5b..0d382d04e1292d51d9ed24c4e4e2c99a5935af17 100644
+--- a/src/tokens.js
++++ b/src/tokens.js
+@@ -158,12 +158,13 @@ export const endTag = new ExternalTokenizer((input, stack) => {
+ 
+ function contentTokenizer(tag, textToken, endToken) {
+   let lastState = 2 + tag.length
++  let upperTag = tag.toUpperCase()
+   return new ExternalTokenizer(input => {
+     // state means:
+     // - 0 nothing matched
+     // - 1 '<' matched
+     // - 2 '</'
+-    // - 3-(1+tag.length) part of the tag matched
++    // - 3-(1+tag.length) part of the tag matched, in any letter case
+     // - lastState whole tag + possibly whitespace matched
+     for (let state = 0, matchedLen = 0, i = 0;; i++) {
+       if (input.next < 0) {
+@@ -172,7 +173,8 @@ function contentTokenizer(tag, textToken, endToken) {
+       }
+       if (state == 0 && input.next == lessThan ||
+           state == 1 && input.next == slash ||
+-          state >= 2 && state < lastState && input.next == tag.charCodeAt(state - 2)) {
++          state >= 2 && state < lastState &&
++          (input.next == tag.charCodeAt(state - 2) || input.next == upperTag.charCodeAt(state - 2))) {
+         state++
+         matchedLen++
+       } else if (state == lastState && input.next == greaterThan) {

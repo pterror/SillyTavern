@@ -157,6 +157,32 @@ describe('chat text rendering', () => {
         expect(renderHtml('x <textarea>*a* <b></textarea> y')).toBe('<p>x <textarea>*a* &lt;b&gt;</textarea> y</p>');
     });
 
+    test('closes an uppercase style element on its own line', () => {
+        expect(renderHtml('<STYLE>.box { color: red }</STYLE>')).toBe(
+            '<div class="html-block"><style>.mes_text .custom-box {\n  color: red;\n}</style></div>',
+        );
+    });
+
+    test('closes an uppercase style element inside a line', () => {
+        expect(renderHtml('Zero <STYLE>.x { color: red }</STYLE> one *two*')).toBe(
+            '<p>Zero <style>.mes_text .custom-x {\n  color: red;\n}</style> one <em>two</em></p>',
+        );
+    });
+
+    test('closes a style element at a close tag in another letter case', () => {
+        expect(renderHtml('Zero <style>.x { color: red }</STYLE> one')).toBe(
+            '<p>Zero <style>.mes_text .custom-x {\n  color: red;\n}</style> one</p>',
+        );
+    });
+
+    test('keeps the content of an uppercase textarea inside a line as written', () => {
+        expect(renderHtml('x <TEXTAREA>*a*</TEXTAREA> y')).toBe('<p>x <textarea>*a*</textarea> y</p>');
+    });
+
+    test('renders an uppercase script element as text, like a lowercase one', () => {
+        expect(renderHtml('x <SCRIPT>alert(1)</SCRIPT>')).toBe('<p>x &lt;SCRIPT&gt;alert(1)&lt;/SCRIPT&gt;</p>');
+    });
+
     test('draws a style element without its close tag as before', () => {
         expect(renderHtml('x <style>.a { color: red }')).toBe('<p>x <style></style>.a { color: red }</p>');
     });
