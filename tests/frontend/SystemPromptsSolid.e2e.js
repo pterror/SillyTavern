@@ -13,7 +13,6 @@ async function open(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(() => {
         $('#main_api').val('textgenerationwebui').trigger('change');
-        $('#advancedModeEnabled').prop('checked', true).trigger('input');
     });
     await page.locator('#advanced-formatting-button .drawer-toggle').click();
     return page.locator('#sysprompt_presets .st-presets');

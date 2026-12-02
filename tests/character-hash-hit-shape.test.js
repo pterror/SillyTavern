@@ -50,7 +50,7 @@ jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     this_avatar: undefined,
 }));
 jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {} }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, auxiliaryField: () => 'character_version', showsAvatarFilenames: () => false }));
+jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, showsAvatarFilenames: () => false }));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},

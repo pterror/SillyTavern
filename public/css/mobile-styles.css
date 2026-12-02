@@ -75,7 +75,6 @@
         border-radius: 6px;
         z-index: 3;
         cursor: pointer;
-        backdrop-filter: blur(2px);
     }
 
     .bg_folder_tile .jg-button {
@@ -125,7 +124,6 @@
         border-radius: 6px;
         z-index: 3;
         cursor: pointer;
-        backdrop-filter: blur(2px);
     }
 
     .bg_example .jg-button {
@@ -313,7 +311,6 @@
         border-radius: 0 0 20px 20px;
         top: var(--drawerBarTop) !important;
         left: 0 !important;
-        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
 
         @starting-style {
             height: 0;
@@ -442,7 +439,6 @@ body.forceMobileView .bg_folder_tile .mobile-only-menu-toggle {
         border-radius: 6px;
         z-index: 3;
         cursor: pointer;
-        backdrop-filter: blur(2px);
     }
 
 body.forceMobileView .bg_folder_tile .jg-button {
@@ -492,7 +488,6 @@ body.forceMobileView .bg_example .mobile-only-menu-toggle {
         border-radius: 6px;
         z-index: 3;
         cursor: pointer;
-        backdrop-filter: blur(2px);
     }
 
 body.forceMobileView .bg_example .jg-button {
@@ -679,7 +674,6 @@ body.forceMobileView #movingDivs>div {
         border-radius: 0 0 20px 20px;
         top: var(--drawerBarTop) !important;
         left: 0 !important;
-        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
 
         @starting-style {
             height: 0;
@@ -894,12 +888,6 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
         padding-left: max(env(safe-area-inset-left), 2px);
         padding-bottom: max(env(safe-area-inset-bottom), 15px);
 
-    }
-
-    #left-nav-panel,
-    #right-nav-panel,
-    .drawer-content {
-        backdrop-filter: blur(calc(var(--SmartThemeBlurStrength) * 2));
     }
 
     @media screen and (max-width: 1000px) {

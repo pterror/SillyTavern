@@ -1,7 +1,6 @@
 import { GFM, markdownParser, reader } from '../../lib.js';
 import { EMOJIS } from '../emojis.js';
 import { handledInside } from '../interactive-content.js';
-import { fadeIn } from './fade-in.js';
 import { chatMarkdownExtensions } from './grammar.js';
 import { codeHighlighting } from './highlight.js';
 import { htmlInChatText } from './html-text.js';
@@ -221,7 +220,6 @@ export function readerSelection(rendered) {
  * @typedef {object} ContainerSurface
  * @property {TextSetup} setup what its reader was made with
  * @property {Reader} reader
- * @property {ReturnType<typeof fadeIn>} fade
  * @property {string} text
  * @property {boolean} keepsView
  * @property {ViewTop | null} view the line held at the view's top edge since the text was last drawn again, until the
@@ -393,13 +391,12 @@ function mapPosition(was, now, at) {
  * @param {Element} container
  * @param {string} text
  * @param {TextSetup} setup
- * @param {{ fade?: boolean, keepView?: boolean }} [options] fade: the text is a streamed reply, and what it adds fades
- *   in. keepView: the text is read in a scroll container whose view stays on what it shows: when the text is drawn
+ * @param {{ keepView?: boolean }} [options] keepView: the text is read in a scroll container whose view stays on what it shows: when the text is drawn
  *   again, the line at the view's top edge keeps its place on screen, through the drawing and the changes in height that
  *   follow it (images settling), until the person scrolls; kept by the container for later drawing.
  * @returns {Reader}
  */
-export function showText(container, text, setup, { fade = false, keepView } = {}) {
+export function showText(container, text, setup, { keepView } = {}) {
     let containerSurface = readersByContainer.get(container);
     const keepsView = keepView ?? containerSurface?.keepsView ?? false;
     const was = containerSurface && keepsView
@@ -408,10 +405,8 @@ export function showText(container, text, setup, { fade = false, keepView } = {}
     if (!containerSurface || !drawsSame(containerSurface.setup, setup, text)) {
         if (containerSurface) release(containerSurface);
         containerSurface?.reader.stop();
-        // Text the container already shows doesn't fade in again in a new reader
-        const fader = containerSurface?.fade ?? fadeIn();
         /** @type {ContainerSurface} */
-        const made = { setup, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '', keepsView, view: null };
+        const made = { setup, reader: createReader(setup, setup.overlays?.() ?? []), text: containerSurface?.text ?? '', keepsView, view: null };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
             if (next && !drawsSame(made.setup, next, made.text) && readersByContainer.get(container) === made) showText(container, made.text, next);
@@ -420,11 +415,6 @@ export function showText(container, text, setup, { fade = false, keepView } = {}
         readersByContainer.set(container, containerSurface);
     }
     containerSurface.keepsView = keepsView;
-    if (fade) {
-        let start = 0;
-        while (start < containerSurface.text.length && start < text.length && containerSurface.text[start] === text[start]) start++;
-        containerSurface.fade.added(start, text.length);
-    }
     containerSurface.text = text;
     containerSurface.reader.show(text);
     if (container.firstChild !== containerSurface.reader.element || container.childNodes.length !== 1) {

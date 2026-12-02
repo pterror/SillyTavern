@@ -24,16 +24,7 @@ export type Field = {
     samplers?: string[];
     api?: string[];
     limits?: 'context' | 'response';
-    lab?: true;
 };
-
-export const LAB_RANGE = { min: -99999, max: 99999, step: 0.001 } as const;
-
-export function labRangeOf(field: Field): Range | undefined {
-    if (field.id === 'amount_gen') return { min: 1, max: 99999, step: 1 };
-    const numeric = field.kind === 'range' || field.kind === 'number';
-    return numeric && (field.lab === true || field.family === 'textgen') ? { ...LAB_RANGE } : undefined;
-}
 
 export type SamplerSelect = { manual: boolean; visible: readonly string[] };
 
@@ -490,7 +481,6 @@ export const FIELDS: readonly Field[] = [
         min: 1,
         max: 50,
         step: 1,
-        lab: true,
         family: 'cc',
         sources: [
             'openai',

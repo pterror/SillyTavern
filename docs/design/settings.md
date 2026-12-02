@@ -103,7 +103,7 @@ Inventory of the four drawers (about 570 controls), as input to the redesign:
   settings; a context template holds global switches.
 - **Hidden or dead**: Advanced Mode hides about 40 settings; several controls have no reader; appearance choices have no preview.
 
-Lab Mode and Zen Sliders are dropped: fields accept any value; sliders cover the usual range.
+Lab Mode and Zen Sliders are dropped: sampler ranges stay at their normal limits.
 
 ## Open questions
 

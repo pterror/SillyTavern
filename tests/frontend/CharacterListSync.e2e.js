@@ -682,19 +682,6 @@ test.describe('background refresh', () => {
         await expectPage2Cached(page, from);
     });
 
-    test('keeps page and scroll when the row style changes', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-
-        await page.evaluate(() => {
-            const select = window['$']('#aux_field');
-            select.val(select.val() === 'creator' ? 'character_version' : 'creator').trigger('change');
-        });
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
     test('keeps page and scroll when a character off the page is saved', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 

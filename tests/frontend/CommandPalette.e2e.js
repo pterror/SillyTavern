@@ -187,13 +187,10 @@ test.describe('commands', () => {
         return (await row.textContent()) ?? '';
     }
 
-    const HOLD_OVERLAY = 'label[for=hotkey_overlay]';
-
     test('names keys as written off a Mac', async ({ page }) => {
         const keys = await continueKeys(page);
         expect(keys).toContain('Alt');
         expect(keys).toContain('↵');
-        await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding Ctrl');
     });
 
     test('names keys as written on a Mac', async ({ page }) => {
@@ -202,7 +199,6 @@ test.describe('commands', () => {
         expect(keys).toContain('⌥');
         expect(keys).toContain('↵');
         expect(keys).not.toContain('Alt');
-        await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding ⌘');
     });
 
     test('runs undo, redo and select all on the focused editor', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { FIELDS, labRangeOf, rangeOf } from './protocol.ts';
+import { FIELDS, rangeOf } from './protocol.ts';
 
 const K = 1000;
 const MAX = {
@@ -478,13 +478,9 @@ export function withinUnlock<T extends Record<string, unknown>>(settings: T): T 
         typeof powerUser === 'object' &&
         powerUser !== null &&
         (powerUser as Record<string, unknown>)['max_context_unlocked'] === true;
-    const lab =
-        typeof powerUser === 'object' &&
-        powerUser !== null &&
-        (powerUser as Record<string, unknown>)['enableLabMode'] === true;
     let out: Record<string, unknown> = settings;
     for (const field of FIELDS) {
-        if (field.limits === undefined || (lab && labRangeOf(field) !== undefined)) continue;
+        if (field.limits === undefined) continue;
         const { max } = rangeOf(field, unlocked);
         const keys = field.path.split('.');
         const parent = keys.length === 1 ? out : out[keys[0] ?? ''];

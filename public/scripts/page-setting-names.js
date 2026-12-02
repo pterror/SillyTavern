@@ -17,8 +17,8 @@ const MEDIA = Object.freeze(['power_user.media_volume', 'power_user.media_autopl
 /** Whether media from other sites is shown: everywhere, and for the characters and groups listed. */
 const EXTERNAL_MEDIA = Object.freeze(['power_user.forbid_external_media', 'power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides']);
 
-/** How a streamed reply is drawn: how often, smoothly, and fading in. */
-const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed', 'power_user.stream_fade_in']);
+/** How a streamed reply is drawn: how often, and how smoothly. */
+const STREAMING = Object.freeze(['power_user.streaming_fps', 'power_user.smooth_streaming', 'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed']);
 
 /** What Enter and an empty send do. */
 const SENDING = Object.freeze(['power_user.send_on_enter', 'power_user.continue_on_send']);
@@ -29,8 +29,8 @@ const AUTO_SAVE_EDITS = Object.freeze(['power_user.auto_save_msg_edits']);
 /** Whether deleting a message or a swipe asks first. */
 const CONFIRM_DELETE = Object.freeze(['power_user.confirm_message_delete']);
 
-/** Whether a card's styles are applied without asking, and kept while the messages holding them aren't shown. */
-const CARD_STYLES = Object.freeze(['power_user.always_allow_custom_css', 'power_user.pin_styles']);
+/** Whether a card's styles are applied without asking. */
+const CARD_STYLES = Object.freeze(['power_user.always_allow_custom_css']);
 
 /** What swiping past the last image of a message does: generate another, or go back to the first. */
 const IMAGE_OVERSWIPE = Object.freeze(['power_user.image_overswipe']);
@@ -38,16 +38,10 @@ const IMAGE_OVERSWIPE = Object.freeze(['power_user.image_overswipe']);
 /** Whether an API URL is used as given, rather than with the path its API is known to have. */
 const RELAXED_API_URLS = Object.freeze(['power_user.relaxed_api_urls']);
 
-/** Whether a field marked to is selected whole when it takes focus. */
-const AUTO_SELECT_INPUT = Object.freeze(['power_user.enable_auto_select_input']);
-
-/** Whether the keys inserting Markdown formatting are on, and whether holding a modifier shows the keys commands are on. */
-const KEYS = Object.freeze(['power_user.enable_md_hotkeys', 'power_user.hotkey_overlay']);
+/** Whether the keys inserting Markdown formatting are on. */
+const KEYS = Object.freeze(['power_user.enable_md_hotkeys']);
 
 /** The buttons a text editor's toolbar shows. */
 const EDITOR_TOOLBAR = Object.freeze(['power_user.editor_toolbar']);
 
-/** What the character list shows of each card under its name. */
-const CHARACTER_LIST_ROWS = Object.freeze(['power_user.aux_field']);
-
-export const PAGE_SETTINGS = Object.freeze([...EDITOR_TOOLBAR, ...CHARACTER_LIST_ROWS, ...KEYS, ...AUTO_SELECT_INPUT, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+export const PAGE_SETTINGS = Object.freeze([...EDITOR_TOOLBAR, ...KEYS, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

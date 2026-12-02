@@ -13,7 +13,7 @@ export type Row = {
     favorite: boolean;
     assistant: boolean;
     description: string;
-    auxiliary: string;
+    version: string;
     filename: string;
     position: number;
     count: string;

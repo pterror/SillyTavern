@@ -33,7 +33,7 @@ function renderedOpacity(page, word) {
 }
 
 test.describe('streamed reply', () => {
-    test('shows streamed text with fade-in on while the reply streams', async ({ page }) => {
+    test('shows streamed text while the reply streams', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: () => REPLY, pieceDelayMs: 50 });
         let streaming = true;
         try {
@@ -45,7 +45,6 @@ test.describe('streamed reply', () => {
                 // @ts-ignore
                 const context = stTest.context();
                 context.textCompletionSettings.streaming = true;
-                (await import('/scripts/view-state.js')).setViewState('power_user.stream_fade_in', true);
                 await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
             });
 

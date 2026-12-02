@@ -93,7 +93,6 @@
         "always_force_name2": true,
         "user_prompt_bias": "",
         "markdown_escape_strings": "",
-        "fast_ui_mode": true,
         "avatar_style": 0,
         "chat_display": 0,
         "chat_width": 50,
@@ -328,7 +327,6 @@
         "fuzzy_search": true,
         "encode_tags": false,
         "experimental_macro_engine": true,
-        "enableLabMode": false,
         "ui_mode": 1,
         "forbid_external_media": true
     },

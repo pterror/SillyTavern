@@ -17,7 +17,6 @@ test.beforeEach(async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(() => {
         $('#main_api').val('textgenerationwebui').trigger('change');
-        $('#advancedModeEnabled').prop('checked', true).trigger('input');
     });
     await page.locator('#advanced-formatting-button .drawer-toggle').click();
     await expect(page.locator('#context_presets, #instruct_presets, select[data-preset-manager-for=context], select[data-preset-manager-for=instruct]')).toHaveCount(0);

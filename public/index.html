@@ -47,7 +47,7 @@
     <!-- Scripts are loaded at the end of the body to improve page load speed -->
 </head>
 
-<body class="no-blur">
+<body>
     <div id="preloader"></div>
     <div id="bg1"></div>
     <!-- top bar central settings buttons -->
@@ -76,7 +76,6 @@
                 <div id="clickSlidersTips" data-i18n="clickslidertips" class="toggle-description wide100p editable-slider-notification">
                     Click slider numbers to input manually.
                 </div>
-                <div id="labModeWarning" class="redWarningBG textAlignCenter displayNone" data-i18n="MAD LAB MODE ON">MAD LAB MODE ON</div>
                 <a class="topRightInset" href="https://docs.sillytavern.app/usage/common-settings/" target="_blank" title="Documentation on sampling parameters." data-i18n="[title]Documentation on sampling parameters">
                     <span name="samplerHelpButton" class="note-link-span fa-solid fa-circle-question"></span>
                 </a>
@@ -2748,7 +2747,7 @@
                 </div>
             </div>
         </div>
-        <div id="advanced-formatting-button" class="drawer text-completion-only advanced-setting">
+        <div id="advanced-formatting-button" class="drawer text-completion-only">
             <div class="drawer-toggle">
                 <div class="drawer-icon fa-solid fa-font fa-fw closedIcon" title="AI Response Formatting" data-i18n="[title]AI Response Formatting"></div>
             </div>
@@ -3410,13 +3409,6 @@
                         </div>
                         <small id="version_display"></small>
                     </div>
-                    <div class="flex-container alignitemscenter" style="border: 1px solid var(--SmartThemeBorderColor); border-radius: 5px; padding: 5px 10px; margin-bottom: 5px;">
-                        <label for="advancedModeEnabled" class="checkbox_label" title="Show advanced/rarely-used options across the app (exotic sampler settings, instruct template details, etc.)." data-i18n="[title]Show advanced/rarely-used options across the app (exotic sampler settings, instruct template details, etc.)">
-                            <input id="advancedModeEnabled" type="checkbox" />
-                            <b data-i18n="Advanced Mode">Advanced Mode</b>
-                            <small data-i18n="(reveals rarely-used options across the app)">(reveals rarely-used options across the app)</small>
-                        </label>
-                    </div>
                     <div name="UserSettingsRowTwo" class="flex-container flexFlowRow">
                         <div id="account_controls" class="flex-container">
                             <div id="account_button" class="margin0 menu_button_icon menu_button">
@@ -3637,10 +3629,6 @@
                                     <input id="reduced_motion" type="checkbox" />
                                     <small data-i18n="Reduced Motion">Reduced Motion</small>
                                 </label>
-                                <label for="fast_ui_mode" class="checkbox_label" title="Remove blur from window backgrounds, for faster rendering." data-i18n="[title]removes blur from window backgrounds">
-                                    <input id="fast_ui_mode" type="checkbox" />
-                                    <small data-i18n="No Blur Effect">No Blur Effect</small>
-                                </label>
                                 <label for="stackedDrawers" class="checkbox_label" title="Let both right-side panels be open at once, and hide whatever is behind the panel in front (other panels, the chat, the tag list) instead of letting it show through. For transparent themes." data-i18n="[title]Let both right-side panels be open at once, and hide whatever is behind the panel in front (other panels, the chat, the tag list) instead of letting it show through. For transparent themes">
                                     <input id="stackedDrawers" type="checkbox" />
                                     <small data-i18n="Stacked Drawers">Stacked Drawers</small>
@@ -3648,14 +3636,6 @@
                                 <label for="forceMobileView" class="checkbox_label" title="Force the mobile responsive layout regardless of window width." data-i18n="[title]Force the mobile responsive layout regardless of window width">
                                     <input id="forceMobileView" type="checkbox" />
                                     <small data-i18n="Force Mobile View">Force Mobile View</small>
-                                </label>
-                                <label for="expandMessageActions" class="checkbox_label" title="Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'." data-i18n="[title]Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'">
-                                    <input id="expandMessageActions" type="checkbox" />
-                                    <small data-i18n="Auto-Expand Message Actions">Expand Message Actions</small>
-                                </label>
-                                <label for="enableLabMode" class="checkbox_label" title="Entirely unrestrict all numeric sampling parameters." data-i18n="[title]Entirely unrestrict all numeric sampling parameters">
-                                    <input id="enableLabMode" type="checkbox" />
-                                    <small data-i18n="Mad Lab Mode">Mad Lab Mode</small>
                                 </label>
                             </div>
                         </div>
@@ -3665,13 +3645,6 @@
                             <h4 data-i18n="Character Handling">
                                 Character Handling
                             </h4>
-                            <div class="flex-container alignitemscenter" title="If set in the advanced character definitions, this field will be displayed in the characters list." data-i18n="[title]If set in the advanced character definitions, this field will be displayed in the characters list.">
-                                <label for="aux_field"><small data-i18n="Char List Subheader">Char List Subheader</small></label>
-                                <select id="aux_field" class="widthNatural flex1 margin0">
-                                    <option data-i18n="Character Version" value="character_version">Character Version</option>
-                                    <option data-i18n="Created by" value="creator">Created by</option>
-                                </select>
-                            </div>
                             <div class="flex-container alignitemscenter" title="Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog." data-i18n="[title]Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog.">
                                 <label for="tag_import_setting"><small data-i18n="Import Card Tags">Import Card Tags</small></label>
                                 <select id="tag_import_setting" class="widthNatural flex1 margin0">
@@ -3739,11 +3712,6 @@
                                     <span data-i18n="Fast">Fast</span>
                                 </div>
                             </div>
-                            <label class="checkbox_label" for="stream_fade_in" title="Fade in streamed text when it appears, instead of it just popping in." data-i18n="[title]Fade in streamed text when it appears, instead of it just popping in">
-                                <input id="stream_fade_in" type="checkbox" />
-                                <small data-i18n="Stream Fade-In">Stream Fade-In</small>
-                                <i class="fa-solid fa-flask" data-i18n="[title]Experimental feature. May not work for all backends." title="Experimental feature. May not work for all backends."></i>
-                            </label>
 
                             <label for="play_message_sound" class="checkbox_label" title="Play a sound when a message generation finishes." data-i18n="[title]Play a sound when a message generation finishes">
                                 <input id="play_message_sound" type="checkbox" />
@@ -3759,10 +3727,6 @@
                             <label class="checkbox_label" for="relaxed_api_urls" title="Reduce the formatting requirements on API URLs." data-i18n="[title]Reduce the formatting requirements on API URLs">
                                 <input id="relaxed_api_urls" type="checkbox" />
                                 <small data-i18n="Relaxed API URLS">Relaxed API URLs</small>
-                            </label>
-                            <label class="checkbox_label" for="enable_auto_select_input" title="Enable auto-select of input text in some text fields when clicking/selecting them. Applies to popup input textboxes, and possible other custom input fields." data-i18n="[title]Enable auto-select of input text in some text fields when clicking/selecting them. Applies to popup input textboxes, and possible other custom input fields.">
-                                <input id="enable_auto_select_input" type="checkbox" />
-                                <small data-i18n="Auto-select Input Text">Auto-select Input Text</small>
                             </label>
                             <div id="CustomCSS-block" class="flex-container flexFlowColumn">
                                 <h4 class="title_restorable" title="Apply a custom CSS style to all of the ST GUI." data-i18n="[title]Apply a custom CSS style to all of the ST GUI">
@@ -3791,7 +3755,7 @@
                                 <small data-i18n="Let audio and video in messages play by themselves">Let audio and video in messages play by themselves</small>
                             </label>
                         </div>
-                        <div id="power-user-option-checkboxes" class="advanced-setting">
+                        <div id="power-user-option-checkboxes">
 
                             <div name="ChatMessageHandlingToggles">
                                 <h4 data-i18n="Chat/Message Handling">Chat/Message Handling</h4>
@@ -3895,10 +3859,6 @@
                                     <input id="request_token_probabilities" type="checkbox" />
                                     <small data-i18n="Request token probabilities">Request token probabilities</small>
                                 </label>
-                                <label class="checkbox_label" for="pin_styles" title="Always render style tags from greetings, even if the message is unloaded due to lazy loading." data-i18n="[title]Always render style tags from greetings, even if the message is unloaded due to lazy loading.">
-                                    <input id="pin_styles" type="checkbox" />
-                                    <small data-i18n="Pin greeting message styles">Pin greeting message styles</small>
-                                </label>
                                 <div class="inline-drawer wide100p flexFlowColumn">
                                     <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Automatically reject and re-generate AI message based on configurable criteria." data-i18n="[title]Automatically reject and re-generate AI message based on configurable criteria">
                                         <b><span data-i18n="Auto-swipe">Auto-swipe</span></b>
@@ -3961,10 +3921,6 @@
                                     <span data-i18n="Markdown Hotkeys">Markdown Hotkeys</span>
                                     <i class="fa-brands fa-markdown"></i>
                                 </small>
-                            </label>
-                            <label class="checkbox_label alignItemsCenter" for="hotkey_overlay">
-                                <input id="hotkey_overlay" type="checkbox" />
-                                <small></small>
                             </label>
                             <div id="key_bindings" class="keyBindings"></div>
                         </div>
@@ -4722,7 +4678,7 @@
                     <div class="popup-crop-wrap">
                         <img class="popup-crop-image" src="">
                     </div>
-                    <textarea class="popup-input text_pole result-control auto-select" rows="1" data-result="1" data-result-event="submit"></textarea>
+                    <textarea class="popup-input text_pole result-control" rows="1" data-result="1" data-result-event="submit"></textarea>
                     <div class="popup-inputs"></div>
                     <div class="popup-controls">
                         <div class="popup-button-ok menu_button result-control" data-result="1" data-i18n="Delete">Delete</div>

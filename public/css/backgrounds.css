@@ -199,7 +199,6 @@
     border-radius: 5px;
     padding: 3px 3px;
     z-index: 3;
-    backdrop-filter: blur(4px);
     border: 1px solid var(--SmartThemeBorderColor);
     justify-items: center;
     align-items: center;
@@ -412,7 +411,6 @@
     border-radius: 5px;
     padding: 3px;
     z-index: 3;
-    backdrop-filter: blur(4px);
     border: 1px solid var(--SmartThemeBorderColor);
     align-items: center;
 

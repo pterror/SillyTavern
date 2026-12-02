@@ -1,12 +1,9 @@
-import { formatModifier } from '../live-editor-lib.js';
-import { t } from './i18n.js';
 import { POPUP_TYPE, callGenericPopup } from './popup.js';
 
 /**
- * Settings text that names keys, made from what is bound on this platform: the suggestions command's binding, and the
- * modifier that, held, shows every hotkey
+ * Opens the key settings in a popup from their button
  */
-export function initKeyText() {
+export function initKeySettings() {
     const storage = document.getElementById('key_settings_storage');
     const settings = document.getElementById('key_settings');
     document.getElementById('open_key_settings')?.addEventListener('click', () => {
@@ -20,10 +17,4 @@ export function initKeyText() {
             onClose: () => { storage.append(settings); },
         });
     });
-
-    const modifier = formatModifier('$mod') ?? '';
-    const holdOverlay = document.querySelector('label[for="hotkey_overlay"]');
-    holdOverlay?.setAttribute('title', t`Holding ${modifier} by itself for a moment shows every hotkey until you let go.`);
-    const holdText = holdOverlay?.querySelector('small');
-    if (holdText) holdText.textContent = t`Show hotkeys while holding ${modifier}`;
 }

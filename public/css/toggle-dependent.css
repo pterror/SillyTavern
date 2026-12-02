@@ -132,10 +132,6 @@ body.stackedDrawers .stackCovered {
     }
 }
 
-body:not(.advancedMode) .advanced-setting {
-    display: none !important;
-}
-
 body.chat-completion-selected .text-completion-only {
     display: none !important;
 }
@@ -660,27 +656,6 @@ body.documentstyle #chat .mes_block .ch_name {
     min-height: unset;
 }
 
-/*FastUI blur removal*/
-
-body.no-blur * {
-    backdrop-filter: unset !important;
-}
-
-/* body.no-blur #send_form.no-connection {
-    background-color: rgba(100, 0, 0, 0.9) !important;
-} */
-
-body.no-blur #bg1,
-body.no-blur #bg_custom {
-    filter: unset;
-
-}
-
-body.no-blur #top-bar,
-body.no-blur #send_form {
-    background-color: var(--SmartThemeBlurTintColor) !important;
-}
-
 /* movingUI*/
 
 body.movingUI .drag-grabber {
@@ -693,14 +668,6 @@ body.movingUI .zoomed_avatar,
 body.movingUI .draggable,
 body.movingUI #floatingPrompt {
     resize: both;
-}
-
-body.expandMessageActions .mes .mes_buttons .extraMesButtons {
-    display: inherit !important;
-}
-
-body.expandMessageActions .mes .mes_buttons .extraMesButtonsHint {
-    display: none !important;
 }
 
 #smooth_streaming_control:has(#smooth_streaming:not(:checked))~#smooth_streaming_speed_control,

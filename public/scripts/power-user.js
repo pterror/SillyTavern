@@ -1,5 +1,4 @@
 import { Fuse } from '../lib.js';
-import { watchChatContent } from './chat-pin.js';
 
 import {
     saveSettingsDebounced,
@@ -13,9 +12,8 @@ import {
     extension_prompt_types,
     extension_prompt_roles,
 } from '../script.js';
-import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
+import { entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
-import { messageStyles } from './message-text.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characters } from './character-store.js';
@@ -45,7 +43,7 @@ import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { bindModelTemplates } from './chat-templates.js';
 import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
 import { t } from './i18n.js';
-import { initKeyText } from './key-text.js';
+import { initKeySettings } from './key-settings.js';
 import {
     persona_description_positions as _persona_description_positions,
     DEFAULT_DEPTH as PERSONA_DEFAULT_DEPTH,
@@ -55,7 +53,7 @@ import { DictEntityStore } from './entity-store.js';
 import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-colors.js';
 import { defaultStoryPrompts } from './story-prompts.js';
 import { THEME_FIELDS } from './theme-fields.js';
-import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
+import { SERVER_OWNED, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
 
@@ -66,18 +64,13 @@ const MEDIA_VOLUME = 'power_user.media_volume';
 const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
 const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
 const STREAMING_FPS = 'power_user.streaming_fps';
-const STREAM_FADE_IN = 'power_user.stream_fade_in';
 const SEND_ON_ENTER = 'power_user.send_on_enter';
 const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
 const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
-const PIN_STYLES = 'power_user.pin_styles';
 const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
 const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
-const AUTO_SELECT_INPUT = 'power_user.enable_auto_select_input';
 const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
-const HOLD_SHOWS_KEYS = 'power_user.hotkey_overlay';
-const AUX_FIELD = 'power_user.aux_field';
 const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
 
@@ -192,7 +185,6 @@ export const power_user = {
     markdown_escape_strings: '',
     chat_truncation: 100,
 
-    fast_ui_mode: true,
     avatar_style: avatar_styles.ROUND,
     chat_display: chat_styles.DEFAULT,
     toastr_position: defaultToastPosition,
@@ -230,9 +222,6 @@ export const power_user = {
     allow_name1_display: false,
     allow_name2_display: false,
     max_context_unlocked: false,
-    expand_message_actions: false,
-    enableLabMode: false,
-    advancedMode: false,
     prefer_character_prompt: true,
     prefer_character_jailbreak: true,
     trim_spaces: true,
@@ -526,17 +515,6 @@ export function collapseNewlines(x) {
     return x.replaceAll(/\n+/g, '\n');
 }
 
-function switchAdvancedMode() {
-    $('body').toggleClass('advancedMode', power_user.advancedMode);
-    $('#advancedModeEnabled').prop('checked', power_user.advancedMode);
-}
-
-function switchMessageActions() {
-    $('body').toggleClass('expandMessageActions', power_user.expand_message_actions);
-    $('#expandMessageActions').prop('checked', power_user.expand_message_actions);
-    $('.extraMesButtons, .extraMesButtonsHint').removeAttr('style');
-}
-
 function switchReducedMotion() {
     const osReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (osReduced) {
@@ -553,59 +531,6 @@ function switchReducedMotion() {
             : t`Disable animations and transitions`,
     );
     $('body').toggleClass('reduced-motion', power_user.reduced_motion);
-}
-
-var originalSliderValues = [];
-
-async function switchLabMode({ noReset = false } = {}) {
-    await delay(100);
-    $('body').toggleClass('enableLabMode', power_user.enableLabMode);
-    $('#enableLabMode').prop('checked', power_user.enableLabMode);
-
-    if (power_user.enableLabMode) {
-        //save all original slider values into an array
-        $('#advanced-ai-config-block input').not('[data-field] input').each(function () {
-            let id = $(this).attr('id');
-            let min = $(this).attr('min');
-            let max = $(this).attr('max');
-            let step = $(this).attr('step');
-            originalSliderValues.push({ id, min, max, step });
-        });
-        //console.log(originalSliderValues)
-        //remove limits on all inputs and hide sliders
-        $('#advanced-ai-config-block input').not('[data-field] input')
-            .attr('min', '-99999')
-            .attr('max', '99999')
-            .attr('step', '0.001');
-        $('#labModeWarning').removeClass('displayNone');
-        //$("#advanced-ai-config-block input[type='range']").hide()
-    } else if (!noReset) {
-        //re apply the original sliders values to each input
-        originalSliderValues.forEach(function (slider) {
-            $('#' + slider.id)
-                .attr('min', slider.min)
-                .attr('max', slider.max)
-                .attr('step', slider.step)
-                .trigger('input');
-        });
-        $('#advanced-ai-config-block input[type=\'range\']').show();
-        $('#labModeWarning').addClass('displayNone');
-
-        // To set the correct amount_gen back, we just call the function calculating it correctly
-        switchMaxContextSize();
-    }
-}
-
-function switchUiMode() {
-    $('body').toggleClass('no-blur', power_user.fast_ui_mode);
-    $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
-    if (power_user.fast_ui_mode) {
-        $('#blur-strength-block').css('opacity', '0.2');
-        $('#blur_strength').prop('disabled', true);
-    } else {
-        $('#blur-strength-block').css('opacity', '1');
-        $('#blur_strength').prop('disabled', false);
-    }
 }
 
 function switchStackedDrawers() {
@@ -924,12 +849,6 @@ function applyTheme(name) {
             },
         },
         {
-            key: 'fast_ui_mode',
-            action: () => {
-                switchUiMode();
-            },
-        },
-        {
             key: 'stacked_drawers',
             action: () => {
                 switchStackedDrawers();
@@ -982,18 +901,6 @@ function applyTheme(name) {
                     power_user.chat_width_max = 120;
                 }
                 applyChatWidth('forced');
-            },
-        },
-        {
-            key: 'expand_message_actions',
-            action: () => {
-                switchMessageActions();
-            },
-        },
-        {
-            key: 'enableLabMode',
-            action: () => {
-                switchMessageActions();
             },
         },
         {
@@ -1050,7 +957,6 @@ async function showDebugMenu() {
 }
 
 export function applyPowerUserSettings() {
-    switchUiMode();
     applyFontScale('forced');
     applyThemeColor();
     applyMacroColors(macroColorsOf(power_user.macro_colors));
@@ -1059,49 +965,6 @@ export function applyPowerUserSettings() {
     applyBlurStrength();
     applyShadowWidth();
     applyCustomCSS();
-    switchMessageActions();
-    switchAdvancedMode();
-}
-
-export function applyStylePins() {
-    try {
-        const existingPins = document.querySelector('#chat > .style-pins');
-        if (existingPins) {
-            existingPins.remove();
-        }
-
-        if (!pageBoolean(PIN_STYLES, true)) {
-            return;
-        }
-
-        const firstDisplayed = getFirstDisplayedMessageId();
-        if (firstDisplayed === 0 || !isFinite(firstDisplayed)) {
-            return;
-        }
-
-        const chatElement = document.getElementById('chat');
-        if (!chatElement) {
-            return;
-        }
-
-        const firstMessage = chat[0];
-        if (!firstMessage) {
-            return;
-        }
-
-        const styleTags = messageStyles(firstMessage);
-        if (styleTags.length === 0) {
-            return;
-        }
-
-        const pinsElement = document.createElement('div');
-        pinsElement.classList.add('style-pins');
-        pinsElement.append(...Array.from(styleTags));
-        chatElement.prepend(pinsElement);
-        watchChatContent(pinsElement);
-    } catch (error) {
-        console.error('Error applying style pins:', error);
-    }
 }
 
 function getExampleMessagesBehavior() {
@@ -1202,7 +1065,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#trim_sentences_checkbox').prop('checked', power_user.trim_sentences);
     $('#disable_group_trimming').prop('checked', power_user.disable_group_trimming);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
-    $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
     $('#forceMobileView').prop('checked', power_user.forceMobileView);
     $('#start_reply_with').text(power_user.user_prompt_bias);
     showAutoContinue();
@@ -1212,17 +1074,14 @@ export async function loadPowerUserSettings(settings, data) {
     $('#allow_name1_display').prop('checked', power_user.allow_name1_display);
     $('#allow_name2_display').prop('checked', power_user.allow_name2_display);
     //$("#removeXML").prop("checked", power_user.removeXML);
-    $('#advancedModeEnabled').prop('checked', power_user.advancedMode);
     $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
-    $('#enableLabMode').prop('checked', power_user.enableLabMode).trigger('input', { fromInit: true });
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
     $(`#chat_display option[value=${power_user.chat_display}]`).prop('selected', true).trigger('change');
     $(`#toastr_position option[value=${power_user.toastr_position}]`).prop('selected', true).trigger('change');
     $('#chat_width_slider').val(power_user.chat_width);
     $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
-    $('#aux_field').val(auxiliaryField());
     $('#tag_import_setting').val(power_user.tag_import_setting);
 
     $('#chat_truncation').val(power_user.chat_truncation);
@@ -1905,11 +1764,6 @@ export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
-/** @returns {string} the card field the character list shows under each name */
-export function auxiliaryField() {
-    return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
-}
-
 /** @returns {string[]} the commands put on a text editor's toolbar, in order; with none it holds every formatting command */
 export function editorToolbar() {
     const buttons = viewState(EDITOR_TOOLBAR, []);
@@ -1919,16 +1773,6 @@ export function editorToolbar() {
 /** @returns {boolean} whether the keys inserting Markdown formatting are on */
 export function markdownHotkeys() {
     return pageBoolean(MARKDOWN_HOTKEYS, false);
-}
-
-/** @returns {boolean} whether holding a modifier key shows the keys commands are on */
-export function holdShowsKeys() {
-    return pageBoolean(HOLD_SHOWS_KEYS, true);
-}
-
-/** @returns {boolean} whether a field marked to is selected whole when it takes focus */
-export function autoSelectsInput() {
-    return pageBoolean(AUTO_SELECT_INPUT, false);
 }
 
 /** @returns {boolean} whether an API URL is used as given, rather than with the path its API is known to have */
@@ -1967,11 +1811,6 @@ export function continuesOnSend() {
 /** @returns {number} how many times a second a streamed reply is drawn */
 export function streamingFps() {
     return pageNumber(STREAMING_FPS, 30);
-}
-
-/** @returns {boolean} whether streamed text fades in */
-export function streamFadesIn() {
-    return pageBoolean(STREAM_FADE_IN, false);
 }
 
 /** @returns {boolean} whether media from other sites is hidden where no character or group says otherwise */
@@ -2283,12 +2122,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.pin_examples', 'power_user.strip_examples');
     });
 
-    $('#fast_ui_mode').on('change', function () {
-        power_user.fast_ui_mode = $(this).prop('checked');
-        switchUiMode();
-        saveSettingsDebounced('power_user.fast_ui_mode');
-    });
-
     $('#stackedDrawers').on('change', () => {
         power_user.stacked_drawers = !!$('#stackedDrawers').prop('checked');
         switchStackedDrawers();
@@ -2371,7 +2204,6 @@ jQuery(() => {
     bindPageControl('power_user.smooth_streaming', '#smooth_streaming', false);
     bindPageControl('power_user.smooth_streaming_no_think', '#smooth_streaming_no_think', false);
     bindPageControl('power_user.smooth_streaming_speed', '#smooth_streaming_speed', 50);
-    bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
 
     $('input[name="font_scale"]').on('input', async function (e, data) {
         const applyMode = data?.forced ? 'forced' : 'normal';
@@ -2509,30 +2341,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.token_padding');
     });
 
-    $('#expandMessageActions').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.expand_message_actions = value;
-        switchMessageActions();
-        saveSettingsDebounced('power_user.expand_message_actions');
-    });
-
-    $('#enableLabMode').on('input', function (event, { fromInit = false } = {}) {
-        const value = !!$(this).prop('checked');
-        const changed = power_user.enableLabMode !== value;
-        power_user.enableLabMode = value;
-        switchLabMode({ noReset: fromInit });
-        if (changed) {
-            saveSettingsDebounced('power_user.enableLabMode');
-        }
-    });
-
-    $('#advancedModeEnabled').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.advancedMode = value;
-        switchAdvancedMode();
-        saveSettingsDebounced('power_user.advancedMode');
-    });
-
     $('#prefer_character_prompt').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.prefer_character_prompt = value;
@@ -2555,17 +2363,11 @@ jQuery(() => {
 
     bindPageControl(RELAXED_API_URLS, '#relaxed_api_urls', false);
 
-    bindPageControl(AUTO_SELECT_INPUT, '#enable_auto_select_input', false);
-
     bindPageControl(MARKDOWN_HOTKEYS, '#enable_md_hotkeys', false);
     $('#enable_md_hotkeys').on('input', toggleMDHotkeyIconDisplay);
     watchViewState(MARKDOWN_HOTKEYS, toggleMDHotkeyIconDisplay);
 
-    initKeyText();
-
-    bindPageControl(HOLD_SHOWS_KEYS, '#hotkey_overlay', true);
-    $('#hotkey_overlay').on('input', () => newUi().commands.holdChanged());
-    watchViewState(HOLD_SHOWS_KEYS, () => newUi().commands.holdChanged());
+    initKeySettings();
 
     $('#spoiler_free_mode').on('input', function () {
         power_user.spoiler_free_mode = !!$(this).prop('checked');
@@ -2618,15 +2420,6 @@ jQuery(() => {
         showDebugMenu();
     });
 
-    $('#aux_field').on('change', function () {
-        setViewState(AUX_FIELD, String($(this).find(':selected').val()));
-        printCharactersDebounced();
-    });
-    watchViewState(AUX_FIELD, () => {
-        $('#aux_field').val(auxiliaryField());
-        printCharactersDebounced();
-    });
-
     $('#tag_import_setting').on('change', function () {
         const value = $(this).find(':selected').val();
         power_user.tag_import_setting = Number(value);
@@ -2656,10 +2449,6 @@ jQuery(() => {
     });
 
     bindPageControl(ALWAYS_ALLOW_CARD_CSS, '#always_allow_custom_css', false);
-
-    bindPageControl(PIN_STYLES, '#pin_styles', true);
-    $('#pin_styles').on('input', applyStylePins);
-    watchViewState(PIN_STYLES, applyStylePins);
 
     $('#ui_preset_import_button').on('click', function () {
         $('#ui_preset_import_file').trigger('click');

@@ -45,7 +45,6 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     fuzzySearchPersonas: () => [],
     fuzzySearchWorldInfo: () => [],
     fuzzySearchTags: () => [],
-    auxiliaryField: () => 'character_version',
     showsAvatarFilenames: () => false,
 }));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({

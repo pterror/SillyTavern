@@ -13,7 +13,6 @@ test.beforeEach(async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(() => {
         $('#main_api').val('textgenerationwebui').trigger('change');
-        $('#advancedModeEnabled').prop('checked', true).trigger('input');
     });
     await page.locator('#advanced-formatting-button .drawer-toggle').click();
     await page.locator('summary[data-i18n="Reasoning Formatting"]').click();
