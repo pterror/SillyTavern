@@ -43,7 +43,7 @@ async function stored(page, avatar) {
 test.describe('card field editor', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('starts the edit at the double-clicked word', async ({ page }) => {
+    test('starts the edit at the clicked word', async ({ page }) => {
         const description = '1. First *item* here\n2. Second **item** with the target word\n\n> the target again';
         await createAndOpen(page, { description });
         await openInfoTab(page, 'description');
@@ -70,7 +70,7 @@ test.describe('card field editor', () => {
                 const b = range.getBoundingClientRect();
                 return { x: b.left + 1, y: b.top + b.height / 2 };
             }, k);
-            await page.mouse.dblclick(point.x, point.y);
+            await page.mouse.click(point.x, point.y);
             const editor = page.locator('#charInfoTab_description .cm-editor');
             await expect(editor).toBeVisible();
             const head = await page.evaluate(async () => {

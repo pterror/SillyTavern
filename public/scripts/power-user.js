@@ -188,8 +188,6 @@ export const power_user = {
     avatar_style: avatar_styles.ROUND,
     chat_display: chat_styles.DEFAULT,
     expand_message_actions: false,
-    compact_input_area: true,
-    click_to_edit: false,
     toastr_position: defaultToastPosition,
     chat_width: 50,
     chat_width_max: 120,
@@ -519,11 +517,6 @@ function switchMessageActions() {
     $('.extraMesButtons, .extraMesButtonsHint').removeAttr('style');
 }
 
-function switchCompactInputArea() {
-    $('#send_form').toggleClass('compact', power_user.compact_input_area);
-    $('#compact_input_area').prop('checked', power_user.compact_input_area);
-}
-
 function switchReducedMotion() {
     const osReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (osReduced) {
@@ -804,14 +797,6 @@ function applyTheme(name) {
             action: switchMessageActions,
         },
         {
-            key: 'compact_input_area',
-            action: switchCompactInputArea,
-        },
-        {
-            key: 'click_to_edit',
-            action: () => $('#click_to_edit').prop('checked', power_user.click_to_edit),
-        },
-        {
             key: 'custom_css',
             action: () => {
                 applyCustomCSS();
@@ -939,8 +924,6 @@ async function showDebugMenu() {
 
 export function applyPowerUserSettings() {
     switchMessageActions();
-    switchCompactInputArea();
-    $('#click_to_edit').prop('checked', power_user.click_to_edit);
     applyFontScale('forced');
     applyThemeColor();
     applyMacroColors(macroColorsOf(power_user.macro_colors));
@@ -2359,15 +2342,6 @@ jQuery(() => {
         power_user.expand_message_actions = !!$(this).prop('checked');
         switchMessageActions();
         saveSettingsDebounced('power_user.expand_message_actions');
-    });
-    $('#compact_input_area').on('input', function () {
-        power_user.compact_input_area = !!$(this).prop('checked');
-        switchCompactInputArea();
-        saveSettingsDebounced('power_user.compact_input_area');
-    });
-    $('#click_to_edit').on('input', function () {
-        power_user.click_to_edit = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.click_to_edit');
     });
     $('#aux_field').on('change', function () {
         setViewState(AUX_FIELD, String($(this).val()));

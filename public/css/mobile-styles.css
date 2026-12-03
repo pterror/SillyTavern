@@ -18,8 +18,8 @@
         align-items: center;
     }
 
-    #send_form.compact #leftSendForm,
-    #send_form.compact #rightSendForm {
+    #send_form #leftSendForm,
+    #send_form #rightSendForm {
         flex-wrap: nowrap;
         width: unset;
     }
@@ -464,8 +464,6 @@
 
     #leftSendForm,
     #rightSendForm {
-        width: 1.15em;
-        flex-wrap: wrap;
         height: unset;
     }
 }

@@ -38,18 +38,16 @@ test('message information stays visible in every chat layout, independently of a
     }
 });
 
-test('saved editing, action menu and mobile input choices survive reload', async ({ page }) => {
+test('keeps compact mobile input and click-to-edit alongside a saved action menu preference', async ({ page }) => {
     await page.locator('#user-settings-button .drawer-toggle').click();
-    await page.locator('#click_to_edit').check();
     await page.locator('#expandMessageActions').check();
-    await page.locator('#compact_input_area').uncheck();
-    for (const key of ['click_to_edit', 'expand_message_actions', 'compact_input_area']) {
-        await awaitPowerUserSettingStored(page, key);
-    }
+    await awaitPowerUserSettingStored(page, 'expand_message_actions');
     await page.reload();
     await testSetup.awaitST({ page });
     await expect(page.locator('body')).toHaveClass(/expandMessageActions/);
-    await expect(page.locator('#send_form')).not.toHaveClass(/compact/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('#leftSendForm')).toHaveCSS('flex-wrap', 'nowrap');
+    await expect(page.locator('#rightSendForm')).toHaveCSS('flex-wrap', 'nowrap');
     await page.evaluate(async () => {
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');

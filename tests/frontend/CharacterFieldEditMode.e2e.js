@@ -698,8 +698,6 @@ test.describe('character field edit mode', () => {
 
                     const words = f.preview.getByText('plain words');
                     await words.click();
-                    await expectPreviewMode(page, field);
-                    await words.dblclick();
                     await expectEditMode(page, field);
                     await f.cancel.click();
                     await expectPreviewMode(page, field);

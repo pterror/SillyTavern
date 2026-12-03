@@ -34,7 +34,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { selected_group } from './group-chats.js';
-import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume, power_user } from './power-user.js';
+import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume } from './power-user.js';
 import { setViewState, viewState } from './view-state.js';
 import {
     extractTextFromHTML,
@@ -1281,7 +1281,7 @@ export function initChatUtilities() {
 
     $(document).on('click dblclick', 'body .mes .mes_text, body .mes .mes_reasoning', function (event) {
         if ($('.mes_editor').length) return;
-        const at = editPosition(/** @type {MouseEvent} */ (event.originalEvent), this, power_user.click_to_edit);
+        const at = editPosition(/** @type {MouseEvent} */ (event.originalEvent), this);
         if (at === null) return;
         const inReasoning = this.classList.contains('mes_reasoning');
         if (inReasoning) $(this).closest('.mes').find('.mes_reasoning_edit').trigger('click');

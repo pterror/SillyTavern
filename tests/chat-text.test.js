@@ -422,12 +422,12 @@ describe('chat text clicks', () => {
     /**
      * @param {string} html what the text is drawn as
      * @param {string} selector the element in it clicked
-     * @param {{ before?: (event: Event) => void, outside?: string, type?: 'click' | 'dblclick', clickToEdit?: boolean }} [options] before: a
+     * @param {{ before?: (event: Event) => void, outside?: string, type?: 'click' | 'dblclick' }} [options] before: a
      * handler the click reaches first; outside: markup the text is drawn inside, its slot an element with id slot; type:
      * a double-click unless given
      * @returns {number | null} the edit the click starts
      */
-    function clicked(html, selector, { before, outside, type = 'dblclick', clickToEdit = false } = {}) {
+    function clicked(html, selector, { before, outside, type = 'dblclick' } = {}) {
         const page = document.createElement('div');
         page.innerHTML = outside ?? '<div id="slot"></div>';
         const rendered = /** @type {HTMLElement} */ (page.querySelector('#slot'));
@@ -436,7 +436,7 @@ describe('chat text clicks', () => {
         if (before) target.addEventListener(type, before);
         /** @type {number | null | undefined} */
         let at;
-        rendered.addEventListener(type, event => { at = surface.editPosition(/** @type {MouseEvent} */ (event), rendered, clickToEdit); });
+        rendered.addEventListener(type, event => { at = surface.editPosition(/** @type {MouseEvent} */ (event), rendered); });
         target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true }));
         return /** @type {number | null} */ (at);
     }
@@ -445,12 +445,8 @@ describe('chat text clicks', () => {
         expect(clicked('<p><b>text</b></p>', 'b')).not.toBeNull();
     });
 
-    test('starts an edit on a single click when requested', () => {
-        expect(clicked('<p><b>text</b></p>', 'b', { type: 'click', clickToEdit: true })).not.toBeNull();
-    });
-
-    test('starts no edit on a single click', () => {
-        expect(clicked('<p><b>text</b></p>', 'b', { type: 'click' })).toBeNull();
+    test('starts an edit on a single click', () => {
+        expect(clicked('<p><b>text</b></p>', 'b', { type: 'click' })).not.toBeNull();
     });
 
     test('starts no edit when a handler handled it', () => {

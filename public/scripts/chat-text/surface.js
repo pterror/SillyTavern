@@ -191,16 +191,14 @@ function caretAt(event) {
 /**
  * Where in its source a click or double-click on read text starts an edit: the source position the reader drew there.
  * A click that something else handles starts none: one a handler marked with `preventDefault`, which it does before
- * this runs, or one on interactive content inside the text. Nor does a click when click to edit is off or text is
- * selected.
+ * this runs, one on interactive content inside the text, or a single click while text is selected.
  * @param {MouseEvent} event
  * @param {HTMLElement} rendered the element the text is read in
- * @param {boolean} [clickToEdit]
  * @returns {number | null}
  */
-export function editPosition(event, rendered, clickToEdit = false) {
+export function editPosition(event, rendered) {
     if (event.defaultPrevented) return null;
-    if (event.type === 'click' && (!clickToEdit || window.getSelection()?.toString())) return null;
+    if (event.type === 'click' && window.getSelection()?.toString()) return null;
     if (handledInside(event.target, rendered)) return null;
     const caret = caretAt(event);
     if (!caret || !rendered.contains(caret.node)) return 0;

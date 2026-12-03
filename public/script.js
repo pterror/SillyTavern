@@ -1329,7 +1329,6 @@ async function firstLoadInit() {
     await initLocales();
     initChatUtilities();
     initCharacterFieldEditor({
-        power_user,
         macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterAvatar() }),
         notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, displayedIn),
         autoSavesEdits,
@@ -1368,7 +1367,6 @@ async function firstLoadInit() {
         t,
     });
     initTextBoxes({
-        power_user,
         macroScope: openChatMacroScope,
         macroPerson: macroName => macroPerson(macroName, {}),
         t,

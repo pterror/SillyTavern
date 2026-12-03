@@ -35,15 +35,13 @@ test('expands Custom CSS as source code and applies edits live', async ({ page }
 test.describe('prompt text boxes', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('starts an edit in the shared editor on double-click', async ({ page }) => {
+    test('starts an edit in the shared editor on click', async ({ page }) => {
         await openPersona(page);
         await page.evaluate(() => {
             /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Hello world';
         });
         const box = page.locator('#persona_description + .text_box');
         await box.locator('.text_box_view').click();
-        await expect(box.locator('.cm-editor')).toHaveCount(0);
-        await box.locator('.text_box_view').dblclick();
         await expect(box.locator('.cm-editor')).toBeVisible();
         await expect(box.locator('.chat-editor-toolbar button[data-tool="bold"]')).toBeVisible();
         await expect(box.locator('.text_box_view')).toBeHidden();
