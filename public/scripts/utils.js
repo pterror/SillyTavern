@@ -16,7 +16,7 @@ import { getTagsList } from './tags.js';
 import { groupsStore, selected_group } from './group-chats.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorld } from './world-links.js';
-import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents, escapeRegex } from './util/string-args.js';
+import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents } from './util/string-args.js';
 
 
 /**
@@ -279,7 +279,7 @@ export async function parseJsonFile(file) {
  * @returns {number} The hash code.
  */
 export { getStringHash } from './hash-utils.js';
-export { equalsIgnoreCaseAndAccents, escapeRegex };
+export { equalsIgnoreCaseAndAccents };
 
 /**
  * Copy text to clipboard. Use navigator.clipboard.writeText if available, otherwise use document.execCommand.

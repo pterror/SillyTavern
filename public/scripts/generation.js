@@ -1,5 +1,5 @@
 import {
-    cleanUpMessage, deactivateSendButtons, dropLastMessage,
+    deactivateSendButtons, dropLastMessage,
     getCurrentCharacter, hideStopButton, hideSwipeButtons,
     online_status, removeLastMessage, resolveClientToolHandoffLoop,
     saveReply, sendMessageAsUser, setGenerationProgress, setSendButtonState, showStopButton, storeSentMessage,
@@ -787,7 +787,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         continuedText = joinedOnto(continued?.mes ?? '', connection === 'openai' ? oai_settings.continue_postfix : '');
 
         if (generation.stream && type !== 'quiet') {
-            streamingProcessor = new StreamingProcessor(type, force_name2 === true, generation_started, continuedText, promptReasoning, connection);
+            streamingProcessor = new StreamingProcessor(type, force_name2 === true, generation_started, continuedText, promptReasoning);
             if (isContinue) {
                 streamingProcessor.firstMessageText = '';
             }
@@ -797,13 +797,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             hideSwipeButtons();
             const streamed = await streamingProcessor.generate();
             const getMessage = continuedText + streamed;
-            const messageChunk = cleanUpMessage({
-                getMessage: streamed,
-                isImpersonate: isImpersonate,
-                isContinue: isContinue,
-                displayIncompleteSentences: false,
-                api: connection,
-            });
+            const messageChunk = streamed;
 
             const isStreamFinished = !streamingProcessor.isStopped && streamingProcessor.isFinished;
             if (isStreamFinished && streamingProcessor.toolCallHandoff) {
@@ -908,27 +902,14 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         const reasoningSignature = whole.generated?.signature ?? null;
         kobold_horde_model = title;
 
-        const messageChunk = cleanUpMessage({
-            getMessage: getMessage,
-            isImpersonate: isImpersonate,
-            isContinue: isContinue,
-            displayIncompleteSentences: false,
-            api: connection,
-        });
+        const messageChunk = getMessage;
 
         if (power_user.trim_spaces) {
             reasoning = reasoning.trim();
         }
 
-        const displayIncomplete = type === 'quiet' && quietToLoud !== true;
         const finishedInstead = finishedText !== null && (isImpersonate || (type === 'quiet' && removeReasoning));
-        getMessage = cleanUpMessage({
-            getMessage: continuedText + (finishedInstead ? finishedText : getMessage),
-            isImpersonate: isImpersonate,
-            isContinue: isContinue,
-            displayIncompleteSentences: displayIncomplete,
-            api: connection,
-        });
+        getMessage = continuedText + (finishedInstead ? finishedText : getMessage);
 
         if (isImpersonate) {
             writeChatBox(getMessage);

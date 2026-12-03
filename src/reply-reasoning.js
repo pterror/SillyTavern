@@ -1,6 +1,5 @@
 import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
 import { substituteNames } from './name-substitution.js';
-import { cleanUpReply } from './reply-cleanup.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from '../public/scripts/reasoning-block.js';
 import { continuedText } from '../public/scripts/continued-text.js';
@@ -11,7 +10,7 @@ export { ReasoningType };
 const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinking-exp', 'gemini-2.0-pro-exp'];
 
 /**
- * @typedef {object} ReplyFinishBase
+ * @typedef {object} ReplyFinishSettings
  * @property {string} mainApi
  * @property {string|null} source
  * @property {boolean} showThoughts
@@ -26,7 +25,6 @@ const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinki
  * @property {{name1: string, name2: string}} macroContext
  * @property {string} api
  * @property {string|null|Promise<string|null>} model
- * @typedef {ReplyFinishBase & import('./reply-cleanup.js').ReplyCleanupSettings} ReplyFinishSettings
  */
 
 /**
@@ -48,25 +46,6 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
     const powerUser = settings.power_user ?? {};
     const macroContext = { name1, name2 };
 
-    /** @type {string[]} */
-    const groupMemberNames = [];
-    if (groupId) {
-        try {
-            const { getGroupsByIds } = await import('./endpoints/groups.js');
-            const { readCardContent } = await import('./endpoints/characters.js');
-            const group = /** @type {any} */ ((await getGroupsByIds(directories, [groupId]))[groupId]);
-            for (const member of Array.isArray(group?.members) ? group.members : []) {
-                const raw = await readCardContent(directories, member);
-                const card = raw === undefined ? null : JSON.parse(raw);
-                const memberName = card?.name || card?.data?.name;
-                if (memberName) groupMemberNames.push(memberName);
-            }
-        } catch (error) {
-            console.warn('Could not read the group\'s members for cleaning up the reply:', error);
-        }
-    }
-    const context = powerUser.context ?? {};
-
     const format = reasoningFormatOf(powerUser);
     const userPromptBias = typeof powerUser.user_prompt_bias === 'string' ? powerUser.user_prompt_bias : '';
     return {
@@ -81,27 +60,6 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
         macroContext,
         api: mainApi === 'openai' ? (source || 'openai') : mainApi === 'textgenerationwebui' ? (source === 'ooba' ? 'textgenerationwebui' : String(source ?? '')) : mainApi,
         model,
-        name1, name2,
-        stoppingStringsParams: {
-            namesAsStopStrings: context.names_as_stop_strings !== false,
-            name1, name2,
-            isGroup: Boolean(groupId),
-            groupMemberNames: groupMemberNames.map(name => ({ name })),
-            singleLine: Boolean(powerUser.single_line),
-            instructPreset: powerUser.instruct ?? {},
-            contextSettings: context,
-            customStoppingStringsRaw: powerUser.custom_stopping_strings ?? '',
-            customStoppingStringsMacro: powerUser.custom_stopping_strings_macro !== false,
-            macroContext,
-        },
-        collapseNewlines: Boolean(powerUser.collapse_newlines),
-        allowName1Display: Boolean(powerUser.allow_name1_display),
-        allowName2Display: Boolean(powerUser.allow_name2_display),
-        instruct: powerUser.instruct ?? {},
-        isGroup: Boolean(groupId),
-        groupMemberNames,
-        disableGroupTrimming: Boolean(powerUser.disable_group_trimming),
-        trimSentences: Boolean(powerUser.trim_sentences),
     };
 }
 
@@ -295,10 +253,10 @@ function replyStreamOf(pending) {
  */
 function parseTarget(pending, generatedText) {
     const settings = pending.finish;
-    if (!pending.isContinue) return (settings?.replyBias ?? '') + generatedText;
+    if (!pending.isContinue) return generatedText ? (settings?.replyBias ?? '') + generatedText : '';
     const anchor = pending.anchorContent ?? {};
     const oldText = typeof anchor.mes === 'string' ? anchor.mes : '';
-    return continuedReasoningPrefix(pending) + oldText + generatedText;
+    return continuedReasoningPrefix(pending) + continuedText(oldText, settings?.continuePostfix ?? '') + generatedText;
 }
 
 /**
@@ -337,17 +295,7 @@ export function finishReply(pending, generatedText, completion = {}) {
     const signature = streamed ? stream.signature : (completion.data !== undefined ? extractReasoningSignatureFromData(completion.data, settings) : null);
 
     const continuedPrefix = pending.isContinue ? continuedReasoningPrefix(pending) : '';
-    let mes;
-    if (pending.finish) {
-        const oldText = pending.isContinue ? continuedText(typeof pending.anchorContent?.mes === 'string' ? pending.anchorContent.mes : '', settings.continuePostfix ?? '') : '';
-        mes = continuedPrefix + cleanUpReply(oldText + generatedText, settings, {
-            isContinue: Boolean(pending.isContinue),
-            lastIsUser: Boolean(pending.isContinue && pending.anchorContent?.is_user),
-            keepSpaces: Boolean(continuedPrefix),
-        });
-    } else {
-        mes = parseTarget(pending, generatedText);
-    }
+    let mes = parseTarget(pending, generatedText);
     const anchorReasoning = reasoningOf(anchorExtra);
     /** @type {{reasoning: string, reasoning_duration: number|null, reasoning_signature: string|null, reasoning_type?: string, api?: string, model?: string}} */
     let extra = {

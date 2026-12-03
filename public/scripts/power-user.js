@@ -180,7 +180,6 @@ export const power_user = {
     collapse_newlines: false,
     pin_examples: false,
     strip_examples: false,
-    trim_sentences: false,
     always_force_name2: false,
     user_prompt_bias: '',
     markdown_escape_strings: '',
@@ -222,8 +221,6 @@ export const power_user = {
     theme: 'Default (Dark) 1.7.1',
 
     request_token_probabilities: false,
-    allow_name1_display: false,
-    allow_name2_display: false,
     max_context_unlocked: false,
     prefer_character_prompt: true,
     prefer_character_jailbreak: true,
@@ -232,7 +229,6 @@ export const power_user = {
     keybindings: {},
     tag_import_setting: tag_import_setting.ASK,
     tag_sort_mode: tag_sort_mode.MANUAL,
-    disable_group_trimming: false,
     single_line: false,
 
     instruct: {
@@ -1057,8 +1053,6 @@ export async function loadPowerUserSettings(settings, data) {
     showSendOnEnter();
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
     $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
-    $('#trim_sentences_checkbox').prop('checked', power_user.trim_sentences);
-    $('#disable_group_trimming').prop('checked', power_user.disable_group_trimming);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
     $('#forceMobileView').prop('checked', power_user.forceMobileView);
     $('#start_reply_with').text(power_user.user_prompt_bias);
@@ -1066,8 +1060,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
     showMedia();
-    $('#allow_name1_display').prop('checked', power_user.allow_name1_display);
-    $('#allow_name2_display').prop('checked', power_user.allow_name2_display);
     //$("#removeXML").prop("checked", power_user.removeXML);
     $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
@@ -1096,8 +1088,8 @@ export async function loadPowerUserSettings(settings, data) {
     }
     $('#reduced_motion').prop('checked', power_user.reduced_motion);
     $('#auto-connect-checkbox').prop('checked', power_user.auto_connect);
-    $('#forbid_external_media').prop('checked', externalMediaForbidden());
-    $('#forbid_linked_lorebooks').prop('checked', power_user.forbid_linked_lorebooks);
+    $('#allow_external_media').prop('checked', !externalMediaForbidden());
+    $('#download_linked_lorebooks').prop('checked', !power_user.forbid_linked_lorebooks);
     $('#media_display').val(power_user.media_display);
     showImageOverswipe();
 
@@ -2008,14 +2000,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.collapse_newlines');
     });
 
-    // include newline is the child of trim sentences
-    // if include newline is checked, trim sentences must be checked
-    // if trim sentences is unchecked, include newline must be unchecked
-    $('#trim_sentences_checkbox').on('change', function () {
-        power_user.trim_sentences = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.trim_sentences');
-    });
-
     $('#single_line').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.single_line = value;
@@ -2316,17 +2300,6 @@ jQuery(() => {
         }
     });
 
-    $('#allow_name1_display').on('input', function () {
-        power_user.allow_name1_display = !!$(this).prop('checked');
-        reloadCurrentChat();
-        saveSettingsDebounced('power_user.allow_name1_display');
-    });
-
-    $('#allow_name2_display').on('input', function () {
-        power_user.allow_name2_display = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.allow_name2_display');
-    });
-
     $('#token_padding').on('input', function () {
         power_user.token_padding = Number($(this).val());
         saveSettingsDebounced('power_user.token_padding');
@@ -2395,11 +2368,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.encode_tags');
     });
 
-    $('#disable_group_trimming').on('input', function () {
-        power_user.disable_group_trimming = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.disable_group_trimming');
-    });
-
     $('#debug_menu').on('click', function () {
         showDebugMenu();
     });
@@ -2444,14 +2412,14 @@ jQuery(() => {
         saveSettingsDebounced('power_user.auto_connect');
     });
 
-    $('#forbid_external_media').on('input', function () {
-        setViewState(EXTERNAL_MEDIA_FORBIDDEN, !!$(this).prop('checked'));
+    $('#allow_external_media').on('input', function () {
+        setViewState(EXTERNAL_MEDIA_FORBIDDEN, !$(this).prop('checked'));
         reloadCurrentChat();
     });
-    watchViewState(EXTERNAL_MEDIA_FORBIDDEN, () => $('#forbid_external_media').prop('checked', externalMediaForbidden()));
+    watchViewState(EXTERNAL_MEDIA_FORBIDDEN, () => $('#allow_external_media').prop('checked', !externalMediaForbidden()));
 
-    $('#forbid_linked_lorebooks').on('input', function () {
-        power_user.forbid_linked_lorebooks = !!$(this).prop('checked');
+    $('#download_linked_lorebooks').on('input', function () {
+        power_user.forbid_linked_lorebooks = !$(this).prop('checked');
         saveSettingsDebounced('power_user.forbid_linked_lorebooks');
     });
 

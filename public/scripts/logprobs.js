@@ -1,6 +1,5 @@
 import {
     animation_duration,
-    cleanUpMessage,
     Generate,
     getGeneratingApi,
     is_send_press,
@@ -315,12 +314,7 @@ function onToggleLogprobsPanel() {
  * @returns {Promise<string|null>} its node
  */
 async function createSibling(messageId, prompt) {
-    let cleanedPrompt = cleanUpMessage({
-        getMessage: prompt,
-        isImpersonate: false,
-        isContinue: false,
-        displayIncompleteSentences: true,
-    });
+    let replyText = prompt;
 
     const msg = chat[messageId];
 
@@ -331,26 +325,26 @@ async function createSibling(messageId, prompt) {
     let shouldRerollReasoning = false;
 
     if (isReasoningAutoParsed && msgHasParsedReasoning) {
-        if (cleanedPrompt.includes(reasoningPrefix) && !cleanedPrompt.includes(reasoningSuffix)) {
+        if (replyText.includes(reasoningPrefix) && !replyText.includes(reasoningSuffix)) {
             shouldRerollReasoning = true;
         }
 
-        let hasReasoningPrefix = cleanedPrompt.includes(reasoningPrefix);
-        let hasReasoningSuffix = cleanedPrompt.includes(reasoningSuffix);
+        let hasReasoningPrefix = replyText.includes(reasoningPrefix);
+        let hasReasoningSuffix = replyText.includes(reasoningSuffix);
 
         if (hasReasoningPrefix && hasReasoningSuffix) {
-            const endOfThink = cleanedPrompt.indexOf(reasoningSuffix) + reasoningSuffix.length;
-            cleanedPrompt = cleanedPrompt.substring(endOfThink);
+            const endOfThink = replyText.indexOf(reasoningSuffix) + reasoningSuffix.length;
+            replyText = replyText.substring(endOfThink);
         }
 
         if (hasReasoningPrefix && !hasReasoningSuffix) {
-            cleanedPrompt = cleanedPrompt.replace(reasoningPrefix, '');
+            replyText = replyText.replace(reasoningPrefix, '');
         }
     }
 
     const extra = { ...structuredClone(msg.extra), from_logprobs: new Date().getTime() };
-    if (shouldRerollReasoning) extra.reasoning = cleanedPrompt;
-    const created = await chatOpAddSwipe(messageId, shouldRerollReasoning ? '' : cleanedPrompt, { extra }).catch(error => {
+    if (shouldRerollReasoning) extra.reasoning = replyText;
+    const created = await chatOpAddSwipe(messageId, shouldRerollReasoning ? '' : replyText, { extra }).catch(error => {
         console.error('Could not store the new swipe:', error);
         return null;
     });

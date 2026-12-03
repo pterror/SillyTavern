@@ -2876,12 +2876,6 @@
                                         <small data-i18n="Trim spaces">Trim spaces</small>
                                         <i class="fa-sm fa-solid fa-exclamation-triangle warning" title="Disabling is not recommended." data-i18n="[title]Disabling is not recommended."></i>
                                     </label>
-                                    <label class="checkbox_label" for="trim_sentences_checkbox">
-                                        <input id="trim_sentences_checkbox" type="checkbox" />
-                                        <small data-i18n="Trim Incomplete Sentences">
-                                            Trim Incomplete Sentences
-                                        </small>
-                                    </label>
                                     <label class="checkbox_label" title="Add Chat Start and Example Separator to a list of stopping strings." data-i18n="[title]Add Chat Start and Example Separator to a list of stopping strings." data-cc-null>
                                         <input id="context_use_stop_strings" type="checkbox" />
                                         <small data-i18n="Separators as Stop Strings">Separators as Stop Strings</small>
@@ -3834,33 +3828,21 @@
                                     <input id="confirm_message_delete" type="checkbox" />
                                     <small data-i18n="Confirm message deletion">Confirm message deletion</small>
                                 </label>
-                                <label class="checkbox_label" for="forbid_external_media" title="Disallow embedded media from other domains in chat messages." data-i18n="[title]Disallow embedded media from other domains in chat messages">
-                                    <input id="forbid_external_media" type="checkbox" />
-                                    <small data-i18n="Forbid External Media">Forbid External Media</small>
+                                <label class="checkbox_label" for="allow_external_media" title="Allow embedded media from other domains in chat messages." data-i18n="[title]Allow embedded media from other domains in chat messages">
+                                    <input id="allow_external_media" type="checkbox" />
+                                    <small data-i18n="Allow External Media">Allow External Media</small>
                                 </label>
-                                <label class="checkbox_label" for="forbid_linked_lorebooks" title="Don't automatically download a character's linked lorebooks when importing it." data-i18n="[title]Don't automatically download a character's linked lorebooks when importing it">
-                                    <input id="forbid_linked_lorebooks" type="checkbox" />
-                                    <small data-i18n="Forbid Linked Lorebooks">Forbid Linked Lorebooks</small>
+                                <label class="checkbox_label" for="download_linked_lorebooks" title="Automatically download linked lorebooks when importing a character." data-i18n="[title]Automatically download linked lorebooks when importing a character">
+                                    <input id="download_linked_lorebooks" type="checkbox" />
+                                    <small data-i18n="Download Linked Lorebooks">Download Linked Lorebooks</small>
                                 </label>
                                 <label class="checkbox_label" for="always_allow_custom_css" title="Always allow custom CSS from a character's Creator's Notes without asking for confirmation." data-i18n="[title]Always allow custom CSS from a character's Creator's Notes without asking for confirmation">
                                     <input id="always_allow_custom_css" type="checkbox" />
                                     <small data-i18n="Always Allow Custom CSS">Always Allow Custom CSS</small>
                                 </label>
-                                <label class="checkbox_label" for="allow_name2_display">
-                                    <input id="allow_name2_display" type="checkbox" />
-                                    <small data-i18n="Allow {{char}}: in bot messages">Show {{char}}: in responses</small>
-                                </label>
-                                <label class="checkbox_label" for="allow_name1_display">
-                                    <input id="allow_name1_display" type="checkbox" />
-                                    <small data-i18n="Allow {{user}}: in bot messages">Show {{user}}: in responses</small>
-                                </label>
-                                <label class="checkbox_label" for="encode_tags" title="Skip encoding &lt; and &gt; characters in message text, allowing a subset of HTML markup as well as Markdown." data-i18n="[title]Skip encoding  and  characters in message text, allowing a subset of HTML markup as well as Markdown">
+                                <label class="checkbox_label" for="encode_tags" title="Show HTML tags as literal text in chat." data-i18n="[title]Show HTML tags as literal text in chat">
                                     <input id="encode_tags" type="checkbox" />
-                                    <small data-i18n="Show tags in responses">Show &lt;tags&gt; in responses</small>
-                                </label>
-                                <label class="checkbox_label" for="disable_group_trimming" title="Allow AI messages in groups to contain lines spoken by other group members." data-i18n="[title]Allow AI messages in groups to contain lines spoken by other group members">
-                                    <input id="disable_group_trimming" type="checkbox" />
-                                    <small data-i18n="Relax message trim in Groups">Relax message trim in Groups</small>
+                                    <small data-i18n="Display HTML Tags as Text">Display HTML Tags as Text</small>
                                 </label>
                                 <label class="checkbox_label" for="request_token_probabilities" title="Requests logprobs from the API for the Token Probabilities feature." data-i18n="[title]Requests logprobs from the API for the Token Probabilities feature">
                                     <input id="request_token_probabilities" type="checkbox" />

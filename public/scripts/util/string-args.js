@@ -1,12 +1,4 @@
 /**
- * @param {string} string
- * @returns {string}
- */
-export function escapeRegex(string) {
-    return string.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
-}
-
-/**
  * @param {string} a
  * @param {string} b
  * @param {(a:string,b:string)=>T} comparisonFunction

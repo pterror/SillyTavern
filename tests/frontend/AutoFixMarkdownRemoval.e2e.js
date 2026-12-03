@@ -92,8 +92,8 @@ test.describe('removed Auto-fix Markdown setting', () => {
     });
 
     test('keeps spaces around nested emphasis in messages', async ({ page }) => {
-        const cleaned = await page.evaluate(async (text) => {
-            const { newAssistantChat, cleanUpMessage } = await import('/script.js');
+        await page.evaluate(async (text) => {
+            const { newAssistantChat } = await import('/script.js');
             await newAssistantChat({ temporary: true });
             const context = window['stTest'].context();
             for (const isUser of [false, true]) {
@@ -101,9 +101,7 @@ test.describe('removed Auto-fix Markdown setting', () => {
                 context.chat.push(message);
                 context.addOneMessage(message);
             }
-            return cleanUpMessage({ getMessage: text, isImpersonate: false, isContinue: false });
         }, NESTED);
-        expect(cleaned).toBe(NESTED);
 
         const messages = page.locator('#chat .mes');
         for (const message of [messages.nth(-2), messages.last()]) {

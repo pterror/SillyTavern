@@ -128,8 +128,9 @@ function lastReply(page) {
 }
 
 for (const streaming of [true, false]) {
-    test(`stores and shows a reply without stopping strings or incomplete sentences (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-        const mock = await startLlamaCpp(() => 'Ahoy, what a colour. Then half\n###E');
+    test(`stores and shows a reply with speaker labels and partial stop strings intact (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        const text = 'Tidy: Ahoy, what a colour. Then half ###E';
+        const mock = await startLlamaCpp(() => text);
         try {
             await testSetup.awaitST({ page });
             const avatar = await createCharacter(page, 'Tidy');
@@ -141,9 +142,8 @@ for (const streaming of [true, false]) {
                 const context = stTest.context();
                 context.textCompletionSettings.streaming = streaming;
                 context.powerUserSettings.custom_stopping_strings = JSON.stringify(['###END']);
-                context.powerUserSettings.trim_sentences = true;
                 const { saveSettingsDebounced } = await import('/script.js');
-                saveSettingsDebounced('power_user.custom_stopping_strings', 'power_user.trim_sentences');
+                saveSettingsDebounced('power_user.custom_stopping_strings');
             }, streaming);
             await page.waitForTimeout(2500);
 
@@ -157,7 +157,6 @@ for (const streaming of [true, false]) {
                 return typeof chat[chat.length - 1]?.node_id === 'string';
             }), { timeout: 10000 }).toBe(true);
 
-            const text = 'Ahoy, what a colour.';
             const want = { mes: text, renderedText: text, stored: { mes: text, api: 'llamacpp', model: MODEL } };
             await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
 

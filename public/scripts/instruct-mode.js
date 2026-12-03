@@ -1,13 +1,12 @@
 'use strict';
 
-import { name2, online_status, saveSettingsDebounced, substituteNames } from '../script.js';
-import { name1 } from './app-selection-state.js';
+import { online_status, saveSettingsDebounced } from '../script.js';
 import {
     power_user,
     context_presets,
 } from './power-user.js';
 import { getPresetManager } from './preset-manager.js';
-import { onlyUnique, regexFromString, resetScrollHeight } from './utils.js';
+import { regexFromString, resetScrollHeight } from './utils.js';
 
 /**
  * @type {InstructSettings[]} Instruct mode presets.
@@ -239,81 +238,6 @@ export async function autoSelectInstructPreset(modelId) {
     }
 
     return foundMatch;
-}
-
-/**
- * Converts instruct mode sequences to an array of stopping strings.
- * @param {Object} options
- * @param {InstructSettings?} [options.customInstruct=null] - Custom instruct settings.
- * @param {boolean?} [options.useStopStrings] - Decides whether to use "Chat Start" and "Example Separator"
- * @returns {string[]} Array of instruct mode stopping strings.
- */
-export function getInstructStoppingSequences({ customInstruct = null, useStopStrings = null } = {}) {
-    const instruct = structuredClone(customInstruct ?? power_user.instruct);
-
-    /**
-     * Adds instruct mode sequence to the result array.
-     * @param {string} sequence Sequence string.
-     * @returns {void}
-     */
-    function addInstructSequence(sequence) {
-        // Cohee: oobabooga's textgen always appends newline before the sequence as a stopping string
-        // But it's a problem for Metharme which doesn't use newlines to separate them.
-        const wrap = (s) => instruct.wrap ? '\n' + s : s;
-        // Sequence must be a non-empty string
-        if (typeof sequence === 'string' && sequence.length > 0) {
-            // If sequence is just a whitespace or newline - we don't want to make it a stopping string
-            // User can always add it as a custom stop string if really needed
-            if (sequence.trim().length > 0) {
-                const wrappedSequence = wrap(sequence);
-                // Need to respect "insert macro" setting
-                const stopString = instruct.macro ? substituteNames(wrappedSequence) : wrappedSequence;
-                result.push(stopString);
-            }
-        }
-    }
-
-    const result = [];
-
-    // Since preset's don't have "enabled", we assume it's always enabled
-    if (customInstruct ?? instruct.enabled) {
-        const stop_sequence = instruct.stop_sequence || '';
-        const input_sequence = instruct.input_sequence?.replace(/{{name}}/gi, name1) || '';
-        const output_sequence = instruct.output_sequence?.replace(/{{name}}/gi, name2) || '';
-        const first_output_sequence = instruct.first_output_sequence?.replace(/{{name}}/gi, name2) || '';
-        const last_output_sequence = instruct.last_output_sequence?.replace(/{{name}}/gi, name2) || '';
-        const system_sequence = instruct.system_sequence?.replace(/{{name}}/gi, 'System') || '';
-        const last_system_sequence = instruct.last_system_sequence?.replace(/{{name}}/gi, 'System') || '';
-
-        const combined_sequence = [
-            stop_sequence,
-        ];
-
-        if (instruct.sequences_as_stop_strings) {
-            combined_sequence.push(
-                input_sequence,
-                output_sequence,
-                first_output_sequence,
-                last_output_sequence,
-                system_sequence,
-                last_system_sequence,
-            );
-        }
-
-        combined_sequence.join('\n').split('\n').filter(onlyUnique).forEach(addInstructSequence);
-    }
-
-    if (useStopStrings ?? power_user.context.use_stop_strings) {
-        if (power_user.context.chat_start) {
-            result.push(`\n${substituteNames(power_user.context.chat_start)}`);
-        }
-
-        if (power_user.context.example_separator) {
-            result.push(`\n${substituteNames(power_user.context.example_separator)}`);
-        }
-    }
-
-    return result;
 }
 
 /**

@@ -69,7 +69,6 @@ import {
     power_user,
     persona_description_positions,
     personaStore,
-    getCustomStoppingStrings,
     switchMaxContextSize,
     registerDebugFunction,
     flushEphemeralStoppingStrings,
@@ -134,8 +133,6 @@ import {
     isDataURL,
     getCharaFilename,
     waitUntilCondition,
-    escapeRegex,
-    onlyUnique,
     getBase64Async,
     humanFileSize,
     Stopwatch,
@@ -180,7 +177,6 @@ import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.j
 import { openRightMenu, closeRightMenu } from './scripts/right-menu-state.js';
 import { initCfg } from './scripts/cfg-scale.js';
 import {
-    getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, initTokenizers } from './scripts/tokenizers.js';
@@ -3136,56 +3132,6 @@ export function substituteNames(content, { name1Override, name2Override, groupOv
 }
 
 /**
- * Gets stopping sequences for the prompt.
- * @param {boolean} isImpersonate A request is made to impersonate a user
- * @param {boolean} isContinue A request is made to continue the message
- * @param {string} [api] Optional API name to get API-specific stopping sequences for
- * @returns {string[]} Array of stopping strings
- */
-function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
-    // Only custom stop strings apply to Chat Completion
-    if (api === 'openai') {
-        return getCustomStoppingStrings();
-    }
-
-    const result = [];
-
-    if (power_user.context.names_as_stop_strings) {
-        const charString = `\n${name2}:`;
-        const userString = `\n${name1}:`;
-        result.push(isImpersonate ? charString : userString);
-
-        result.push(userString);
-
-        if (isContinue && Array.isArray(chat) && chat[chat.length - 1]?.is_user) {
-            result.push(charString);
-        }
-
-        // Add group members as stopping strings if generating for a specific group member or user.
-        if (selected_group && (name2 || isImpersonate)) {
-            const group = groupsStore.get(selected_group);
-
-            if (group && Array.isArray(group.members)) {
-                const names = group.members
-                    .map(x => charactersStore.get(x))
-                    .filter(x => x && x.name && x.name !== name2)
-                    .map(x => `\n${x.name}:`);
-                result.push(...names);
-            }
-        }
-    }
-
-    result.push(...getInstructStoppingSequences());
-    result.push(...getCustomStoppingStrings());
-
-    if (power_user.single_line) {
-        result.unshift('\n');
-    }
-
-    return result.filter(x => x).filter(onlyUnique);
-}
-
-/**
  * Background generation based on the provided prompt.
  * @typedef {object} GenerateQuietPromptParams
  * @prop {string} [quietPrompt] Instruction prompt for the AI
@@ -3218,44 +3164,6 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
     let result = await Generate('quiet', generateOptions);
     result = trimToSentence ? trimToEndSentence(result) : result;
     return result;
-}
-
-/**
- * Removes impersonated group member lines from the group member messages.
- * Doesn't do anything if group reply trimming is disabled.
- * @param {string} getMessage Group message
- * @returns Cleaned-up group message
- */
-function cleanGroupMessage(getMessage) {
-    if (power_user.disable_group_trimming) {
-        return getMessage;
-    }
-
-    const group = groupsStore.get(selected_group);
-
-    if (group && Array.isArray(group.members) && group.members) {
-        for (let member of group.members) {
-            const character = charactersStore.get(member);
-
-            if (!character) {
-                continue;
-            }
-
-            const name = character.name;
-
-            // Skip current speaker.
-            if (name === name2) {
-                continue;
-            }
-
-            const regex = new RegExp(`(^|\n)${escapeRegex(name)}:`);
-            const nameMatch = getMessage.match(regex);
-            if (nameMatch) {
-                getMessage = getMessage.substring(0, nameMatch.index);
-            }
-        }
-    }
-    return getMessage;
 }
 
 /**
@@ -3437,10 +3345,9 @@ export class StreamingProcessor {
      * @param {Date} timeStarted Date when generation was started
      * @param {string} continueMessage Previous message if the type is 'continue'
      * @param {PromptReasoning} promptReasoning Prompt reasoning instance
-     * @param {string} api The kind of connection the reply comes from
      */
-    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning, api) {
-        this.api = api;
+    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning) {
+        this.replyBias = type === 'continue' || type === 'impersonate' ? '' : substituteNames(power_user.user_prompt_bias || '');
         this.result = '';
         this.messageId = -1;
         /** @type {HTMLElement} */
@@ -3576,19 +3483,10 @@ export class StreamingProcessor {
         }
     }
 
-    async onProgressStreaming(messageId, text, isFinal) {
+    /** @param {boolean} [_isFinal] Whether this is the final draw */
+    async onProgressStreaming(messageId, text, _isFinal) {
         const isImpersonate = this.type == 'impersonate';
-        const isContinue = this.type == 'continue';
-
-        let processedText = cleanUpMessage({
-            getMessage: text,
-            isImpersonate: isImpersonate,
-            isContinue: isContinue,
-            displayIncompleteSentences: !isFinal,
-            stoppingStrings: this.stoppingStrings,
-            api: this.api,
-        });
-
+        let processedText = text ? this.replyBias + text : text;
         if (isImpersonate) {
             writeChatBox(processedText);
         } else {
@@ -3672,14 +3570,7 @@ export class StreamingProcessor {
             await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
         } else {
             if (this.reply && !isStoredNodeId(this.reply.node_id)) {
-                writeChatBox(cleanUpMessage({
-                    getMessage: this.reply.mes,
-                    isImpersonate: true,
-                    isContinue: false,
-                    displayIncompleteSentences: false,
-                    stoppingStrings: this.stoppingStrings,
-                    api: this.api,
-                }));
+                writeChatBox(this.reply.mes);
             }
             await eventSource.emit(event_types.IMPERSONATE_READY, text);
         }
@@ -3731,12 +3622,6 @@ export class StreamingProcessor {
             await delay(1); // delay for message to be rendered
             scrollLock = false;
         }
-
-        // Stopping strings are expensive to calculate, especially with macros enabled. To remove stopping strings
-        // when streaming, we cache the result of getStoppingStrings instead of calling it once per token.
-        const isImpersonate = this.type == 'impersonate';
-        const isContinue = this.type == 'continue';
-        this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, this.api);
 
         const interval = new Stopwatch(1000 / streamingFps()).interval;
         let lastDraw = Date.now();
@@ -3825,7 +3710,6 @@ export class StreamingProcessor {
  * @prop {boolean} [quietToLoud] true to generate a message in system mode, false to generate a message in character mode
  * @prop {string} [systemPrompt] System prompt to use.
  * @prop {number} [responseLength] Maximum response length. If unset, the global default value is used.
- * @prop {boolean} [trimNames] Whether to allow trimming "{{user}}:" and "{{char}}:" from the response.
  * @prop {string} [prefill] An optional prefill for the prompt.
  * @prop {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  */
@@ -3835,7 +3719,7 @@ export class StreamingProcessor {
  * @param {GenerateRawParams} params Parameters for generating a message
  * @returns {Promise<string>} Generated output: a cleaned-up message string when `jsonSchema` is not provided, or an extracted JSON string conforming to `jsonSchema` when it is.
  */
-export async function generateRaw({ prompt = '', instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, trimNames = true, prefill = '', jsonSchema = null } = {}) {
+export async function generateRaw({ prompt = '', instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, prefill = '', jsonSchema = null } = {}) {
     const avatar = getCurrentCharacter()?.avatar;
 
     const stopController = new AbortController();
@@ -3858,16 +3742,7 @@ export async function generateRaw({ prompt = '', instructOverride = false, quiet
             return replyJson(data, { returnInvalidJson: jsonSchema.returnInvalid });
         }
 
-        const message = cleanUpMessage({
-            getMessage: data.generated?.text ?? '',
-            isImpersonate: false,
-            isContinue: false,
-            displayIncompleteSentences: true,
-            includeUserPromptBias: false,
-            trimNames: trimNames,
-            trimWrongNames: trimNames,
-            api: generation.connection,
-        });
+        const message = data.generated?.text ?? '';
 
         if (!message) {
             throw new Error('No message generated');
@@ -4323,162 +4198,6 @@ onStoppedReply(stop => {
 
 
 /**
- * Formats a message according to user settings
- * @param {object} [options] - Additional options.
- * @param {string} [options.getMessage] The message to clean up
- * @param {boolean} [options.isImpersonate] Whether this is an impersonated message
- * @param {boolean} [options.isContinue] Whether this is a continued message
- * @param {boolean} [options.displayIncompleteSentences] Whether to keep incomplete sentences at the end.
- * @param {array} [options.stoppingStrings] Array of stopping strings.
- * @param {boolean} [options.includeUserPromptBias] Whether to permit prepending the user prompt bias at the beginning.
- * @param {boolean} [options.trimNames] Whether to allow trimming "{{char}}:" or "{{user}}:" from the beginning.
- * @param {boolean} [options.trimWrongNames] Whether to allow deleting responses prefixed by the incorrect name, depending on isImpersonate
- * @param {string} [options.api] The kind of connection the message came from
- *
- * @returns {string} The formatted message
- */
-export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true, api = main_api } = {}) {
-    if (!getMessage) {
-        return '';
-    }
-
-    // Add the prompt bias before anything else
-    if (
-        includeUserPromptBias &&
-        power_user.user_prompt_bias &&
-        !isImpersonate &&
-        !isContinue &&
-        power_user.user_prompt_bias.length !== 0
-    ) {
-        getMessage = substituteNames(power_user.user_prompt_bias) + getMessage;
-    }
-
-    // Allow for caching of stopping strings. getStoppingStrings is an expensive function, especially with macros
-    // enabled, so for streaming, we call it once and then pass it into each cleanUpMessage call.
-    if (!stoppingStrings) {
-        stoppingStrings = getStoppingStrings(isImpersonate, isContinue, api);
-    }
-
-    for (const stoppingString of stoppingStrings) {
-        if (stoppingString.length) {
-            for (let j = stoppingString.length; j > 0; j--) {
-                if (getMessage.slice(-j) === stoppingString.slice(0, j)) {
-                    getMessage = getMessage.slice(0, -j);
-                    break;
-                }
-            }
-        }
-    }
-
-    if (power_user.collapse_newlines) {
-        getMessage = collapseNewlines(getMessage);
-    }
-
-    // trailing invisible whitespace before every newlines, on a multiline string
-    // "trailing whitespace on newlines       \nevery line of the string    \n?sample text" ->
-    // "trailing whitespace on newlines\nevery line of the string\nsample text"
-    getMessage = getMessage.replace(/[^\S\r\n]+$/gm, '');
-
-    if (trimWrongNames) {
-        // If this is an impersonation, delete the entire response if it starts with "{{char}}:"
-        // If this isn't an impersonation, delete the entire response if it starts with "{{user}}:"
-        // Also delete any trailing text that starts with the wrong name.
-        // This only occurs if the corresponding "power_user.allow_nameX_display" is false.
-
-        let wrongName = isImpersonate
-            ? (!power_user.allow_name2_display ? name2 : '')  // char
-            : (!power_user.allow_name1_display ? name1 : '');  // user
-
-        if (wrongName) {
-            // If the message starts with the wrong name, delete the entire response
-            let startIndex = getMessage.indexOf(`${wrongName}:`);
-            if (startIndex === 0) {
-                getMessage = '';
-                console.debug(`Message started with the wrong name: "${wrongName}" - response was deleted.`);
-            }
-
-            // If there is trailing text starting with the wrong name, trim it off.
-            startIndex = getMessage.indexOf(`\n${wrongName}:`);
-            if (startIndex >= 0) {
-                getMessage = getMessage.substring(0, startIndex);
-            }
-        }
-    }
-
-    if (getMessage.indexOf('<|endoftext|>') != -1) {
-        getMessage = getMessage.substring(0, getMessage.indexOf('<|endoftext|>'));
-    }
-    const isInstruct = power_user.instruct.enabled && api !== 'openai';
-    const isNotEmpty = (str) => str && str.trim() !== '';
-    if (isInstruct && power_user.instruct.stop_sequence) {
-        if (getMessage.indexOf(power_user.instruct.stop_sequence) != -1) {
-            getMessage = getMessage.substring(0, getMessage.indexOf(power_user.instruct.stop_sequence));
-        }
-    }
-    // Hana: Only use the first sequence (should be <|model|>)
-    // of the prompt before <|user|> (as KoboldAI Lite does it).
-    if (isInstruct && isNotEmpty(power_user.instruct.input_sequence)) {
-        if (getMessage.indexOf(power_user.instruct.input_sequence) != -1) {
-            getMessage = getMessage.substring(0, getMessage.indexOf(power_user.instruct.input_sequence));
-        }
-    }
-
-    // Remove instruct sequences leaking to the output
-    if (isInstruct && power_user.instruct.sequences_as_stop_strings) {
-        const sequences = [
-            { value: power_user.instruct.input_sequence, apply: isImpersonate && isNotEmpty(power_user.instruct.input_sequence) },
-            { value: power_user.instruct.output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.output_sequence) },
-            { value: power_user.instruct.last_output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.last_output_sequence) },
-        ];
-        for (const seq of sequences.filter(s => s.apply)) {
-            seq.value.split('\n').filter(line => line.trim() !== '').forEach(line => { getMessage = getMessage.replaceAll(line, ''); });
-        }
-    }
-
-    // clean-up group message from excessive generations
-    if (selected_group) {
-        getMessage = cleanGroupMessage(getMessage);
-    }
-
-    if (!power_user.allow_name2_display) {
-        const name2Escaped = escapeRegex(name2);
-        getMessage = getMessage.replace(new RegExp(`(^|\n)${name2Escaped}:\\s*`, 'g'), '$1');
-    }
-
-    if (isImpersonate) {
-        getMessage = getMessage.trim();
-    }
-
-    if (trimNames) {
-        // If this is an impersonation, trim "{{user}}:" from the beginning
-        // If this isn't an impersonation, trim "{{char}}:" from the beginning.
-        // Only applied when the corresponding "power_user.allow_nameX_display" is false.
-        const nameToTrim2 = isImpersonate
-            ? (!power_user.allow_name1_display ? name1 : '')  // user
-            : (!power_user.allow_name2_display ? name2 : '');  // char
-
-        if (nameToTrim2 && getMessage.startsWith(nameToTrim2 + ':')) {
-            getMessage = getMessage.replace(nameToTrim2 + ':', '');
-            getMessage = getMessage.trimStart();
-        }
-    }
-
-    if (isImpersonate) {
-        getMessage = getMessage.trim();
-    }
-
-    if (!displayIncompleteSentences && power_user.trim_sentences) {
-        getMessage = trimToEndSentence(getMessage);
-    }
-
-    if (power_user.trim_spaces && !PromptReasoning.getLatestPrefix()) {
-        getMessage = getMessage.trim();
-    }
-
-    return getMessage;
-}
-
-/**
  * Saves a resulting message to the chat.
  * @param {SaveReplyParams} params
  * @returns {Promise<SaveReplyResult>} Promise when the message is saved
@@ -4580,9 +4299,6 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         newMessage.extra.reasoning = reasoning;
         newMessage.extra.reasoning_duration = null;
         newMessage.extra.reasoning_signature = reasoningSignature;
-        if (power_user.trim_spaces) {
-            getMessage = getMessage.trim();
-        }
         newMessage.mes = getMessage;
         newMessage.title = title;
         newMessage.gen_started = generation_started;

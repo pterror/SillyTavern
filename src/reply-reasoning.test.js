@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 
-const { cleanUpReply, trimToEndSentence } = await import('./reply-cleanup.js');
 const { finishReply, finishUnstoredReply, splitImportedReasoning, noteReplyReasoning, noteReplyText, extractReasoningFromData, extractReasoningSignatureFromData } = await import('./reply-reasoning.js');
 const { reasoningOf, splitReasoningBlock } = await import('../public/scripts/reasoning-block.js');
 
@@ -12,14 +11,7 @@ function settings(overrides = {}) {
         mainApi: 'textgenerationwebui', source: 'llamacpp', showThoughts: true, hiddenReasoningModel: false,
         autoParse: true, prefix: '<think>', suffix: '</think>', promptPrefix: '<think>', trimSpaces: true, replyBias: '',
         macroContext: { name1: 'User', name2: 'Bot' },
-        api: 'llamacpp', model: null,
-        name1: 'User', name2: 'Bot',
-        stoppingStringsParams: {
-            namesAsStopStrings: true, name1: 'User', name2: 'Bot', isGroup: false, groupMemberNames: [], singleLine: false,
-            instructPreset: {}, contextSettings: {}, customStoppingStringsRaw: '', customStoppingStringsMacro: true, macroContext: { name1: 'User', name2: 'Bot' },
-        },
-        collapseNewlines: false, allowName1Display: false, allowName2Display: false, instruct: {}, isGroup: false, groupMemberNames: [],
-        disableGroupTrimming: false, trimSentences: false,
+        api: 'llamacpp', model: null, continuePostfix: '',
         ...overrides,
     };
 }
@@ -262,38 +254,15 @@ describe('native reasoning extraction', () => {
     });
 });
 
-describe('cleanUpMessage()', () => {
-    test('cuts off a partial stopping string at the end', () => {
-        const s = settings({ stoppingStringsParams: { ...settings().stoppingStringsParams, customStoppingStringsRaw: JSON.stringify(['###END']) } });
-        assert.equal(cleanUpReply('A fine answer.\n###E', s, { isContinue: false }), 'A fine answer.');
-        assert.equal(cleanUpReply('Hello.\nUs', settings(), { isContinue: false }), 'Hello.');
+describe('reply text preservation', () => {
+    test('preserves speaker labels, whitespace, and partial stop markers', () => {
+        const text = 'User: Hi  \n\nBot: One. Then half\n###E ';
+        assert.equal(finishReply(pending(), text).mes, text);
     });
 
-    test('trims incomplete sentences', () => {
-        assert.equal(cleanUpReply('One sentence. And a half', settings({ trimSentences: true }), { isContinue: false }), 'One sentence.');
-        assert.equal(trimToEndSentence('No end at all '), 'No end at all');
-    });
-
-    test('trims speaker names from the reply', () => {
-        assert.equal(cleanUpReply('User: hi', settings(), { isContinue: false }), '');
-        assert.equal(cleanUpReply('Bot: Hello there.', settings(), { isContinue: false }), 'Hello there.');
-        const group = settings({ isGroup: true, groupMemberNames: ['Bot', 'Ann'] });
-        assert.equal(cleanUpReply('Hello.\nAnn: me too', group, { isContinue: false }), 'Hello.');
-    });
-
-    test('ends at the instruct stop sequence and removes output sequences', () => {
-        const instruct = { enabled: true, stop_sequence: '</s>', output_sequence: '<|assistant|>', sequences_as_stop_strings: true };
-        assert.equal(cleanUpReply('<|assistant|>Hi.</s>junk', settings({ instruct }), { isContinue: false }), 'Hi.');
-        assert.equal(cleanUpReply('Hi.</s>junk', settings({ instruct, mainApi: 'openai' }), { isContinue: false }), 'Hi.</s>junk');
-    });
-
-    test('collapses newlines and trailing spaces on each line', () => {
-        assert.equal(cleanUpReply('a  \n\n\nb', settings({ collapseNewlines: true }), { isContinue: false }), 'a\nb');
-    });
-
-    test('cleans the whole message on continue without "Start Reply With"', () => {
-        const s = settings({ replyBias: 'BIAS ' });
-        const finished = finishReply(pending({ finish: s, isContinue: true, anchorContent: { mes: 'Hello', extra: {} } }), ' world.  ');
-        assert.equal(finished.mes, 'Hello world.');
+    test('preserves the existing text and new chunk on continue', () => {
+        const finish = settings({ replyBias: 'BIAS ', continuePostfix: ' ' });
+        const reply = pending({ finish, isContinue: true, anchorContent: { mes: 'Hello', extra: {} } });
+        assert.equal(finishReply(reply, 'world.  ').mes, 'Hello world.  ');
     });
 });
