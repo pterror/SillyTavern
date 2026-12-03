@@ -364,369 +364,6 @@
     }
 }
 
-body.forceMobileView #UI-Theme-Block,
-body.forceMobileView #UI-Customization,
-body.forceMobileView #power-user-options-block,
-body.forceMobileView #ContextSettings,
-body.forceMobileView #InstructSettingsColumn,
-body.forceMobileView #InstructSequencesColumn {
-        flex-basis: 100%;
-    }
-
-body.forceMobileView #rm_button_panel_pin_div,
-body.forceMobileView #lm_button_panel_pin_div {
-        display: none;
-    }
-
-body.forceMobileView #CharListButtonAndHotSwaps {
-        align-items: center;
-    }
-
-body.forceMobileView #send_form.compact #leftSendForm,
-body.forceMobileView #send_form.compact #rightSendForm {
-        flex-wrap: nowrap;
-        width: unset;
-    }
-
-body.forceMobileView #sheldWidthToggleBlock {
-        display: none;
-    }
-
-body.forceMobileView #bg_menu_content,
-body.forceMobileView #bg_custom_content {
-        grid-template-columns: repeat(var(--bg-thumb-columns, 3), 1fr);
-    }
-
-body.forceMobileView .bg_folder_grid {
-        grid-template-columns: repeat(var(--bg-thumb-columns, 3), 1fr);
-    }
-
-body.forceMobileView .bg_folder_tile .bg_folder_tile_menu {
-        opacity: 0;
-        visibility: hidden;
-        transform: scale(0.9);
-    }
-
-body.forceMobileView .bg_folder_tile:hover .bg_folder_tile_menu,
-body.forceMobileView .bg_folder_tile:focus-within .bg_folder_tile_menu {
-        display: none;
-    }
-
-body.forceMobileView .bg_folder_tile.mobile-menu-open .bg_folder_tile_menu {
-        display: flex;
-        opacity: 1;
-        visibility: visible;
-        transform: scale(1);
-        z-index: 4;
-    }
-
-body.forceMobileView .bg_folder_tile.mobile-menu-open .mobile-only-menu-toggle {
-        opacity: 0;
-        pointer-events: none;
-    }
-
-body.forceMobileView .bg_folder_tile .mobile-only-menu-toggle {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        position: absolute;
-        top: 5px;
-        right: 5px;
-        width: 30px;
-        height: 30px;
-        background-color: rgba(0, 0, 0, 0.4);
-        color: white;
-        border-radius: 6px;
-        z-index: 3;
-        cursor: pointer;
-    }
-
-body.forceMobileView .bg_folder_tile .jg-button {
-        width: 30px;
-        height: 30px;
-    }
-
-body.forceMobileView .bg_list {
-        width: unset;
-    }
-
-body.forceMobileView .bg_button {
-        font-size: 15px;
-    }
-
-body.forceMobileView #Backgrounds .bg_example .BGSampleTitle {
-        opacity: 1;
-        bottom: 0px;
-    }
-
-body.forceMobileView .bg_example:hover .jg-menu,
-body.forceMobileView .bg_example:focus-within .jg-menu {
-        display: none;
-    }
-
-body.forceMobileView .bg_example.mobile-menu-open .jg-menu {
-        display: flex;
-        z-index: 4;
-    }
-
-body.forceMobileView .bg_example.mobile-menu-open .mobile-only-menu-toggle {
-        opacity: 0;
-        pointer-events: none;
-    }
-
-body.forceMobileView .bg_example .mobile-only-menu-toggle {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        position: absolute;
-        top: 5px;
-        right: 5px;
-        width: 30px;
-        height: 30px;
-        background-color: rgba(0, 0, 0, 0.4);
-        color: white;
-        border-radius: 6px;
-        z-index: 3;
-        cursor: pointer;
-    }
-
-body.forceMobileView .bg_example .jg-button {
-        width: 30px;
-        height: 30px;
-    }
-
-body.forceMobileView #background_fitting {
-        max-width: 6em;
-    }
-
-body.forceMobileView #Backgrounds.drawer-content.openDrawer.bg-drawer-layout {
-        width: 100dvw;
-        max-width: 100dvw;
-    }
-
-body.forceMobileView #bg_tabs .bg_tabs_list .bg_tab_button {
-        min-width: 6em;
-    }
-
-body.forceMobileView #add_background_button_top>span,
-body.forceMobileView #auto_background>span,
-body.forceMobileView #bg_add_folder_button>span,
-body.forceMobileView #bg_selection_mode_button>span:not(#bg_group_select_count),
-body.forceMobileView #bg_group_add_to_folder_button>span,
-body.forceMobileView #bg_folder_remove_selected_button>span {
-        display: none;
-    }
-
-body.forceMobileView #bg_group_select_count:not(:empty) {
-        display: inline !important;
-    }
-
-body.forceMobileView .bg_folder_breadcrumb {
-        gap: 5px;
-    }
-
-body.forceMobileView .bg_folder_breadcrumb .expander {
-        min-width: 0;
-    }
-
-body.forceMobileView #bg_current_folder_name {
-        min-width: 0;
-        flex: 1 1 auto;
-    }
-
-body.forceMobileView .zoomed_avatar {
-        min-width: 100px;
-        min-height: 100px;
-        position: absolute;
-        padding: 0;
-        filter: drop-shadow(2px 2px 2px #51515199);
-        z-index: 30;
-        overflow: hidden;
-        right: 0;
-        width: fit-content;
-        max-height: calc(60vh - 60px);
-        max-height: calc(60dvh - 60px);
-        max-width: 90vw;
-        max-width: 90dvw;
-        left: 50%;
-        top: 50%;
-        transform: translateX(-50%) translateY(-50%);
-        align-items: center;
-        justify-content: center;
-        height: fit-content;
-        width: 100%;
-    }
-
-body.forceMobileView .zoomed_avatar .dragClose {
-        display: unset;
-    }
-
-body.forceMobileView #persona-management-block {
-        flex-direction: column;
-    }
-body.forceMobileView {
-        touch-action: none;
-        overflow: hidden;
-        position: fixed;
-    }
-body.forceMobileView .drawer-content {
-        min-width: unset;
-        width: 100dvw;
-        max-height: calc(100vh - 45px);
-        max-height: calc(100dvh - 45px);
-        position: fixed;
-        left: 0;
-        top: 5px;
-        border: 1px solid var(--SmartThemeBorderColor);
-    }
-
-body.forceMobileView .drawer-content .floating_panel_maximize,
-body.forceMobileView .drawer-content .inline-drawer-maximize {
-        display: none;
-    }
-
-body.forceMobileView #select_chat_popup {
-        align-items: start;
-        height: min-content;
-        align-content: start;
-        max-width: unset;
-    }
-body.forceMobileView dialog.swipes {
-        width: calc(100dvw - 32px);
-    }
-body.forceMobileView #top-settings-holder,
-body.forceMobileView #top-bar {
-        position: fixed;
-        width: 100vw;
-        width: 100dvw;
-    }
-
-body.forceMobileView #bg1,
-body.forceMobileView #bg_custom {
-        height: 100vh !important;
-        height: 100dvh !important;
-        width: 100vw !important;
-        width: 100dvw !important;
-        background-position: center;
-
-    }
-
-body.forceMobileView #sheld,
-body.forceMobileView .drawer-content {
-        width: 100dvw !important;
-        margin: 0 auto;
-        max-width: 100dvw;
-        left: 0 !important;
-        resize: none !important;
-        top: calc(var(--drawerBarTop) - var(--drawerContainerTop));
-    }
-
-body.forceMobileView .wi-settings {
-        flex-direction: column;
-        gap: 5px !important;
-    }
-body.forceMobileView #send_form {
-        border: 1px solid var(--SmartThemeBorderColor);
-        max-width: 100dvw;
-    }
-
-body.forceMobileView #chat {
-        border-left: 1px solid var(--SmartThemeBorderColor);
-        border-right: 1px solid var(--SmartThemeBorderColor);
-        border-bottom: 1px solid var(--SmartThemeBorderColor);
-        align-items: start;
-        align-content: start;
-        overflow-y: auto;
-        overflow-x: hidden
-    }
-
-body.forceMobileView .mes_buttons {
-        font-size: calc(var(--mainFontSize)*1.2);
-    }
-
-body.forceMobileView .drag-grabber,
-body.forceMobileView .pull-tab {
-        display: none !important;
-
-    }
-
-body.forceMobileView #groupCurrentMemberPopoutButton,
-body.forceMobileView #summaryExtensionPopoutButton {
-        display: none;
-    }
-
-body.forceMobileView #right-nav-panel,
-body.forceMobileView #char-info-panel,
-body.forceMobileView #left-nav-panel,
-body.forceMobileView #floatingPrompt,
-body.forceMobileView #cfgConfig,
-body.forceMobileView #logprobsViewer,
-body.forceMobileView #movingDivs>div {
-        height: calc(100vh - 45px);
-        height: calc(100dvh - 45px);
-        min-width: 100dvw !important;
-        width: 100dvw !important;
-        max-width: 100dvw !important;
-        overflow-y: hidden;
-        border-left: 1px solid var(--SmartThemeBorderColor);
-        border-right: 1px solid var(--SmartThemeBorderColor);
-        border-bottom: 1px solid var(--SmartThemeBorderColor);
-        border-radius: 0 0 20px 20px;
-        top: var(--drawerBarTop) !important;
-        left: 0 !important;
-
-        @starting-style {
-            height: 0;
-        }
-
-    }
-
-body.forceMobileView #left-nav-panel:not(.openDrawer),
-body.forceMobileView #right-nav-panel:not(.openDrawer),
-body.forceMobileView #char-info-panel:not(.openDrawer) {
-        height: 0;
-    }
-
-body.forceMobileView #floatingPrompt,
-body.forceMobileView #cfgConfig,
-body.forceMobileView #logprobsViewer,
-body.forceMobileView #movingDivs>div {
-        height: min-content;
-    }
-
-body.forceMobileView #right-nav-panel h4,
-body.forceMobileView #char-info-panel h4 {
-        margin: 5px auto;
-    }
-
-body.forceMobileView #result_info {
-        font-size: calc(var(--mainFontSize) - .1rem);
-    }
-
-body.forceMobileView .drawer25pWidth {
-        flex-basis: max(calc(100% / 4 - 10px), 190px);
-    }
-
-body.forceMobileView .drawer33pWidth {
-        flex-basis: max(calc(100% / 3 - 10px), 190px);
-    }
-
-body.forceMobileView .scrollableInner {
-        overflow-y: auto;
-        overflow-x: hidden;
-        max-height: calc(100vh - 90px);
-        max-height: calc(100dvh - 90px);
-    }
-
-body.forceMobileView .horde_multiple_hint {
-        display: none;
-    }
-
-body.forceMobileView select[multiple] {
-        max-height: 50px;
-        overflow-y: auto;
-    }
-
 @media screen and (max-width: 1000px) {
     :root:has(> body.drawerBarMobileBottom) {
         --drawerBarTop: 0px;
@@ -766,45 +403,6 @@ body.forceMobileView select[multiple] {
     :where(body.drawerBarMobileBottom) #movingDivs>div {
         border-radius: 20px 20px 0 0;
     }
-}
-
-:root:has(> body.forceMobileView.drawerBarMobileBottom) {
-    --drawerBarTop: 0px;
-    --drawerBarBottom: var(--topBarBlockSize);
-}
-
-body.forceMobileView.drawerBarMobileBottom #top-bar {
-    top: 100vh;
-    top: 100dvh;
-    transform: translateY(-100%);
-    box-shadow: 0 -2px 20px 0 var(--black70a);
-}
-
-body.forceMobileView.drawerBarMobileBottom #top-settings-holder {
-    top: calc(100vh - var(--topBarBlockSize));
-    top: calc(100dvh - var(--topBarBlockSize));
-}
-
-body.forceMobileView:where(.drawerBarMobileBottom) .drawer-content {
-    max-height: calc(100vh - var(--drawerBarBottom));
-    max-height: calc(100dvh - var(--drawerBarBottom));
-}
-
-body.forceMobileView:where(.drawerBarMobileBottom) #right-nav-panel,
-body.forceMobileView:where(.drawerBarMobileBottom) #char-info-panel,
-body.forceMobileView:where(.drawerBarMobileBottom) #left-nav-panel {
-    height: calc(100vh - var(--drawerBarBottom));
-    height: calc(100dvh - var(--drawerBarBottom));
-}
-
-body.forceMobileView:where(.drawerBarMobileBottom) #right-nav-panel,
-body.forceMobileView:where(.drawerBarMobileBottom) #char-info-panel,
-body.forceMobileView:where(.drawerBarMobileBottom) #left-nav-panel,
-body.forceMobileView:where(.drawerBarMobileBottom) #floatingPrompt,
-body.forceMobileView:where(.drawerBarMobileBottom) #cfgConfig,
-body.forceMobileView:where(.drawerBarMobileBottom) #logprobsViewer,
-body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
-    border-radius: 20px 20px 0 0;
 }
 
 @media screen and (max-width: 1000px) and (orientation: landscape) {
@@ -938,11 +536,11 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
     }
 
     @media not screen and (max-width: 1000px) {
-        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight), body.forceMobileView) #top-bar {
+        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #top-bar {
             width: 100vw;
         }
 
-        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight), body.forceMobileView) #sheld {
+        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #sheld {
             margin: unset;
             width: unset;
             height: unset;
@@ -954,31 +552,6 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
             width: 100dvw;
             height: calc(100vh - 36px);
             height: calc(100dvh - 36px);
-        }
-
-        :where(body.forceMobileView) #left-nav-panel,
-        :where(body.forceMobileView) #right-nav-panel,
-        :where(body.forceMobileView) .drawer-content {
-            width: unset;
-            height: unset;
-            min-width: unset;
-            max-width: unset;
-            min-height: unset;
-            max-height: unset;
-            left: 0;
-            right: 0;
-            top: 0;
-            margin: 0 auto;
-            height: calc(100vh - 70px);
-            height: calc(100dvh - 70px);
-            width: calc(100dvw - 5px);
-            max-height: calc(100vh - 70px);
-            max-height: calc(100dvh - 70px);
-            max-width: calc(100dvw - 5px);
-        }
-
-        :where(body.forceMobileView) .drawer-content {
-            margin-top: 36px;
         }
     }
 
@@ -1011,11 +584,6 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
         }
     }
 
-    body.forceMobileView:where(.drawerBarMobileBottom) #sheld {
-        height: calc(100vh - var(--drawerBarBottom));
-        height: calc(100dvh - var(--drawerBarBottom));
-    }
-
     :root {
         --pwaSafeAreaBottom: max(env(safe-area-inset-bottom), 15px);
     }
@@ -1040,43 +608,25 @@ body.forceMobileView:where(.drawerBarMobileBottom) #movingDivs>div {
         }
     }
 
-    :root:has(> body.forceMobileView.drawerBarMobileBottom:where(.PWA)) {
-        --drawerBarBottom: calc(var(--topBarBlockSize) + var(--pwaSafeAreaBottom));
-    }
-
-    body.PWA:where(.forceMobileView.drawerBarMobileBottom) #sheld {
-        padding-bottom: 0;
-    }
-
-    body.PWA.forceMobileView.drawerBarMobileBottom #top-bar {
-        box-sizing: content-box;
-        padding-bottom: var(--pwaSafeAreaBottom);
-    }
-
-    body.forceMobileView.drawerBarMobileBottom:where(.PWA) #top-settings-holder {
-        top: calc(100vh - var(--drawerBarBottom));
-        top: calc(100dvh - var(--drawerBarBottom));
-    }
-
     @media not screen and (max-width: 1000px) {
-        :root:has(> body.drawerBarBottom:not(.forceMobileView):where(.PWA)) {
+        :root:has(> body.drawerBarBottom:where(.PWA)) {
             --drawerBarBottom: calc(var(--topBarBlockSize) + var(--pwaSafeAreaBottom));
         }
 
-        body.PWA:where(.drawerBarBottom:not(.forceMobileView)) #sheld {
+        body.PWA:where(.drawerBarBottom) #sheld {
             padding-bottom: 0;
         }
 
-        body.PWA.drawerBarBottom:not(.forceMobileView) #top-bar {
+        body.PWA.drawerBarBottom #top-bar {
             box-sizing: content-box;
             padding-bottom: var(--pwaSafeAreaBottom);
         }
 
-        body.drawerBarBottom:not(.forceMobileView):where(.PWA) #top-settings-holder {
+        body.drawerBarBottom:where(.PWA) #top-settings-holder {
             bottom: var(--pwaSafeAreaBottom);
         }
 
-        body.drawerBarBottom:not(.forceMobileView):where(.PWA) #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+        body.drawerBarBottom:where(.PWA) #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
             --drawerContainerTop: calc(100dvh - var(--drawerBarBottom));
         }
     }

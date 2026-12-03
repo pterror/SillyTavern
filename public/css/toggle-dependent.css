@@ -37,18 +37,18 @@ body.stackedDrawers .stackCovered {
 }
 
 @media not screen and (max-width: 1000px) {
-    :root:has(> body.drawerBarBottom:not(.forceMobileView)) {
+    :root:has(> body.drawerBarBottom) {
         --drawerBarTop: 0px;
         --drawerBarBottom: var(--topBarBlockSize);
     }
 
-    body.drawerBarBottom:not(.forceMobileView) #top-bar {
+    body.drawerBarBottom #top-bar {
         top: auto;
         bottom: 0;
         box-shadow: 0 -2px 20px 0 var(--black70a);
     }
 
-    body.drawerBarBottom:not(.forceMobileView) #top-settings-holder {
+    body.drawerBarBottom #top-settings-holder {
         position: fixed;
         top: auto;
         bottom: 0;
@@ -56,25 +56,25 @@ body.stackedDrawers .stackCovered {
         right: 0;
     }
 
-    body.drawerBarBottom:not(.forceMobileView) #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+    body.drawerBarBottom #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
         --drawerContainerTop: calc(100dvh - var(--topBarBlockSize));
     }
 
-    body.drawerBarBottom:not(.forceMobileView):not(.movingUI) :is(#floatingPrompt, #cfgConfig, #logprobsViewer).maximized {
+    body.drawerBarBottom:not(.movingUI) :is(#floatingPrompt, #cfgConfig, #logprobsViewer).maximized {
         max-height: min(90dvh, calc(100dvh - var(--drawerBarBottom)));
     }
 
-    :root:has(> body.drawerBarLeft:not(.forceMobileView)) {
+    :root:has(> body.drawerBarLeft) {
         --drawerBarTop: 0px;
         --drawerBarLeft: var(--topBarBlockSize);
     }
 
-    :root:has(> body.drawerBarRight:not(.forceMobileView)) {
+    :root:has(> body.drawerBarRight) {
         --drawerBarTop: 0px;
         --drawerBarRight: var(--topBarBlockSize);
     }
 
-    body:is(.drawerBarLeft, .drawerBarRight):not(.forceMobileView) #top-bar {
+    body:is(.drawerBarLeft, .drawerBarRight) #top-bar {
         top: 0;
         height: 100vh;
         height: 100dvh;
@@ -82,17 +82,17 @@ body.stackedDrawers .stackCovered {
         margin: 0;
     }
 
-    body.drawerBarLeft:not(.forceMobileView) #top-bar {
+    body.drawerBarLeft #top-bar {
         right: auto;
         box-shadow: 2px 0 20px 0 var(--black70a);
     }
 
-    body.drawerBarRight:not(.forceMobileView) #top-bar {
+    body.drawerBarRight #top-bar {
         left: auto;
         box-shadow: -2px 0 20px 0 var(--black70a);
     }
 
-    body:is(.drawerBarLeft, .drawerBarRight):not(.forceMobileView) #top-settings-holder {
+    body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder {
         position: fixed;
         top: 0;
         bottom: 0;
@@ -103,31 +103,31 @@ body.stackedDrawers .stackCovered {
         flex-direction: column;
     }
 
-    body.drawerBarLeft:not(.forceMobileView) #top-settings-holder {
+    body.drawerBarLeft #top-settings-holder {
         left: 0;
     }
 
-    body.drawerBarRight:not(.forceMobileView) #top-settings-holder {
+    body.drawerBarRight #top-settings-holder {
         right: 0;
     }
 
-    body:is(.drawerBarLeft, .drawerBarRight):not(.forceMobileView) #top-settings-holder > .drawer {
+    body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder > .drawer {
         flex: 1 1 0;
         min-height: 0;
     }
 
-    body:is(.drawerBarLeft, .drawerBarRight):not(.forceMobileView) #top-settings-holder > .drawer > .drawer-toggle {
+    body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder > .drawer > .drawer-toggle {
         display: flex;
         justify-content: center;
         min-width: 0;
         overflow: hidden;
     }
 
-    body.drawerBarLeft:not(.forceMobileView) #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+    body.drawerBarLeft #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
         --drawerContainerRight: calc(100dvw - var(--topBarBlockSize));
     }
 
-    body.drawerBarRight:not(.forceMobileView) #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+    body.drawerBarRight #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
         --drawerContainerLeft: calc(100dvw - var(--topBarBlockSize));
     }
 }

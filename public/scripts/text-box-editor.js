@@ -209,6 +209,62 @@ function changeBetween(from, to) {
     return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
 }
 
+/** @type {Parameters<import('/ui/entry.js').NewUi['expandedText']>[1]['editor']} */
+function expandedCssEditor(host, text, at, changed, done) {
+    let desired = text;
+    let stopped = false;
+    let detachActions;
+    /** @type {import('@codemirror/view').EditorView | undefined} */
+    let editor;
+    void import('../live-editor-lib.js').then(({ view, commands, search, autocomplete, cssEditorLanguage }) => {
+        if (stopped) return;
+        editor = new view.EditorView({
+            parent: host,
+            doc: desired,
+            selection: { anchor: Math.min(at, desired.length) },
+            extensions: [
+                cssEditorLanguage(),
+                commands.history(),
+                view.lineNumbers(),
+                autocomplete.autocompletion(),
+                view.keymap.of([
+                    ...search.searchKeymap,
+                    ...commands.defaultKeymap.filter(binding => binding.run !== commands.simplifySelection),
+                    ...commands.historyKeymap,
+                ]),
+                view.EditorView.editorAttributes.of({ class: 'expanded_css_editor' }),
+                view.EditorView.contentAttributes.of({ 'aria-label': deps.t`Custom CSS`, spellcheck: 'false' }),
+                view.EditorView.updateListener.of(update => {
+                    if (update.docChanged && update.state.doc.toString() !== desired) {
+                        desired = update.state.doc.toString();
+                        changed(desired);
+                    }
+                }),
+            ],
+        });
+        detachActions = attachActions(editor.dom, { cancel: done });
+        editor.focus();
+        drawerStackChanged();
+    }).catch(error => {
+        if (stopped) return;
+        console.error('The CSS editor could not be loaded', error);
+        done();
+    });
+    return {
+        update(next) {
+            desired = next;
+            if (!editor) return;
+            const change = changeBetween(editor.state.doc.toString(), next);
+            if (change) editor.dispatch({ changes: change });
+        },
+        stop() {
+            stopped = true;
+            detachActions?.();
+            editor?.destroy();
+        },
+    };
+}
+
 /**
  * Compatibility entry for legacy expand controls; Solid owns the layer, controls and widget cleanup.
  * @param {HTMLElement} field
@@ -219,16 +275,19 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
     const source = /** @type {HTMLTextAreaElement} */ (field);
     const text = contentEditable ? field.innerText : source.value;
     const scope = () => deps.macroScope();
-    const old = promptTextPorts({ kind: field.dataset.textBox === 'notes' ? 'notes' : 'literal',
+    const css = field.dataset.editorLanguage === 'css';
+    const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind: field.dataset.textBox === 'notes' ? 'notes' : 'literal',
         placeholder: field instanceof HTMLTextAreaElement ? field.placeholder : '', scope, tab,
         editorClass: 'expanded_editor_text macro_preview_content mes_text',
     });
-    old.changed = text => {
-        if (contentEditable) field.innerText = text;
-        else source.value = text;
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-    return newUi().expandedText(text, old, {
+    return newUi().expandedText(text, {
+        ...ports,
+        changed(text) {
+            if (contentEditable) field.innerText = text;
+            else source.value = text;
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+    }, {
         modal,
         state: surfaces.get(field)?.state,
         preview: field.dataset.macros === undefined ? undefined : async text => {

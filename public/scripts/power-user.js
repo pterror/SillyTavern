@@ -17,7 +17,7 @@ import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characters } from './character-store.js';
-import { isMobile, renderHotswap, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
+import { isMobile, renderHotswap, countCharTokensWhenVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
 import { drawerStackChanged } from './drawer-stack.js';
 import { groups } from './group-store.js';
 import {
@@ -217,7 +217,6 @@ export const power_user = {
     stacked_drawers: false,
     drawer_bar_position: 'top',
     drawer_bar_position_mobile: 'top',
-    forceMobileView: false,
     theme: 'Default (Dark) 1.7.1',
 
     request_token_probabilities: false,
@@ -574,14 +573,6 @@ function applyDrawerBarMobilePosition() {
     $('#drawer_bar_position_mobile').val(power_user.drawer_bar_position_mobile);
     drawerStackChanged();
 }
-
-function switchForceMobileView() {
-    $('body').toggleClass('forceMobileView', power_user.forceMobileView);
-    $('#forceMobileView').prop('checked', power_user.forceMobileView);
-    onCharacterEditorMaybeVisible();
-    drawerStackChanged();
-}
-
 
 function applyAvatarStyle() {
     $('body').toggleClass('big-avatars', power_user.avatar_style === avatar_styles.RECTANGULAR);
@@ -1054,7 +1045,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
     $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
-    $('#forceMobileView').prop('checked', power_user.forceMobileView);
     $('#start_reply_with').text(power_user.user_prompt_bias);
     showAutoContinue();
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
@@ -1113,7 +1103,6 @@ export async function loadPowerUserSettings(settings, data) {
     switchStackedDrawers();
     applyDrawerBarPosition();
     applyDrawerBarMobilePosition();
-    switchForceMobileView();
     loadCharListState();
     toggleMDHotkeyIconDisplay();
     applyToastrPosition();
@@ -2107,12 +2096,6 @@ jQuery(() => {
         power_user.stacked_drawers = !!$('#stackedDrawers').prop('checked');
         switchStackedDrawers();
         saveSettingsDebounced('power_user.stacked_drawers');
-    });
-
-    $('#forceMobileView').on('change', () => {
-        power_user.forceMobileView = !!$('#forceMobileView').prop('checked');
-        switchForceMobileView();
-        saveSettingsDebounced('power_user.forceMobileView');
     });
 
     $('#customCSS').on('input', () => {

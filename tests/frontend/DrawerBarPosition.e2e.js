@@ -44,13 +44,6 @@ function barSize(page) {
     });
 }
 
-async function setForceMobileView(page, on) {
-    const checkbox = page.locator('#forceMobileView');
-    if (await checkbox.isChecked() === on) return;
-    await checkbox.evaluate(el => el.click());
-    await page.waitForFunction(expected => document.body.classList.contains('forceMobileView') === expected, on);
-}
-
 async function expectBarAtTop(page) {
     const size = await barSize(page);
     const holder = await rect(page, '#top-settings-holder');
@@ -142,12 +135,6 @@ test.describe('Drawer bar position', () => {
         expect((await rect(page, '#top-settings-holder')).bottom).toBeCloseTo(VIEWPORT.height, 1);
     });
 
-    test('ignores the bottom position with Force Mobile View', async ({ page }) => {
-        await setDrawerBarPosition(page, 'bottom');
-        await setForceMobileView(page, true);
-        await expect(page.locator('body')).toHaveClass(/\bdrawerBarBottom\b/);
-        await expectBarAtTop(page);
-    });
 });
 
 /**
@@ -358,11 +345,6 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(panel.left - space.left).toBeCloseTo(space.right - (panel.left + panel.width), 0);
         });
 
-        test(`ignores the position with Force Mobile View`, async ({ page }) => {
-            await setForceMobileView(page, true);
-            await expect(page.locator('body')).toHaveClass(new RegExp(`\\bdrawerBar${side === 'left' ? 'Left' : 'Right'}\\b`));
-            await expectBarAtTop(page);
-        });
     });
 }
 
@@ -490,22 +472,6 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
 
     test.beforeEach(async ({ page }) => {
         await awaitAppReady(page);
-    });
-
-    test('places the mobile bottom bar with Force Mobile View', async ({ page }) => {
-        await setDrawerBarMobilePosition(page, 'bottom');
-        await setForceMobileView(page, true);
-        await expectMobileBarAtBottom(page, VIEWPORT);
-        await expectMobileBottomDrawers(page);
-        await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
-    });
-
-    test('applies only the mobile setting with Force Mobile View and a left desktop bar', async ({ page }) => {
-        await setDrawerBarPosition(page, 'left');
-        await setDrawerBarMobilePosition(page, 'bottom');
-        await setForceMobileView(page, true);
-        await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
-        await expectMobileBarAtBottom(page, VIEWPORT);
     });
 
     test('ignores the mobile bottom position on desktop', async ({ page }) => {
@@ -651,15 +617,6 @@ const IOS_BEFORE = {
         '#top-settings-holder': { top: 0, bottom: 35, left: 295, width: 590, height: 35 },
         '#sheld': { top: 35, bottom: 819, left: 0, width: 1180, height: 784 },
     },
-    forceMobileViewTop: {
-        '#top-bar': { top: 0, bottom: 34.5, left: 0, width: 1180, height: 34.5 },
-        '#top-settings-holder': { top: 0, bottom: 35, left: 0, width: 1180, height: 35 },
-        '#sheld': { top: 35, bottom: 819, left: 0, width: 1180, height: 784 },
-        '#user-settings-block': { top: 35, bottom: 810, left: 0, width: 1180, height: 775 },
-        '#left-nav-panel': { top: 35, bottom: 785, left: 0, width: 1180, height: 750 },
-        '#char-info-panel': { top: 35, bottom: 810, left: 0, width: 1180, height: 775 },
-        '#right-nav-panel': { top: 35, bottom: 820, left: 0, width: 1180, height: 785 },
-    },
     mobileTop: {
         '#top-bar': { top: 0, bottom: 34.5, left: 0, width: 412, height: 34.5 },
         '#top-settings-holder': { top: 0, bottom: 35, left: 0, width: 412, height: 35 },
@@ -777,15 +734,6 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
         await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
     });
 
-    test('keeps the top-bar layout under Force Mobile View for any position', async ({ page }) => {
-        await setForceMobileView(page, true);
-        for (const position of ['top', 'bottom', 'left', 'right']) {
-            await setDrawerBarPosition(page, position);
-            await test.step(position, async () => {
-                expectSameLayout(await iosLayout(page, false), IOS_BEFORE.forceMobileViewTop);
-            });
-        }
-    });
 });
 
 test.describe('Drawer bar position, iOS, mobile layout', () => {

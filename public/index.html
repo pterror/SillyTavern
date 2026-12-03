@@ -3620,11 +3620,6 @@
                                     <input id="click_to_edit" type="checkbox" />
                                     <small data-i18n="Click to Edit">Click to Edit</small>
                                 </label>
-                                <label class="checkbox_label" for="stream_fade_in" title="Fade in streamed text when it appears, instead of it just popping in." data-i18n="[title]Fade in streamed text when it appears, instead of it just popping in">
-                                    <input id="stream_fade_in" type="checkbox" />
-                                    <small data-i18n="Stream Fade-In">Stream Fade-In</small>
-                                    <i class="fa-solid fa-flask" data-i18n="[title]Experimental feature. May not work for all backends." title="Experimental feature. May not work for all backends."></i>
-                                </label>
                                 <!-- <h4 data-i18n="Theme Toggles">Theme Toggles</h4> -->
 
                                 <label for="reduced_motion" class="checkbox_label" title="Disable animations and transitions" data-i18n="[title]Disables animations and transitions">
@@ -3634,10 +3629,6 @@
                                 <label for="stackedDrawers" class="checkbox_label" title="Let both right-side panels be open at once, and hide whatever is behind the panel in front (other panels, the chat, the tag list) instead of letting it show through. For transparent themes." data-i18n="[title]Let both right-side panels be open at once, and hide whatever is behind the panel in front (other panels, the chat, the tag list) instead of letting it show through. For transparent themes">
                                     <input id="stackedDrawers" type="checkbox" />
                                     <small data-i18n="Stacked Drawers">Stacked Drawers</small>
-                                </label>
-                                <label for="forceMobileView" class="checkbox_label" title="Force the mobile responsive layout regardless of window width." data-i18n="[title]Force the mobile responsive layout regardless of window width">
-                                    <input id="forceMobileView" type="checkbox" />
-                                    <small data-i18n="Force Mobile View">Force Mobile View</small>
                                 </label>
                             </div>
                         </div>
@@ -3695,6 +3686,10 @@
                                     <small data-i18n="Devices">Devices</small>
                                 </div>
                             </div>
+                            <label class="checkbox_label" for="stream_fade_in" title="Fade in streamed text when it appears, instead of it just popping in." data-i18n="[title]Fade in streamed text when it appears, instead of it just popping in">
+                                <input id="stream_fade_in" type="checkbox" />
+                                <small data-i18n="Stream Fade-In">Stream Fade-In</small>
+                            </label>
                             <label id="smooth_streaming_control" class="checkbox_label" for="smooth_streaming">
                                 <input id="smooth_streaming" type="checkbox" />
                                 <div class="flex-container alignItemsBaseline">
@@ -3735,7 +3730,7 @@
                                     <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="customCSS" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
                                 </h4>
                                 <div id="CustomCSS-textAreaBlock" class="flex-container flexnowrap alignitemscenter">
-                                    <textarea id="customCSS" class="text_pole margin0 margin-r5 textarea_compact monospace" rows="8"></textarea>
+                                    <textarea id="customCSS" data-editor-language="css" class="text_pole margin0 margin-r5 textarea_compact monospace" rows="8"></textarea>
                                 </div>
                             </div>
                         </div>

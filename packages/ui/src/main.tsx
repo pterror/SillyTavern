@@ -632,7 +632,7 @@ export function start(options: StartOptions) {
         },
         expandedText(
             initial: string,
-            old: TextBoxPorts,
+            old: Parameters<typeof ExpandedText>[0]['old'],
             settings: {
                 modal: boolean;
                 preview?: (text: string) => Promise<string>;

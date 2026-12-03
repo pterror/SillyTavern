@@ -6885,6 +6885,17 @@ div.cm-tooltip.paste-picker {
     min-height: 60dvh;
 }
 
+.expanded_css_editor {
+    height: 100%;
+    background: var(--SmartThemeChatTintColor);
+}
+
+.expanded_css_editor .cm-gutters {
+    color: var(--SmartThemeEmColor);
+    background: var(--SmartThemeBlurTintColor);
+    border-color: var(--SmartThemeBorderColor);
+}
+
 /* select2's dropdown, a popover opened from its select (widget-popovers.js); select2 places it */
 .select2-container[popover] {
     inset: auto;

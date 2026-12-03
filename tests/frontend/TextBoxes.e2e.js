@@ -9,6 +9,29 @@ async function openPersona(page) {
 
 const description = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#persona_description').inputValue();
 
+test('expands Custom CSS as source code and applies edits live', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    await page.locator('#user-settings-button .drawer-icon').click();
+    const source = page.locator('#customCSS');
+    const original = ':root { --expanded-css-test: 1; } /* {{user}} */';
+    await source.fill(original);
+    await page.locator('.editor_maximize[data-for="customCSS"]').click();
+
+    const editor = page.locator('.expanded_css_editor');
+    const content = editor.getByRole('textbox', { name: 'Custom CSS' });
+    await expect(content).toBeVisible();
+    await expect(content).toHaveText(original);
+    await expect(content.locator('span', { hasText: '--expanded-css-test' })).toHaveCount(1);
+
+    const edited = original.replace(': 1', ': 2');
+    await content.fill(edited);
+    await expect(source).toHaveValue(edited);
+    await expect(page.locator('html')).toHaveCSS('--expanded-css-test', '2');
+    await page.getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(source).toHaveValue(edited);
+});
+
 test.describe('prompt text boxes', () => {
     test.beforeEach(testSetup.awaitST);
 
