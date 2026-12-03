@@ -1055,6 +1055,7 @@ pub trait Reads {
         start: chat_search::ListStart,
         limit: usize,
         scan: Option<chat_search::ListScan>,
+        bookmarks_only: bool,
     ) -> StoreResult<chat_search::ListPage> {
         self.derived(|v| {
             chat_search::chat_list(
@@ -1064,6 +1065,7 @@ pub trait Reads {
                 start,
                 limit,
                 scan,
+                bookmarks_only,
                 self.search_stats(),
             )
         })

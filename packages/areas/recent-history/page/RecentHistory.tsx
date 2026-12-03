@@ -154,6 +154,7 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                                                 <button
                                                     type="button"
                                                     class="recent-history-others menu_button"
+                                                    title={splitText(entry)}
                                                     aria-expanded={entry.leaves !== null ? 'true' : 'false'}
                                                     onClick={() => expand(entry, entry.leaves === null)}
                                                 >
@@ -166,7 +167,7 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                                                             },
                                                         ]}
                                                     />
-                                                    {splitText(entry)}
+                                                    <span>{splitText(entry)}</span>
                                                 </button>
                                             </Show>
                                             <Show when={entry.leaves}>

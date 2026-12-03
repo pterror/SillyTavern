@@ -334,6 +334,7 @@ pub fn chat_list(
     start: ListStart,
     limit: usize,
     scan: Option<ListScan>,
+    bookmarks_only: bool,
     cache: &StatsCache,
 ) -> Result<ListPage, StoreError> {
     let mut out = ListPage {
@@ -372,6 +373,7 @@ pub fn chat_list(
             tree,
             after,
             limit,
+            bookmarks_only,
             &mut work,
             &mut reads,
             &mut out,
@@ -413,6 +415,7 @@ pub fn chat_list(
         tree,
         None,
         usize::MAX,
+        bookmarks_only,
         &mut swork,
         &mut sreads,
         &mut mapped,
@@ -464,6 +467,7 @@ fn walk(
     tree: u64,
     after: Option<ListKey>,
     limit: usize,
+    bookmarks_only: bool,
     work: &mut u64,
     reads: &mut u64,
     out: &mut ListPage,
@@ -472,7 +476,7 @@ fn walk(
     const BATCH: usize = 64;
     let mut last = after;
     loop {
-        let batch = recent_history::listed(view, tree, last, BATCH)?;
+        let batch = recent_history::listed(view, tree, last, BATCH, bookmarks_only)?;
         *work += crate::search::query::SEEK + batch.len() as u64;
         let full = batch.len() == BATCH;
         for listed in batch {

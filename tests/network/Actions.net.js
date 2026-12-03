@@ -77,6 +77,12 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
             await page.locator('#WIDrawerIcon').click();
             await expect(page.locator('#Worldbuilding.openDrawer')).toHaveCount(0);
 
+            setLink(PROFILES.local);
+            await page.evaluate(async () => {
+                const { createNewBookmark } = await import('/scripts/bookmarks.js');
+                await createNewBookmark(2, { forceName: 'Saved reply' });
+            });
+            setLink({ ...profile });
             await page.locator('#options_button').click();
             await run({
                 action: 'open the chat list',

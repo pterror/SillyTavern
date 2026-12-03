@@ -6293,7 +6293,7 @@ export async function displayPastChats(highlighted = []) {
 
 /**
  * A row of the chat list, drawn from its template.
- * @param {Record<string, any>} chat a row as `/api/chats/search` or `/api/chats/leaves` answer it
+ * @param {Record<string, any>} chat a bookmark row returned by `/api/chats/search`
  * @param {string|null} current the message the open chat's line ends at
  * @param {string} avatarImg
  * @returns {JQuery<HTMLElement>}
@@ -6313,60 +6313,6 @@ function chatListRow(chat, current, avatarImg) {
         block.attr('highlight', String(true));
     }
     return template;
-}
-
-/**
- * The control under a folded row that shows the other lines it holds, as recent history's does, and those lines
- * while it is open (`/api/chats/leaves`).
- * @param {Record<string, any>} chat a folded row
- * @param {string|null} current
- * @param {string} avatarImg
- * @returns {JQuery<HTMLElement>}
- */
-function chatListFold(chat, current, avatarImg) {
-    const fold = $('<div class="select_chat_fold"></div>');
-    const from = chat.split ? t`message ${chat.split.number}` : t`the start`;
-    const words = chat.others === 1 ? t`+${chat.others} other try from ${from}` : t`+${chat.others} other tries from ${from}`;
-    const toggle = $('<button type="button" class="select_chat_fold_toggle menu_button"></button>')
-        .append($('<i class="fa-solid fa-chevron-right"></i>'), $('<span></span>').text(words));
-    const leaves = $('<div class="select_chat_fold_leaves"></div>');
-    fold.append(toggle, leaves);
-    /** @type {string|null} */
-    let before = null;
-    const more = $('<button type="button" class="menu_button"></button>').text(t`Show more`);
-    const readLeaves = async () => {
-        const owner = openChatOwner();
-        if (!owner) return;
-        const response = await fetch('/api/chats/leaves', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ ...owner, group: chat.group, shown: chat.node_id, ...(before ? { before } : {}) }),
-        });
-        if (!response.ok) {
-            toastr.error(t`The other tries could not be read.`);
-            return;
-        }
-        const page = await response.json();
-        more.detach();
-        for (const leaf of page.results) leaves.append(chatListRow(leaf, current, avatarImg));
-        before = page.cursor ?? null;
-        if (before !== null) leaves.append(more);
-    };
-    more.on('click', (e) => {
-        e.stopPropagation();
-        void readLeaves();
-    });
-    toggle.on('click', async (e) => {
-        e.stopPropagation();
-        const open = toggle.attr('aria-expanded') !== 'true';
-        toggle.attr('aria-expanded', String(open));
-        toggle.find('i').toggleClass('fa-chevron-right', !open).toggleClass('fa-chevron-down', open);
-        leaves.empty();
-        before = null;
-        if (open) await readLeaves();
-    });
-    toggle.attr('aria-expanded', 'false');
-    return fold;
 }
 
 const CHAT_PICKER_PAGE = 50;
@@ -6404,6 +6350,7 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
                     avatar_url: selected_group ? null : getCurrentCharacter().avatar,
                     group_id: selected_group || null,
                     limit: CHAT_PICKER_PAGE,
+                    bookmarks_only: true,
                     ...(cursor ? { cursor } : scanCursor ? { scan_cursor: scanCursor } : {}),
                 }),
             });
@@ -6418,7 +6365,6 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
                 listedRows.add(chat.position);
                 const template = chatListRow(chat, current, avatarImg);
                 $chatDiv.append(template);
-                if (chat.others > 0 && chat.group) $chatDiv.append(chatListFold(chat, current, avatarImg));
 
                 if (Array.isArray(highlighted) && chat.node_id !== null && highlighted.includes(chat.node_id)) {
                     const templateOffset = template.offset().top - template.parent().offset().top;
@@ -6429,7 +6375,9 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
             cursor = page.cursor;
             if (!readingChats) scanCursor = page.scan_cursor ?? null;
             ended = !cursor && !scanCursor;
-            if (ended && page.exact === false) {
+            if (ended && page.exact && listedRows.size === 0) {
+                $chatDiv.append($('<div class="select_chat_incomplete"></div>').text(searchQuery.trim() ? t`No matching bookmarks.` : t`No bookmarks yet.`));
+            } else if (ended && page.exact === false) {
                 $chatDiv.append($('<div class="select_chat_incomplete"></div>').text(t`The search stopped before reading every chat; some matches may be missing.`));
             }
         } catch (error) {

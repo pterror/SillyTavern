@@ -2104,13 +2104,14 @@ impl Snapshot {
         } else {
             None
         };
+        let bookmarks_only = query.get::<bool>("bookmarksOnly")?.unwrap_or(false);
         let start = match opt_integer(&query, "scanBelow")? {
             Some(m) => ListStart::ScanBelow(m),
             None => ListStart::Items { after },
         };
         let key_js = |(a, k, x): (u64, u64, u64)| Js::Arr(vec![Js::Big(a), Js::Big(k), Js::Big(x)]);
         self.reading(env, move |s| {
-            let p = s.chat_search_list(tree, &clauses, start, limit, scan)?;
+            let p = s.chat_search_list(tree, &clauses, start, limit, scan, bookmarks_only)?;
             let items = |items: Vec<chat_search::Item>| {
                 Js::Arr(
                     items

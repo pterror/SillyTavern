@@ -1659,10 +1659,11 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
         const chat = await chatOf(request);
         if (!chat) return response.send(limit === undefined ? [] : { results: [], cursor: null, exact: true });
         const search = typeof query === 'string' ? query : '';
+        const bookmarksOnly = request.body.bookmarks_only === true;
         if (limit !== undefined) {
             const after = typeof request.body.cursor === 'string' && /^\d+:\d+:\d+$/.test(request.body.cursor) ? request.body.cursor : undefined;
             const scanCursor = typeof request.body.scan_cursor === 'string' && /^m\d+$/.test(request.body.scan_cursor) ? request.body.scan_cursor : undefined;
-            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, after, limit, scanCursor });
+            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, after, limit, scanCursor, bookmarksOnly });
             const results = page.rows.map(listedRow);
             const nameStyles = await pageNameStyles(request, CHATS_NAME_STYLES, results.map(r => r.thing), { adding: after !== undefined || scanCursor !== undefined });
             return response.send({ results, nameStyles, cursor: page.more && page.next !== undefined ? page.next : null, scan_cursor: page.scanCursor ?? null, exact: page.exact });
@@ -1682,14 +1683,14 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
         /** @type {string | undefined} */
         let scanCursor;
         for (;;) {
-            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, after, limit: SEARCH_PAGE_MAX });
+            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, after, limit: SEARCH_PAGE_MAX, bookmarksOnly });
             add(page.rows);
             scanCursor ??= page.scanCursor;
             if (!page.more || page.next === undefined) break;
             after = page.next;
         }
         while (scanCursor !== undefined) {
-            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, limit: SEARCH_PAGE_MAX, scanCursor });
+            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, limit: SEARCH_PAGE_MAX, scanCursor, bookmarksOnly });
             add(page.rows);
             scanCursor = page.scanCursor;
         }
@@ -1699,37 +1700,6 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
         return response.status(500).json({ error: 'Search failed' });
     }
 });
-
-/**
- * The other leaves a folded row of the chat list holds (`ChatEngine.historyLeaves`), the latest first, as rows: `group`
- * is the row's, `before` the `cursor` of the page before.
- */
-router.post('/leaves', validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        const group = typeof request.body?.group === 'string' ? request.body.group : '';
-        const shown = typeof request.body?.shown === 'string' ? request.body.shown : null;
-        const before = typeof request.body?.before === 'string' && /^[\w-]+$/.test(request.body.before) ? request.body.before : null;
-        if (!group) return response.sendStatus(400);
-        const chat = await chatOf(request);
-        if (!chat) return response.sendStatus(404);
-        let parsed;
-        try {
-            parsed = JSON.parse(group);
-        } catch {
-            return response.sendStatus(400);
-        }
-        if (String(parsed?.tree) !== String(chat.tree)) return response.sendStatus(400);
-        const page = await chat.store.chats.historyLeaves({ group, before, limit: LEAVES_PAGE });
-        const ids = page.leaves.map(l => l.node_id).filter(id => id !== shown);
-        const rows = await chat.store.chats.messageRows(chat.tree, ids);
-        return response.send({ results: rows.map(listedRow), cursor: page.next });
-    } catch (error) {
-        console.error('Error reading a row\'s folded lines:', error);
-        return response.status(500).send({ error: true });
-    }
-});
-
-const LEAVES_PAGE = 50;
 
 const RECENT_MAX = 1000;
 

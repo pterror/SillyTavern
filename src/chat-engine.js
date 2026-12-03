@@ -3179,13 +3179,14 @@ export class ChatEngine {
      * @param {boolean} [p.withMetadata]
      * @param {string} [p.scanCursor]
      * @param {number} [p.scanBytes]
+     * @param {boolean} [p.bookmarksOnly]
      */
-    async searchChatList({ tree, search, after, limit, withMetadata = false, scanCursor, scanBytes }) {
+    async searchChatList({ tree, search, after, limit, withMetadata = false, scanCursor, scanBytes, bookmarksOnly = false }) {
         const from = after === undefined ? undefined : LIST_CURSOR.exec(after);
         if (from === null) throw new Error('invalid cursor');
         if (scanCursor !== undefined && !/^m\d+$/.test(scanCursor)) throw new Error('invalid scan cursor');
         const page = await this.store.chatSearchList({
-            tree, clauses: searchClauses(search), limit,
+            tree, clauses: searchClauses(search), limit, bookmarksOnly,
             ...(from === undefined ? {} : { after: [BigInt(from[1]), BigInt(from[2]), BigInt(from[3])] }),
             ...(search.trim() ? { scan: true } : {}),
             ...(scanCursor === undefined ? {} : { scanBelow: BigInt(scanCursor.slice(1)) }),

@@ -6,7 +6,7 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
 async function openChatList(page) {
     await page.locator('#options_button').click();
     await page.locator('#option_select_chat').click();
-    await expect(page.locator('#select_chat_div .select_chat_block').first()).toBeVisible();
+    await expect(page.locator('#select_chat_popup')).toBeVisible();
 }
 
 /**
@@ -34,9 +34,18 @@ test.describe('starting a new chat', () => {
         await mock.close();
     });
 
-    test('keeps the previous chat when started from the chat list', async ({ page }) => {
+    test('lists a saved bookmark and keeps it when starting from the greeting', async ({ page }) => {
         await chatWithReply(page, mock.url);
         await openChatList(page);
+        await expect(page.locator('#select_chat_div')).toHaveText('No bookmarks yet.');
+        await page.locator('#select_chat_cross').click();
+
+        await page.evaluate(async () => {
+            const { createNewBookmark } = await import('/scripts/bookmarks.js');
+            await createNewBookmark(2, { forceName: 'Saved reply' });
+        });
+        await openChatList(page);
+        await expect(page.locator('#select_chat_div .select_chat_block')).toContainText('Saved reply');
         await page.locator('#newChatFromManageScreenButton').click();
         await expect(page.locator('#chat .mes')).toHaveCount(1);
 

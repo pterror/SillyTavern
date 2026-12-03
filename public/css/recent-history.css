@@ -48,14 +48,18 @@ dialog.recent-history .popup-body {
     margin-left: 1.5em;
 }
 
-.recent-history-others {
-    width: fit-content;
-    margin: 2px 0 0 0;
+.recent-history-others.menu_button {
+    width: max-content;
+    max-width: 100%;
+    gap: 0.4em;
+    margin: 2px 0 0;
     font-size: calc(var(--mainFontSize) - .15rem);
 }
 
-.recent-history-others i {
-    margin-right: 0.4em;
+.recent-history-others span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .recent-history .select_chat_block.now {

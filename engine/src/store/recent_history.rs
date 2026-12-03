@@ -681,12 +681,13 @@ fn tip_shows(view: &View, m: u64) -> Result<bool, StoreError> {
 }
 
 /// Up to `limit` rows of a tree's list, its tips and the bookmarks at messages no tip shows, the latest activity
-/// first, after the row at `after`.
+/// first, after the row at `after`. Bookmarks-only queries read every bookmark from its own index.
 pub fn listed(
     view: &View,
     tree: u64,
     after: Option<ListKey>,
     limit: usize,
+    bookmarks_only: bool,
 ) -> Result<Vec<Listed>, StoreError> {
     const BATCH: usize = 64;
     let tp = key::id(LEAF_RECENT, tree);
@@ -700,7 +701,7 @@ pub fn listed(
         std::collections::VecDeque::new(),
         std::collections::VecDeque::new(),
     );
-    let (mut tips_done, mut bookmarks_done) = (false, false);
+    let (mut tips_done, mut bookmarks_done) = (bookmarks_only, false);
     let mut out = Vec::new();
     while out.len() < limit {
         if tips.is_empty() && !tips_done {
@@ -741,7 +742,8 @@ pub fn listed(
         };
         let row = if take_tip { tips.pop_front() } else { bookmarks.pop_front() };
         let Some(row) = row else { break };
-        if let Listed::Bookmark { at: Some(m), .. } = row
+        if !bookmarks_only
+            && let Listed::Bookmark { at: Some(m), .. } = row
             && tip_shows(view, m)?
         {
             continue;
