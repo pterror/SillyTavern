@@ -1715,31 +1715,24 @@ export async function nameChatListRow(owner, row, name) {
  * @returns {Promise<boolean>} whether the chat shows it
  */
 export async function openChatAt(owner, nodeId) {
-    if (nodeId !== null && JSON.stringify(owner) === JSON.stringify(openChatOwner())) return switchToNode(nodeId);
-    if ('group_id' in owner) {
-        if (String(selected_group) !== owner.group_id) {
-            if (nodeId === null) return openGroupById(owner.group_id).then(() => true);
-            const went = await fetch('/api/chats/message/select', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...owner, node_id: nodeId }) });
-            if (!went.ok) return false;
-            await openGroupById(owner.group_id);
-            return true;
-        }
-        await clearChat({ clearData: true });
-        await openGroupConversation(owner.group_id, { goTo: nodeId });
+    if (JSON.stringify(owner) === JSON.stringify(openChatOwner())) {
+        const opened = await requestChatOpen({ ...owner, go_to: nodeId }).catch(() => null);
+        if (!opened) return false;
+        if ('group_id' in owner) await showOpenedGroupChat(owner.group_id, opened);
+        else await showOpenedCharacterChat(opened);
         return true;
     }
-    if (getCurrentCharacter()?.avatar !== owner.avatar_url) {
-        if (nodeId !== null) {
-            const went = await fetch('/api/chats/message/select', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...owner, node_id: nodeId }) });
-            if (!went.ok) return false;
-        }
-        return selectCharacterByAvatar(owner.avatar_url);
+
+    if (nodeId !== null) {
+        const went = await fetch('/api/chats/message/select', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ ...owner, node_id: nodeId }),
+        }).catch(() => null);
+        if (!went?.ok) return false;
     }
-    await clearChat({ clearData: true });
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-    await openCharacterConversation({ goTo: nodeId });
-    return true;
+    if ('group_id' in owner) return openGroupById(owner.group_id).then(() => true);
+    return selectCharacterByAvatar(owner.avatar_url);
 }
 
 /**

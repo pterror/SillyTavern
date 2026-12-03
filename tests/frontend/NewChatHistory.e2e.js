@@ -53,8 +53,30 @@ test.describe('starting a new chat', () => {
         const previous = page.locator('#select_chat_div .select_chat_block', { hasText: 'Mock reply 1' });
         await expect(previous).toHaveCount(1);
         await previous.click();
+        await expect(page.locator('#select_chat_popup')).toBeHidden();
         await expect(page.locator('#chat .mes')).toHaveCount(3);
         await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Hello there');
         await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Mock reply 1');
+    });
+
+    test('opens a bookmark from the current group chat', async ({ page }) => {
+        await chatWithReply(page, mock.url);
+        await page.locator('#options_button').click();
+        await page.locator('#option_convert_to_group').click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Yes', exact: true }).click();
+        await expect.poll(() => page.evaluate(async () => {
+            const { openChatOwner } = await import('/script.js');
+            const owner = openChatOwner();
+            return owner !== null && 'group_id' in owner;
+        })).toBe(true);
+        await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Mock reply 1');
+        await page.evaluate(async () => {
+            const { createNewBookmark } = await import('/scripts/bookmarks.js');
+            await createNewBookmark(1, { forceName: 'Group bookmark' });
+        });
+        await openChatList(page);
+        await page.locator('#select_chat_div .select_chat_block', { hasText: 'Group bookmark' }).click();
+        await expect(page.locator('#select_chat_popup')).toBeHidden();
+        await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Hello there');
     });
 });

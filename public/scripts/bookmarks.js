@@ -16,6 +16,7 @@ import {
     updateMessageBookmarkButton,
     openChatAt,
     openChatOwner,
+    showMoreMessages,
     showOpenedCharacterChat,
 } from '../script.js';
 import { getCharacters } from './character-list.js';
@@ -389,6 +390,17 @@ export function initBookmarks() {
         const listed = $(this).data('row');
         const owner = openChatOwner();
         if (!listed || !owner) return;
-        if (await openChatAt(owner, listed.node_id)) $('#shadow_select_chat_popup').css('display', 'none');
+        if (!await openChatAt(owner, listed.node_id)) {
+            toastr.error(t`The bookmark could not be opened.`);
+            return;
+        }
+        $('#shadow_select_chat_popup').hide();
+        const mesId = chat.findIndex(message => message.node_id === listed.node_id);
+        if (mesId === -1) return;
+        const firstShown = Number($('#chat > .mes').first().attr('mesid'));
+        if (mesId < firstShown) await showMoreMessages(firstShown - mesId);
+        requestAnimationFrame(() => {
+            document.querySelector(`#chat .mes[mesid="${mesId}"]`)?.scrollIntoView({ block: 'nearest' });
+        });
     });
 }
