@@ -467,8 +467,6 @@
     "Message Sound": "Sonido de mensaje",
     "Only play a sound when ST's browser tab is unfocused": "Solo reproducir un sonido cuando la pestaña del navegador de ST no está enfocada",
     "Background Sound Only": "Solo Sonido de Fondo",
-    "Reduce the formatting requirements on API URLs": "Reducir los requisitos de formato en las URL de API",
-    "Relaxed API URLS": "URLS de API relajadas",
     "Apply a custom CSS style to all of the ST GUI": "Aplicar un estilo CSS personalizado a toda la GUI de ST",
     "Custom CSS": "CSS personalizado",
     "Expand the editor": "Expandir el editor",

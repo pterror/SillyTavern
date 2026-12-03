@@ -465,8 +465,6 @@
     "Message Sound": "Âm thanh Tin nhắn",
     "Only play a sound when ST's browser tab is unfocused": "Chỉ phát âm thanh khi tab trình duyệt ST không được tập trung",
     "Background Sound Only": "Chỉ Âm thanh Nền",
-    "Reduce the formatting requirements on API URLs": "Giảm yêu cầu định dạng trên URL của API",
-    "Relaxed API URLS": "URL API thư giãn",
     "Apply a custom CSS style to all of the ST GUI": "Áp dụng một kiểu CSS tùy chỉnh cho tất cả GUI của ST",
     "Custom CSS": "CSS Tùy chỉnh",
     "Expand the editor": "Mở rộng trình chỉnh sửa",

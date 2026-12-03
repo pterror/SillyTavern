@@ -98,7 +98,7 @@ Inventory of the four drawers (about 570 controls), as input to the redesign:
 - **Generation settings among display settings**: "Show {{char}}:" trims generated text; Prefer Char. Prompt,
   Example Messages Behavior, auto-swipe, auto-continue and others sit in User Settings.
 - **Mechanisms shown as settings**: context size (a fact of the model), best-match tokenizer, the derive and bind
-  options, bypass status check, relaxed API URLs.
+  options and bypass status check.
 - **Bundles holding the wrong things**: the theme holds behavior toggles; a chat completion preset holds connection
   settings; a context template holds global switches.
 - **Hidden or dead**: Advanced Mode hides about 40 settings; several controls have no reader; appearance choices have no preview.

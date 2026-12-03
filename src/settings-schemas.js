@@ -27,7 +27,6 @@ const SCHEMAS = Object.freeze({
     'power_user.confirm_message_delete': Object.freeze({ default: true }),
     'power_user.always_allow_custom_css': Object.freeze({ default: false }),
     'power_user.image_overswipe': Object.freeze({ default: 'generate' }),
-    'power_user.relaxed_api_urls': Object.freeze({ default: false }),
     'power_user.enable_md_hotkeys': Object.freeze({ default: false }),
     'power_user.editor_toolbar': Object.freeze({ default: Object.freeze([]) }),
     'power_user.auto_continue': Object.freeze({ combine: 'merge', default: Object.freeze({ enabled: false, allow_chat_completions: false, target_length: 400 }) }),

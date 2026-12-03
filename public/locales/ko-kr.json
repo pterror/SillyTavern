@@ -469,8 +469,6 @@
     "Message Sound": "메시지 소리",
     "Only play a sound when ST's browser tab is unfocused": "ST의 브라우저 탭이 초점을 잃으면 소리를 재생합니다.",
     "Background Sound Only": "배경 소리만",
-    "Reduce the formatting requirements on API URLs": "API URL의 서식 요구 사항 감소",
-    "Relaxed API URLS": "완화된 API URLS",
     "Apply a custom CSS style to all of the ST GUI": "ST GUI의 모든 곳에 사용자 정의 CSS 스타일 적용",
     "Custom CSS": "사용자 정의 CSS",
     "Expand the editor": "편집기 확장",

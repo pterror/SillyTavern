@@ -36,7 +36,6 @@ const CARD_STYLES = Object.freeze(['power_user.always_allow_custom_css']);
 const IMAGE_OVERSWIPE = Object.freeze(['power_user.image_overswipe']);
 
 /** Whether an API URL is used as given, rather than with the path its API is known to have. */
-const RELAXED_API_URLS = Object.freeze(['power_user.relaxed_api_urls']);
 
 /** Whether the keys inserting Markdown formatting are on. */
 const KEYS = Object.freeze(['power_user.enable_md_hotkeys']);
@@ -44,4 +43,4 @@ const KEYS = Object.freeze(['power_user.enable_md_hotkeys']);
 /** The buttons a text editor's toolbar shows. */
 const EDITOR_TOOLBAR = Object.freeze(['power_user.editor_toolbar']);
 
-export const PAGE_SETTINGS = Object.freeze(['power_user.aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...RELAXED_API_URLS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+export const PAGE_SETTINGS = Object.freeze(['power_user.aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

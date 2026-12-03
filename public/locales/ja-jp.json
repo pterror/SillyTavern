@@ -467,8 +467,6 @@
     "Message Sound": "メッセージ音",
     "Only play a sound when ST's browser tab is unfocused": "STのブラウザタブがフォーカスされていない場合にのみ音を再生する",
     "Background Sound Only": "背景音のみ",
-    "Reduce the formatting requirements on API URLs": "APIのURLの書式要件を緩和する",
-    "Relaxed API URLS": "リラックスしたAPI URLS",
     "Apply a custom CSS style to all of the ST GUI": "ST GUI全体にカスタムCSSスタイルを適用する",
     "Custom CSS": "カスタムCSS",
     "Expand the editor": "エディターを展開する",

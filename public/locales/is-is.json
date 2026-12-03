@@ -465,8 +465,6 @@
     "Message Sound": "Hljóð skilaboða",
     "Only play a sound when ST's browser tab is unfocused": "Spilaðu aðeins hljóð þegar vafrahnappurinn á ST er ekki miðaður",
     "Background Sound Only": "Bakgrunnsljóð einungis",
-    "Reduce the formatting requirements on API URLs": "Minnkaðu kröfur um snið á API URL",
-    "Relaxed API URLS": "Afslappaðar API URLS",
     "Apply a custom CSS style to all of the ST GUI": "Beita sérstakri CSS stillingu fyrir allt ST GUI",
     "Custom CSS": "Sérsniðin CSS",
     "Expand the editor": "Stækkaðu ritstjórann",

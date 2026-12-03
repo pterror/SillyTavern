@@ -467,8 +467,6 @@
     "Message Sound": "صوت الرسالة",
     "Only play a sound when ST's browser tab is unfocused": "تشغيل الصوت فقط عندما تكون علامة تبويب متصفح ST غير مركزة",
     "Background Sound Only": "صوت الخلفية فقط",
-    "Reduce the formatting requirements on API URLs": "تقليل متطلبات التنسيق على عناوين URL الخاصة بالواجهة البرمجية التطبيقية",
-    "Relaxed API URLS": "عناوين URL لواجهة برمجة التطبيقات المرنة",
     "Apply a custom CSS style to all of the ST GUI": "تطبيق نمط CSS مخصص على كل واجهة ST",
     "Custom CSS": "CSS مخصص",
     "Expand the editor": "قم بتوسيع المحرر",

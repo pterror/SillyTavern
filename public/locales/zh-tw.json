@@ -466,8 +466,6 @@
     "Message Sound": "訊息音效",
     "Only play a sound when ST's browser tab is unfocused": "僅在 ST 的瀏覽器分頁未聚焦時播放音效。",
     "Background Sound Only": "僅作為背景音效",
-    "Reduce the formatting requirements on API URLs": "降低 API URL 的格式要求。",
-    "Relaxed API URLS": "寬鬆的 API URL 格式",
     "Apply a custom CSS style to all of the ST GUI": "將自訂 CSS 樣式應用於所有 SillyTavern 介面",
     "Custom CSS": "自訂 CSS 樣式",
     "Expand the editor": "展開編輯器",

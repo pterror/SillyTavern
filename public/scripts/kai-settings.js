@@ -10,9 +10,6 @@ import { getRequestHeaders } from './request-headers.js';
 import { t } from './i18n.js';
 import { autoSelectInstructPreset } from './instruct-mode.js';
 
-import {
-    relaxedApiUrls,
-} from './power-user.js';
 import { getSortableDelay, versionCompare } from './utils.js';
 import { main_api } from './generation-params.js';
 
@@ -71,7 +68,7 @@ const KOBOLDCPP_ORDER = [6, 0, 1, 3, 4, 2, 5];
 function formatKoboldUrl(value) {
     try {
         const url = new URL(value);
-        if (!relaxedApiUrls()) {
+        if (url.pathname === '/') {
             url.pathname = '/api';
         }
         return url.toString();

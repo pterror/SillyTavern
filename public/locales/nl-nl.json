@@ -464,8 +464,6 @@
     "Message Sound": "Berichtgeluid",
     "Only play a sound when ST's browser tab is unfocused": "Speel alleen een geluid af wanneer het browsertabblad van ST niet gefocust is",
     "Background Sound Only": "Alleen achtergrondgeluid",
-    "Reduce the formatting requirements on API URLs": "Verminder de opmaakvereisten voor API-URL's",
-    "Relaxed API URLS": "Ontspannen API URL'S",
     "Apply a custom CSS style to all of the ST GUI": "Pas een aangepaste CSS-stijl toe op de hele ST GUI",
     "Custom CSS": "Aangepaste CSS",
     "Expand the editor": "De editor uitbreiden",

@@ -734,8 +734,6 @@
     "Message Sound": "消息声音",
     "Only play a sound when ST's browser tab is unfocused": "仅在 ST 的浏览器标签页未被打开时播放声音",
     "Background Sound Only": "仅背景声音",
-    "Reduce the formatting requirements on API URLs": "减少 API URL 的格式化要求",
-    "Relaxed API URLS": "宽松的 API URL",
     "Markdown Hotkeys": "Markdown 快捷键",
     "Apply a custom CSS style to all of the ST GUI": "将自定义 CSS 样式应用于所有 ST GUI",
     "Custom CSS": "自定义 CSS",

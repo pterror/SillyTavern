@@ -130,7 +130,6 @@
         "prefer_character_jailbreak": true,
         "continue_on_send": false,
         "trim_spaces": true,
-        "relaxed_api_urls": false,
         "instruct": {
             "enabled": false,
             "preset": "Alpaca",

@@ -471,8 +471,6 @@
   "Message Sound": "เสียงข้อความ",
   "Only play a sound when ST's browser tab is unfocused": "เล่นเสียงเฉพาะเมื่อแท็บเบราว์เซอร์ของ ST ไม่ได้โฟกัส",
   "Background Sound Only": "เฉพาะเสียงของพื้นหลังเท่านั้น",
-  "Reduce the formatting requirements on API URLs": "ลดข้อกำหนดการจัดรูปแบบสำหรับ URL ของ API",
-  "Relaxed API URLS": "URL API แบบผ่อนปรน",
   "Apply a custom CSS style to all of the ST GUI": "ใช้สไตล์ CSS แบบกำหนดเองกับ GUI ของ ST ทั้งหมด",
   "Custom CSS": "CSS แบบกำหนดเอง",
   "Expand the editor": "ขยายตัวแก้ไข",

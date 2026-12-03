@@ -71,7 +71,6 @@ const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
 const CONFIRM_DELETE = 'power_user.confirm_message_delete';
 const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
 const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
-const RELAXED_API_URLS = 'power_user.relaxed_api_urls';
 const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
 const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
 const CONTINUE_ON_SEND = 'power_user.continue_on_send';
@@ -1778,11 +1777,6 @@ export function markdownHotkeys() {
     return pageBoolean(MARKDOWN_HOTKEYS, false);
 }
 
-/** @returns {boolean} whether an API URL is used as given, rather than with the path its API is known to have */
-export function relaxedApiUrls() {
-    return pageBoolean(RELAXED_API_URLS, false);
-}
-
 function showImageOverswipe() {
     $('#image_overswipe').val(String(viewState(IMAGE_OVERSWIPE_SETTING, IMAGE_OVERSWIPE.GENERATE)));
 }
@@ -2357,8 +2351,6 @@ jQuery(() => {
         power_user.trim_spaces = value;
         saveSettingsDebounced('power_user.trim_spaces');
     });
-
-    bindPageControl(RELAXED_API_URLS, '#relaxed_api_urls', false);
 
     bindPageControl(MARKDOWN_HOTKEYS, '#enable_md_hotkeys', false);
     $('#enable_md_hotkeys').on('input', toggleMDHotkeyIconDisplay);

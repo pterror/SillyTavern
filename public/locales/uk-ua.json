@@ -467,8 +467,6 @@
     "Message Sound": "Звук повідомлення",
     "Only play a sound when ST's browser tab is unfocused": "Відтворювати звук лише тоді, коли вкладка браузера ST неактивна",
     "Background Sound Only": "Тільки фоновий звук",
-    "Reduce the formatting requirements on API URLs": "Зменшити вимоги до форматування URL-адрес API",
-    "Relaxed API URLS": "Послаблення URL-адреси API",
     "Apply a custom CSS style to all of the ST GUI": "Застосовувати власний стиль CSS до всього графічного інтерфейсу ST",
     "Custom CSS": "Власний CSS",
     "Expand the editor": "Розгорніть редактор",
