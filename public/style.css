@@ -3632,9 +3632,6 @@ grammarly-extension {
     font-size: calc(var(--mainFontSize) * 0.9);
 }
 
-#creators_note_desc_hidden {
-    display: none;
-}
 
 .buttons_block {
     display: flex;

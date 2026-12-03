@@ -453,8 +453,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "Als aangevinkt en de karakterkaart bevat een prompt-override (Systeemprompt), gebruik die in plaats daarvan",
     "Prefer Character Card Prompt": "Voorkeur karakterkaart prompt",
     "Import Card Tags": "Kaart tags importeren",
-    "Hide character definitions from the editor panel behind a spoiler button": "Verberg karakterdefinities uit het bewerkingspaneel achter een spoilerknop",
-    "Spoiler Free Mode": "Spoiler Free-modus",
     "Miscellaneous": "Diversen",
     "Reload and redraw the currently open chat": "Laad de momenteel geopende chat opnieuw en teken opnieuw",
     "Reload Chat": "Chat herladen",

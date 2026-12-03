@@ -460,8 +460,6 @@
   "If checked and the character card contains a prompt override (System Prompt), use that instead": "ใช้ System Prompt ของการ์ดตัวละคร (ถ้ามี)",
   "Prefer Character Card Prompt": "ใช้ Prompt ของการ์ดตัวละคร (ถ้ามี)",
   "Import Card Tags": "นำเข้าการ์ดแท็ก",
-  "Hide character definitions from the editor panel behind a spoiler button": "ซ่อนคำจำกัดความตัวละครจากแผงตัวแก้ไขด้วยปุ่มสปอยเลอร์",
-  "Spoiler Free Mode": "โหมดปลอดสปอยเลอร์",
   "Miscellaneous": "Miscellaneous",
   "Reload and redraw the currently open chat": "โหลดและวาดแชทที่เปิดอยู่ใหม่",
   "Reload Chat": "รีโหลดแชท",

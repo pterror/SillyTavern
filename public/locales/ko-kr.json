@@ -458,8 +458,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "선택되어 있고 캐릭터 카드에 프롬프트(시스템 프롬프트) 재정의가 포함 된 경우, 그것을 대신 사용합니다",
     "Prefer Character Card Prompt": "캐릭터 카드 프롬프트 선호",
     "Import Card Tags": "카드 태그 가져오기",
-    "Hide character definitions from the editor panel behind a spoiler button": "스포일러 버튼 뒤에 편집기 패널에서 캐릭터 정의를 숨깁니다",
-    "Spoiler Free Mode": "스포일러 무료 모드",
     "Miscellaneous": "기타",
     "Reload and redraw the currently open chat": "현재 열려 있는 채팅을 다시로드하고 다시 그립니다",
     "Reload Chat": "채팅 다시 로드",

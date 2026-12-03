@@ -587,26 +587,6 @@ function switchForceMobileView() {
     drawerStackChanged();
 }
 
-function switchSpoilerMode() {
-    if (power_user.spoiler_free_mode) {
-        $('#descriptionWrapper').hide();
-        $('#first_message_div').hide();
-        $('#creators_note_desc_hidden').show();
-        const creatorNotesRadio = document.querySelector('#charInfoTabs input[name="charInfoTabs_tab"][value="creatorNotes"]');
-        if (creatorNotesRadio instanceof HTMLInputElement) {
-            creatorNotesRadio.checked = true;
-            creatorNotesRadio.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        $('#descriptionTabButton').hide();
-        $('#firstMessageTabButton').hide();
-    } else {
-        $('#descriptionWrapper').show();
-        $('#first_message_div').show();
-        $('#creators_note_desc_hidden').hide();
-        $('#descriptionTabButton').show();
-        $('#firstMessageTabButton').show();
-    }
-}
 
 function applyAvatarStyle() {
     $('body').toggleClass('big-avatars', power_user.avatar_style === avatar_styles.RECTANGULAR);
@@ -1076,7 +1056,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
-    $('#spoiler_free_mode').prop('checked', power_user.spoiler_free_mode);
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
     $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
     $('#trim_sentences_checkbox').prop('checked', power_user.trim_sentences);
@@ -1144,7 +1123,6 @@ export async function loadPowerUserSettings(settings, data) {
     applyDrawerBarPosition();
     applyDrawerBarMobilePosition();
     switchForceMobileView();
-    switchSpoilerMode();
     loadCharListState();
     toggleMDHotkeyIconDisplay();
     applyToastrPosition();
@@ -2388,11 +2366,6 @@ jQuery(() => {
 
     initKeySettings();
 
-    $('#spoiler_free_mode').on('input', function () {
-        power_user.spoiler_free_mode = !!$(this).prop('checked');
-        switchSpoilerMode();
-        saveSettingsDebounced('power_user.spoiler_free_mode');
-    });
 
     $('#custom_stopping_strings').on('input', function () {
         power_user.custom_stopping_strings = String($(this).val()).trim();

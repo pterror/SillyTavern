@@ -456,8 +456,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "Якщо відмічено і картка персонажа містить заміну запиту (Системний запит), використовувати її замість цього",
     "Prefer Character Card Prompt": "Перевага запиту персонажа",
     "Import Card Tags": "Імпортувати теги з картки",
-    "Hide character definitions from the editor panel behind a spoiler button": "Ховати визначення персонажів з панелі редактора за кнопкою спойлера",
-    "Spoiler Free Mode": "Режим без спойлерів",
     "Miscellaneous": "Різне",
     "Reload and redraw the currently open chat": "Перезавантажте та перетворіть на новий поточний чат",
     "Reload Chat": "Перезавантажити чат",

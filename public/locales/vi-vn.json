@@ -454,8 +454,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "Nếu được kiểm tra và thẻ nhân vật chứa một lệnh ghi đè (Lệnh hệ thống), hãy sử dụng thay vào đó",
     "Prefer Character Card Prompt": "Ưu tiên Gợi ý từ Card",
     "Import Card Tags": "Nhập Tags Thẻ",
-    "Hide character definitions from the editor panel behind a spoiler button": "Ẩn định nghĩa nhân vật từ bảng chỉnh sửa sau một nút spoil",
-    "Spoiler Free Mode": "Ẩn spoiler",
     "Miscellaneous": "Linh tinh",
     "Reload and redraw the currently open chat": "Tải lại và vẽ lại cuộc trò chuyện đang mở hiện tại",
     "Reload Chat": "Tải lại Chat",

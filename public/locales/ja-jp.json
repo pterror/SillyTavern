@@ -456,8 +456,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "チェックされていてキャラクターカードにプロンプトオーバーライド（システムプロンプト）が含まれている場合、それを代わりに使用します",
     "Prefer Character Card Prompt": "キャラクターカードのプロンプトを優先",
     "Import Card Tags": "カードのタグをインポート",
-    "Hide character definitions from the editor panel behind a spoiler button": "スポイラーボタンの後ろのエディターパネルからキャラクターの定義を非表示にします",
-    "Spoiler Free Mode": "スポイラーフリーモード",
     "Miscellaneous": "その他",
     "Reload and redraw the currently open chat": "現在開いているチャットを再読み込みして再描画する",
     "Reload Chat": "チャットをリロード",

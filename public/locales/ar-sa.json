@@ -456,8 +456,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "إذا تم التحقق وكانت بطاقة الشخصية تحتوي على تجاوز للمطالبة (المطالبة النظامية)، استخدم ذلك بدلاً من ذلك",
     "Prefer Character Card Prompt": "تفضيل التعليمات من بطاقة الشخصية",
     "Import Card Tags": "استيراد وسوم البطاقة",
-    "Hide character definitions from the editor panel behind a spoiler button": "إخفاء تعريفات الشخصيات من لوحة التحرير وراء زر التلميح",
-    "Spoiler Free Mode": "وضع خالٍ من حرق الاحداث",
     "Miscellaneous": "متنوع",
     "Reload and redraw the currently open chat": "إعادة تحميل وإعادة رسم الدردشة المفتوحة حاليًا",
     "Reload Chat": "إعادة تحميل الدردشة",

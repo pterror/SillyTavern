@@ -456,8 +456,6 @@
     "If checked and the character card contains a prompt override (System Prompt), use that instead": "Se marcado e o cartão de personagem contiver uma substituição de prompt (Prompt do Sistema), use isso em vez disso",
     "Prefer Character Card Prompt": "Preferir Prompt do Cartão de Personagem",
     "Import Card Tags": "Importar Tags de Cartão",
-    "Hide character definitions from the editor panel behind a spoiler button": "Ocultar definições de personagens do painel do editor atrás de um botão de spoiler",
-    "Spoiler Free Mode": "Modo Sem Spoilers",
     "Miscellaneous": "Diversos",
     "Reload and redraw the currently open chat": "Recarregar e redesenhar o chat atualmente aberto",
     "Reload Chat": "Recarregar Chat",
