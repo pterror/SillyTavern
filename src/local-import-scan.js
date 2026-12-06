@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import process from 'node:process';
 
 import { getConfigValue, color, mapWithConcurrency } from './util.js';
 import { ProgressLog } from './progress-log.js';
@@ -17,7 +16,6 @@ import { importCharacterFileHeadless, buildPngImportData, buildJsonImportData, m
 import { userStore } from './user-stores.js';
 import { HASH, TYPE } from './library-engine.js';
 import { linkWithAvatar, writeWithAvatar } from './character-avatars.js';
-import { attachLinuxDirectoryWatch, isWindowsOverflowSignal } from './watch-overflow.js';
 import { detectFormat } from './local-import-classify.js';
 import { LocalImportWorkerPool, resolveWorkerPoolSize } from './local-import-worker-pool.js';
 import { importFailure } from './character-import-error.js';
@@ -29,8 +27,7 @@ const WATCH_DEBOUNCE_MS = 300;
 /**
  * @typedef {object} DirectoryScanState
  * @property {string} sourceDir
- * @property {fs.FSWatcher | { close: () => void } | null} watcher
- * @property {boolean} [watcherStarting]
+ * @property {fs.FSWatcher | null} watcher
  * @property {Map<string, NodeJS.Timeout>} watchTimers
  * @property {Map<string, Promise<void>>} [hashLocks]
  * @property {Map<string, Promise<void>>} [inFlightFiles]
@@ -464,28 +461,16 @@ function handleWatchEvent(state, directories, filename) {
  * @param {DirectoryScanState} state
  * @param {import('./users.js').UserDirectoryList} directories
  */
-async function startWatcherFor(state, directories) {
-    if (state.watcher || state.watcherStarting || !fs.existsSync(state.sourceDir)) return;
-    state.watcherStarting = true;
-
+function startWatcherFor(state, directories) {
+    if (state.watcher || !fs.existsSync(state.sourceDir)) return;
     try {
-        if (process.platform === 'linux') {
-            const handle = await attachLinuxDirectoryWatch(state.sourceDir, {
-                onEvent: filename => handleWatchEvent(state, directories, filename),
-                onOverflow: () => triggerImmediateRescan(),
-            });
-            if (handle) {
-                state.watcher = handle;
-                return;
-            }
-        }
-
+        // An event without a filename is the watcher saying it lost events (Linux's inotify queue overflowing, Windows'
+        // buffer overrunning) or can't tell which file changed: the directory is scanned again.
         state.watcher = fs.watch(state.sourceDir, (_eventType, filename) => {
-            if (isWindowsOverflowSignal(filename)) {
+            if (!filename) {
                 triggerImmediateRescan();
                 return;
             }
-            if (!filename) return;
             handleWatchEvent(state, directories, filename);
         });
         state.watcher.on('error', (err) => {
@@ -493,8 +478,6 @@ async function startWatcherFor(state, directories) {
         });
     } catch (err) {
         console.error(`[local-import] Failed to start directory watcher for ${state.sourceDir}; files added from now on are imported at the next start:`, err.message);
-    } finally {
-        state.watcherStarting = false;
     }
 }
 
@@ -552,7 +535,7 @@ export async function waitForCurrentScanPass() {
 function triggerImmediateRescan() {
     if (disposed || !capturedUserDirectories) return;
     runPass(capturedUserDirectories).catch(err => {
-        console.error('[local-import] Overflow-triggered scan cycle crashed unexpectedly:', err);
+        console.error('[local-import] The scan after the watcher lost events crashed unexpectedly:', err);
     });
 }
 
@@ -581,9 +564,7 @@ export async function initializeLocalImportScan() {
 
     for (const state of scanStates) {
         if (watchEnabled) {
-            startWatcherFor(state, userDirectories).catch(err => {
-                console.error(`[local-import] Unexpected error starting the watcher for ${state.sourceDir}:`, err.message);
-            });
+            startWatcherFor(state, userDirectories);
         }
     }
 
