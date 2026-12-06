@@ -54,6 +54,9 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await dated(), [['G0, edited', undefined], ['G0', 1000], ['G1', 1000]], 'the stored copy of an unchanged greeting is dated by the card');
         await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1, new' }], defaultId: 1 }, 3000);
         assert.deepEqual(await dated(), [['G0, edited', undefined], ['G0', 1000], ['G1', undefined], ['G1, new', 3000]], 'the old copy is an opening of its own');
+        const sent = (await chats.firstMessageSwipes({ tree: t, actor: a, range: { offset: 0, limit: 10 } })).swipes.map((/** @type {any} */ s) => [s.mes, s.send_date]);
+        assert.deepEqual(sent.filter((/** @type {any} */ [mes]) => mes !== 'G1, new' && mes !== 'G0'), [['G0, edited', 9999], ['G1', new Date(1000).toISOString()]],
+            'the copy stored of an unchanged greeting keeps when the card wrote its text');
         await store.close();
     });
 }

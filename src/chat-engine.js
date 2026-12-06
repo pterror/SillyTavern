@@ -1385,7 +1385,8 @@ export class ChatEngine {
             const placed = await this.placer(insertAt, user, null);
             for (const given of list) {
                 const speaker = await this.speakerFor(given, treeSpeaker);
-                const content = await authoredContent(null, linkedToCard(given, greetings, firstMessageCard(tree, speaker?.id ?? null)), writer);
+                const card = firstMessageCard(tree, speaker?.id ?? null);
+                const content = await authoredContent(null, await this.greetingDated(linkedToCard(given, greetings, card), card), writer);
                 if (!String(content?.mes ?? '').trim()) {
                     ids.push(null);
                     continue;
@@ -1408,7 +1409,7 @@ export class ChatEngine {
 
     /**
      * A new message as it is written to the tree: a first message linked to a card greeting of its character by its
-     * text (`linkedToCard`), with who wrote its text (`authoredContent`)
+     * text (`linkedToCard`) and dated as that greeting (`greetingDated`), with who wrote its text (`authoredContent`)
      * @param {bigint} tree
      * @param {bigint | null} parent null for a first message
      * @param {Record<string, any>} given
@@ -1417,8 +1418,22 @@ export class ChatEngine {
      * @param {import('./message-authorship.js').MessageWriter | null} writer
      */
     async contentToStore(tree, parent, given, treeSpeaker, greetings, writer) {
-        const linked = parent === null ? linkedToCard(given, greetings, firstMessageCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given;
-        return authoredContent(null, linked, writer);
+        if (parent !== null) return authoredContent(null, given, writer);
+        const card = firstMessageCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null);
+        return authoredContent(null, await this.greetingDated(linkedToCard(given, greetings, card), card), writer);
+    }
+
+    /**
+     * A new opening holding a greeting of `card` (`linkedToCard`), dated by when the card wrote that greeting's text,
+     * which is when its own text was written; as given when it holds none, or the store doesn't know that time
+     * @param {Record<string, any>} content
+     * @param {bigint} card
+     * @returns {Promise<Record<string, any>>}
+     */
+    async greetingDated(content, card) {
+        if (content?.extra?.greeting_hash === undefined || !this.people.greetingTimes) return content;
+        const ms = (await this.people.greetingTimes([card])).get(card)?.get(content.extra.greeting_id);
+        return ms === undefined ? content : { ...content, send_date: new Date(ms).toISOString() };
     }
 
     /**

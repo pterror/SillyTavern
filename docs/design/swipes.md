@@ -11,7 +11,8 @@ A list of the target's swipes in the message's own order (so `#12 of 340` is the
 rendered as chat renders it, read-only, with an editor only for the greeting being edited. Each row: its number, whose
 (for a chat message), when its text was written, its token count, its text; the current one marked. A card greeting,
 and the opening that stands in for one, is dated by when the card set the greeting's text (`greeting-ids.md`), with
-no date for a greeting written before the store kept that.
+no date for a greeting written before the store kept that. An opening stored as an unchanged greeting is stored with
+that time as its date, so it keeps it once the card's text changes.
 
 Targets:
 - a stored chat message's swipes (its siblings in the tree), in the tab's open chat;
