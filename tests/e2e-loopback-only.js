@@ -6,7 +6,7 @@ import tls from 'node:tls';
 /**
  * The e2e harness reaches loopback only: no test may reach a real service. Loaded into each e2e server (`--import`,
  * `e2e-st-server.js`), it refuses the server's outgoing requests to anything else, before any name is looked up or
- * connection made (fetch, name lookups, and TCP and TLS connections), and writes each one to the file
+ * connection made (fetchOutgoing, name lookups, and TCP and TLS connections), and writes each one to the file
  * `ST_E2E_REJECTED_LOG` names, which fails the test that made it (`frontend/fixtures.js`). The page's own requests are
  * kept in there too. The default API, AI Horde, which every new account and every page's status check asks, is
  * answered by a stand-in for a working Horde, which isn't counted: one text model (`HORDE_MODEL`), and every generation
@@ -75,14 +75,14 @@ function rejected(target) {
 }
 
 if (log) {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async function loopbackFetch(input, init) {
-        const url = new URL(input instanceof Request ? input.url : String(input));
-        const horde = hordeAnswer(url, input instanceof Request ? { method: input.method } : init);
+    const { mockOutgoing } = await import('./util/outgoing-mock.js');
+    await mockOutgoing(async (input, init, next) => {
+        const url = new URL(input);
+        const horde = hordeAnswer(url, init);
         if (horde) return horde;
-        if (leavesMachine(url)) throw new TypeError('fetch failed', { cause: rejected(url.origin) });
-        return realFetch(input, init);
-    };
+        if (leavesMachine(url)) throw rejected(url.origin);
+        return next(input, init);
+    });
 
     /**
      * @param {unknown[]} args net.connect's or tls.connect's
