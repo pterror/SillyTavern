@@ -59,10 +59,12 @@ if (values.update) {
     process.exit(run(process.execPath, ['scripts/start.mjs', ...serverArgs]));
 }
 
-// An install another package manager made (npm, pnpm) is replaced by Bun's.
-if (existsSync('node_modules/.modules.yaml') || existsSync('node_modules/.package-lock.json')) {
+// Without a recorded Bun install, any node_modules here came from another package manager (npm, pnpm) or an
+// interrupted cleanup, and is replaced by Bun's.
+if (!existsSync(INSTALLED)) {
     const { workspaces } = JSON.parse(readFileSync('package.json', 'utf8'));
-    const members = workspaces.packages.flatMap(pattern => [...new Bun.Glob(pattern).scanSync({ onlyFiles: false })]);
+    const members = workspaces.packages.flatMap(pattern =>
+        [...new Bun.Glob(`${pattern}/package.json`).scanSync()].map(manifest => manifest.slice(0, -'/package.json'.length)));
     for (const dir of ['.', ...members]) {
         rmSync(`${dir}/node_modules`, { recursive: true, force: true });
     }
