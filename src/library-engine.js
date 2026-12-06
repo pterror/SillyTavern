@@ -409,6 +409,7 @@ export class LibraryEngine {
         try {
             while (await store.greetingIndexStep(500)) { /* resumable index upgrade, before requests */ }
             while (await store.recentHistoryBuildStep(2000)) { /* resumable index build, before requests */ }
+            while (await store.identityIndexStep(500)) { /* resumable index build, before requests */ }
             const lib = new LibraryEngine(store, await store.libraryNextId());
             lib.openingFill = lib.fillOpenings();
             return lib;

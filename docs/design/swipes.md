@@ -66,13 +66,18 @@ An edit that becomes identical to an existing greeting or swipe goes to that one
 message. A message's identity is everything it carries: its author, its exact text, whitespace included, the tool
 calls it records, and the state changes it makes, in order. The author of a user
 message is its persona by its avatar key, of any other its character by its id; names never count, so two personas or
-two characters with one name are two authors. A card greeting is its character's text and makes no state changes. Two
-messages with one identity are the same message, and two that differ in any of these are two messages.
+two characters with one name are two authors. A lorebook a state change makes the chat read is that book, followed into
+the book it was forwarded to, never its name: two links to one book are the same whatever name each was given, and a
+rename changes no message. A card greeting is its character's text and makes no state changes. Two messages with one
+identity are the same message, and two that differ in any of these are two messages.
 
 No two messages under one parent are the same message. Every write that puts a message under a parent (a message sent
 or generated, a new swipe, an added greeting, an import, an edit, a cut, a graft) goes through one placement step:
 a new message that is one already there is that one, and a moved or edited message merges into the one already there,
-as below.
+as below. The store keeps an index of each parent's messages by identity, written in the commit of every write that
+changes it (a message written, edited, moved or deleted, a book forwarded or deleted), so a placement looks up the
+messages with the identity it places and compares only those: what it costs depends on the message, not on how many
+alternatives are beside it. A store from before the index builds it when it opens.
 
 The server decides, in the request that saves the edit, and the edit is all or none. When the edit makes it the same
 message as another swipe, a finished edit merges the edited message into that swipe, so no duplicate is ever stored:

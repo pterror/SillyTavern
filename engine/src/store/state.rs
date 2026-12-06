@@ -39,9 +39,20 @@ pub fn linked_book(rec: &Record) -> Result<Option<u64>, StoreError> {
     let Value::Text(t) = &rec.values[7] else {
         return Ok(None);
     };
-    let Some(rest) = t.strip_prefix(&[LINK_MARK]) else {
+    if !t.starts_with(&[LINK_MARK]) {
         return Ok(None);
-    };
+    }
+    link_target(t).map(Some).ok_or_else(|| {
+        StoreError::Rejected(
+            "a lorebook link in world_info is 0x01, then a book's id in decimal, then optionally a space and its name"
+                .into(),
+        )
+    })
+}
+
+/// The book a world_info value links, when it is a well-formed link
+pub fn link_target(value: &[u8]) -> Option<u64> {
+    let rest = value.strip_prefix(&[LINK_MARK])?;
     let digits = rest.split(|c| *c == b' ').next().unwrap_or_default();
     let canonical = !digits.is_empty()
         && digits.iter().all(u8::is_ascii_digit)
@@ -49,13 +60,6 @@ pub fn linked_book(rec: &Record) -> Result<Option<u64>, StoreError> {
     canonical
         .then(|| std::str::from_utf8(digits).ok()?.parse::<u64>().ok())
         .flatten()
-        .map(Some)
-        .ok_or_else(|| {
-            StoreError::Rejected(
-                "a lorebook link in world_info is 0x01, then a book's id in decimal, then optionally a space and its name"
-                    .into(),
-            )
-        })
 }
 
 fn chat_book_key(book: u64, c: u64) -> Vec<u8> {
@@ -386,6 +390,44 @@ pub fn chat_links_page(
     ]))
 }
 
+/// The messages whose changes link book `book` itself (not a book forwarded into it)
+pub fn linking_messages(view: &View, book: u64) -> Result<Vec<u64>, StoreError> {
+    let prefix = key::id(CHAT_BOOK, book);
+    let mut out = Vec::new();
+    for (_, v) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
+        let [_, which, hang] = parse_varints::<3>(&v)?;
+        if which == 1 && !out.contains(&hang) {
+            out.push(hang);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether a stateChange (or the stateCleared it became) is one its message makes, which is part of the message
+pub fn is_produced(rec: &Record) -> bool {
+    id(rec, 3) & PRODUCED != 0 && !is_variable(rec)
+}
+
+/// The changes message `m` makes (`is_produced`) in the order it makes them: each one's key and its value, none once
+/// it is unset
+pub fn produced(view: &View, m: u64) -> Result<Vec<(FieldRef, Option<Vec<u8>>)>, StoreError> {
+    let mut out = Vec::new();
+    for (c, _) in changes_at(view, Hang::Message(m))? {
+        let l = change_loc(view, c)?
+            .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
+        let (r, _) = view.record(l.pos)?;
+        if !is_produced(&r) {
+            continue;
+        }
+        let value = match &r.values[VALUE] {
+            Value::Text(t) => Some(t.clone()),
+            _ => None,
+        };
+        out.push((field(&r, 6).clone(), value));
+    }
+    Ok(out)
+}
+
 pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     let p = Hang::Message(m).prefix();
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -601,13 +643,16 @@ pub fn changes_at(view: &View, hang: Hang) -> Result<Vec<(u64, bool)>, StoreErro
     Ok(out)
 }
 
+static STATE_CHANGE: super::identity::Indexed = super::identity::Indexed(&StateChange);
+static STATE_CLEARED: super::identity::Indexed = super::identity::Indexed(&StateCleared);
+
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     Some(match kind {
-        "stateChange" => &StateChange,
+        "stateChange" => &STATE_CHANGE,
         "stateRevert" => &StateRevert,
         "rootStateClear" => &RootStateClear,
         "stateUnset" => &StateUnset,
-        "stateCleared" => &StateCleared,
+        "stateCleared" => &STATE_CLEARED,
         _ => return None,
     })
 }

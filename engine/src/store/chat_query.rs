@@ -814,36 +814,12 @@ pub fn subtree_drops(
 }
 
 pub fn produced(view: &View, ms: &[u64]) -> Result<Js, StoreError> {
-    let shapes = chat::shapes(view, ms)?;
     let mut out = Vec::with_capacity(ms.len());
-    for (m, shape) in ms.iter().zip(shapes) {
-        let mut cs = Vec::new();
-        if shape.extras > 0 {
-            for (c, _) in state::changes_at(view, state::Hang::Message(*m))? {
-                let l = state::change_loc(view, c)?
-                    .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
-                let (r, _) = view.record(l.pos)?;
-                if super::kinds::id(&r, 3) & state::PRODUCED == 0 || state::is_variable(&r) {
-                    continue;
-                }
-                cs.push(Js::Obj(vec![
-                    (
-                        "key",
-                        match &r.values[6] {
-                            Value::Field(f) => field_js(f),
-                            _ => unreachable!("checked by Record::new"),
-                        },
-                    ),
-                    (
-                        "value",
-                        match &r.values[7] {
-                            Value::Text(t) => Js::Text(t.clone()),
-                            _ => Js::Null,
-                        },
-                    ),
-                ]));
-            }
-        }
+    for m in ms {
+        let cs = state::produced(view, *m)?
+            .into_iter()
+            .map(|(k, v)| Js::Obj(vec![("key", field_js(&k)), ("value", v.map_or(Js::Null, Js::Text))]))
+            .collect();
         out.push(Js::Arr(cs));
     }
     Ok(Js::Arr(out))

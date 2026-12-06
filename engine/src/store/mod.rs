@@ -13,6 +13,7 @@ pub mod drafts;
 pub mod entry_label;
 pub mod entry_page;
 pub mod history;
+pub mod identity;
 pub mod item_order;
 pub mod greeting_index;
 pub mod kinds;
@@ -683,6 +684,18 @@ impl Store {
         self.inner.submit(Job::Derive(
             Box::new(move |view, out| {
                 found.store(greeting_index::build_step(view, out, batch)?, Ordering::Relaxed);
+                Ok(())
+            }),
+            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
+        ));
+    }
+
+    pub fn identity_index_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
+        let more = Arc::new(AtomicBool::new(false));
+        let found = more.clone();
+        self.inner.submit(Job::Derive(
+            Box::new(move |view, out| {
+                found.store(identity::build_step(view, out, batch)?, Ordering::Relaxed);
                 Ok(())
             }),
             Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
@@ -2382,6 +2395,8 @@ mod entry_page_tests;
 mod fault_tests;
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod identity_tests;
 #[cfg(test)]
 mod library_search_tests;
 #[cfg(test)]

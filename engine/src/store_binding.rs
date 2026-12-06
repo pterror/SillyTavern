@@ -1592,6 +1592,16 @@ impl Store {
     }
 
     #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
+    pub fn identity_index_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
+        let (deferred, promise) = env.create_deferred()?;
+        self.store.identity_index_step(batch.max(1) as usize, Box::new(move |r| match r {
+            Ok(more) => deferred.resolve(move |_| Ok(more)),
+            Err(e) => deferred.reject(store_error(e)),
+        }));
+        Ok(promise)
+    }
+
+    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
     pub fn opening_index_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         self.store.opening_index_step(batch.max(1) as usize, Box::new(move |r| match r {
@@ -2689,6 +2699,46 @@ impl Load {
     }
 }
 
+/// `{ message }` names a stored message; otherwise the parts of an encoded one (`encodeMessage` in src/chat-codec.js):
+/// `flags`, `text`, `speaker`, `values` (`{ field, json }`), the changes it makes, `produced` (`{ key, value }`, a
+/// null value one unset), after those stored message `changesOf` makes, when given
+fn identity_probe(p: &Object) -> Result<crate::store::identity::Probe> {
+    use crate::store::identity::{Parts, Probe};
+    if let Some(m) = opt_integer(p, "message")? {
+        return Ok(Probe::Message(m));
+    }
+    let mut values = Vec::new();
+    for v in p.get::<Vec<Object>>("values")?.unwrap_or_default() {
+        let f = field_arg(v.get::<Unknown>("field")?.ok_or_else(|| invalid("a value's field is missing".into()))?)?;
+        if let FieldRef::Code(c) = f {
+            values.push((c, bytes_of(&v, "json")?));
+        }
+    }
+    let mut produced = Vec::new();
+    for c in p.get::<Vec<Object>>("produced")?.unwrap_or_default() {
+        let key = field_arg(c.get::<Unknown>("key")?.ok_or_else(|| invalid("a change's key is missing".into()))?)?;
+        let value = match c.get::<Unknown>("value")? {
+            Some(v) if !matches!(v.get_type()?, ValueType::Null | ValueType::Undefined) => Some(string("value", v)?),
+            _ => None,
+        };
+        produced.push((key, value));
+    }
+    let text = match p.get::<Unknown>("text")? {
+        Some(v) if !matches!(v.get_type()?, ValueType::Null | ValueType::Undefined) => Some(string("text", v)?),
+        _ => None,
+    };
+    Ok(Probe::Content {
+        parts: Parts {
+            flags: req_integer(p, "flags")?,
+            speaker: opt_integer(p, "speaker")?,
+            text,
+            values,
+            produced,
+        },
+        changes_of: opt_integer(p, "changesOf")?,
+    })
+}
+
 fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
     use crate::store::chat_query as cr;
     let a = &args;
@@ -3089,6 +3139,29 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             Box::new(move |s| {
                 s.chat_query(|v| cr::subtree_drops(v, tree, &roots, &keep, root))
                     .map(JsTree)
+            })
+        }
+        "identities" => {
+            let mut probes = Vec::new();
+            for p in a.get::<Vec<Object>>("probes")?.ok_or_else(|| invalid("probes is missing".into()))? {
+                probes.push(identity_probe(&p)?);
+            }
+            Box::new(move |s| {
+                s.chat_query(|v| crate::store::identity::identities(v, probes)).map(JsTree)
+            })
+        }
+        "sameMessages" => {
+            let (tree, parent, identity) = (req_integer(a, "tree")?, opt_integer(a, "parent")?, bytes_of(a, "identity")?);
+            Box::new(move |s| {
+                s.chat_query(|v| {
+                    Ok(cr::Js::Arr(
+                        crate::store::identity::same(v, tree, parent, &identity)?
+                            .into_iter()
+                            .map(cr::Js::Big)
+                            .collect(),
+                    ))
+                })
+                .map(JsTree)
             })
         }
         "produced" => {

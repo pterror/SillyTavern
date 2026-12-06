@@ -171,6 +171,7 @@ impl Deriver for SubtreeDelete {
         let list = chat::list_of(view, r)?;
         order::remove(&mut w, list, r)?;
         w.finish(out);
+        super::identity::removed(view, out, r)?;
         if parent.is_none() {
             super::openings::opening_moved(view, out, tree, r, Some(list.group()), None)?;
         }

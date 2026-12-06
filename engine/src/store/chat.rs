@@ -648,6 +648,7 @@ pub(super) fn delete_message(
     sessions::message_deleted(view, out, m, parent, owner, time)?;
     super::state::message_deleted(view, out, m)?;
     super::drafts::message_deleted(view, out, m)?;
+    super::identity::removed(view, out, m)?;
     dead(out, l);
     out.del(key::id(key::MESSAGE, m));
     out.del(key::id(SHAPE, m));

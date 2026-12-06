@@ -862,11 +862,13 @@ pub fn book_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), 
     Ok(())
 }
 
+static BOOK_FORWARD: super::identity::Indexed = super::identity::Indexed(&BookForward);
+
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     Some(match kind {
         "entryIndex" => &EntryIndex,
         "bookLink" => &BookLink,
-        "bookForward" => &BookForward,
+        "bookForward" => &BOOK_FORWARD,
         _ => return None,
     })
 }

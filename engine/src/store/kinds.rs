@@ -1,5 +1,6 @@
 use super::StoreError;
 use super::derive::{Deriver, Loc, Out, View};
+use super::identity::Indexed;
 use super::library;
 use super::tags::{self, Written};
 use crate::log::FILE_SHIFT;
@@ -1383,17 +1384,25 @@ static MESSAGE_DELETE_WITH_STATS: super::stats::WithStats =
 static MESSAGE_PARENT_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&super::chat::MessageParent);
 static MESSAGE_TIME_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&super::chat::MessageTime);
 
+static TEXT_VALUE_INDEXED: Indexed = Indexed(&TEXT_VALUE_WITH_STATS);
+static TEXT_EDIT_INDEXED: Indexed = Indexed(&TEXT_EDIT_WITH_STATS);
+static JSON_VALUE_INDEXED: Indexed = Indexed(&JSON_VALUE_WITH_STATS);
+static VALUE_DELETE_INDEXED: Indexed = Indexed(&VALUE_DELETE_WITH_STATS);
+static MESSAGE_APPEND_INDEXED: Indexed = Indexed(&MESSAGE_APPEND_WITH_STATS);
+static MESSAGE_PARENT_INDEXED: Indexed = Indexed(&MESSAGE_PARENT_WITH_STATS);
+static MESSAGE_TIME_INDEXED: Indexed = Indexed(&MESSAGE_TIME_WITH_STATS);
+
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     Some(match kind {
         "fav" => &Fav,
-        "textValue" => &TEXT_VALUE_WITH_STATS,
-        "textEdit" => &TEXT_EDIT_WITH_STATS,
-        "jsonValue" => &JSON_VALUE_WITH_STATS,
-        "valueDelete" => &VALUE_DELETE_WITH_STATS,
-        "messageAppend" => &MESSAGE_APPEND_WITH_STATS,
+        "textValue" => &TEXT_VALUE_INDEXED,
+        "textEdit" => &TEXT_EDIT_INDEXED,
+        "jsonValue" => &JSON_VALUE_INDEXED,
+        "valueDelete" => &VALUE_DELETE_INDEXED,
+        "messageAppend" => &MESSAGE_APPEND_INDEXED,
         "messageDelete" => &MESSAGE_DELETE_WITH_STATS,
-        "messageParent" => &MESSAGE_PARENT_WITH_STATS,
-        "messageTime" => &MESSAGE_TIME_WITH_STATS,
+        "messageParent" => &MESSAGE_PARENT_INDEXED,
+        "messageTime" => &MESSAGE_TIME_INDEXED,
         "tagAssign" => &TagAssign,
         "moved" => &Moved,
         "tagOrder" => &tags::TagOrder,
