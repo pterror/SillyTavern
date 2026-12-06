@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach, jest } from 'bun:test';
+import { advanceTimersByTimeAsync } from './util/fake-timers.js';
 
 function storage() {
     const m = new Map();
@@ -189,9 +190,9 @@ describe('tab session', () => {
             const tab = await load();
             let loaded = false;
             const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' })).then(() => loaded = true);
-            await jest.advanceTimersByTimeAsync(0);
+            await advanceTimersByTimeAsync(0);
             expect(streams).toEqual([]);
-            await jest.advanceTimersByTimeAsync(60000);
+            await advanceTimersByTimeAsync(60000);
             expect(starts).toEqual([{ session: 's5' }]);
             lastStream().send({ type: 'session', session: 's5', held: false, position: null });
             await ready;
@@ -410,9 +411,9 @@ describe('unresponsive stream', () => {
         const tab = await load();
         let loaded = false;
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' })).then(() => loaded = true);
-        await jest.advanceTimersByTimeAsync(tab.STREAM_WAIT_MS - 1);
+        await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS - 1);
         expect(loaded).toBe(false);
-        await jest.advanceTimersByTimeAsync(1);
+        await advanceTimersByTimeAsync(1);
         await ready;
         expect(tab.sessionHeaderValue()).toBe('new-1');
         const before = streams.length;
@@ -426,7 +427,7 @@ describe('unresponsive stream', () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's13');
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        await jest.advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
+        await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
         await ready;
         expect(tab.sessionHeaderValue()).toBe('s13');
         expect(lastStream().url.searchParams.get('session')).toBe('s13');
@@ -437,7 +438,7 @@ describe('unresponsive stream', () => {
     test('keeps a session the server moves meanwhile', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        await jest.advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
+        await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
         await ready;
         tab.sessionMoved('s14');
         expect(tab.sessionHeaderValue()).toBe('s14');
@@ -447,10 +448,10 @@ describe('unresponsive stream', () => {
     test('adds no wait when the stream responds in time', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        await jest.advanceTimersByTimeAsync(0);
+        await advanceTimersByTimeAsync(0);
         lastStream().send({ type: 'session', session: 'new-1', held: false, position: null });
         await ready;
-        await jest.advanceTimersByTimeAsync(tab.STREAM_WAIT_MS * 2);
+        await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS * 2);
         expect(tab.sessionHeaderValue()).toBe('new-1');
     });
 });

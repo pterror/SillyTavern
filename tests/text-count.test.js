@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { Window } from 'happy-dom';
+import { advanceTimersByTimeAsync } from './util/fake-timers.js';
 
 const window = new Window({ url: 'http://localhost:8000/' });
 globalThis.document = /** @type {any} */ (window.document);
@@ -170,7 +171,7 @@ describe('the count of a draft no request saves', () => {
         jest.advanceTimersByTime(200);
         s.count.show(draft);
         expect(asked).toEqual([]);
-        await jest.advanceTimersByTimeAsync(400);
+        await advanceTimersByTimeAsync(400);
         expect(asked).toEqual([draft]);
         expect([s.shown(), s.busy()]).toEqual([`${draft.length}t`, false]);
     });
@@ -183,7 +184,7 @@ describe('the count of a draft no request saves', () => {
         s.count.show(`Sent at once ${Math.random()}`);
         jest.advanceTimersByTime(100);
         s.count.show('');
-        await jest.advanceTimersByTimeAsync(1000);
+        await advanceTimersByTimeAsync(1000);
         expect(asked).toEqual([]);
         expect([s.shown(), s.busy()]).toEqual(['0t', false]);
     });
@@ -196,7 +197,7 @@ describe('the count of a draft no request saves', () => {
         counts.takeTextCounts(answer({ 'Known draft.': 3 }));
         s.count.show('Known draft.');
         s.count.show('');
-        await jest.advanceTimersByTimeAsync(1000);
+        await advanceTimersByTimeAsync(1000);
         expect(asked).toEqual([]);
     });
 });

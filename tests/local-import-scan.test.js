@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { testTmpdir } from './util/temp-run-root.js';
+import { advanceTimersByTimeAsync } from './util/fake-timers.js';
 
 const originalCwd = process.cwd();
 afterAll(() => process.chdir(originalCwd));
@@ -663,7 +664,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan', () => {
             expect((await userCharacters()).length).toBe(0);
 
             writeJsonCharacterFile(sourceDir, 'ghost.json');
-            await jest.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+            await advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
             await localImportScan.waitForCurrentScanPass();
             expect((await userCharacters()).length).toBe(0);
             expect(jest.getTimerCount()).toBe(0);
