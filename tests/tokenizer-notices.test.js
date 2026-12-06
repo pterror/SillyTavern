@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
+import { resetModules } from './util/reset-modules.js';
 
 function makeStorage() {
     const map = new Map();
@@ -159,7 +160,8 @@ global.document = {};
 
 mock.module('../public/lib.js', () => ({ localforage: { createInstance: () => ({ removeItem: async () => {} }) } }));
 mock.module('../public/script.js', () => ({ nai_settings: { model_novel: 'kayra-v1' } }));
-mock.module('../public/scripts/generation-params.js', () => ({ main_api: settings.mainApi }));
+// A getter: bun:test evaluates a mock's factory once, where Jest evaluated it again after each module reset.
+mock.module('../public/scripts/generation-params.js', () => ({ get main_api() { return settings.mainApi; } }));
 mock.module('../public/scripts/events.js', () => ({ event_types: {}, eventSource: { on: jest.fn() } }));
 mock.module('../public/scripts/power-user.js', () => ({ power_user: settings.power_user }));
 mock.module('../public/scripts/chat-completion-settings.js', () => ({
@@ -245,7 +247,7 @@ let tokenizersModule;
  */
 async function useApi(api) {
     settings.mainApi = api;
-    jest.resetModules();
+    resetModules();
     tokenizersModule = await import('../public/scripts/tokenizers.js');
 }
 

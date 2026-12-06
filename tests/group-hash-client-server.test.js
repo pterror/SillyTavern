@@ -1,6 +1,7 @@
 import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
 import { groupContentFingerprint } from '../public/scripts/hash-utils.js';
 import { installBrowserStorage } from './util/browser-storage.js';
+import { resetModules } from './util/reset-modules.js';
 
 installBrowserStorage({ quota: 1e9 });
 
@@ -167,7 +168,7 @@ function cachedGroupRecord(id) {
  * @returns {Promise<{groups: Map<string, object>, urls: string[]}>}
  */
 async function clientResolve() {
-    jest.resetModules();
+    resetModules();
     const { CharacterRepository } = await import('../public/scripts/character-repository.js');
     const store = { get: () => undefined, has: () => false, onChange: () => () => {} };
     const repo = new CharacterRepository(/** @type {any} */ (store));

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { testTmpdir } from './util/temp-run-root.js';
+import { resetModules } from './util/reset-modules.js';
 
 const originalCwd = process.cwd();
 
@@ -59,7 +60,7 @@ mock.module('../public/scripts/character-store.js', async () => {
 });
 const applyCachedGroupChanges = jest.fn(async () => {});
 mock.module('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges }));
-mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, showsAvatarFilenames: () => false }));
+mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, showsAvatarFilenames: () => false, auxiliaryField: () => 'character_version' }));
 mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},
@@ -142,7 +143,7 @@ describe('cached character and group sync', () => {
     let requested;
 
     beforeAll(async () => {
-        jest.resetModules();
+        resetModules();
 
         fixture = await import('./converted-user.fixture.js');
         const { router } = await import('../src/endpoints/characters.js');

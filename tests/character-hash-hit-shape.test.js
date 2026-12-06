@@ -3,6 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { installBrowserStorage } from './util/browser-storage.js';
 import { LIST_CREATOR_NOTES_CHARS } from '../public/scripts/hash-utils.js';
+import { resetModules } from './util/reset-modules.js';
 
 const originalCwd = process.cwd();
 
@@ -50,7 +51,7 @@ mock.module('../public/scripts/character-store.js', () => ({
     this_avatar: undefined,
 }));
 mock.module('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {} }));
-mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, showsAvatarFilenames: () => false }));
+mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, showsAvatarFilenames: () => false, auxiliaryField: () => 'character_version' }));
 mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},
@@ -149,7 +150,7 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
     beforeAll(async () => {
         restoreStorage = installBrowserStorage({ quota: 1e9 });
         process.env.SILLYTAVERN_PERFORMANCE_LAZYLOADCHARACTERS = String(lazy);
-        jest.resetModules();
+        resetModules();
 
         const fixture = await import('./converted-user.fixture.js');
         const stores = await import('../src/user-stores.js');
@@ -204,7 +205,7 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
      * @returns {Promise<{row: object, batched: boolean}>}
      */
     async function clientResolve(id) {
-        jest.resetModules();
+        resetModules();
         const { CharacterRepository } = await import('../public/scripts/character-repository.js');
         const store = { get: () => undefined, has: () => false, onChange: () => noop };
         const repo = new CharacterRepository(/** @type {any} */ (store));

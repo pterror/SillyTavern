@@ -1,10 +1,11 @@
-import { describe, test, expect, jest, beforeEach } from 'bun:test';
+import { describe, test, expect, beforeEach } from 'bun:test';
+import { resetModules } from './util/reset-modules.js';
 
 const ENV_KEY = 'SILLYTAVERN_PERFORMANCE_SEARCHTIMING';
 
 async function loadWithFlag(value) {
     process.env[ENV_KEY] = value;
-    jest.resetModules();
+    resetModules();
     return await import('../src/search-timing.js');
 }
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, jest, test, mock } from 'bun:test';
+import { resetModules } from './util/reset-modules.js';
 
 const tokenizerIds = {
     NONE: 0, GPT2: 1, OPENAI: 2, LLAMA: 3, NERD: 4, NERD2: 5, API_CURRENT: 6, MISTRAL: 7, YI: 8,
@@ -100,9 +101,8 @@ mock.module('../public/script.js', () => ({
     nai_settings: { model_novel: 'kayra-v1' },
     online_status: 'no_connection',
 }));
-mock.module('../public/scripts/generation-params.js', () => ({
-    main_api: settings.mainApi,
-}));
+// A getter: bun:test evaluates a mock's factory once, where Jest evaluated it again after each module reset.
+mock.module('../public/scripts/generation-params.js', () => ({ get main_api() { return settings.mainApi; } }));
 mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
 mock.module('../public/scripts/chat-store.js', () => ({ currentChatOwner: () => null, takeMessageCounts: () => {} }));
 mock.module('../public/scripts/events.js', () => ({
@@ -159,7 +159,7 @@ beforeEach(async () => {
  */
 async function useApi(api) {
     settings.mainApi = api;
-    jest.resetModules();
+    resetModules();
     tokenizersModule = await import('../public/scripts/tokenizers.js');
 }
 

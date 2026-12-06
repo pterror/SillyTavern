@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach, jest } from 'bun:test';
 import { advanceTimersByTimeAsync } from './util/fake-timers.js';
+import { resetModules } from './util/reset-modules.js';
 
 function storage() {
     const m = new Map();
@@ -66,12 +67,8 @@ const forks = () => starts.filter(body => body.from);
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 async function load() {
-    /** @type {any} */
-    let mod;
-    await jest.isolateModulesAsync(async () => {
-        mod = await import('../public/scripts/tab-session.js');
-    });
-    return mod;
+    resetModules();
+    return await import('../public/scripts/tab-session.js');
 }
 
 beforeEach(() => {

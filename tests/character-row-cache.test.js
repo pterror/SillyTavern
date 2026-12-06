@@ -1,5 +1,6 @@
-import { describe, test, expect, jest, beforeEach, afterEach, mock } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach, mock } from 'bun:test';
 import { installBrowserStorage } from './util/browser-storage.js';
+import { resetModules } from './util/reset-modules.js';
 
 /** @type {Map<string, Map<string, any>>} */
 const localforageStores = new Map();
@@ -40,7 +41,7 @@ const metaStore = () => localforageStores.get('SillyTavern_ListRowsMeta_row-cach
 async function freshSession(quota) {
     restore();
     restore = installBrowserStorage({ quota });
-    jest.resetModules();
+    resetModules();
     cache = await import('../public/scripts/character-cache.js');
 }
 

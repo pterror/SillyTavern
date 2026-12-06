@@ -3,6 +3,7 @@ import {
     groupDigestFavHash, groupDigestTagIdsHash, groupDigestContentHash, shallowCharacterData,
 } from '../public/scripts/hash-utils.js';
 import { installBrowserStorage } from './util/browser-storage.js';
+import { resetModules } from './util/reset-modules.js';
 
 const getRequestHeadersMock = jest.fn(() => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'test' }));
 
@@ -287,7 +288,7 @@ let CharacterQueryError;
 let isInvalidSortFieldError;
 
 beforeEach(async () => {
-    jest.resetModules();
+    resetModules();
     ({ CharacterRepository, buildCharacterQuery, isServerQueryableSort, normalizeQueryRow, CharacterQueryError, isInvalidSortFieldError } = await import('../public/scripts/character-repository.js'));
 });
 
@@ -545,7 +546,7 @@ describe('query()', () => {
 
         await new CharacterRepository(makeStore([])).query({ search: 'x' }, nameSort, 1, 1, ['rows']);
         const beforeReload = sent();
-        jest.resetModules();
+        resetModules();
         const { CharacterRepository: Reloaded } = await import('../public/scripts/character-repository.js');
         const second = await new Reloaded(makeStore([])).query({ search: 'x' }, nameSort, 2, 1, ['rows']);
 
@@ -564,7 +565,7 @@ describe('query()', () => {
         await repo.query({ search: 'x' }, nameSort, 1, 1, ['rows']);
         await repo.query({ search: 'x' }, nameSort, 2, 1, ['rows']);
         const beforeReload = sent();
-        jest.resetModules();
+        resetModules();
         const { CharacterRepository: Reloaded } = await import('../public/scripts/character-repository.js');
         /** @type {(result: any) => void} */
         let onFresh = () => {};
