@@ -582,6 +582,12 @@ function setDnsResolutionOrder() {
     }
 }
 
+// FIXME: Bun exits while a WebAssembly.compileStreaming is pending, since it holds no event loop ref
+// (https://github.com/oven-sh/bun/issues/25145, fixed by https://github.com/oven-sh/bun/pull/47552); startup decodes
+// images with such modules before anything else keeps the process alive. Remove this once the Bun release in use
+// includes the fix.
+const startupHold = setInterval(() => {}, 2 ** 30);
+
 // User storage module needs to be initialized before starting the server
 initUserStorage(globalThis.DATA_ROOT)
     .then(setDnsResolutionOrder)
@@ -594,4 +600,5 @@ initUserStorage(globalThis.DATA_ROOT)
     .then(preSetupTasks)
     .then(apply404Middleware)
     .then(() => new ServerStartup(app, cliArgs).start())
-    .then(postSetupTasks);
+    .then(postSetupTasks)
+    .finally(() => clearInterval(startupHold));
