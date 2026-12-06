@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from './load.js';
 import { reading } from './reads.js';
 import { countCommits } from '../src/store-revision.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-reads-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -14,7 +14,7 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const fav = (/** @type {bigint} */ entity, /** @type {boolean} */ on) => ({ kind: 'fav', entity, fav: on });
 
 let n = 0;
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: a reading sees one state; a reading inside it takes its own, and its writes move both on`, async () => {
         const store = countCommits(await engine.Store.open(path.join(tmp, `s${n++}`)));
         await store.commit([fav(1n, false)]);

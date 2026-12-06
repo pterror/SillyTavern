@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine, MODE } = await import('./chat-engine.js');
 
@@ -23,7 +23,7 @@ const two = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000a2' };
 const three = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000a3' };
 const msg = (/** @type {boolean} */ isUser, /** @type {string} */ mes) => ({ name: isUser ? 'You' : 'Cara', is_user: isUser, is_system: false, mes, extra: {} });
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: lists, searches and names chats`, async () => {
         const store = await engine.Store.open(path.join(root, kind));
         const chats = await ChatEngine.open(store, people);
@@ -113,7 +113,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: keeps a root bookmark on the first stored greeting`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-root`));
         const chats = await ChatEngine.open(store, people);

@@ -9,6 +9,7 @@ import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
 import { ensureEngine, EngineFetchError } from './fetch.js';
 import { loadEngine, EngineLoadError } from './load.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { TESTS_WASM } from '../tests/util/test-engines.js';
 
 const key = sourceKey();
 const platform = currentPlatform();
@@ -75,7 +76,7 @@ test('fetches and loads the native build for the platform', async () => {
     assert.equal(engine.binding.ping(), 'st-engine');
 });
 
-test('fetches and loads the wasm when the platform has no native build', async () => {
+test.if(TESTS_WASM)('fetches and loads the wasm when the platform has no native build', async () => {
     publish();
     const distDir = freshDist();
     assert.equal(await ensureEngine({ platform: null, releaseBase, distDir }), path.join(distDir, wasmName));

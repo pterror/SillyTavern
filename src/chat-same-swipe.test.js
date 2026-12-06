@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -60,7 +60,7 @@ async function fresh(engine) {
     return { store, chats, t, id, send, visiblePath, textOf, edit, under, chosen };
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: merges a finished reply edit into the identical swipe`, async () => {
         const { store, chats, t, id, send, visiblePath, textOf, edit, under } = await fresh(engine);
         await send(null, ['g']);

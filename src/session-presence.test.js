@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { ChatEngine } from './chat-engine.js';
 import { claimTabSession, heldByOther } from './session-presence.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { ENGINE_KINDS, testEngine } from '../tests/util/test-engines.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'session-presence-test-'));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -41,9 +41,9 @@ test('holds a tab\'s session for its token, and tells another token it is held',
     next.release();
 });
 
-for (const kind of ['native', 'wasm']) {
+for (const kind of ENGINE_KINDS) {
     test(`forks with the original history (${kind})`, async () => {
-        const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
+        const engine = testEngine(kind);
         const store = await engine.Store.open(path.join(root, `fork-${kind}`));
         try {
             const chats = await ChatEngine.open(store, people);
@@ -85,7 +85,7 @@ for (const kind of ['native', 'wasm']) {
     });
 
     test(`forks a position its source doesn't hold at the source's own place (${kind})`, async () => {
-        const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
+        const engine = testEngine(kind);
         const store = await engine.Store.open(path.join(root, `fork-stale-${kind}`));
         try {
             const chats = await ChatEngine.open(store, people);

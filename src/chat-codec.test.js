@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { decodeMessage, encodeMessage, messageRecords, speakerNameAt } from './chat-codec.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'chat-codec-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -28,7 +28,7 @@ const corpus = [
     [{ name: 'Bot', is_user: false, is_system: true, send_date: new Date(t + 5).toISOString(), mes: 'sys', extra: { type: 'narrator', isSmallSys: true }, gen_started: null, gen_finished: 'yesterday' }, bot],
 ];
 
-for (const [name, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [name, engine] of Object.entries(testEngines())) {
     test(`${name}: round-trips every message shape byte for byte`, async () => {
         const store = await engine.Store.open(path.join(tmp, name));
         await store.commit([{ kind: 'keyMap', user: 1n, key: Buffer.from('user') }]);

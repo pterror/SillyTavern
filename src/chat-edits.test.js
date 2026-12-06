@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine, MODE } = await import('./chat-engine.js');
 
@@ -52,7 +52,7 @@ async function fresh(engine) {
     return { store, chats, t, id, send, visiblePath, replies };
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: deletes only what belongs to the path`, async () => {
         const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);

@@ -2,6 +2,7 @@ import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:te
 import fs from 'node:fs';
 import path from 'node:path';
 import { testTmpdir } from './util/temp-run-root.js';
+import { ENGINE_KINDS, testEngine } from './util/test-engines.js';
 
 
 /** @type {typeof import('../src/library-engine.js')} */
@@ -182,9 +183,12 @@ function modelApply(book, entryChanges, fieldChanges) {
  * @param {'native' | 'wasm'} kind
  */
 export function worldInfoEngineTests(kind) {
-    beforeAll(async () => {
-        const { loadEngine } = await import('../engine/load.js');
-        engine = (kind === 'native' ? loadEngine() : loadEngine({ platform: null })).binding;
+    if (!(/** @type {readonly string[]} */ (ENGINE_KINDS)).includes(kind)) {
+        test.skip(`the ${kind} engine`, () => {});
+        return;
+    }
+    beforeAll(() => {
+        engine = testEngine(kind);
     });
 
     describe('world books vs a route model', () => {

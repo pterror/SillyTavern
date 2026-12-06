@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { oldStoreOracle } from '../tests/util/old-store-oracle.js';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const oracles = [await oldStoreOracle('chat-engine/message-tree', 'message-tree-db.js', () => directories, { files: false })];
 const tree = oracles[0].store;
@@ -95,7 +95,7 @@ function withBranchesOfLabels(messages) {
 }
 
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     testAgainstOld(`${kind}: loads a conversation the same as the old store`, async () => {
         const owner = `cara-${kind}`;
         const store = await engine.Store.open(path.join(root, `engine-${kind}`));
@@ -344,7 +344,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: links greetings to card greetings and picks the current one`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-current-first-message-${kind}`));
         const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: storedGreetingModel(store) });
@@ -506,7 +506,7 @@ const groupPeople = {
 };
 groupPeople.owners = fakeOwners(groupPeople);
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     testAgainstOld(`${kind}: returns a group's send keys and itemizations as the old store does`, async () => {
         const owner = `group-${kind}`;
         const store = await engine.Store.open(path.join(root, `engine-group-${kind}`));
@@ -542,7 +542,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     testAgainstOld(`${kind}: gives every message a UUID and ignores decimal ids`, async () => {
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
         const dir = path.join(root, `engine-uuid-${kind}`);

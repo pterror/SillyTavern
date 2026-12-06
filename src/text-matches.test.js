@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { textMatches } from './text-matches.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 /**
  * @param {(number[] | null)[]} found
@@ -10,7 +10,7 @@ import { textMatches } from './text-matches.js';
  */
 const parts = (found, texts) => found.map((spans, i) => spans && Array.from({ length: spans.length / 2 }, (_, k) => texts[i].slice(spans[2 * k], spans[2 * k + 1])));
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`matches every word with the last as a prefix, ignoring case and accents (${kind})`, () => {
         const texts = ['A red Lighthouse.', 'A lighthouse.', 'Rouge Phare', 'Café crème'];
         assert.deepEqual(parts(textMatches(engine, 'red LIGHTH', texts), texts), [['red', 'Lighthouse'], null, null, null]);

@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -23,7 +23,7 @@ const b = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000c2' };
 const msg = (/** @type {string} */ mes) => ({ name: 'Someone', is_user: false, is_system: false, mes, extra: {} });
 
 let n = 0;
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: lists every tree's tips and its tree's bookmarks, the latest first`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, people);

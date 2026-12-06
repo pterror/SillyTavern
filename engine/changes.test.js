@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from './load.js';
 import { Conflict, changing } from './changes.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-changes-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -23,7 +23,7 @@ function splice(before, after) {
 }
 
 let n = 0;
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     const open = async () => {
         const store = await engine.Store.open(path.join(tmp, `s${n++}`));
         await store.commit([

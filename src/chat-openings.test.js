@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine, greetingGroup } = await import('./chat-engine.js');
 
@@ -97,7 +97,7 @@ async function sameAsBefore(chats, tree) {
     });
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: a tree's openings answer as the old layout did through card and chat changes`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-own`));
         const cardOf = (/** @type {string[]} */ texts, /** @type {number[]} */ ids, /** @type {number | null} */ defaultId) => ({ greetings: texts.map((text, i) => ({ id: ids[i], text })), defaultId });

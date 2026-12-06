@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 const { baselineAfter, baselineOf, metadataChanges, replaceInPlace } = await import('../public/scripts/state-sync.js');
@@ -40,7 +40,7 @@ async function open(engine) {
     return { chats, t, at, state };
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: keeps both tabs' changes to different keys`, async () => {
         const { chats, t, at, state } = await open(engine);
         await chats.mergeMetadata({ tree: t, at, set: { hp: 3 }, unset: [], actor: tabA });

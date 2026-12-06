@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { ChatEngine, defaultSessionKey } from './chat-engine.js';
 import { requestSession, SessionHeaderMissing, SESSION_DELETED_HEADER, SESSION_MOVED_HEADER } from './request-session.js';
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { ENGINE_KINDS, testEngine } from '../tests/util/test-engines.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'request-session-test-'));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -24,9 +24,9 @@ const response = () => {
 };
 people.owners = fakeOwners(people);
 
-for (const kind of ['native', 'wasm']) {
+for (const kind of ENGINE_KINDS) {
     test(`resolves the session header and reports moves in the response (${kind})`, async () => {
-        const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
+        const engine = testEngine(kind);
         const store = await engine.Store.open(path.join(root, kind));
         try {
             const chats = await ChatEngine.open(store, people);

@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine, greetingGroup } = await import('./chat-engine.js');
 
@@ -69,7 +69,7 @@ async function fresh(engine) {
     return { store, chats, t, listed, defaultGreetingText, store1, decodedOf, edit };
 }
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: offers every member's card greetings in member then card order`, async () => {
         const { store, chats, t, listed, defaultGreetingText } = await fresh(engine);
         const { all, o } = await listed();

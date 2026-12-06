@@ -5,11 +5,11 @@ import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
-import { loadEngine } from '../engine/load.js';
 import { reading } from '../engine/reads.js';
 import { fakeOwners } from './chat-test-people.js';
 import { readingPerRequest } from './user-stores.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -46,7 +46,7 @@ function heldWrite(write) {
 
 let n = 0;
 
-for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
+for (const [kind, engine] of Object.entries(testEngines())) {
     test(`${kind}: listing openings while one of them is deleted between its reads answers as before the delete`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, /** @type {any} */ (people));

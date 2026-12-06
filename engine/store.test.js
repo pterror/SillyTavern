@@ -6,16 +6,13 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { afterAll, test } from 'bun:test';
 
-import { loadEngine } from './load.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { TESTS_WASM, testEngines } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-store-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const bindings = {
-    native: loadEngine().binding,
-    wasm: loadEngine({ platform: null }).binding,
-};
+const bindings = testEngines();
 
 const message = {
     kind: 'messageAppend', id: 10n, parent: 9n, owner: 3n, speaker: 3n, time: 1_700_000_000_123,
@@ -224,7 +221,7 @@ test('native: rejects opening a store open in another process', async () => {
     await store.close();
 });
 
-test('writes the same bytes from native and wasm', async () => {
+test.if(TESTS_WASM)('writes the same bytes from native and wasm', async () => {
     for (const name of Object.keys(bindings)) {
         const log = await bindings[name].Store.open(path.join(tmp, `same-${name}`));
         await log.commit(samples);
