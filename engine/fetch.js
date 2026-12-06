@@ -54,27 +54,25 @@ function removeOtherHashes(distDir, key) {
  */
 export async function ensureEngine({ platform = currentPlatform(), releaseBase = RELEASE_BASE, distDir = DIST_DIR } = {}) {
     const key = sourceKey();
-    const names = [...(platform ? [nativeFileName(key, platform)] : []), wasmFileName(key)];
-    for (const name of names) {
-        const file = path.join(distDir, name);
-        if (fs.existsSync(file)) {
-            removeOtherHashes(distDir, key);
-            return file;
-        }
+    // A machine with a native target uses the native build only, never the wasm.
+    const name = platform ? nativeFileName(key, platform) : wasmFileName(key);
+    const existing = path.join(distDir, name);
+    if (fs.existsSync(existing)) {
+        removeOtherHashes(distDir, key);
+        return existing;
     }
-    for (const name of names) {
-        const url = `${releaseBase}/engine-${key}/${name}`;
-        let data;
-        try {
-            data = await download(url);
-        } catch (error) {
-            throw new EngineFetchError(`Could not download the engine for source hash ${key} (${error.message}).`, { cause: error });
-        }
-        if (!data) continue;
+    const url = `${releaseBase}/engine-${key}/${name}`;
+    let data;
+    try {
+        data = await download(url);
+    } catch (error) {
+        throw new EngineFetchError(`Could not download the engine for source hash ${key} (${error.message}).`, { cause: error });
+    }
+    if (data) {
         writeDist(distDir, name, data);
         console.log(`Downloaded the engine for source hash ${key}: ${name}`);
         removeOtherHashes(distDir, key);
-        return path.join(distDir, name);
+        return existing;
     }
     const noRelease = `The engine for source hash ${key} has no release yet (engine-${key})`;
     if (!platform) {

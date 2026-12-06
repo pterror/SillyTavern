@@ -49,8 +49,8 @@ function publish() {
 
 test('uses an existing file for the hash without fetching', async () => {
     const distDir = freshDist();
-    fs.copyFileSync(path.join(DIST_DIR, wasmName), path.join(distDir, wasmName));
-    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, wasmName));
+    fs.copyFileSync(path.join(DIST_DIR, nativeName), path.join(distDir, nativeName));
+    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, nativeName));
     assert.deepEqual(requests, []);
 });
 
@@ -85,12 +85,10 @@ test('fetches and loads the wasm when the platform has no native build', async (
     assert.equal(engine.binding.ping(), 'st-engine');
 });
 
-test('fetches the wasm when the release has no native build', async () => {
-    publish();
-    release.delete(`/engine-${key}/${nativeName}`);
+test('never loads the wasm on a machine with a native target', () => {
     const distDir = freshDist();
-    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, wasmName));
-    assert.deepEqual(requests, [`/engine-${key}/${nativeName}`, `/engine-${key}/${wasmName}`]);
+    fs.copyFileSync(path.join(DIST_DIR, wasmName), path.join(distDir, wasmName));
+    assert.throws(() => loadEngine({ distDir }), EngineLoadError);
 });
 
 test('never uses another hash\'s file', async () => {

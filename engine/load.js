@@ -36,15 +36,12 @@ export function loadEngine({ platform = currentPlatform(), distDir = DIST_DIR } 
         return loaded;
     }
     const key = sourceKey();
-    const native = platform ? path.join(distDir, nativeFileName(key, platform)) : null;
-    const wasm = path.join(distDir, wasmFileName(key));
-    if (native && fs.existsSync(native)) {
-        loaded = { kind: 'native', file: native, binding: storeBinding(createRequire(import.meta.url)(native)) };
-    } else if (fs.existsSync(wasm)) {
-        loaded = { kind: 'wasm', file: wasm, binding: storeBinding(instantiateWasmBinding(wasm)) };
-    } else {
-        throw new EngineLoadError(`No engine build for source hash ${key} in ${distDir}.`);
-    }
+    // A machine with a native target loads the native build only, never the wasm.
+    const file = path.join(distDir, platform ? nativeFileName(key, platform) : wasmFileName(key));
+    if (!fs.existsSync(file)) throw new EngineLoadError(`No engine build for source hash ${key} in ${distDir}: ${path.basename(file)}.`);
+    loaded = platform
+        ? { kind: 'native', file, binding: storeBinding(createRequire(import.meta.url)(file)) }
+        : { kind: 'wasm', file, binding: storeBinding(instantiateWasmBinding(file)) };
     return loaded;
 }
 
