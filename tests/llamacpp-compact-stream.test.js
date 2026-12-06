@@ -394,6 +394,22 @@ class FakeResponse extends EventEmitter {
     }
 }
 
+
+/**
+ * @param {Iterable<Uint8Array>} chunks
+ * @returns {ReadableStream<Uint8Array>} a stream of the chunks, in order
+ */
+function streamOf(chunks) {
+    const rest = [...chunks];
+    return new ReadableStream({
+        pull(controller) {
+            const chunk = rest.shift();
+            if (chunk === undefined) controller.close();
+            else controller.enqueue(chunk);
+        },
+    });
+}
+
 function fakeUpstream(sseEvents, rawChunkSize = 64) {
     const sseText = sseEvents.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
     const sseBytes = Buffer.from(sseText, 'utf-8');
@@ -401,7 +417,7 @@ function fakeUpstream(sseEvents, rawChunkSize = 64) {
     for (let i = 0; i < sseBytes.length; i += rawChunkSize) {
         chunks.push(sseBytes.subarray(i, i + rawChunkSize));
     }
-    return { ok: true, body: ReadableStream.from(chunks) };
+    return { ok: true, body: streamOf(chunks) };
 }
 
 describe('pipeLlamaCppCompactStream', () => {
@@ -462,7 +478,7 @@ describe('pipeLlamaCppCompactStream', () => {
 
 function fakeCompletionsUpstream(texts) {
     const sseText = texts.map(t => `data: ${JSON.stringify({ choices: [{ index: 0, text: t }] })}\n\n`).join('') + 'data: [DONE]\n\n';
-    return { ok: true, status: 200, statusText: 'OK', body: ReadableStream.from([Buffer.from(sseText, 'utf-8')]) };
+    return { ok: true, status: 200, statusText: 'OK', body: streamOf([Buffer.from(sseText, 'utf-8')]) };
 }
 
 function decodeWrites(res) {
