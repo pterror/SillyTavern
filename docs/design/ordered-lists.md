@@ -50,6 +50,8 @@ is.
 - An edit changes no order. Upstream imports append in their array order.
 - The swipe list opens at the current one's place, and a typed number is a select; none of these reads the
   whole list.
+- Stores from before this format are converted once by `scripts/convert-message-order.mjs` with the server stopped; a
+  store without the mark is refused at start.
 
 ## Openings and card greetings
 
@@ -97,9 +99,6 @@ Each entity's item lists (`ITEM (entity, list, position)`) have a counted index 
 (`engine/src/store/item_order.rs`), a counted radix tree by `(position, item)` with the items whose value is a non-empty
 text marked: an item's rank, the item at a rank, and a list's count, in O(log n). Item places, item deletes and item
 value writes keep it current; stores from before it fill it while they serve, one entity at a time, by the same steps.
-
-Stores from before this format are converted once by `scripts/convert-message-order.mjs` with the server stopped; a
-store without the mark is refused at start.
 
 ## World relations
 

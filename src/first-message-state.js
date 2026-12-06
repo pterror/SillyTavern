@@ -4,8 +4,8 @@ import { greetingModelOf } from './greeting-items.js';
 
 /**
  * A character's card greetings, for the page's list of them, in card order: `ids[k]` is the id of `texts[k]`, an empty
- * greeting's included
- * @typedef {{ ids: number[], texts: string[], defaultIndex: number | null, name: string }} CardGreetingList
+ * greeting's included, written at `written[k]` (ms; null when the store doesn't know)
+ * @typedef {{ ids: number[], texts: string[], written: (number | null)[], defaultIndex: number | null, name: string }} CardGreetingList
  */
 
 /**
@@ -18,6 +18,7 @@ export function cardGreetingListOf(entity) {
     return {
         ids: model.greetings.map(g => g.id),
         texts: model.greetings.map(g => g.text),
+        written: model.greetings.map(g => g.written ?? null),
         defaultIndex: defaultIndex < 0 ? null : defaultIndex,
         name: storedValues(entity).values.get(FIELD.name)?.text ?? '',
     };
@@ -44,7 +45,7 @@ export async function readCardGreetings(store, avatar) {
  * @returns {Promise<CardGreetingList>}
  */
 export async function cardGreetingsOf(store, avatar) {
-    return (await readCardGreetings(store, avatar)) ?? { ids: [], texts: [], defaultIndex: null, name: '' };
+    return (await readCardGreetings(store, avatar)) ?? { ids: [], texts: [], written: [], defaultIndex: null, name: '' };
 }
 
 /**

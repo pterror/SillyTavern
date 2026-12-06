@@ -30,6 +30,7 @@ export const FIELD = Object.freeze({
     first_mes_item: 21,
     greeting_next_item: 22,
     greeting_default_epoch: 23,
+    greeting_written: 24,
     allow_global_styles: 30,
     folder_type: 40,
     defined: 41,

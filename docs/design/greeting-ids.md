@@ -13,7 +13,10 @@ same as. The create form checks the same.
 
 On the character's entity: the non-default greetings are the items of `alternate_greetings`, an item's number being
 its id; the default's text is `first_mes` and its id `first_mes_item` (absent for 0); where the default sits among the
-others is `extensions.greeting_default_position`; the next id is `greeting_next_item`.
+others is `extensions.greeting_default_position`; the next id is `greeting_next_item`. When each greeting's text was
+written is `greeting_written` (`{ id: ms }`), set by the card write that writes the text: a greeting whose id keeps its
+text keeps its time, so making another greeting the default moves no time. A greeting written before the store kept
+times has none.
 
 A change names each greeting it acts on by its id and the hash of the text it was read with, and is refused when that
 greeting is gone or its text is no longer the one read, never applied to another greeting found by text or position.

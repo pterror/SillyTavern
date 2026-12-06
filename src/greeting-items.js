@@ -6,7 +6,7 @@ import { applyGreetingsModelToCard, cardToGreetingsModel } from './greeting-list
 export const GREETING_LIST = 0;
 export const DEFAULT_POSITION_VALUE = 'ext:greeting_default_position';
 
-/** @typedef {{ id: number, text: string }} Greeting */
+/** @typedef {{ id: number, text: string, written?: number }} Greeting written: when its text was written (ms), if known */
 /** @typedef {{ greetings: Greeting[], defaultId: number | null, nextId: number, defaultEpoch?: number }} GreetingModel */
 
 /**
@@ -17,6 +17,20 @@ function wholeNumber(json) {
     if (json === undefined) return null;
     const value = JSON.parse(json);
     return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * @param {string | undefined} json the stored `greeting_written`: each greeting's id and when its text was written
+ * @returns {Map<number, number>} by greeting id, ms
+ */
+export function writtenTimes(json) {
+    const out = new Map();
+    const value = json === undefined ? null : JSON.parse(json);
+    if (value === null || typeof value !== 'object') return out;
+    for (const [id, ms] of Object.entries(value)) {
+        if (Number.isInteger(Number(id)) && Number.isFinite(ms)) out.set(Number(id), ms);
+    }
+    return out;
 }
 
 /**
@@ -45,7 +59,9 @@ export function greetingModelOf(entity) {
         .map(i => ({ id: i.item, text: texts.get(itemField(GREETING_LIST, i.item)) ?? '' }));
     const firstText = values.get(FIELD.first_mes)?.text ?? '';
     const first = firstText === '' ? null : { id: wholeNumber(values.get(FIELD.first_mes_item)?.json) ?? 0, text: firstText };
-    const greetings = inOrder(others, first, wholeNumber(values.get(DEFAULT_POSITION_VALUE)?.json));
+    const written = writtenTimes(values.get(FIELD.greeting_written)?.json);
+    const greetings = inOrder(others, first, wholeNumber(values.get(DEFAULT_POSITION_VALUE)?.json))
+        .map(g => (written.has(g.id) ? { ...g, written: written.get(g.id) } : g));
     const highest = Math.max(-1, ...greetings.map(g => g.id));
     return {
         greetings,
@@ -115,9 +131,11 @@ function longestIncreasingRun(positions) {
  * @param {bigint} entity
  * @param {import('./entity-values.js').StoredEntity | null} stored
  * @param {GreetingModel} model
+ * @param {number} [now] when the greetings are written (ms): the time of each whose text is new to its id; one whose
+ *   text its id already had keeps its time, so a text moved between the default and the others keeps it too
  * @returns {{ records: object[], values: Map<number | string, { json: string }> }} records: based on `stored` (`basedOn`)
  */
-export function greetingRecords(entity, stored, model) {
+export function greetingRecords(entity, stored, model, now = Date.now()) {
     const records = [];
     const texts = new Map((stored?.values ?? []).filter(v => typeof v.field === 'number' && v.field >= 1024).map(v => [v.field, v.text ?? '']));
     const storedPositions = new Map((stored?.items ?? []).filter(i => i.list === GREETING_LIST).map(i => [i.item, i.position]));
@@ -164,6 +182,15 @@ export function greetingRecords(entity, stored, model) {
     const highest = Math.max(-1, ...model.greetings.map(g => g.id));
     if (model.nextId > highest + 1) values.set(FIELD.greeting_next_item, { json: JSON.stringify(model.nextId) });
     const was = greetingModelOf(stored);
+    const before = new Map(was.greetings.map(g => [g.id, g]));
+    /** @type {Record<number, number>} */
+    const written = {};
+    for (const g of model.greetings) {
+        const had = before.get(g.id);
+        const at = had && had.text === g.text ? had.written : now;
+        if (at !== undefined) written[g.id] = at;
+    }
+    if (Object.keys(written).length > 0) values.set(FIELD.greeting_written, { json: JSON.stringify(written) });
     const defaultRemoved = model.defaultId === null && !model.greetings.some(g => g.id === was.defaultId);
     const epoch = (was.defaultEpoch ?? 0) + (stored && was.defaultId !== model.defaultId && !defaultRemoved ? 1 : 0);
     if (epoch > 0) values.set(FIELD.greeting_default_epoch, { json: JSON.stringify(epoch) });

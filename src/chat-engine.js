@@ -352,6 +352,8 @@ function swipeEntry(nodeId, o, itemized) {
  * @property {(ids: bigint[]) => Promise<Map<bigint, { group: boolean, name: string, created: number }>>} owners
  * @property {(card: bigint) => Promise<{ greetings: { id: number, text: string }[], defaultId: number | null, defaultEpoch: number } | null>} [greetingModel]
  *   a card's greetings with text, its default and the default's epoch
+ * @property {(cards: bigint[]) => Promise<Map<bigint, Map<number, number>>>} [greetingTimes] when each of the cards'
+ *   greetings had its text written (ms), by card and greeting id, for those the store knows; reads no whole card
  * @property {(tree: bigint) => Promise<{ id: bigint, avatar: string }[]>} [members] a group tree's member cards, in order
  * @property {Books} [books]
  */
@@ -1236,7 +1238,8 @@ export class ChatEngine {
     /**
      * The openings at places `from` to `from + limit`, each as the page is sent it: a stored one with its id and, when it
      * stands in for a card greeting, that `greeting`; a card greeting no stored opening stands in for as its card's
-     * greeting with its `greeting`
+     * greeting with its `greeting`. Each of these two has `written`: when the card last set the greeting's text (ms), null
+     * when the store doesn't know
      * @param {bigint} tree
      * @param {OpeningEntry[]} entries
      * @returns {Promise<Record<string, any>[]>}
@@ -1245,6 +1248,8 @@ export class ChatEngine {
         const cards = [...new Set(entries.flatMap(e => ('greeting' in e ? [e.greeting.card] : e.holds ? [e.holds.card] : [])))];
         const speakers = cards.length ? await this.people.speakers(cards) : new Map();
         const greetingOf = (/** @type {OpeningGreeting} */ g) => ({ id: g.id, hash: hashGreetingText(g.text), avatar: speakers.get(g.card)?.avatar ?? '' });
+        const times = cards.length && this.people.greetingTimes ? await this.people.greetingTimes(cards) : new Map();
+        const writtenOf = (/** @type {OpeningGreeting} */ g) => times.get(g.card)?.get(g.id) ?? null;
         const ids = entries.flatMap(e => ('node' in e ? [e.node] : []));
         const stored = await this.stored(ids);
         const decoded = await this.decoded(ids.map(id => stored.get(id)));
@@ -1254,11 +1259,11 @@ export class ChatEngine {
                 const speaker = speakers.get(e.greeting.card);
                 const avatarFields = e.greeting.card === tree || !speaker ? {} : { original_avatar: speaker.avatar, force_avatar: avatarRefString(TYPE.character, speaker.avatar) };
                 const o = { name: speaker?.name ?? '', is_user: false, is_system: false, mes: e.greeting.text, extra: { greeting_id: e.greeting.id }, ...avatarFields };
-                return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(e.greeting) };
+                return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(e.greeting), written: writtenOf(e.greeting) };
             }
             const row = stored.get(e.node);
             const message = messages.get(e.node) ?? {};
-            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: e.holds ? greetingOf(e.holds) : null };
+            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: e.holds ? greetingOf(e.holds) : null, ...(e.holds ? { written: writtenOf(e.holds) } : {}) };
             return row.itemized ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
     }

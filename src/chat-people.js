@@ -1,6 +1,6 @@
 import { FIELD, NAME_HISTORY, TYPE, renamesOf } from './library-codes.js';
 import { storedValues } from './entity-values.js';
-import { greetingModelOf } from './greeting-items.js';
+import { greetingModelOf, writtenTimes } from './greeting-items.js';
 
 const ONLY = { fields: [FIELD.name], lists: [NAME_HISTORY] };
 
@@ -63,6 +63,11 @@ export function libraryPeople(lib) {
             if (!e || e.type !== TYPE.character) return null;
             const model = greetingModelOf(e);
             return { greetings: model.greetings.filter(g => g.text !== ''), defaultId: model.defaultId, defaultEpoch: model.defaultEpoch };
+        },
+        /** @param {bigint[]} cards */
+        async greetingTimes(cards) {
+            const found = await lib.entities(cards, { fields: [FIELD.greeting_written], lists: [] });
+            return new Map(cards.map((card, i) => [card, writtenTimes(found[i]?.values.find(v => v.field === FIELD.greeting_written)?.json)]));
         },
         /** @param {bigint} tree */
         async members(tree) {

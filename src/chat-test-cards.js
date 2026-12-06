@@ -1,6 +1,6 @@
 import { FIELD, TYPE } from './library-codes.js';
 import { storedValues, valueRecords } from './entity-values.js';
-import { DEFAULT_POSITION_VALUE, GREETING_LIST, greetingModelOf, greetingRecords } from './greeting-items.js';
+import { DEFAULT_POSITION_VALUE, GREETING_LIST, greetingModelOf, greetingRecords, writtenTimes } from './greeting-items.js';
 import { defaultPositionOf } from './greeting-ops.js';
 
 /** @typedef {{ greetings: { id: number, text: string }[], defaultId: number | null, defaultEpoch?: number }} TestGreetings */
@@ -12,8 +12,9 @@ import { defaultPositionOf } from './greeting-ops.js';
  * @param {any} store
  * @param {{ id: bigint, avatar: string }} character
  * @param {TestGreetings} model
+ * @param {number} [now] when the greetings are written (`greetingRecords`)
  */
-export async function storeCardGreetings(store, character, model) {
+export async function storeCardGreetings(store, character, model, now) {
     const [stored] = await store.libraryEntities([character.id]);
     const records = stored ? [] : [{ kind: 'entityCreate', entity: character.id, type: TYPE.character, key: character.avatar, added: 0 }];
     const was = stored ? greetingModelOf(stored) : null;
@@ -23,11 +24,11 @@ export async function storeCardGreetings(store, character, model) {
         nextId: Math.max(was?.nextId ?? 0, ...model.greetings.map(g => g.id + 1)),
         defaultEpoch: model.defaultEpoch ?? was?.defaultEpoch ?? 0,
     };
-    const byId = greetingRecords(character.id, stored ?? null, full);
+    const byId = greetingRecords(character.id, stored ?? null, full, now);
     const without = stored ? { ...stored, items: stored.items.filter((/** @type {any} */ i) => i.list !== GREETING_LIST) } : null;
     const next = stored ? storedValues(stored) : { values: new Map(), lists: new Map() };
     next.lists.delete(GREETING_LIST);
-    for (const field of [FIELD.first_mes, FIELD.first_mes_item, FIELD.greeting_next_item, FIELD.greeting_default_epoch, DEFAULT_POSITION_VALUE]) next.values.delete(field);
+    for (const field of [FIELD.first_mes, FIELD.first_mes_item, FIELD.greeting_next_item, FIELD.greeting_default_epoch, FIELD.greeting_written, DEFAULT_POSITION_VALUE]) next.values.delete(field);
     const first = model.greetings.find(g => g.id === model.defaultId);
     if (first) {
         next.values.set(FIELD.first_mes, { text: first.text });
@@ -53,5 +54,17 @@ export function storedGreetingModel(store) {
         if (!e || e.type !== TYPE.character) return null;
         const model = greetingModelOf(e);
         return { greetings: model.greetings.filter(g => g.text !== ''), defaultId: model.defaultId, defaultEpoch: model.defaultEpoch ?? 0 };
+    };
+}
+
+/**
+ * A chat engine's `greetingTimes` read from the store, as the library's people read it
+ * @param {any} store
+ * @returns {(cards: bigint[]) => Promise<Map<bigint, Map<number, number>>>}
+ */
+export function storedGreetingTimes(store) {
+    return async cards => {
+        const found = await store.libraryEntities(cards, { fields: [FIELD.greeting_written], lists: [] });
+        return new Map(cards.map((card, i) => [card, writtenTimes(found[i]?.values.find((/** @type {any} */ v) => v.field === FIELD.greeting_written)?.json)]));
     };
 }

@@ -349,7 +349,8 @@ async function chatOfTab(context) {
 }
 
 /**
- * @param {Record<string, any>} entry an alternative as the chat engine reads it
+ * @param {Record<string, any>} entry an alternative as the chat engine reads it; a card greeting, or the opening that
+ *   stands in for one, is dated by when the card wrote the greeting's text (`written`)
  * @param {string | null} [avatar] the chat's character, whose card greetings an opening naming no `original_avatar` is
  * @returns {import('@st/swipes/server').Swipe}
  */
@@ -362,7 +363,7 @@ const swipeOf = (entry, avatar = null) => ({
     name: typeof entry.name === 'string' ? entry.name : '',
     isUser: !!entry.is_user,
     isSystem: !!entry.is_system,
-    date: typeof entry.send_date === 'string' || typeof entry.send_date === 'number' ? entry.send_date : null,
+    date: 'written' in entry ? entry.written : typeof entry.send_date === 'string' || typeof entry.send_date === 'number' ? entry.send_date : null,
 });
 
 /**
@@ -439,7 +440,7 @@ async function listedSwipes(context, target) {
     return {
         swipes: card.texts.map((text, k) => {
             const greeting = { avatar: target.greetings, id: card.ids[k] };
-            return { id: unstoredGreetingNodeId({ extra: { greeting_id: greeting.id } }, greeting.avatar) ?? '', nodeId: null, greeting, text, name: card.name, isUser: false, isSystem: false, date: null };
+            return { id: unstoredGreetingNodeId({ extra: { greeting_id: greeting.id } }, greeting.avatar) ?? '', nodeId: null, greeting, text, name: card.name, isUser: false, isSystem: false, date: card.written[k] ?? null };
         }),
         current: card.defaultIndex,
         cards: [listedCard(target.greetings, card)],
