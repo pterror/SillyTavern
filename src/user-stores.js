@@ -10,7 +10,6 @@ import { markUpstreamImportPending } from './upstream-import.js';
 import { countCommits } from './store-revision.js';
 import { openReading } from '../engine/reads.js';
 import { flushTabUse } from './tab-use.js';
-import { onResponseEnd } from './response-end.js';
 
 export const STORE_DIR = 'store';
 export const GREETINGS_BY_ID = 'greetings-by-id';
@@ -309,7 +308,7 @@ export function requestStore(request) {
 const requestReadings = new WeakMap();
 
 /**
- * Makes each request's reads one reading (`engine/reads.js`), which ends when its response ends.
+ * Makes each request's reads one reading (`engine/reads.js`), which ends when its response closes.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('express').NextFunction} next
@@ -317,7 +316,7 @@ const requestReadings = new WeakMap();
 export function readingPerRequest(request, response, next) {
     const r = openReading();
     requestReadings.set(request, r.end);
-    onResponseEnd(response, r.end);
+    response.once('close', r.end);
     r.run(next);
 }
 
