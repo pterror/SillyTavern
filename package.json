@@ -133,7 +133,7 @@
         "start:bun": "bun server.js",
         "start:no-csrf": "node server.js --disableCsrf",
         "test": "bun --cwd tests run test:unit",
-        "test:src": "bun test --isolate --timeout=600000 ./src ./engine",
+        "test:src": "bun test --isolate --timeout=600000 --path-ignore-patterns=engine/load-budget.test.js ./src ./engine && bun test --timeout=600000 ./engine/load-budget.test.js",
         "lint": "eslint \"src/**/*.js\" \"public/**/*.js\" \"engine/**/*.js\" ./*.js",
         "lint:fix": "eslint \"src/**/*.js\" \"public/**/*.js\" \"engine/**/*.js\" ./*.js --fix",
         "typecheck:dangling-refs": "tsc -p tsconfig.precommit.json --noEmit",
