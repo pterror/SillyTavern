@@ -437,7 +437,7 @@ importers:
         version: 9.6.1
       oxlint:
         specifier: ^1.79.0
-        version: 1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3))
+        version: 1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3))
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -446,7 +446,7 @@ importers:
         version: 8.3.4(@types/node@22.20.1)(yaml@2.8.3)
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
     optionalDependencies:
       inotify-remastered-plus:
         specifier: ^2.5.0
@@ -491,7 +491,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/backgrounds:
     dependencies:
@@ -516,7 +516,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/character-browser:
     dependencies:
@@ -535,7 +535,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/help:
     dependencies:
@@ -560,7 +560,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/name-styles:
     dependencies:
@@ -588,7 +588,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/presets:
     dependencies:
@@ -613,7 +613,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/recent-history:
     dependencies:
@@ -638,7 +638,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/settings:
     dependencies:
@@ -663,7 +663,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/swipes:
     dependencies:
@@ -688,7 +688,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/tags:
     dependencies:
@@ -704,7 +704,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/usage-stats:
     dependencies:
@@ -732,7 +732,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/worldbuilding:
     dependencies:
@@ -766,7 +766,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/lint:
     devDependencies:
@@ -775,7 +775,7 @@ importers:
         version: 22.20.1
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/lint/fixtures/page:
     dependencies:
@@ -790,7 +790,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/page:
     dependencies:
@@ -818,7 +818,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/protocol:
     dependencies:
@@ -828,7 +828,7 @@ importers:
     devDependencies:
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/serve-ui:
     dependencies:
@@ -847,7 +847,7 @@ importers:
         version: 8.3.4(@types/node@22.20.1)(yaml@2.8.3)
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/server-ui:
     dependencies:
@@ -869,7 +869,7 @@ importers:
         version: 22.20.1
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/ui:
     dependencies:
@@ -936,7 +936,7 @@ importers:
         version: 8.3.4(@types/node@22.20.1)(yaml@2.8.3)
       vite-plus:
         specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
       vitest:
         specifier: 5.0.3
         version: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))
@@ -956,8 +956,8 @@ importers:
         specifier: ^1.7.2
         version: 1.7.2
       '@playwright/test':
-        specifier: 1.61.1
-        version: 1.61.1
+        specifier: 1.64.1
+        version: 1.64.1
       '@types/jest':
         specifier: ^30.0.0
         version: 30.0.0
@@ -1870,9 +1870,9 @@ packages:
     resolution: {integrity: sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA==}
     engines: {node: ^14.18.0 || >=16.0.0}
 
-  '@playwright/test@1.61.1':
-    resolution: {integrity: sha512-8nKv6+0RJSL9FE4jYOEGXnPeM/Hg12qZpmqzZjRh3qM0Y7c3z1mrOTfFLids72RDQYVh9WpLEfR5WdpNX4fkig==}
-    engines: {node: '>=18'}
+  '@playwright/test@1.64.1':
+    resolution: {integrity: sha512-IaYGml/nSOiZWROfPtuIL7neuu9qDOZ3TNvNljUIrhDMxiGTgPjzj/g9p9RxpS2tSepPDRY+UwAaEeiKtUvIAg==}
+    engines: {node: '>=20'}
     hasBin: true
 
   '@polka/url@1.0.0-next.29':
@@ -3570,11 +3570,6 @@ packages:
   fs.realpath@1.0.0:
     resolution: {integrity: sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==}
 
-  fsevents@2.3.2:
-    resolution: {integrity: sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==}
-    engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
-    os: [darwin]
-
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -4441,14 +4436,14 @@ packages:
     resolution: {integrity: sha512-HRDzbaKjC+AOWVXxAU/x54COGeIv9eb+6CkDSQoNTt4XyWoIJvuPsXizxu/Fr23EiekbtZwmh1IcIG/l/a10GQ==}
     engines: {node: '>=8'}
 
-  playwright-core@1.61.1:
-    resolution: {integrity: sha512-h7Qlt6m4REp25qvIdvbDtVmD4LqVXfpRxhORv9L0jzETM05p4fuPJ3dKyuSXQxDSbXnmS79HAgi9589lGSpLkg==}
-    engines: {node: '>=18'}
+  playwright-core@1.64.1:
+    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
+    engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.61.1:
-    resolution: {integrity: sha512-DWnY5o3YbLWK4GovuAVwpqL+1VwGNdUGrRr++8j8PtQQzvAVZUIMjKQ90fY689sEJZJBbZVw1rXaOKSTitkzPQ==}
-    engines: {node: '>=18'}
+  playwright@1.64.1:
+    resolution: {integrity: sha512-HCrVhHr5QQuwYoswEUGTb7gGp522yflbv/ST8nF4sFWGuLjQCt17Q/EubpGGSNKYn1tsTCPZxqHhHCfVURu7UA==}
+    engines: {node: '>=20'}
     hasBin: true
 
   png-chunk-text@1.0.0:
@@ -5148,12 +5143,15 @@ packages:
 
   yuku-ast@0.9.5:
     resolution: {integrity: sha512-Q8qW8WwQnN5Cm0ZZivdRIfv0sRLTjUq0YumXJkw8CYN1aCdICH9rk4C47/4n6kA5EqDtlj+F608twoTSV2MwdQ==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-codegen@0.9.5:
     resolution: {integrity: sha512-zGUVyDpSK4b6c9B0yyxi2P0wujn1XZTbG9dCb7d6gyAoP63EMgyLzUwPUvwxPG5jgYqhlI7w+S3oCyapqGr4PA==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-parser@0.9.5:
     resolution: {integrity: sha512-IBnAdNVMswWbJcM7woPluOudectJzFjJ1N8jVRxP9Uq4CIv5hZdBIcdmtRbFDYF/Ph2j2gVup4YJ4N9mh0jYFA==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   zip-stream@6.0.1:
     resolution: {integrity: sha512-zK7YHHz4ZXpW89AHXUPbQVGKI7uvkd3hzusTdotCg1UxyaVtg0zFJSTfW/Dq5f7OBBVnq6cZIaC8Ti4hb6dtCA==}
@@ -6163,9 +6161,9 @@ snapshots:
 
   '@pkgr/core@0.3.6': {}
 
-  '@playwright/test@1.61.1':
+  '@playwright/test@1.64.1':
     dependencies:
-      playwright: 1.61.1
+      playwright: 1.64.1
 
   '@polka/url@1.0.0-next.29': {}
 
@@ -6753,7 +6751,7 @@ snapshots:
       '@testing-library/dom': 10.4.2
       '@testing-library/user-event': 14.6.8(@testing-library/dom@10.4.2)
       '@vitest/browser': 5.0.3(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(vitest@5.0.3)
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
+      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -6765,7 +6763,7 @@ snapshots:
       '@testing-library/dom': 10.4.2
       '@testing-library/user-event': 14.6.8(@testing-library/dom@10.4.2)
       '@vitest/browser': 5.0.3(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))(vitest@5.0.3)
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))
+      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -6783,7 +6781,7 @@ snapshots:
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
+      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
       ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
@@ -6801,7 +6799,7 @@ snapshots:
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))
+      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))
       ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
@@ -6849,7 +6847,7 @@ snapshots:
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
+      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
 
   '@vitest/utils@5.0.3':
     dependencies:
@@ -7711,9 +7709,6 @@ snapshots:
 
   fs.realpath@1.0.0: {}
 
-  fsevents@2.3.2:
-    optional: true
-
   fsevents@2.3.3:
     optional: true
 
@@ -8555,7 +8550,7 @@ snapshots:
       type-check: 0.4.0
       word-wrap: 1.2.5
 
-  oxfmt@0.72.0(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)):
+  oxfmt@0.72.0(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)):
     dependencies:
       tinypool: 2.2.0
     optionalDependencies:
@@ -8578,32 +8573,7 @@ snapshots:
       '@oxfmt/binding-win32-arm64-msvc': 0.72.0
       '@oxfmt/binding-win32-ia32-msvc': 0.72.0
       '@oxfmt/binding-win32-x64-msvc': 0.72.0
-      vite-plus: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
-
-  oxfmt@0.72.0(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)):
-    dependencies:
-      tinypool: 2.2.0
-    optionalDependencies:
-      '@oxfmt/binding-android-arm-eabi': 0.72.0
-      '@oxfmt/binding-android-arm64': 0.72.0
-      '@oxfmt/binding-darwin-arm64': 0.72.0
-      '@oxfmt/binding-darwin-x64': 0.72.0
-      '@oxfmt/binding-freebsd-x64': 0.72.0
-      '@oxfmt/binding-linux-arm-gnueabihf': 0.72.0
-      '@oxfmt/binding-linux-arm-musleabihf': 0.72.0
-      '@oxfmt/binding-linux-arm64-gnu': 0.72.0
-      '@oxfmt/binding-linux-arm64-musl': 0.72.0
-      '@oxfmt/binding-linux-ppc64-gnu': 0.72.0
-      '@oxfmt/binding-linux-riscv64-gnu': 0.72.0
-      '@oxfmt/binding-linux-riscv64-musl': 0.72.0
-      '@oxfmt/binding-linux-s390x-gnu': 0.72.0
-      '@oxfmt/binding-linux-x64-gnu': 0.72.0
-      '@oxfmt/binding-linux-x64-musl': 0.72.0
-      '@oxfmt/binding-openharmony-arm64': 0.72.0
-      '@oxfmt/binding-win32-arm64-msvc': 0.72.0
-      '@oxfmt/binding-win32-ia32-msvc': 0.72.0
-      '@oxfmt/binding-win32-x64-msvc': 0.72.0
-      vite-plus: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+      vite-plus: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   oxlint-tsgolint@7.0.2003:
     optionalDependencies:
@@ -8614,7 +8584,7 @@ snapshots:
       '@oxlint-tsgolint/win32-arm64': 7.0.2003
       '@oxlint-tsgolint/win32-x64': 7.0.2003
 
-  oxlint@1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)):
+  oxlint@1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)):
     optionalDependencies:
       '@oxlint/binding-android-arm-eabi': 1.87.0
       '@oxlint/binding-android-arm64': 1.87.0
@@ -8636,31 +8606,7 @@ snapshots:
       '@oxlint/binding-win32-ia32-msvc': 1.87.0
       '@oxlint/binding-win32-x64-msvc': 1.87.0
       oxlint-tsgolint: 7.0.2003
-      vite-plus: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
-
-  oxlint@1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)):
-    optionalDependencies:
-      '@oxlint/binding-android-arm-eabi': 1.87.0
-      '@oxlint/binding-android-arm64': 1.87.0
-      '@oxlint/binding-darwin-arm64': 1.87.0
-      '@oxlint/binding-darwin-x64': 1.87.0
-      '@oxlint/binding-freebsd-x64': 1.87.0
-      '@oxlint/binding-linux-arm-gnueabihf': 1.87.0
-      '@oxlint/binding-linux-arm-musleabihf': 1.87.0
-      '@oxlint/binding-linux-arm64-gnu': 1.87.0
-      '@oxlint/binding-linux-arm64-musl': 1.87.0
-      '@oxlint/binding-linux-ppc64-gnu': 1.87.0
-      '@oxlint/binding-linux-riscv64-gnu': 1.87.0
-      '@oxlint/binding-linux-riscv64-musl': 1.87.0
-      '@oxlint/binding-linux-s390x-gnu': 1.87.0
-      '@oxlint/binding-linux-x64-gnu': 1.87.0
-      '@oxlint/binding-linux-x64-musl': 1.87.0
-      '@oxlint/binding-openharmony-arm64': 1.87.0
-      '@oxlint/binding-win32-arm64-msvc': 1.87.0
-      '@oxlint/binding-win32-ia32-msvc': 1.87.0
-      '@oxlint/binding-win32-x64-msvc': 1.87.0
-      oxlint-tsgolint: 7.0.2003
-      vite-plus: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+      vite-plus: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3)
 
   p-limit@2.3.0:
     dependencies:
@@ -8731,13 +8677,11 @@ snapshots:
     dependencies:
       find-up: 4.1.0
 
-  playwright-core@1.61.1: {}
+  playwright-core@1.64.1: {}
 
-  playwright@1.61.1:
+  playwright@1.64.1:
     dependencies:
-      playwright-core: 1.61.1
-    optionalDependencies:
-      fsevents: 2.3.2
+      playwright-core: 1.64.1
 
   png-chunk-text@1.0.0: {}
 
@@ -9258,7 +9202,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3):
+  vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3):
     dependencies:
       '@oxc-project/types': 0.153.0
       '@oxlint/plugins': 1.79.0
@@ -9269,11 +9213,11 @@ snapshots:
       '@vitest/snapshot': 5.0.3
       '@vitest/spy': 5.0.3
       '@vitest/utils': 5.0.3
-      oxfmt: 0.72.0(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3))
-      oxlint: 1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3))
+      oxfmt: 0.72.0(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3))
+      oxlint: 1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.64.1)(typescript@5.9.3)(yaml@2.8.3))
       oxlint-tsgolint: 7.0.2003
       vite: '@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3)'
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
+      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
     optionalDependencies:
       '@voidzero-dev/vite-plus-darwin-arm64': 1.1.0
       '@voidzero-dev/vite-plus-darwin-x64': 1.1.0
@@ -9283,67 +9227,7 @@ snapshots:
       '@voidzero-dev/vite-plus-linux-x64-musl': 1.1.0
       '@voidzero-dev/vite-plus-win32-arm64-msvc': 1.1.0
       '@voidzero-dev/vite-plus-win32-x64-msvc': 1.1.0
-      playwright: 1.61.1
-    transitivePeerDependencies:
-      - '@arethetypeswrong/core'
-      - '@edge-runtime/vm'
-      - '@opentelemetry/api'
-      - '@types/node'
-      - '@typescript/native-preview'
-      - '@vitejs/devtools'
-      - '@vitest/coverage-istanbul'
-      - '@vitest/coverage-v8'
-      - '@vitest/ui'
-      - '@volar/typescript'
-      - '@vue/language-core'
-      - bufferutil
-      - esbuild
-      - happy-dom
-      - jiti
-      - jsdom
-      - less
-      - msw
-      - publint
-      - sass
-      - sass-embedded
-      - stylus
-      - sugarss
-      - svelte
-      - terser
-      - tsx
-      - typescript
-      - unplugin-unused
-      - unrun
-      - utf-8-validate
-      - vue-tsc
-      - yaml
-
-  vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3):
-    dependencies:
-      '@oxc-project/types': 0.153.0
-      '@oxlint/plugins': 1.79.0
-      '@vitest/browser': 5.0.3(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(vitest@5.0.3)
-      '@vitest/browser-preview': 5.0.3(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(vitest@5.0.3)
-      '@vitest/mocker': 5.0.3(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))
-      '@vitest/pretty-format': 5.0.3
-      '@vitest/snapshot': 5.0.3
-      '@vitest/spy': 5.0.3
-      '@vitest/utils': 5.0.3
-      oxfmt: 0.72.0(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3))
-      oxlint: 1.87.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3))
-      oxlint-tsgolint: 7.0.2003
-      vite: '@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3)'
-      vitest: 5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1)
-    optionalDependencies:
-      '@voidzero-dev/vite-plus-darwin-arm64': 1.1.0
-      '@voidzero-dev/vite-plus-darwin-x64': 1.1.0
-      '@voidzero-dev/vite-plus-linux-arm64-gnu': 1.1.0
-      '@voidzero-dev/vite-plus-linux-arm64-musl': 1.1.0
-      '@voidzero-dev/vite-plus-linux-x64-gnu': 1.1.0
-      '@voidzero-dev/vite-plus-linux-x64-musl': 1.1.0
-      '@voidzero-dev/vite-plus-win32-arm64-msvc': 1.1.0
-      '@voidzero-dev/vite-plus-win32-x64-msvc': 1.1.0
-      playwright: 1.61.1
+      playwright: 1.64.1
     transitivePeerDependencies:
       - '@arethetypeswrong/core'
       - '@edge-runtime/vm'
@@ -9394,7 +9278,7 @@ snapshots:
     optionalDependencies:
       vite: 8.3.4(@types/node@22.20.1)(yaml@2.8.3)
 
-  vitest@5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1):
+  vitest@5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))(happy-dom@21.0.1):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.0.3(@voidzero-dev/vite-plus-core@1.1.0(@types/node@22.20.1)(typescript@5.9.3)(yaml@2.8.3))
@@ -9417,31 +9301,6 @@ snapshots:
       happy-dom: 21.0.1
     transitivePeerDependencies:
       - msw
-
-  vitest@5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3(vitest@5.0.3))(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3)):
-    dependencies:
-      '@types/chai': 5.2.3
-      '@vitest/mocker': 5.0.3(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))
-      chai: 6.3.0
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 1.4.3
-      obug: 2.2.1
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 6.2.2
-      tinyexec: 1.3.1
-      tinyglobby: 0.2.17
-      vite: 8.3.4(@types/node@22.20.1)(yaml@2.8.3)
-      why-is-node-running: 3.2.1
-    optionalDependencies:
-      '@types/node': 22.20.1
-      '@vitest/browser-preview': 5.0.3(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3))(vitest@5.0.3)
-      '@vitest/ui': 5.0.3(vitest@5.0.3)
-      happy-dom: 21.0.1
-    transitivePeerDependencies:
-      - msw
-    optional: true
 
   vitest@5.0.3(@types/node@22.20.1)(@vitest/browser-preview@5.0.3)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(vite@8.3.4(@types/node@22.20.1)(yaml@2.8.3)):
     dependencies:
