@@ -147,7 +147,7 @@ export function addMissingConfigValues(configPath) {
             if (process.env[oldEnvKey] && !process.env[newEnvKey]) {
                 const oldValue = process.env[oldEnvKey];
                 const newValue = migrate(stringToBool(oldValue));
-                process.env[newEnvKey] = newValue;
+                process.env[newEnvKey] = String(newValue);
                 delete process.env[oldEnvKey];
                 console.warn(color.yellow(`Warning: Using a deprecated environment variable: ${oldEnvKey}. Please use ${newEnvKey} instead.`));
                 console.log(`Redirecting ${color.blue(oldEnvKey)}=${oldValue} -> ${color.blue(newEnvKey)}=${newValue}`);
