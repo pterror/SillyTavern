@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { mock, spyOn } from 'bun:test';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
+import { mockOutgoing } from '../../tests/util/outgoing-mock.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,8 +15,7 @@ const downloadRequests = [];
 /** @type {Map<string, Buffer>} */
 const downloadBodies = new Map();
 {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = /** @type {typeof fetch} */ (async (url, opts) => {
+    await mockOutgoing(async (url, opts, realFetch) => {
         if (String(url).startsWith('https://github.com/SillyTavern/SillyTavern-Tokenizers/')) {
             downloadRequests.push(String(url));
             const body = downloadBodies.get(String(url));

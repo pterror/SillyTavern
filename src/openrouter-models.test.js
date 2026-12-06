@@ -5,6 +5,7 @@ import { spyOn } from 'bun:test';
 
 import express from 'express';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { mockOutgoing } from '../tests/util/outgoing-mock.js';
 
 
 const MODELS_URL = 'https://openrouter.ai/api/v1/models';
@@ -20,8 +21,7 @@ const LISTED = [
 const requests = [];
 /** @type {() => Response} */
 let respond = () => new Response('not found', { status: 404, statusText: 'Not Found' });
-const realFetch = globalThis.fetch;
-globalThis.fetch = /** @type {typeof fetch} */ (async (url, options) => {
+await mockOutgoing(async (url, options, realFetch) => {
     if (String(url).startsWith('http://127.0.0.1:')) return realFetch(url, options);
     requests.push(String(url));
     if (String(url) !== MODELS_URL) {

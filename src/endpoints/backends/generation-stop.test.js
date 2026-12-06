@@ -93,7 +93,7 @@ async function startPacedBackend({ count = 30, delayMs = 60, format, finalJson =
             if (route === '/tokenize') return json({ tokens: String(JSON.parse(body || '{}').content ?? '').split(/(?=\s)/).filter(Boolean).map((_, i) => i) });
             if (route.endsWith('/models')) return json({ data: [] });
             state.started = true;
-            res.on('close', () => {
+            req.socket.on('close', () => {
                 if (!state.finished) {
                     state.closedEarly = true;
                     state.closedAt = Date.now();

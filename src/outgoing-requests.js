@@ -2,7 +2,8 @@ import dns from 'node:dns';
 import net from 'node:net';
 
 import ipMatch from 'ip-matching';
-import { Agent, EnvHttpProxyAgent, buildConnector, setGlobalDispatcher } from 'undici';
+// Bun serves its own module for a bare 'undici', whose dispatchers do nothing.
+import { Agent, EnvHttpProxyAgent, buildConnector, setGlobalDispatcher } from 'undici/index.js';
 
 import { color, isValidUrl } from './util.js';
 import { filterValidIpPatterns } from './express-common.js';
@@ -97,7 +98,7 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
 }
 
 /**
- * Sets the dispatcher every outgoing request made with fetch() goes through: no time limit on a reply (a long
+ * Sets the dispatcher every outgoing request (`fetchOutgoing`) goes through: no time limit on a reply (a long
  * generation sends nothing until it's done), keep-alive as configured, the private request filter on direct
  * connections and the request proxy for everything it doesn't bypass.
  * @param {object} settings

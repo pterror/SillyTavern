@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spyOn } from 'bun:test';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { mockOutgoing } from '../tests/util/outgoing-mock.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -18,7 +19,7 @@ const userRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-sources-us
 const requests = [];
 /** @type {Map<string, () => Response>} */
 const responses = new Map();
-globalThis.fetch = /** @type {typeof fetch} */ (async (url, opts) => {
+await mockOutgoing(async (url, opts, realFetch) => {
     requests.push({ url: String(url), authorization: opts?.headers?.Authorization });
     const respond = responses.get(String(url));
     return respond ? respond() : new Response('not found', { status: 404, statusText: 'Not Found' });

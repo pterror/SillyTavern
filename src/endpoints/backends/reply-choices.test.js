@@ -11,14 +11,14 @@ import '../../fetch-patch.js';
 import { write as writeCard } from '../../character-card-parser.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
+import { mockOutgoing } from '../../../tests/util/outgoing-mock.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** @type {Map<string, string>} where a fixed server's requests go instead, by its origin */
 const redirected = new Map();
 {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = /** @type {typeof fetch} */ (async (url, opts) => {
+    await mockOutgoing(async (url, opts, realFetch) => {
         const target = new URL(String(url));
         const to = redirected.get(target.origin);
         return to ? realFetch(new URL(target.pathname + target.search, to), opts) : realFetch(url, opts);

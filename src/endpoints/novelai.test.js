@@ -10,14 +10,14 @@ import { write as writeCard } from '../character-card-parser.js';
 import { streamAsSetting } from '../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
+import { mockOutgoing } from '../../tests/util/outgoing-mock.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** @type {string|null} */
 let novelFakeBackendUrl = null;
 {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = /** @type {typeof fetch} */ (async (url, opts) => {
+    await mockOutgoing(async (url, opts, realFetch) => {
         const target = new URL(url);
         if (novelFakeBackendUrl && (target.origin === 'https://api.novelai.net' || target.origin === 'https://text.novelai.net')) {
             return realFetch(new URL(target.pathname + target.search, novelFakeBackendUrl), opts);
@@ -709,14 +709,13 @@ async function run() {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ output: 'Soon.' }));
         });
-        const realFetch = globalThis.fetch;
         let rejected = 0;
-        globalThis.fetch = /** @type {typeof fetch} */ (async (url, ...rest) => {
+        const restoreOutgoing = await mockOutgoing(async (url, init, realFetch) => {
             if (String(url).endsWith('/ai/generate')) {
                 rejected++;
-                throw new TypeError('fetch failed', { cause: new Error('refused before sending') });
+                throw new Error('refused before sending');
             }
-            return realFetch(url, ...rest);
+            return realFetch(url, init);
         });
         try {
             const rowsBefore = await storedRowsUnder(identity);
@@ -727,7 +726,7 @@ async function run() {
             await new Promise(resolve => setTimeout(resolve, 200));
             assert.equal(await storedRowsUnder(identity), rowsBefore, 'nothing stored');
         } finally {
-            globalThis.fetch = realFetch;
+            restoreOutgoing();
             backend.server.close();
             pointNovelBackendAt(null);
             writeAllSettings(directories, buildSettingsFixture());

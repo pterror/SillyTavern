@@ -10,14 +10,14 @@ import { write as writeCard } from '../character-card-parser.js';
 import { streamAsSetting } from '../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
+import { mockOutgoing } from '../../tests/util/outgoing-mock.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** @type {string|null} */
 let hordeFakeBackendUrl = null;
 {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = /** @type {typeof fetch} */ (async (url, opts) => {
+    await mockOutgoing(async (url, opts, realFetch) => {
         const target = new URL(url);
         if (hordeFakeBackendUrl && target.origin === 'https://aihorde.net') {
             return realFetch(new URL(target.pathname + target.search, hordeFakeBackendUrl), opts);

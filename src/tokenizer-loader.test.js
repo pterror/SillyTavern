@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mock, spyOn } from 'bun:test';
+import { spyOn } from 'bun:test';
 
 import { setConfigFilePath } from './util.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
