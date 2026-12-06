@@ -1392,7 +1392,7 @@ async function run() {
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, coalesceBranch);
             const leaf = branch.messages[branch.messages.length - 1];
-            return leaf.mes === textChunks.join('').trim() ? branch : null;
+            return leaf.mes === textChunks.join('') ? branch : null;
         });
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].node_id, decoded.assistantNodeId);
     }

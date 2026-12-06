@@ -223,7 +223,7 @@ async function stopMidStreamCase({ label, router, settings, format, avatar }) {
         take(decoder.flush());
 
         assert.ok(stop.reply?.mes && stop.reply?.node_id, `${label}: the stop answers with the stored text and node`);
-        assert.equal(text.trim(), stop.reply.mes, `${label}: the page's stream ends with exactly the stored text`);
+        assert.equal(text, stop.reply.mes, `${label}: the page's stream ends with exactly the stored text`);
         assert.equal(nodeId, stop.reply.node_id, `${label}: the stream's last frame names the same node`);
         const after = await sessionMessages(avatar, branch);
         const last = after[after.length - 1];
@@ -299,7 +299,7 @@ async function run() {
                 const b = await sessionMessages(avatar, branch);
                 return b.length === branch.messages.length + 2 ? b : null;
             });
-            assert.equal(after[after.length - 1].mes, full.trim(), 'the whole reply is stored (cleaned up: trimmed) after a disconnect');
+            assert.equal(after[after.length - 1].mes, full, 'the whole reply is stored as generated after a disconnect');
         } finally {
             backend.server.close();
             await closeApp(server);
