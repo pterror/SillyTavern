@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { mock, spyOn } from 'bun:test';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
@@ -9,7 +9,6 @@ import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const canMockModelMap = typeof mock.module === 'function';
 /** @type {string[]} */
 const downloadRequests = [];
 /** @type {Map<string, Buffer>} */
@@ -32,15 +31,13 @@ const downloadBodies = new Map();
 const testModels = {
     'test-several-files': { byBackend: { vendorApis: { mistralai: { source: 'nemo-tekken' } } } },
 };
-if (canMockModelMap) {
-    const modelMapUrl = pathToFileURL(path.join(__dirname, '..', 'tokenizer-model-map.js')).href;
-    const realModelMap = await import(modelMapUrl);
-    mock.module(modelMapUrl, {
-        namedExports: {
-            ...realModelMap,
-            lookupModelTokenizer: (api, name) => testModels[name] ?? realModelMap.lookupModelTokenizer(api, name),
-        },
-    });
+{
+    // A copy taken before mocking: mock.module rebinds the real module's own exports to the mock's.
+    const realModelMap = { ...await import('../tokenizer-model-map.js') };
+    mock.module('../tokenizer-model-map.js', () => ({
+        ...realModelMap,
+        lookupModelTokenizer: (api, name) => testModels[name] ?? realModelMap.lookupModelTokenizer(api, name),
+    }));
 }
 
 const { computeLogitBias, computeTextgenLogitBias, countChatCompletionMessages, router, encodeTextByLocalTokenizerType, guesstimate } = await import('./tokenizers.js');
@@ -224,29 +221,27 @@ await testCase('encodeTextByLocalTokenizerType: \'\' still encodes to []', async
     assert.deepEqual(await encodeTextByLocalTokenizerType('llama', ''), []);
 });
 
-if (canMockModelMap) {
-    await testCase('/current/*: a several-files model on Mistral\'s API gets the tekken file', async () => {
-        const { TOKENIZER_SOURCES, getCacheFileName } = await import('../tokenizer-sources.js');
-        const tekken = TOKENIZER_SOURCES.find(entry => entry.id === 'nemo-tekken');
-        fs.writeFileSync(path.join(dataRoot, '_cache', getCacheFileName(tekken)), JSON.stringify({
-            config: { pattern: String.raw`\s+|\S+`, default_vocab_size: 266, default_num_special_tokens: 10 },
-            vocab: Array.from({ length: 256 }, (_, rank) => ({ rank, token_bytes: Buffer.from([rank]).toString('base64') })),
-        }));
-        const tekkenIds = (value) => Array.from(Buffer.from(value, 'utf8'), byte => byte + 10);
-        const state = { api: 'openai', source: 'mistralai', model: 'test-several-files', tokenizerSetting: tokenizers.BEST_MATCH };
+await testCase('/current/*: a several-files model on Mistral\'s API gets the tekken file', async () => {
+    const { TOKENIZER_SOURCES, getCacheFileName } = await import('../tokenizer-sources.js');
+    const tekken = TOKENIZER_SOURCES.find(entry => entry.id === 'nemo-tekken');
+    fs.writeFileSync(path.join(dataRoot, '_cache', getCacheFileName(tekken)), JSON.stringify({
+        config: { pattern: String.raw`\s+|\S+`, default_vocab_size: 266, default_num_special_tokens: 10 },
+        vocab: Array.from({ length: 256 }, (_, rank) => ({ rank, token_bytes: Buffer.from([rank]).toString('base64') })),
+    }));
+    const tekkenIds = (value) => Array.from(Buffer.from(value, 'utf8'), byte => byte + 10);
+    const state = { api: 'openai', source: 'mistralai', model: 'test-several-files', tokenizerSetting: tokenizers.BEST_MATCH };
 
-        const post = async (route, body) => {
-            const response = await fetch(`${baseUrl}/current/${route}`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: JSON.stringify({ state, ...body }),
-            });
-            assert.equal(response.status, 200, route);
-            return response.json();
-        };
-        assert.equal((await post('count', { messages })).count, tekkenIds(`user\n\n${text}`).length, 'count');
-        assert.deepEqual((await post('encode', { texts: [text] })).ids, [tekkenIds(text)], 'encode');
-        assert.equal((await post('decode', { ids: tekkenIds(text) })).text, text, 'decode');
-    });
-}
+    const post = async (route, body) => {
+        const response = await fetch(`${baseUrl}/current/${route}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: JSON.stringify({ state, ...body }),
+        });
+        assert.equal(response.status, 200, route);
+        return response.json();
+    };
+    assert.equal((await post('count', { messages })).count, tekkenIds(`user\n\n${text}`).length, 'count');
+    assert.deepEqual((await post('encode', { texts: [text] })).ids, [tekkenIds(text)], 'encode');
+    assert.equal((await post('decode', { ids: tekkenIds(text) })).text, text, 'decode');
+});
 
 {
     await testCase('qwen2 download failure: no llama3.json load, a throw, and no new request for 60 s', async () => {

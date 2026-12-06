@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
 import { groupContentFingerprint } from '../public/scripts/hash-utils.js';
 import { installBrowserStorage } from './util/browser-storage.js';
 
@@ -30,19 +30,19 @@ function createFakeLocalforageInstance({ name }) {
     };
 }
 
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     localforage: { createInstance: createFakeLocalforageInstance },
 }));
-jest.unstable_mockModule('../public/scripts/user.js', () => ({
+mock.module('../public/scripts/user.js', () => ({
     getCurrentUserHandle: () => USER_HANDLE,
 }));
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     unshallowCharacter: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
+mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
-jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
+mock.module('../public/scripts/character-store.js', () => ({
     charactersStore: { get: () => undefined, has: () => false, onChange: () => () => {} },
 }));
 

@@ -1,8 +1,8 @@
-import { describe, test, expect, jest, beforeEach } from 'bun:test';
+import { describe, test, expect, jest, beforeEach, mock } from 'bun:test';
 
 const KEY = 'tokenizer-a';
 
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     getCurrentCharacter: jest.fn(() => null),
     isStoredNodeId: (/** @type {unknown} */ id) => typeof id === 'string' && id.startsWith('n'),
     isProvisionalNodeId: () => false,
@@ -22,19 +22,19 @@ jest.unstable_mockModule('../public/script.js', () => ({
     chatElement: { children: () => ({ filter: () => ({ length: 1 }) }) },
     reloadCurrentChat: jest.fn(async () => {}),
 }));
-jest.unstable_mockModule('../public/scripts/events.js', () => ({ eventSource: { on: jest.fn(), emit: jest.fn(async () => {}) }, event_types: {} }));
-jest.unstable_mockModule('../public/scripts/first-message-view.js', () => ({ firstMessageView: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({ getMessageTimeStamp: () => '' }));
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ selected_group: null }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (/** @type {TemplateStringsArray} */ s) => s.join('') }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({ uuidv4: () => 'uuid' }));
-jest.unstable_mockModule('../public/scripts/stored-report.js', () => ({ setStoredAdopter: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/edit-drops.js', () => ({ askToDrop: jest.fn(), confirmOf: jest.fn(), hasDrops: () => false, warnDropped: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/itemized-prompts.js', () => ({ ITEMIZED_PROMPT_FLAG: 'itemized' }));
-jest.unstable_mockModule('../public/scripts/chat-box.js', () => ({ arriveChatBox: jest.fn(), chatBoxFollowCut: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/chat-links.js', () => ({ takeChatLinks: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/macro-values.js', () => ({ takeMacroValues: jest.fn() }));
+mock.module('../public/scripts/events.js', () => ({ eventSource: { on: jest.fn(), emit: jest.fn(async () => {}) }, event_types: {} }));
+mock.module('../public/scripts/first-message-view.js', () => ({ firstMessageView: jest.fn() }));
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
+mock.module('../public/scripts/RossAscends-mods.js', () => ({ getMessageTimeStamp: () => '' }));
+mock.module('../public/scripts/group-chats.js', () => ({ selected_group: null }));
+mock.module('../public/scripts/i18n.js', () => ({ t: (/** @type {TemplateStringsArray} */ s) => s.join('') }));
+mock.module('../public/scripts/utils.js', () => ({ uuidv4: () => 'uuid' }));
+mock.module('../public/scripts/stored-report.js', () => ({ setStoredAdopter: jest.fn() }));
+mock.module('../public/scripts/edit-drops.js', () => ({ askToDrop: jest.fn(), confirmOf: jest.fn(), hasDrops: () => false, warnDropped: jest.fn() }));
+mock.module('../public/scripts/itemized-prompts.js', () => ({ ITEMIZED_PROMPT_FLAG: 'itemized' }));
+mock.module('../public/scripts/chat-box.js', () => ({ arriveChatBox: jest.fn(), chatBoxFollowCut: jest.fn() }));
+mock.module('../public/scripts/chat-links.js', () => ({ takeChatLinks: jest.fn() }));
+mock.module('../public/scripts/macro-values.js', () => ({ takeMacroValues: jest.fn() }));
 
 const { chat } = await import('../public/scripts/chat-state.js');
 const { tokenCountTextHash } = await import('../public/scripts/token-count-text.js');

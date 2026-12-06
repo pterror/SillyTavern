@@ -1,11 +1,11 @@
-import { beforeAll, expect, jest, test } from 'bun:test';
+import { beforeAll, expect, jest, test, mock } from 'bun:test';
 
 /** @type {{ scope: () => any }[]} */
 const made = [];
 
-jest.unstable_mockModule('../public/scripts/drawer-stack.js', () => ({ drawerStackChanged: () => {} }));
-jest.unstable_mockModule('../public/scripts/image-lightbox.js', () => ({ handleLightboxImage: () => {} }));
-jest.unstable_mockModule('../public/scripts/macro-values.js', () => ({
+mock.module('../public/scripts/drawer-stack.js', () => ({ drawerStackChanged: () => {} }));
+mock.module('../public/scripts/image-lightbox.js', () => ({ handleLightboxImage: () => {} }));
+mock.module('../public/scripts/macro-values.js', () => ({
     MacroValues: class {
         /** @param {() => any} scope */
         constructor(scope) {
@@ -24,11 +24,11 @@ jest.unstable_mockModule('../public/scripts/macro-values.js', () => ({
     },
     fetchMacroValues: async () => ({ values: [], about: {} }),
 }));
-jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({ attachActions: () => () => {}, onceStarted: () => () => {}, newUi: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/message-text.js', () => ({ cardTextSetup: () => ({}), ownStyleScope: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/chat-text/editors.js', () => ({ loadChatEditor: () => new Promise(() => {}) }));
-jest.unstable_mockModule('../public/scripts/chat-text/surface.js', () => ({ editPosition: () => 0, showText: () => {}, stopText: () => {} }));
-jest.unstable_mockModule('../public/scripts/macro-pill.js', () => ({ withFilledAbout: (/** @type {any} */ person) => person }));
+mock.module('../public/scripts/new-ui-page.js', () => ({ attachActions: () => () => {}, onceStarted: () => () => {}, newUi: () => ({}) }));
+mock.module('../public/scripts/message-text.js', () => ({ cardTextSetup: () => ({}), ownStyleScope: () => ({}) }));
+mock.module('../public/scripts/chat-text/editors.js', () => ({ loadChatEditor: () => new Promise(() => {}) }));
+mock.module('../public/scripts/chat-text/surface.js', () => ({ editPosition: () => 0, showText: () => {}, stopText: () => {} }));
+mock.module('../public/scripts/macro-pill.js', () => ({ withFilledAbout: (/** @type {any} */ person) => person }));
 
 /** @type {typeof import('../public/scripts/text-box-editor.js')} */
 let textBoxes;

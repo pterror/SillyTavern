@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -21,23 +21,23 @@ function createFakeLocalforageInstance() {
 
 const powerUser = { fuzzy_search: false, sort_field: 'name', sort_order: 'asc', sort_rule: undefined };
 
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     localforage: { createInstance: createFakeLocalforageInstance },
 }));
-jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => USER_HANDLE }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
+mock.module('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => USER_HANDLE }));
+mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
-jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({ showHotswapFavs: noop, renderHotswap: noop }));
-jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
+mock.module('../public/scripts/RossAscends-mods.js', () => ({ showHotswapFavs: noop, renderHotswap: noop }));
+mock.module('../public/scripts/character-store.js', () => ({
     characters: [],
     charactersStore: { get: () => undefined, has: () => false, onChange: () => noop, reindex: noop, reset: noop },
     resolveCharacterRef: () => undefined,
     this_avatar: undefined,
 }));
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
-jest.unstable_mockModule('../public/scripts/drawer-stack.js', () => ({ bringChatForward: noop }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
+mock.module('../public/scripts/drawer-stack.js', () => ({ bringChatForward: noop }));
+mock.module('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
     sortEntitiesList: () => { throw new Error('the list is never sorted in the browser'); },
     fuzzySearchCharacters: () => { throw new Error('the list is never searched in the browser'); },
@@ -47,7 +47,7 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     fuzzySearchTags: () => [],
     showsAvatarFilenames: () => false,
 }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},
     PAGINATION_TEMPLATE: '',
@@ -56,7 +56,7 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     paginationDropdownChangeHandler: noop,
     includesIgnoreCaseAndAccents: (text, term) => String(text ?? '').toLowerCase().includes(String(term).toLowerCase()),
 }));
-jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+mock.module('../public/scripts/tags.js', () => ({
     characterTagFilterUi: () => ({}),
     registerFolderCaseHandlers: noop,
     tagQuerySortField: () => 'manual',
@@ -78,15 +78,15 @@ jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     cachedTagsForIds: () => [],
     isTagAssignedToKey: () => { throw new Error('the list never reads tag assignments in the browser'); },
 }));
-jest.unstable_mockModule('../public/scripts/random-sort.js', () => ({ getRandomSortSeed: () => 42, rerollRandomSortSeed: () => 43 }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
-jest.unstable_mockModule('../public/scripts/personas.js', () => ({ updatePersonaConnectionsAvatarList: noop }));
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({ Popup: { show: { text: async () => {} } } }));
-jest.unstable_mockModule('../public/scripts/templates.js', () => ({ renderTemplateAsync: async () => '' }));
-jest.unstable_mockModule('../public/scripts/util/AccountStorage.js', () => ({ accountStorage: {} }));
-jest.unstable_mockModule('../public/scripts/welcome-screen.js', () => ({ getPermanentAssistantAvatar: () => '' }));
-jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: {}, eventSource: { on: noop, emit: async () => {} } }));
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/scripts/random-sort.js', () => ({ getRandomSortSeed: () => 42, rerollRandomSortSeed: () => 43 }));
+mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
+mock.module('../public/scripts/personas.js', () => ({ updatePersonaConnectionsAvatarList: noop }));
+mock.module('../public/scripts/popup.js', () => ({ Popup: { show: { text: async () => {} } } }));
+mock.module('../public/scripts/templates.js', () => ({ renderTemplateAsync: async () => '' }));
+mock.module('../public/scripts/util/AccountStorage.js', () => ({ accountStorage: {} }));
+mock.module('../public/scripts/welcome-screen.js', () => ({ getPermanentAssistantAvatar: () => '' }));
+mock.module('../public/scripts/events.js', () => ({ event_types: {}, eventSource: { on: noop, emit: async () => {} } }));
+mock.module('../public/script.js', () => ({
     saveSettingsDebounced: noop,
     default_avatar: '',
     getCurrentCharacter: noop,

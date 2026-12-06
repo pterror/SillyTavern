@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import Handlebars from 'handlebars';
@@ -10,27 +10,27 @@ new Function('window', 'module', readFileSync(new URL('../public/lib/jquery-3.5.
 const view = jquery.exports;
 global.$ = view;
 
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     DiffMatchPatch: jest.fn(),
     DOMPurify: { sanitize: jest.fn() },
     localforage: { createInstance: jest.fn() },
 }));
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     getSelectionState: jest.fn(() => ({ type: 'none' })),
     messageIdOf: jest.fn(),
     reloadCurrentChat: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/node-identity.js', () => ({ isStoredNodeId: jest.fn(() => true) }));
-jest.unstable_mockModule('../public/scripts/chat-state.js', () => ({ chat: [] }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: jest.fn(() => ({})) }));
-jest.unstable_mockModule('../public/scripts/events.js', () => ({
+mock.module('../public/scripts/node-identity.js', () => ({ isStoredNodeId: jest.fn(() => true) }));
+mock.module('../public/scripts/chat-state.js', () => ({ chat: [] }));
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: jest.fn(() => ({})) }));
+mock.module('../public/scripts/events.js', () => ({
     event_types: {},
     eventSource: { emit: jest.fn(), on: jest.fn() },
 }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+mock.module('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => String.raw({ raw: strings }, ...values),
 }));
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({
+mock.module('../public/scripts/popup.js', () => ({
     POPUP_TYPE: {},
     Popup: class {
         /** @param {string} template */
@@ -49,20 +49,20 @@ jest.unstable_mockModule('../public/scripts/popup.js', () => ({
         async show() {}
     },
 }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     registerDebugFunction: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({ isMobile: jest.fn(() => false) }));
-jest.unstable_mockModule('../public/scripts/templates.js', () => ({
+mock.module('../public/scripts/RossAscends-mods.js', () => ({ isMobile: jest.fn(() => false) }));
+mock.module('../public/scripts/templates.js', () => ({
     renderTemplateAsync: jest.fn(async (templateId, data) => {
         const source = readFileSync(new URL(`../public/scripts/templates/${templateId}.html`, import.meta.url), 'utf8');
         return Handlebars.compile(source)(data);
     }),
 }));
-jest.unstable_mockModule('../public/scripts/tokenizers.js', () => ({
+mock.module('../public/scripts/tokenizers.js', () => ({
     getTokenizerState: jest.fn(() => ({ api: 'textgenerationwebui' })),
 }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({ copyText: jest.fn(), escapeHtml: jest.fn(s => s) }));
+mock.module('../public/scripts/utils.js', () => ({ copyText: jest.fn(), escapeHtml: jest.fn(s => s) }));
 
 /** @type {typeof import('../public/scripts/itemized-prompts.js').itemizedParams} */
 let itemizedParams;

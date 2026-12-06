@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, jest, test } from 'bun:test';
+import { beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 
 const tokenizerIds = {
     NONE: 0, GPT2: 1, OPENAI: 2, LLAMA: 3, NERD: 4, NERD2: 5, API_CURRENT: 6, MISTRAL: 7, YI: 8,
@@ -93,19 +93,19 @@ const store = {
     removeItem: jest.fn(async (key) => { storeItems.delete(key); }),
 };
 
-jest.unstable_mockModule('../public/lib.js', () => ({ localforage: { createInstance: () => store } }));
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/lib.js', () => ({ localforage: { createInstance: () => store } }));
+mock.module('../public/script.js', () => ({
     getCurrentCharacter: () => ({ chat: 'chat' }),
     getSelectionState: () => ({ type: 'character' }),
     nai_settings: { model_novel: 'kayra-v1' },
     online_status: 'no_connection',
 }));
-jest.unstable_mockModule('../public/scripts/generation-params.js', () => ({
+mock.module('../public/scripts/generation-params.js', () => ({
     main_api: settings.mainApi,
 }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({ currentChatOwner: () => null, takeMessageCounts: () => {} }));
-jest.unstable_mockModule('../public/scripts/events.js', () => ({
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
+mock.module('../public/scripts/chat-store.js', () => ({ currentChatOwner: () => null, takeMessageCounts: () => {} }));
+mock.module('../public/scripts/events.js', () => ({
     event_types: {
         CHAT_CHANGED: 'chat_id_changed', ONLINE_STATUS_CHANGED: 'online_status_changed',
         CHATCOMPLETION_SOURCE_CHANGED: 'chatcompletion_source_changed', CHATCOMPLETION_MODEL_CHANGED: 'chatcompletion_model_changed',
@@ -113,35 +113,35 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
     },
     eventSource: { on: (event, handler) => eventHandlers.set(event, [...(eventHandlers.get(event) ?? []), handler]) },
 }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     power_user: settings.power_user,
     registerDebugFunction: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/chat-completion-settings.js', () => ({
+mock.module('../public/scripts/chat-completion-settings.js', () => ({
     chat_completion_sources: { OPENAI: 'openai', NANOGPT: 'nanogpt', CUSTOM: 'custom' },
     getChatCompletionModel: () => settings.oai.nanogpt_model,
     model_list: [],
     oai_settings: settings.oai,
 }));
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ groupsStore: { get: () => undefined } }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/group-chats.js', () => ({ groupsStore: { get: () => undefined } }));
+mock.module('../public/scripts/utils.js', () => ({
     debounce: (fn) => fn,
     getStringHash: (str) => [...String(str)].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) | 0, 7),
 }));
-jest.unstable_mockModule('../public/scripts/kai-settings.js', () => ({ kai_flags: {}, kai_settings: { api_server: '' } }));
-jest.unstable_mockModule('../public/scripts/textgen-settings.js', () => ({
+mock.module('../public/scripts/kai-settings.js', () => ({ kai_flags: {}, kai_settings: { api_server: '' } }));
+mock.module('../public/scripts/textgen-settings.js', () => ({
     SERVER_INPUTS: { llamacpp: '#llamacpp_api_url_text' },
     textgen_types: { OOBA: 'ooba', TABBY: 'tabby', KOBOLDCPP: 'koboldcpp', LLAMACPP: 'llamacpp', VLLM: 'vllm', APHRODITE: 'aphrodite', OLLAMA: 'ollama', OPENROUTER: 'openrouter', DREAMGEN: 'dreamgen' },
     textgenerationwebui_settings: settings.textgen,
     getTextGenServer: (type) => settings.textgen.server_urls[type ?? settings.textgen.type] ?? '',
     getTextGenModel: (s) => (s ?? settings.textgen).type === 'llamacpp' ? ((s ?? settings.textgen).llamacpp_model || undefined) : undefined,
 }));
-jest.unstable_mockModule('../public/scripts/textgen-models.js', () => ({
+mock.module('../public/scripts/textgen-models.js', () => ({
     getCurrentDreamGenModelTokenizer: jest.fn(),
     getCurrentOpenRouterModelTokenizer: jest.fn(),
     openRouterModels: [],
 }));
-jest.unstable_mockModule('../public/scripts/horde.js', () => ({ horde_settings: { models: [] } }));
+mock.module('../public/scripts/horde.js', () => ({ horde_settings: { models: [] } }));
 
 /** @type {typeof import('../public/scripts/tokenizers.js')} */
 let tokenizersModule;

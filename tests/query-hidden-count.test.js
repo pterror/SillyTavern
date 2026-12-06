@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -18,18 +18,18 @@ function createFakeLocalforageInstance() {
     };
 }
 
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     localforage: { createInstance: createFakeLocalforageInstance },
 }));
-jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'query-hidden-count-test-user' }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
+mock.module('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'query-hidden-count-test-user' }));
+mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
-jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
+mock.module('../public/scripts/character-store.js', () => ({
     characters: [],
     charactersStore: { get: () => undefined, has: () => false, onChange: () => noop },
 }));
-jest.unstable_mockModule('../public/script.js', () => ({ unshallowCharacter: async () => {} }));
+mock.module('../public/script.js', () => ({ unshallowCharacter: async () => {} }));
 
 const realFetch = globalThis.fetch;
 

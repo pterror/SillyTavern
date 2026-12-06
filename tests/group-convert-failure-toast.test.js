@@ -1,4 +1,4 @@
-import { test, expect, jest, beforeEach, beforeAll } from 'bun:test';
+import { test, expect, jest, beforeEach, beforeAll, mock } from 'bun:test';
 
 global.toastr = { warning: jest.fn(), error: jest.fn(), info: jest.fn(), success: jest.fn() };
 
@@ -44,7 +44,7 @@ function setChatMetadata(metadata) {
     Object.assign(chatState.chat_metadata, metadata);
 }
 
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     getCurrentCharacter: getCurrentCharacterMock,
     getSelectionState: jest.fn(() => ({ type: 'character' })),
     saveChat: saveChatMock,
@@ -75,23 +75,23 @@ jest.unstable_mockModule('../public/script.js', () => ({
     updateMessageBookmarkButton: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
+mock.module('../public/scripts/chat-store.js', () => ({
     siblingsOf: jest.fn(() => ({ index: 0, count: 2 })),
 }));
 
-jest.unstable_mockModule('../public/scripts/node-navigation.js', () => ({
+mock.module('../public/scripts/node-navigation.js', () => ({
     siblingNodeIdAt: jest.fn(async () => null),
 }));
 
-jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({
+mock.module('../public/scripts/RossAscends-mods.js', () => ({
     humanizedDateTime: jest.fn(() => '2026-01-01'),
 }));
 
-jest.unstable_mockModule('../public/scripts/character-list.js', () => ({
+mock.module('../public/scripts/character-list.js', () => ({
     getCharacters: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
+mock.module('../public/scripts/group-chats.js', () => ({
     DEFAULT_AUTO_MODE_DELAY: 5,
     group_activation_strategy: {},
     group_generation_mode: {},
@@ -103,35 +103,35 @@ jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
     selected_group: null,
 }));
 
-jest.unstable_mockModule('../public/scripts/action-loader.js', () => ({
+mock.module('../public/scripts/action-loader.js', () => ({
     loader: {
         show: jest.fn(() => ({ hide: jest.fn(async () => {}) })),
         ToastMode: { STATIC: 'static' },
     },
 }));
 
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({
+mock.module('../public/scripts/popup.js', () => ({
     Popup: { show: { input: jest.fn(), text: jest.fn(), confirm: jest.fn(async () => true) } },
 }));
 
-jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+mock.module('../public/scripts/tags.js', () => ({
     characterTagIds: () => [],
     saveGroupDraftTags: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/templates.js', () => ({
+mock.module('../public/scripts/templates.js', () => ({
     renderTemplateAsync: jest.fn(async () => ''),
 }));
 
-jest.unstable_mockModule('../public/scripts/request-compression.js', () => ({
+mock.module('../public/scripts/request-compression.js', () => ({
     compressRequest: jest.fn(async req => req),
 }));
 
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+mock.module('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), ''),
 }));
 
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/utils.js', () => ({
     getUniqueName: (baseName, exists, { nameBuilder = null, maxTries = 1000, startIndex = 0 } = {}) => {
         const build = nameBuilder ?? ((name, i) => (i === 0 ? name : `${name} (${i})`));
         for (let i = startIndex; i < maxTries + startIndex; i++) {

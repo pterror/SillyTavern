@@ -1,6 +1,6 @@
-import { describe, test, expect, jest, beforeAll } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, mock } from 'bun:test';
 
-jest.unstable_mockModule('../src/util.js', () => ({
+mock.module('../src/util.js', () => ({
     getConfigValue: jest.fn((_key, defaultValue) => defaultValue),
     tryParse: (str) => { try { return JSON.parse(str); } catch { return undefined; } },
 }));

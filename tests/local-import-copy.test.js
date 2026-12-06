@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import path from 'node:path';
@@ -10,11 +10,11 @@ let localImportCopy;
 const getConfigValueMock = jest.fn((_key, defaultValue) => defaultValue);
 const reflinkFileMock = jest.fn();
 
-jest.unstable_mockModule('../src/util.js', () => ({
+mock.module('../src/util.js', () => ({
     getConfigValue: getConfigValueMock,
 }));
 
-jest.unstable_mockModule('@reflink/reflink', () => ({
+mock.module('@reflink/reflink', () => ({
     reflinkFile: reflinkFileMock,
 }));
 

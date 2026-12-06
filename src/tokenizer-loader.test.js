@@ -50,7 +50,7 @@ async function testCase(name, fn) {
  * @param {string} code
  */
 function runChild(code) {
-    return spawnSync(process.execPath, ['--experimental-test-module-mocks', '--no-warnings', '--input-type=module', '-e', code], { cwd: root, encoding: 'utf8' });
+    return spawnSync(process.execPath, ['-e', code], { cwd: root, encoding: 'utf8' });
 }
 
 await testCase('past the budget, the least recently used tokenizer is unloaded', async () => {
@@ -166,8 +166,8 @@ await testCase('without the setting, the budget is 256mb', async () => {
         fs.truncateSync(path.join(childDir, name), size);
     }
     const child = runChild(`
-        import { mock } from 'node:test';
-        mock.module('tokenizers', { namedExports: { Tokenizer: { fromFile: file => ({ file }) } } });
+        import { mock } from 'bun:test';
+        mock.module('tokenizers', () => ({ Tokenizer: { fromFile: file => ({ file }) } }));
         const { setConfigFilePath } = await import('./src/util.js');
         setConfigFilePath(${JSON.stringify(path.join(childDir, 'config.yaml'))});
         const { loadTokenizerFile } = await import('./src/tokenizer-loader.js');
@@ -189,8 +189,8 @@ await testCase('without the setting, the budget is 256mb', async () => {
 await testCase('a failing import(\'tokenizers\') fails the hf-json load, and the count goes to the failure path', async () => {
     const child = runChild(`
         import assert from 'node:assert/strict';
-        import { mock } from 'node:test';
-        mock.module('tokenizers', { namedExports: { get Tokenizer() { throw new Error('Failed to load native binding (mocked)'); } } });
+        import { mock } from 'bun:test';
+        mock.module('tokenizers', () => { throw new Error('Failed to load native binding (mocked)'); });
         const { setConfigFilePath } = await import('./src/util.js');
         setConfigFilePath(${JSON.stringify(configPath)});
         globalThis.DATA_ROOT = ${JSON.stringify(tempDir)};

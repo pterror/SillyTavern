@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeEach, afterEach, mock } from 'bun:test';
 import { installBrowserStorage } from './util/browser-storage.js';
 
 /** @type {Map<string, Map<string, any>>} */
@@ -23,8 +23,8 @@ function createFakeLocalforageInstance({ name }) {
     };
 }
 
-jest.unstable_mockModule('../public/lib.js', () => ({ localforage: { createInstance: createFakeLocalforageInstance } }));
-jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'row-cache-test-user' }));
+mock.module('../public/lib.js', () => ({ localforage: { createInstance: createFakeLocalforageInstance } }));
+mock.module('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'row-cache-test-user' }));
 
 /** @type {typeof import('../public/scripts/character-cache.js')} */
 let cache;

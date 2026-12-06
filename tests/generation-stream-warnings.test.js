@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 
 const warnings = [{ kind: 'dropped', key: 'k', message: 'Dropped: a', entries: ['a'] }];
 const summary = { itemization: { total: 42, tokenizer: null }, prompt_manager: { parts: [], overridden: [] } };
@@ -10,20 +10,20 @@ const frames = [
 
 const showTokenizerWarnings = jest.fn();
 const emit = jest.fn();
-jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: { GENERATION_PROMPT: 'generation_prompt' }, eventSource: { emit } }));
+mock.module('../public/scripts/events.js', () => ({ event_types: { GENERATION_PROMPT: 'generation_prompt' }, eventSource: { emit } }));
 
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: jest.fn(() => ({})) }));
-jest.unstable_mockModule('../public/scripts/generation-stop.js', () => ({
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: jest.fn(() => ({})) }));
+mock.module('../public/scripts/generation-stop.js', () => ({
     beginServerGeneration: jest.fn(() => 'id'),
     endServerGeneration: jest.fn(),
     streamServerGeneration: jest.fn(),
     takeStopResult: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/stored-report.js', () => ({ reportStored: jest.fn(), reportStoredHeader: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/templates.js', () => ({ renderTemplateAsync: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({ Popup: { show: { text: jest.fn() } } }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (s) => String(s) }));
-jest.unstable_mockModule('../public/scripts/llamacpp-compact-stream.js', () => ({
+mock.module('../public/scripts/stored-report.js', () => ({ reportStored: jest.fn(), reportStoredHeader: jest.fn() }));
+mock.module('../public/scripts/templates.js', () => ({ renderTemplateAsync: jest.fn() }));
+mock.module('../public/scripts/popup.js', () => ({ Popup: { show: { text: jest.fn() } } }));
+mock.module('../public/scripts/i18n.js', () => ({ t: (s) => String(s) }));
+mock.module('../public/scripts/llamacpp-compact-stream.js', () => ({
     CompactStreamDecoder: class {
         push() { return frames; }
         flush() { return []; }
@@ -37,7 +37,7 @@ jest.unstable_mockModule('../public/scripts/llamacpp-compact-stream.js', () => (
         }
     },
 }));
-jest.unstable_mockModule('../public/scripts/tokenizer-notices.js', () => ({ showTokenizerWarnings }));
+mock.module('../public/scripts/tokenizer-notices.js', () => ({ showTokenizerWarnings }));
 
 let sendGeneration;
 

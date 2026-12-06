@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach } from 'bun:test';
+import { describe, test, expect, jest, beforeEach, mock } from 'bun:test';
 import {
     groupDigestFavHash, groupDigestTagIdsHash, groupDigestContentHash, shallowCharacterData,
 } from '../public/scripts/hash-utils.js';
@@ -238,18 +238,18 @@ function fetchedUrls() {
     return global.fetch.mock.calls.map(([url]) => url);
 }
 
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
+mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: getRequestHeadersMock,
 }));
-jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
+mock.module('../public/scripts/character-store.js', () => ({
     charactersStore: { get: () => undefined, has: () => false, onChange: () => () => {} },
 }));
-jest.unstable_mockModule('../public/lib.js', () => ({ localforage: { createInstance: createFakeLocalforageInstance } }));
-jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'tester' }));
+mock.module('../public/lib.js', () => ({ localforage: { createInstance: createFakeLocalforageInstance } }));
+mock.module('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'tester' }));
 /** @type {Map<string, any>} */
 const stored = new Map();
 let keepPages = false;
-jest.unstable_mockModule('../public/scripts/query-result-cache.js', () => ({
+mock.module('../public/scripts/query-result-cache.js', () => ({
     setQueryCacheUser: () => {},
     readQueryCache: async key => (keepPages && stored.get(key)?.hashRows ? structuredClone(stored.get(key)) : null),
     writeQueryCache: async (key, entry) => { stored.set(key, structuredClone(entry)); },

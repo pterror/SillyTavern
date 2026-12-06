@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'node:buffer';
@@ -6,7 +6,7 @@ import { testTmpdir } from './util/temp-run-root.js';
 
 const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-stored-bytes-server-'));
 
-jest.unstable_mockModule('../src/server-directory.js', () => ({
+mock.module('../src/server-directory.js', () => ({
     serverDirectory: fixtureRoot,
 }));
 

@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, beforeAll } from 'bun:test';
+import { describe, test, expect, jest, beforeEach, beforeAll, mock } from 'bun:test';
 
 global.toastr = { warning: jest.fn(), error: jest.fn() };
 
@@ -16,75 +16,75 @@ const charactersStoreMock = {
     onChange: () => () => {},
 };
 
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     moment: jest.fn(),
     DOMPurify: {},
     Readability: class {},
     isProbablyReaderable: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     animation_duration: 0,
     getCurrentCharacter: getCurrentCharacterMock,
     processDroppedFiles: jest.fn(),
     user_avatar: '',
 }));
 
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
+mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
+mock.module('../public/scripts/character-store.js', () => ({
     characters,
     exposedCharacters: characters,
     charactersStore: charactersStoreMock,
     resolveCharacterRef: jest.fn(() => undefined),
 }));
 
-jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({
+mock.module('../public/scripts/RossAscends-mods.js', () => ({
     isMobile: jest.fn(() => false),
 }));
 
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     collapseNewlines: jest.fn(x => x),
     power_user: {},
     personaStore: { get: jest.fn(), has: jest.fn(), onChange: jest.fn(() => () => {}) },
 }));
 
-jest.unstable_mockModule('../public/scripts/constants.js', () => ({
+mock.module('../public/scripts/constants.js', () => ({
     debounce_timeout: { quick: 100 },
 }));
 
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({
+mock.module('../public/scripts/popup.js', () => ({
     Popup: class {},
     POPUP_RESULT: {},
     POPUP_TYPE: {},
 }));
 
-jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+mock.module('../public/scripts/tags.js', () => ({
     getTagsList: getTagsListMock,
 }));
 
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
+mock.module('../public/scripts/group-chats.js', () => ({
     groupsStore: { get: jest.fn(), has: jest.fn(), onChange: jest.fn(() => () => {}) },
     selected_group: null,
 }));
 
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+mock.module('../public/scripts/i18n.js', () => ({
     getCurrentLocale: jest.fn(() => 'en'),
     t: (strings, ...values) => strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), ''),
 }));
 
-jest.unstable_mockModule('../public/scripts/world-links.js', () => ({
+mock.module('../public/scripts/world-links.js', () => ({
     importWorld: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/hash-utils.js', () => ({
+mock.module('../public/scripts/hash-utils.js', () => ({
     getStringHash: jest.fn(),
 }));
 
 const repositoryFullMock = jest.fn(async (id) => ({ avatar: id, name: `name of ${id}` }));
-jest.unstable_mockModule('../public/scripts/character-repository.js', () => ({
+mock.module('../public/scripts/character-repository.js', () => ({
     characterRepository: { full: repositoryFullMock },
 }));
 

@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -6,7 +6,7 @@ import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {(() => void) | null} */
 let capturedOnOverflow = null;
-jest.unstable_mockModule('../src/watch-overflow.js', () => ({
+mock.module('../src/watch-overflow.js', () => ({
     attachLinuxDirectoryWatch: jest.fn((_dir, { onOverflow }) => {
         capturedOnOverflow = onOverflow;
         return Promise.resolve(null);

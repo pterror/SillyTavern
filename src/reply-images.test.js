@@ -3,14 +3,12 @@ import assert from 'node:assert/strict';
 
 /** @type {object[]} */
 const saved = [];
-mock.module('./endpoints/images.js', {
-    namedExports: {
-        saveUserImageFile: async (/** @type {any} */ directories, /** @type {any} */ lib, /** @type {any} */ image) => {
-            saved.push({ directories, lib, image });
-            return { path: `user/images/${image.subFolder}/${image.filename}.${image.format}`, metadata: null };
-        },
+mock.module('./endpoints/images.js', () => ({
+    saveUserImageFile: async (/** @type {any} */ directories, /** @type {any} */ lib, /** @type {any} */ image) => {
+        saved.push({ directories, lib, image });
+        return { path: `user/images/${image.subFolder}/${image.filename}.${image.format}`, metadata: null };
     },
-});
+}));
 
 const { imagesInCompletion, noteReplyImages, storeReplyImages } = await import('./reply-images.js');
 

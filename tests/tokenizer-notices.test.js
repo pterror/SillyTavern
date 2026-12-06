@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 
 function makeStorage() {
     const map = new Map();
@@ -157,30 +157,30 @@ global.jQuery = {
 global.$ = fake$;
 global.document = {};
 
-jest.unstable_mockModule('../public/lib.js', () => ({ localforage: { createInstance: () => ({ removeItem: async () => {} }) } }));
-jest.unstable_mockModule('../public/script.js', () => ({ nai_settings: { model_novel: 'kayra-v1' } }));
-jest.unstable_mockModule('../public/scripts/generation-params.js', () => ({ main_api: settings.mainApi }));
-jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: {}, eventSource: { on: jest.fn() } }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: settings.power_user }));
-jest.unstable_mockModule('../public/scripts/chat-completion-settings.js', () => ({
+mock.module('../public/lib.js', () => ({ localforage: { createInstance: () => ({ removeItem: async () => {} }) } }));
+mock.module('../public/script.js', () => ({ nai_settings: { model_novel: 'kayra-v1' } }));
+mock.module('../public/scripts/generation-params.js', () => ({ main_api: settings.mainApi }));
+mock.module('../public/scripts/events.js', () => ({ event_types: {}, eventSource: { on: jest.fn() } }));
+mock.module('../public/scripts/power-user.js', () => ({ power_user: settings.power_user }));
+mock.module('../public/scripts/chat-completion-settings.js', () => ({
     chat_completion_sources: { CUSTOM: 'custom' },
     getChatCompletionModel: () => settings.oai.nanogpt_model,
     oai_settings: settings.oai,
 }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/utils.js', () => ({
     debounce: (fn) => fn,
     getStringHash: (str) => [...String(str)].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) | 0, 7),
 }));
-jest.unstable_mockModule('../public/scripts/kai-settings.js', () => ({ kai_settings: { api_server: '' } }));
-jest.unstable_mockModule('../public/scripts/textgen-settings.js', () => ({
+mock.module('../public/scripts/kai-settings.js', () => ({ kai_settings: { api_server: '' } }));
+mock.module('../public/scripts/textgen-settings.js', () => ({
     SERVER_INPUTS: {},
     textgen_types: { LLAMACPP: 'llamacpp', OLLAMA: 'ollama' },
     textgenerationwebui_settings: settings.textgen,
     getTextGenServer: (type) => settings.textgen.server_urls[type ?? settings.textgen.type] ?? '',
     getTextGenModel: (s) => (s ?? settings.textgen).llamacpp_model || undefined,
 }));
-jest.unstable_mockModule('../public/scripts/horde.js', () => ({ horde_settings: { models: [] } }));
-jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({ currentChatOwner: () => null, takeMessageCounts: () => {} }));
+mock.module('../public/scripts/horde.js', () => ({ horde_settings: { models: [] } }));
+mock.module('../public/scripts/chat-store.js', () => ({ currentChatOwner: () => null, takeMessageCounts: () => {} }));
 
 const unknownModel = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
 const trimEstimate = 'The backend\'s tokenizer failed, so the prompt was fitted to the context by an estimated token count.';

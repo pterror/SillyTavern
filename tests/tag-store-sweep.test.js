@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 import { Window } from 'happy-dom';
 
 const window = new Window({ url: 'http://localhost:8000/' });
@@ -20,13 +20,13 @@ const entitiesFilter = filterHelper();
 const groupCandidatesFilter = filterHelper();
 const groupMembersFilter = filterHelper();
 
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     getCurrentCharacter: noop,
     getSelectionState: () => ({}),
     saveSettingsDebounced: noop,
     menu_type: '',
 }));
-jest.unstable_mockModule('../public/scripts/character-list.js', () => ({
+mock.module('../public/scripts/character-list.js', () => ({
     entitiesFilter,
     printCharactersDebounced: noop,
     DEFAULT_PRINT_TIMEOUT: 0,
@@ -35,14 +35,14 @@ jest.unstable_mockModule('../public/scripts/character-list.js', () => ({
     setUncachedRowTagIds: noop,
     redrawUncachedRows: noop,
 }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/events.js', () => ({ eventSource: { on: noop, emit: async () => {} }, event_types: {} }));
-jest.unstable_mockModule('../public/scripts/character-store.js', async () => {
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
+mock.module('../public/scripts/events.js', () => ({ eventSource: { on: noop, emit: async () => {} }, event_types: {} }));
+mock.module('../public/scripts/character-store.js', async () => {
     const { EntityStore } = await import('../public/scripts/entity-store.js');
     const characters = [];
     return { characters, charactersStore: new EntityStore(characters, c => c.avatar) };
 });
-jest.unstable_mockModule('../public/scripts/filters.js', () => {
+mock.module('../public/scripts/filters.js', () => {
     const FILTER_STATES = {
         SELECTED: { key: 'SELECTED', class: 'selected' },
         EXCLUDED: { key: 'EXCLUDED', class: 'excluded' },
@@ -56,7 +56,7 @@ jest.unstable_mockModule('../public/scripts/filters.js', () => {
         FilterHelper: class {},
     };
 });
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
+mock.module('../public/scripts/group-chats.js', () => ({
     groupCandidatesFilter,
     groupMembersFilter,
     selected_group: null,
@@ -64,11 +64,11 @@ jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
     getGroupRowTagIds: () => new Map(),
     setGroupRowTagIds: noop,
 }));
-jest.unstable_mockModule('../public/scripts/group-store.js', async () => {
+mock.module('../public/scripts/group-store.js', async () => {
     const { EntityStore } = await import('../public/scripts/entity-store.js');
     return { groupsStore: new EntityStore([], g => g.id) };
 });
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/utils.js', () => ({
     download: noop,
     onlyUnique: (value, index, array) => array.indexOf(value) === index,
     parseJsonFile: noop,
@@ -81,26 +81,26 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     cancelDebounce: noop,
     escapeHtml: s => s,
 }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     power_user: {},
     invalidateCharactersFuseIndex: noop,
     invalidateGroupsFuseIndex: noop,
     invalidateTagsFuseIndex: noop,
 }));
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({ POPUP_RESULT: {}, POPUP_TYPE: {} }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
-jest.unstable_mockModule('../public/scripts/view-state.js', () => ({
+mock.module('../public/scripts/popup.js', () => ({ POPUP_RESULT: {}, POPUP_TYPE: {} }));
+mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
+mock.module('../public/scripts/view-state.js', () => ({
     viewStorage: { getItem: () => null, setItem: noop, removeItem: noop, keysWithPrefix: () => [] },
 }));
-jest.unstable_mockModule('../public/scripts/util/underlay-clip.js', () => ({
+mock.module('../public/scripts/util/underlay-clip.js', () => ({
     refreshUnderlayClips: noop,
     registerUnderlayClip: noop,
     scrollContainerOf: noop,
     underlayClip: noop,
 }));
-jest.unstable_mockModule('../public/scripts/tags-cache.js', () => ({ dropOldTagsCache: noop }));
-jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({ newUi: noop, newUiStarted: () => false }));
-jest.unstable_mockModule('../public/scripts/names.js', () => ({ addNameStyles: noop }));
+mock.module('../public/scripts/tags-cache.js', () => ({ dropOldTagsCache: noop }));
+mock.module('../public/scripts/new-ui-page.js', () => ({ newUi: noop, newUiStarted: () => false }));
+mock.module('../public/scripts/names.js', () => ({ addNameStyles: noop }));
 
 /** @type {typeof import('../public/scripts/tags.js')} */
 let tagsModule;

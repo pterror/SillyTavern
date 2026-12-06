@@ -1,11 +1,11 @@
-import { beforeAll, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 import { Window } from 'happy-dom';
 
 const window = new Window({ url: 'http://localhost:8000/' });
 globalThis.window = /** @type {any} */ (window);
 globalThis.document = /** @type {any} */ (window.document);
 
-jest.unstable_mockModule('../public/lib.js', async () => {
+mock.module('../public/lib.js', async () => {
     const { default: createDOMPurify } = await import('dompurify');
     const { default: css } = await import('@adobe/css-tools');
     const { default: hljs } = await import('highlight.js');

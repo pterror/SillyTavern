@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, beforeEach } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, beforeEach, mock } from 'bun:test';
 
 const powerUser = { fuzzy_search: true };
 const fuzzyCalls = [];
@@ -11,7 +11,7 @@ function fuzzyMatch(items, term) {
         .map((item, index) => ({ item, score: index / 10 }));
 }
 
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
     fuzzySearchCharacters: (term) => { fuzzyCalls.push(['characters', term]); return fuzzyMatch(residentCharacters, term); },
     fuzzySearchGroups: (term) => { fuzzyCalls.push(['groups', term]); return fuzzyMatch(residentGroups, term); },
@@ -19,8 +19,8 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     fuzzySearchPersonas: () => [],
     fuzzySearchWorldInfo: () => [],
 }));
-jest.unstable_mockModule('../public/scripts/tags.js', () => ({ isTagAssignedToKey: () => false }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/tags.js', () => ({ isTagAssignedToKey: () => false }));
+mock.module('../public/scripts/utils.js', () => ({
     includesIgnoreCaseAndAccents: (text, term) => String(text ?? '').toLowerCase().includes(String(term).toLowerCase()),
 }));
 

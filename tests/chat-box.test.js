@@ -1,15 +1,15 @@
-import { beforeAll, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 import { ChangeSet, Text } from '@codemirror/state';
 import { boxText } from '../public/scripts/chat-box-text.js';
 import { endOwnerOf, sameOwner } from '../public/scripts/chat-box-draft-owner.js';
 import { chatBoxLocalDrafts, guardedStorage } from '../public/scripts/chat-box-local-drafts.js';
 
 let tab = 'tab-a';
-jest.unstable_mockModule('../public/scripts/chat-text/editors.js', () => ({ loadChatEditor: () => Promise.resolve() }));
-jest.unstable_mockModule('../public/scripts/chat-text/chat-box-editor.js', () => ({ chatBoxEditor: (/** @type {any} */ options) => (mockEditor = { ...boxEditor(options.text), macroValue: options.macroValue }) }));
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
-jest.unstable_mockModule('../public/scripts/tab-session.js', () => ({ tabToken: () => tab }));
-jest.unstable_mockModule('../public/scripts/text-count.js', () => ({ textCount: () => ({ show() {}, stop() {} }) }));
+mock.module('../public/scripts/chat-text/editors.js', () => ({ loadChatEditor: () => Promise.resolve() }));
+mock.module('../public/scripts/chat-text/chat-box-editor.js', () => ({ chatBoxEditor: (/** @type {any} */ options) => (mockEditor = { ...boxEditor(options.text), macroValue: options.macroValue }) }));
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
+mock.module('../public/scripts/tab-session.js', () => ({ tabToken: () => tab }));
+mock.module('../public/scripts/text-count.js', () => ({ textCount: () => ({ show() {}, stop() {} }) }));
 
 /** @type {typeof import('../public/scripts/chat-box.js')} */
 let box;

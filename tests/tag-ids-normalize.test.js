@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installBrowserStorage } from './util/browser-storage.js';
@@ -9,7 +9,7 @@ const USER_HANDLE = 'tag-ids-normalize-test-user';
 /** @type {Map<string, Map<string, any>>} */
 const localforageStores = new Map();
 
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     localforage: {
         createInstance: ({ name }) => {
             let records = localforageStores.get(name);
@@ -26,7 +26,7 @@ jest.unstable_mockModule('../public/lib.js', () => ({
         },
     },
 }));
-jest.unstable_mockModule('../public/scripts/user.js', () => ({
+mock.module('../public/scripts/user.js', () => ({
     getCurrentUserHandle: () => USER_HANDLE,
 }));
 

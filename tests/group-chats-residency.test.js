@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, beforeAll, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeEach, beforeAll, afterEach, mock } from 'bun:test';
 
 function makeChainable() {
     const target = () => makeChainable();
@@ -29,16 +29,16 @@ const charactersStoreMock = {
 
 let uiReady = false;
 const candidatesUi = { loading: jest.fn(), show: jest.fn(async () => {}), controls: { showSearch: jest.fn() } };
-jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({
+mock.module('../public/scripts/new-ui-page.js', () => ({
     newUiStarted: () => uiReady,
     newUi: () => ({ groupLists: { candidates: candidatesUi, editor: { show: jest.fn() } } }),
     onceStarted: () => () => {},
 }));
 
-jest.unstable_mockModule('../public/lib.js', () => ({ Fuse: class {} }));
-jest.unstable_mockModule('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
+mock.module('../public/lib.js', () => ({ Fuse: class {} }));
+mock.module('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
 
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     power_user: { sort_order: 'asc', sort_field: 'name' },
     sortEntitiesList: jest.fn(),
     invalidateGroupsFuseIndex: jest.fn(),
@@ -46,7 +46,7 @@ jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     showsGroupChatQueue: () => false,
 }));
 
-jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({
+mock.module('../public/scripts/RossAscends-mods.js', () => ({
     RA_CountCharTokens: jest.fn(),
     humanizedDateTime: jest.fn(),
     dragElement: jest.fn(),
@@ -54,11 +54,11 @@ jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({
     getMessageTimeStamp: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/constants.js', () => ({
+mock.module('../public/scripts/constants.js', () => ({
     debounce_timeout: { quick: 100 },
 }));
 
-jest.unstable_mockModule('../public/scripts/random-sort.js', () => ({
+mock.module('../public/scripts/random-sort.js', () => ({
     getRandomSortSeed: jest.fn(() => 42),
     compareByRandomSeed: (aKey, bKey) => (aKey < bKey ? 1 : aKey > bKey ? -1 : 0),
 }));
@@ -74,7 +74,7 @@ class CharacterQueryError extends Error {
     }
 }
 
-jest.unstable_mockModule('../public/scripts/character-repository.js', () => ({
+mock.module('../public/scripts/character-repository.js', () => ({
     characterRepository: {
         exists: existsMock,
         getMany: getManyMock,
@@ -97,7 +97,7 @@ jest.unstable_mockModule('../public/scripts/character-repository.js', () => ({
     isInvalidSortFieldError: (error) => error instanceof CharacterQueryError && error.reason === 'invalid-sort-field',
 }));
 
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     _snapshotMessages: jest.fn(),
     requestChatOpen: jest.fn(),
     takeOpenedChat: jest.fn((_owner, openedChat) => openedChat),
@@ -150,7 +150,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     ensureMessageMediaIsArray: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+mock.module('../public/scripts/tags.js', () => ({
     groupEditorTagsUi: jest.fn(), selectGroupTags: jest.fn(), groupDraftTagIds: () => [], saveGroupDraftTags: jest.fn(),
     groupTagFilterUi: () => ({ tagAction: jest.fn(), moreTags: jest.fn(), visible: jest.fn() }),
     inlineTagView: () => [],
@@ -165,12 +165,12 @@ jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     compareTagsForSort: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/character-field-editor.js', () => ({
+mock.module('../public/scripts/character-field-editor.js', () => ({
     blockWhileFieldEditing: jest.fn(),
 }));
 
 const unsupportedSortWarnings = [];
-jest.unstable_mockModule('../public/scripts/character-list.js', () => ({
+mock.module('../public/scripts/character-list.js', () => ({
     getCharacters: jest.fn(),
     printCharactersDebounced: jest.fn(),
     queryWithSortFallback: async (filter, sort, request) => {
@@ -187,16 +187,16 @@ jest.unstable_mockModule('../public/scripts/character-list.js', () => ({
     },
 }));
 
-jest.unstable_mockModule('../public/scripts/chat-state.js', () => ({
+mock.module('../public/scripts/chat-state.js', () => ({
     chat: [],
     chat_metadata: {},
 }));
 
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
+mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: jest.fn(() => ({})),
 }));
 
-jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
+mock.module('../public/scripts/character-store.js', () => ({
     characters,
     charactersStore: charactersStoreMock,
     cacheCharacter: jest.fn(character => character),
@@ -204,19 +204,19 @@ jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     setOpenGroupId: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/events.js', () => ({
+mock.module('../public/scripts/events.js', () => ({
     eventSource: { emit: jest.fn(), on: jest.fn() },
     event_types: {},
 }));
 
-jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
+mock.module('../public/scripts/chat-store.js', () => ({
     _setChatIntegrity: jest.fn(),
     takeFirstMessage: jest.fn(),
     takeSiblingPlace: jest.fn(message => message),
     updateMessage: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/node-identity.js', () => ({
+mock.module('../public/scripts/node-identity.js', () => ({
     cardGreetingOf: jest.fn(() => null),
     unstoredGreetingNodeId: jest.fn(),
     composedFirstMessageNodeId: jest.fn(),
@@ -224,7 +224,7 @@ jest.unstable_mockModule('../public/scripts/node-identity.js', () => ({
     isStoredNodeId: jest.fn(() => false),
 }));
 
-jest.unstable_mockModule('../public/scripts/filters.js', () => ({
+mock.module('../public/scripts/filters.js', () => ({
     FILTER_TYPES: { SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group' },
     FILTER_STATES: {
         SELECTED: { key: 'SELECTED', class: 'selected' },
@@ -241,31 +241,31 @@ jest.unstable_mockModule('../public/scripts/filters.js', () => ({
     },
 }));
 
-jest.unstable_mockModule('../public/scripts/world-links.js', () => ({ setChatWorld: jest.fn(), openWorld: jest.fn() }));
-jest.unstable_mockModule('../public/scripts/chats.js', () => ({
+mock.module('../public/scripts/world-links.js', () => ({ setChatWorld: jest.fn(), openWorld: jest.fn() }));
+mock.module('../public/scripts/chats.js', () => ({
     groupMediaPreference: () => 'global', setGroupMediaPreference: jest.fn(),
     isExternalMediaAllowed: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/popup.js', () => ({
+mock.module('../public/scripts/popup.js', () => ({
     POPUP_TYPE: {},
     Popup: { show: { confirm: jest.fn() } },
     callGenericPopup: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+mock.module('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), ''),
 }));
 
-jest.unstable_mockModule('../public/scripts/util/AccountStorage.js', () => ({
+mock.module('../public/scripts/util/AccountStorage.js', () => ({
     accountStorage: { getItem: jest.fn(), setItem: jest.fn() },
 }));
 
-jest.unstable_mockModule('../public/scripts/request-compression.js', () => ({
+mock.module('../public/scripts/request-compression.js', () => ({
     compressRequest: jest.fn(),
 }));
 
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/utils.js', () => ({
     shuffle: (arr) => arr,
     onlyUnique: (value, index, self) => self.indexOf(value) === index,
     debounce: (fn) => fn,

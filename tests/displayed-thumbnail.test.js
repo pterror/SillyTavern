@@ -1,8 +1,8 @@
-import { describe, expect, jest, test } from 'bun:test';
+import { describe, expect, jest, test, mock } from 'bun:test';
 
 /** @type {any} */
 let backgroundSettings = {};
-jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({ newUi: () => ({ backgrounds: { background_settings: backgroundSettings } }) }));
+mock.module('../public/scripts/new-ui-page.js', () => ({ newUi: () => ({ backgrounds: { background_settings: backgroundSettings } }) }));
 const { displayedThumbnail } = await import('../public/scripts/displayed-thumbnail.js');
 
 describe('displayedThumbnail', () => {

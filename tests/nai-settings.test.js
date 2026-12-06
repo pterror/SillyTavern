@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 
 const jqueryElement = {
     append: jest.fn(function () { return this; }),
@@ -14,7 +14,7 @@ const jqueryElement = {
 
 global.$ = jest.fn(() => jqueryElement);
 
-jest.unstable_mockModule('../public/script.js', () => ({
+mock.module('../public/script.js', () => ({
     abortStatusCheck: { signal: undefined },
     event_types: {},
     eventSource: { emit: jest.fn() },
@@ -26,29 +26,29 @@ jest.unstable_mockModule('../public/script.js', () => ({
     setOnlineStatus: jest.fn(),
     startStatusLoading: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+mock.module('../public/scripts/power-user.js', () => ({
     MAX_CONTEXT_DEFAULT: 8192,
     MAX_RESPONSE_DEFAULT: 150,
     power_user: {},
 }));
-jest.unstable_mockModule('../public/scripts/tokenizers.js', () => ({
+mock.module('../public/scripts/tokenizers.js', () => ({
     getEntryTokenIds: jest.fn(),
     getTokenizerBestMatch: jest.fn(),
     registerEntryTextSource: jest.fn(),
     showDroppedEntries: jest.fn(),
     tokenizers: { NONE: 0 },
 }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+mock.module('../public/scripts/utils.js', () => ({
     getSortableDelay: jest.fn(),
     onlyUnique: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/logit-bias.js', () => ({
+mock.module('../public/scripts/logit-bias.js', () => ({
     buildLogitBiasListResult: jest.fn(),
     createNewLogitBiasEntry: jest.fn(),
     displayLogitBias: jest.fn(),
     getLogitBiasEntryTexts: jest.fn(),
 }));
-jest.unstable_mockModule('../public/scripts/secrets.js', () => ({
+mock.module('../public/scripts/secrets.js', () => ({
     SECRET_KEYS: {},
     secret_state: {},
     writeSecret: jest.fn(),

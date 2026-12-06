@@ -1,6 +1,6 @@
-import { beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 
-jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
+mock.module('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
 
 /** @type {typeof import('../public/scripts/macro-values.js')} */
 let values;

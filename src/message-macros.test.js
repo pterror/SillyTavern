@@ -3,17 +3,15 @@ import { mock, test } from 'bun:test';
 
 /** @type {{ owner: any, macros: string[] }[]} */
 const scopeRequests = [];
-mock.module('./endpoints/macros.js', {
-    namedExports: {
-        macroValuesIn: async (/** @type {any} */ _directories, /** @type {any} */ owner, /** @type {string[]} */ macros) => {
-            scopeRequests.push({ owner, macros });
-            return {
-                values: macros.map(source => `${source}@${owner.name2 ?? 'card'}`),
-                about: macros.includes('{{user}}') ? { user: `about@${owner.name2 ?? 'card'}` } : {},
-            };
-        },
+mock.module('./endpoints/macros.js', () => ({
+    macroValuesIn: async (/** @type {any} */ _directories, /** @type {any} */ owner, /** @type {string[]} */ macros) => {
+        scopeRequests.push({ owner, macros });
+        return {
+            values: macros.map(source => `${source}@${owner.name2 ?? 'card'}`),
+            about: macros.includes('{{user}}') ? { user: `about@${owner.name2 ?? 'card'}` } : {},
+        };
     },
-});
+}));
 
 const { sentMacroValues } = await import('./message-macros.js');
 

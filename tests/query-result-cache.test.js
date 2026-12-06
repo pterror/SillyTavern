@@ -1,7 +1,7 @@
-import { describe, test, expect, jest, beforeEach } from 'bun:test';
+import { describe, test, expect, jest, beforeEach, mock } from 'bun:test';
 
 const instances = new Map();
-jest.unstable_mockModule('../public/lib.js', () => ({
+mock.module('../public/lib.js', () => ({
     localforage: {
         createInstance: ({ name }) => {
             if (!instances.has(name)) {

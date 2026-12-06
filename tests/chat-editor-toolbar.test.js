@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, jest, test } from 'bun:test';
+import { beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 
 const stubs = {
     'lib.js': ['DOMPurify'],
@@ -9,7 +9,7 @@ const stubs = {
     'scripts/chat-text/macros.js': ['macroCursorTooltip', 'macroPills', 'macroValueRequests', 'openableMacros'],
 };
 for (const [module, names] of Object.entries(stubs)) {
-    jest.unstable_mockModule(`../public/${module}`, () => Object.fromEntries(names.map(name => [name, {}])));
+    mock.module(`../public/${module}`, () => Object.fromEntries(names.map(name => [name, {}])));
 }
 
 /** @type {typeof import('../public/scripts/chat-text/editor.js')} */

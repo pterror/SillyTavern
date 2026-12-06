@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, jest, test, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { testTmpdir } from './util/temp-run-root.js';
@@ -6,7 +6,7 @@ import { testTmpdir } from './util/temp-run-root.js';
 /** @type {typeof import('../src/endpoints/content-manager.js')} */
 let contentManager;
 const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-content-manager-urls-'));
-jest.unstable_mockModule('../src/server-directory.js', () => ({ serverDirectory: fixtureRoot }));
+mock.module('../src/server-directory.js', () => ({ serverDirectory: fixtureRoot }));
 
 beforeAll(async () => {
     globalThis.DATA_ROOT = fixtureRoot;

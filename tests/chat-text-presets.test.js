@@ -1,11 +1,11 @@
-import { describe, test, expect, jest, beforeAll } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, mock } from 'bun:test';
 import { Window } from 'happy-dom';
 
 const window = new Window({ url: 'http://localhost:8000/' });
 globalThis.window = /** @type {any} */ (window);
 globalThis.document = /** @type {any} */ (window.document);
 
-jest.unstable_mockModule('../public/lib.js', async () => {
+mock.module('../public/lib.js', async () => {
     const { default: createDOMPurify } = await import('dompurify');
     const { default: css } = await import('@adobe/css-tools');
     const { default: hljs } = await import('highlight.js');
@@ -16,7 +16,7 @@ jest.unstable_mockModule('../public/lib.js', async () => {
     const { definitionOf, gfmLook, htmlLook, markdownLook } = await import('@pterror/interact-markdown/look');
     return { DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, reader, markdownParser, GFM, htmlParser, parseMixed, markdownLook, gfmLook, htmlLook, definitionOf };
 });
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw({ raw: strings }, ...values) }));
+mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw({ raw: strings }, ...values) }));
 
 /** @type {typeof import('../public/scripts/chat-text/presets.js')} */
 let presets;
