@@ -252,7 +252,8 @@ await testCase('/current/*: a several-files model on Mistral\'s API gets the tek
             return realReadFile.call(this, file, ...rest);
         };
         const qwen2Url = 'https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/qwen2.json.gz';
-        const realNow = performance.now();
+        // Whole milliseconds: elapsed times taken from a fractional base aren't exact.
+        const realNow = Math.floor(performance.now());
         const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
         try {
             downloadRequests.length = 0;

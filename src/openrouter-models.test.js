@@ -85,7 +85,8 @@ await testCase('a variant suffix OpenRouter doesn\'t list itself is looked up wi
 });
 
 await testCase('the list is fetched again once it is more than an hour old', async () => {
-    const realNow = performance.now();
+    // Whole milliseconds: elapsed times taken from a fractional base aren't exact.
+    const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1');
@@ -103,7 +104,7 @@ await testCase('the list is fetched again once it is more than an hour old', asy
 });
 
 await testCase('a failed fetch answers not ok, and the list is not fetched again for 60 s', async () => {
-    const realNow = performance.now();
+    const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         respond = () => new Response('down', { status: 503, statusText: 'Service Unavailable' });
@@ -126,7 +127,7 @@ await testCase('a network error answers not ok', async () => {
 });
 
 await testCase('an hour-old list whose refetch fails answers not ok', async () => {
-    const realNow = performance.now();
+    const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         rememberOpenRouterModels(LISTED);

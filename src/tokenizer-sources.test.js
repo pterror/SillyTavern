@@ -117,7 +117,8 @@ await testCase('a body with a wrong hash is rejected, nothing is written, and th
     responses.set(url, ok(Buffer.from('{"officiaX":1}')));
     const before = cacheFiles();
 
-    const realNow = performance.now();
+    // Whole milliseconds: elapsed times taken from a fractional base aren't exact.
+    const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         await assert.rejects(() => getPinnedTokenizerFile(entry), /Expected sha256/);
@@ -216,7 +217,7 @@ await testCase('a changed file at a URL is a failed download of that source: the
     responses.set(url, ok(Buffer.from('{"host":3}')));
     responses.set(copyUrl, ok(body));
 
-    const realNow = performance.now();
+    const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         const first = await getPinnedTokenizerFile(entry);
