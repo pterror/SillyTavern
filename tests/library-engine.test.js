@@ -36,7 +36,6 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-    oracle.begin(String(expect.getState().currentTestName));
     const tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-library-engine-test-'));
     directories = {
         root: tempDir,
@@ -253,6 +252,7 @@ async function bothPages(filter, sortField, sortOrder) {
 
 describe('library engine', () => {
     test('reads cards back as the old store does and skips unchanged rewrites', async () => {
+        oracle.begin('library engine reads cards back as the old store does and skips unchanged rewrites');
         await setUpTags();
         const entries = library50();
         await writeBoth(entries);
@@ -267,6 +267,7 @@ describe('library engine', () => {
     });
 
     test('matches the old store\'s list rows', async () => {
+        oracle.begin('library engine matches the old store\'s list rows');
         await setUpTags();
         const entries = library50(2);
         await writeBoth(entries);
@@ -286,6 +287,7 @@ describe('library engine', () => {
     });
 
     test('matches the old store\'s query pages and totals through cursors', async () => {
+        oracle.begin('library engine matches the old store\'s query pages and totals through cursors');
         await setUpTags();
         await writeBoth(library50(3));
         for (const filter of QUERIES) {
@@ -302,6 +304,7 @@ describe('library engine', () => {
     });
 
     test('writes only changed fields and reads back as the old store', async () => {
+        oracle.begin('library engine writes only changed fields and reads back as the old store');
         await setUpTags();
         const entries = library50(4).filter(e => e.card.spec);
         await writeBoth(entries);
@@ -333,6 +336,7 @@ describe('library engine', () => {
     });
 
     test('keeps lone surrogates and counts an edit beside one as one', async () => {
+        oracle.begin('library engine keeps lone surrogates and counts an edit beside one as one');
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'a\ud800b', data: { name: 'a\ud800b', description: 'x\udc00y😀z', alternate_greetings: ['\ud83d'] } };
         await library.writeCard(directories, 'lone.png', JSON.stringify(card));
         card.data.description = 'x\udc00Y😀z';
@@ -342,6 +346,7 @@ describe('library engine', () => {
     });
 
     test('reads and pages groups as the old store does', async () => {
+        oracle.begin('library engine reads and pages groups as the old store does');
         await setUpTags();
         await writeBoth(library50(5));
         const groups = await writeGroupsBoth(12, 6);
@@ -377,11 +382,13 @@ describe('library engine', () => {
     });
 
     test('decodes a group stored with the retired hideMutedSprites code', () => {
+        oracle.begin('library engine decodes a group stored with the retired hideMutedSprites code');
         const stored = { key: 'g', values: [{ field: lib.GROUP_FIELD.name, text: 'G' }, { field: 57, json: 'true' }], items: [] };
         expect(lib.groupObject(/** @type {any} */ (stored))).toEqual({ id: 'g', name: 'G', retiredHideMutedSprites: true });
     });
 
     test('gives a new entity an unowned tree\'s id and messages', async () => {
+        oracle.begin('library engine gives a new entity an unowned tree\'s id and messages');
         const [stem, gid] = [101n, 102n];
         library.nextId = 200n;
         await library.store.commit([
@@ -402,6 +409,7 @@ describe('library engine', () => {
     });
 
     test('writes only a group\'s changed members', async () => {
+        oracle.begin('library engine writes only a group\'s changed members');
         const group = { id: '1700000000001', name: 'G', members: ['a.png', 'b.png', 'c.png'], disabled_members: [], avatar_url: '', allow_self_responses: false, chat_id: '1', chats: ['1'], unknown_key: { x: 1 } };
         await library.writeGroup(group);
         const steps = [
@@ -422,6 +430,7 @@ describe('library engine', () => {
     });
 
     test('reads allow_global_styles, date added and avatar renames as the old store', async () => {
+        oracle.begin('library engine reads allow_global_styles, date added and avatar renames as the old store');
         await setUpTags();
         const entries = library50(6);
         await writeBoth(entries);
@@ -461,6 +470,7 @@ describe('library engine', () => {
     });
 
     test('finds a card by each hash in import dedup as the old store does', async () => {
+        oracle.begin('library engine finds a card by each hash in import dedup as the old store does');
         const card = (/** @type {string} */ name) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, data: { name, description: name } });
         const hex = (/** @type {number} */ n) => n.toString(16).padStart(64, '0');
         const cards = [['x1.png', 'one', hex(1), hex(11)], ['x2.png', 'two', hex(2), hex(12)], ['x3.png', 'one', hex(3), hex(13)]];
@@ -483,6 +493,7 @@ describe('library engine', () => {
     });
 
     test('counts hidden entities of the listed kinds less the page rows', async () => {
+        oracle.begin('library engine counts hidden entities of the listed kinds less the page rows');
         await setUpTags();
         await writeBoth(library50(7));
         await writeGroupsBoth(5, 7);
@@ -496,6 +507,7 @@ describe('library engine', () => {
     });
 
     test('places the list again when an insert has no room', async () => {
+        oracle.begin('library engine places the list again when an insert has no room');
         const avatar = 'crowded.png';
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'c', data: { name: 'c', alternate_greetings: ['a', 'b'] } };
         await library.writeCard(directories, avatar, JSON.stringify(card));
