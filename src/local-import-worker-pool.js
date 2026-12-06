@@ -46,9 +46,7 @@ export class LocalImportWorkerPool {
     }
 
     _spawnSlot() {
-        const worker = new Worker(this.workerPath, { workerData: { configFilePath: getConfigFilePath() }, stdout: true, stderr: true });
-        worker.stdout.on('data', chunk => process.stdout.write(chunk));
-        worker.stderr.on('data', chunk => process.stderr.write(chunk));
+        const worker = new Worker(this.workerPath, { workerData: { configFilePath: getConfigFilePath() } });
         /** @type {PoolWorkerSlot} */
         const slot = { worker, currentTask: null, idleTimer: null };
         this.slots.push(slot);
