@@ -44,7 +44,7 @@ body:
       label: Desktop Information
       description: Please provide details about your desktop environment.
       placeholder: |
-        - Node.js version (if applicable): [run `node --version` in cmd]
+        - Bun version (if applicable): [run `bun --version` in cmd]
         - Generation API [e.g. KoboldAI, OpenAI]
         - Branch [staging, release]
         - Model [e.g. Pygmalion 6b, LLaMa 13b]

@@ -4,9 +4,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-env:
-  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
-
 permissions:
   contents: read
 
@@ -32,17 +29,13 @@ jobs:
             ref: ${{ github.event.pull_request.head.sha }}
             repository: ${{ github.event.pull_request.head.repo.full_name }}
 
-      - name: Setup Node.js
-        # Setup Node.js environment
-        # https://github.com/marketplace/actions/setup-node-js-environment
-        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 24
-
-      - run: corepack enable pnpm
+          bun-version: 1.4.4
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run ESLint
         # Action ESLint
@@ -72,17 +65,13 @@ jobs:
             ref: ${{ github.event.pull_request.head.sha }}
             repository: ${{ github.event.pull_request.head.repo.full_name }}
 
-      - name: Setup Node.js
-        # Setup Node.js environment
-        # https://github.com/marketplace/actions/setup-node-js-environment
-        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 24
-
-      - run: corepack enable pnpm
+          bun-version: 1.4.4
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run unit tests
-        run: pnpm --dir tests run test:unit
+        run: bun --cwd tests run test:unit

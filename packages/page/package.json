@@ -24,10 +24,10 @@
         "./text-box": "./src/text-box.tsx"
     },
     "dependencies": {
-        "@pterror/interact-core": "github:pterror/interact#54747345d58f1713a36ea9e041967d99e8d76ea1&path:/packages/core",
-        "@pterror/interact-keybinds": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/keybinds",
-        "@pterror/interact-list": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/list",
-        "@pterror/interact-solid": "github:pterror/interact#54747345d58f1713a36ea9e041967d99e8d76ea1&path:/packages/solid",
+        "@pterror/interact-core": "catalog:",
+        "@pterror/interact-keybinds": "catalog:",
+        "@pterror/interact-list": "catalog:",
+        "@pterror/interact-solid": "catalog:",
         "@solidjs/web": "2.0.0",
         "@st/protocol": "workspace:*",
         "solid-js": "2.0.0"

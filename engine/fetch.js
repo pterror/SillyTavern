@@ -76,7 +76,7 @@ export async function ensureEngine({ platform = currentPlatform(), releaseBase =
     }
     const noRelease = `The engine for source hash ${key} has no release yet (engine-${key})`;
     if (!platform) {
-        throw new EngineFetchError(`${noRelease}, and this machine has no native target to build here. Run \`node engine/build.js --wasm\` (after a \`pnpm install\` with the dev dependencies), or retry once CI has finished building it.`);
+        throw new EngineFetchError(`${noRelease}, and this machine has no native target to build here. Run \`bun engine/build.js --wasm\` (after a \`bun install\` with the dev dependencies), or retry once CI has finished building it.`);
     }
     console.log(`${noRelease}; building it here with cargo. This can take a few minutes.`);
     let file;
@@ -84,7 +84,7 @@ export async function ensureEngine({ platform = currentPlatform(), releaseBase =
         file = buildEngine({ platform: platform === currentPlatform() ? null : platform, distDir });
     } catch (error) {
         const why = error?.code === 'ENOENT' ? 'cargo was not found' : error.message;
-        throw new EngineFetchError(`${noRelease}, and building it here failed (${why}). Install cargo and run \`node engine/build.js\`, or retry once CI has finished building it.`, { cause: error });
+        throw new EngineFetchError(`${noRelease}, and building it here failed (${why}). Install cargo and run \`bun engine/build.js\`, or retry once CI has finished building it.`, { cause: error });
     }
     console.log(`Built the engine for source hash ${key}: ${path.basename(file)}`);
     removeOtherHashes(distDir, key);

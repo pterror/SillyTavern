@@ -1,10 +1,13 @@
-import { existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 process.env.NODE_ENV = 'production';
+
+const INSTALLED = 'node_modules/.st-installed';
 
 function run(command, args, options = {}) {
     const result = spawnSync(command, args, { stdio: 'inherit', ...options });
@@ -16,13 +19,26 @@ function run(command, args, options = {}) {
     return result.status ?? 1;
 }
 
+/**
+ * @param {boolean} includeDev
+ * @returns {string} what an install depends on: the lockfile, the patches, the install settings, Bun's version and
+ *   whether the dev dependencies are in
+ */
+function installKey(includeDev) {
+    const hash = createHash('sha256');
+    for (const file of ['bun.lock', 'bunfig.toml', ...readdirSync('patches').sort().map(name => `patches/${name}`)]) {
+        hash.update(file).update('\0').update(readFileSync(file)).update('\0');
+    }
+    return hash.update(Bun.version).update(includeDev ? 'dev' : 'prod').digest('hex');
+}
+
 function install(includeDev) {
-    const args = ['install', '--frozen-lockfile', '--loglevel=error', includeDev ? '--prod=false' : '--prod'];
-    // Only fixed install arguments go through cmd.exe; server arguments bypass the shell.
-    const status = process.platform === 'win32'
-        ? run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `scripts\\pnpm.cmd ${args.join(' ')}`])
-        : run('bash', ['scripts/pnpm.sh', ...args]);
+    const key = installKey(includeDev);
+    if (existsSync(INSTALLED) && readFileSync(INSTALLED, 'utf8') === key) return;
+    console.log('Installing Node Modules...');
+    const status = run(process.execPath, ['install', '--frozen-lockfile', ...(includeDev ? [] : ['--production'])]);
     if (status !== 0) process.exit(status);
+    writeFileSync(INSTALLED, key);
 }
 
 const args = process.argv.slice(2);
@@ -43,20 +59,17 @@ if (values.update) {
     process.exit(run(process.execPath, ['scripts/start.mjs', ...serverArgs]));
 }
 
-// Remove npm-created installs before pnpm installs the workspace dependencies.
-for (const modules of ['node_modules', 'engine/node_modules', 'tests/node_modules']) {
-    if (existsSync(modules) && !existsSync(`${modules}/.modules.yaml`)) {
-        rmSync(modules, { recursive: true, force: true });
+// An install another package manager made (npm, pnpm) is replaced by Bun's.
+if (existsSync('node_modules/.modules.yaml') || existsSync('node_modules/.package-lock.json')) {
+    const { workspaces } = JSON.parse(readFileSync('package.json', 'utf8'));
+    const members = workspaces.packages.flatMap(pattern => [...new Bun.Glob(pattern).scanSync({ onlyFiles: false })]);
+    for (const dir of ['.', ...members]) {
+        rmSync(`${dir}/node_modules`, { recursive: true, force: true });
     }
 }
 
-console.log('Installing Node Modules...');
 // Preserve development tools explicitly installed in this checkout.
 install(existsSync('node_modules/typescript') || existsSync('node_modules/eslint'));
-
-if (process.platform !== 'win32' && run(process.execPath, ['src/probe-inotify-remastered-plus.js'], { stdio: 'ignore' }) !== 0) {
-    console.warn("inotify-remastered-plus isn't built - the local-import directory scanner will fall back to its periodic backstop pass alone (no real-time inotify-queue-overflow detection). Building it needs a C/C++ compiler toolchain and Python 3; with them installed, delete node_modules and start again.");
-}
 
 if (run(process.execPath, ['scripts/build-ui.mjs', '--ensure']) !== 0) {
     console.log('Installing the tools to build the new page...');

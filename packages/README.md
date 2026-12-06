@@ -55,5 +55,5 @@ old code. What an area needs that the core doesn't give is a gap in the core, no
 
 ## Checks
 
-`pnpm run check:packages` (format, lint, strict types) and `pnpm run test:packages`. The pre-commit hook runs both;
+`bun run check:packages` (format, lint, strict types) and `bun run test:packages`. The pre-commit hook runs both;
 nothing here is allowed a known failure.

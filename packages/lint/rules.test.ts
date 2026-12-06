@@ -6,7 +6,7 @@ import { lintConfig } from './config.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
-const VP = path.join(import.meta.dirname, 'node_modules/.bin/vp');
+const VP = path.join(ROOT, 'node_modules/.bin/vp');
 
 type Diagnostic = { code: string; filename: string; labels: { span: { line: number } }[] };
 

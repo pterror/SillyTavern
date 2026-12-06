@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
@@ -39,7 +40,7 @@ export function buildEngine({ platform = null, wasm = false, distDir = DIST_DIR 
     let name;
     if (wasm) {
         const target = TARGETS.wasm.rust;
-        run('cargo', ['build', '--release', '--target', target], { EMNAPI_LINK_DIR: path.join(ENGINE_DIR, 'node_modules', 'emnapi', 'lib', target) });
+        run('cargo', ['build', '--release', '--target', target], { EMNAPI_LINK_DIR: path.join(path.dirname(createRequire(import.meta.url).resolve('emnapi/package.json')), 'lib', target) });
         built = path.join(ENGINE_DIR, 'target', target, 'release', 'st_engine.wasm');
         name = wasmFileName(key);
     } else if (platform) {

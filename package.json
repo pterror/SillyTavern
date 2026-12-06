@@ -37,10 +37,12 @@
         "@lezer/markdown": "^1.7.2",
         "@mozilla/readability": "^0.6.0",
         "@popperjs/core": "^2.11.8",
-        "@pterror/interact-editor": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/editor",
-        "@pterror/interact-keybinds": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/keybinds",
-        "@pterror/interact-list": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/list",
-        "@pterror/interact-markdown": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/markdown",
+        "@pterror/interact-core": "catalog:",
+        "@pterror/interact-editor": "catalog:",
+        "@pterror/interact-keybinds": "catalog:",
+        "@pterror/interact-list": "catalog:",
+        "@pterror/interact-markdown": "catalog:",
+        "@pterror/interact-solid": "catalog:",
         "@reflink/reflink": "^0.1.19",
         "@st/activations": "workspace:*",
         "@st/swipes": "workspace:*",
@@ -109,11 +111,8 @@
         "yargs": "^17.7.1",
         "yauzl": "^3.2.1"
     },
-    "optionalDependencies": {
-        "inotify-remastered-plus": "^2.5.0"
-    },
     "engines": {
-        "node": ">= 22.18.0"
+        "bun": ">=1.4.4"
     },
     "name": "sillytavern",
     "type": "module",
@@ -124,14 +123,12 @@
     },
     "version": "1.19.0",
     "scripts": {
-        "init": "node src/server-init.js",
-        "start": "node server.js",
-        "debug": "node --inspect server.js",
-        "start:global": "node server.js --global",
-        "start:electron": "pnpm --dir src/electron run start",
-        "start:deno": "deno run --allow-run --allow-net --allow-read --allow-write --allow-sys --allow-env server.js",
-        "start:bun": "bun server.js",
-        "start:no-csrf": "node server.js --disableCsrf",
+        "init": "bun src/server-init.js",
+        "start": "bun server.js",
+        "debug": "bun --inspect server.js",
+        "start:global": "bun server.js --global",
+        "start:electron": "bun --cwd src/electron run start",
+        "start:no-csrf": "bun server.js --disableCsrf",
         "test": "bun --cwd tests run test:unit",
         "test:src": "bun test --isolate --timeout=600000 --path-ignore-patterns=engine/load-budget.test.js ./src ./engine && bun test --timeout=600000 ./engine/load-budget.test.js",
         "lint": "eslint \"src/**/*.js\" \"public/**/*.js\" \"engine/**/*.js\" ./*.js",
@@ -141,7 +138,7 @@
         "lint:cycles": "oxlint -c .oxlintrc.json -A all -D import/no-cycle",
         "check:packages": "vp check packages",
         "test:packages": "vp test run",
-        "build:ui": "node scripts/build-ui.mjs"
+        "build:ui": "bun scripts/build-ui.mjs"
     },
     "bin": {
         "sillytavern": "./src/server-global.js"
@@ -189,5 +186,27 @@
         "vite": "8.3.4",
         "vite-plus": "1.1.0"
     },
-    "packageManager": "pnpm@11.21.0"
+    "packageManager": "bun@1.4.4",
+    "workspaces": {
+        "packages": [
+            "packages/*",
+            "packages/areas/*",
+            "packages/lint/fixtures/*",
+            "engine",
+            "tests"
+        ],
+        "catalog": {
+            "@pterror/interact-core": "file:vendor/interact/pterror-interact-core-0.0.0.tgz",
+            "@pterror/interact-editor": "file:vendor/interact/pterror-interact-editor-0.1.0.tgz",
+            "@pterror/interact-keybinds": "file:vendor/interact/pterror-interact-keybinds-0.1.0.tgz",
+            "@pterror/interact-list": "file:vendor/interact/pterror-interact-list-0.1.0.tgz",
+            "@pterror/interact-markdown": "file:vendor/interact/pterror-interact-markdown-0.1.0.tgz",
+            "@pterror/interact-solid": "file:vendor/interact/pterror-interact-solid-0.1.0.tgz"
+        }
+    },
+    "patchedDependencies": {
+        "@pterror/interact-keybinds@vendor/interact/pterror-interact-keybinds-0.1.0.tgz": "patches/interact-keybinds-row-hook.patch",
+        "png-chunks-extract@1.0.0": "patches/png-chunks-extract@1.0.0.patch",
+        "@lezer/html@1.3.13": "patches/@lezer__html@1.3.13.patch"
+    }
 }

@@ -111,7 +111,7 @@ async function killPartway(args, names, startedByCli = false) {
 
     test('playwright: leaves no directory and no process once the next run starts', async () => {
         await expect(killPartway([
-            path.join(testsDir, 'node_modules', '@playwright', 'test', 'cli.js'), 'test',
+            fileURLToPath(import.meta.resolve('@playwright/test/cli.js')), 'test',
             '--config', path.join(fixtures, 'playwright.config.js'),
         ], ['playwright-a', 'playwright-b'])).resolves.toBeUndefined();
     }, 120_000);

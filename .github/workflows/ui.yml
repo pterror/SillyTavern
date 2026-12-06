@@ -15,9 +15,6 @@ concurrency:
   group: ui-release
   cancel-in-progress: false
 
-env:
-  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
-
 permissions:
   contents: read
 
@@ -32,14 +29,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 22
+          bun-version: 1.4.4
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          key=$(node scripts/build-ui.mjs --key)
+          key=$(bun scripts/build-ui.mjs --key)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           # A draft is a run that failed before publishing; it is rebuilt.
           if [ "$(gh release view "ui-$key" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
@@ -49,9 +46,9 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.plan.outputs.build == 'true'
-        run: corepack enable pnpm && pnpm install --frozen-lockfile --ignore-scripts
+        run: bun install --frozen-lockfile --ignore-scripts
       - if: steps.plan.outputs.build == 'true'
-        run: node scripts/build-ui.mjs --pack ui.json
+        run: bun scripts/build-ui.mjs --pack ui.json
       # Published only once its file is attached: the server takes a release's file as the whole build.
       - if: steps.plan.outputs.build == 'true'
         env:

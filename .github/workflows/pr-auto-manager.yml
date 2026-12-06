@@ -54,8 +54,8 @@ jobs:
           xl_label: '🟥 ⬤⬤⬤⬤⬤'
           fail_if_xl: 'false'
           files_to_ignore: |
-            "pnpm-lock.yaml"
-            "src/electron/pnpm-lock.yaml"
+            "bun.lock"
+            "src/electron/bun.lock"
             "public/lib/*"
 
   label-by-branches:

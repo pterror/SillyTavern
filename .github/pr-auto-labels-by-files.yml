@@ -38,9 +38,9 @@
   - any-glob-to-any-file:
     - "public/lib/**" # Every frontend lib counts as a dependency as well
     - "package.json"
-    - "pnpm-lock.yaml"
-    - "pnpm-workspace.yaml"
+    - "bun.lock"
+    - "bunfig.toml"
     - "patches/**"
     - "**/package.json"
-    - "src/electron/pnpm-lock.yaml"
-    - "src/electron/pnpm-workspace.yaml"
+    - "src/electron/bun.lock"
+    - "src/electron/bunfig.toml"

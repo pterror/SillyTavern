@@ -16,9 +16,6 @@ concurrency:
   group: engine-release
   cancel-in-progress: false
 
-env:
-  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
-
 permissions:
   contents: read
 
@@ -35,14 +32,14 @@ jobs:
       native: ${{ steps.plan.outputs.native }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 22
+          bun-version: 1.4.4
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          key=$(node --input-type=module -e "import { sourceKey } from './engine/source-hash.js'; console.log(sourceKey())")
+          key=$(bun -e "import { sourceKey } from './engine/source-hash.js'; console.log(sourceKey())")
           echo "key=$key" >> "$GITHUB_OUTPUT"
           # A draft is a run that failed before publishing; it is rebuilt.
           if [ "$(gh release view "engine-$key" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
@@ -51,7 +48,7 @@ jobs:
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "native=$(node --input-type=module -e "import { TARGETS } from './engine/platform.js'; console.log(JSON.stringify(TARGETS.native))")" >> "$GITHUB_OUTPUT"
+          echo "native=$(bun -e "import { TARGETS } from './engine/platform.js'; console.log(JSON.stringify(TARGETS.native))")" >> "$GITHUB_OUTPUT"
 
   native:
     needs: plan
@@ -66,9 +63,9 @@ jobs:
     continue-on-error: ${{ matrix.optional == true }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 22
+          bun-version: 1.4.4
       # rustup reads engine/rust-toolchain.toml from engine/, so this installs the pinned toolchain too.
       - working-directory: engine
         run: rustup target add ${{ matrix.rust }}
@@ -78,7 +75,7 @@ jobs:
           python-version: '3.13'
       - if: matrix.build == 'zigbuild'
         run: pip install cargo-zigbuild==0.23.4 ziglang==0.16.0
-      - run: node engine/build.js --platform ${{ matrix.platform }}
+      - run: bun engine/build.js --platform ${{ matrix.platform }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: engine-${{ matrix.platform }}
@@ -91,15 +88,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 22
+          bun-version: 1.4.4
       - working-directory: engine
         run: |
           rustup target add wasm32-wasip1-threads
-          corepack enable pnpm
-          pnpm install --frozen-lockfile --ignore-scripts --filter @st/engine
-      - run: node engine/build.js --wasm
+          bun install --frozen-lockfile --ignore-scripts --filter @st/engine
+      - run: bun engine/build.js --wasm
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: engine-wasm

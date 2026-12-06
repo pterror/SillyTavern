@@ -11,13 +11,18 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 bin=node_modules/.bin
 for tool in tsc eslint oxlint vp; do
     if [ ! -x "$bin/$tool" ]; then
-        echo "pre-commit: blocked -- $bin/$tool is missing; run 'pnpm install'." >&2
+        echo "pre-commit: blocked -- $bin/$tool is missing; run 'bun install'." >&2
         exit 1
     fi
 done
 
 run=$(mktemp -d)
 trap 'rm -rf "$run"' EXIT
+
+# The tools are Node scripts, and some start `node` themselves: Bun runs as Node under that name, as `bun run` sets up.
+mkdir "$run/bin"
+ln -s "$(command -v bun)" "$run/bin/node"
+PATH="$run/bin:$PATH"
 
 check_tsc() {
     "$bin/tsc" -p tsconfig.precommit.json --noEmit --pretty false > "$run/tsc.txt" 2>&1
@@ -31,20 +36,20 @@ check_cycles() {
     local baseline count
     baseline=$(cat .oxlint-cycle-baseline 2>/dev/null || echo 0)
     "$bin/oxlint" -c .oxlintrc.json -A all -D import/no-cycle --format json > "$run/cycles.json" 2>&1
-    if ! count=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(r.diagnostics.filter(d => d.code === "import(no-cycle)").length)' "$run/cycles.json"); then
+    if ! count=$(bun -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(r.diagnostics.filter(d => d.code === "import(no-cycle)").length)' "$run/cycles.json"); then
         echo "pre-commit: blocked -- oxlint gave no report:"
         head -c 4000 "$run/cycles.json"
         return 1
     fi
     if [ "$count" -gt "$baseline" ]; then
-        echo "pre-commit: blocked -- import cycles went from $baseline to $count; 'pnpm run lint:cycles' shows them."
+        echo "pre-commit: blocked -- import cycles went from $baseline to $count; 'bun run lint:cycles' shows them."
         return 1
     fi
 }
 
 check_eslint() { "$bin/eslint" src engine; }
-check_exports() { node scripts/public-exports.mjs; }
-check_routes() { node scripts/server-routes.mjs; }
+check_exports() { bun scripts/public-exports.mjs; }
+check_routes() { bun scripts/server-routes.mjs; }
 check_packages() { "$bin/vp" check packages; }
 check_tests() { "$bin/vp" test run; }
 

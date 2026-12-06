@@ -1,8 +1,7 @@
 # Installing and updating
 
-Today: Node and git required; `git clone`, then `start.sh` (`scripts/start.mjs`) runs `pnpm install` (the pnpm on PATH, else the version
-`packageManager` pins, through Node's corepack), which builds the native modules where there's a C/C++ toolchain and
-Python, builds or fetches the page (`scripts/build-ui.mjs --ensure`), and fetches the engine by
+Today: Bun and git required; `git clone`, then `start.sh` (`scripts/start.mjs`) runs `bun install` when the lockfile,
+the patches, the install settings or Bun's version changed since the last install, builds or fetches the page (`scripts/build-ui.mjs --ensure`), and fetches the engine by
 source hash from a GitHub release (`engine/fetch.js`), building it with cargo between releases (Rust). There are
 no data migrations: the only one is importing upstream's data. Updating is `git pull` and the same script.
 
@@ -86,8 +85,6 @@ upstream. How our own formats change once there are users is not decided.
   (SillyTavern Launcher, Pinokio, StabilityMatrix) call them. They become thin: in a launcher install they hand
   off to the launcher; in a plain checkout they run it as a version, as now (dependencies, the page and engine fetched
   or built, then start).
-- The start script's probe for inotify: whether it's still needed is decided while building the archives (each
-  native module either ships prebuilt or goes).
 - Remote access (`Remote-Link.cmd`) and the config file become launcher settings shown in the page.
 
 ## Running elsewhere, and reaching it

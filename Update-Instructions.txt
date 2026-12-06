@@ -31,7 +31,7 @@ If you insist on installing via a zip, here is the tedious process for doing the
 
 1. Download the new release zip.
 2. Unzip it into a folder OUTSIDE of your current ST installation.
-3. Do the usual setup procedure for your OS to install the NodeJS requirements.
+3. Do the usual setup procedure for your OS to install Bun.
 
 4a. Updating 1.12.0 and above
 

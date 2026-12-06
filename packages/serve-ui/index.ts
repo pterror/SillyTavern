@@ -38,7 +38,8 @@ export async function sources(): Promise<string[]> {
         path.resolve(UI_ROOT, '../protocol'),
         path.resolve(UI_ROOT, '../tsconfig.base.json'),
         ...areas,
-        path.resolve(UI_ROOT, '../../pnpm-lock.yaml'),
+        path.resolve(UI_ROOT, '../../vendor/interact'),
+        path.resolve(UI_ROOT, '../../bun.lock'),
         // How a build is made and laid out, which the server reads it by.
         import.meta.filename,
     ];
@@ -340,7 +341,7 @@ export async function ensureUi({
         } catch {
             throw new Error(
                 `The new page has no released build for this source (${url}: ${response ? `HTTP ${response.status}` : 'unreachable'}), ` +
-                    'and it can only be built here with the dev dependencies (pnpm install --prod=false).',
+                    'and it can only be built here with the dev dependencies (bun install without --production).',
             );
         }
         await replaceCurrent(outDir, source, (dir) => viteBuild(dir, source));

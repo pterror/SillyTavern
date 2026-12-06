@@ -1,4 +1,4 @@
-FROM node:lts-alpine3.23
+FROM oven/bun:1.4.4-alpine
 
 # Arguments
 ARG APP_HOME=/home/node/app
@@ -6,6 +6,9 @@ ARG APP_HOME=/home/node/app
 # Install system dependencies
 # "Don't rely on the base image for tools; if you call it, you install it." ;)
 RUN apk add --no-cache gcompat tini git git-lfs su-exec shadow dos2unix
+
+# The app's user and home as the Node image named them, which existing mounts and PUID/PGID handling use.
+RUN deluser --remove-home bun && addgroup -g 1000 node && adduser -u 1000 -G node -D node
 
 # Create app directory and set ownership
 WORKDIR ${APP_HOME}
@@ -17,18 +20,14 @@ ENV NODE_ENV=production
 # Bundle app source and set ownership
 COPY --chown=node:node . ./
 
-# pnpm, the version package.json pins
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable pnpm
-
 RUN \
   echo "*** Install packages ***" && \
-  pnpm install --frozen-lockfile --loglevel=error --prod --store-dir /tmp/pnpm-store && rm -rf /tmp/pnpm-store
+  bun install --frozen-lockfile --production && rm -rf ~/.bun/install/cache
 
 # The engine build for this source, so the container never fetches it at start
 RUN \
   echo "*** Fetch the engine ***" && \
-  node engine/fetch.js
+  bun engine/fetch.js
 
 # Create config directory and link config.yaml. Added hardcoded dirs(constants.js?)
 # that must be present for Non-Root Mode and volumeless docker runs.
@@ -42,9 +41,9 @@ RUN \
 # release's, or built here when the image is built before the release is (the dev dependencies only for this step).
 RUN \
   echo "*** The new page ***" && \
-  pnpm install --frozen-lockfile --loglevel=error --prod=false --store-dir /tmp/pnpm-store && \
-  node scripts/build-ui.mjs --ensure && \
-  pnpm install --frozen-lockfile --loglevel=error --prod --store-dir /tmp/pnpm-store && rm -rf /tmp/pnpm-store
+  bun install --frozen-lockfile && \
+  bun scripts/build-ui.mjs --ensure && \
+  rm -rf node_modules && bun install --frozen-lockfile --production && rm -rf ~/.bun/install/cache
 
 # Set the entrypoint script and cleanup
 RUN \

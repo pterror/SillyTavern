@@ -1,0 +1,3 @@
+[install]
+# Seconds: a version installs once it has been published for a week.
+minimumReleaseAge = 604800
