@@ -426,13 +426,13 @@ export async function scanDirectory(state, directories) {
         };
 
         try {
-            for await (const dirent of dir) {
+            for (let dirent = await dir.read(); dirent !== null; dirent = await dir.read()) {
                 batch.push(dirent.name);
                 if (batch.length >= SCAN_BATCH_SIZE) await runBatch();
             }
             await runBatch();
         } finally {
-            await dir.close().catch(() => { /* already closed by the for-await loop exhausting it - best-effort */ });
+            await dir.close();
         }
     } finally {
         state.hashLocks?.clear();

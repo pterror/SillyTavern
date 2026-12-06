@@ -1630,12 +1630,16 @@ async function rescanCharacters(directories) {
         batch = [];
         await new Promise(resolve => setTimeout(resolve, 10));
     };
-    for await (const entry of dir) {
-        if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== '.png') continue;
-        batch.push(entry.name);
-        if (batch.length >= RESCAN_BATCH) await importBatch();
+    try {
+        for (let entry = await dir.read(); entry !== null; entry = await dir.read()) {
+            if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== '.png') continue;
+            batch.push(entry.name);
+            if (batch.length >= RESCAN_BATCH) await importBatch();
+        }
+        await importBatch();
+    } finally {
+        await dir.close();
     }
-    await importBatch();
     const { imported, skipped, failed } = total;
     console.info(`[characters/rescan] ${imported} imported, ${skipped} converted file(s) left as converted, ${failed.length} not importable${failed.length ? `: ${failed.join(', ')}` : ''}`);
     return total;
