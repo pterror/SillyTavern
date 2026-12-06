@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mock } from 'node:test';
+import { spyOn } from 'bun:test';
 
 import express from 'express';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
@@ -86,38 +86,38 @@ await testCase('a variant suffix OpenRouter doesn\'t list itself is looked up wi
 
 await testCase('the list is fetched again once it is more than an hour old', async () => {
     const realNow = performance.now();
-    const clock = mock.method(performance, 'now', () => realNow);
+    const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1');
-        clock.mock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS - 1);
+        clock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS - 1);
         await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1');
         assert.equal(requests.length, 1, 'not refetched within the hour');
 
         respond = listReply([{ id: 'deepseek/deepseek-chat-v3.1', hugging_face_id: 'deepseek-ai/DeepSeek-V3.1-Terminus' }]);
-        clock.mock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS);
+        clock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS);
         assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1'), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1-Terminus' });
         assert.equal(requests.length, 2, 'refetched after an hour');
     } finally {
-        clock.mock.restore();
+        clock.mockRestore();
     }
 });
 
 await testCase('a failed fetch answers not ok, and the list is not fetched again for 60 s', async () => {
     const realNow = performance.now();
-    const clock = mock.method(performance, 'now', () => realNow);
+    const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         respond = () => new Response('down', { status: 503, statusText: 'Service Unavailable' });
         assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1'), { ok: false });
         respond = listReply();
-        clock.mock.mockImplementation(() => realNow + 59_999);
+        clock.mockImplementation(() => realNow + 59_999);
         assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1'), { ok: false });
         assert.equal(requests.length, 1, 'one request within 60 s');
 
-        clock.mock.mockImplementation(() => realNow + 60_000);
+        clock.mockImplementation(() => realNow + 60_000);
         assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1'), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
         assert.equal(requests.length, 2, 'fetched again after 60 s');
     } finally {
-        clock.mock.restore();
+        clock.mockRestore();
     }
 });
 
@@ -127,13 +127,13 @@ await testCase('a network error answers not ok', async () => {
 
 await testCase('an hour-old list whose refetch fails answers not ok', async () => {
     const realNow = performance.now();
-    const clock = mock.method(performance, 'now', () => realNow);
+    const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         rememberOpenRouterModels(LISTED);
-        clock.mock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS);
+        clock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS);
         assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: async () => null }), { ok: false });
     } finally {
-        clock.mock.restore();
+        clock.mockRestore();
     }
 });
 

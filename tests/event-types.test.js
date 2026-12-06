@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'bun:test';
 import { jsFiles } from '../scripts/public-exports.mjs';
 
 const root = path.resolve(process.cwd(), '..');

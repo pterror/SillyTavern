@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import express from 'express';
+import { test } from 'bun:test';
 
 const {
     createGenerationRecord,
@@ -132,7 +133,4 @@ async function run() {
     console.log('stall-resume.test.js: all assertions passed');
 }
 
-run().catch(error => {
-    console.error(error);
-    process.exitCode = 1;
-});
+test('stall-resume', run);

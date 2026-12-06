@@ -13,6 +13,7 @@ import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 import { handleGenerationStop } from '../../generation-stop.js';
 import { handleGenerationResume } from './llamacpp-compact-stream.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
+import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -318,9 +319,10 @@ async function run() {
     console.log('generation-stop.test.js: all assertions passed');
 }
 
-run()
-    .catch(error => {
-        console.error(error);
-        process.exitCode = 1;
-    })
-    .finally(() => user.close());
+test('generation-stop', async () => {
+    try {
+        await run();
+    } finally {
+        await user.close();
+    }
+});

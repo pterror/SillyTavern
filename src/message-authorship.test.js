@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 
 import { authoredContent } from './message-authorship.js';
 import { generatedSpansOf, macroAuthorshipOf } from '../public/scripts/text-authorship.js';

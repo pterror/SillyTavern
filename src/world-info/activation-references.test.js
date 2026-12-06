@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import { emptyUser, seedMessages } from '../../tests/converted-user.fixture.js';
 import { TYPE } from '../library-codes.js';
 import { SLOT } from '../world-info-engine.js';
@@ -7,7 +7,7 @@ import { triggeringKeys } from './activation-record.js';
 import { resolveActivationReferences, resolvedActivations } from './activation-references.js';
 
 const user = await emptyUser('st-activation-references-');
-after(() => user.close());
+afterAll(() => user.close());
 const lib = user.store.lib;
 
 test('resolves regular and embedded references to exact targets', async () => {

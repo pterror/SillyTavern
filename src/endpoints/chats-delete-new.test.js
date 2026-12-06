@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -160,7 +160,6 @@ test('starts a group chat over from its opening', async () => {
     assert.equal(group[0].chat_id, undefined);
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });

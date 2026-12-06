@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 
 
 const { TEXTGEN_TYPES } = await import('./constants.js');

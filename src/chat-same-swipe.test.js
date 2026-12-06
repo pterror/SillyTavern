@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
@@ -11,7 +11,7 @@ import { testTmpdir } from '../tests/util/temp-run-root.js';
 const { ChatEngine } = await import('./chat-engine.js');
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-same-swipe-test-'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const ivy = { id: 2n, name: 'Ivy', avatar: 'ivy.png' };
 const rowan = { id: 3n, name: 'Ivy', avatar: 'rowan.png' };

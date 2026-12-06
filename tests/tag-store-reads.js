@@ -1,4 +1,4 @@
-import { expect } from '@jest/globals';
+import { expect } from 'bun:test';
 
 /**
  * @param {import('../src/library-engine.js').LibraryEngine} lib

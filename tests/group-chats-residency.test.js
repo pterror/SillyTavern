@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, beforeAll, afterEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach, beforeAll, afterEach } from 'bun:test';
 
 function makeChainable() {
     const target = () => makeChainable();

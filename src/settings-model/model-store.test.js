@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const root = fs.mkdtempSync(path.join(testTmpdir(), 'model-store-test-'));
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 /** @type {LibraryEngine[]} */
 const opened = [];
-after(async () => {
+afterAll(async () => {
     for (const lib of opened) await lib.close();
     fs.rmSync(root, { recursive: true, force: true });
 });

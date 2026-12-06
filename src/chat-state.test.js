@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
@@ -12,7 +12,7 @@ const { baselineAfter, baselineOf, metadataChanges, replaceInPlace } = await imp
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-state-test-'));
 const stores = [];
-after(async () => {
+afterAll(async () => {
     for (const store of stores) await store.close();
     fs.rmSync(root, { recursive: true, force: true });
 });

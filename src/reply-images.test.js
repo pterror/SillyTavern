@@ -1,4 +1,4 @@
-import { describe, test, mock } from 'node:test';
+import { describe, mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 /** @type {object[]} */

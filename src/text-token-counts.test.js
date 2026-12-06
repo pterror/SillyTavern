@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 const { emptyUser } = await import('../tests/converted-user.fixture.js');
 const { writeAllSettings } = await import('./settings-store.js');
@@ -7,7 +7,7 @@ const { settingsTexts, shownTextCounts } = await import('./text-token-counts.js'
 const { textCountKey } = await import('../public/scripts/text-count-key.js');
 
 const user = await emptyUser('st-text-token-counts-test-');
-after(() => user.close());
+afterAll(() => user.close());
 
 const settings = (/** @type {Record<string, any>} */ extra = {}) => ({
     main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } }, user_avatar: 'me.png',

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import archiver from 'archiver';
 import express from 'express';
@@ -23,7 +23,7 @@ const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 directories.uploads = path.join(user.root, 'uploads');
 fs.mkdirSync(directories.uploads, { recursive: true });
-after(() => user.close());
+afterAll(() => user.close());
 
 const REASONING_SETTINGS = { power_user: { reasoning: { auto_parse: true, prefix: '<think>', suffix: '</think>' } } };
 writeAllSettings(directories, REASONING_SETTINGS);

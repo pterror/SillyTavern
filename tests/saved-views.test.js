@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 
 /** @type {typeof import('../src/saved-views.js')} */
 let savedViews;

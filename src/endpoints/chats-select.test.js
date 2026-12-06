@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -116,4 +116,4 @@ test('rejects selecting an unknown message', async () => {
     assert.deepEqual([status, data], [409, { ok: false, reason: 'unknown node' }]);
 });
 
-after(() => user.close());
+afterAll(() => user.close());

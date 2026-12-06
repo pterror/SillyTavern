@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll } from '@jest/globals';
+import { describe, test, expect, beforeAll } from 'bun:test';
 
 beforeAll(() => {
     globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };

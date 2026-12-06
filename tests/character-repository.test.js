@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach } from 'bun:test';
 import {
     groupDigestFavHash, groupDigestTagIdsHash, groupDigestContentHash, shallowCharacterData,
 } from '../public/scripts/hash-utils.js';

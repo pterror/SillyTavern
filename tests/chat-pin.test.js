@@ -1,4 +1,4 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'bun:test';
 
 /**
  * A browser's frame, as far as the chat's place depends on it: scroll events for the scrolls made since the last

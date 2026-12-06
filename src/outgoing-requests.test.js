@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
 import http from 'node:http';
-import { after, before, test } from 'node:test';
+import { afterAll, beforeAll, test } from 'bun:test';
 
 import { getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 
@@ -15,7 +15,7 @@ let server;
 let received = 0;
 let port = 0;
 
-before(async () => {
+beforeAll(async () => {
     server = http.createServer((_request, response) => {
         received++;
         response.end('reached');
@@ -24,7 +24,7 @@ before(async () => {
     port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
 });
 
-after(async () => {
+afterAll(async () => {
     setGlobalDispatcher(original);
     await new Promise(resolve => server.close(() => resolve(undefined)));
 });

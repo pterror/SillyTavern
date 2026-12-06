@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { testTmpdir } from './util/temp-run-root.js';

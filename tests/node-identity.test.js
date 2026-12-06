@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { cardGreetingOf, composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
 import { targetsOf } from '../src/message-counts.js';
 

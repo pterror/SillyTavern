@@ -1,8 +1,9 @@
-import './node-test-servers.js';
+// Preloaded into every `bun test` run (bunfig.toml): the run's root, opened by the first file's global and removed when
+// the process exits, and its data root as every test's.
 import { closeRunRoot, guardDataRoot, openRunRoot } from './temp-run-root.js';
 
 const openedHere = !process.env.ST_TEST_RUN_ROOT;
-const runRoot = openRunRoot('node-test');
+const runRoot = openRunRoot('bun-test');
 if (openedHere) {
     process.on('exit', () => closeRunRoot(runRoot));
 }

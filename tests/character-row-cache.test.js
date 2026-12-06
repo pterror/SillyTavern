@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach, afterEach } from 'bun:test';
 import { installBrowserStorage } from './util/browser-storage.js';
 
 /** @type {Map<string, Map<string, any>>} */

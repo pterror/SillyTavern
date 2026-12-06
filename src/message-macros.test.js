@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mock, test } from 'node:test';
+import { mock, test } from 'bun:test';
 
 /** @type {{ owner: any, macros: string[] }[]} */
 const scopeRequests = [];

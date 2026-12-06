@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { beforeAll, describe, expect, jest, test } from 'bun:test';
 
 const stubs = {
     'lib.js': ['DOMPurify'],

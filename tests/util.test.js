@@ -1,4 +1,4 @@
-import { afterEach, describe, test, expect, jest } from '@jest/globals';
+import { afterEach, describe, test, expect, jest } from 'bun:test';
 import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { CHAT_COMPLETION_SOURCES } from '../src/constants';

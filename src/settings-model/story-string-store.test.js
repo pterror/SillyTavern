@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const { TYPE } = await import('../library-codes.js');
 const SCRIPT = path.join(import.meta.dirname, '../../scripts/convert-story-strings.mjs');
 setStoreEngine(() => loadEngine().binding);
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'story-string-store-test-'));
-after(async () => {
+afterAll(async () => {
     await closeUserStores();
     fs.rmSync(dataRoot, { recursive: true, force: true });
 });

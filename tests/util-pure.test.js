@@ -1,4 +1,4 @@
-import { describe, test, expect, jest } from '@jest/globals';
+import { describe, test, expect, jest } from 'bun:test';
 import {
     keyToEnv,
     getBasicAuthHeader,

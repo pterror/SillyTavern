@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { pagerSelection, selectedGreetingIndex } from '../public/scripts/greeting-pager-selection.js';
 
 describe('selectedGreetingIndex', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'bun:test';
 import { changeStreamRetryDelayMs } from '../public/scripts/change-stream-backoff.js';
 
 describe('changeStreamRetryDelayMs', () => {

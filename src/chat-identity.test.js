@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { write as writeCard } from './character-card-parser.js';
 
@@ -14,7 +14,7 @@ const { convertedUser, writeLibraryCard, seedMessages, treeOf } = await import('
 const user = await convertedUser('st-chat-identity-test-');
 const { store } = user;
 const { lib, chats } = store;
-after(() => user.close());
+afterAll(() => user.close());
 
 {
     const cardJson = JSON.stringify({ name: 'Alice', spec: 'chara_card_v2', data: { name: 'Alice' } });

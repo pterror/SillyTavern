@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mock } from 'node:test';
+import { spyOn } from 'bun:test';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 
@@ -76,7 +76,7 @@ function makeEntry(body, sources, extra = {}) {
 const ok = body => () => new Response(body, { status: 200 });
 
 const infoLines = [];
-mock.method(console, 'info', (...args) => { infoLines.push(args.join(' ')); });
+spyOn(console, 'info').mockImplementation((...args) => { infoLines.push(args.join(' ')); });
 
 const cacheFiles = () => fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir).sort() : [];
 
@@ -117,22 +117,22 @@ await testCase('a body with a wrong hash is rejected, nothing is written, and th
     const before = cacheFiles();
 
     const realNow = performance.now();
-    const clock = mock.method(performance, 'now', () => realNow);
+    const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         await assert.rejects(() => getPinnedTokenizerFile(entry), /Expected sha256/);
         assert.deepEqual(cacheFiles(), before, 'nothing written');
 
-        clock.mock.mockImplementation(() => realNow + 59_999);
+        clock.mockImplementation(() => realNow + 59_999);
         await assert.rejects(() => getPinnedTokenizerFile(entry), /less than 60 s ago/);
         assert.equal(requests.length, 1, 'no new request within 60 s');
 
-        clock.mock.mockImplementation(() => realNow + 60_000);
+        clock.mockImplementation(() => realNow + 60_000);
         responses.set(url, ok(body));
         const result = await getPinnedTokenizerFile(entry);
         assert.equal(requests.length, 2, 'downloaded again after 60 s');
         assert.deepEqual(fs.readFileSync(result.path), body);
     } finally {
-        clock.mock.restore();
+        clock.mockRestore();
     }
 });
 
@@ -216,7 +216,7 @@ await testCase('a changed file at a URL is a failed download of that source: the
     responses.set(copyUrl, ok(body));
 
     const realNow = performance.now();
-    const clock = mock.method(performance, 'now', () => realNow);
+    const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         const first = await getPinnedTokenizerFile(entry);
         assert.deepEqual(requests.map(r => r.url), [url, copyUrl], 'the URL failed its sha256, the copy served the file');
@@ -224,18 +224,18 @@ await testCase('a changed file at a URL is a failed download of that source: the
 
         fs.rmSync(first.path);
         requests.length = 0;
-        clock.mock.mockImplementation(() => realNow + 59_999);
+        clock.mockImplementation(() => realNow + 59_999);
         await getPinnedTokenizerFile(entry);
         assert.deepEqual(requests.map(r => r.url), [copyUrl], 'the URL is not tried again within 60 s');
 
         fs.rmSync(first.path);
         requests.length = 0;
         responses.set(url, ok(body));
-        clock.mock.mockImplementation(() => realNow + 60_000);
+        clock.mockImplementation(() => realNow + 60_000);
         await getPinnedTokenizerFile(entry);
         assert.deepEqual(requests.map(r => r.url), [url], 'after 60 s the URL is tried first again');
     } finally {
-        clock.mock.restore();
+        clock.mockRestore();
     }
 });
 

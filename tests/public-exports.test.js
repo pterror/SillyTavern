@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'bun:test';
 import { danglingPublicImports, unusedPublicExports } from '../scripts/public-exports.mjs';
 
 describe('public/ modules', () => {

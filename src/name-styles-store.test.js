@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { nameStylesArea } from '@st/name-styles/server';
 import { NO_NAME_STYLE_ID, nameStyleCss } from '@st/protocol/name-styles';
@@ -18,7 +18,7 @@ import { worldbuildingWorldPorts } from './world-info/worldbuilding-worlds.js';
 const { emptyUser, writeCardWithImage, writeLibraryCard } = await import('../tests/converted-user.fixture.js');
 const image = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'img', 'ai4.png'));
 const user = await emptyUser('st-name-styles-store-test-');
-after(() => user.close());
+afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
 const who = { user: uiUser, session: 's' };

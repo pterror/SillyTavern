@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { applyGreetingsModelToCard, cardToGreetingsModel } from '../src/greeting-list.js';
 import { readFromV2 } from '../src/character-card-normalize.js';
 

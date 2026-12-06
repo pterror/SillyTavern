@@ -10,6 +10,7 @@ import { write as writeCard } from '../../character-card-parser.js';
 import { contextWithStoryPrompts } from '../../settings-model/story-string.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
+import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -2222,9 +2223,10 @@ async function run() {
     console.log('text-completions.test.js: all assertions passed');
 }
 
-run()
-    .catch(error => {
-        console.error(error);
-        process.exitCode = 1;
-    })
-    .finally(() => user.close());
+test('text-completions', async () => {
+    try {
+        await run();
+    } finally {
+        await user.close();
+    }
+});

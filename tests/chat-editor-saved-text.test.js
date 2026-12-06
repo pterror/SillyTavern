@@ -1,4 +1,4 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'bun:test';
 import { savedText } from '../public/scripts/chat-text/saved-text.js';
 
 describe('savedText', () => {

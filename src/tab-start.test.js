@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,7 @@ const stores = await import('./user-stores.js');
 const { loadEngine } = await import('../engine/load.js');
 const engineBinding = loadEngine().binding;
 stores.setStoreEngine(() => engineBinding);
-after(() => stores.closeUserStores());
+afterAll(() => stores.closeUserStores());
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const user = 'u';

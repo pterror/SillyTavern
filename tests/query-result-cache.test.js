@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach } from 'bun:test';
 
 const instances = new Map();
 jest.unstable_mockModule('../public/lib.js', () => ({

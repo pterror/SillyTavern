@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 import express from 'express';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 
 const { router: groupsRouter } = await import('./groups.js');
@@ -264,4 +264,4 @@ test('applies a /members change to the stored group', async () => {
     assert.equal((await postJson(app, '/api/groups/members', { id: 'nope', op: 'add', avatar: 'x.png' })).status, 404);
 });
 
-after(() => user.close());
+afterAll(() => user.close());

@@ -1,4 +1,4 @@
-import { test, expect } from '@jest/globals';
+import { test, expect } from 'bun:test';
 
 import { ProgressLog, formatDuration } from '../src/progress-log.js';
 

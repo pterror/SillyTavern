@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, beforeAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach, beforeAll } from 'bun:test';
 
 const existsMock = jest.fn();
 jest.unstable_mockModule('../public/scripts/character-repository.js', () => ({

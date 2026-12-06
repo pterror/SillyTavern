@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ const STEPS = path.join(import.meta.dirname, '../../tests/util/story-string-rest
 const UPSTREAM = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../prompt/story-string-upstream.json'), 'utf8'));
 setStoreEngine(() => loadEngine().binding);
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'story-string-restore-test-'));
-after(async () => {
+afterAll(async () => {
     await closeUserStores();
     fs.rmSync(dataRoot, { recursive: true, force: true });
 });

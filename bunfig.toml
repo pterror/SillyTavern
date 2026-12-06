@@ -1,0 +1,2 @@
+[test]
+preload = ["./tests/util/bun-test-root.js"]

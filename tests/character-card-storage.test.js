@@ -1,5 +1,5 @@
 /* eslint jest/expect-expect: ["warn", { "assertFunctionNames": ["expect", "expectLossless"] }] */
-import { describe, test, expect, jest } from '@jest/globals';
+import { describe, test, expect, jest } from 'bun:test';
 
 const { getCharaCardV2 } = await import('../src/character-card-normalize.js');
 import { splitCard, assembleCard, canonicalCardHash, canonicalJson, cardWithStoredFav, nameText } from '../src/character-card-storage.js';

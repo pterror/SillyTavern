@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import yaml from 'yaml';
 
@@ -12,7 +12,7 @@ import './bound-children.js';
 // The Rust tests (`core/test-run-root`) make and sweep run roots under the same name and base.
 const PREFIX = 'st-test-run-';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const boundChildren = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), 'bound-children.js')).href;
+const boundChildren = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bound-children.js');
 // A tmpfs keeps the run's files off the disk, and is one place for every shell however its TMPDIR is set.
 const SHM = '/dev/shm';
 
@@ -151,7 +151,7 @@ export function openRunRoot(kind) {
     writeRunConfig(runRoot);
     process.env.ST_TEST_RUN_ROOT = runRoot;
     process.env.TMPDIR = runRoot;
-    process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --import=${boundChildren}`.trim();
+    process.env.BUN_OPTIONS = `${process.env.BUN_OPTIONS ?? ''} --preload=${boundChildren}`.trim();
     return runRoot;
 }
 
@@ -161,7 +161,7 @@ export function openRunRoot(kind) {
 export function testTmpdir() {
     const runRoot = process.env.ST_TEST_RUN_ROOT;
     if (!runRoot) {
-        throw new Error('A test makes its temp dirs in its run\'s root: run it through its suite (jest, `pnpm test:src`, playwright, `vp test`)');
+        throw new Error('A test makes its temp dirs in its run\'s root: run it through its suite (`bun test`, playwright, `vp test`)');
     }
     return runRoot;
 }

@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +21,7 @@ const CONTENT = path.join(here, '../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
 setStoreEngine(() => loadEngine().binding);
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'settings-document-test-'));
-after(async () => {
+afterAll(async () => {
     await closeUserStores();
     fs.rmSync(dataRoot, { recursive: true, force: true });
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { findKeySpans, matchKeys } from './key-matching.js';
 import { References } from './references.js';
@@ -366,7 +366,6 @@ test('applies global case and whole-word settings to unflagged names', async () 
     assert.deepEqual(await linkedTo(strict, 1), []);
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });

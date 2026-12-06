@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { HASH, TYPE } from '../library-codes.js';
 import { References } from './references.js';
@@ -14,7 +14,7 @@ import { convertCharacterBook } from './candidate-resolution.js';
 
 const { emptyUser } = await import('../../tests/converted-user.fixture.js');
 const user = await emptyUser('st-worldbuilding-card-book-test-');
-after(() => user.close());
+afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
 const tab = { user: uiUser, session: 's', device: null, chat: null };

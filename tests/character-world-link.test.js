@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 
 import { character_world_link, resolveCharacterWorldLink } from '../public/scripts/character-world-link.js';
 

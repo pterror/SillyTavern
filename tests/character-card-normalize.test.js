@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 
 const { unsetPrivateFields } = await import('../src/character-card-normalize.js');
 

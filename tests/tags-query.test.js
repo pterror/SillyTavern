@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 import { EMPTY_NAME_STYLES } from './tag-store-reads.js';
 
 jest.setTimeout(60000);

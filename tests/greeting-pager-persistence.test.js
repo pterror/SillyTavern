@@ -1,4 +1,4 @@
-import { describe, test, expect, jest } from '@jest/globals';
+import { describe, test, expect, jest } from 'bun:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'espree';

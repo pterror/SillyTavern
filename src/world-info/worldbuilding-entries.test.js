@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { ENTRY_SETTINGS_DEFAULTS, editedEntry, entrySettingsOf, sentenceAround, worldbuildingEntryPorts } from './worldbuilding-entries.js';
 import { References } from './references.js';
@@ -250,9 +250,8 @@ test('stores the character filter in upstream form', async () => {
     assert.deepEqual((await ports.findCharacters(uiUser, { query: 'np', limit: 20 })).tags, [{ key: npc, named: npcNamed }]);
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });
 
 test('merges an edit against an older version', async () => {

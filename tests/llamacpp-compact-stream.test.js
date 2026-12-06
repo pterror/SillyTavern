@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { ReadableStream } from 'node:stream/web';
 

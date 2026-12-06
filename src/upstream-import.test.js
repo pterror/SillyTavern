@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { write as writeCard } from './character-card-parser.js';
 
@@ -210,6 +210,6 @@ test('imports upstream extra books after the characters', async () => {
     assert.deepEqual((await importUpstreamData(store, directories)).notImported.filter(n => n.file === 'settings: world_info.charLore'), []);
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
 });

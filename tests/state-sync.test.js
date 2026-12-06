@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 
 import { applyChanges, baselineAfter, baselineOf, changeOps, changesSince, metadataChanges, replaceInPlace } from '../public/scripts/state-sync.js';
 

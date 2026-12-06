@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -103,4 +103,4 @@ test('refuses an effect the entry doesn\'t have, and entries or books there aren
     assert.equal((await postJson('/api/chats/timed-effect/set', { ...owner, uid: 1, effect: 'sticky' }, tab)).status, 400);
 });
 
-after(() => user.close());
+afterAll(() => user.close());

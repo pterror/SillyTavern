@@ -1,4 +1,4 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, test } from 'bun:test';
 import { EditorState } from '@codemirror/state';
 import { choiceFor, cyclePaste, dismissPaste, pastePicker, setChoice, switchPaste } from '../public/scripts/chat-text/paste.js';
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCard } from './character-card-parser.js';
+import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { getCharacterCardFields, getGroupCharacterDepthPrompts } = await import('./character-card-fields.js');
@@ -346,9 +347,10 @@ async function run() {
     console.log('character-card-fields.test.js: all assertions passed');
 }
 
-run()
-    .catch(error => {
-        console.error(error);
-        process.exitCode = 1;
-    })
-    .finally(() => user.close());
+test('character-card-fields', async () => {
+    try {
+        await run();
+    } finally {
+        await user.close();
+    }
+});

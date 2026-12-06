@@ -1,6 +1,6 @@
 import path from 'node:path';
 import process from 'node:process';
-import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import archiver from 'archiver';
 
 import { ByafParser } from '../src/byaf.js';

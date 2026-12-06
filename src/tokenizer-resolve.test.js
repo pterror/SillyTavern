@@ -1655,9 +1655,6 @@ await check('the tokenizer that answered each call: the resolution, its local co
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 
-if (failures.length > 0) {
-    console.log(`tokenizer-resolve.test.js: ${failures.length} resolveTokenizer case(s) failed`);
-    process.exit(1);
-}
+assert.deepEqual(failures, [], 'resolveTokenizer cases');
 
 console.log('tokenizer-resolve.test.js: all assertions passed');

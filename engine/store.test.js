@@ -4,13 +4,13 @@ import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { test, after } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { loadEngine } from './load.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-store-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const bindings = {
     native: loadEngine().binding,

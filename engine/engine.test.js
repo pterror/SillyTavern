@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { test, before, after } from 'node:test';
+import { afterAll, beforeAll, test } from 'bun:test';
 
 import { DIST_DIR, sourceKey } from './source-hash.js';
 import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
@@ -27,12 +27,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(200).end(fs.readFileSync(file));
 });
 
-before(async () => {
+beforeAll(async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
     // @ts-ignore
     releaseBase = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => {
+afterAll(() => {
     server.close();
     fs.rmSync(tmp, { recursive: true, force: true });
 });

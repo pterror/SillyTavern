@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { filterClauses, findClauses, worldbuildingSearchPorts } from './worldbuilding-search.js';
 import { WORLD_FIELD } from '../search-clauses.js';
@@ -72,7 +72,6 @@ test('shows results, chips and found entries over the store', async () => {
     assert.deepEqual(await ports.findEntries(uiUser, { book: B, query: ' ', limit: 20 }), { entries: [], next: null });
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });

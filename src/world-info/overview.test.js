@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 const { onUserStoreOpened } = await import('../user-stores.js');
 /** @type {{ events: import('node:events').EventEmitter }[]} */
@@ -332,7 +332,6 @@ test('reads incoming relations per kind in ranked sections', async () => {
     assert.equal(await lib.store.worldQuery('worldbuildingBacklinks', { book, entry: 999_999n, defaultEndRank: 10, maxCards: 100, loadedRanges: [], ...LAYOUT }), null);
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });

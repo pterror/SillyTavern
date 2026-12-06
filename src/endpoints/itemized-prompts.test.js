@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { afterAll, beforeAll, describe, test } from 'bun:test';
 
 
 import express from 'express';
@@ -22,7 +22,7 @@ let user;
 let server;
 let base = '';
 
-before(async () => {
+beforeAll(async () => {
     user = await convertedUser('st-itemized-prompts-test-');
     const app = express();
     app.use(express.json({ limit: '10mb' }));
@@ -36,7 +36,7 @@ before(async () => {
     base = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
 });
 
-after(async () => {
+afterAll(async () => {
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
     await user.close();

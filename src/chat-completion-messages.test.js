@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { test } from 'bun:test';
 import {
     character_names_behavior,
     MEDIA_DISPLAY,
@@ -10,12 +11,6 @@ import {
 } from './chat-completion-messages.js';
 import { IGNORE_SYMBOL } from './prompt-line-formatting.js';
 
-let passed = 0;
-function test(name, fn) {
-    fn();
-    passed++;
-    console.log(`ok - ${name}`);
-}
 
 test('getMediaDisplay falls back to LIST when nothing is set', () => {
     assert.equal(getMediaDisplay({}), MEDIA_DISPLAY.LIST);
@@ -343,5 +338,3 @@ test('buildChatCompletionMessageExamples replaces <START> with an {Example Dialo
     assert.equal(result[0][0].content, 'hi');
     assert.equal(result[0][1].content, 'hello');
 });
-
-console.log(`\n${passed} tests passed.`);

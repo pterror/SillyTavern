@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from '@jest/globals';
+import { describe, test, expect, beforeEach } from 'bun:test';
 
 import { clearMergedTags, mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from '../public/scripts/tag-merges.js';
 

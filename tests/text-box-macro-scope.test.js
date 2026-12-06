@@ -1,4 +1,4 @@
-import { beforeAll, expect, jest, test } from '@jest/globals';
+import { beforeAll, expect, jest, test } from 'bun:test';
 
 /** @type {{ scope: () => any }[]} */
 const made = [];

@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import { describe, test, expect, beforeEach, afterEach, jest } from 'bun:test';
 import { TAB_USE_REPORT_MS, watchTabUse } from '../public/scripts/tab-use.js';
 
 /** @type {Map<string, (event: any) => void>} */

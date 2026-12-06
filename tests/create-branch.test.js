@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach, beforeAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach, beforeAll } from 'bun:test';
 
 global.toastr = { warning: jest.fn(), error: jest.fn(), info: jest.fn(), success: jest.fn() };
 

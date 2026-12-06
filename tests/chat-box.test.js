@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { beforeAll, describe, expect, jest, test } from 'bun:test';
 import { ChangeSet, Text } from '@codemirror/state';
 import { boxText } from '../public/scripts/chat-box-text.js';
 import { endOwnerOf, sameOwner } from '../public/scripts/chat-box-draft-owner.js';

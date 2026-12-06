@@ -1,4 +1,4 @@
-import { test, expect, beforeAll, afterAll } from '@jest/globals';
+import { test, expect, beforeAll, afterAll } from 'bun:test';
 import http from 'node:http';
 
 /** @type {import('node:http').Server} */

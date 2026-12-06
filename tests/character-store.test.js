@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach } from 'bun:test';
 
 const { characters, charactersStore, setOpenGroupId, setCharacterId, cacheCharacter, retainCachedCharacters } = await import('../public/scripts/character-store.js');
 const { groups, groupsStore, retainCachedGroups } = await import('../public/scripts/group-store.js');

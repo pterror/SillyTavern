@@ -1,4 +1,4 @@
-import { describe, test, expect, jest } from '@jest/globals';
+import { describe, test, expect, jest } from 'bun:test';
 import { EntityStore, DictEntityStore, onAnyEntityStoreChange } from '../public/scripts/entity-store.js';
 
 describe('EntityStore', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -23,7 +23,7 @@ const user = await convertedUser('st-chat-links-test-');
 const { directories, store } = user;
 const { lib } = store;
 globalThis.DATA_ROOT = user.dataRoot;
-after(() => user.close());
+afterAll(() => user.close());
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png'));
 {

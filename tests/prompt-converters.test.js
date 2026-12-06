@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll } from 'bun:test';
 
 jest.unstable_mockModule('../src/util.js', () => ({
     getConfigValue: jest.fn((_key, defaultValue) => defaultValue),

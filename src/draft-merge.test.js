@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 
 import { baseOf, draftAfterSend, mergeApart, mergeDraft, wordRuns } from './draft-merge.js';
 

@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { canonicalSearchField, parseSearchText, sameView, serializeSearchText, viewToQueryState } from '../public/scripts/character-view.js';
 
 /** @returns {import('../public/scripts/character-view.js').CharacterView} */

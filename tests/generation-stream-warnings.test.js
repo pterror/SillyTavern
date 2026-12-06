@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { beforeAll, describe, expect, jest, test } from 'bun:test';
 
 const warnings = [{ kind: 'dropped', key: 'k', message: 'Dropped: a', entries: ['a'] }];
 const summary = { itemization: { total: 42, tokenizer: null }, prompt_manager: { parts: [], overridden: [] } };

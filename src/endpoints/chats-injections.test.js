@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -122,4 +122,4 @@ test('a stored injection with a filter goes into no prompt', () => {
     assert.deepEqual(injections, { script_inject_open: { value: 'Open.', position: 0, depth: 0, scan: false, role: 0 } });
 });
 
-after(() => user.close());
+afterAll(() => user.close());

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -27,7 +27,7 @@ app.use('/api/itemized-prompts', router);
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
-after(async () => {
+afterAll(async () => {
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
     await user.close();

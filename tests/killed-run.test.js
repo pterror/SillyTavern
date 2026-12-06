@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from '@jest/globals';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,8 +17,7 @@ afterAll(() => fs.rmSync(out, { recursive: true, force: true }));
 function outsideAnyRun() {
     const env = { ...process.env, ST_TEST_KILLED_OUT: out };
     delete env.ST_TEST_RUN_ROOT;
-    delete env.NODE_OPTIONS;
-    delete env.JEST_WORKER_ID;
+    delete env.BUN_OPTIONS;
     return env;
 }
 
@@ -61,14 +60,14 @@ async function told(name) {
 
 function startNextRun() {
     const next = spawn(process.execPath, [
-        '--input-type=module', '-e',
+        '-e',
         `import { closeRunRoot, openRunRoot } from ${JSON.stringify(path.join(testsDir, 'util', 'temp-run-root.js'))}; closeRunRoot(openRunRoot('next'));`,
     ], { env: outsideAnyRun(), stdio: 'inherit' });
     return new Promise((resolve, reject) => next.once('exit', code => (code === 0 ? resolve(undefined) : reject(new Error(`the next run exited ${code}`)))));
 }
 
 /**
- * @param {string[]} args the suite's command line after node
+ * @param {string[]} args the suite's command line after bun
  * @param {string[]} names the fixtures the suite runs
  * @param {boolean} [startedByCli] whether the command is a CLI that starts the runner, which the fixtures' parent is
  */
@@ -99,20 +98,10 @@ async function killPartway(args, names, startedByCli = false) {
 }
 
 (process.platform === 'linux' ? describe : describe.skip)('a suite killed with SIGKILL partway', () => {
-    test('node --test: leaves no directory and no process once the next run starts', async () => {
+    test('bun test: leaves no directory and no process once the next run starts', async () => {
         await expect(killPartway([
-            '--require', path.join(testsDir, 'util', 'node-test-runner-root.cjs'),
-            '--import', path.join(testsDir, 'util', 'node-test-temp-root.js'),
-            '--test', path.join(fixtures, 'node.fixture.js'),
-        ], ['node'])).resolves.toBeUndefined();
-    }, 120_000);
-
-    test('jest: leaves no directory and no process once the next run starts', async () => {
-        await expect(killPartway([
-            '--experimental-vm-modules', path.join(testsDir, 'node_modules', 'jest', 'bin', 'jest.js'),
-            '--config', path.join(testsDir, 'jest.config.json'), '--maxWorkers=2',
-            '--testMatch', '**/fixtures/killed-run/jest-*.fixture.js',
-        ], ['jest-a', 'jest-b'])).resolves.toBeUndefined();
+            'test', '--isolate', '--timeout=600000', path.join(fixtures, 'bun.fixture.js'),
+        ], ['bun'])).resolves.toBeUndefined();
     }, 120_000);
 
     test('playwright: leaves no directory and no process once the next run starts', async () => {

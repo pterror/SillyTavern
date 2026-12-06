@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 
 import PNGtext from 'png-chunk-text';
 import encode from '../png/encode.js';

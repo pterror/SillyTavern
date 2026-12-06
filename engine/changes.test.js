@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { loadEngine } from './load.js';
 import { Conflict, changing } from './changes.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-changes-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 /**
  * @param {string} before

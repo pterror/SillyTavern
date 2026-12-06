@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';

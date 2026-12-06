@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 const { writeAllSettings } = await import('./settings-store.js');
 const { readReplyFinishSettings } = await import('./reply-reasoning.js');
@@ -8,7 +8,7 @@ const { convertedUser } = await import('../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-reply-finish-settings-test-');
 globalThis.DATA_ROOT = user.dataRoot;
-after(() => user.close());
+afterAll(() => user.close());
 
 /** @param {Record<string, unknown>} oai */
 function chatCompletionSettings(oai) {

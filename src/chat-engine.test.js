@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { loadEngine } from '../engine/load.js';
 import { oldStoreOracle } from '../tests/util/old-store-oracle.js';
@@ -23,7 +23,7 @@ function testAgainstOld(/** @type {string} */ name, /** @type {() => Promise<voi
         for (const o of oracles) o.end();
     });
 }
-after(() => {
+afterAll(() => {
     tree.disposeMessageTreeStores();
     fs.rmSync(root, { recursive: true, force: true });
 });

@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { LibraryEngine } from './library-engine.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'library-fill-test-'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
 /**
  * The engine, its stores' openings fill held at each step until the test lets it go, and reporting `steps` steps to

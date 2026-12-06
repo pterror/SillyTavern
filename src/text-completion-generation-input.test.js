@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { write as writeCard } from './character-card-parser.js';
 import { contextWithStoryPrompts } from './settings-model/story-string.js';
+import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -465,9 +466,10 @@ async function run() {
     console.log('text-completion-generation-input.test.js: all assertions passed');
 }
 
-run()
-    .catch(error => {
-        console.error(error);
-        process.exitCode = 1;
-    })
-    .finally(() => user.close());
+test('text-completion-generation-input', async () => {
+    try {
+        await run();
+    } finally {
+        await user.close();
+    }
+});

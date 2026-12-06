@@ -21,6 +21,7 @@
           in
           pkgs.mkShell rec {
             packages = with pkgs; [
+	      bun
 	      nodejs_22
 	      # On nixpkgs' own Node it would build native addons against that Node's ABI instead of nodejs_22's.
 	      (pnpm.override { nodejs-slim = nodejs_22; })
@@ -35,6 +36,8 @@
             # Playwright's downloaded browsers can't run on NixOS. tests/package.json pins @playwright/test
             # to this nixpkgs' playwright-driver version so the browser revisions match.
             PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
+            # Prebuilt addons (e.g. tokenizers) link libstdc++, which Bun, unlike Node, doesn't load for them.
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
           });
     };
 }

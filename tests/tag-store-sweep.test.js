@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
 const window = new Window({ url: 'http://localhost:8000/' });

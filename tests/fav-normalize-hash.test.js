@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import * as hashUtils from '../public/scripts/hash-utils.js';
 
 const MISSING = Symbol('missing');

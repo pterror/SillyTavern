@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach } from 'bun:test';
 
 const ENV_KEY = 'SILLYTAVERN_PERFORMANCE_SEARCHTIMING';
 

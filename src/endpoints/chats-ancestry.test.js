@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -81,4 +81,4 @@ test('POST /api/chats/ancestry responds the same with a chat_name', async () => 
     assert.deepEqual(withName.data, without.data);
 });
 
-test.after(() => user.close());
+afterAll(() => user.close());

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 const { emptyUser } = await import('../../tests/converted-user.fixture.js');
 const { RELATION_CHANGES_PER_STEP } = await import('../world-info-engine.js');
@@ -75,7 +75,6 @@ test('resumes a job found on store open', async () => {
     assert.equal(await lib.books.markTitleKeysAsNames(left).then(done => typeof done === 'object' && done.rejected), 'This world offers no names to mark.');
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });

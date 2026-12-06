@@ -1,4 +1,4 @@
-import { test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
+import { test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import path from 'node:path';
 
 const HIGH_BMP = 'tag\uE000';

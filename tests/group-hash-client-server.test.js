@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import { groupContentFingerprint } from '../public/scripts/hash-utils.js';
 import { installBrowserStorage } from './util/browser-storage.js';
 

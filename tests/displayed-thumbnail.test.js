@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from '@jest/globals';
+import { describe, expect, jest, test } from 'bun:test';
 
 /** @type {any} */
 let backgroundSettings = {};

@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { test } from 'bun:test';
 
 
 const { tokenizers } = await import('./tokenizer-resolve.js');
@@ -13,27 +14,6 @@ const {
 
 function fakeEncodeTokens(tokenizerType, text) {
     return Array.from(text).map(c => c.charCodeAt(0));
-}
-
-function run(name, fn) {
-    try {
-        const result = fn();
-        if (result && typeof result.then === 'function') {
-            return result.then(() => console.log(`ok - ${name}`)).catch(err => {
-                console.error(`not ok - ${name}`);
-                throw err;
-            });
-        }
-        console.log(`ok - ${name}`);
-    } catch (err) {
-        console.error(`not ok - ${name}`);
-        throw err;
-    }
-}
-
-const tests = [];
-function test(name, fn) {
-    tests.push(() => run(name, fn));
 }
 
 test('selectPrefix: returns selectedPrefix for clio without } in the tail', () => {
@@ -339,15 +319,3 @@ function baseSettings(overrides = {}) {
         ...overrides,
     };
 }
-
-async function main() {
-    for (const t of tests) {
-        await t();
-    }
-    console.log(`\nAll ${tests.length} tests passed.`);
-}
-
-main().catch(err => {
-    console.error(err);
-    process.exitCode = 1;
-});

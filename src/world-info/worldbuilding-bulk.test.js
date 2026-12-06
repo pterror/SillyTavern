@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { SELECTION_WALK_STEPS as WALK } from '@st/worldbuilding/protocol';
 
@@ -142,9 +142,8 @@ test('reports loops from job steps and resumes on store open', async () => {
     assert.deepEqual(await lib.books.bulkJobs(resumed.book), []);
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });
 
 test('copies selected entries to another world without relations', async () => {

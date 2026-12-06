@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 
 const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');

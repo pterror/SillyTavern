@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -13,7 +13,7 @@ const stores = await import('./user-stores.js');
 const { loadEngine } = await import('../engine/load.js');
 const engineBinding = loadEngine().binding;
 stores.setStoreEngine(() => engineBinding);
-after(() => stores.closeUserStores());
+afterAll(() => stores.closeUserStores());
 
 const user = 'u';
 const A = '0190a1b2-0000-7000-8000-00000000000a';

@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll } from 'bun:test';
 
 import { cardListValues } from '../src/card-list-values.js';
 import { shallowCharacterData } from '../public/scripts/hash-utils.js';

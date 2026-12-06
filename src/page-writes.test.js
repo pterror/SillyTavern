@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { after, before, test } from 'node:test';
+import { afterAll, beforeAll, onTestFinished, test } from 'bun:test';
 
 import express from 'express';
 
@@ -24,11 +24,11 @@ const { tokenCountTextHash } = await import('../public/scripts/token-count-text.
 
 /** @type {Awaited<ReturnType<typeof convertedUser>>} */
 let user;
-before(async () => {
+beforeAll(async () => {
     user = await convertedUser('st-page-writes-test-');
     globalThis.DATA_ROOT = user.dataRoot;
 });
-after(async () => {
+afterAll(async () => {
     await user.close();
 });
 
@@ -197,7 +197,7 @@ test('does not store a message token count', async () => {
  * @param {import('node:test').TestContext} t
  * @param {string} reply
  */
-async function generateServer(t, reply) {
+async function generateServer(reply) {
     const seen = { prompt: '' };
     const backend = http.createServer((req, res) => {
         let raw = '';
@@ -210,7 +210,7 @@ async function generateServer(t, reply) {
         });
     });
     await new Promise(resolve => backend.listen(0, '127.0.0.1', resolve));
-    t.after(() => new Promise(resolve => backend.close(() => resolve(undefined))));
+    onTestFinished(() => new Promise(resolve => backend.close(() => resolve(undefined))));
     writeAllSettings(user.directories, {
         main_api: 'textgenerationwebui', username: 'Tester', amount_gen: 100, max_context: 4096,
         power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {} },
@@ -224,7 +224,7 @@ async function generateServer(t, reply) {
     app.use('/api/generation', generationRouter);
     const server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
-    t.after(() => {
+    onTestFinished(() => {
         server.closeAllConnections();
         return new Promise(resolve => server.close(() => resolve(undefined)));
     });
@@ -246,15 +246,15 @@ async function generateServer(t, reply) {
     };
 }
 
-test('returns counts with a stored reply and pushes the rest after the response', async (t) => {
+test('returns counts with a stored reply and pushes the rest after the response', async () => {
     const avatar = `pw-counts-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'At dawn we ride.');
+    const generate = await generateServer('At dawn we ride.');
     /** @type {any[]} */
     const pushed = [];
     const onCounts = (/** @type {any[]} */ counts) => pushed.push(...counts);
     user.store.events.on('message-counts', onCounts);
-    t.after(() => user.store.events.off('message-counts', onCounts));
+    onTestFinished(() => user.store.events.off('message-counts', onCounts));
     const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
         first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
@@ -277,8 +277,8 @@ test('returns counts with a stored reply and pushes the rest after the response'
     assert.equal(stored.extra.token_count, undefined, 'the counts aren\'t stored with the message');
 });
 
-test('replies to given text without chat, character or session', async (t) => {
-    const generate = await generateServer(t, 'Hello back.');
+test('replies to given text without chat, character or session', async () => {
+    const generate = await generateServer('Hello back.');
     const generateResponse = await generate.raw({ prompt: 'Say hello.', response_length: 12 });
     const reply = await generateResponse.json();
 
@@ -288,10 +288,10 @@ test('replies to given text without chat, character or session', async (t) => {
     assert.equal(reply.stored, undefined, 'nothing is stored');
 });
 
-test('stores the user message as sent and the prompt with page additions', async (t) => {
+test('stores the user message as sent and the prompt with page additions', async () => {
     const avatar = `pw-route-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'At dawn.');
+    const generate = await generateServer('At dawn.');
     const sent = { name: 'Tester', is_user: true, is_system: false, send_date: '2026-10-10T00:00:00.000Z', mes: 'When do we leave, Rex?', persona: 'tester.png', force_avatar: '/thumbnail?type=persona&file=tester.png', extra: { isSmallSys: false, bias: 'Calmly' } };
     const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false,
@@ -318,10 +318,10 @@ test('stores the user message as sent and the prompt with page additions', async
     assert.equal((await user.store.chats.pointer(made)).at, data.reply?.node_id, 'the session is at the reply');
 });
 
-test('starts a new chat without a greeting with the user message', async (t) => {
+test('starts a new chat without a greeting with the user message', async () => {
     const avatar = `pw-empty-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'Hello.');
+    const generate = await generateServer('Hello.');
     const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
         user_message: { name: 'Tester', is_user: true, mes: 'Anyone here?', extra: {} }, user_message_ref: 'u',
@@ -331,12 +331,12 @@ test('starts a new chat without a greeting with the user message', async (t) => 
     assert.deepEqual((await pathTo({ avatar }, data.reply?.node_id)).messages.map(m => m.mes), ['Anyone here?', 'Hello.']);
 });
 
-test('rejects a missing node_id unless at the start of a new chat', async (t) => {
+test('rejects a missing node_id unless at the start of a new chat', async () => {
     const avatar = `pw-root-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const elsewhere = newSessionKey();
     await seedMessages(user.store, { avatar }, null, [{ name: 'Rex', is_user: false, mes: 'Earlier.', extra: {} }], { session: elsewhere });
-    const generate = await generateServer(t, 'Again.');
+    const generate = await generateServer('Again.');
     const body = { owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null, user_message: { name: 'Tester', is_user: true, mes: 'Hi?', extra: {} } };
 
     const behind = await generate.post(body, { [SESSION_HEADER]: elsewhere });
@@ -362,10 +362,10 @@ function watchAppends() {
     return { appends: () => commits.filter(c => c.length > 0).map(c => c.length), stop: () => user.store.events.off('commit', listen) };
 }
 
-test('stores an unanswered greeting with the sent user message', async (t) => {
+test('stores an unanswered greeting with the sent user message', async () => {
     const avatar = `pw-one-write-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'At dawn.');
+    const generate = await generateServer('At dawn.');
     const watch = watchAppends();
     const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
@@ -381,10 +381,10 @@ test('stores an unanswered greeting with the sent user message', async (t) => {
     assert.equal(firstMessageState.first_message_state.first_message.node_id, reply.stored.find(s => s.ref === 'o').node_id);
 });
 
-test('a greeting and user message the generation stored are not stored again when sent again', async (t) => {
+test('a greeting and user message the generation stored are not stored again when sent again', async () => {
     const avatar = `pw-resend-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'At dawn.');
+    const generate = await generateServer('At dawn.');
     const session = newSessionKey();
     const firstMessage = { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] };
     const userMessage = { name: 'Tester', is_user: true, mes: 'When?', extra: {} };
@@ -407,10 +407,10 @@ test('a greeting and user message the generation stored are not stored again whe
     assert.equal((await user.store.chats.firstMessages(await treeOf(user.store, { avatar }))).length, 1);
 });
 
-test('stores an unanswered greeting on an empty send but not on a quiet one', async (t) => {
+test('stores an unanswered greeting on an empty send but not on a quiet one', async () => {
     const avatar = `pw-reply-write-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
-    const generate = await generateServer(t, 'I speak first.');
+    const generate = await generateServer('I speak first.');
     const firstMessage = { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] };
 
     const quiet = await generate.post({

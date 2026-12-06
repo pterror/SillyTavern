@@ -1,6 +1,6 @@
 // Every process a test run starts dies when the process that started it dies, however that one ends (SIGKILL
 // included): on Linux each child is started under `setpriv --pdeathsig KILL`. A test run loads this module into each of
-// its Node processes (`openRunRoot` adds it to `NODE_OPTIONS`), so the binding holds down the whole tree: runner,
+// its Bun processes (`openRunRoot` adds it to `BUN_OPTIONS`), so the binding holds down the whole tree: runner,
 // workers, the servers and helpers the tests start, and theirs.
 //
 // The kernel sends the signal when the *thread* that forked the child exits, so a child started from a worker thread

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, describe, expect, test } from '@jest/globals';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { serverRoutes, uncalledServerRoutes } from '../scripts/server-routes.mjs';
 import { testTmpdir } from './util/temp-run-root.js';
 

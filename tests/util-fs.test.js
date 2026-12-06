@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test, expect, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, test, expect, jest } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getImages } from '../src/util';

@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, beforeEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, beforeEach } from 'bun:test';
 
 const powerUser = { fuzzy_search: true };
 const fuzzyCalls = [];

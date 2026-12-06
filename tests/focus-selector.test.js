@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { focusCounterpart, splitSelectorList } from '../public/scripts/focus-selector.js';
 
 describe('focusCounterpart', () => {

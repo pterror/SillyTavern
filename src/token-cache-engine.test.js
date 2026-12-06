@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { loadEngine } from '../engine/load.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
@@ -10,7 +10,7 @@ const { LAST_USED_GRANULARITY_MS: DAY, tokenKeyHash, TOKEN_KEY_KINDS } = await i
 const { TokenCache } = await import('./token-cache-engine.js');
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'token-cache-test-'));
-after(() => {
+afterAll(() => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 

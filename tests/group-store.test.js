@@ -1,4 +1,4 @@
-import { describe, test, expect, jest, beforeAll, beforeEach, afterEach } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, beforeEach, afterEach } from 'bun:test';
 
 jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),

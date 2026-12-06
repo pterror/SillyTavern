@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { Window } from 'happy-dom';
 import { SearchReadProgress, searchReadDivider, unreadDividerPoints, unreadDividerSegments } from '../public/scripts/search-read-progress.js';
 

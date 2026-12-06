@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import { TYPE } from '../library-codes.js';
 import { worldbuildingWorldPorts } from './worldbuilding-worlds.js';
@@ -9,7 +9,7 @@ import { worldbuildingViewPorts } from './worldbuilding-views.js';
 
 const { emptyUser } = await import('../../tests/converted-user.fixture.js');
 const user = await emptyUser('st-worldbuilding-views-test-');
-after(() => user.close());
+afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
 const who = { user: uiUser, session: 's' };

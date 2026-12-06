@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll } from '@jest/globals';
+import { describe, test, expect, beforeAll } from 'bun:test';
 import { Buffer } from 'node:buffer';
 import encode from '../src/png/encode.js';
 

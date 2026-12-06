@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -176,7 +176,6 @@ test('stores and bookmarks an unstored greeting in one request', async () => {
     assert.equal((await bookmarkAt({ avatar }, data.node_id, 'Start'))?.name, 'Start');
 });
 
-after(async () => {
+afterAll(async () => {
     await user.close();
-    setImmediate(() => process.exit(0));
 });

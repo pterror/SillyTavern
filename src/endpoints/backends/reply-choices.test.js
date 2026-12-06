@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, test } from 'node:test';
+import { afterAll, test } from 'bun:test';
 
 import express from 'express';
 
@@ -37,7 +37,7 @@ const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt } = a
 const user = await convertedUser('st-reply-choices-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
-after(() => user.close());
+afterAll(() => user.close());
 
 const AVATAR = 'Rex.png';
 const OWNER = { avatar: AVATAR };

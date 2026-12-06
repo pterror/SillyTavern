@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { MAX_PAGE_SIZE, listSource, pageOrUnchanged, pageHash, parsePageRequest } from './catalog-page.js';

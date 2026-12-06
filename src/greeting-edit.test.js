@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import { hashGreetingText } from './greeting-ops.js';
 import { HASH, TYPE } from './library-codes.js';
 import { calculateDataSize } from './character-shallow.js';

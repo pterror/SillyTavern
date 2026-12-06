@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mock, test, after } from 'node:test';
+import { afterAll, spyOn, test } from 'bun:test';
 
 import express from 'express';
 
@@ -39,7 +39,7 @@ const server = await new Promise(resolve => {
 });
 const base = `http://127.0.0.1:${server.address().port}`;
 
-after(() => {
+afterAll(() => {
     server.close();
     fake.close();
 });
@@ -58,8 +58,8 @@ test('reports a Horde error object as a failed fetch', async () => {
     metadataMock = { status: 200, body: {} };
     const warnings = [];
     const errors = [];
-    const warn = mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
-    const error = mock.method(console, 'error', (...args) => errors.push(args.join(' ')));
+    const warn = spyOn(console, 'warn').mockImplementation((...args) => warnings.push(args.join(' ')));
+    const error = spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
     try {
         const result = await textModels();
         assert.equal(result.status, 502);
@@ -68,20 +68,20 @@ test('reports a Horde error object as a failed fetch', async () => {
         assert.ok(warnings.some(w => w.includes('Too many requests')));
         assert.ok(!errors.some(e => e.includes('TypeError')), `no TypeError logged: ${errors.join('\n')}`);
     } finally {
-        warn.mock.restore();
-        error.mock.restore();
+        warn.mockRestore();
+        error.mockRestore();
     }
 });
 
 test('fails without caching a 200 response that is not a list', async () => {
     modelsMock = { status: 200, body: { message: 'maintenance' } };
-    const warn = mock.method(console, 'warn', () => {});
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
     try {
         const failed = await textModels();
         assert.equal(failed.status, 502);
         assert.match(failed.body.message, /maintenance/);
     } finally {
-        warn.mock.restore();
+        warn.mockRestore();
     }
 
     modelsMock = { status: 200, body: [{ name: 'koboldcpp/Model-A', performance: 1 }] };
@@ -95,12 +95,12 @@ test('fails without caching a 200 response that is not a list', async () => {
 test('returns models when their metadata is not an object', async () => {
     modelsMock = { status: 200, body: [{ name: 'Model-B', performance: 2 }] };
     metadataMock = { status: 200, body: ['not', 'an', 'object'] };
-    const warn = mock.method(console, 'warn', () => {});
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
     try {
         const result = await textModels();
         assert.equal(result.status, 200);
         assert.deepEqual(result.body.map(m => m.name), ['Model-B']);
     } finally {
-        warn.mock.restore();
+        warn.mockRestore();
     }
 });

@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 
 
 
@@ -136,7 +136,7 @@ describe('missing books', () => {
     });
 
     /**
-     * @param {import('@jest/globals').jest.Spied<typeof console.error>} errorSpy
+     * @param {import('bun:test').Mock<typeof console.error>} errorSpy
      * @param {string} name
      */
     function printsFor(errorSpy, name) {

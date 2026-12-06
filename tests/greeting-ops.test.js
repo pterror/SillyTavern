@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import * as ops from '../src/greeting-ops.js';
 
 const { hashGreetingText } = ops;

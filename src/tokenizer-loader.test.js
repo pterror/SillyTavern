@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mock } from 'node:test';
+import { mock, spyOn } from 'bun:test';
 
 import { setConfigFilePath } from './util.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
@@ -93,15 +93,15 @@ await testCase('an unloaded tokenizer loads again on its next use', async () => 
 
 await testCase('parallel loads of one file share one load', async () => {
     await unloadAll();
-    const loadSpy = mock.method(SentencePieceProcessor.prototype, 'load');
+    const loadSpy = spyOn(SentencePieceProcessor.prototype, 'load');
     try {
         const results = await Promise.all([1, 2, 3, 4].map(() => load(JAMBA)));
-        assert.equal(loadSpy.mock.callCount(), 1, 'one load');
+        assert.equal(loadSpy.mock.calls.length, 1, 'one load');
         for (const result of results) {
             assert.equal(result, results[0]);
         }
     } finally {
-        loadSpy.mock.restore();
+        loadSpy.mockRestore();
     }
 });
 

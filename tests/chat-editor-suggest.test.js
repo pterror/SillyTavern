@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeAll } from '@jest/globals';
+import { describe, expect, test, beforeAll } from 'bun:test';
 
 /** @type {typeof import('../public/scripts/chat-text/suggest.js')} */
 let suggest;

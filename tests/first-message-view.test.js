@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { firstMessageView } from '../public/scripts/first-message-view.js';
 import { unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
 

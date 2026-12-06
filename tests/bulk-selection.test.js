@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect } from 'bun:test';
 import { emptySelection, isSelected, setOne, setRange, setAll, isEverything, isEmpty, countSelection, selectionToWire } from '../public/scripts/bulk-selection.js';
 
 const LIST = { filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' } };

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
-import { mock } from 'node:test';
+import { mock, spyOn } from 'bun:test';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 
@@ -258,19 +258,19 @@ if (canMockModelMap) {
         };
         const qwen2Url = 'https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/qwen2.json.gz';
         const realNow = performance.now();
-        const clock = mock.method(performance, 'now', () => realNow);
+        const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
         try {
             downloadRequests.length = 0;
             await assert.rejects(() => encodeTextByLocalTokenizerType('qwen2', text), /Failed to load the tokenizer for type: qwen2/);
-            clock.mock.mockImplementation(() => realNow + 59_999);
+            clock.mockImplementation(() => realNow + 59_999);
             await assert.rejects(() => encodeTextByLocalTokenizerType('qwen2', text), /Failed to load the tokenizer for type: qwen2/);
             assert.deepEqual(downloadRequests, [qwen2Url], 'one request within 60 s');
 
-            clock.mock.mockImplementation(() => realNow + 60_000);
+            clock.mockImplementation(() => realNow + 60_000);
             await assert.rejects(() => encodeTextByLocalTokenizerType('qwen2', text), /Failed to load the tokenizer for type: qwen2/);
             assert.deepEqual(downloadRequests, [qwen2Url, qwen2Url], 'downloaded again after 60 s');
         } finally {
-            clock.mock.restore();
+            clock.mockRestore();
             fs.promises.readFile = realReadFile;
         }
         assert.deepEqual(readPaths.filter(file => path.basename(file) === 'llama3.json'), [], 'no llama3.json load');
@@ -289,7 +289,7 @@ if (canMockModelMap) {
     await testCase('command-a, four parallel encodes on a cold cache: one request and one instantiation', async () => {
         const commandAUrl = 'https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/command-a.json.gz';
         downloadBodies.set(commandAUrl, zlib.gzipSync(fs.readFileSync(path.join(__dirname, '..', 'tokenizers', 'claude.json'))));
-        const info = mock.method(console, 'info');
+        const info = spyOn(console, 'info');
         try {
             downloadRequests.length = 0;
             const results = await Promise.all([1, 2, 3, 4].map(() => encodeTextByLocalTokenizerType('command-a', text)));
@@ -298,10 +298,10 @@ if (canMockModelMap) {
                 assert.deepEqual(ids, results[0]);
             }
             assert.deepEqual(downloadRequests, [commandAUrl], 'one request');
-            const instantiations = info.mock.calls.filter(call => call.arguments[0] === 'Instantiated the tokenizer for' && call.arguments[1] === 'command-a');
+            const instantiations = info.mock.calls.filter(call => call[0] === 'Instantiated the tokenizer for' && call[1] === 'command-a');
             assert.equal(instantiations.length, 1, 'one instantiation');
         } finally {
-            info.mock.restore();
+            info.mockRestore();
             downloadBodies.delete(commandAUrl);
         }
     });
@@ -676,18 +676,18 @@ await testCase('/current/count on llama.cpp: two requests within PROPS_REUSE_MS 
     clearLlamaCppPropsMemory();
     resetStepFake();
     const realNow = Date.now();
-    const clock = mock.method(Date, 'now', () => realNow);
+    const clock = spyOn(Date, 'now').mockImplementation(() => realNow);
     const propsRequests = () => stepFake.requests.filter(r => r.path === '/props').length;
     try {
         await postCurrent('count', { state: stepTextgenState, texts: [text] });
-        clock.mock.mockImplementation(() => realNow + PROPS_REUSE_MS - 1);
+        clock.mockImplementation(() => realNow + PROPS_REUSE_MS - 1);
         await postCurrent('count', { state: stepTextgenState, texts: ['another text'] });
         assert.equal(propsRequests(), 1, 'within PROPS_REUSE_MS: one /props');
-        clock.mock.mockImplementation(() => realNow + PROPS_REUSE_MS);
+        clock.mockImplementation(() => realNow + PROPS_REUSE_MS);
         await postCurrent('count', { state: stepTextgenState, texts: [text] });
         assert.equal(propsRequests(), 2, 'after PROPS_REUSE_MS: asked again');
     } finally {
-        clock.mock.restore();
+        clock.mockRestore();
     }
     assert.equal(PROPS_REUSE_MS, 5000);
 });
@@ -866,13 +866,13 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
      */
     const withFailingTokenReads = async (body) => {
         const { tokens } = await stores.userStore(directories);
-        const read = mock.method(tokens, 'read', async () => {
+        const read = spyOn(tokens, 'read').mockImplementation(async () => {
             throw new Error('token table read failed (test)');
         });
         try {
             await body();
         } finally {
-            read.mock.restore();
+            read.mockRestore();
         }
     };
 
