@@ -72,7 +72,8 @@ function startNextRun() {
  * @param {boolean} [startedByCli] whether the command is a CLI that starts the runner, which the fixtures' parent is
  */
 async function killPartway(args, names, startedByCli = false) {
-    const suite = spawn(process.execPath, args, { cwd: testsDir, env: outsideAnyRun(), stdio: 'ignore' });
+    // Its own process group, which the kill takes down whole: every process the suite started, however it was started.
+    const suite = spawn(process.execPath, args, { cwd: testsDir, env: outsideAnyRun(), stdio: 'ignore', detached: true });
     const exited = new Promise(resolve => suite.once('exit', resolve));
     try {
         const runs = await Promise.all(names.map(told));
@@ -85,7 +86,7 @@ async function killPartway(args, names, startedByCli = false) {
 
         const runner = startedByCli ? runs[0].parent : /** @type {number} */ (suite.pid);
         expect(path.basename(runRoot).startsWith(`st-test-run-${runner}-`)).toBe(true);
-        process.kill(runner, 'SIGKILL');
+        process.kill(-(/** @type {number} */ (suite.pid)), 'SIGKILL');
         await exited;
         await eventually('every process of the killed run died with it', () => !pids.some(running));
         expect(fs.existsSync(runRoot)).toBe(true);
@@ -93,7 +94,11 @@ async function killPartway(args, names, startedByCli = false) {
         await startNextRun();
         expect(fs.existsSync(runRoot)).toBe(false);
     } finally {
-        suite.kill('SIGKILL');
+        try {
+            process.kill(-(/** @type {number} */ (suite.pid)), 'SIGKILL');
+        } catch {
+            // the group is gone
+        }
     }
 }
 
