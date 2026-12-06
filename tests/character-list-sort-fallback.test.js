@@ -46,6 +46,7 @@ mock.module('../public/scripts/power-user.js', () => ({
     fuzzySearchWorldInfo: () => [],
     fuzzySearchTags: () => [],
     showsAvatarFilenames: () => false,
+    auxiliaryField: () => 'character_version',
 }));
 mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,

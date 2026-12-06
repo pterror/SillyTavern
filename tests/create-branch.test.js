@@ -45,6 +45,7 @@ function setChatMetadata(metadata) {
 }
 
 mock.module('../public/script.js', () => ({
+    showMoreMessages: async () => {},
     getCurrentCharacter: getCurrentCharacterMock,
     getSelectionState: jest.fn(() => ({ type: 'character' })),
     saveChat: saveChatMock,
