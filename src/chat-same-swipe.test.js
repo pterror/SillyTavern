@@ -284,9 +284,9 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const [firstMessage] = await chats.firstMessages(t);
         assert.deepEqual(firstMessage.message.extra, { greeting_id: 7 }, 'it keeps the greeting it came from, unlinked');
         const listed = async () => (/** @type {any} */ (await chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 10 } }))).swipes.map((/** @type {any} */ x) => [x.mes, x.node_id === null]);
-        assert.deepEqual(await listed(), [['Greeting 1', true], ['Greeting 2', true], [' Greeting 2\n', false], ['Greeting 3', true]]);
+        assert.deepEqual(await listed(), [['Greeting 1', true], [' Greeting 2\n', false], ['Greeting 2', true], ['Greeting 3', true]]);
         await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: id[' Greeting 2\n'], patch: { mes: 'Greeting 3 ' }, finished: true }], actor: a });
-        assert.deepEqual(await listed(), [['Greeting 1', true], ['Greeting 2', true], ['Greeting 3 ', false], ['Greeting 3', true]], 'an edit is linked the same way');
+        assert.deepEqual(await listed(), [['Greeting 1', true], ['Greeting 3 ', false], ['Greeting 2', true], ['Greeting 3', true]], 'an edit is linked the same way, and keeps its place');
         await store.close();
     });
 

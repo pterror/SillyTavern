@@ -102,6 +102,7 @@ fn place(m: u64, after: Option<u64>, group: Option<u64>) -> Record {
             group.map_or(Value::Absent, Value::UInt),
             Value::Absent,
             Value::Absent,
+            Value::Absent,
         ],
     )
 }
@@ -137,7 +138,7 @@ impl Rng {
 }
 
 // The openings against today's rule, read from what is stored: each card's greetings with text (the default after
-// `ext:greeting_default_position` of all items), each with its group's openings, the group's first standing in when it
+// `ext:greeting_default_position` of all items), each after its group's openings, the group's last standing in when it
 // is linked to the greeting with exactly its text; then group 0; then the other groups by number.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,19 +191,20 @@ fn naive(v: &View, t: u64, cards: &[u64]) -> StoreResult<Vec<Naive>> {
     for &c in cards {
         for (i, greeting) in naive_greetings(v, c)? {
             let openings = group_of(t, c, i).and_then(|g| groups.remove(&g)).unwrap_or_default();
-            let held = match openings.first() {
-                Some(&first) => {
-                    naive_link(v, first)? == Some(i)
-                        && kinds::text_value_of(v, Owner::Message(first), &FieldRef::Code(chat::MES))?.as_deref()
+            let held = match openings.last() {
+                Some(&last) => {
+                    naive_link(v, last)? == Some(i)
+                        && kinds::text_value_of(v, Owner::Message(last), &FieldRef::Code(chat::MES))?.as_deref()
                             == Some(&greeting[..])
                 }
                 None => false,
             };
+            let n = openings.len();
+            for (q, m) in openings.into_iter().enumerate() {
+                out.push(Naive::Stored(m, (held && q + 1 == n).then_some((c, i))));
+            }
             if !held {
                 out.push(Naive::Greeting(c, i));
-            }
-            for (q, m) in openings.into_iter().enumerate() {
-                out.push(Naive::Stored(m, (held && q == 0).then_some((c, i))));
             }
         }
     }
@@ -558,7 +560,7 @@ fn a_card_of_3000_greetings_answers_in_few_reads() {
     }
     records.push(append(13, 1, "an edit"));
     records.push(link(13, Some(1500)));
-    records.push(place(13, Some(11), None));
+    records.push(place(13, None, group_of(1, 1, 1500)));
     s.commit_wait(records).unwrap();
     let reads = |f: Box<dyn FnOnce(&View) -> StoreResult<()> + Send>| -> u64 {
         query(&s, move |v| {
@@ -577,8 +579,8 @@ fn a_card_of_3000_greetings_answers_in_few_reads() {
     println!("a card of {N} greetings: the default's place, {at_default} reads");
     let place = reads(Box::new(|v| {
         let all = Openings::of(v, 1, &[1])?;
-        assert_eq!(all.place_of(v, 13)?, Some(1500 + 1 + 1));
-        assert_eq!(all.at(v, 1500 + 1 + 1)?, Some(Opening::Stored { id: 13, holds: None }));
+        assert_eq!(all.place_of(v, 13)?, Some(1500 + 1));
+        assert_eq!(all.at(v, 1500 + 1)?, Some(Opening::Stored { id: 13, holds: None }));
         assert_eq!(all.at(v, 2999)?, Some(Opening::Greeting { card: 1, id: 2997 }));
         Ok(())
     }));
@@ -814,6 +816,140 @@ fn a_fill_stopped_within_a_card_or_a_tree_redoes_it_whole() {
     wipe(&s);
     fill(&s, 1000);
     assert_eq!(index_entries(&s), kept, "the fill redid the card and the tree it had stopped within");
+    drop(s);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn made_from(m: u64, origin: u64) -> Record {
+    rec(
+        "messagePlace",
+        vec![Value::Id(m), Value::Absent, Value::Bit(false), Value::Absent, Value::Absent, Value::Absent, Value::Id(origin)],
+    )
+}
+
+fn last_in(m: u64, group: u64) -> Record {
+    rec(
+        "messagePlace",
+        vec![Value::Id(m), Value::Absent, Value::Bit(false), Value::UInt(group), Value::Absent, Value::Absent, Value::Absent],
+    )
+}
+
+fn made_at(m: u64, tree: u64, t: &str, time: i64) -> Record {
+    let mut r = append(m, tree, t);
+    r.values[5] = Value::Time(time);
+    r
+}
+
+fn listed(s: &Store, list: List) -> Vec<u64> {
+    query(s, move |v| order::all(v, list))
+}
+
+fn greeting_card(s: &Store) {
+    s.commit_wait(vec![user(), entity(1, 0, "c.png"), text_value(1, FieldRef::Code(13), "hello")]).unwrap();
+}
+
+#[test]
+fn versions_of_a_message_go_oldest_first_after_it_and_what_was_made_from_it() {
+    let (s, dir) = open("versions");
+    greeting_card(&s);
+    s.commit_wait(vec![append(10, 1, "hello"), reply(20, 10, 1, "A"), reply(30, 10, 1, "B")]).unwrap();
+    let swipes = List::children(10);
+    for (m, origin, after) in [
+        (21, 20, vec![20, 21, 30]),
+        (22, 20, vec![20, 21, 22, 30]),
+        (211, 21, vec![20, 21, 211, 22, 30]),
+        (23, 20, vec![20, 21, 211, 22, 23, 30]),
+        (221, 22, vec![20, 21, 211, 22, 221, 23, 30]),
+    ] {
+        s.commit_wait(vec![reply(m, 10, 1, &format!("version {m}")), made_from(m, origin)]).unwrap();
+        assert_eq!(listed(&s, swipes), after, "{m}, made from {origin}");
+    }
+    s.commit_wait(vec![rec("messageDelete", vec![Value::Id(21), Value::Absent, Value::Absent, Value::Time(0)])]).unwrap();
+    s.commit_wait(vec![reply(24, 10, 1, "version 24"), made_from(24, 20)]).unwrap();
+    assert_eq!(listed(&s, swipes), vec![20, 211, 22, 221, 23, 24, 30], "a deleted version's versions are its origin's");
+    assert!(s.commit_wait(vec![reply(25, 10, 1, "again"), made_from(25, 20), made_from(25, 22)]).is_err(), "a message is made once");
+    assert!(s.commit_wait(vec![append(26, 1, "an opening"), made_from(26, 20)]).is_err(), "a version is an alternative of its origin");
+    drop(s);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_greetings_versions_go_oldest_first_before_the_opening_that_holds_it() {
+    let (s, dir) = open("greeting-versions");
+    greeting_card(&s);
+    let g = group_of(1, 1, 0).unwrap();
+    let opening = |m: u64, t: &str| vec![append(m, 1, t), link(m, Some(0)), last_in(m, g)];
+    let group = List::roots(1, g);
+    s.commit_wait(opening(10, "edit 1")).unwrap();
+    s.commit_wait(opening(11, "edit 2")).unwrap();
+    assert_eq!(listed(&s, group), vec![10, 11]);
+    check(&s, 1, vec![1]);
+    s.commit_wait(opening(12, "hello")).unwrap();
+    assert_eq!(listed(&s, group), vec![10, 11, 12], "the opening holding the greeting is last");
+    for (m, after) in [(13, vec![10, 11, 13, 12]), (14, vec![10, 11, 13, 14, 12])] {
+        s.commit_wait(opening(m, &format!("edit {m}"))).unwrap();
+        assert_eq!(listed(&s, group), after, "each edit of the greeting goes directly before it");
+        check(&s, 1, vec![1]);
+    }
+    s.commit_wait(vec![append(15, 1, "edit of the stand-in"), link(15, Some(0)), made_from(15, 12)]).unwrap();
+    assert_eq!(listed(&s, group), vec![10, 11, 13, 14, 15, 12], "a version made from the one holding the greeting goes before it");
+    s.commit_wait(vec![append(16, 1, "edit of edit 1"), link(16, Some(0)), made_from(16, 10)]).unwrap();
+    assert_eq!(listed(&s, group), vec![10, 16, 11, 13, 14, 15, 12]);
+    s.commit_wait(vec![place(11, Some(12), None)]).unwrap();
+    assert_eq!(listed(&s, group), vec![10, 16, 13, 14, 15, 11, 12], "nothing goes after the current version");
+    check(&s, 1, vec![1]);
+    let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 6)?));
+    assert_eq!(shown, Some(Opening::Stored { id: 12, holds: Some((1, 0)) }));
+    s.commit_wait(vec![text_value(1, FieldRef::Code(13), "hello, edited")]).unwrap();
+    check(&s, 1, vec![1]);
+    let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 7)?));
+    assert_eq!(shown, Some(Opening::Greeting { card: 1, id: 0 }), "the card's new text is the current version, after the old one");
+    drop(s);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn greeting_groups_ordered_newest_first_are_converted_to_oldest_first_holder_last() {
+    let (s, dir) = open("order-conversion");
+    greeting_card(&s);
+    let g = group_of(1, 1, 0).unwrap();
+    let group = List::roots(1, g);
+    let first_in = |m: u64| place(m, None, Some(g));
+    s.commit_wait(vec![
+        made_at(10, 1, "hello", 100),
+        link(10, Some(0)),
+        made_at(11, 1, "edit 1", 200),
+        link(11, Some(0)),
+        made_at(12, 1, "edit 2", 300),
+        link(12, Some(0)),
+        made_at(13, 1, "edit 3", 300),
+        link(13, Some(0)),
+        made_at(20, 1, "no greeting's", 50),
+    ])
+    .unwrap();
+    s.commit_wait(vec![first_in(11), first_in(12), first_in(13), first_in(10)]).unwrap();
+    s.commit_wait(vec![place(11, Some(13), None)]).unwrap();
+    s.derive_now(move |_, out| {
+        out.del(key::of(429));
+        out.del(key::ids(426, 1, g));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(listed(&s, group), vec![10, 13, 11, 12], "the old order: the holder first, then newest first");
+    let more = Arc::new(Mutex::new(true));
+    while *more.lock().unwrap() {
+        let found = more.clone();
+        s.derive_now(move |v, out| {
+            *found.lock().unwrap() = openings::order_step(v, out, 1)?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(listed(&s, group), vec![11, 12, 13, 10]);
+    assert_eq!(listed(&s, List::roots(1, 0)), vec![20]);
+    check(&s, 1, vec![1]);
+    s.commit_wait(vec![made_at(14, 1, "edit 4", 400), link(14, Some(0)), last_in(14, g)]).unwrap();
+    assert_eq!(listed(&s, group), vec![11, 12, 13, 14, 10]);
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }

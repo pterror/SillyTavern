@@ -9845,7 +9845,7 @@ jQuery(async function () {
 
         let created = null;
         try {
-            created = await chatOpAddSwipe(mesId, text, { next: true, typed: true });
+            created = await chatOpAddSwipe(mesId, text, { version: true, typed: true });
         } catch (error) {
             console.warn('[duplicate] Could not create the alternative:', error);
         }

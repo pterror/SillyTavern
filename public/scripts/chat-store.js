@@ -1369,27 +1369,28 @@ export async function chatOpPatch(edits) {
 /**
  * @param {number} mesId
  * @param {string} text
- * @param {{ next?: boolean, typed?: boolean, extra?: Record<string, any> }} [options] next: right after the alternative
- *     shown (an opening shown from the card goes first, so it follows that greeting); otherwise last. typed: the text is
- *     an edit of the message, so with the text of another of its alternatives it goes to that one, not stored. extra:
- *     the new alternative's, in place of the message's; with a `reasoning` it may have no text
+ * @param {{ version?: boolean, typed?: boolean, extra?: Record<string, any> }} [options] version: a version made from
+ *     the alternative shown, which goes where that one's versions go (an opening shown from the card is a version of
+ *     that greeting wherever it goes); otherwise last. typed: the text is an edit of the message, so with the text of
+ *     another of its alternatives it goes to that one, not stored. extra: the new alternative's, in place of the
+ *     message's; with a `reasoning` it may have no text
  * @returns {Promise<string | { sameSwipe: object } | null>} the new alternative's node; `sameSwipe`: the answer saying which
  *     alternative a typed one went to (`followSameSwipe`)
  */
-export async function chatOpAddSwipe(mesId, text, { next = false, typed = false, extra = undefined } = {}) {
+export async function chatOpAddSwipe(mesId, text, { version = false, typed = false, extra = undefined } = {}) {
     const found = _chatAt(mesId);
     const msg = found && extra !== undefined ? { ...found, extra } : found;
     if (typeof text !== 'string' || (!text.length && typeof extra?.reasoning !== 'string')) return null;
     /** @type {any} */
     let created;
     if (mesId === 0 && msg && !isStoredNodeId(msg.node_id) && _currentOwner()) {
-        created = await _chatOpPost('/api/chats/message/swipe', { first_message: true, contents: [_messageContent(msg, text)], ...(next ? { insertAt: { first: true } } : {}), ...(typed ? { typed: true } : {}) });
+        created = await _chatOpPost('/api/chats/message/swipe', { first_message: true, contents: [_messageContent(msg, text)], ...(typed ? { typed: true } : {}) });
     } else {
         if (!isStoredNodeId(msg?.node_id)) return null;
         created = await _chatOpPost('/api/chats/message/swipe', {
             sibling_node_id: msg.node_id,
             contents: [_messageContent(msg, text)],
-            ...(next ? { insertAt: { after: msg.node_id } } : {}),
+            ...(version ? { insertAt: { from: msg.node_id } } : {}),
             ...(typed ? { typed: true } : {}),
         });
     }

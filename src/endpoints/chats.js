@@ -936,7 +936,7 @@ router.post('/message/swipe', validateAvatarUrlMiddleware, async function (reque
         if (!given) return response.status(400).send({ error: 'content or contents is required' });
         const contents = (Array.isArray(given) ? given : [given]).map(storedForm);
         const insertAt = insertPositionOf(request.body.insertAt);
-        if (insertAt === null) return response.status(400).send({ error: 'insertAt is { last: true }, { first: true } or { after: <node id> }' });
+        if (insertAt === null) return response.status(400).send({ error: 'insertAt is { last: true }, { first: true }, { after: <node id> } or { from: <node id> }' });
         const chat = await chatOf(request);
         const s = chat && !firstMessage ? await chat.store.chats.messageOf(chat.tree, sibling) : null;
         if (!chat || (!firstMessage && !s)) return response.status(409).send({ ok: false, reason: 'unknown node' });
@@ -960,7 +960,7 @@ router.post('/message/swipe', validateAvatarUrlMiddleware, async function (reque
                 const added = await chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: parent, contents: [content], insertAt: next, actor, writer: (await chat.writer?.()) ?? null });
                 if (!added.ok) return response.status(409).send(added);
                 nodeIds.push(added.node_ids[0]);
-                if (!('last' in next)) next = { after: added.node_ids[0] };
+                if ('first' in next || 'after' in next) next = { after: added.node_ids[0] };
             }
             return response.send({ ok: true, node_ids: nodeIds, message_counts: await storedMessageCounts(request, chat, nodeIds), macro_values: await storedMessageMacros(request, chat, nodeIds), authorship: await storedAuthorship(chat, nodeIds), links: await storedChatLinks(request.user.directories, chat, nodeIds) });
         } catch (error) {

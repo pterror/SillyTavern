@@ -745,6 +745,7 @@ pub static KINDS: &[Kind] = &[
             opt("group", Ty::UInt),
             opt("session", Ty::Id(Space::Position)),
             opt("user", Ty::Id(Space::User)),
+            opt("from", Ty::Id(Space::Message)),
         ],
         internal: false,
     },

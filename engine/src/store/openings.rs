@@ -2,21 +2,24 @@
 //! counted structures: an opening's number, the opening at a number, and the count, each in a number of node reads
 //! bounded by the key length plus one per member card.
 //!
-//! The openings are laid out as: each member card's greetings in card order (`card`), each greeting followed by the
-//! openings of its group, the opening that stands in for it in the greeting's place; then group 0; then every other
-//! group (a greeting gone from its card, or a card that isn't a member) by group number.
+//! The openings are laid out as: each member card's greetings in card order (`card`), each greeting after the openings
+//! of its group, the current version last, so the opening that stands in for it is in the greeting's place; then group
+//! 0; then every other group (a greeting gone from its card, or a card that isn't a member) by group number.
 //!
 //! Per tree `t`, kept current by every write:
 //! - `BY_GROUP (t)`: every opening of a greeting group, `(group, message)`, marked LIVE while its greeting is on its card.
 //! - `BY_CARD (t)`: every opening of a greeting that is one of its card's items, `(card, item position, message)`,
 //!   marked HELD while it stands in for that greeting.
-//! - `STANDIN (t, group)`: the opening that stands in for the group's greeting: the group's first, linked to that
+//! - `STANDIN (t, group)`: the opening that stands in for the group's greeting: the group's last, linked to that
 //!   greeting (`extra.greeting_id`) with exactly its text.
 //! - `GREETING_TREES (card, greeting, t)`: the trees with openings of a greeting, so a card change reaches them.
 //!
 //! A store from before them fills them in steps while it serves (`build_step`), one tree at a time in key order. Writes
 //! keep the trees the fill has passed (`built`) and leave the others to it; a read of a tree, or of a member card, it
 //! hasn't reached builds what it reads for itself (`with_built`).
+//!
+//! A store whose greeting groups were ordered newest version first, with the opening holding the greeting first, is
+//! converted once at open (`order_step`), before it serves.
 
 use super::StoreError;
 use super::derive::{AddMapKind, Out, View};
@@ -38,6 +41,7 @@ const BY_CARD_MARKS: AddMapKind = AddMapKind::new(425);
 const STANDIN: u64 = 426;
 const GREETING_TREES: u64 = 427;
 const BUILD_CURSOR: u64 = 428;
+const ORDER_CURSOR: u64 = 429;
 
 static BY_GROUP: TreeKind =
     TreeKind::with_slot_counts(BY_GROUP_EDGE, BY_GROUP_COUNT, BY_GROUP_MARKS, |prefix| prefix.len() == 16);
@@ -274,7 +278,52 @@ struct MessageWritten<'a> {
     link: Option<Option<u64>>,
 }
 
-/// The opening that stands in for group `g`'s greeting, as the view (and the writes given) leave it.
+/// Whether opening `m` holds group `g`'s greeting, `kind` where that greeting is: is linked to it with exactly its
+/// text, as the view (and the writes given) leave them.
+fn holds_with(
+    view: &View,
+    t: u64,
+    g: u64,
+    kind: Kind,
+    m: u64,
+    card_written: &Written,
+    message_written: &MessageWritten,
+) -> Result<bool, StoreError> {
+    let Some((c, i)) = greeting_of_group(t, g) else {
+        return Ok(false);
+    };
+    if kind == Kind::Gone {
+        return Ok(false);
+    }
+    let mine = message_written.m == m;
+    let link = match message_written.link {
+        Some(link) if mine => link,
+        _ => message_link(view, m)?,
+    };
+    if link != Some(i) {
+        return Ok(false);
+    }
+    let Some(greeting) = greeting_text(view, c, i, kind, card_written)? else {
+        return Ok(false);
+    };
+    let text = match message_written.text {
+        Some(text) if mine => text.map(<[u8]>::to_vec),
+        _ => kinds::text_value_of(view, Owner::Message(m), &FieldRef::Code(chat::MES))?,
+    };
+    Ok(text.as_deref() == Some(&greeting[..]))
+}
+
+/// Whether opening `m` of tree `t` holds group `g`'s greeting as the view leaves them.
+pub fn holds(view: &View, t: u64, g: u64, m: u64) -> Result<bool, StoreError> {
+    let kind = match greeting_of_group(t, g) {
+        Some((c, i)) => kind_of(view, c, i, &Written::default())?,
+        None => return Ok(false),
+    };
+    holds_with(view, t, g, kind, m, &Written::default(), &MessageWritten::default())
+}
+
+/// The opening that stands in for group `g`'s greeting, as the view (and the writes given) leave it: the group's
+/// last, when it holds the greeting.
 fn stand_in(
     view: &View,
     t: u64,
@@ -283,31 +332,10 @@ fn stand_in(
     card_written: &Written,
     message_written: &MessageWritten,
 ) -> Result<Option<u64>, StoreError> {
-    let Some((c, i)) = greeting_of_group(t, g) else {
+    let Some(last) = order::last(view, List::roots(t, g))? else {
         return Ok(None);
     };
-    if kind == Kind::Gone {
-        return Ok(None);
-    }
-    let Some(first) = order::first(view, List::roots(t, g))? else {
-        return Ok(None);
-    };
-    let mine = message_written.m == first;
-    let link = match message_written.link {
-        Some(link) if mine => link,
-        _ => message_link(view, first)?,
-    };
-    if link != Some(i) {
-        return Ok(None);
-    }
-    let Some(greeting) = greeting_text(view, c, i, kind, card_written)? else {
-        return Ok(None);
-    };
-    let text = match message_written.text {
-        Some(text) if mine => text.map(<[u8]>::to_vec),
-        _ => kinds::text_value_of(view, Owner::Message(first), &FieldRef::Code(chat::MES))?,
-    };
-    Ok((text.as_deref() == Some(&greeting[..])).then_some(first))
+    Ok(holds_with(view, t, g, kind, last, card_written, message_written)?.then_some(last))
 }
 
 fn standin_key(t: u64, g: u64) -> Vec<u8> {
@@ -489,7 +517,7 @@ fn message_written(view: &View, out: &mut Out, written: MessageWritten) -> Resul
         return Ok(());
     }
     let g = chat::group_of(view, m)?;
-    if g == 0 || order::first(view, List::roots(t, g))? != Some(m) {
+    if g == 0 || order::last(view, List::roots(t, g))? != Some(m) {
         return Ok(());
     }
     layered(view, out, |w| {
@@ -680,6 +708,90 @@ pub fn built(view: &View, t: u64) -> Result<bool, StoreError> {
 pub fn mark_built(out: &mut Out) {
     item_order::mark_built(out);
     out.put(key::of(BUILD_CURSOR), Vec::new());
+    out.put(key::of(ORDER_CURSOR), Vec::new());
+}
+
+/// One step of converting greeting groups from newest version first, with the opening that holds the greeting first:
+/// whole trees, until `batch` groups and openings are done. Answers whether more remain.
+pub fn order_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, StoreError> {
+    let cursor_key = key::of(ORDER_CURSOR);
+    let groups = root_groups();
+    let mut start = match view.get(&cursor_key)? {
+        Some(c) if c.is_empty() => return Ok(false),
+        Some(c) => c,
+        None => groups.clone(),
+    };
+    let end = key::prefix_end(&groups);
+    let mut done = 0;
+    let more = loop {
+        let Some((k, _)) = view.scan(&start, &end, 1)?.pop() else {
+            break false;
+        };
+        if done >= batch {
+            break true;
+        }
+        let t = get_u64(&k, &mut groups.len()).ok_or_else(|| bad("a group key"))?;
+        done += order_tree(view, out, t)?;
+        start = key::prefix_end(&tree_groups(t));
+    };
+    out.put(cursor_key, if more { start } else { Vec::new() });
+    Ok(more)
+}
+
+/// Puts each greeting group of tree `t` in the order its openings were made, oldest first, with the one that holds the
+/// greeting last, and keeps the tree's structures if they are built. Answers how many groups and openings it read.
+fn order_tree(view: &View, out: &mut Out, t: u64) -> Result<usize, StoreError> {
+    let prefix = tree_groups(t);
+    let mut groups = Vec::new();
+    for (k, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
+        let g = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("a group key"))?;
+        if g != 0 {
+            groups.push(g);
+        }
+    }
+    let mut w = order::Writes::new(view);
+    let mut done = 1;
+    for &g in &groups {
+        let list = List::roots(t, g);
+        let now = order::all(view, list)?;
+        done += now.len() + 1;
+        let mut made = Vec::with_capacity(now.len());
+        for &m in &now {
+            made.push((chat::message_time(view, m)?, m));
+        }
+        made.sort_unstable();
+        let mut wanted: Vec<u64> = made.into_iter().map(|(_, m)| m).collect();
+        let mut holder = None;
+        for (at, &m) in wanted.iter().enumerate() {
+            if holds(view, t, g, m)? {
+                holder = Some(at);
+                break;
+            }
+        }
+        if let Some(at) = holder {
+            let m = wanted.remove(at);
+            wanted.push(m);
+        }
+        if wanted != now {
+            for &m in &now {
+                order::remove(&mut w, list, m)?;
+            }
+            for &m in &wanted {
+                order::insert(&mut w, list, m, order::Where::Last)?;
+            }
+        }
+    }
+    w.finish(out);
+    if built(view, t)? {
+        layered(view, out, |w| {
+            for &g in &groups {
+                let kind = current_kind(w, t, g)?;
+                refresh(w, t, g, kind, &Written::default(), &MessageWritten::default())?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(done)
 }
 
 /// Tree `t`'s structures rebuilt whole from its lists, by the rule the writes keep. Answers how many groups and
@@ -953,9 +1065,22 @@ impl Openings {
         None
     }
 
-    /// Where card `c`'s greeting `i` begins among the openings: its own place, or the opening that stands in for it;
-    /// with that opening. None when it isn't one of the member cards' greetings.
+    /// Where card `c`'s greeting `i` is among the openings: its own place, or the place of the opening that stands in
+    /// for it; with that opening. None when it isn't one of the member cards' greetings.
     pub fn greeting_start(&self, view: &View, c: u64, i: u64) -> Result<Option<(u64, Option<u64>)>, StoreError> {
+        let Some((start, standin)) = self.greeting_block(view, c, i)? else {
+            return Ok(None);
+        };
+        let count = match group_of(self.t, c, i) {
+            Some(g) => order::count(view, List::roots(self.t, g))?,
+            None => 0,
+        };
+        Ok(Some((start + count - u64::from(standin.is_some()), standin)))
+    }
+
+    /// Where card `c`'s greeting `i` and its group's openings begin among the openings, and the opening that stands in
+    /// for the greeting. None when it isn't one of the member cards' greetings.
+    fn greeting_block(&self, view: &View, c: u64, i: u64) -> Result<Option<(u64, Option<u64>)>, StoreError> {
         let Some((j, start)) = self.block_start(c) else {
             return Ok(None);
         };
@@ -1003,34 +1128,32 @@ impl Openings {
             return Ok(Some(self.in_blocks + q - 1));
         }
         if let Some((c, i)) = greeting_of_group(self.t, g)
-            && let Some((start, standin)) = self.greeting_start(view, c, i)?
+            && let Some((start, _)) = self.greeting_block(view, c, i)?
         {
-            return Ok(Some(start + if standin.is_some() { q - 1 } else { q }));
+            return Ok(Some(start + q - 1));
         }
         let before = orphans_before(view, self.t, &self.cards, Some(&group_leaf(g, 0)))?;
         Ok(Some(self.in_blocks + self.ungrouped + before + q - 1))
     }
 
-    /// The opening at 1-based place `q` of group `g`; `held` whether the group's greeting is one of the member cards'
-    /// and its first opening stands in for it.
-    fn in_group(&self, view: &View, g: u64, q: u64, held: bool) -> Result<Option<Opening>, StoreError> {
-        let Some(m) = order::at_rank(view, List::roots(self.t, g), q)? else {
-            return Ok(None);
-        };
-        let holds = if held && q == 1 { greeting_of_group(self.t, g) } else { None };
-        Ok(Some(Opening::Stored { id: m, holds }))
+    /// The opening at 1-based place `q` of group `g`, one that stands in for no greeting.
+    fn in_group(&self, view: &View, g: u64, q: u64) -> Result<Option<Opening>, StoreError> {
+        Ok(order::at_rank(view, List::roots(self.t, g), q)?.map(|m| Opening::Stored { id: m, holds: None }))
     }
 
-    /// The greeting `(c, i)` at offset `q` of its sub-block (`q` 0: its own place, or the opening that stands in for it).
+    /// The greeting `(c, i)`'s sub-block at offset `q`: its group's openings, then the greeting in its own place or the
+    /// opening that stands in for it, which is the group's last.
     fn in_greeting(&self, view: &View, c: u64, i: u64, q: u64) -> Result<Option<Opening>, StoreError> {
         let g = group_of(self.t, c, i).ok_or_else(|| bad("a greeting with no group"))?;
-        if standin(view, self.t, g)?.is_some() {
-            return self.in_group(view, g, q + 1, true);
+        let standin = standin(view, self.t, g)?;
+        let others = order::count(view, List::roots(self.t, g))? - u64::from(standin.is_some());
+        if q < others {
+            return self.in_group(view, g, q + 1);
         }
-        if q == 0 {
-            return Ok(Some(Opening::Greeting { card: c, id: i }));
-        }
-        self.in_group(view, g, q, false)
+        Ok(Some(match standin {
+            Some(m) => Opening::Stored { id: m, holds: Some((c, i)) },
+            None => Opening::Greeting { card: c, id: i },
+        }))
     }
 
     pub fn at(&self, view: &View, index: u64) -> Result<Option<Opening>, StoreError> {
@@ -1067,7 +1190,7 @@ impl Openings {
             return self.in_greeting(view, c, i, q);
         }
         if index < self.ungrouped {
-            return self.in_group(view, 0, index + 1, false);
+            return self.in_group(view, 0, index + 1);
         }
         index -= self.ungrouped;
         let tr = by_group(self.t);
@@ -1082,7 +1205,7 @@ impl Openings {
             let leaf = tree::from_rank(view, &tr, scope, skip, 1)?.pop().ok_or_else(|| bad("an orphan rank"))?;
             let g = u64::from_be_bytes(leaf[..8].try_into().expect("16 bytes"));
             let before = segment_count(view, self.t, &segment, Some(&group_leaf(g, 0)))?;
-            return self.in_group(view, g, index - before + 1, false);
+            return self.in_group(view, g, index - before + 1);
         }
         Ok(None)
     }

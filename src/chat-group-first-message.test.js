@@ -108,7 +108,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.equal((await decodedOf(user)).message.extra.greeting_hash, undefined, 'a user\'s opening in a group is no member\'s greeting');
         assert.deepEqual((await listed()).all, [
             ['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false],
-            ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 0 ', true], ['bo.png', 'Bo 4', true],
+            ['bo.png', 'Bo 0 ', true], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true],
             ['ann.png', 'Bo 4', true], [null, 'Ann 0', true],
         ]);
         await chats.goTo({ tree: t, node_id: node, actor: a });
@@ -141,13 +141,13 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const added = await chats.appendMessages({ tree: t, treeSpeaker: null, after: null, contents: [by(bo, 'Bo 0, edited', { greeting_id: 0 })], actor: a });
         const node = added.node_ids[0];
         assert.equal((await decodedOf(node)).stored.speaker, bo.id);
-        assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 0, edited', true], ['bo.png', 'Bo 4', false]]);
+        assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0, edited', true], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]]);
 
         const typed = await edit(node, 'Bo 4', false);
         assert.deepEqual(typed.rejected.map((/** @type {any} */ r) => r.same), [{ greeting_id: 4, avatar: 'bo.png' }], 'typing through the member\'s other greeting is refused');
         assert.deepEqual((await edit(node, 'Ann 1')).sameTextSwipes, [], 'another member\'s greeting is another author\'s');
         assert.equal((await decodedOf(node)).message.mes, 'Ann 1');
-        const offered = [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Ann 1', true], ['bo.png', 'Bo 4', false]];
+        const offered = [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Ann 1', true], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]];
         assert.deepEqual((await listed()).all, offered);
         const done = await edit(node, 'Bo 4');
         assert.deepEqual([done.applied, done.sameTextSwipes], [0, [{ node_id: node, same: { greeting_id: 4, avatar: 'bo.png' } }]], 'a finished edit to the member\'s other greeting merges into it');
@@ -188,7 +188,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const { o } = await listed();
         assert.equal(o.swipes[o.default_index].mes, 'Ann 1, edited', 'the session stays where it was');
         members = [ann.id, bo.id, cy.id];
-        assert.deepEqual((await listed()).all.map(x => x[1]), ['Ann 0', 'Ann 1', 'Ann 1, edited', 'Bo 0', 'Bo 4', 'Cy 0'], 'back as a member, its openings are with its greetings again');
+        assert.deepEqual((await listed()).all.map(x => x[1]), ['Ann 0', 'Ann 1, edited', 'Ann 1', 'Bo 0', 'Bo 4', 'Cy 0'], 'back as a member, its openings are with its greetings again');
         await store.close();
     });
 }

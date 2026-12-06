@@ -1612,6 +1612,16 @@ impl Store {
     }
 
     #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
+    pub fn opening_order_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
+        let (deferred, promise) = env.create_deferred()?;
+        self.store.opening_order_step(batch.max(1) as usize, Box::new(move |r| match r {
+            Ok(more) => deferred.resolve(move |_| Ok(more)),
+            Err(e) => deferred.reject(store_error(e)),
+        }));
+        Ok(promise)
+    }
+
+    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
     pub fn message_order_conversion_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         self.store.message_order_conversion_step(
@@ -2802,7 +2812,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             Box::new(move |s| s.chat_query(|v| {
                 use crate::store::order::{self, List};
                 let list = List::roots(tree, group);
-                Ok(cr::Js::Obj(vec![("count", cr::Js::Num(order::count(v, list)? as f64)), ("first", order::first(v, list)?.map_or(cr::Js::Null, cr::Js::Big))]))
+                Ok(cr::Js::Obj(vec![("count", cr::Js::Num(order::count(v, list)? as f64)), ("last", order::last(v, list)?.map_or(cr::Js::Null, cr::Js::Big))]))
             }).map(JsTree))
         }
         "standin" => {

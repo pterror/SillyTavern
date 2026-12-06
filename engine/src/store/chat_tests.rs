@@ -3099,14 +3099,14 @@ fn unowned_tree_keeps_messages() {
 fn place(m: u64, after: Option<u64>, first: bool) -> Record {
     rec(
         "messagePlace",
-        vec![Value::Id(m), opt(after), Value::Bit(first), Value::Absent, Value::Absent, Value::Absent],
+        vec![Value::Id(m), opt(after), Value::Bit(first), Value::Absent, Value::Absent, Value::Absent, Value::Absent],
     )
 }
 
 fn regroup(m: u64, after: Option<u64>, first: bool, group: u64) -> Record {
     rec(
         "messagePlace",
-        vec![Value::Id(m), opt(after), Value::Bit(first), Value::UInt(group), Value::Absent, Value::Absent],
+        vec![Value::Id(m), opt(after), Value::Bit(first), Value::UInt(group), Value::Absent, Value::Absent, Value::Absent],
     )
 }
 

@@ -639,6 +639,7 @@ pub(super) fn delete_message(
             super::openings::opening_moved(view, out, owner, m, Some(list.group()), None)?;
         }
     }
+    versions_rehomed(view, out, m)?;
     if let Value::Bytes(sk) = &append.values[APPEND_SEND_KEY]
         && view.get(&send_key_key(owner, sk))?.as_deref() == Some(&varints(&[m])[..])
     {
@@ -751,6 +752,91 @@ impl Deriver for MessageParent {
 pub const PLACE_AFTER: usize = 1;
 pub const PLACE_FIRST: usize = 2;
 pub const PLACE_GROUP: usize = 3;
+pub const PLACE_FROM: usize = 6;
+
+/// What a message was made from, a version of it placed by `messagePlace`'s `from`: `VERSION_OF (m) = origin` and
+/// `VERSIONS (origin, m)`. A deleted message's versions become versions of what it was made from, or of nothing.
+pub const VERSION_OF: u64 = 308;
+pub const VERSIONS: u64 = 309;
+
+fn versions_of(view: &View, o: u64) -> Result<Vec<u64>, StoreError> {
+    let p = key::id(VERSIONS, o);
+    view.scan(&p, &key::prefix_end(&p), usize::MAX)?
+        .into_iter()
+        .map(|(k, _)| get_u64(&k, &mut p.len()).ok_or_else(|| StoreError::Entry("a version key doesn't decode".into())))
+        .collect()
+}
+
+fn before(w: &Writes, list: List, x: u64) -> Result<Where, StoreError> {
+    Ok(match order::prev(w, list, x)? {
+        Some(p) => Where::After(p),
+        None => Where::First,
+    })
+}
+
+/// Where version `m` made from `o` goes in `list`, `o`'s list as `w` leaves it: after `o` and every version made from
+/// it, or from those, still in the list. Costs O(log n) for each of those versions.
+fn version_place(w: &Writes, view: &View, list: List, o: u64, m: u64) -> Result<Where, StoreError> {
+    let mut end = (order::rank(w, list, o)?, o);
+    let mut seen = std::collections::HashSet::from([o, m]);
+    let mut stack = vec![o];
+    while let Some(x) = stack.pop() {
+        for v in versions_of(view, x)? {
+            if !seen.insert(v) {
+                continue;
+            }
+            if order::contains(w, list, v)? {
+                let r = order::rank(w, list, v)?;
+                if r > end.0 {
+                    end = (r, v);
+                }
+            }
+            stack.push(v);
+        }
+    }
+    Ok(Where::After(end.1))
+}
+
+/// `to` in greeting group `list` of tree `owner`, as `w` leaves it, kept before the opening that holds the greeting:
+/// the current version stays last, so an opening other than it that would go after it goes directly before it.
+fn current_stays_last(w: &Writes, view: &View, list: List, owner: u64, m: u64, to: Where) -> Result<Where, StoreError> {
+    let Some(last) = order::last(w, list)? else {
+        return Ok(to);
+    };
+    let after_last = match to {
+        Where::Last => true,
+        Where::After(a) => a == last,
+        Where::First => false,
+    };
+    let g = list.group();
+    if after_last && !super::openings::holds(view, owner, g, m)? && super::openings::holds(view, owner, g, last)? {
+        return before(w, list, last);
+    }
+    Ok(to)
+}
+
+/// Message `m` going: the versions made from it become versions of what it was made from, or of nothing.
+fn versions_rehomed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+    let origin = match view.get(&key::id(VERSION_OF, m))? {
+        Some(b) => Some(parse_varints::<1>(&b)?[0]),
+        None => None,
+    };
+    for v in versions_of(view, m)? {
+        out.del(key::ids(VERSIONS, m, v));
+        match origin {
+            Some(o) => {
+                out.put(key::id(VERSION_OF, v), varints(&[o]));
+                out.put(key::ids(VERSIONS, o, v), Vec::new());
+            }
+            None => out.del(key::id(VERSION_OF, v)),
+        }
+    }
+    if let Some(o) = origin {
+        out.del(key::ids(VERSIONS, o, m));
+        out.del(key::id(VERSION_OF, m));
+    }
+    Ok(())
+}
 
 pub struct MessagePlace;
 
@@ -766,21 +852,41 @@ impl Deriver for MessagePlace {
             Value::UInt(g) => Some(g),
             _ => None,
         };
-        let to = match (opt_id(rec, PLACE_AFTER), &rec.values[PLACE_FIRST]) {
-            (Some(a), _) if a == m => {
+        let origin = opt_id(rec, PLACE_FROM);
+        let to = match (opt_id(rec, PLACE_AFTER), &rec.values[PLACE_FIRST], origin) {
+            (Some(a), _, _) if a == m => {
                 return Err(StoreError::Rejected(format!("message {m} can't go after itself")));
             }
-            (Some(a), Value::Bit(false)) => Where::After(a),
-            (None, Value::Bit(true)) => Where::First,
-            (None, _) => Where::Last,
-            (Some(_), _) => {
+            (_, _, Some(o)) if o == m => {
+                return Err(StoreError::Rejected(format!("message {m} can't be made from itself")));
+            }
+            (None, Value::Bit(false), Some(o)) if group.is_none() => {
+                if view.get(&key::id(VERSION_OF, m))?.is_some() {
+                    return Err(StoreError::Rejected(format!("message {m} is made from a message already")));
+                }
+                Where::After(o)
+            }
+            (_, _, Some(_)) => {
+                return Err(StoreError::Rejected("a version goes after what it was made from, at no other place".into()));
+            }
+            (Some(a), Value::Bit(false), None) => Where::After(a),
+            (None, Value::Bit(true), None) => Where::First,
+            (None, _, None) => Where::Last,
+            (Some(_), _, None) => {
                 return Err(StoreError::Rejected("a place is first or after a message, not both".into()));
             }
         };
         let from = list_of(view, m)?;
-        let into = match (parent_of(view, m, &append)?, to, group) {
+        let parent = parent_of(view, m, &append)?;
+        let into = match (parent, to, group) {
             (Some(_), _, Some(_)) => {
                 return Err(StoreError::Rejected(format!("message {m} is a reply: it has no greeting group")));
+            }
+            (Some(_), Where::After(a), None) if origin == Some(a) => {
+                if list_of(view, a)? != from {
+                    return Err(StoreError::Rejected(format!("message {a} isn't an alternative of message {m}")));
+                }
+                from
             }
             (Some(_), _, None) => from,
             (None, Where::After(a), g) => {
@@ -795,8 +901,19 @@ impl Deriver for MessagePlace {
         };
         let mut w = Writes::new(view);
         order::remove(&mut w, from, m)?;
+        let mut to = match (to, origin) {
+            (Where::After(o), Some(_)) => version_place(&w, view, into, o, m)?,
+            (to, _) => to,
+        };
+        if parent.is_none() && into.group() != 0 {
+            to = current_stays_last(&w, view, into, owner, m, to)?;
+        }
         order::insert(&mut w, into, m, to)?;
         w.finish(out);
+        if let Some(o) = origin {
+            out.put(key::id(VERSION_OF, m), varints(&[o]));
+            out.put(key::ids(VERSIONS, o, m), Vec::new());
+        }
         set_group(out, m, into.group());
         if parent_of(view, m, &append)?.is_none() {
             super::openings::opening_moved(view, out, owner, m, Some(from.group()), Some(into.group()))?;

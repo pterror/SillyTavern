@@ -29,30 +29,27 @@ const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000e1' };
 const by = (/** @type {{ name: string, avatar: string }} */ who, /** @type {string} */ mes, /** @type {Record<string, any>} */ extra = {}) => ({ name: who.name, is_user: false, is_system: false, mes, original_avatar: who.avatar, extra });
 
 /**
- * The openings as the code before the openings index laid them out (`firstMessageSegments`, `openingPlaces`): every
- * card greeting decoded and each group's first opening compared with its greeting's text.
+ * The openings as the openings index lays them out, read the long way: every card greeting decoded, after its group's
+ * openings, and each group's last opening compared with its greeting's text.
  * @param {any} chats
  * @param {bigint} tree
  * @returns {Promise<({ greeting: { card: bigint, id: number } } | { node: bigint, holds: number | null })[]>}
  */
-async function oldOpenings(chats, tree) {
+async function longWayOpenings(chats, tree) {
     const card = await chats.cardGreetings(tree);
     const groups = await chats.store.chatQuery('rootGroups', { tree });
     const byGroup = new Map(groups.map((/** @type {any} */ g) => [BigInt(g.group), g]));
-    const firsts = groups.map((/** @type {any} */ g) => g.first).filter((/** @type {any} */ id) => id !== null);
-    const stored = await chats.stored(firsts);
-    const decoded = await chats.decoded(firsts.map((/** @type {bigint} */ id) => stored.get(id)));
-    const firstOf = new Map(firsts.map((/** @type {bigint} */ id, /** @type {number} */ i) => [id, decoded[i]]));
     const out = [];
     for (const [k, greetingId] of card.ids.entries()) {
         const group = greetingGroup(tree, card.cards[k], greetingId);
         const g = byGroup.get(group);
         byGroup.delete(group);
-        const first = g?.first == null ? undefined : firstOf.get(g.first);
-        const held = first?.extra?.greeting_id === greetingId && first?.mes === card.greetings[k].mes;
-        if (!held) out.push({ greeting: { card: card.cards[k], id: greetingId } });
         const ids = g ? (await chats.store.chatQuery('children', { tree, group, limit: 100000 })).ids : [];
-        ids.forEach((/** @type {bigint} */ node, /** @type {number} */ q) => out.push({ node, holds: held && q === 0 ? greetingId : null }));
+        const lastId = ids.at(-1);
+        const last = lastId === undefined ? undefined : (await chats.decoded([(await chats.stored([lastId])).get(lastId)]))[0];
+        const held = last?.extra?.greeting_id === greetingId && last?.mes === card.greetings[k].mes;
+        ids.forEach((/** @type {bigint} */ node, /** @type {number} */ q) => out.push({ node, holds: held && q === ids.length - 1 ? greetingId : null }));
+        if (!held) out.push({ greeting: { card: card.cards[k], id: greetingId } });
     }
     const rest = [...byGroup.values()].map((/** @type {any} */ g) => BigInt(g.group)).sort((x, y) => (x === y ? 0 : x === 0n ? -1 : y === 0n ? 1 : x < y ? -1 : 1));
     for (const group of rest) {
@@ -62,13 +59,13 @@ async function oldOpenings(chats, tree) {
 }
 
 /**
- * Checks every answer about a tree's openings against the old layout: the count, each place's opening, each opening's
+ * Checks every answer about a tree's openings against that layout read the long way: the count, each place's opening, each opening's
  * place, each place's siblings on either side.
  * @param {any} chats
  * @param {bigint} tree
  */
 async function sameAsBefore(chats, tree) {
-    const expected = await oldOpenings(chats, tree);
+    const expected = await longWayOpenings(chats, tree);
     const listed = await chats.firstMessageSwipes({ tree, actor: a, range: { offset: 0, limit: expected.length + 5 } });
     assert.equal(listed.total, expected.length);
     const nodes = await chats.externalIds(expected.flatMap(e => ('node' in e ? [e.node] : [])));
@@ -98,7 +95,7 @@ async function sameAsBefore(chats, tree) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: a tree's openings answer as the old layout did through card and chat changes`, async () => {
+    test(`${kind}: a tree's openings answer as their layout read the long way through card and chat changes`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-own`));
         const cardOf = (/** @type {string[]} */ texts, /** @type {number[]} */ ids, /** @type {number | null} */ defaultId) => ({ greetings: texts.map((text, i) => ({ id: ids[i], text })), defaultId });
         await storeCardGreetings(store, ann, cardOf(['A0', 'A1', 'A2', 'A3'], [0, 1, 2, 3], 2));
@@ -125,7 +122,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: a group's openings answer as the old layout did through member changes`, async () => {
+    test(`${kind}: a group's openings answer as their layout read the long way through member changes`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-group`));
         await storeCardGreetings(store, ann, { greetings: [{ id: 0, text: 'Ann 0' }, { id: 1, text: 'Ann 1' }], defaultId: 1 });
         await storeCardGreetings(store, bo, { greetings: [{ id: 0, text: 'Bo 0' }, { id: 4, text: 'Bo 4' }, { id: 5, text: 'Bo 5' }], defaultId: 4 });

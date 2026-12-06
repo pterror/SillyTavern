@@ -462,9 +462,9 @@ const NO_GREETINGS = Object.freeze({ greetings: [], ids: [], cards: [], avatars:
  */
 
 /**
- * Where a new message goes among its alternatives (`docs/design/ordered-lists.md`): last, first, or right after a
- * sibling (by node id).
- * @typedef {{ last: true } | { first: true } | { after: string }} InsertPosition
+ * Where a new message goes among its alternatives (`docs/design/ordered-lists.md`): last, first, right after a
+ * sibling (by node id), or as a version made from a sibling, after it and the versions made from it before.
+ * @typedef {{ last: true } | { first: true } | { after: string } | { from: string }} InsertPosition
  */
 /** @type {InsertPosition} */
 export const LAST = Object.freeze({ last: true });
@@ -517,15 +517,6 @@ function draftRecord(owner, now, next, who, { tab, change }) {
 export class PlaceError extends Error {}
 
 /**
- * Whether an opening's edit changes the greeting it is linked to, or whether it holds it.
- * @param {Record<string, any>} before
- * @param {Record<string, any>} after
- */
-function relinked(before, after) {
-    return before?.extra?.greeting_id !== after?.extra?.greeting_id || before?.mes !== after?.mes;
-}
-
-/**
  * @param {unknown} given a request's `insertAt`
  * @returns {InsertPosition | null} null when it names no place
  */
@@ -535,6 +526,7 @@ export function insertPositionOf(given) {
     const g = /** @type {Record<string, unknown>} */ (given);
     if (g.first === true) return { first: true };
     if (typeof g.after === 'string' && g.after !== '') return { after: g.after };
+    if (typeof g.from === 'string' && g.from !== '') return { from: g.from };
     if (g.last === true) return LAST;
     return null;
 }
@@ -1172,19 +1164,19 @@ export class ChatEngine {
                 const speakers = await this.people.speakers([card]);
                 const group = greetingGroup(tree, card, greeting.id);
                 const groupState = await this.store.chatQuery('rootGroup', { tree, group });
-                let hasFirst = groupState.first !== null && ids.includes(groupState.first);
+                let held = groupState.last !== null && ids.includes(groupState.last);
                 for (let i = 0; i < ids.length; i++) {
                     const before = stored.get(ids[i]);
                     const message = decoded[i];
                     if (!before || before.parent !== null || message?.is_user === true || firstMessageCard(tree, speakerIdOf(before)) !== card || message?.mes !== greeting.text) continue;
                     const sameOrigin = message.extra?.greeting_id === greeting.id;
-                    if (sameOrigin && hasFirst) continue;
+                    if (sameOrigin && held) continue;
                     const next = sameOrigin ? message : linkedToCard(message, [{ card, ...greeting }], card);
                     if (!sameOrigin) records.push(...this.editRecords(before, next, speakers.get(card) ?? null).map(record => ({ ...record, user })));
-                    if (!sameOrigin || Number(ranks[i].rank) !== 1 || BigInt(ranks[i].group) !== group) {
-                        records.push({ kind: 'messagePlace', message: ids[i], group, first: !hasFirst, user });
+                    if (!sameOrigin || Number(ranks[i].rank) !== Number(ranks[i].total) || BigInt(ranks[i].group) !== group) {
+                        records.push({ kind: 'messagePlace', message: ids[i], group, first: false, user });
                     }
-                    hasFirst = true;
+                    held = true;
                     changed.push({ tree, id: ids[i], node: this.externalId(before), from_group: String(ranks[i].group), from_rank: Number(ranks[i].rank), swipe: { ...swipeEntry(this.externalId(before), next, false), greeting: { id: greeting.id, hash: hashGreetingText(greeting.text) } } });
                 }
                 if (records.length) await this.store.commit(records);
@@ -1363,7 +1355,8 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
      * @param {Record<string, any> | Record<string, any>[]} p.contents
-     * @param {InsertPosition} [p.insertAt] where the first new opening goes; each one after it follows the one before
+     * @param {InsertPosition} [p.insertAt] where the first new opening goes, each one after it following the one
+     *   before; with `from`, each is a version made from that opening
      * @param {Actor} p.actor
      * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the openings' texts are by
      * @param {string} [p.keep] a session of the actor's that shows after the add what it showed before: one with no
@@ -1397,7 +1390,7 @@ export class ChatEngine {
                     () => this.newMessageRecords(records, tree, null, content, speaker, { time, session: null, user, sendKey: null }));
                 ids.push(id);
                 if (!made) continue;
-                records.push(...('last' in insertAt ? await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, null, false) : placed(id)));
+                records.push(...('last' in insertAt ? await this.rootPlacement(tree, id, content, speaker?.id ?? null, user, null, false) : placed(id)));
                 added++;
             }
             await placing.finish();
@@ -1508,7 +1501,7 @@ export class ChatEngine {
                     state = null;
                     continue;
                 }
-                if (i === 0 && after === null && 'last' in insertAt) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
+                if (i === 0 && after === null && 'last' in insertAt) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, user, session, false));
                 else if (i === 0) records.push(...placed(id));
                 for (const c of produced) {
                     /** @type {Record<string, unknown>} */
@@ -1673,7 +1666,7 @@ export class ChatEngine {
         const speaker = await this.speakerFor(content, treeSpeaker);
         const { id, made } = await placing.add(null, await this.identityOf(content, speaker?.id ?? null, []),
             () => this.newMessageRecords(records, tree, null, content, speaker, { time: this.now(), session, user, sendKey: null }));
-        if (made) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
+        if (made) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, user, session, false));
         return id;
     }
 
@@ -1795,36 +1788,60 @@ export class ChatEngine {
     }
 
     /**
-     * Where a new or relinked opening goes in its greeting's group: the opening that holds the greeting goes first;
-     * any other from it goes right after the greeting, which is after the one holding it if one does. One from no
-     * greeting goes last among those. An opening's greeting is of its character (`firstMessageCard`).
+     * The greeting group an opening is in: its greeting's, of its character (`firstMessageCard`); 0n for one from no
+     * greeting, and for every opening of a group's own tree.
+     * @param {bigint} tree
+     * @param {Record<string, any>} content
+     * @param {bigint | null} speaker the character it is stored as spoken by
+     * @returns {Promise<bigint>}
+     */
+    async openingGroup(tree, content, speaker) {
+        const greetingId = content?.extra?.greeting_id;
+        const card = firstMessageCard(tree, speaker);
+        if (!Number.isInteger(greetingId) || (card === tree && (await this.owner(tree)).group)) return 0n;
+        return greetingGroup(tree, card, greetingId);
+    }
+
+    /**
+     * Whether an opening's edit moves it: into another greeting group, or into the place of the opening that holds its
+     * greeting by starting to hold it. Any other edit leaves it where it is.
+     * @param {bigint} tree
+     * @param {Record<string, any>} before
+     * @param {Record<string, any>} after
+     * @param {bigint | null} speakerBefore
+     * @param {bigint | null} speakerAfter
+     */
+    async regrouped(tree, before, after, speakerBefore, speakerAfter) {
+        const group = await this.openingGroup(tree, after, speakerAfter);
+        if (group !== await this.openingGroup(tree, before, speakerBefore)) return true;
+        if (group === 0n) return false;
+        const card = firstMessageCard(tree, speakerAfter);
+        const text = ChatEngine.treeGreetings(await this.cardGreetings(tree)).find(g => g.card === card && g.id === after.extra.greeting_id)?.text;
+        return text !== undefined && after.mes === text && before.mes !== text;
+    }
+
+    /**
+     * Records that put a new or regrouped opening last in its greeting's group, which the store takes as right before
+     * the opening that holds the greeting, unless it is that one (`messagePlace`). One from no greeting is appended last
+     * in group 0.
      * @param {bigint} tree
      * @param {bigint} id
      * @param {Record<string, any>} content
      * @param {bigint | null} speaker the character it is stored as spoken by
-     * @param {TreeGreeting[]} greetings the tree's card greetings
      * @param {bigint} user
      * @param {bigint | null} session
-     * @param {boolean} moving whether it is in a list already (a relink), so that even no greeting needs a record
+     * @param {boolean} moving whether it is in a group already (a regroup), so that group 0 needs a record too
      * @returns {Promise<object[]>}
      */
-    async rootPlacement(tree, id, content, speaker, greetings, user, session, moving) {
-        const base = { kind: 'messagePlace', message: id, user, ...(session === null ? {} : { session }) };
-        const greetingId = content?.extra?.greeting_id;
-        const card = firstMessageCard(tree, speaker);
-        const own = greetings.filter(g => g.card === card);
-        if (!Number.isInteger(greetingId) || (card === tree && (await this.owner(tree)).group)) return moving ? [{ ...base, first: false, group: 0n }] : [];
-        const group = greetingGroup(tree, card, greetingId);
-        const text = own.find(g => g.id === greetingId)?.text;
-        if (text !== undefined && content?.mes === text) return [{ ...base, first: true, group }];
-        const held = await this.store.chatQuery('standin', { tree, group });
-        if (held !== null && held !== id) return [{ ...base, first: false, group, after: held }];
-        return [{ ...base, first: true, group }];
+    async rootPlacement(tree, id, content, speaker, user, session, moving) {
+        const group = await this.openingGroup(tree, content, speaker);
+        if (group === 0n && !moving) return [];
+        return [{ kind: 'messagePlace', message: id, first: false, group, user, ...(session === null ? {} : { session }) }];
     }
 
     /**
      * Records that put each message given, in turn, where `insertAt` says: the first at the place, each later one right
-     * after the one before.
+     * after the one before; with `from`, each a version made from that message, where the store puts its versions.
      * @param {InsertPosition} insertAt
      * @param {bigint} user
      * @param {bigint | null} session
@@ -1832,6 +1849,11 @@ export class ChatEngine {
      */
     async placer(insertAt, user, session) {
         if ('last' in insertAt) return () => [];
+        if ('from' in insertAt) {
+            const [origin] = await this.messageIds([insertAt.from]);
+            if (origin === null) throw new PlaceError(`no message ${insertAt.from}`);
+            return id => [{ kind: 'messagePlace', message: id, first: false, from: origin, user, ...(session === null ? {} : { session }) }];
+        }
         /** @type {bigint | null} */
         let after = null;
         if ('after' in insertAt) {
@@ -2081,8 +2103,8 @@ export class ChatEngine {
                 }
                 records.push(...changed);
                 if (s.parent === null && changed.length) roots.add(id);
-                if (s.parent === null && relinked(now, next)) {
-                    records.push(...await this.rootPlacement(tree, id, next, speaker?.id ?? null, ChatEngine.treeGreetings(await this.cardGreetings(tree)), user, session, true));
+                if (s.parent === null && await this.regrouped(tree, now, next, (await this.speakerFor(now, treeSpeaker))?.id ?? null, speaker?.id ?? null)) {
+                    records.push(...await this.rootPlacement(tree, id, next, speaker?.id ?? null, user, session, true));
                 }
                 applied++;
             }
@@ -2243,7 +2265,7 @@ export class ChatEngine {
 
     /**
      * The cutover's second step: the cutover puts a tree's openings in group 0, in the order they had; this moves each
-     * linked one into its greeting's group, keeping that order, and puts the one holding the greeting first.
+     * linked one into its greeting's group, keeping that order, the one holding the greeting last.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Actor} p.actor
@@ -2255,10 +2277,8 @@ export class ChatEngine {
             if (!ids.length || (await this.owner(tree)).group) return 0;
             const stored = await this.stored(ids);
             const decoded = await this.decoded(ids.map(id => stored.get(id)));
-            const greetings = ChatEngine.treeGreetings(await this.cardGreetings(tree));
             const records = [];
             const user = await this.idOf(SPACE.user, actor.user, 'user', records);
-            const greetingMessages = [];
             let moved = 0;
             for (const [i, id] of ids.entries()) {
                 const extra = decoded[i]?.extra;
@@ -2266,10 +2286,7 @@ export class ChatEngine {
                 const group = greetingGroup(tree, tree, extra.greeting_id);
                 records.push({ kind: 'messagePlace', message: id, first: false, group, user });
                 moved++;
-                const text = greetings.find(g => g.id === extra.greeting_id)?.text;
-                if (text !== undefined && decoded[i]?.mes === text) greetingMessages.push({ id, group });
             }
-            for (const { id, group } of greetingMessages) records.push({ kind: 'messagePlace', message: id, first: true, group, user });
             if (moved) await this.store.commit(records);
             return moved;
         });
@@ -2280,7 +2297,7 @@ export class ChatEngine {
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string} p.node_id
-     * @param {InsertPosition} p.insertAt
+     * @param {Exclude<InsertPosition, { from: string }>} p.insertAt
      * @param {Actor} p.actor
      * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
      */
