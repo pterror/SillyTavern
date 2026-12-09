@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { nativeCardMime, stripNativeCardMetadata } from './character-card-parser.js';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -66,13 +67,22 @@ export function stripPngText() {
  * @param {string} file
  */
 export async function sendPngWithoutText(req, res, file) {
-    const stat = await fs.promises.stat(file);
-    res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Last-Modified', stat.mtime.toUTCString());
-    res.setHeader('ETag', `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`);
-    if (req.fresh) return res.sendStatus(304);
-    if (req.method === 'HEAD') return res.end();
-    await pipeline(fs.createReadStream(file), stripPngText(), res).catch(() => {
-        // The page went away mid-image, or the file did: nothing to answer any more.
-    });
+    const handle = await fs.promises.open(file, 'r');
+    try {
+        const stat = await handle.stat();
+        const header = Buffer.alloc(12);
+        await handle.read(header, 0, header.length, 0);
+        const mime = nativeCardMime(header);
+        res.setHeader('Content-Type', mime ?? 'image/png');
+        res.setHeader('Last-Modified', stat.mtime.toUTCString());
+        res.setHeader('ETag', `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`);
+        if (req.fresh) return res.sendStatus(304);
+        if (req.method === 'HEAD') return res.end();
+        if (mime) return res.end(stripNativeCardMetadata(await handle.readFile(), mime));
+        await pipeline(handle.createReadStream({ autoClose: false }), stripPngText(), res).catch(() => {
+            // The page went away mid-image, or the file did: nothing to answer any more.
+        });
+    } finally {
+        await handle.close();
+    }
 }

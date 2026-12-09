@@ -1,3 +1,4 @@
+import { avatarFile } from '../character-avatars.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -89,7 +90,7 @@ function originalPath(directories, type, key) {
         return isPathUnderParent(directories.userImages, file) ? file : null;
     }
     if (sanitize(key) !== key) return null;
-    if (type === TYPE.character) return path.join(directories.characters, key);
+    if (type === TYPE.character) return avatarFile(directories, key);
     if (type === TYPE.personaImage) return path.join(directories.avatars, key);
     if (type === TYPE.background) return path.join(directories.backgrounds, key);
     return null;

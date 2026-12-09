@@ -129,7 +129,7 @@ export class LocalImportWorkerPool {
      * @param {string} sourcePath
      * @param {string} format
      * @param {boolean} allowIdentityFallback
-     * @returns {Promise< { contentHash: string, jsonClassification: string | null, identityHash: string | null, avatarIdentityHash: string | null, animatedHash?: string | null, needsWrite: false } | { contentHash: string, jsonClassification: null, identityHash: string | null, avatarIdentityHash: string | null, animatedHash?: string | null, needsWrite: true, rawText: string, finish: (outcome: { type: 'no-write' } | { type: 'write' }) => Promise<{ outcome: string, image?: { image: Buffer, avatarHash: string, avatarIdentityHash: string } }> } >}
+     * @returns {Promise< { contentHash: string, jsonClassification: string | null, identityHash: string | null, avatarIdentityHash: string | null, animatedHash?: string | null, needsWrite: false } | { contentHash: string, jsonClassification: null, identityHash: string | null, avatarIdentityHash: string | null, animatedHash?: string | null, needsWrite: true, imageExtension: string, rawText: string, finish: (outcome: { type: 'no-write' } | { type: 'write' }) => Promise<{ outcome: string, image?: { image: Buffer, avatarHash: string, avatarIdentityHash: string, animatedHash: string | null } }> } >}
      */
     runPipeline(sourcePath, format, allowIdentityFallback) {
         const id = this.nextId++;
@@ -147,6 +147,7 @@ export class LocalImportWorkerPool {
                         animatedHash: result.animatedHash ?? null,
                         needsWrite: true,
                         rawText: result.rawText,
+                        imageExtension: result.imageExtension,
                         finish: (outcome) => this._finish(id, outcome),
                     });
                 },
@@ -170,7 +171,7 @@ export class LocalImportWorkerPool {
     /**
      * @param {number} id
      * @param {{ type: 'no-write' } | { type: 'write' }} outcome
-     * @returns {Promise<{ outcome: string, image?: { image: Buffer, avatarHash: string, avatarIdentityHash: string } }>}
+     * @returns {Promise<{ outcome: string, image?: { image: Buffer, avatarHash: string, avatarIdentityHash: string, animatedHash: string | null } }>}
      */
     _finish(id, outcome) {
         const slot = this.slots.find(s => s.currentTask?.id === id);
@@ -181,7 +182,7 @@ export class LocalImportWorkerPool {
             }
             slot.currentTask.onDone = (result) => resolve({
                 outcome: result.outcome,
-                ...(result.image ? { image: { image: Buffer.from(result.image), avatarHash: result.avatarHash, avatarIdentityHash: result.avatarIdentityHash } } : {}),
+                ...(result.image ? { image: { image: Buffer.from(result.image), avatarHash: result.avatarHash, avatarIdentityHash: result.avatarIdentityHash, animatedHash: result.animatedHash ?? null } } : {}),
             });
             slot.currentTask.reject = reject;
             slot.worker.postMessage({ id, type: 'continue', outcome: outcome.type === 'write' ? 'write' : 'no-write' });

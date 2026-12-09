@@ -1,3 +1,4 @@
+import { characterImageExtensions, isCharacterFilename } from './character-filename.js';
 import { randomUuid } from './random-uuid.js';
 import {
     moment,
@@ -1223,7 +1224,7 @@ export function findChar({ name = null, allowAvatar = true, insensitive = true, 
     }
 
     if (allowAvatar && name) {
-        const characterByAvatar = charactersStore.get(name) || (!name.endsWith('.png') ? charactersStore.get(`${name}.png`) : undefined);
+        const characterByAvatar = charactersStore.get(name) || (!isCharacterFilename(name) ? characterImageExtensions.map(ext => charactersStore.get(`${name}.${ext}`)).find(Boolean) : undefined);
         if (characterByAvatar && tagsMatch(characterByAvatar)) {
             return characterByAvatar;
         }

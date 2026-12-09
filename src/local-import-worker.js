@@ -5,7 +5,8 @@ import { parentPort } from 'node:worker_threads';
 import extract from 'png-chunks-extract';
 
 import { classifyJsonCandidate, computeCandidateContentIdentityHash, computeContentIdentityHashFromRawText } from './local-import-classify.js';
-import { readFromChunks, computeAnimatedHashFromChunks, computeAvatarIdentityHashFromChunks, computeAvatarIdentityHashFromImageBuffer, computeDefaultAvatarIdentityHash } from './character-card-parser.js';
+import { cardExtension, read, readFromChunks, computeAnimatedHashFromChunks, computeAvatarIdentityHashFromChunks, computeDefaultAvatarIdentityHash } from './character-card-parser.js';
+import { stillHash, animatedHash as hashAnimation } from './image-identity.js';
 import { DEFAULT_AVATAR_PATH } from './constants.js';
 
 /** @type {Map<number, { sourcePath: string, sourceBuffer: Buffer, chunks: Array<{name: string, data: Uint8Array}> | null, format: string }>} */
@@ -21,6 +22,7 @@ function decodeRawText(sourceBuffer, format) {
         const chunks = extract(new Uint8Array(sourceBuffer));
         return { rawText: readFromChunks(chunks), chunks };
     }
+    if (format !== 'json') return { rawText: read(sourceBuffer), chunks: null };
     return { rawText: sourceBuffer.toString('utf8'), chunks: null };
 }
 
@@ -44,7 +46,7 @@ parentPort.on('message', async (msg) => {
         }
 
         let decoded = null;
-        if (!jsonClassification && (format === 'png' || format === 'json')) {
+        if (!jsonClassification && ['png', 'webp', 'jpeg', 'json'].includes(format)) {
             decoded = decodeRawText(sourceBuffer, format);
         }
 
@@ -55,14 +57,15 @@ parentPort.on('message', async (msg) => {
                 : await computeCandidateContentIdentityHash(sourceBuffer, format);
         }
 
+        const nativeImage = format === 'webp' || format === 'jpeg';
         const avatarIdentityHash = decoded?.chunks
             ? computeAvatarIdentityHashFromChunks(decoded.chunks)
-            : (!jsonClassification && (format === 'json' || format === 'yaml' || format === 'yml')) ? computeDefaultAvatarIdentityHash() : null;
-        const animatedHash = decoded?.chunks ? computeAnimatedHashFromChunks(decoded.chunks) : null;
+            : nativeImage ? stillHash(sourceBuffer) : (!jsonClassification && (format === 'json' || format === 'yaml' || format === 'yml')) ? computeDefaultAvatarIdentityHash() : null;
+        const animatedHash = decoded?.chunks ? computeAnimatedHashFromChunks(decoded.chunks) : nativeImage ? hashAnimation(sourceBuffer) : null;
 
         if (decoded) {
             pendingTasks.set(id, { sourcePath, sourceBuffer, chunks: decoded.chunks, format });
-            parentPort.postMessage({ id, phase: 'parsed', ok: true, contentHash, jsonClassification, identityHash, avatarIdentityHash, animatedHash, rawText: decoded.rawText });
+            parentPort.postMessage({ id, phase: 'parsed', ok: true, contentHash, jsonClassification, identityHash, avatarIdentityHash, animatedHash, rawText: decoded.rawText, imageExtension: format === 'json' ? 'png' : cardExtension(sourceBuffer, sourcePath) });
             return;
         }
 
@@ -84,8 +87,10 @@ async function finishWrite(msg, pending) {
     }
     try {
         const image = fs.readFileSync(DEFAULT_AVATAR_PATH);
-        const avatarIdentityHash = computeAvatarIdentityHashFromImageBuffer(image);
-        parentPort.postMessage({ id, phase: 'done', ok: true, outcome: 'write', image, avatarIdentityHash });
+        const chunks = extract(new Uint8Array(image));
+        const avatarIdentityHash = computeAvatarIdentityHashFromChunks(chunks);
+        const animatedHash = computeAnimatedHashFromChunks(chunks);
+        parentPort.postMessage({ id, phase: 'done', ok: true, outcome: 'write', image, avatarIdentityHash, animatedHash });
     } catch (err) {
         parentPort.postMessage({ id, phase: 'done', ok: false, error: /** @type {any} */ (err)?.message ?? String(err) });
     }

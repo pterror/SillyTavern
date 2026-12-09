@@ -1,3 +1,4 @@
+import { isCharacterFilename } from '../public/scripts/character-filename.js';
 // Native Node Modules
 import path from 'node:path';
 import fs from 'node:fs';
@@ -1094,7 +1095,7 @@ function characterFilesHandler() {
     return async (req, res, next) => {
         try {
             const avatar = path.normalize(decodeURIComponent(req.params[0]));
-            if (path.dirname(avatar) === '.' && avatar.endsWith('.png')) {
+            if (path.dirname(avatar) === '.' && isCharacterFilename(avatar)) {
                 const { userStore } = await import('./user-stores.js');
                 const { avatarPathOf } = await import('./character-avatars.js');
                 const { lib } = await userStore(req.user.directories, req.user.profile.handle);

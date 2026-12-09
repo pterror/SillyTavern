@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
+import { nativeCard } from './native-card.fixture.js';
 import path from 'node:path';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
@@ -269,6 +270,42 @@ describe('POST /api/characters/import - PNG avatar', () => {
 
     beforeAll(async () => {
         ({ write: writeCard } = await import('../src/character-card-parser.js'));
+    });
+
+    test.each(['webp', 'jpeg'])('stores the original %s and serves its image without card metadata', async format => {
+        const { image, card } = nativeCard(format);
+        const form = new FormData();
+        form.append('avatar', new Blob([card]), `ghost.${format}`);
+        form.append('file_type', format);
+        const imported = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: form });
+        expect(imported.status).toBe(200);
+        const avatar = (await imported.json()).avatar;
+        expect(path.extname(avatar)).toBe(`.${format}`);
+        expect(fs.readFileSync(path.join(directories.characters, avatar)).equals(card)).toBe(true);
+        const response = await fetch(`${baseUrl}/avatar/${avatar}`);
+        expect(response.headers.get('content-type')).toBe(`image/${format}`);
+        expect(Buffer.from(await response.arrayBuffer()).equals(image)).toBe(true);
+    });
+
+    test('replaces a WebP avatar with JPEG while keeping its chat reference', async () => {
+        async function upload(format, preserved) {
+            const form = new FormData();
+            form.append('avatar', new Blob([nativeCard(format).card]), `ghost.${format}`);
+            form.append('file_type', format);
+            if (preserved) form.append('preserved_name', preserved);
+            const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: form });
+            expect(response.status).toBe(200);
+            return (await response.json()).avatar;
+        }
+        const avatar = await upload('webp', undefined);
+        expect(await upload('jpeg', avatar)).toBe(avatar);
+        const stored = await avatars.avatarPathOf(user.store.lib, directories, avatar);
+        expect(path.extname(stored)).toBe('.jpeg');
+        expect(fs.readFileSync(stored).equals(nativeCard('jpeg').card)).toBe(true);
+        expect(fs.existsSync(path.join(directories.characters, avatar))).toBe(false);
+        const response = await fetch(`${baseUrl}/avatar/${avatar}`);
+        expect(response.headers.get('content-type')).toBe('image/jpeg');
+        expect(Buffer.from(await response.arrayBuffer()).equals(nativeCard('jpeg').image)).toBe(true);
     });
 
     test('keeps an uncropped PNG upload byte for byte', async () => {

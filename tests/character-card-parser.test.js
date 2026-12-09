@@ -181,3 +181,24 @@ describe('computeAvatarIdentityHashFromChunks()', () => {
         }
     });
 });
+
+describe('embedded image cards', () => {
+    const text = Buffer.from('chara\0' + Buffer.from('{"name":"Test"}').toString('base64'));
+
+    test('reads a PNG text chunk from a WebP PNGC chunk after an odd-length RIFF chunk', () => {
+        const chunk = Buffer.from(encode([{ name: 'tEXt', data: text }])).subarray(8);
+        const header = Buffer.from('RIFF....WEBPJUNK....x\0PNGC....', 'latin1');
+        header.writeUInt32LE(1, 16);
+        header.writeUInt32LE(chunk.length, 26);
+        const image = Buffer.concat([header, chunk, Buffer.alloc(chunk.length % 2)]);
+        image.writeUInt32LE(image.length - 8, 4);
+        expect(JSON.parse(cardParser.read(image)).name).toBe('Test');
+        expect(() => cardParser.read(image.subarray(0, -1))).toThrow();
+    });
+
+    test('reads a keyed JPEG comment before the image scan', () => {
+        const marker = Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0, 0]);
+        marker.writeUInt16BE(text.length + 2, 4);
+        expect(JSON.parse(cardParser.read(Buffer.concat([marker, text, Buffer.from([0xff, 0xda])]))).name).toBe('Test');
+    });
+});

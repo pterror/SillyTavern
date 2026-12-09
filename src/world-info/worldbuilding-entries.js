@@ -1,3 +1,4 @@
+import { isCharacterFilename } from '../../public/scripts/character-filename.js';
 import { FILTER_ITEMS_LIMIT, MENTIONS_PER_PAGE } from '@st/worldbuilding/protocol';
 import { wordRuns } from '../draft-merge.js';
 import { FIELD, TYPE } from '../library-codes.js';
@@ -452,7 +453,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const lib = await libOf(user);
             const found = await lib.query({ search: query, limit, includeGroups: false, includeTotal: false, sortField: 'search', tieSortField: 'name', tieSortOrder: 'asc' });
             const rows = found === 'invalid-cursor' ? [] : /** @type {{ type?: unknown, id?: unknown }[]} */ (found.rows ?? []);
-            const avatars = rows.flatMap(r => (r.type === 'character' && typeof r.id === 'string' && r.id.endsWith('.png') ? [r.id] : []));
+            const avatars = rows.flatMap(r => (r.type === 'character' && typeof r.id === 'string' && isCharacterFilename(r.id) ? [r.id] : []));
             const entities = await lib.entities(await lib.ids(TYPE.character, avatars));
             const tags = await lib.tags.query({ sort: 'alphabetical', pageSize: limit, search: query });
             const tagRows = tags === 'invalid-cursor' ? [] : tags.rows;

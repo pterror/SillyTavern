@@ -1,3 +1,4 @@
+import { isCharacterFilename } from '../public/scripts/character-filename.js';
 import { normalizeFav } from '../public/scripts/hash-utils.js';
 
 const GROUP_ID_PATTERN = /^\d+$/;
@@ -39,7 +40,7 @@ export function normalizeGroupRecord(group) {
  */
 export function tagEntityTypeOf(id) {
     if (typeof id !== 'string' || id === '') return null;
-    return id.endsWith('.png') ? 'character' : 'group';
+    return isCharacterFilename(id) ? 'character' : 'group';
 }
 
 /**

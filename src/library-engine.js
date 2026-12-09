@@ -1,3 +1,4 @@
+import { characterBasename, isCharacterFilename, characterImageExtensions } from '../public/scripts/character-filename.js';
 import { CARD_COLUMNS, assembleCard, splitCard } from './character-card-storage.js';
 import { computeContentIdentityHash } from './card-identity-hash.js';
 import { LIST_EXTRA_PATHS, cardListValues } from './card-list-values.js';
@@ -54,7 +55,7 @@ const TAG_READ_KEYS = new Set(['id', 'thing', ...TAG_COLOR_KEYS]);
  * @param {string} avatar
  */
 export function ownerKeyOf(avatar) {
-    return String(avatar).replace('.png', '');
+    return characterBasename(String(avatar));
 }
 
 /**
@@ -726,7 +727,9 @@ export class LibraryEngine {
             const batch = charLore.slice(i, i + 256);
             const shaped = batch.every(x => x && typeof x.name === 'string' && Array.isArray(x.extraBooks) && x.extraBooks.every(b => typeof b === 'string'));
             if (!shaped) return true;
-            const ids = await this.ids(TYPE.character, batch.map(x => `${x.name}.png`));
+            const candidates = await this.ids(TYPE.character, batch.flatMap(x => characterImageExtensions.map(ext => `${x.name}.${ext}`)));
+            const count = characterImageExtensions.length;
+            const ids = batch.map((_, n) => candidates.slice(n * count, (n + 1) * count).find(id => id !== null) ?? null);
             const entities = await this.entities(ids, { fields: [], lists: [LIST.links] });
             for (const [n, e] of entities.entries()) {
                 if (!e) return true;
@@ -952,7 +955,7 @@ export class LibraryEngine {
             return ids.filter((_, i) => filterTagIds.every(t => (carried[i] ?? []).includes(t)));
         };
         if (allowAvatar && hasName) {
-            for (const avatar of name.endsWith('.png') ? [name] : [name, `${name}.png`]) {
+            for (const avatar of isCharacterFilename(name) ? [name] : [name, ...characterImageExtensions.map(ext => `${name}.${ext}`)]) {
                 const [id] = await this.ids(TYPE.character, [avatar]);
                 if (id !== null && (await withTags([id])).length > 0) return { ids: [avatar], capped: false };
             }

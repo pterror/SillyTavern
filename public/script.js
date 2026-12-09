@@ -1,3 +1,4 @@
+import { characterBasename } from './scripts/character-filename.js';
 import { greetingDeltaSnapshot } from './scripts/greeting-delta.js';
 import { registerPageCommands } from './scripts/page-commands.js';
 import {
@@ -8414,6 +8415,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
 }
 
 const IMPORTS_IN_FLIGHT = 4;
+const characterImportExtensions = new Set(['json', 'png', 'webp', 'jpg', 'jpeg', 'yaml', 'yml', 'charx', 'byaf']);
 
 /**
  * Imports supported files dropped into the app window. Each file is imported, applied to charactersStore, and (per `power_user.tag_import_setting`) has its tags imported before moving to the next file.
@@ -8424,23 +8426,9 @@ const IMPORTS_IN_FLIGHT = 4;
  * @returns {Promise<string[]>} Avatar filenames of the characters actually imported (skips duplicates), in import order
  */
 export async function processDroppedFiles(files, data = new Map(), { sourceUrls = new Map() } = {}) {
-    const allowedMimeTypes = [
-        'application/json',
-        'image/png',
-        'application/yaml',
-        'application/x-yaml',
-        'text/yaml',
-        'text/x-yaml',
-    ];
-
-    const allowedExtensions = [
-        'charx',
-        'byaf',
-    ];
-
     const importable = files.filter(file => {
         const extension = file.name.split('.').pop().toLowerCase();
-        if (allowedMimeTypes.some(x => file.type.startsWith(x)) || allowedExtensions.includes(extension)) {
+        if (characterImportExtensions.has(extension)) {
             return true;
         }
         toastr.warning(t`Unsupported file type: ` + file.name);
@@ -8502,7 +8490,7 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
                 tagsAdded = await importTags(result.character, { suppressSuccessToast: true });
             }
 
-            const charName = result.character?.name || String(result.avatarFileName).replace('.png', '');
+            const charName = result.character?.name || characterBasename(result.avatarFileName);
             const toastMessage = result.replaced
                 ? (tagsAdded ? t`Replaced character '${charName}' (tags imported)` : t`Replaced character '${charName}'`)
                 : (tagsAdded ? t`Imported character '${charName}' (tags imported)` : t`Imported character '${charName}'`);
@@ -8610,7 +8598,7 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
     }
 
     const ext = file.name.match(/\.(\w+)$/);
-    if (!ext || !(['json', 'png', 'yaml', 'yml', 'charx', 'byaf'].includes(ext[1].toLowerCase()))) {
+    if (!ext || !characterImportExtensions.has(ext[1].toLowerCase())) {
         return;
     }
 
@@ -8654,7 +8642,7 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
         }
 
         if (data.file_name !== undefined) {
-            const avatarFileName = `${data.file_name}.png`;
+            const avatarFileName = data.avatar;
             if (Array.isArray(data.extra_books)) {
                 takeAuxBooks(data.file_name, data.extra_books);
                 toastr.success(t`Imported the lorebooks this character links to`);
@@ -9955,7 +9943,7 @@ jQuery(async function () {
         });
 
         if (response.ok) {
-            const filename = getCurrentCharacter().avatar.replace('.png', `.${format}`);
+            const filename = characterBasename(getCurrentCharacter().avatar) + `.${format}`;
             const blob = await response.blob();
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
@@ -10114,7 +10102,7 @@ jQuery(async function () {
             ? (message?.persona ?? user_avatar)
             : (message?.original_avatar ?? (messageElement.attr('is_system') == 'true' ? '' : getCurrentCharacter()?.avatar ?? ''));
         const targetAvatarImg = avatarKey ? encodeURIComponent(avatarKey) : thumbURL;
-        const charname = targetAvatarImg.replace('.png', '');
+        const charname = characterBasename(targetAvatarImg);
         let isValidCharacter = false;
         if (messageElement.attr('is_system') == 'true') {
             const avatarKey = decodeURIComponent(targetAvatarImg);

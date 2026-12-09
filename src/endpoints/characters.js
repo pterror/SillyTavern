@@ -1,3 +1,4 @@
+import { characterBasename, isCharacterFilename, characterImageExtensions } from '../../public/scripts/character-filename.js';
 import path from 'node:path';
 import { displayedMacroValues } from '../message-macros.js';
 import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
@@ -11,8 +12,7 @@ import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import yaml from 'yaml';
 import mime from 'mime-types';
-import extractPngChunks from 'png-chunks-extract';
-import { Jimp, JimpMime } from '../jimp.js';
+import { cardImage, PNG_SIGNATURE } from '../card-image.js';
 import storage from 'node-persist';
 
 import { DEFAULT_AVATAR_PATH } from '../constants.js';
@@ -20,8 +20,7 @@ import { default as validateAvatarUrlMiddleware, getFileNameValidationFunction, 
 import { debounce, deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, uuidv7, writeBackpressured } from '../util.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { importFailure, NO_CARD_DATA } from '../character-import-error.js';
-import { computeAnimatedHashFromChunks, computeAvatarIdentityHashFromChunks, parse, write } from '../character-card-parser.js';
-import { decodeFrames, encodeApng } from '../image-frames.js';
+import { cardExtension, nativeCardMime, parse, write } from '../character-card-parser.js';
 import { getCharaCardV2, convertToV2, readFromV2, charaFormatData, unsetPrivateFields, omitInstallLocalFields, omitFavField, omitChatField, V1_V2_FIELD_MAPPINGS } from '../character-card-normalize.js';
 import { calculateDataSize, toShallow } from '../character-shallow.js';
 import { touchBrowserPresence, PRESENCE_PING_INTERVAL_MS } from '../browser-presence.js';
@@ -45,7 +44,7 @@ import { endRequestReading, requestStore, userStore } from '../user-stores.js';
 import { reading } from '../../engine/reads.js';
 import { FIELD, HASH, TYPE } from '../library-engine.js';
 import { convertedFileKey } from '../library-codes.js';
-import { avatarFile, avatarImage, avatarPathOf, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
+import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
 import { droppedOf } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
@@ -142,7 +141,7 @@ class DiskCache {
             for (const dir of directoriesList) {
                 if (!fs.existsSync(dir.characters)) continue;
                 const files = await fs.promises.readdir(dir.characters, { withFileTypes: true });
-                for (const file of files.filter(f => f.isFile() && path.extname(f.name) === '.png')) {
+                for (const file of files.filter(f => f.isFile() && isCharacterFilename(f.name))) {
                     const filePath = path.join(dir.characters, file.name);
                     try {
                         const stat = await fs.promises.stat(filePath);
@@ -264,7 +263,7 @@ export async function materializeCardPng(directories, avatar) {
     const file = await avatarPathOf(lib, directories, avatar);
     const cardJson = await readCardContent(directories, avatar);
     if (file === null || cardJson === undefined) return null;
-    return { buffer: write(await fsPromises.readFile(file), cardJson), cardJson };
+    return { buffer: write(await cardImage(await fsPromises.readFile(file)), cardJson), cardJson };
 }
 
 /**
@@ -306,21 +305,20 @@ async function writeCharacter(request, avatar, data, { image, crop, contentHash 
         return;
     }
     const withCrop = cardWithCrop(data, crop);
-    let bytes;
-    /** @type {Array<{ name: string, data: Uint8Array }>} */
-    let chunks;
+    let stored;
+    let original;
     try {
-        bytes = await cardImage(Buffer.isBuffer(image) ? image : await fs.promises.readFile(image));
-        chunks = extractPngChunks(new Uint8Array(bytes));
+        const bytes = Buffer.isBuffer(image) ? image : await fs.promises.readFile(image);
+        original = Boolean(nativeCardMime(bytes)) || bytes.subarray(0, 8).equals(PNG_SIGNATURE);
+        stored = avatarImage(original ? bytes : await cardImage(bytes));
     } catch (error) {
         throw new ImageReadError(imageDisplayName(image, request), error);
     }
-    if (typeof image === 'string' && await isPngFile(image)) {
-        const hashes = { avatarIdentityHash: computeAvatarIdentityHashFromChunks(chunks), animatedHash: computeAnimatedHashFromChunks(chunks) };
-        await linkWithAvatar(lib, directories, avatar, image, async () => note(await lib.writeCard(directories, avatar, withCrop, { ...options, ...hashes })));
+    if (typeof image === 'string' && original) {
+        const { avatarIdentityHash, animatedHash } = stored;
+        await linkWithAvatar(lib, directories, avatar, image, async () => note(await lib.writeCard(directories, avatar, withCrop, { ...options, avatarIdentityHash, animatedHash })), undefined, cardExtension(stored.image));
         return;
     }
-    const stored = avatarImage(bytes);
     await writeWithAvatar(lib, directories, avatar, stored, async () => note(await lib.writeCard(directories, avatar, withCrop, {
         ...options, avatarIdentityHash: stored.avatarIdentityHash, animatedHash: stored.animatedHash,
     })));
@@ -347,35 +345,6 @@ function cardWithCrop(card, crop) {
     if (rect) parsed.data.extensions.avatar_crop = rect;
     else delete parsed.data.extensions.avatar_crop;
     return JSON.stringify(parsed);
-}
-
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-/**
- * @param {Buffer} buffer
- * @returns {Promise<Buffer>}
- */
-async function cardImage(buffer) {
-    if (buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return buffer;
-    const frames = await decodeFrames(buffer);
-    if (frames) return encodeApng(frames);
-    const image = await Jimp.fromBuffer(buffer);
-    return Buffer.from(await image.getBuffer(JimpMime.png));
-}
-
-/**
- * @param {string} file
- * @returns {Promise<boolean>} Whether the file itself is a PNG (not an image read into one).
- */
-async function isPngFile(file) {
-    const handle = await fs.promises.open(file, 'r');
-    try {
-        const head = Buffer.alloc(PNG_SIGNATURE.length);
-        const { bytesRead } = await handle.read(head, 0, head.length, 0);
-        return bytesRead === head.length && head.equals(PNG_SIGNATURE);
-    } finally {
-        await handle.close();
-    }
 }
 
 /**
@@ -479,7 +448,7 @@ async function importFromYaml(uploadPath, context, preservedFileName) {
     fs.unlinkSync(uploadPath);
     const yamlData = yaml.parse(fileText);
     yamlData.name = sanitize(yamlData.name);
-    const fileName = preservedFileName || await mintCharacterId(context.request.user.directories);
+    const fileName = preservedFileName || `${await mintCharacterId(context.request.user.directories)}.png`;
     let char = convertToV2({
         'name': yamlData.name,
         'description': yamlData.context ?? '',
@@ -495,7 +464,7 @@ async function importFromYaml(uploadPath, context, preservedFileName) {
         'tags': '',
     });
     omitInstallLocalFields(char);
-    await writeCharacter(context.request, `${fileName}.png`, JSON.stringify(char), { image: await imageOfCardWithoutOne(context.request, `${fileName}.png`), contentHash: context.contentHash ?? null, dropped: context.dropped });
+    await writeCharacter(context.request, fileName, JSON.stringify(char), { image: await imageOfCardWithoutOne(context.request, fileName), contentHash: context.contentHash ?? null, dropped: context.dropped });
     return fileName;
 }
 
@@ -526,7 +495,7 @@ async function importFromCharX(uploadPath, { request, contentHash, dropped }, pr
     omitInstallLocalFields(processedCard);
     processedCard.create_date = new Date().toISOString();
 
-    const fileName = preservedFileName || await mintCharacterId(request.user.directories);
+    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${(Buffer.isBuffer(avatar) ? cardExtension(avatar) : 'png')}`;
     // Use the actual character name for asset folders, not the unique filename
     // ST's sprite system looks up by character name, not PNG filename
     const characterFolder = processedCard.name;
@@ -543,7 +512,7 @@ async function importFromCharX(uploadPath, { request, contentHash, dropped }, pr
         }
     }
 
-    await writeCharacter(request, `${fileName}.png`, JSON.stringify(processedCard), { image: avatar, contentHash: contentHash ?? null, dropped });
+    await writeCharacter(request, fileName, JSON.stringify(processedCard), { image: avatar, contentHash: contentHash ?? null, dropped });
     return fileName;
 }
 
@@ -562,9 +531,9 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
     const byafData = await new ByafParser(data).parse();
     const card = readFromV2(byafData.card);
     omitInstallLocalFields(card);
-    const fileName = preservedFileName || await mintCharacterId(request.user.directories);
+    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${cardExtension(byafData.images[0].image)}`;
 
-    await writeCharacter(request, `${fileName}.png`, JSON.stringify(card), { image: byafData.images[0].image, contentHash: contentHash ?? null, dropped });
+    await writeCharacter(request, fileName, JSON.stringify(card), { image: byafData.images[0].image, contentHash: contentHash ?? null, dropped });
 
     if (!preservedFileName) {
         // Upload backgrounds
@@ -583,7 +552,7 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
 
         if (Array.isArray(byafData.scenarios) && byafData.scenarios.length > 0) {
             const store = await requestStore(request);
-            const avatar = `${fileName}.png`;
+            const avatar = fileName;
             const [tree] = await store.people.trees([{ avatar }]);
             const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
             const actor = (await requestSession(store.chats, request, /** @type {bigint} */ (tree))).actor();
@@ -634,11 +603,11 @@ async function importFromJson(uploadPath, { request, contentHash, dropped }, pre
     const rawText = fs.readFileSync(uploadPath, 'utf8');
     fs.unlinkSync(uploadPath);
 
-    const pngName = preservedFileName || await mintCharacterId(request.user.directories);
-    const data = buildJsonImportData(rawText, request.user.directories, pngName);
+    const pngName = preservedFileName || `${await mintCharacterId(request.user.directories)}.png`;
+    const data = buildJsonImportData(rawText, request.user.directories, characterBasename(pngName));
     if (data === null) return '';
 
-    await writeCharacter(request, `${pngName}.png`, data, { image: await imageOfCardWithoutOne(request, `${pngName}.png`), contentHash: contentHash ?? null, dropped });
+    await writeCharacter(request, pngName, data, { image: await imageOfCardWithoutOne(request, pngName), contentHash: contentHash ?? null, dropped });
     return pngName;
 }
 
@@ -712,23 +681,36 @@ export function buildJsonImportData(rawText, directories, avatarFileName = null)
     return null;
 }
 
+/** @param {string} file @param {string} name */
+async function imageFileExtension(file, name) {
+    const handle = await fsPromises.open(file, 'r');
+    try {
+        const header = Buffer.alloc(12);
+        await handle.read(header, 0, header.length, 0);
+        return cardExtension(header, name);
+    } finally {
+        await handle.close();
+    }
+}
+
 /**
- * Import a character from a PNG file.
+ * Import a character from an image with embedded card data.
  * @param {string} uploadPath Path to the uploaded file
  * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context Express request/response objects, the uploaded file's content hash (bulk-import dedup), and a list that receives the texts of the duplicate greetings dropped
  * @param {string|undefined} preservedFileName Preserved file name
  * @returns {Promise<string>} Internal name of the character
  */
-async function importFromPng(uploadPath, { request, contentHash, dropped }, preservedFileName) {
+async function importFromImage(uploadPath, { request, contentHash, dropped }, preservedFileName) {
     const imgData = await readCharacterData(uploadPath);
     if (imgData === undefined) throw new Error('Failed to read character data');
 
-    const pngName = preservedFileName || await mintCharacterId(request.user.directories);
-    const data = buildPngImportData(imgData, request.user.directories, pngName);
+    const extension = await imageFileExtension(uploadPath, request.file?.originalname ?? uploadPath);
+    const pngName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${extension}`;
+    const data = buildPngImportData(imgData, request.user.directories, characterBasename(pngName));
     if (data === null) return '';
 
     try {
-        await writeCharacter(request, `${pngName}.png`, data, { image: uploadPath, contentHash: contentHash ?? null, dropped });
+        await writeCharacter(request, pngName, data, { image: uploadPath, contentHash: contentHash ?? null, dropped });
     } finally {
         fs.unlinkSync(uploadPath);
     }
@@ -797,7 +779,8 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
         omitFavField(charaData);
         const char = JSON.stringify(charaData);
         const internalName = request.body.file_name || await mintCharacterId(request.user.directories);
-        const avatarName = `${internalName}.png`;
+        const extension = request.file ? await imageFileExtension(path.join(request.file.destination, request.file.filename), request.file.originalname) : 'png';
+        const avatarName = `${internalName}.${extension}`;
 
         if (!request.file) {
             await writeCharacter(request, avatarName, char, { image: DEFAULT_AVATAR_PATH, fav: initialFav });
@@ -1046,7 +1029,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
             let targetAvatars;
             if (avatars.length > 0) {
                 for (const avatar of avatars) {
-                    if (typeof avatar !== 'string' || forbiddenRegExp.test(avatar) || path.extname(avatar).toLowerCase() !== '.png') {
+                    if (typeof avatar !== 'string' || forbiddenRegExp.test(avatar) || !isCharacterFilename(avatar)) {
                         return response.status(400).send({ message: `Invalid avatar filename: ${avatar}` });
                     }
                 }
@@ -1572,13 +1555,15 @@ router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async 
 });
 
 const RESCAN_BATCH = 100;
+const REPAIRED_AVATAR_EXTENSIONS = 'characters.repairedAvatarExtensions.v1';
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string[]} avatars
+ * @param {{ failed: boolean }} [repairExtensions]
  * @returns {Promise<{ imported: number, skipped: number, failed: string[] }>}
  */
-async function importDropped(directories, avatars) {
+async function importDropped(directories, avatars, repairExtensions = undefined) {
     const { lib } = await userStore(directories);
     const request = /** @type {import('express').Request} */ (/** @type {unknown} */ ({ user: { directories } }));
     let imported = 0;
@@ -1586,6 +1571,18 @@ async function importDropped(directories, avatars) {
     /** @type {string[]} */
     const failed = [];
     const known = await lib.ids(TYPE.character, avatars);
+    if (repairExtensions) {
+        await Promise.all(avatars.map(async (avatar, i) => {
+            if (known[i] === null || !avatar.toLowerCase().endsWith('.png')) return;
+            try {
+                await repairAvatarExtension(lib, directories, avatar);
+            } catch (error) {
+                console.warn(`[characters/rescan] Could not repair ${avatar}:`, error);
+                repairExtensions.failed = true;
+                failed.push(avatar);
+            }
+        }));
+    }
     const fresh = avatars.filter((_, i) => known[i] === null);
     const converted = fresh.length ? await lib.store.meta(fresh.map(convertedFileKey)) : [];
     for (const [i, avatar] of fresh.entries()) {
@@ -1619,11 +1616,14 @@ async function importDropped(directories, avatars) {
  * @param {import('../users.js').UserDirectoryList} directories
  */
 async function rescanCharacters(directories) {
+    const { lib } = await userStore(directories);
+    const [repaired] = await lib.store.meta([REPAIRED_AVATAR_EXTENSIONS]);
+    const repairExtensions = repaired ? undefined : { failed: false };
     const dir = await fsPromises.opendir(directories.characters);
     const total = { imported: 0, skipped: 0, /** @type {string[]} */ failed: [] };
     let batch = [];
     const importBatch = async () => {
-        const done = await importDropped(directories, batch);
+        const done = await importDropped(directories, batch, repairExtensions);
         total.imported += done.imported;
         total.skipped += done.skipped;
         total.failed.push(...done.failed);
@@ -1632,7 +1632,7 @@ async function rescanCharacters(directories) {
     };
     try {
         for (let entry = await dir.read(); entry !== null; entry = await dir.read()) {
-            if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== '.png') continue;
+            if (!entry.isFile() || !isCharacterFilename(entry.name)) continue;
             batch.push(entry.name);
             if (batch.length >= RESCAN_BATCH) await importBatch();
         }
@@ -1641,6 +1641,9 @@ async function rescanCharacters(directories) {
         await dir.close();
     }
     const { imported, skipped, failed } = total;
+    if (repairExtensions && !repairExtensions.failed) {
+        await lib.store.commit([{ kind: 'metaValue', key: REPAIRED_AVATAR_EXTENSIONS, json: 'true' }]);
+    }
     console.info(`[characters/rescan] ${imported} imported, ${skipped} converted file(s) left as converted, ${failed.length} not importable${failed.length ? `: ${failed.join(', ')}` : ''}`);
     return total;
 }
@@ -1678,7 +1681,7 @@ export function watchDroppedCharacters(directories, quietMs = DROP_QUIET_MS) {
     let watcher;
     try {
         watcher = fs.watch(directories.characters, (_event, name) => {
-            if (closed || !name || path.extname(name).toLowerCase() !== '.png') return;
+            if (closed || !name || !isCharacterFilename(name)) return;
             pending.add(name);
             clearTimeout(timer);
             timer = setTimeout(flush, quietMs);
@@ -2561,7 +2564,7 @@ export async function mintCharacterId(directories) {
     const { lib } = await userStore(directories);
     for (let i = 0; i < 5; i++) {
         const id = uuidv7();
-        if ((await lib.ids(TYPE.character, [`${id}.png`]))[0] === null) return id;
+        if ((await lib.ids(TYPE.character, characterImageExtensions.map(ext => `${id}.${ext}`))).every(value => value === null)) return id;
     }
     throw new Error('Failed to mint a unique character id after 5 attempts');
 }
@@ -2572,7 +2575,7 @@ export async function mintCharacterId(directories) {
  */
 function getPreservedName(request) {
     return typeof request.body.preserved_name === 'string' && request.body.preserved_name.length > 0
-        ? path.parse(request.body.preserved_name).name
+        ? (isCharacterFilename(request.body.preserved_name) ? path.basename(request.body.preserved_name) : `${path.parse(request.body.preserved_name).name}.png`)
         : undefined;
 }
 
@@ -2606,7 +2609,10 @@ const formatImportFunctions = {
     'yaml': importFromYaml,
     'yml': importFromYaml,
     'json': importFromJson,
-    'png': importFromPng,
+    'png': importFromImage,
+    'webp': importFromImage,
+    'jpg': importFromImage,
+    'jpeg': importFromImage,
     'charx': importFromCharX,
     'byaf': importFromByaf,
 };
@@ -2616,7 +2622,7 @@ const formatImportFunctions = {
  * @param {string} format
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {{ userHandle: string, contentHash: string }} options
- * @returns {Promise<{ fileName: string } | { duplicateOf: string } | null>}
+ * @returns {Promise<{ fileName: string, avatar: string } | { duplicateOf: string } | null>}
  */
 export async function importCharacterFileHeadless(filePath, format, directories, { userHandle, contentHash }) {
     const importFunction = formatImportFunctions[format];
@@ -2632,7 +2638,7 @@ export async function importCharacterFileHeadless(filePath, format, directories,
     });
 
     const fileName = await importFunction(filePath, { request: fakeRequest, contentHash }, undefined);
-    return fileName ? { fileName } : null;
+    return fileName ? { fileName: characterBasename(fileName), avatar: fileName } : null;
 }
 
 router.post('/import', requireSessionHeader, async function (request, response) {
@@ -2678,16 +2684,16 @@ router.post('/import', requireSessionHeader, async function (request, response) 
         let tagDefinitions = [];
         if (tagImportMode === 'all' || tagImportMode === 'existing') {
             try {
-                ({ tagDefinitions } = await (await requestStore(request)).lib.tags.seedCardTags(`${fileName}.png`, { onlyExisting: tagImportMode === 'existing' }));
+                ({ tagDefinitions } = await (await requestStore(request)).lib.tags.seedCardTags(fileName, { onlyExisting: tagImportMode === 'existing' }));
             } catch (err) {
-                console.error(`Failed to seed card tags for ${fileName}.png:`, err);
+                console.error(`Failed to seed card tags for ${fileName}:`, err);
             }
         }
 
-        const [character] = await characterObjects(request, [`${fileName}.png`], { shallow: false });
-        const extraBooks = await importChubRelatedLorebooks(request.user.directories, await settingsContextOf(request.user.directories, { request }), `${fileName}.png`, character);
+        const [character] = await characterObjects(request, [fileName], { shallow: false });
+        const extraBooks = await importChubRelatedLorebooks(request.user.directories, await settingsContextOf(request.user.directories, { request }), fileName, character);
 
-        response.send({ file_name: fileName, character, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
+        response.send({ file_name: characterBasename(fileName), avatar: fileName, character, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
     } catch (err) {
         const error = importFailure(importName, err);
         console.error(error);
@@ -2733,9 +2739,14 @@ async function duplicateOneCharacter(request, avatarUrl) {
     try {
         await inAvatarLane(lib, newAvatar, async () => {
             const from = avatarFile(request.user.directories, avatar);
-            const to = avatarFile(request.user.directories, newAvatar);
+            const to = fs.existsSync(from) && path.dirname(from) !== request.user.directories.characters
+                ? path.join(request.user.directories.characters, '.avatars', newAvatar, path.basename(from))
+                : avatarFile(request.user.directories, newAvatar);
             const copied = fs.existsSync(from);
-            if (copied) fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
+            if (copied) {
+                fs.mkdirSync(path.dirname(to), { recursive: true });
+                fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
+            }
             try {
                 await lib.writeCard(request.user.directories, newAvatar, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
             } catch (err) {

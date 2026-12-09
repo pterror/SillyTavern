@@ -5,6 +5,9 @@ import { getCharaCardV2, convertToV2, computeContentIdentityHash } from './chara
 
 export const EXTENSION_TO_FORMAT = {
     png: 'png',
+    webp: 'webp',
+    jpg: 'jpeg',
+    jpeg: 'jpeg',
     json: 'json',
     charx: 'charx',
     byaf: 'byaf',

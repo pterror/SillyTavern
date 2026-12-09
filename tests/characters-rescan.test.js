@@ -23,6 +23,34 @@ async function cardPng(name) {
 }
 
 describe('characters folder scan on watch start', () => {
+    test('repairs old WebP and JPEG filenames and preserves the entity and original bytes', async () => {
+        const { nativeCard } = await import('./native-card.fixture.js');
+        const { avatarPathOf } = await import('../src/character-avatars.js');
+        const { TYPE } = await import('../src/library-codes.js');
+        const { watchDroppedCharacters } = await import('../src/endpoints/characters.js');
+        const { directories, store: { lib } } = user;
+        const formats = ['webp', 'jpeg'];
+        const keys = formats.map(format => `legacy-${format}.png`);
+        for (const [i, key] of keys.entries()) {
+            await lib.writeCard(directories, key, JSON.stringify({ name: key }));
+            fs.writeFileSync(path.join(directories.characters, key), nativeCard(formats[i]).card);
+        }
+        const ids = await lib.ids(TYPE.character, keys);
+        const watch = watchDroppedCharacters(directories);
+        try {
+            await watch.first;
+            expect(await lib.ids(TYPE.character, keys)).toEqual(ids);
+            for (const [i, key] of keys.entries()) {
+                const file = await avatarPathOf(lib, directories, key);
+                expect(path.extname(file)).toBe(`.${formats[i]}`);
+                expect(fs.readFileSync(file).equals(nativeCard(formats[i]).card)).toBe(true);
+                expect(fs.existsSync(path.join(directories.characters, key))).toBe(false);
+            }
+        } finally {
+            await watch.close();
+        }
+    });
+
     test('imports dropped and changed files and keeps converted ones', async () => {
         const { TYPE } = await import('../src/library-codes.js');
         const { watchDroppedCharacters } = await import('../src/endpoints/characters.js');

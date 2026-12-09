@@ -303,7 +303,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
 
                 let data;
                 try {
-                    data = format === 'png'
+                    data = format !== 'json'
                         ? buildPngImportData(pipelineResult.rawText, directories, pngName)
                         : buildJsonImportData(pipelineResult.rawText, directories, pngName);
                 } catch (buildErr) {
@@ -315,36 +315,37 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     await pipelineResult.finish({ type: 'no-write' });
                     console.warn(`[local-import] Failed to import ${sourcePath} (unrecognized content or import error) - will retry next pass.`);
                 } else {
-                    const writeCard = (/** @type {string} */ avatarIdentityHash, /** @type {string | null} */ animatedHash = null) => () => lib.writeCard(directories, `${pngName}.png`, data, {
+                    const avatar = `${pngName}.${pipelineResult.imageExtension}`;
+                    const writeCard = (/** @type {string} */ avatarIdentityHash, /** @type {string | null} */ animatedHash = null) => () => lib.writeCard(directories, avatar, data, {
                         contentHash, avatarIdentityHash, animatedHash, dateAdded: Math.round(stat.mtimeMs),
                     });
                     let stored = true;
-                    if (format === 'png') {
+                    if (format !== 'json') {
                         await pipelineResult.finish({ type: 'no-write' });
                         if (!pipelineResult.avatarIdentityHash) throw new Error('the import worker answered no image hash');
-                        stored = await linkWithAvatar(lib, directories, `${pngName}.png`, sourcePath, async () => {
+                        stored = await linkWithAvatar(lib, directories, avatar, sourcePath, async () => {
                             await writeCard(pipelineResult.avatarIdentityHash, pipelineResult.animatedHash ?? null)();
                             return true;
                         }, { size: stat.size, mtimeMs: stat.mtimeMs }) ?? false;
                     } else {
                         const { image } = await pipelineResult.finish({ type: 'write' });
                         if (!image) throw new Error('the import worker answered no image');
-                        await writeWithAvatar(lib, directories, `${pngName}.png`, image, writeCard(image.avatarIdentityHash));
+                        await writeWithAvatar(lib, directories, avatar, image, writeCard(image.avatarIdentityHash, image.animatedHash));
                     }
                     if (!stored) {
                         console.debug(`[local-import] ${sourcePath} changed while it was imported; it is imported as it is now when next seen.`);
                         return;
                     }
-                    importedCharacterId = `${pngName}.png`;
+                    importedCharacterId = avatar;
                     state.scanProgress?.add();
                     importChubRelatedLorebooks(directories, SCAN_SETTINGS, importedCharacterId, JSON.parse(data)).catch(err => {
                         console.error(`[local-import] Importing the lorebooks ${sourcePath} links to failed:`, err);
                     });
                     if (tagImportSetting !== 2) {
                         try {
-                            await lib.tags.seedCardTags(`${pngName}.png`);
+                            await lib.tags.seedCardTags(avatar);
                         } catch (err) {
-                            console.warn(`[local-import] Failed to seed tags for ${pngName}.png:`, err.message);
+                            console.warn(`[local-import] Failed to seed tags for ${avatar}:`, err.message);
                         }
                     }
                 }
@@ -361,18 +362,18 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     importedCharacterId = result.duplicateOf;
                     console.debug(`[local-import] Skipped ${sourcePath} - duplicate of already-imported character ${result.duplicateOf}.`);
                 } else {
-                    importedCharacterId = `${result.fileName}.png`;
+                    importedCharacterId = result.avatar;
                     state.scanProgress?.add();
                     try {
-                        await lib.updateEntity(TYPE.character, `${result.fileName}.png`, { dateAdded: Math.round(stat.mtimeMs) });
+                        await lib.updateEntity(TYPE.character, result.avatar, { dateAdded: Math.round(stat.mtimeMs) });
                     } catch (err) {
-                        console.debug(`[local-import] Failed to set date_added for ${result.fileName}.png from source mtime ${sourcePath}:`, err.message);
+                        console.debug(`[local-import] Failed to set date_added for ${result.avatar} from source mtime ${sourcePath}:`, err.message);
                     }
                     if (tagImportSetting !== 2) {
                         try {
-                            await lib.tags.seedCardTags(`${result.fileName}.png`);
+                            await lib.tags.seedCardTags(result.avatar);
                         } catch (err) {
-                            console.warn(`[local-import] Failed to seed tags for ${result.fileName}.png:`, err.message);
+                            console.warn(`[local-import] Failed to seed tags for ${result.avatar}:`, err.message);
                         }
                     }
                 }

@@ -108,26 +108,128 @@ function removeCharaChunks(chunks) {
     return chunks;
 }
 
+/** @param {Buffer} payload */
+function unpackPngChunks(payload) {
+    const chunks = [];
+    for (let pos = 0; pos < payload.length;) {
+        if (pos + 12 > payload.length) throw new Error('Truncated embedded PNG chunk');
+        const size = payload.readUInt32BE(pos);
+        const end = pos + 8 + size;
+        if (end + 4 > payload.length) throw new Error('Invalid embedded PNG chunk size');
+        if (payload.toString('latin1', pos + 4, pos + 8) === 'tEXt') {
+            chunks.push({ name: 'tEXt', data: payload.subarray(pos + 8, end) });
+        }
+        pos = end + 4;
+    }
+    return chunks;
+}
+
+/** @param {Buffer} image */
+function* webpMetadata(image) {
+    const limit = image.readUInt32LE(4) + 8;
+    if (limit < 12 || limit > image.length) throw new Error('Invalid WebP container size');
+    for (let pos = 12; pos < limit;) {
+        if (pos + 8 > limit) throw new Error('Truncated WebP chunk');
+        const size = image.readUInt32LE(pos + 4);
+        const end = pos + 8 + size;
+        if (end + size % 2 > limit) throw new Error('Invalid WebP chunk size');
+        if (image.toString('latin1', pos, pos + 4) === 'PNGC') {
+            yield { start: pos, end: end + size % 2, payload: image.subarray(pos + 8, end), packed: true };
+        }
+        pos = end + size % 2;
+    }
+}
+
+/** @param {Buffer} image */
+function* jpegMetadata(image) {
+    for (let pos = 2; pos < image.length;) {
+        const start = pos;
+        if (image[pos++] !== 0xff) throw new Error('Invalid JPEG marker');
+        while (image[pos] === 0xff) pos++;
+        const marker = image[pos++];
+        if (marker === 0xda || marker === 0xd9) break;
+        if (marker === 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+        const size = image.readUInt16BE(pos);
+        if (size < 2 || pos + size > image.length) throw new Error('Invalid JPEG segment size');
+        if (marker === 0xfe || (marker >= 0xe0 && marker <= 0xef)) {
+            const payload = image.subarray(pos + 2, pos + size);
+            if (payload.toString('latin1', 0, 4) === 'PNGC') {
+                yield { start, end: pos + size, payload: payload.subarray(4), packed: true };
+            } else if (payload.toString('latin1', 0, 6).toLowerCase() === 'chara\0' || payload.toString('latin1', 0, 5).toLowerCase() === 'ccv3\0') {
+                yield { start, end: pos + size, payload, packed: false };
+            }
+        }
+        pos += size;
+    }
+}
+
+/** @param {Buffer} image */
+export function nativeCardMime(image) {
+    if (image.toString('latin1', 0, 4) === 'RIFF' && image.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+    if (image[0] === 0xff && image[1] === 0xd8) return 'image/jpeg';
+    return null;
+}
+
+/** @param {Buffer} image @param {string} [name] */
+export function cardExtension(image, name = '') {
+    const mime = nativeCardMime(image);
+    if (mime === 'image/jpeg') return /\.jpg$/i.test(name) ? 'jpg' : 'jpeg';
+    return mime === 'image/webp' ? 'webp' : 'png';
+}
+
+/** @param {Buffer} image @param {string} mime */
+function metadataSections(image, mime) {
+    return mime === 'image/webp' ? webpMetadata(image) : jpegMetadata(image);
+}
+
+/** @param {Buffer} image @param {string} mime */
+export function stripNativeCardMetadata(image, mime) {
+    const parts = [];
+    let pos = 0;
+    for (const section of metadataSections(image, mime)) {
+        parts.push(image.subarray(pos, section.start));
+        pos = section.end;
+    }
+    if (!pos) return image;
+    const end = mime === 'image/webp' ? image.readUInt32LE(4) + 8 : image.length;
+    parts.push(image.subarray(pos, end));
+    const result = Buffer.concat(parts);
+    if (mime === 'image/webp') result.writeUInt32LE(result.length - 8, 4);
+    return result;
+}
+
 /**
- * Reads Character metadata from a PNG image buffer.
+ * Reads character metadata from a PNG, WebP, or JPEG buffer.
  * Supports both V2 (chara) and V3 (ccv3). V3 (ccv3) takes precedence.
  * @param {Buffer} image PNG image buffer
  * @returns {string} Character data
  */
 export const read = (image) => {
-    const chunks = extract(new Uint8Array(image));
-    return readFromChunks(chunks);
+    const mime = nativeCardMime(image);
+    if (mime) {
+        const chunks = [];
+        for (const { payload, packed } of metadataSections(image, mime)) {
+            if (packed) {
+                for (const chunk of unpackPngChunks(payload)) chunks.push(chunk);
+            } else {
+                chunks.push({ name: 'tEXt', data: payload });
+            }
+        }
+        return readFromChunks(chunks, mime === 'image/webp' ? 'WebP' : 'JPEG');
+    }
+    return readFromChunks(extract(new Uint8Array(image)));
 };
 
 /**
  * @param {Array<{name: string, data: Uint8Array}>} chunks
+ * @param {string} [format]
  * @returns {string}
  */
-export function readFromChunks(chunks) {
+export function readFromChunks(chunks, format = 'PNG') {
     const textChunks = chunks.filter((chunk) => chunk.name === 'tEXt').map((chunk) => PNGtext.decode(chunk.data));
 
     if (textChunks.length === 0) {
-        throw noCardData('PNG metadata does not contain any text chunks.');
+        throw noCardData(`${format} metadata does not contain any text chunks.`);
     }
 
     const ccv3Index = textChunks.findIndex((chunk) => chunk.keyword.toLowerCase() === 'ccv3');
@@ -142,7 +244,7 @@ export function readFromChunks(chunks) {
         return Buffer.from(textChunks[charaIndex].text, 'base64').toString('utf8');
     }
 
-    throw noCardData('PNG metadata does not contain any character data.');
+    throw noCardData(`${format} metadata does not contain any character data.`);
 }
 
 /**
@@ -195,6 +297,9 @@ export const parse = async (cardUrl, format) => {
     let fileFormat = format === undefined ? 'png' : format;
 
     switch (fileFormat) {
+        case 'webp':
+        case 'jpg':
+        case 'jpeg':
         case 'png': {
             const buffer = await fs.promises.readFile(cardUrl);
             return read(buffer);

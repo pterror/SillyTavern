@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 import fs from 'node:fs';
+import { nativeCard } from './native-card.fixture.js';
 import path from 'node:path';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
@@ -243,6 +244,15 @@ describe('scanDirectory', () => {
         const row = await rowOf(directories, files[0]);
         expect(row).toBeDefined();
         expect(row.name).toBe('Ghost');
+    });
+
+    test.each(['webp', 'jpeg'])('stores the original %s card byte for byte', async format => {
+        const { card } = nativeCard(format);
+        fs.writeFileSync(path.join(sourceDir, `ghost.${format}`), card);
+        await localImportScan.scanDirectory(buildState(), directories);
+        const [avatar] = await characters();
+        expect(path.extname(avatar)).toBe(`.${format}`);
+        expect(fs.readFileSync(path.join(directories.characters, avatar)).equals(card)).toBe(true);
     });
 
     test('stores a PNG card image as its unchanged source file', async () => {
