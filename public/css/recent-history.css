@@ -49,7 +49,6 @@ dialog.recent-history .popup-body {
 }
 
 .recent-history-others.menu_button {
-    width: max-content;
     max-width: 100%;
     gap: 0.4em;
     margin: 2px 0 0;

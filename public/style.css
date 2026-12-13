@@ -3847,7 +3847,8 @@ grammarly-extension {
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 5px;
     padding: 3px 5px;
-    width: min-content;
+    /* As wide as its label on one line, wrapping only when the container is narrower */
+    width: fit-content;
     cursor: pointer;
     margin: 5px 0;
     transition: var(--animation-duration-2x);
