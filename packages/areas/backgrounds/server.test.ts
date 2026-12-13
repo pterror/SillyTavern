@@ -16,7 +16,6 @@ function world(
         files: files.map((f) => ({
             animated: false,
             color: null,
-            aspect: null,
             added: null,
             folders: [],
             thumbnail: null,

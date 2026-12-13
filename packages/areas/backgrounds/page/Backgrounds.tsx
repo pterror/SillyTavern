@@ -614,7 +614,6 @@ function Thumbnail(props: {
             bgfile={props.background.file}
             custom={String(props.chat)}
             animated={String(props.background.animated)}
-            style={props.background.aspect !== null ? { 'aspect-ratio': String(props.background.aspect) } : {}}
             onClick={(event) => props.onPick(event)}
             onFocusOut={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMenuOpen(false);

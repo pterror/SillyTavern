@@ -7,7 +7,6 @@ export type SystemFile = {
     file: string;
     animated: boolean;
     color: string | null;
-    aspect: number | null;
     added: number | null;
     folders: string[];
     thumbnail: string | null;
@@ -144,7 +143,6 @@ export function backgroundsArea(ports: Ports) {
             thumbnail: thumbnailOf(f),
             animated: f.animated,
             color: f.color,
-            aspect: f.aspect,
             folders: f.folders,
         }));
         return {
@@ -188,7 +186,6 @@ export function backgroundsArea(ports: Ports) {
                           thumbnail: thumbnailOf(path),
                           animated: images[path]?.animated ?? false,
                           color: null,
-                          aspect: null,
                           folders: [],
                       })),
                       locked,

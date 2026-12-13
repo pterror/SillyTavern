@@ -19,7 +19,6 @@ export type Background = {
     thumbnail: string;
     animated: boolean;
     color: string | null;
-    aspect: number | null;
     folders: string[];
 };
 
