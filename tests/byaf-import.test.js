@@ -1,15 +1,8 @@
-import path from 'node:path';
-import process from 'node:process';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, test } from 'bun:test';
 import archiver from 'archiver';
 
 import { ByafParser } from '../src/byaf.js';
 import { getArrayBufferSlice } from '../src/util.js';
-
-// The parser reads the default avatar from a repo-root-relative path
-const originalCwd = process.cwd();
-beforeAll(() => process.chdir(path.resolve(originalCwd, '..')));
-afterAll(() => process.chdir(originalCwd));
 
 /**
  * Builds a minimal valid BYAF archive in memory.

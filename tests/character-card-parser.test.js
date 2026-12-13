@@ -161,25 +161,6 @@ describe('computeAvatarIdentityHashFromChunks()', () => {
         expect(hashA).not.toBe(hashB);
         expect(chunksA.length).toBeGreaterThan(0);
     });
-
-    test('caches computeDefaultAvatarIdentityHash() of the default asset', async () => {
-        const fs = await import('node:fs');
-        const path = await import('node:path');
-        const { fileURLToPath } = await import('node:url');
-        const { DEFAULT_AVATAR_PATH } = await import('../src/constants.js');
-        const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-        const buf = fs.readFileSync(path.join(repoRoot, DEFAULT_AVATAR_PATH));
-        const expected = cardParser.computeAvatarIdentityHashFromChunks(extract(new Uint8Array(buf)));
-
-        const originalCwd = process.cwd();
-        process.chdir(repoRoot);
-        try {
-            expect(cardParser.computeDefaultAvatarIdentityHash()).toBe(expected);
-            expect(cardParser.computeDefaultAvatarIdentityHash()).toBe(expected);
-        } finally {
-            process.chdir(originalCwd);
-        }
-    });
 });
 
 describe('embedded image cards', () => {

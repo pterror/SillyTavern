@@ -492,7 +492,7 @@ async function importFromCharX(uploadPath, { request, contentHash, dropped }, pr
     omitInstallLocalFields(processedCard);
     processedCard.create_date = new Date().toISOString();
 
-    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${(Buffer.isBuffer(avatar) ? cardExtension(avatar) : 'png')}`;
+    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${avatar ? cardExtension(avatar) : 'png'}`;
     // Use the actual character name for asset folders, not the unique filename
     // ST's sprite system looks up by character name, not PNG filename
     const characterFolder = processedCard.name;
@@ -509,7 +509,7 @@ async function importFromCharX(uploadPath, { request, contentHash, dropped }, pr
         }
     }
 
-    await writeCharacter(request, fileName, JSON.stringify(processedCard), { image: avatar, contentHash: contentHash ?? null, dropped });
+    await writeCharacter(request, fileName, JSON.stringify(processedCard), { image: avatar ?? undefined, contentHash: contentHash ?? null, dropped });
     return fileName;
 }
 
@@ -528,9 +528,10 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
     const byafData = await new ByafParser(data).parse();
     const card = readFromV2(byafData.card);
     omitInstallLocalFields(card);
-    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${cardExtension(byafData.images[0].image)}`;
+    const image = byafData.images[0]?.image;
+    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${image ? cardExtension(image) : 'png'}`;
 
-    await writeCharacter(request, fileName, JSON.stringify(card), { image: byafData.images[0].image, contentHash: contentHash ?? null, dropped });
+    await writeCharacter(request, fileName, JSON.stringify(card), { image, contentHash: contentHash ?? null, dropped });
 
     if (!preservedFileName) {
         // Upload backgrounds

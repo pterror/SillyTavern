@@ -1,7 +1,5 @@
-import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 import urlJoin from 'url-join';
-import { DEFAULT_AVATAR_PATH } from './constants.js';
 import { extractFileFromZipBuffer } from './util.js';
 
 /**
@@ -201,16 +199,15 @@ export class ByafParser {
      * Extracts all character icon images from BYAF buffer.
      * @param {ByafCharacter} character Character object
      * @param {string} characterPath Path to the character in the BYAF manifest
-     * @return {Promise<{filename: string, image: Buffer, label: string}[]>} Image buffer
+     * @return {Promise<{filename: string, image: Buffer, label: string}[]>} empty when the character has none
      * @private
      */
     async getCharacterImages(character, characterPath) {
-        const defaultAvatarBuffer = await fsPromises.readFile(DEFAULT_AVATAR_PATH);
         const characterImages = character?.images;
 
         if (!Array.isArray(characterImages) || characterImages.length === 0) {
             console.warn('Warning: BYAF character has no images');
-            return [{ filename: '', image: defaultAvatarBuffer, label: '' }];
+            return [];
         }
 
         const imageBuffers = [];
@@ -230,10 +227,7 @@ export class ByafParser {
 
             imageBuffers.push({ filename: path.basename(imagePath), image: imageBuffer, label: image?.label || '' });
         }
-        if (imageBuffers.length === 0) {
-            console.warn('Warning: BYAF character has no valid images');
-            return [{ filename: '', image: defaultAvatarBuffer, label: '' }];
-        }
+        if (imageBuffers.length === 0) console.warn('Warning: BYAF character has no valid images');
         return imageBuffers;
     }
 

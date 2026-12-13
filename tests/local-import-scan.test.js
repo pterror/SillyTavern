@@ -124,6 +124,9 @@ describe('scanDirectory', () => {
         expect(row).toBeDefined();
         expect(row.name).toBe('Ghost');
         expect(row.content_hash).toEqual(expect.any(String));
+        const e = await user.store.lib.entity(TYPE.character, files[0]);
+        expect(e.hashes.filter(h => h.which === HASH.avatarIdentity || h.which === HASH.animated)).toEqual([]);
+        expect(fs.existsSync(path.join(directories.characters, files[0]))).toBe(false);
     });
 
     test('ignores files with an unrecognized extension', async () => {

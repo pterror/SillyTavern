@@ -562,9 +562,69 @@ describe('POST /api/characters/import - preserved_name replace', () => {
         expect(await greetingsStored(avatar)).toEqual(['c']);
     });
 
-    test('uses the default picture for a JSON card of an unknown character', async () => {
+    test('stores a JSON card of an unknown character with no image', async () => {
         const made = await importCard({ file: cardWith(['a']), type: 'json', name: 'new.json' }, 'Missing.png');
-        const stored = fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, `${made.file_name}.png`)));
-        expect(stored.equals(fs.readFileSync(path.resolve(originalCwd, '..', 'public/img/ai4.png')))).toBe(true);
+        expect(await ownImage(`${made.file_name}.png`)).toEqual({ hashes: [], file: false });
+    });
+});
+
+/**
+ * @param {string} avatar
+ * @returns {Promise<{ hashes: number[], file: boolean }>} the image hashes the character has, and whether its image file exists
+ */
+async function ownImage(avatar) {
+    const e = await user.store.lib.entity(TYPE.character, avatar);
+    return {
+        hashes: e.hashes.map(h => h.which).filter(which => which === HASH.avatarIdentity || which === HASH.animated),
+        file: fs.existsSync(avatars.avatarFile(directories, avatar)),
+    };
+}
+
+describe('POST /api/characters/import - a source with no image', () => {
+    /**
+     * @param {Record<string, Buffer | string>} entries
+     * @returns {Promise<Buffer>}
+     */
+    async function zip(entries) {
+        const archiver = (await import('archiver')).default;
+        const archive = archiver('zip');
+        const chunks = [];
+        archive.on('data', chunk => chunks.push(chunk));
+        const done = new Promise((resolve, reject) => {
+            archive.on('end', resolve);
+            archive.on('error', reject);
+        });
+        for (const [name, data] of Object.entries(entries)) archive.append(data, { name });
+        await archive.finalize();
+        await done;
+        return Buffer.concat(chunks);
+    }
+
+    /**
+     * @param {Buffer | string} file
+     * @param {string} type
+     * @returns {Promise<string>} the new character's avatar
+     */
+    async function importFile(file, type) {
+        const form = new FormData();
+        form.append('avatar', new Blob([file]), `ghost.${type}`);
+        form.append('file_type', type);
+        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: form });
+        expect(response.status).toBe(200);
+        return (await response.json()).avatar;
+    }
+
+    test.each(/** @type {[string, () => Promise<Buffer | string>][]} */ ([
+        ['json', async () => JSON.stringify({ name: 'Ghost', description: 'd' })],
+        ['charx', () => zip({ 'card.json': JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data: { name: 'Ghost', description: 'd' } }) })],
+        ['byaf', () => zip({
+            'manifest.json': JSON.stringify({ characters: ['characters/character.json'], scenarios: ['scenarios/scenario.json'] }),
+            'characters/character.json': JSON.stringify({ name: 'Ghost', persona: 'd', images: [] }),
+            'scenarios/scenario.json': JSON.stringify({ messages: [] }),
+        })],
+    ]))('stores a %s character with no image of its own', async (type, file) => {
+        const avatar = await importFile(await file(), type);
+        expect(path.extname(avatar)).toBe('.png');
+        expect(await ownImage(avatar)).toEqual({ hashes: [], file: false });
     });
 });

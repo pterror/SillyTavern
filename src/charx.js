@@ -3,7 +3,6 @@ import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { extractFileFromZipBuffer, extractFilesFromZipBuffer, normalizeZipEntryPath, ensureDirectory } from './util.js';
-import { DEFAULT_AVATAR_PATH } from './constants.js';
 
 // 'embeded://' is intentional - RisuAI exports use this misspelling
 const CHARX_EMBEDDED_URI_PREFIXES = ['embeded://', 'embedded://', '__asset:'];
@@ -42,7 +41,7 @@ function findZipStart(buffer) {
 /**
  * @typedef {Object} CharXParseResult
  * @property {Object} card - Parsed card.json (CCv2 or CCv3 spec)
- * @property {string|Buffer} avatar - Avatar image buffer or DEFAULT_AVATAR_PATH
+ * @property {Buffer|null} avatar - Avatar image buffer; null when the archive has none
  * @property {CharXAsset[]} auxiliaryAssets - Assets mapped for storage
  * @property {Map<string, Buffer>} extractedBuffers - Map of zipPath to extracted buffer
  */
@@ -95,14 +94,7 @@ export class CharXParser {
             extractedBuffers = await extractFilesFromZipBuffer(this.#data, [...archivePaths]);
         }
 
-        /** @type {string|Buffer} */
-        let avatar = DEFAULT_AVATAR_PATH;
-        if (iconAsset?.zipPath) {
-            const iconBuffer = extractedBuffers.get(iconAsset.zipPath);
-            if (iconBuffer) {
-                avatar = iconBuffer;
-            }
-        }
+        const avatar = (iconAsset?.zipPath && extractedBuffers.get(iconAsset.zipPath)) || null;
 
         return { card, avatar, auxiliaryAssets, extractedBuffers };
     }

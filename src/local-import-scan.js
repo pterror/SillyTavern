@@ -15,7 +15,7 @@ import { copyCharacterFile } from './local-import-copy.js';
 import { importCharacterFileHeadless, buildPngImportData, buildJsonImportData, mintCharacterId } from './endpoints/characters.js';
 import { userStore } from './user-stores.js';
 import { HASH, TYPE } from './library-engine.js';
-import { linkWithAvatar, writeWithAvatar } from './character-avatars.js';
+import { linkWithAvatar } from './character-avatars.js';
 import { detectFormat } from './local-import-classify.js';
 import { LocalImportWorkerPool, resolveWorkerPoolSize } from './local-import-worker-pool.js';
 import { importFailure } from './character-import-error.js';
@@ -272,7 +272,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
             const { lib } = await userStore(directories);
             const alreadyImported = await lib.findByHash(HASH.content, contentHash);
             if (alreadyImported) {
-                if (pipelineResult.needsWrite) await pipelineResult.finish({ type: 'no-write' });
+                if (pipelineResult.needsWrite) await pipelineResult.finish();
                 await markProcessed(state, directories, sourcePath, filename, stat.mtimeMs, alreadyImported);
                 return;
             }
@@ -281,7 +281,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                 try {
                     const identityMatch = await lib.findByHash(HASH.identity, pipelineResult.identityHash);
                     if (identityMatch) {
-                        if (pipelineResult.needsWrite) await pipelineResult.finish({ type: 'no-write' });
+                        if (pipelineResult.needsWrite) await pipelineResult.finish();
                         await markProcessed(state, directories, sourcePath, filename, stat.mtimeMs, identityMatch);
                         return;
                     }
@@ -297,7 +297,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                 try {
                     pngName = await mintCharacterId(directories);
                 } catch (mintErr) {
-                    await pipelineResult.finish({ type: 'no-write' }).catch(() => { });
+                    await pipelineResult.finish().catch(() => { });
                     throw mintErr;
                 }
 
@@ -307,30 +307,28 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                         ? buildPngImportData(pipelineResult.rawText, directories, pngName)
                         : buildJsonImportData(pipelineResult.rawText, directories, pngName);
                 } catch (buildErr) {
-                    await pipelineResult.finish({ type: 'no-write' }).catch(() => { });
+                    await pipelineResult.finish().catch(() => { });
                     throw buildErr;
                 }
 
                 if (data === null) {
-                    await pipelineResult.finish({ type: 'no-write' });
+                    await pipelineResult.finish();
                     console.warn(`[local-import] Failed to import ${sourcePath} (unrecognized content or import error) - will retry next pass.`);
                 } else {
                     const avatar = `${pngName}.${pipelineResult.imageExtension}`;
-                    const writeCard = (/** @type {string} */ avatarIdentityHash, /** @type {string | null} */ animatedHash = null) => () => lib.writeCard(directories, avatar, data, {
+                    const writeCard = (/** @type {string | null} */ avatarIdentityHash, /** @type {string | null} */ animatedHash) => lib.writeCard(directories, avatar, data, {
                         contentHash, avatarIdentityHash, animatedHash, dateAdded: Math.round(stat.mtimeMs),
                     });
+                    await pipelineResult.finish();
                     let stored = true;
                     if (format !== 'json') {
-                        await pipelineResult.finish({ type: 'no-write' });
                         if (!pipelineResult.avatarIdentityHash) throw new Error('the import worker answered no image hash');
                         stored = await linkWithAvatar(lib, directories, avatar, sourcePath, async () => {
-                            await writeCard(pipelineResult.avatarIdentityHash, pipelineResult.animatedHash ?? null)();
+                            await writeCard(pipelineResult.avatarIdentityHash, pipelineResult.animatedHash ?? null);
                             return true;
                         }, { size: stat.size, mtimeMs: stat.mtimeMs }) ?? false;
                     } else {
-                        const { image } = await pipelineResult.finish({ type: 'write' });
-                        if (!image) throw new Error('the import worker answered no image');
-                        await writeWithAvatar(lib, directories, avatar, image, writeCard(image.avatarIdentityHash, image.animatedHash));
+                        await writeCard(null, null);
                     }
                     if (!stored) {
                         console.debug(`[local-import] ${sourcePath} changed while it was imported; it is imported as it is now when next seen.`);

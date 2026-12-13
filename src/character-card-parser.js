@@ -5,7 +5,6 @@ import { Buffer } from 'node:buffer';
 import encode from './png/encode.js';
 import extract from 'png-chunks-extract';
 import PNGtext from 'png-chunk-text';
-import { DEFAULT_AVATAR_PATH } from './constants.js';
 import { NO_CARD_DATA } from './character-import-error.js';
 
 /**
@@ -44,19 +43,6 @@ export function computeAnimatedHashFromChunks(chunks) {
     }
     return hash.digest('hex');
 }
-
-/**
- * @returns {string}
- */
-export function computeDefaultAvatarIdentityHash() {
-    if (defaultAvatarIdentityHashCache === null) {
-        const buf = fs.readFileSync(DEFAULT_AVATAR_PATH);
-        defaultAvatarIdentityHashCache = computeAvatarIdentityHashFromChunks(extract(new Uint8Array(buf)));
-    }
-    return defaultAvatarIdentityHashCache;
-}
-/** @type {string | null} */
-let defaultAvatarIdentityHashCache = null;
 
 /**
  * @param {Buffer} image
