@@ -325,10 +325,6 @@
     padding: 10px;
 }
 
-#bg_custom_content:not(:empty)~#bg_chat_hint {
-    display: none;
-}
-
 .bg_folder_grid.bg_list {
     display: grid;
     gap: 5px;

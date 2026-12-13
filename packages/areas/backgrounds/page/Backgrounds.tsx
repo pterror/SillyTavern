@@ -493,18 +493,13 @@ export function Backgrounds(props: {
                             )}
                         </For>
                     </div>
-                    <div id="bg_chat_hint" class="wide100p textAlignCenter">
-                        <Show
-                            when={view() !== undefined && chatView()?.chat === null}
-                            fallback={
-                                <span>
-                                    {t('bg_chat_hint_1')} Image Generation {t('bg_chat_hint_2')}
-                                </span>
-                            }
-                        >
-                            {<span>{t('Open a chat to add a background to it.')}</span>}
-                        </Show>
-                    </div>
+                    <Show when={view() !== undefined && chatView()?.chat === null}>
+                        {
+                            <div id="bg_chat_hint" class="wide100p textAlignCenter">
+                                <span>{t('Open a chat to add a background to it.')}</span>
+                            </div>
+                        }
+                    </Show>
                 </div>
                 <div class="heading-controls">
                     <Show when={tab() === 'system' && ticking() && ticked().size > 0}>

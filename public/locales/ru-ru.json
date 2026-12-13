@@ -593,8 +593,6 @@
     "Custom Separator:": "Кастомный разделитель:",
     "Insertion Depth:": "Глубина вставки:",
     "Chat CFG": "CFG для чата",
-    "bg_chat_hint_1": "Здесь будут появляться фоны, сгенерированные расширением",
-    "bg_chat_hint_2": ".",
     "Prevent further recursion": "Пресечь дальнейшую рекурсию",
     "Convert to Persona": "Преобразовать в персону",
     "Link to Source": "Ссылка на источник",
