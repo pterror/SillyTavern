@@ -70,11 +70,7 @@
     display: grid;
     gap: 5px;
     width: 100%;
-    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
-}
-
-#Backgrounds.bg-columns-chosen :is(#bg_menu_content, #bg_custom_content) {
-    grid-template-columns: repeat(var(--bg-thumb-columns), minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--bg-tile-size, 120px), 100%), 1fr));
 }
 
 #bg-filter {
@@ -318,12 +314,8 @@
     display: grid;
     gap: 5px;
     width: 100%;
-    grid-template-columns: repeat(auto-fill, minmax(min(84px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--bg-tile-size, 120px) * 0.7), 100%), 1fr));
     margin-bottom: 10px;
-}
-
-#Backgrounds.bg-columns-chosen .bg_folder_grid.bg_list {
-    grid-template-columns: repeat(calc(var(--bg-thumb-columns) + 2), minmax(0, 1fr));
 }
 
 .bg_folder_grid:empty {

@@ -6,7 +6,8 @@ export const CHAT_VIEW = 'backgrounds.chat';
 
 export const FITTINGS = ['classic', 'cover', 'contain', 'stretch', 'center'] as const;
 export const SORT_ORDERS = ['az', 'za', 'newest', 'oldest'] as const;
-export const COLUMNS = { min: 2, max: 8 } as const;
+// The least width a thumbnail is laid out at, in CSS pixels; the drawer fits as many as its width holds.
+export const TILE_SIZE = { min: 60, max: 480 } as const;
 
 export type Fitting = (typeof FITTINGS)[number];
 export type SortOrder = (typeof SORT_ORDERS)[number];
@@ -30,7 +31,7 @@ export type BackgroundsView = {
     system: Background[];
     folders: Folder[];
     selected: Ref;
-    options: { fitting: Fitting; animatedThumbnails: boolean; sortOrder: SortOrder; columns: number | null };
+    options: { fitting: Fitting; animatedThumbnails: boolean; sortOrder: SortOrder; tileSize: number | null };
 };
 
 export type ChatBackgroundsView = {
@@ -56,7 +57,7 @@ export const actions = {
             fitting: v.picklist(FITTINGS),
             animatedThumbnails: v.boolean(),
             sortOrder: v.picklist(SORT_ORDERS),
-            columns: v.pipe(v.number(), v.integer(), v.minValue(COLUMNS.min), v.maxValue(COLUMNS.max)),
+            tileSize: v.pipe(v.number(), v.integer(), v.minValue(TILE_SIZE.min), v.maxValue(TILE_SIZE.max)),
         }),
     ),
     'backgrounds.folders.create': v.object({ name }),

@@ -1,4 +1,4 @@
-import { actions, FITTINGS, SORT_ORDERS, COLUMNS, VIEW, CHAT_VIEW } from './protocol.ts';
+import { actions, FITTINGS, SORT_ORDERS, TILE_SIZE, VIEW, CHAT_VIEW } from './protocol.ts';
 import type { Background, BackgroundsView, ChatBackgroundsView, Fitting, Ref, SortOrder } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
@@ -17,11 +17,10 @@ export type ImageThumbnails = { thumbnail: string | null; thumbnail_still: strin
 
 export type StoredOptions = {
     name?: string;
-    url?: string;
     fitting?: string;
     animatedThumbnails?: boolean;
     sortOrder?: string;
-    thumbnailColumns?: number;
+    tileSize?: number;
 };
 
 export type Ports = {
@@ -47,9 +46,12 @@ export type Ports = {
         deleteImage(context: ViewContext, path: string): Promise<void>;
         images(context: ViewContext, paths: string[]): Promise<Record<string, ImageThumbnails>>;
     };
+    // The options as the tab resolves them; a write states the fields given for the tab's device.
     options: {
-        read(user: User): Promise<StoredOptions>;
-        write(user: User, options: StoredOptions): Promise<void>;
+        read(context: ViewContext): Promise<StoredOptions>;
+        write(context: ViewContext, change: StoredOptions): Promise<void>;
+        // Every statement naming `from` as the background names `to`, whichever device made it.
+        replaceName(user: User, from: string, to: string): Promise<void>;
     };
 };
 
@@ -112,9 +114,9 @@ function optionsOf(stored: StoredOptions): BackgroundsView['options'] {
         sortOrder: (SORT_ORDERS as readonly string[]).includes(stored.sortOrder ?? '')
             ? (stored.sortOrder as SortOrder)
             : 'az',
-        columns:
-            typeof stored.thumbnailColumns === 'number' && Number.isFinite(stored.thumbnailColumns)
-                ? Math.min(COLUMNS.max, Math.max(COLUMNS.min, Math.round(stored.thumbnailColumns)))
+        tileSize:
+            typeof stored.tileSize === 'number' && Number.isFinite(stored.tileSize)
+                ? Math.min(TILE_SIZE.max, Math.max(TILE_SIZE.min, Math.round(stored.tileSize)))
                 : null,
     };
 }
@@ -124,7 +126,7 @@ export function backgroundsArea(ports: Ports) {
         const [files, folders, stored] = await Promise.all([
             ports.files.list(context.user),
             ports.files.folders(context.user),
-            ports.options.read(context.user),
+            ports.options.read(context),
         ]);
         const options = optionsOf(stored);
         const thumbnailOf = (f: SystemFile) =>
@@ -159,7 +161,7 @@ export function backgroundsArea(ports: Ports) {
     };
 
     const readChat = async (context: ViewContext): Promise<ChatBackgroundsView> => {
-        const [stored, chat] = await Promise.all([ports.options.read(context.user), ports.chat.read(context)]);
+        const [stored, chat] = await Promise.all([ports.options.read(context), ports.chat.read(context)]);
         const { sortOrder, animatedThumbnails } = optionsOf(stored);
         const images = chat ? await ports.chat.images(context, chat.list) : {};
         const thumbnailOf = (path: string) => {
@@ -198,15 +200,12 @@ export function backgroundsArea(ports: Ports) {
     const changed: ActionResult = { changed: [VIEW, CHAT_VIEW] };
     const noChat: ActionResult = { rejected: 'Open a chat first.' };
 
-    const setUsers = async (user: User, file: string) => {
-        const stored = await ports.options.read(user);
-        await ports.options.write(user, { ...stored, name: file, url: css(systemUrl(file)) });
-    };
+    const setUsers = (context: ViewContext, file: string) => ports.options.write(context, { name: file });
 
     const lock = async (context: ActionContext, ref: Ref | null) => {
         const chat = await ports.chat.read(context);
         if (!chat) return noChat;
-        const target = ref ?? { file: fileOrDefault((await ports.options.read(context.user)).name), chat: false };
+        const target = ref ?? { file: fileOrDefault((await ports.options.read(context)).name), chat: false };
         await ports.chat.write(context, { locked: cssOfRef(target) });
         return changed;
     };
@@ -219,7 +218,7 @@ export function backgroundsArea(ports: Ports) {
             'backgrounds.select': async (context, { file, chat: isChat, forUser }) => {
                 const chat = await ports.chat.read(context);
                 if (isChat || (isLocked(chat) && !forUser)) return lock(context, { file, chat: isChat });
-                await setUsers(context.user, file);
+                await setUsers(context, file);
                 return changed;
             },
             'backgrounds.lock': async (context, { background }) => lock(context, background),
@@ -233,7 +232,7 @@ export function backgroundsArea(ports: Ports) {
                 if (!context.upload.type.startsWith('image/')) return { rejected: 'Backgrounds must be images.' };
                 if (!toChat) {
                     const file = await ports.files.save(context.user, context.upload);
-                    await setUsers(context.user, file);
+                    await setUsers(context, file);
                     return changed;
                 }
                 const chat = await ports.chat.read(context);
@@ -248,8 +247,7 @@ export function backgroundsArea(ports: Ports) {
                 if (to === file) return changed;
                 if (!(await ports.files.rename(context.user, file, to)))
                     return { rejected: `Can’t rename to “${to}”: the name is taken or the file is missing.` };
-                const stored = await ports.options.read(context.user);
-                if (stored.name === file) await setUsers(context.user, to);
+                await ports.options.replaceName(context.user, file, to);
                 const chat = await ports.chat.read(context);
                 const locked = refOfCss(chat?.locked);
                 if (locked && !locked.chat && locked.file === file)
@@ -272,12 +270,8 @@ export function backgroundsArea(ports: Ports) {
                 const before = (await read(context)).system.map((b) => b.file);
                 await ports.files.remove(context.user, file);
                 if (wasLocked) await ports.chat.write(context, { locked: null });
-                const stored = await ports.options.read(context.user);
-                if (stored.name === file) {
-                    const at = before.indexOf(file);
-                    const next = before[at + 1] ?? before[at - 1];
-                    await setUsers(context.user, next ?? DEFAULT_FILE);
-                }
+                const at = before.indexOf(file);
+                await ports.options.replaceName(context.user, file, before[at + 1] ?? before[at - 1] ?? DEFAULT_FILE);
                 return changed;
             },
             'backgrounds.copyToSystem': async (context, { file, name }) => {
@@ -305,19 +299,17 @@ export function backgroundsArea(ports: Ports) {
                 );
                 if (match === null) return { rejected: 'No matching background.' };
                 if (isLocked(await ports.chat.read(context))) return lock(context, { file: match, chat: false });
-                await setUsers(context.user, match);
+                await setUsers(context, match);
                 return changed;
             },
             'backgrounds.options': async (context, change) => {
-                const stored = await ports.options.read(context.user);
-                await ports.options.write(context.user, {
-                    ...stored,
+                await ports.options.write(context, {
                     ...(change.fitting === undefined ? {} : { fitting: change.fitting }),
                     ...(change.animatedThumbnails === undefined
                         ? {}
                         : { animatedThumbnails: change.animatedThumbnails }),
                     ...(change.sortOrder === undefined ? {} : { sortOrder: change.sortOrder }),
-                    ...(change.columns === undefined ? {} : { thumbnailColumns: change.columns }),
+                    ...(change.tileSize === undefined ? {} : { tileSize: change.tileSize }),
                 });
                 return changed;
             },

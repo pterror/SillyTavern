@@ -96,14 +96,32 @@ test.describe('backgrounds', () => {
         }
     });
 
-    test('steps the thumbnail columns from the ones laid out', async ({ page }) => {
+    test('steps the thumbnail columns by a tile size that holds at another width', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await openDrawer(page);
         const columns = () => page.locator('#bg_menu_content').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
         await expect.poll(columns).toBe(2);
+        await page.locator('#bg_thumb_zoom_in').click();
+        await expect.poll(columns).toBe(1);
         await expect(page.locator('#bg_thumb_zoom_in')).toBeDisabled();
         await page.locator('#bg_thumb_zoom_out').click();
+        await page.locator('#bg_thumb_zoom_out').click();
         await expect.poll(columns).toBe(3);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        await expect.poll(columns).toBeGreaterThan(3);
+    });
+
+    test('keeps each device\'s pick its own', async ({ page, browser, baseURL }) => {
+        await openDrawer(page);
+        const before = await currentBackground(page);
+        const file = await anotherBackground(page);
+        await systemThumb(page, file).click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${file}`);
+
+        const otherDevice = await (await browser.newContext({ baseURL })).newPage();
+        await testSetup.awaitST({ page: otherDevice });
+        await expect.poll(() => currentBackground(otherDevice)).toBe(before);
+        await otherDevice.context().close();
     });
 
     test('uses the fitting from the server', async ({ page }) => {

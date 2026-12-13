@@ -10,7 +10,6 @@ export type BackgroundSettings = {
     fitting: Fitting;
     animatedThumbnails: boolean;
     sortOrder: SortOrder;
-    thumbnailColumns: number | undefined;
 };
 
 export function backgroundsCompat(client: Client, tab: Accessor<BackgroundsTab>) {
@@ -42,11 +41,6 @@ export function backgroundsCompat(client: Client, tab: Accessor<BackgroundsTab>)
             enumerable: true,
             get: () => options()?.sortOrder ?? 'az',
             set: (sortOrder: SortOrder) => void client.send('backgrounds.options', { sortOrder }),
-        },
-        thumbnailColumns: {
-            enumerable: true,
-            get: () => options()?.columns ?? undefined,
-            set: (columns: number) => void client.send('backgrounds.options', { columns }),
         },
     });
 

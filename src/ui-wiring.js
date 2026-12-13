@@ -51,6 +51,8 @@ import { settingsDocumentOf } from './settings-documents.js';
 import { modelListOf, rememberModelList } from './model-lists.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { writeNamedSettings, readAllSettings } from './settings-store.js';
+import { listDevices } from './settings-places.js';
+import { BACKGROUND_FIELDS, BACKGROUND_ORDER } from './settings-schemas.js';
 import { readCardGreetings } from './first-message-state.js';
 import { changeGreetings } from './endpoints/characters.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
@@ -252,16 +254,59 @@ const backgroundPorts = {
         },
     },
     options: {
-        async read(user) {
-            const settings = settingsDocumentOf(user.directories)?.settings ?? readAllSettings(directoriesOf(user));
-            const background = settings?.background;
-            return background && typeof background === 'object' ? { ...background } : {};
+        async read({ user, session, device }) {
+            const document = settingsDocumentOf(user.directories);
+            if (!document) return storedBackground(user);
+            const resolved = document.resolve(await document.placesOf({ session, device }), BACKGROUND_FIELDS.map(backgroundSetting));
+            return Object.fromEntries(BACKGROUND_FIELDS.flatMap(field => {
+                const value = resolved[backgroundSetting(field)]?.value;
+                return value === undefined ? [] : [[field, value]];
+            }));
         },
-        async write(user, options) {
-            await writeNamedSettings(directoriesOf(user), { background: options });
+        async write({ user, session, device }, change) {
+            const document = settingsDocumentOf(user.directories);
+            if (!document) {
+                await writeNamedSettings(directoriesOf(user), { background: { ...storedBackground(user), ...change } });
+                return;
+            }
+            const places = await document.placesOf({ session, device });
+            const level = device ? BACKGROUND_ORDER[0] : 'user';
+            for (const [field, value] of Object.entries(change)) {
+                await document.state(places, backgroundSetting(field), value, { level, session, device, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
+            }
+        },
+        async replaceName(user, from, to) {
+            const document = settingsDocumentOf(user.directories);
+            if (!document) {
+                const stored = storedBackground(user);
+                if (stored.name === from) await writeNamedSettings(directoriesOf(user), { background: { ...stored, name: to } });
+                return;
+            }
+            const setting = backgroundSetting('name');
+            const devices = (await listDevices(await libOf(user))).filter(device => device.deleted === null);
+            const devicePlaces = await Promise.all(devices.map(async ({ id }) => (await document.placesOf({ device: id })).find(place => place.level === 'device')));
+            const atUser = document.resolve([], [setting])[setting];
+            const naming = [
+                ...devicePlaces.filter(place => place !== undefined && place.overrides?.[setting] === from),
+                ...(atUser?.level === 'user' && atUser.value === from ? [{ level: 'user' }] : []),
+            ];
+            for (const place of naming) await document.statePlace(place, { set: { [setting]: to } }, { actor: { user: user.handle, session: null } });
         },
     },
 };
+
+/** @param {string} field */
+const backgroundSetting = field => `background.${field}`;
+
+/**
+ * The backgrounds' settings of an account whose settings aren't open as a document, as it saved them.
+ * @param {import('@st/server-ui').User} user
+ * @returns {Record<string, unknown>}
+ */
+function storedBackground(user) {
+    const background = readAllSettings(directoriesOf(user))?.background;
+    return background && typeof background === 'object' ? { ...background } : {};
+}
 
 export const SETTINGS_VIEWS = ['settings', 'presets'];
 

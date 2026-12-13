@@ -1,6 +1,14 @@
 /** The prefix of the settings that say how the page is shown: which tab, drawer or panel is open, a list's filters. */
 export const VIEW_PREFIX = 'view/';
 
+/** The background a device shows and how it lists them: each device's own, else the account's. */
+export const BACKGROUND_ORDER = Object.freeze(['device', 'user']);
+
+/** The settings of the backgrounds area, each named `background.<field>`. */
+export const BACKGROUND_FIELDS = Object.freeze(['name', 'fitting', 'animatedThumbnails', 'sortOrder', 'tileSize']);
+
+const BACKGROUND_SCHEMA = Object.freeze({ order: BACKGROUND_ORDER });
+
 /**
  * By name: a key ending in `/` is the schema of every name under it, the longest that matches, else a key is one
  * setting's.
@@ -8,6 +16,7 @@ export const VIEW_PREFIX = 'view/';
  */
 const SCHEMAS = Object.freeze({
     [VIEW_PREFIX]: Object.freeze({ editsAt: 'first' }),
+    ...Object.fromEntries(BACKGROUND_FIELDS.map(field => [`background.${field}`, BACKGROUND_SCHEMA])),
     'power_user.play_message_sound': Object.freeze({ default: false }),
     'power_user.play_sound_unfocused': Object.freeze({ default: true }),
     'power_user.media_volume': Object.freeze({ default: 50 }),

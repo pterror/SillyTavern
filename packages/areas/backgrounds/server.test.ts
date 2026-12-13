@@ -25,6 +25,7 @@ function world(
         })),
         folders: [] as { id: string; name: string; cover: string | null }[],
         options: { ...options },
+        devices: {} as Record<string, StoredOptions>,
         chat,
         deletedImages: [] as string[],
     };
@@ -74,16 +75,30 @@ function world(
             deleteImage: async (_c, path) => void state.deletedImages.push(path),
             images: async (_c, paths) => Object.fromEntries(paths.flatMap((p) => (images[p] ? [[p, images[p]]] : []))),
         },
-        options: { read: async () => state.options, write: async (_u, next) => void (state.options = next) },
+        options: {
+            read: async (c) => ({ ...state.options, ...(c.device === null ? {} : state.devices[c.device]) }),
+            write: async (c, change) => {
+                if (c.device === null) state.options = { ...state.options, ...change };
+                else state.devices[c.device] = { ...state.devices[c.device], ...change };
+            },
+            replaceName: async (_u, from, to) => {
+                for (const stated of [state.options, ...Object.values(state.devices)])
+                    if (stated.name === from) stated.name = to;
+            },
+        },
     };
     const area = backgroundsArea(ports);
     const context: ActionContext = { user, session: 's', device: null, chat: { tree: '1' }, upload: null };
-    const read = () => area.views['backgrounds']!(context) as Promise<BackgroundsView>;
-    const readChat = () => area.views['backgrounds.chat']!(context) as Promise<ChatBackgroundsView>;
-    const view = async () => ({ ...(await read()), ...(await readChat()) });
-    const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
-        area.actions[type]!({ ...context, upload }, payload);
-    return { state, view, act };
+    const on = (device: string | null) => {
+        const at = { ...context, device };
+        const read = () => area.views['backgrounds']!(at) as Promise<BackgroundsView>;
+        const readChat = () => area.views['backgrounds.chat']!(at) as Promise<ChatBackgroundsView>;
+        const view = async () => ({ ...(await read()), ...(await readChat()) });
+        const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
+            area.actions[type]!({ ...at, upload }, payload);
+        return { view, act };
+    };
+    return { state, on, ...on(null) };
 }
 
 test("sets a picked system background as the user's", async () => {
@@ -94,7 +109,27 @@ test("sets a picked system background as the user's", async () => {
     const view = await w.view();
     expect(view.selected).toEqual({ file: 'b.png', chat: false });
     expect(view.background.url).toBe('backgrounds/b.png');
-    expect(w.state.options).toMatchObject({ name: 'b.png', url: 'url("backgrounds/b.png")' });
+    expect(w.state.options).toEqual({ name: 'b.png' });
+});
+
+test("states a pick for the tab's device, leaving other devices on the account's", async () => {
+    const w = world([{ file: 'a.png' }, { file: 'b.png' }, { file: 'c.png' }], { name: 'a.png', fitting: 'cover' });
+    await w.on('phone').act('backgrounds.select', { file: 'b.png', chat: false, forUser: false });
+    await w.on('phone').act('backgrounds.options', { tileSize: 200 });
+    expect((await w.on('phone').view()).selected.file).toBe('b.png');
+    expect((await w.on('phone').view()).options).toMatchObject({ fitting: 'cover', tileSize: 200 });
+    expect((await w.on('desktop').view()).selected.file).toBe('a.png');
+    expect((await w.on('desktop').view()).options.tileSize).toBeNull();
+});
+
+test('renames and replaces a deleted background wherever a device names it', async () => {
+    const w = world([{ file: 'a.png' }, { file: 'b.png' }, { file: 'c.png' }], { name: 'a.png' });
+    await w.on('phone').act('backgrounds.select', { file: 'b.png', chat: false, forUser: false });
+    await w.on('desktop').act('backgrounds.rename', { file: 'b.png', name: 'forest' });
+    expect((await w.on('phone').view()).selected.file).toBe('forest.png');
+    await w.on('desktop').act('backgrounds.delete', { file: 'a.png', chat: false, deleteFile: false });
+    expect((await w.on('desktop').view()).selected.file).toBe('c.png');
+    expect((await w.on('phone').view()).selected.file).toBe('forest.png');
 });
 
 test('changes the chat lock when locked unless forUser is set', async () => {
@@ -203,14 +238,14 @@ test('sorts by title or age in either direction', async () => {
 });
 
 test('normalizes stored options', async () => {
-    const w = world([{ file: 'a.png' }], { fitting: 'sideways', sortOrder: 'random', thumbnailColumns: 40 });
+    const w = world([{ file: 'a.png' }], { fitting: 'sideways', sortOrder: 'random', tileSize: 4000 });
     expect((await w.view()).options).toEqual({
         fitting: 'classic',
         animatedThumbnails: true,
         sortOrder: 'az',
-        columns: 8,
+        tileSize: 480,
     });
-    expect((await world([{ file: 'a.png' }]).view()).options.columns).toBeNull();
+    expect((await world([{ file: 'a.png' }]).view()).options.tileSize).toBeNull();
 });
 
 test('animates thumbnails unless animated thumbnails are off', async () => {
@@ -294,7 +329,7 @@ test('fetches only the chat view on a chat change', async () => {
             deleteImage: async () => {},
             images: async () => ({}),
         },
-        options: { read: async () => ({}), write: async () => {} },
+        options: { read: async () => ({}), write: async () => {}, replaceName: async () => {} },
     });
     await area.views['backgrounds.chat']!({ user, session: 's', device: null, chat: { tree: '1' } });
     expect(listed.count).toBe(0);

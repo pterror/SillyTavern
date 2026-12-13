@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import { VIEW, CHAT_VIEW, COLUMNS, FITTINGS, SORT_ORDERS } from '../protocol.ts';
+import { VIEW, CHAT_VIEW, TILE_SIZE, FITTINGS, SORT_ORDERS } from '../protocol.ts';
 import type { actions } from '../protocol.ts';
 import type { Background, BackgroundsView, ChatBackgroundsView, Folder, Ref } from '../protocol.ts';
 import type { Payload } from '@st/protocol';
@@ -45,7 +45,16 @@ const SORT_LABELS: Record<(typeof SORT_ORDERS)[number], string> = {
     oldest: 'Oldest',
 };
 
-const tracksOf = (grid: HTMLElement) => getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+type GridLayout = { width: number; columns: number; gap: number };
+
+const layoutOf = (grid: HTMLElement): GridLayout => {
+    const style = getComputedStyle(grid);
+    return {
+        width: grid.clientWidth,
+        columns: style.gridTemplateColumns.split(' ').length,
+        gap: Number.parseFloat(style.columnGap),
+    };
+};
 
 type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<ArrayBuffer | Uint8Array>;
 
@@ -237,40 +246,43 @@ export function Backgrounds(props: {
 
     let systemList: HTMLDivElement | undefined;
     let chatList: HTMLDivElement | undefined;
-    const [laidOut, setLaidOut] = createSignal<number | null>(null);
-    const measureColumns = () => {
+    const [laidOut, setLaidOut] = createSignal<GridLayout | null>(null);
+    const measureLayout = () => {
         const list = tab() === 'chat' ? chatList : systemList;
-        setLaidOut(list && list.getClientRects().length > 0 ? tracksOf(list) : null);
+        setLaidOut(list && list.getClientRects().length > 0 ? layoutOf(list) : null);
     };
     onSettled(() => {
-        const resized = new ResizeObserver(measureColumns);
+        const resized = new ResizeObserver(measureLayout);
         for (const list of [systemList, chatList]) if (list) resized.observe(list);
         return () => resized.disconnect();
     });
 
-    const chosenColumns = () => view()?.options.columns ?? null;
-    const columns = () => chosenColumns() ?? laidOut();
-    const stepped = (step: number) => {
-        const current = columns();
-        return current === null ? null : Math.min(COLUMNS.max, Math.max(COLUMNS.min, current + step));
-    };
-    const canStep = (step: number) => {
-        const next = stepped(step);
-        return next !== null && next !== columns();
+    // The tile size that lays out `step` more columns than the drawer shows now.
+    const steppedSize = (step: number) => {
+        const layout = laidOut();
+        if (layout === null) return null;
+        const columns = layout.columns + step;
+        if (columns < 1) return null;
+        const size = Math.floor((layout.width - (columns - 1) * layout.gap) / columns);
+        return size >= TILE_SIZE.min && size <= TILE_SIZE.max ? size : null;
     };
     const stepColumns = (step: number) => {
-        const next = stepped(step);
-        if (next !== null && next !== columns()) void act('backgrounds.options', { columns: next });
+        const tileSize = steppedSize(step);
+        if (tileSize !== null) void act('backgrounds.options', { tileSize });
     };
 
     createEffect(
-        () => ({ container: props.container, ticking: ticking(), folder: activeFolder(), chosen: chosenColumns() }),
-        ({ container, ticking, folder, chosen }) => {
+        () => ({
+            container: props.container,
+            ticking: ticking(),
+            folder: activeFolder(),
+            tileSize: view()?.options.tileSize ?? null,
+        }),
+        ({ container, ticking, folder, tileSize }) => {
             container.classList.toggle('bg-selection-mode', ticking);
             container.classList.toggle('in-folder-view', folder !== null);
-            container.classList.toggle('bg-columns-chosen', chosen !== null);
-            if (chosen === null) container.style.removeProperty('--bg-thumb-columns');
-            else container.style.setProperty('--bg-thumb-columns', String(chosen));
+            if (tileSize === null) container.style.removeProperty('--bg-tile-size');
+            else container.style.setProperty('--bg-tile-size', `${tileSize}px`);
         },
     );
 
@@ -557,7 +569,7 @@ export function Backgrounds(props: {
                         type="button"
                         class="menu_button menu_button_icon"
                         title={t('Smaller thumbnails')}
-                        disabled={!canStep(1)}
+                        disabled={steppedSize(1) === null}
                         onClick={() => stepColumns(1)}
                     >
                         <i class="fa-solid fa-minus" />
@@ -567,7 +579,7 @@ export function Backgrounds(props: {
                         type="button"
                         class="menu_button menu_button_icon"
                         title={t('Larger thumbnails')}
-                        disabled={!canStep(-1)}
+                        disabled={steppedSize(-1) === null}
                         onClick={() => stepColumns(-1)}
                     >
                         <i class="fa-solid fa-plus" />
