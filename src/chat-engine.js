@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { textEdit } from './text-edit.js';
 import { baseOf, draftAfterSend, mergeDraft } from './draft-merge.js';
 import { META, TOP, decodeMessage, encodeMessage, messageRecords, speakerIdOf } from './chat-codec.js';
-import { avatarRefString, resolveAvatars, withoutResolvedAvatar } from './avatar-refs.js';
+import { avatarRefString, RESOLVED_AVATAR, RESOLVED_AVATAR_STILL, resolveAvatars, withoutResolvedAvatar } from './avatar-refs.js';
 import { CHAT_BUNDLE, CHAT_SETTING, TYPE } from './library-codes.js';
 import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
 import { jsonHash } from '../public/scripts/hash-utils.js';
@@ -323,14 +323,17 @@ function swipesOf(msg) {
 
 /**
  * @param {Record<string, any> | null | undefined} o a message
- * @returns {{ original_avatar?: string, force_avatar?: string }} the avatar it is drawn with, which an alternative of
- *   another speaker's shows when it is swiped to
+ * @returns {{ original_avatar?: string, force_avatar?: string, force_avatar_url?: string, force_avatar_url_still?: string }} the
+ *   avatar it is drawn with, and the thumbnails `resolveAvatars` gave it, which an alternative of another speaker's shows
+ *   when it is swiped to
  */
 function avatarOf(o) {
-    return {
-        ...(typeof o?.original_avatar === 'string' ? { original_avatar: o.original_avatar } : {}),
-        ...(typeof o?.force_avatar === 'string' ? { force_avatar: o.force_avatar } : {}),
-    };
+    /** @type {Record<string, string>} */
+    const avatar = {};
+    for (const field of ['original_avatar', 'force_avatar', RESOLVED_AVATAR, RESOLVED_AVATAR_STILL]) {
+        if (typeof o?.[field] === 'string') avatar[field] = o[field];
+    }
+    return avatar;
 }
 
 /**
@@ -1255,11 +1258,16 @@ export class ChatEngine {
         const stored = await this.stored(ids);
         const decoded = await this.decoded(ids.map(id => stored.get(id)));
         const messages = new Map(ids.map((id, i) => [id, decoded[i]]));
+        const greetingMessages = await resolveAvatars(this.store, entries.flatMap(e => {
+            if (!('greeting' in e)) return [];
+            const speaker = speakers.get(e.greeting.card);
+            const avatarFields = e.greeting.card === tree || !speaker ? {} : { original_avatar: speaker.avatar, force_avatar: avatarRefString(TYPE.character, speaker.avatar) };
+            return [{ name: speaker?.name ?? '', is_user: false, is_system: false, mes: e.greeting.text, extra: { greeting_id: e.greeting.id }, ...avatarFields }];
+        }));
+        let nextGreeting = 0;
         return entries.map(e => {
             if ('greeting' in e) {
-                const speaker = speakers.get(e.greeting.card);
-                const avatarFields = e.greeting.card === tree || !speaker ? {} : { original_avatar: speaker.avatar, force_avatar: avatarRefString(TYPE.character, speaker.avatar) };
-                const o = { name: speaker?.name ?? '', is_user: false, is_system: false, mes: e.greeting.text, extra: { greeting_id: e.greeting.id }, ...avatarFields };
+                const o = greetingMessages[nextGreeting++];
                 return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(e.greeting), written: writtenOf(e.greeting) };
             }
             const row = stored.get(e.node);

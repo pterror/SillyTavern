@@ -7,6 +7,8 @@ import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { testEngines } from '../tests/util/test-engines.js';
+import { HASH } from './library-codes.js';
+import { stillUrl } from './thumbnail-urls.js';
 
 const { ChatEngine, greetingGroup } = await import('./chat-engine.js');
 
@@ -189,6 +191,19 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.equal(o.swipes[o.default_index].mes, 'Ann 1, edited', 'the session stays where it was');
         members = [ann.id, bo.id, cy.id];
         assert.deepEqual((await listed()).all.map(x => x[1]), ['Ann 0', 'Ann 1, edited', 'Ann 1', 'Bo 0', 'Bo 4', 'Cy 0'], 'back as a member, its openings are with its greetings again');
+        await store.close();
+    });
+
+    test(`${kind}: gives every opening the thumbnail of the avatar it is drawn with`, async () => {
+        const { store, chats, listed, store1 } = await fresh(engine);
+        const still = 'b'.repeat(64);
+        await store.commit([{ kind: 'cardHash', entity: bo.id, which: HASH.avatarIdentity, hash: Buffer.from(still, 'hex') }]);
+        const node = await store1({ ...by(bo, 'Bo, stored', { greeting_id: 0 }), force_avatar: '/thumbnail?type=avatar&file=bo.png' });
+        const shown = (/** @type {any[]} */ swipes) => swipes.map(x => [x.mes, x.force_avatar_url]);
+        const boUrl = stillUrl(still, 'avatar');
+        assert.deepEqual(shown((await listed()).o.swipes), [['Ann 0', 'img/ai4.png'], ['Ann 1', 'img/ai4.png'], ['Bo, stored', boUrl], ['Bo 0', boUrl], ['Bo 4', boUrl]],
+            'a card greeting as a stored opening, and a member without an image as the placeholder');
+        assert.deepEqual(shown((await chats.swipes({ node_id: node, offset: 0 }))?.swipes ?? []), [['Bo, stored', boUrl]], 'a stored line\'s alternatives');
         await store.close();
     });
 }
