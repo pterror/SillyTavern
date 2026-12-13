@@ -1,0 +1,138 @@
+# Tabs
+
+The main area is tabs, as in VS Code's editor area: each tab shows a chat or a page, and several chats can be open at
+once, each generating on its own.
+
+## Model
+
+- A window is one browser tab of the app. Its identity is its home session (`st:tab-session`, `public/scripts/tab-session.js`).
+- A tab is one entry in the window's tab list and has its own server session. The server already keeps a session's
+  place in each tree and its history, so a chat tab is a view of one tree at one place, with back and forward.
+- A chat tab's session points into a tree (`session_pointer`, `engine/src/store/sessions.rs`). Its title is the tree's
+  name.
+- A page tab hosts an area's surface (Recent history, Backgrounds, settings, the character editor, ...). A page that
+  acts on a chat is bound to the chat tab it was opened from, shown in its title ("Backgrounds · Seraphina"), so what it
+  edits doesn't change when the user switches tabs. Pages opened from Home are unbound. One instance per page and
+  binding; opening it again focuses it.
+- Home is a permanent first tab with no close button: recent lines across all trees with pin, rename and delete, and
+  "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
+  fallback.
+- The character list stays a side panel: it is navigation, like VS Code's explorer. The character editor is a page.
+
+### Opening
+
+- A plain click on a character or a Home entry opens it in the preview tab, reusing it if there is one. The preview
+  tab keeps its session's back and forward history. Typing in it or double-clicking its title makes it permanent; the
+  next plain click gets a new preview tab.
+- Ctrl, Alt or middle click opens a new permanent tab.
+- A new blank tab ("+", or Ctrl+T) shows Home's content as a launcher in its own session; picking something there turns
+  that tab into it, in place, as a browser's new-tab page does. A blank tab isn't a chat and stores nothing until
+  something is picked; closing it just closes it.
+- A tree already shown in a tab focuses that tab. Two tabs may show one tree ("open in new tab" forks the session,
+  `forkSession`); each has its own place.
+- A new tab copies the opener's tab-level settings statements (`copyTabStatements`).
+
+### Closing and deleting
+
+- Closing a tab activates its right neighbor, else its left, ending at Home.
+- Closing a chat tab deletes its session unless the session is named; its places stay in Recent history. Closing a
+  chat tab closes the pages bound to it.
+- Closing a tab doesn't stop its generation: the reply belongs to the tree and is stored at its anchor.
+- Deleting a character's or group's tree closes every chat tab on it, in every window. A delete inside a tree moves
+  sessions up to the parent (`SubtreeDelete`), so the tab stays.
+
+### Persistence
+
+- The window's tab list, active tab and preview tab are server state, one library entity per window keyed by its home
+  session, written by every tab action. Reload restores them.
+- A new window starts with Home and a fork of the last-used window's active chat tab. A duplicated browser tab forks
+  every session in the list, so two windows never share a session.
+- Windows not connected for 30 days are deleted with their unnamed sessions.
+
+## Thin client
+
+The server holds all state; a page renders the server's views and sends actions. Open panels, the editing set and
+edit drafts, delete selection, overlays, expanded reasoning, failed and queued sends, logprobs, drafts, the tab list
+and whether the mobile tab list is open are all server state, per session or per tree.
+
+The client keeps a cache of the views it has open, kept current by pushes; that cache is the server's state, not the
+page's. Hidden tabs keep their views open, so switching tabs fetches nothing.
+
+A page holds only what can't be on the server:
+
+1. The window's home session id, which identifies the window to the server (sessionStorage, per browser tab).
+2. Scroll offset and whether the view follows the end: geometry that changes with every layout.
+3. Focus, caret and selection ranges.
+4. IME composition, which writing would commit or break.
+5. Text typed since the last write: `client.write` keeps at most one request in flight per key and sends only the
+   newest value, flushed on blur, hide and before an action that uses it. No timers.
+6. The responsive breakpoint and pointer type.
+7. Gestures and animations in progress.
+
+Whether a hidden tab keeps its DOM or rebuilds it from cached views is measured, not assumed. A memory problem is
+fixed where the memory goes (rendering only the visible part of a long line, for example), not with a tab cap.
+
+## Transport
+
+Each window has one stream carrying every tab's pushes, each push tagged with its session (`ViewPush.session`).
+Browsers use HTTP/2 only over TLS, and most installs are plain-HTTP localhost or LAN, so they get about 6 HTTP/1.1
+connections per origin across all browser tabs: a stream per tab, or an open response per generation, would starve
+the page.
+
+## Generation
+
+The server already builds the prompt, calls the backend and stores the reply at its anchor; most backends keep
+generating when the requesting page disconnects (`detachFromResponse`, `createGenerationRecord`). Kobold classic and
+NovelAI abort and lose the reply.
+
+A generation becomes a job no response owns: its text goes to the session's `chat.reply` view as patches, and the
+reply is stored at the anchor. Group turns, auto mode, auto-continue, auto-swipe and the tool-call loop are steps of
+the job. A tool only the page can run appears in the view and is answered with an action. Every backend path goes
+through the same sink, so none aborts on disconnect.
+
+## Chat area
+
+`packages/areas/chat`, all state per session unless noted:
+
+- Views: `chat.place`, `chat.line` (the whole line, tail first), `chat.openings`, `chat.state` (author's note, CFG,
+  chat lore, persona per chat), `chat.box` (draft, per tree), `chat.reply`, `chat.ui` (editing, selection, overlays,
+  expansion, panels).
+- Actions: navigation (`chat.goTo`, `chat.step`), generation (`chat.send`, `chat.generate`, `chat.stop`,
+  `chat.swipe`), editing (`chat.edit.*`), structure (`chat.select.*`, `chat.delete`, `chat.cut`, `chat.graft`,
+  `chat.bookmark`), `chat.box.write`, `chat.setState`, `chat.ui.*`, `chat.retrySend`, `chat.discardSend`,
+  `chat.toolResults`.
+- The ChatView and ChatBox are Solid components, one per chat tab, that render these views. Text drawing and editing
+  come from `public/scripts/chat-text/*` as ports.
+
+## Mobile
+
+At the 1000px breakpoint the tab strip becomes one header button (active title, count, status) that opens the tab
+list. Only the active tab's body is visible.
+
+A tab shows a spinner while its reply streams, a dot when a reply finished while it was hidden, and a red mark on
+failure.
+
+## Stages
+
+Each stage leaves the app working. Old and new never run side by side; the only bridges are the reply renderer in the
+old page (stage 4, gone in 6) and old code's requests following the active tab (stage 1, gone in 8).
+
+0. One stream for several sessions: tagged pushes, `createWindow` with a client per session, `client.write`,
+   `TabContext`. Nothing visible changes.
+1. Tab strip, Home (Recent history with pin, rename, delete), one chat tab holding the old chat. Deletes the welcome
+   screen, temporary chats, the assistant fallback and close-chat.
+2. Recent history, Backgrounds, Usage stats, Help, Name styles and Worldbuilding become page tabs. Mobile tab list.
+   The window background follows the active tab.
+3. Per-chat settings and per-session UI state become `chat.state` and `chat.ui`. Persona per chat is resolved on the
+   server.
+4. Generation as a server job pushed to `chat.reply`, with its orchestration; Kobold classic and NovelAI join the
+   common path.
+5. ChatBox in Solid, drafts written through `client.write`.
+6. ChatView in Solid. Deletes the old message rendering, `chat-store.js`, `CHAT_CHANGED` and the old chat routes.
+7. Several chat tabs, preview tab, status indicators.
+8. Settings drawers and the character editor as page tabs; the stream moves to `/api/ui/stream`; the active-tab bridge
+   and the drawer code go.
+
+Rejected: one live chat whose state is swapped on tab switch (background tabs can't stream, and every switch must
+save and restore every piece of state); a zero-tab state (the empty state the permanent Home removes); a tab cap
+(it hides a memory cost instead of fixing it); page-side drafts in localStorage (drafts are server state).
