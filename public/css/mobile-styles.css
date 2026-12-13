@@ -28,15 +28,6 @@
         display: none;
     }
 
-    #bg_menu_content,
-    #bg_custom_content {
-        grid-template-columns: repeat(var(--bg-thumb-columns, 3), 1fr);
-    }
-
-    .bg_folder_grid {
-        grid-template-columns: repeat(var(--bg-thumb-columns, 3), 1fr);
-    }
-
     .bg_folder_tile .bg_folder_tile_menu {
         opacity: 0;
         visibility: hidden;
@@ -140,7 +131,7 @@
         max-width: 100dvw;
     }
 
-    #bg_tabs .bg_tabs_list .bg_tab_button {
+    #bg_tabs .tab-title {
         min-width: 6em;
     }
 

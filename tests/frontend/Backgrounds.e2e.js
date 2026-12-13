@@ -87,6 +87,25 @@ test.describe('backgrounds', () => {
         await expect(page.locator('#bg_menu_content .bg_example').nth(1)).toBeVisible();
     });
 
+    test('lays every thumbnail out at the same size', async ({ page }) => {
+        await openDrawer(page);
+        const boxes = await page.locator('#bg_menu_content .bg_example').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+        for (const side of ['width', 'height']) {
+            const lengths = boxes.map(box => box[side]);
+            expect(Math.max(...lengths) - Math.min(...lengths), side).toBeLessThan(1);
+        }
+    });
+
+    test('steps the thumbnail columns from the ones laid out', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await openDrawer(page);
+        const columns = () => page.locator('#bg_menu_content').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+        await expect.poll(columns).toBe(2);
+        await expect(page.locator('#bg_thumb_zoom_in')).toBeDisabled();
+        await page.locator('#bg_thumb_zoom_out').click();
+        await expect.poll(columns).toBe(3);
+    });
+
     test('uses the fitting from the server', async ({ page }) => {
         await openDrawer(page);
         const current = await page.locator('#background_fitting').inputValue();

@@ -59,21 +59,10 @@
     align-items: baseline;
 }
 
-.heading-container-with-controls {
-    position: relative;
-}
-
-.heading-container-with-controls .heading-text {
-    margin: 10px 0;
-}
-
-.heading-container-with-controls .heading-controls {
-    position: absolute;
-    right: 5px;
-    top: 50%;
-    transform: translateY(-50%);
+#bg_tabs .heading-controls {
     display: flex;
     gap: 5px;
+    margin-left: auto;
 }
 
 #bg_menu_content,
@@ -81,7 +70,11 @@
     display: grid;
     gap: 5px;
     width: 100%;
-    grid-template-columns: repeat(var(--bg-thumb-columns, 5), 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+}
+
+#Backgrounds.bg-columns-chosen :is(#bg_menu_content, #bg_custom_content) {
+    grid-template-columns: repeat(var(--bg-thumb-columns), minmax(0, 1fr));
 }
 
 #bg-filter {
@@ -313,10 +306,6 @@
     opacity: 1;
 }
 
-#bg_tabs {
-    padding-right: 4em;
-}
-
 #bg_tabs .tab-title {
     min-width: 8em;
 }
@@ -329,8 +318,12 @@
     display: grid;
     gap: 5px;
     width: 100%;
-    grid-template-columns: repeat(calc(var(--bg-thumb-columns, 5) + 2), 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(min(84px, 100%), 1fr));
     margin-bottom: 10px;
+}
+
+#Backgrounds.bg-columns-chosen .bg_folder_grid.bg_list {
+    grid-template-columns: repeat(calc(var(--bg-thumb-columns) + 2), minmax(0, 1fr));
 }
 
 .bg_folder_grid:empty {

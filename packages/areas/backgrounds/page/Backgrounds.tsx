@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import { VIEW, CHAT_VIEW, COLUMNS, FITTINGS, SORT_ORDERS } from '../protocol.ts';
 import type { actions } from '../protocol.ts';
@@ -44,6 +44,8 @@ const SORT_LABELS: Record<(typeof SORT_ORDERS)[number], string> = {
     newest: 'Newest',
     oldest: 'Oldest',
 };
+
+const tracksOf = (grid: HTMLElement) => getComputedStyle(grid).gridTemplateColumns.split(' ').length;
 
 type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<ArrayBuffer | Uint8Array>;
 
@@ -233,15 +235,32 @@ export function Backgrounds(props: {
         }
     };
 
-    const chosenColumns = () => view()?.options.columns ?? null;
-    const layoutColumns = () => {
-        const stated = Number(getComputedStyle(props.container).getPropertyValue('--bg-thumb-columns'));
-        return Number.isFinite(stated) && stated > 0 ? stated : 5;
+    let systemList: HTMLDivElement | undefined;
+    let chatList: HTMLDivElement | undefined;
+    const [laidOut, setLaidOut] = createSignal<number | null>(null);
+    const measureColumns = () => {
+        const list = tab() === 'chat' ? chatList : systemList;
+        setLaidOut(list && list.getClientRects().length > 0 ? tracksOf(list) : null);
     };
-    const columns = () => chosenColumns() ?? layoutColumns();
-    const setColumns = (count: number) => {
-        const next = Math.min(COLUMNS.max, Math.max(COLUMNS.min, count));
-        if (next !== columns()) void act('backgrounds.options', { columns: next });
+    onSettled(() => {
+        const resized = new ResizeObserver(measureColumns);
+        for (const list of [systemList, chatList]) if (list) resized.observe(list);
+        return () => resized.disconnect();
+    });
+
+    const chosenColumns = () => view()?.options.columns ?? null;
+    const columns = () => chosenColumns() ?? laidOut();
+    const stepped = (step: number) => {
+        const current = columns();
+        return current === null ? null : Math.min(COLUMNS.max, Math.max(COLUMNS.min, current + step));
+    };
+    const canStep = (step: number) => {
+        const next = stepped(step);
+        return next !== null && next !== columns();
+    };
+    const stepColumns = (step: number) => {
+        const next = stepped(step);
+        if (next !== null && next !== columns()) void act('backgrounds.options', { columns: next });
     };
 
     createEffect(
@@ -249,6 +268,7 @@ export function Backgrounds(props: {
         ({ container, ticking, folder, chosen }) => {
             container.classList.toggle('bg-selection-mode', ticking);
             container.classList.toggle('in-folder-view', folder !== null);
+            container.classList.toggle('bg-columns-chosen', chosen !== null);
             if (chosen === null) container.style.removeProperty('--bg-thumb-columns');
             else container.style.setProperty('--bg-thumb-columns', String(chosen));
         },
@@ -348,7 +368,7 @@ export function Backgrounds(props: {
             </div>
             <div
                 id="bg_tabs"
-                class="heading-container-with-controls tab-container"
+                class="tab-container"
                 ref={(element: HTMLDivElement) => (panels = element)}
                 onScroll={() => setScrolled((panels?.scrollTop ?? 0) > 200)}
             >
@@ -420,7 +440,7 @@ export function Backgrounds(props: {
                             </div>
                         }
                     </Show>
-                    <div id="bg_menu_content" class="bg_list">
+                    <div id="bg_menu_content" class="bg_list" ref={(element: HTMLDivElement) => (systemList = element)}>
                         <For each={system()}>
                             {(background) => (
                                 <Thumbnail
@@ -469,7 +489,7 @@ export function Backgrounds(props: {
                     <span>{t('Chat')}</span>
                 </label>
                 <div id="bg_chat_tab" class="bg_tab_panel tab-contents">
-                    <div id="bg_custom_content" class="bg_list">
+                    <div id="bg_custom_content" class="bg_list" ref={(element: HTMLDivElement) => (chatList = element)}>
                         <For each={chatBackgrounds()}>
                             {(background) => (
                                 <Thumbnail
@@ -537,8 +557,8 @@ export function Backgrounds(props: {
                         type="button"
                         class="menu_button menu_button_icon"
                         title={t('Smaller thumbnails')}
-                        disabled={columns() >= COLUMNS.max}
-                        onClick={() => setColumns(columns() + 1)}
+                        disabled={!canStep(1)}
+                        onClick={() => stepColumns(1)}
                     >
                         <i class="fa-solid fa-minus" />
                     </button>
@@ -547,8 +567,8 @@ export function Backgrounds(props: {
                         type="button"
                         class="menu_button menu_button_icon"
                         title={t('Larger thumbnails')}
-                        disabled={columns() <= COLUMNS.min}
-                        onClick={() => setColumns(columns() - 1)}
+                        disabled={!canStep(-1)}
+                        onClick={() => stepColumns(-1)}
                     >
                         <i class="fa-solid fa-plus" />
                     </button>
