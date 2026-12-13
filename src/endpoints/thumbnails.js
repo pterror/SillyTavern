@@ -141,13 +141,7 @@ function shape(image, spec, crop) {
         const y = Math.min(crop.y, height - 1);
         image.crop({ x, y, w: Math.max(1, Math.min(crop.width, width - x)), h: Math.max(1, Math.min(crop.height, height - y)) });
     }
-    if (spec.cover) {
-        image.cover({ w: spec.cover.w, h: spec.cover.h });
-    } else if (spec.fit) {
-        const { width, height } = image.bitmap;
-        const scale = Math.min(1, spec.fit / Math.max(width, height));
-        if (scale < 1) image.resize({ w: Math.max(1, Math.round(width * scale)), h: Math.max(1, Math.round(height * scale)) });
-    }
+    image.cover({ w: spec.cover.w, h: spec.cover.h });
     return image;
 }
 

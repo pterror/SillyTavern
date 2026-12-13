@@ -2,7 +2,7 @@ import { HASH } from './library-codes.js';
 
 /**
  * @typedef {'avatar' | 'square' | 'bg'} ThumbnailKind
- * @typedef {{ name: string, cover?: { w: number, h: number }, fit?: number }} ThumbnailSpec
+ * @typedef {{ name: string, cover: { w: number, h: number } }} ThumbnailSpec
  * @typedef {{ x: number, y: number, width: number, height: number }} Crop
  * @typedef {{ hex: string, which: number, spec: ThumbnailSpec, crop: Crop | null, animate: boolean }} ThumbnailName
  */
@@ -11,7 +11,7 @@ import { HASH } from './library-codes.js';
 export const THUMBNAIL_SPECS = Object.freeze({
     avatar: { name: 'c120x180', cover: { w: 120, h: 180 } },
     square: { name: 'c120x120', cover: { w: 120, h: 120 } },
-    bg: { name: 'f200', fit: 200 },
+    bg: { name: 'c480x270', cover: { w: 480, h: 270 } },
 });
 
 export const THUMBNAIL_QUALITY = 75;

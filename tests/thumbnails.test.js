@@ -257,15 +257,15 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect((await webpFrames((await get(character.thumbnail)).bytes)).frames).toBe(2);
     });
 
-    test('keeps a background aspect ratio within 200px', async () => {
-        const wide = await solidPng(10, 10, 200, 1600, 900);
-        fs.writeFileSync(path.join(user.directories.backgrounds, 'wide.png'), wide);
-        await images.writeBackground(user.store.lib, 'wide.png', wide);
+    test('covers a 16:9 background tile at 480x270 whatever the image shape', async () => {
+        const tall = await solidPng(10, 10, 200, 900, 1600);
+        fs.writeFileSync(path.join(user.directories.backgrounds, 'tall.png'), tall);
+        await images.writeBackground(user.store.lib, 'tall.png', tall);
         const [bg] = (await images.imagesOf(user.store.lib, codes.TYPE.background)).map(images.backgroundOf);
-        expect(bg.aspect).toBeCloseTo(16 / 9, 3);
+        expect(bg.aspect).toBeCloseTo(9 / 16, 3);
         const { Jimp } = await import('../src/jimp.js');
         const thumbnailImage = await Jimp.read((await get(/** @type {string} */ (bg.thumbnail))).bytes);
-        expect([thumbnailImage.bitmap.width, thumbnailImage.bitmap.height]).toEqual([200, 113]);
+        expect([thumbnailImage.bitmap.width, thumbnailImage.bitmap.height]).toEqual([480, 270]);
     });
 
     test('returns 404 for an unknown hash without caching', async () => {
