@@ -111,18 +111,18 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toBe('`loud`');
     });
 
-    test('switches a paste with the picker', async ({ page }) => {
+    test('pastes as plain text, and keeps the formatting when picked', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
         await pasteInto(chatBox(page), { 'text/html': '<p>Hello <b>bold</b>.</p>', 'text/plain': 'Hello bold.' });
-        expect(await boxText(page)).toBe('Hello **bold**.');
+        expect(await boxText(page)).toBe('Hello bold.');
         const picker = page.locator('#chat_box .paste-picker');
-        await expect(picker.locator('.paste-picker-toggle')).toContainText('Keep formatting');
+        await expect(picker.locator('.paste-picker-toggle')).toContainText('Text only');
+        await page.keyboard.press('Control+Alt+v');
+        expect(await boxText(page)).toBe('Hello **bold**.');
         await page.keyboard.press('Control+Alt+v');
         expect(await boxText(page)).toContain('<b>bold</b>');
-        await page.keyboard.press('Control+Alt+v');
-        expect(await boxText(page)).toBe('Hello bold.');
     });
 
     test('describes the macro at the cursor', async ({ page }) => {

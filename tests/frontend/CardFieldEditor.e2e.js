@@ -154,9 +154,9 @@ test.describe('card field editor', () => {
         test('shows the paste picker beside the cursor', async ({ page }) => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
-            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
+            expect(await value(page)).toBe(`Before ${PLAIN}`);
             const picker = page.locator('#charInfoTab_personality .paste-picker');
-            await expect(picker.locator('.paste-picker-toggle')).toContainText('Keep formatting');
+            await expect(picker.locator('.paste-picker-toggle')).toContainText('Text only');
             const end = await page.evaluate(async () => {
                 const lib = await import('/live-editor-lib.js');
                 const view = lib.view.EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector('#charInfoTab_personality .cm-editor')));
@@ -166,8 +166,9 @@ test.describe('card field editor', () => {
 
             await picker.locator('.paste-picker-toggle').click();
             await expect(picker.locator('.paste-picker-item')).toHaveText(['Text only', 'Keep formatting', 'Keep as HTML']);
-            await picker.locator('.paste-picker-item[data-mode="html"]').click();
-            expect(await value(page)).toBe(`Before ${HTML}`);
+            await picker.locator('.paste-picker-item[data-mode="markdown"]').click();
+            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
+            await expect(picker.locator('.paste-picker-toggle')).toContainText('Keep formatting');
             await expect(content).toBeFocused();
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
@@ -176,29 +177,30 @@ test.describe('card field editor', () => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
             const toggle = page.locator('#charInfoTab_personality .paste-picker-toggle');
-            await page.keyboard.press('Control+Alt+v');
-            expect(await value(page)).toBe(`Before ${HTML}`);
-            await page.keyboard.press('Control+Alt+v');
             expect(await value(page)).toBe(`Before ${PLAIN}`);
-            await expect(toggle).toContainText('Text only');
-            await page.keyboard.press('Control+z');
+            await page.keyboard.press('Control+Alt+v');
+            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
+            await page.keyboard.press('Control+Alt+v');
             expect(await value(page)).toBe(`Before ${HTML}`);
             await expect(toggle).toContainText('Keep as HTML');
+            await page.keyboard.press('Control+z');
+            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
+            await expect(toggle).toContainText('Keep formatting');
             await page.keyboard.press('Escape');
             await expect(toggle).toHaveCount(0);
             await expect(content).toBeFocused();
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('links selected text when pasting an address', async ({ page }) => {
+        test('pastes an address over selected text as it is, and links the text when picked', async ({ page }) => {
             const content = await editPersonality(page);
             await page.keyboard.type('the docs');
             await page.keyboard.press('Control+Shift+ArrowLeft');
             await page.keyboard.press('Control+Shift+ArrowLeft');
             await pasteInto(content, { 'text/plain': 'https://example.com/a_(b)' });
-            expect(await value(page)).toBe('Before [the docs](https://example.com/a_%28b%29)');
-            await page.keyboard.press('Control+Alt+v');
             expect(await value(page)).toBe('Before https://example.com/a_(b)');
+            await page.keyboard.press('Control+Alt+v');
+            expect(await value(page)).toBe('Before [the docs](https://example.com/a_%28b%29)');
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 

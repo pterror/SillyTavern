@@ -111,7 +111,7 @@ function TagRow(props: { row: Row; old: ManagerPorts; reorder: Reorder }) {
                     { tag_view_name_unsaved: props.row.unsaved },
                 ]}
                 data-thing={props.row.thing}
-                contenteditable="true"
+                contenteditable="plaintext-only"
                 role="textbox"
                 aria-label={t('Tag name')}
                 title={

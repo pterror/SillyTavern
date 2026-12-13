@@ -354,7 +354,7 @@ function authorshipField(initial, authorship) {
 }
 
 /**
- * How an editor takes a paste: HTML as markdown, with the picker for the other ways
+ * How an editor takes a paste: as plain text, with the picker for keeping its formatting
  * @param {TextSetup} setup
  * @returns {import('@codemirror/state').Extension}
  */

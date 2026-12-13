@@ -10,7 +10,7 @@ const { invertedEffects } = cmCommands;
  * @typedef {'plain' | 'markdown' | 'html'} PasteMode
  */
 
-/** The order the modes are cycled in */
+/** The order the modes are listed and cycled in; the first that inserts anything is how a paste goes in */
 const MODES = /** @type {readonly PasteMode[]} */ (['plain', 'markdown', 'html']);
 
 const BARE_ADDRESS = /^(?:https?:\/\/|www\.)\S+$/iu;
@@ -44,6 +44,15 @@ export const setChoice = StateEffect.define({
 export function choiceFor(texts, mode, labels, title) {
     const modes = MODES.filter(candidate => (texts[candidate] ?? '') !== '');
     return new Set(modes.map(candidate => texts[candidate])).size < 2 ? null : { from: 0, to: 0, mode, modes, texts, labels, title, menu: false };
+}
+
+/**
+ * How a paste goes in: the first way, in {@link MODES} order, that inserts anything
+ * @param {Partial<Record<PasteMode, string>>} texts what each way inserts
+ * @returns {PasteMode}
+ */
+export function firstMode(texts) {
+    return MODES.find(mode => (texts[mode] ?? '') !== '') ?? 'plain';
 }
 
 /**
@@ -180,7 +189,7 @@ function pickerDom(view, choice) {
 }
 
 /**
- * An address pasted over selected text makes it a link
+ * An address pasted over selected text goes in as it is, with the picker offering to make the selection a link to it
  * @param {import('../macro-pill.js').Translate} t
  * @param {(choice: Choice | null) => void} offer sets the paste's picker
  */
@@ -192,11 +201,13 @@ function addressOverSelection(t, offer) {
             const selected = view.state.sliceDoc(range.from, range.to);
             if (range.empty || !BARE_ADDRESS.test(pasted) || selected.includes('\n')) return false;
             event.preventDefault();
-            const link = `[${selected}](${destination(pasted)})`;
-            offer(choiceFor({ plain: pasted, markdown: link }, 'markdown', { plain: t`Text only`, markdown: t`As link` }, t`Paste options`));
+            const texts = { plain: pasted, markdown: `[${selected}](${destination(pasted)})` };
+            const mode = firstMode(texts);
+            const insert = texts[mode];
+            offer(choiceFor(texts, mode, { plain: t`Text only`, markdown: t`As link` }, t`Paste options`));
             view.dispatch({
-                changes: { from: range.from, to: range.to, insert: link },
-                selection: { anchor: range.from + link.length },
+                changes: { from: range.from, to: range.to, insert },
+                selection: { anchor: range.from + insert.length },
                 scrollIntoView: true,
                 userEvent: 'input.paste',
             });
@@ -206,8 +217,10 @@ function addressOverSelection(t, offer) {
 }
 
 /**
- * Pasted HTML as markdown, and for a moment after any paste a way to put it in another: as plain text, as markdown, or
- * as HTML (a key the page binds cycles them, Escape dismisses the picker). An address pasted over selected text makes a link.
+ * A paste goes in as plain text, as a text box takes it (as markdown when the clipboard has no plain text). For a moment
+ * after a paste that could go in more than one way, a picker puts it in another: as markdown made from its HTML or as
+ * the HTML, or, for an address pasted over selected text, as a link (a key the page binds cycles them, Escape
+ * dismisses the picker).
  * @param {object} options
  * @param {(markdown: string) => string} options.shows what a markdown text shows, as the editor draws it
  * @param {() => string | undefined} [options.shortcut] the picker's key for changing the way, as `aria-keyshortcuts` writes it
@@ -226,8 +239,10 @@ export function pastePicker({ shows, clean, t, shortcut }) {
         markdownPaste({
             shows,
             choose({ html, markdown, plain }) {
-                pending = choiceFor({ plain, markdown, html: clean(html).trim() }, 'markdown', labels, t`Paste options`);
-                return markdown;
+                const texts = { plain, markdown, html: clean(html).trim() };
+                const mode = firstMode(texts);
+                pending = choiceFor(texts, mode, labels, t`Paste options`);
+                return texts[mode];
             },
         }),
         EditorState.transactionExtender.of((tr) => {

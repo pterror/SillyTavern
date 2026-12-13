@@ -228,13 +228,16 @@ test.describe('message edit diffs', () => {
         await page.keyboard.press('Control+End');
         await page.keyboard.type(' ');
         await pasteInto(mes.locator('.cm-content'), { 'text/html': '<p>Hello <b>bold</b>.</p>', 'text/plain': 'Hello bold.' });
+        await expect(mes.locator('.paste-picker-toggle')).toContainText('Text only');
+        await page.keyboard.press('Control+Alt+v');
         await expect(mes.locator('.paste-picker-toggle')).toContainText('Keep formatting');
         await page.keyboard.press('Control+Alt+v');
         await expect(mes.locator('.paste-picker-toggle')).toContainText('Keep as HTML');
         await page.keyboard.press('Control+Alt+v');
         await expect(mes.locator('.paste-picker-toggle')).toContainText('Text only');
+        await page.keyboard.press('Control+Alt+v');
         await mes.locator('.mes_edit_done').click();
-        expect((await storedMessage(page, id)).mes).toBe('Before Hello bold.');
+        expect((await storedMessage(page, id)).mes).toBe('Before Hello **bold**.');
     });
 
     test('shows a typed macro\'s value once complete', async ({ page }) => {

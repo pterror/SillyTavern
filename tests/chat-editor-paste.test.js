@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { EditorState } from '@codemirror/state';
-import { choiceFor, cyclePaste, dismissPaste, pastePicker, setChoice, switchPaste } from '../public/scripts/chat-text/paste.js';
+import { choiceFor, cyclePaste, firstMode, dismissPaste, pastePicker, setChoice, switchPaste } from '../public/scripts/chat-text/paste.js';
 
 const t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...values) => String.raw({ raw: strings }, ...values);
 
@@ -44,6 +44,11 @@ describe('paste picker', () => {
     test('offers the formats in cycle order, skipping empty ones', () => {
         expect(choiceFor({ plain: 'a', markdown: 'b' }, 'markdown', {}, '')?.modes).toEqual(['plain', 'markdown']);
         expect(choiceFor({ plain: '', markdown: 'b', html: 'c' }, 'markdown', {}, '')?.modes).toEqual(['markdown', 'html']);
+    });
+
+    test('goes in as plain text, or the first format that has text', () => {
+        expect(firstMode(texts)).toBe('plain');
+        expect(firstMode({ plain: '', markdown: 'b', html: 'c' })).toBe('markdown');
     });
 
     test('does nothing without a paste to change', () => {
