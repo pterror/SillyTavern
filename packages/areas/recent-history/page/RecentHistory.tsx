@@ -83,9 +83,17 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
     const splitText = (entry: Entry) => {
         const split = entry.split;
         if (split === null) return '';
-        const words = entry.others === 1 ? '+${0} other try from ${1}' : '+${0} other tries from ${1}';
-        const from = 'start' in split ? t('the start') : t('message ${0}').replace('${0}', String(split.number));
-        return t(words).replace('${0}', entry.others.toLocaleString()).replace('${1}', from);
+        const one = entry.others === 1;
+        const words =
+            'start' in split
+                ? one
+                    ? '+${0} other ending from the start'
+                    : '+${0} other endings from the start'
+                : one
+                  ? '+${0} other ending after message ${1}'
+                  : '+${0} other endings after message ${1}';
+        const number = 'start' in split ? '' : String(split.number);
+        return t(words).replace('${0}', entry.others.toLocaleString()).replace('${1}', number);
     };
 
     return (

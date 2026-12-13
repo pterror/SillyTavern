@@ -7,7 +7,7 @@ Recent history lets users find recent activity, in one chat or across all chats,
 - An entry is a tip: the message where a line of the conversation ends, shown as that message (character or group,
   message, when). A message a tab is at is a tip; so is one a tab left, unless it went on below it.
 - Tips that branch off the same split point are one group: the most recent shows as the entry, the others fold under it
-  ("+16 other tries from message 9").
+  ("+16 other endings after message 9").
 - Swipes of the last message with nothing after them are not tips; the swipe list shows them. A swipe,
   or a switch between replies of one message, leaves no tip. A message the user wrote is always a tip, even with no
   reply.
@@ -37,7 +37,8 @@ on every write while a tab shows it. It opens from the options menu ("Recent his
 - A dialog in the app's popup style, rows in the chat list's style; the current place marked "Now".
 - Two tabs, "This chat" and "All chats"; it opens on "This chat" when a chat is open. "This chat" lists the open
   character's or group's tree; "All chats" names each entry's character or group.
-- A group shows its latest tip with "+N other tries from message M", expanding latest first with "Show more".
+- A group shows its latest tip with "+N other endings after message M", or "from the start" when it splits off at
+  the root, expanding latest first with "Show more".
 - "When" is the message's own date; the order is by the latest move.
 - No key binding. Choosing an entry closes the dialog. In a group chat it opens the chat where it is: going to a
   message of a group chat isn't supported by the app's navigation. Not virtualized.
