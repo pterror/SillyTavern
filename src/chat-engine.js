@@ -2158,8 +2158,11 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @returns {Promise<{ ok: boolean, reason?: string }>}
      */
-    useCardGreeting({ tree, greeting, actor }) {
+    useCardGreeting({ tree, greeting, actor, timing }) {
+        const tempCalled = performance.now(); // TEMP-TIMING
+        let tempEntered = null, tempRuns = 0; // TEMP-TIMING
         return this.serialized(tree, async () => {
+            tempRuns++; tempEntered ??= performance.now(); // TEMP-TIMING
             const openings = await this.openings(tree, { greeting });
             if (openings.greeting === null) return { ok: false, reason: 'no such greeting' };
             if (openings.greeting.standin !== null) {
@@ -2168,7 +2171,10 @@ export class ChatEngine {
                 await this.chooseCardGreetingNow({ tree, greeting, epoch: ChatEngine.epochOf(openings, greeting.card), actor });
             }
             return { ok: true };
-        });
+        }).finally(() => { // TEMP-TIMING
+            const end = performance.now(); // TEMP-TIMING
+            timing?.push({ name: 'ucg_wait', dur: (tempEntered ?? end) - tempCalled }, { name: 'ucg_work', dur: tempEntered === null ? 0 : end - tempEntered, desc: `runs=${tempRuns}` }); // TEMP-TIMING
+        }); // TEMP-TIMING
     }
 
     /**

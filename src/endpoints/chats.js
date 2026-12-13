@@ -351,6 +351,7 @@ async function keepDraft(request, given) {
 router.use(async function keepLeavingDrafts(request, response, next) {
     const leaving = request.body?.leaving;
     if (request.method !== 'POST' || !Array.isArray(leaving)) return next();
+    const tempStart = performance.now(); // TEMP-TIMING
     const left = [];
     for (const draft of leaving) {
         const kept = await keepDraft(request, draft);
@@ -359,6 +360,7 @@ router.use(async function keepLeavingDrafts(request, response, next) {
         left.push({ ...chat, owner: named.owner, sent: named.text, ...(typeof named.tab === 'string' ? { tab: named.tab } : {}), ...(typeof named.change === 'string' ? { change: named.change } : {}), ...kept });
     }
     response.locals.left = left;
+    response.locals.tempTiming = [{ name: 'mw_drafts', dur: performance.now() - tempStart }]; // TEMP-TIMING
     next();
 });
 
@@ -366,6 +368,19 @@ router.use(async function keepLeavingDrafts(request, response, next) {
  * @param {import('express').Request} request
  * @param {{ avatar_url?: unknown, group_id?: unknown }} [body]
  */
+/** // TEMP-TIMING
+ * @template T
+ * @param {{ name: string, dur: number, desc?: string }[] | undefined} timing
+ * @param {string} name
+ * @param {() => Promise<T> | T} step
+ * @returns {Promise<T>}
+ */ // TEMP-TIMING
+async function timed(timing, name, step) { // TEMP-TIMING
+    if (!timing) return step(); // TEMP-TIMING
+    const start = performance.now(); // TEMP-TIMING
+    try { return await step(); } finally { timing.push({ name, dur: performance.now() - start }); } // TEMP-TIMING
+} // TEMP-TIMING
+
 function chatOf(request, body = request.body ?? {}) {
     return chatContext(request, { avatar: body.avatar_url, group: body.group_id });
 }
@@ -501,68 +516,69 @@ async function loadSameSwipe(request, response, chat, parent, same) {
  *   `go_to`: the tab goes to that message first (`ChatEngine.goTo`); null: to the tree's opening
  * @returns {Promise<{ status: number, body?: object }>}
  */
-async function openedChatOf(request, response, body) {
-    const chat = await chatOf(request, body);
+async function openedChatOf(request, response, body, timing) { // TEMP-TIMING: timing param
+    const chat = await timed(timing, 'o_chatOf', () => chatOf(request, body)); // TEMP-TIMING
     if (!chat) return { status: body.group_id || body.avatar_url ? 404 : 400 };
     const { chats } = chat.store;
     const fresh = body.fresh === true && !body.group_id;
     if (body.go_to === null || typeof body.go_to === 'string') {
-        const went = await chats.goTo({ tree: chat.tree, node_id: body.go_to, actor: chat.session.actor() });
+        const went = await timed(timing, 'o_goTo', () => chats.goTo({ tree: chat.tree, node_id: body.go_to, actor: chat.session.actor() })); // TEMP-TIMING
         if (!went.ok) return { status: 404 };
         chat.session.setHeaders(response, { moved: true });
     }
-    const at = fresh ? null : await chats.landingOf(chat.tree, chat.session.reader());
-    const loaded = at === null ? null : await chats.load({ tree: chat.tree, at, session: chat.session.reader().session });
-    const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, chat.session.reader().session);
+    const at = fresh ? null : await timed(timing, 'o_landingOf', () => chats.landingOf(chat.tree, chat.session.reader())); // TEMP-TIMING
+    const loaded = at === null ? null : await timed(timing, 'o_load', () => chats.load({ tree: chat.tree, at, session: chat.session.reader().session })); // TEMP-TIMING
+    const metadata = loaded?.metadata ?? await timed(timing, 'o_metadata', () => chats.metadata(chat.tree, null, chat.session.reader().session)); // TEMP-TIMING
     const tab = chat.session.reader().session ?? sessionHeaderOf(request);
-    const ui_views = typeof tab === 'string' && tab !== '' ? await ui.showChat(uiUser(request), tab, deviceHeaderOf(request), { tree: String(chat.tree) }) : [];
+    const ui_views = typeof tab === 'string' && tab !== '' ? await timed(timing, 'o_showChat', () => ui.showChat(uiUser(request), tab, deviceHeaderOf(request), { tree: String(chat.tree) })) : []; // TEMP-TIMING
     const messages = loaded?.messages ?? [];
     const avatar = body.group_id ? null : String(body.avatar_url);
-    const shaped = await withPersonMacros(request, chat, messages, body.macro_sources, await shapeSent(request, chat, { messages }));
+    const tempShaped = await timed(timing, 'o_shapeSent', () => shapeSent(request, chat, { messages })); // TEMP-TIMING
+    const shaped = await timed(timing, 'o_personMacros', () => withPersonMacros(request, chat, messages, body.macro_sources, tempShaped)); // TEMP-TIMING
     /** @type {Promise<Record<string, any> | null> | null} */
     let card = null;
     const wholeCard = () => (card ??= avatar === null ? Promise.resolve(null) : wholeCharacter(request, avatar));
     /** @type {Promise<any> | null} */
     let group = null;
     const wholeGroup = () => (group ??= body.group_id ? groupObjects(request, [String(body.group_id)]).then(([found]) => found ?? null) : Promise.resolve(null));
-    const members = body.group_id ? (await wholeGroup())?.members : null;
-    const speakers = Array.isArray(members) ? [chat.tree, ...await chat.store.lib.ids(TYPE.character, members.filter(m => typeof m === 'string'))] : [chat.tree];
+    const members = body.group_id ? (await timed(timing, 'o_group', wholeGroup))?.members : null; // TEMP-TIMING
+    const speakers = Array.isArray(members) ? [chat.tree, ...await timed(timing, 'o_memberIds', () => chat.store.lib.ids(TYPE.character, members.filter(m => typeof m === 'string')))] : [chat.tree]; // TEMP-TIMING
     const common = {
         ui_views,
-        nameStyles: await pageNameStyles(request, CHAT_NAME_STYLES, speakers),
-        links: await chatLinks(request.user.directories, chat, messages, { adding: false, metadata }),
+        nameStyles: await timed(timing, 'o_nameStyles', () => pageNameStyles(request, CHAT_NAME_STYLES, speakers)), // TEMP-TIMING
+        links: await timed(timing, 'o_chatLinks', () => chatLinks(request.user.directories, chat, messages, { adding: false, metadata })), // TEMP-TIMING
         chat_metadata: { ...metadata },
         messages,
         ...shaped,
-        stored_sends: await chats.storedSendKeys(chat.tree, body.send_keys),
-        parts: await chatOpenParts(request, { avatar, groupId: body.group_id ? String(body.group_id) : null, at: messages.at(-1)?.node_id ?? null, metadata, card: wholeCard }, body.parts),
+        stored_sends: await timed(timing, 'o_storedSends', () => chats.storedSendKeys(chat.tree, body.send_keys)), // TEMP-TIMING
+        parts: await timed(timing, 'o_parts', () => chatOpenParts(request, { avatar, groupId: body.group_id ? String(body.group_id) : null, at: messages.at(-1)?.node_id ?? null, metadata, card: wholeCard }, body.parts, timing)), // TEMP-TIMING
     };
     if (body.group_id) {
         const groupId = String(body.group_id);
-        const stats = await chat.store.lib.chatStats([chat.tree]);
+        const stats = await timed(timing, 'o_chatStats', () => chat.store.lib.chatStats([chat.tree])); // TEMP-TIMING
         return {
             status: 200,
             body: {
                 ...common,
-                ...await firstMessageStateForPage(request, chat),
-                ...await chatEndFields(response, chat),
+                ...await timed(timing, 'o_firstMessage', () => firstMessageStateForPage(request, chat)), // TEMP-TIMING
+                ...await timed(timing, 'o_endFields', () => chatEndFields(response, chat)), // TEMP-TIMING
                 date_last_chat: stats.get(chat.tree)?.date_last_chat ?? 0,
-                ...(body.with_group === true ? { group: await wholeGroup() } : {}),
-                ...await recordLastOpened(request, { character: null, group: groupId }),
+                ...(body.with_group === true ? { group: await timed(timing, 'o_withGroup', wholeGroup) } : {}), // TEMP-TIMING
+                ...await timed(timing, 'o_lastOpened', () => recordLastOpened(request, { character: null, group: groupId })), // TEMP-TIMING
             },
         };
     }
-    const character = body.with_character === true ? await wholeCard() : null;
-    const firstMessageState = await firstMessageStateForPage(request, chat);
+    const character = body.with_character === true ? await timed(timing, 'o_card', wholeCard) : null; // TEMP-TIMING
+    const firstMessageState = await timed(timing, 'o_firstMessage', () => firstMessageStateForPage(request, chat)); // TEMP-TIMING
     return {
         status: 200,
         body: {
             ...common,
             ...(character ? { character } : {}),
             ...firstMessageState,
-            ...await chatEndFields(response, chat),
-            greeting_selected: await selectedGreetingOf(request, chat, String(avatar)),
-            ...await recordLastOpened(request, { character: avatar, group: null }),
+            ...await timed(timing, 'o_endFields', () => chatEndFields(response, chat)), // TEMP-TIMING
+            greeting_selected: await timed(timing, 'o_greetingSelected', () => selectedGreetingOf(request, chat, String(avatar))), // TEMP-TIMING
+            ...await timed(timing, 'o_lastOpened', () => recordLastOpened(request, { character: avatar, group: null })), // TEMP-TIMING
         },
     };
 }
@@ -903,6 +919,32 @@ router.post('/first-message/swipes', validateAvatarUrlMiddleware, async function
  * `expected_hash`: in that character's chat, or in the group `group_id`'s when given (one of its members).
  */
 router.post('/first-message/use-greeting', validateAvatarUrlMiddleware, async function (request, response) {
+    const tempStart = performance.now(); // TEMP-TIMING
+    const timing = [...(response.locals.tempTiming ?? [])]; // TEMP-TIMING
+    const tempSend = response.send.bind(response); // TEMP-TIMING
+    /** @type {{ name: string, desc: string }[] | null} */ // TEMP-TIMING
+    let tempSizes = null; // TEMP-TIMING
+    const tempSizesOf = (/** @type {any} */ sent) => { // TEMP-TIMING
+        const bytes = (/** @type {any} */ v) => v === undefined ? 0 : Buffer.byteLength(JSON.stringify(v)); // TEMP-TIMING
+        const token = (/** @type {string} */ path) => path.replace(/[^A-Za-z0-9_.-]/g, '_'); // TEMP-TIMING
+        const out = [{ name: 'sz_total', desc: String(bytes(sent)) }]; // TEMP-TIMING
+        const walk = (/** @type {any} */ value, /** @type {string} */ path, /** @type {number} */ depth) => { // TEMP-TIMING
+            for (const [key, child] of Object.entries(value)) { // TEMP-TIMING
+                const at = path ? `${path}.${key}` : key; // TEMP-TIMING
+                const size = bytes(child); // TEMP-TIMING
+                if (size > 10_000) out.push({ name: `sz_${token(at)}`, desc: String(size) }); // TEMP-TIMING
+                if (Array.isArray(child) && size > 50_000) out.push({ name: `n_${token(at)}`, desc: String(child.length) }); // TEMP-TIMING
+                if (child && typeof child === 'object' && !Array.isArray(child) && (depth === 0 ? key === 'opened' : depth === 1 && size > 50_000)) walk(child, at, depth + 1); // TEMP-TIMING
+            } // TEMP-TIMING
+        }; // TEMP-TIMING
+        if (sent && typeof sent === 'object' && !Buffer.isBuffer(sent)) walk(sent, '', 0); // TEMP-TIMING
+        return out; // TEMP-TIMING
+    }; // TEMP-TIMING
+    response.send = (/** @type {any} */ sent) => { // TEMP-TIMING
+        if (tempSizes === null && sent && typeof sent === 'object' && !Buffer.isBuffer(sent)) tempSizes = tempSizesOf(sent); // TEMP-TIMING
+        if (!response.headersSent) response.setHeader('Server-Timing', [...timing, { name: 'total', dur: performance.now() - tempStart }, ...(tempSizes ?? [])].map((/** @type {{ name: string, dur?: number, desc?: string }} */ t) => `${t.name}${t.dur === undefined ? '' : `;dur=${t.dur.toFixed(1)}`}${t.desc === undefined ? '' : `;desc="${t.desc}"`}`).join(', ')); // TEMP-TIMING
+        return tempSend(sent); // TEMP-TIMING
+    }; // TEMP-TIMING
     try {
         const avatar = String(request.body.avatar_url || '');
         if (!avatar) return response.status(400).send({ error: 'avatar_url is required' });
@@ -910,16 +952,16 @@ router.post('/first-message/use-greeting', validateAvatarUrlMiddleware, async fu
         const { greeting_id: id, expected_hash: expectedHash } = request.body;
         if (!Number.isInteger(id) || id < 0) return response.status(400).send({ error: 'greeting_id must be a non-negative integer' });
         const owner = groupId === null ? { avatar_url: avatar } : { group_id: groupId };
-        const chat = await chatOf(request, owner);
+        const chat = await timed(timing, 'chatOf', () => chatOf(request, owner)); // TEMP-TIMING
         if (!chat) return response.status(404).send({ error: 'unknown chat' });
-        const greeting = await chat.store.lib.readGreeting(avatar, id);
+        const greeting = await timed(timing, 'readGreeting', () => chat.store.lib.readGreeting(avatar, id)); // TEMP-TIMING
         if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed' });
-        const [character] = await chat.store.lib.ids(TYPE.character, [avatar]);
+        const [character] = await timed(timing, 'ids', () => chat.store.lib.ids(TYPE.character, [avatar])); // TEMP-TIMING
         if (character === null) return response.status(409).send({ ok: false, reason: 'no such greeting' });
-        const used = await chat.store.chats.useCardGreeting({ tree: chat.tree, greeting: { card: character, id }, actor: chat.session.actor() });
+        const used = await timed(timing, 'useCardGreeting', () => chat.store.chats.useCardGreeting({ tree: chat.tree, greeting: { card: character, id }, actor: chat.session.actor(), timing })); // TEMP-TIMING
         if (!used.ok) return response.status(409).send(used);
         chat.session.setHeaders(response, { moved: true });
-        const { body } = await openedChatOf(request, response, { ...owner, send_keys: request.body.send_keys, parts: request.body.parts });
+        const { body } = await timed(timing, 'openedChatOf', () => openedChatOf(request, response, { ...owner, send_keys: request.body.send_keys, parts: request.body.parts }, timing)); // TEMP-TIMING
         return response.send({ ok: true, opened: body });
     } catch (error) {
         console.error('Error using a greeting in the chat:', error);
@@ -1117,19 +1159,28 @@ async function shownLine(request, response, chat, below) {
  * (`ChatEngine.nearSiblings`), in the order named; null for one the chat doesn't have
  */
 router.post('/near-siblings', validateAvatarUrlMiddleware, async function (request, response) {
+    const tempStart = performance.now(); // TEMP-TIMING
+    const timing = [...(response.locals.tempTiming ?? [])]; // TEMP-TIMING
+    const tempSend = response.send.bind(response); // TEMP-TIMING
+    response.send = (/** @type {any} */ sent) => { // TEMP-TIMING
+        const tempSize = sent && typeof sent === 'object' && !Buffer.isBuffer(sent) ? [{ name: 'sz_total', desc: String(Buffer.byteLength(JSON.stringify(sent))) }] : []; // TEMP-TIMING
+        if (!response.headersSent) response.setHeader('Server-Timing', [...timing, { name: 'total', dur: performance.now() - tempStart }, ...tempSize].map((/** @type {{ name: string, dur?: number, desc?: string }} */ t) => `${t.name}${t.dur === undefined ? '' : `;dur=${t.dur.toFixed(1)}`}${t.desc === undefined ? '' : `;desc="${t.desc}"`}`).join(', ')); // TEMP-TIMING
+        return tempSend(sent); // TEMP-TIMING
+    }; // TEMP-TIMING
     try {
         if (!Array.isArray(request.body.of)) return response.status(400).send({ error: 'of is required' });
-        const chat = await chatOf(request);
+        const chat = await timed(timing, 'chatOf', () => chatOf(request)); // TEMP-TIMING
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
-        const named = await Promise.all(request.body.of.slice(0, 1000).map((/** @type {unknown} */ given) => messageNamed(given, chat)));
-        const found = await chat.store.chats.nearSiblings({ tree: chat.tree, of: /** @type {any[]} */ (named.filter(n => n !== null)), actor: chat.session.reader() });
+        const named = await timed(timing, 'messageNamed', () => Promise.all(request.body.of.slice(0, 1000).map((/** @type {unknown} */ given) => messageNamed(given, chat)))); // TEMP-TIMING
+        const found = await timed(timing, 'nearSiblings', () => chat.store.chats.nearSiblings({ tree: chat.tree, of: /** @type {any[]} */ (named.filter(n => n !== null)), actor: chat.session.reader() })); // TEMP-TIMING
         let at = 0;
         const near = named.map(n => (n === null ? null : found[at++]));
         const lines = near.flatMap(sides => (sides ? [sides.before, sides.after] : [])).filter(line => line !== null);
         const messages = lines.flatMap(line => line.filter(m => typeof m.node_id === 'string'));
         const swipes = lines.flatMap(line => line.filter(m => typeof m.node_id !== 'string'));
-        const shaped = await shapeSent(request, chat, { messages, swipes });
-        return response.send({ ok: true, near, ...shaped, links: await chatLinks(request.user.directories, chat, messages) });
+        const shaped = await timed(timing, 'shapeSent', () => shapeSent(request, chat, { messages, swipes })); // TEMP-TIMING
+        const tempLinks = await timed(timing, 'chatLinks', () => chatLinks(request.user.directories, chat, messages)); // TEMP-TIMING
+        return response.send({ ok: true, near, ...shaped, links: tempLinks }); // TEMP-TIMING
     } catch (error) {
         console.error('Error reading the siblings beside messages:', error);
         return response.status(500).send({ error: true });
