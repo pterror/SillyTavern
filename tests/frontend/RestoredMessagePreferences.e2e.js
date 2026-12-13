@@ -35,7 +35,32 @@ test('message information stays visible in every chat layout, independently of a
         await expect(message.locator('.tokenCounterDisplay')).toBeVisible();
         await expect(message.locator('.tokenCounterDisplay')).toContainText('42t');
         await expect(message.locator('.timestamp-icon')).toBeVisible();
+        await expect(message.locator('.timestamp-icon title')).toHaveText('openai - test');
     }
+});
+
+test('the timestamp tooltip shows the full date and time, apart from the API and model', async ({ page }) => {
+    await page.evaluate(async () => {
+        // @ts-ignore
+        await stTest.context().openCharacterChat('default_Seraphina.png');
+    });
+    const message = page.locator('#chat .mes[mesid="0"]');
+    await expect(message).toBeVisible();
+    const expected = await page.evaluate(async () => {
+        const { chat } = await import('/scripts/chat-state.js');
+        const { timestampToMoment } = await import('/scripts/utils.js');
+        const { updateMessageElement } = await import('/script.js');
+        const message = chat[0];
+        message.send_date = '2024-03-05T14:07:09.000Z';
+        message.extra = { ...message.extra, api: 'openai', model: 'test' };
+        updateMessageElement(message, { messageId: 0, messageElement: window['$']('#chat .mes[mesid="0"]') });
+        return timestampToMoment(message.send_date).format('LLLL');
+    });
+    const timestamp = message.locator('.timestamp');
+    await expect(timestamp).toHaveAttribute('title', expected);
+    expect(expected).toContain('2024');
+    expect(expected).not.toContain('openai');
+    await expect(message.locator('.timestamp-icon title')).toHaveText('openai - test');
 });
 
 test('keeps compact mobile input and click-to-edit alongside a saved action menu preference', async ({ page }) => {

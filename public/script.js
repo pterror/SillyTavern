@@ -2991,6 +2991,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     }
     const momentDate = timestampToMoment(mes.send_date);
     const timestamp = momentDate.isValid() ? momentDate.format('LL LT') : '';
+    const fullTimestamp = momentDate.isValid() ? momentDate.format('LLLL') : '';
 
     messageElement.attr({
         'mesid': messageId,
@@ -3005,7 +3006,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     messageElement.find('.avatar img').attr('src', avatarImg);
     drawName(messageElement.find('.ch_name .name_text'), messageThing(mes), mes.name);
-    messageElement.find('.timestamp').text(timestamp).attr('title', `${mes.extra?.api ? mes.extra.api + ' - ' : ''}${mes.extra?.model ?? ''}`);
+    messageElement.find('.timestamp').text(timestamp).attr('title', fullTimestamp);
     messageElement.find('.mesIDDisplay').text(`#${messageId}`);
     renderMessageCount(messageElement, mes);
     mes.title && messageElement.attr('title', mes.title);
