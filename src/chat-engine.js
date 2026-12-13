@@ -18,6 +18,7 @@ import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { authoredContent } from './message-authorship.js';
 import { countCommits } from './store-revision.js';
 import { changing } from '../engine/changes.js';
+import { fromUpstreamMetadata } from './upstream-chat-metadata.js';
 
 export { SPACE };
 
@@ -2772,7 +2773,7 @@ export class ChatEngine {
      * @param {string | null} p.name
      * @param {Record<string, any>[]} p.messages
      * @param {Record<string, unknown>} [p.metadata] an upstream chat's `chat_metadata`; its chat variables
-     *   (`variables`) aren't kept
+     *   (`variables`) aren't kept, and its locked background becomes the chat's statement of the background
      * @param {Actor} p.actor
      * @param {boolean} [p.bookmark]
      * @returns {Promise<{ ok: true, bookmark: bigint | null, name: string | null, node_ids: string[] } | { ok: false, reason: string }>}
@@ -2813,7 +2814,7 @@ export class ChatEngine {
             return this.externalIds(chosen);
         });
         const last = pathNodeIds.length ? pathNodeIds[pathNodeIds.length - 1] : null;
-        const kept = { ...(metadata && typeof metadata === 'object' ? metadata : {}) };
+        const kept = fromUpstreamMetadata({ ...(metadata && typeof metadata === 'object' ? metadata : {}) });
         delete kept.variables;
         if (Object.keys(kept).length > 0) {
             await this.mergeMetadata({ tree, at: last, set: kept, unset: [], actor });

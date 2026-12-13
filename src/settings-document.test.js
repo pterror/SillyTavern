@@ -473,22 +473,6 @@ test('a setting the page states by name is kept when the page saves the object h
     assert.equal(document.resolve([], ['power_user.play_message_sound'])['power_user.play_message_sound'].value, true);
 });
 
-test('a device\'s background is its own, and the account\'s where it states none', async () => {
-    const { settingsDocumentOf } = await import('./settings-documents.js');
-    const directories = seedUser('device-background');
-    fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ ...SHIPPED, background: { name: 'a.png', fitting: 'cover' } }));
-    await openSettingsDocument(directories, 'device-background');
-    const document = settingsDocumentOf(directories);
-    const names = ['background.name', 'background.fitting'];
-    const on = async (/** @type {string} */ device) => document.resolve(await document.placesOf({ device }), names);
-    const where = { actor: null, line: null, session: null, avatar: null, groupId: null };
-    await document.state(await document.placesOf({ device: 'phone' }), 'background.name', 'b.png', { ...where, level: 'device', device: 'phone' });
-    const phone = await on('phone');
-    assert.deepEqual([phone['background.name'].value, phone['background.name'].level, phone['background.fitting'].value], ['b.png', 'device', 'cover']);
-    const desktop = await on('desktop');
-    assert.deepEqual([desktop['background.name'].value, desktop['background.name'].level], ['a.png', 'user']);
-});
-
 test('a statement made in a reading that began before another one keeps both', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { reading } = await import('../engine/reads.js');

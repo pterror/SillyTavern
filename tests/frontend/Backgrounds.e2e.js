@@ -111,17 +111,40 @@ test.describe('backgrounds', () => {
         await expect.poll(columns).toBeGreaterThan(3);
     });
 
-    test('keeps each device\'s pick its own', async ({ page, browser, baseURL }) => {
+    test('locks a background to the chat, and a shift-click picks beneath the lock', async ({ page }) => {
+        const avatar = await page.evaluate(async () => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders({ omitContentType: true });
+            const form = new FormData();
+            form.set('ch_name', 'Backdrop');
+            form.set('first_mes', 'Hello.');
+            return (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text();
+        });
+        await page.evaluate(async (avatar) => {
+            // @ts-ignore
+            await stTest.context().getCharacters();
+            const { selectCharacterByAvatar } = await import('/script.js');
+            await selectCharacterByAvatar(avatar);
+        }, avatar);
+        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
         await openDrawer(page);
-        const before = await currentBackground(page);
-        const file = await anotherBackground(page);
-        await systemThumb(page, file).click();
-        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${file}`);
 
-        const otherDevice = await (await browser.newContext({ baseURL })).newPage();
-        await testSetup.awaitST({ page: otherDevice });
-        await expect.poll(() => currentBackground(otherDevice)).toBe(before);
-        await otherDevice.context().close();
+        const locked = await anotherBackground(page);
+        await thumbAction(systemThumb(page, locked), 'lock');
+        await expect(systemThumb(page, locked)).toHaveClass(/locked-background/);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
+
+        const own = await anotherBackground(page);
+        await systemThumb(page, own).click({ modifiers: ['Shift'] });
+        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
+
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
+        await openDrawer(page);
+        await thumbAction(systemThumb(page, locked), 'unlock');
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
     });
 
     test('uses the fitting from the server', async ({ page }) => {

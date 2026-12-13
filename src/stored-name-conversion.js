@@ -4,12 +4,14 @@ import path from 'node:path';
 import { LibraryEngine } from './library-engine.js';
 import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { basedOn, historyWrites } from './entity-values.js';
-import { STORE_DIR, STORED_NAMES_ACTIVATIONS, STORED_NAMES_IMAGES, STORED_NAMES_NAME_STYLES, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
+import { STORE_DIR, STORED_NAMES_ACTIVATIONS, STORED_NAMES_BACKGROUND_LOCKS, STORED_NAMES_IMAGES, STORED_NAMES_NAME_STYLES, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
 import { actorIds } from './actor-ids.js';
 import { extraField } from './chat-codec.js';
 import { NAME_SUGGESTION_FIELD, SHARED_NAME_STYLE_FIELD, USER_VIEWS_FIELD } from './world-info-engine.js';
 import { MARK_FIELD, STORED_IMAGES_DIRECTORY, THEME_FIELD, USER_NAME_STYLES, USER_SHARED_FIELD } from './name-styles-store.js';
 import { WORLD_VIEWS_FIELD } from './world-info/worldbuilding-views.js';
+import { AUTHOR } from './chat-engine.js';
+import { BACKGROUND_STATEMENT_KEY, UPSTREAM_BACKGROUND_KEY, backgroundOfCss } from './upstream-chat-metadata.js';
 
 // Under each user's folder: one folder per run that converted something, named by its start time, holding a copy of
 // what that run changed as it was before.
@@ -406,6 +408,55 @@ async function moveStoredImages(lib, { root }) {
     return counts;
 }
 
+/**
+ * Every chat's locked background, kept under upstream's `custom_background` as a CSS `url(...)`, as the chat's
+ * statement of `background.name` at the same message (or the whole chat), where the settings cascade reads it.
+ * @param {LibraryEngine} lib
+ * @param {StoredUser} user
+ * @returns {Promise<Counts>}
+ */
+async function convertBackgroundLocks(lib, { handle }) {
+    const counts = { backgroundLocks: 0 };
+    const next = await lib.nextIds();
+    /** @type {bigint | null} */
+    let user = null;
+    /**
+     * @param {object[]} records
+     * @param {{ tree: bigint } | { message: bigint }} where
+     * @param {string | null} json the stored `custom_background`, or null where it was taken back
+     */
+    const restate = async (records, where, json) => {
+        if (user === null) user = (await actorIds(lib.store, next, { user: handle }, records)).user;
+        const background = json === null ? null : backgroundOfCss(parsed(json));
+        const time = Date.now();
+        records.push({ kind: 'stateChange', id: next.change++, ...where, time, author: AUTHOR.migration, key: BACKGROUND_STATEMENT_KEY, user, ...(background === null ? {} : { value: JSON.stringify(background) }) });
+        counts.backgroundLocks++;
+        return time;
+    };
+    for (let first = 0n; first < next.message; first += BigInt(PAGE)) {
+        /** @type {object[]} */
+        const records = [];
+        for (let message = first; message < first + BigInt(PAGE) && message < next.message; message++) {
+            for (const change of await lib.store.chatQuery('activeChanges', { message })) {
+                if (change.key !== UPSTREAM_BACKGROUND_KEY) continue;
+                const time = await restate(records, { message }, change.value);
+                records.push({ kind: 'stateRevert', id: next.change++, reverts: change.id, time, author: AUTHOR.migration, user });
+            }
+        }
+        if (records.length > 0) await lib.store.commit(records);
+    }
+    await eachEntity(lib, [TYPE.character, TYPE.group], [], async ({ id: tree }) => {
+        const stated = (await lib.store.chatQuery('state', { tree })).find((/** @type {{ field: string }} */ e) => e.field === UPSTREAM_BACKGROUND_KEY);
+        if (!stated) return;
+        /** @type {object[]} */
+        const records = [];
+        const time = await restate(records, { tree }, stated.json);
+        records.push({ kind: 'stateChange', id: next.change++, tree, time, author: AUTHOR.migration, key: UPSTREAM_BACKGROUND_KEY, user });
+        await lib.store.commit(records);
+    });
+    return counts;
+}
+
 /** @type {readonly Step[]} */
 export const STORED_NAME_STEPS = Object.freeze([
     { marker: STORED_NAMES_SETTINGS, changes: [STORE_DIR], convert: convertSettingNames },
@@ -413,6 +464,7 @@ export const STORED_NAME_STEPS = Object.freeze([
     { marker: STORED_NAMES_ACTIVATIONS, changes: [STORE_DIR], convert: convertActivationReasons },
     { marker: STORED_NAMES_NAME_STYLES, changes: [STORE_DIR], convert: convertNameStyles },
     { marker: STORED_NAMES_IMAGES, changes: [OLD_STORED_IMAGES_DIRECTORY], convert: moveStoredImages },
+    { marker: STORED_NAMES_BACKGROUND_LOCKS, changes: [STORE_DIR], convert: convertBackgroundLocks },
 ]);
 
 /**

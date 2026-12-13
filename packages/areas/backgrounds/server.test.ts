@@ -1,6 +1,6 @@
 import type { BackgroundsView, ChatBackgroundsView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
-import { backgroundsArea, bestTitle, refOfCss } from './server.ts';
+import { backgroundsArea, bestTitle } from './server.ts';
 import type { ImageThumbnails, Ports, StoredOptions, SystemFile } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
@@ -25,7 +25,6 @@ function world(
         })),
         folders: [] as { id: string; name: string; cover: string | null }[],
         options: { ...options },
-        devices: {} as Record<string, StoredOptions>,
         chat,
         deletedImages: [] as string[],
     };
@@ -63,42 +62,44 @@ function world(
         },
         chat: {
             read: async () => state.chat,
-            write: async (_c, change) => {
+            write: async (_c, { list }) => {
                 if (!state.chat) throw new Error('no chat');
-                state.chat = {
-                    ...state.chat,
-                    ...change,
-                    locked: change.locked === undefined ? state.chat.locked : change.locked,
-                };
+                state.chat = { ...state.chat, list };
             },
             saveImage: async (_c, upload) => `user/images/Cara/${upload.name}`,
             deleteImage: async (_c, path) => void state.deletedImages.push(path),
             images: async (_c, paths) => Object.fromEntries(paths.flatMap((p) => (images[p] ? [[p, images[p]]] : []))),
         },
+        // A cascade of the chat's statement of the name over the user's statements.
         options: {
-            read: async (c) => ({ ...state.options, ...(c.device === null ? {} : state.devices[c.device]) }),
-            write: async (c, change) => {
-                if (c.device === null) state.options = { ...state.options, ...change };
-                else state.devices[c.device] = { ...state.devices[c.device], ...change };
+            read: async (_c, at) => {
+                const locked = state.chat?.locked ?? null;
+                return at === 'beneathChat' || locked === null
+                    ? { ...state.options }
+                    : { ...state.options, name: locked };
             },
-            replaceName: async (_u, from, to) => {
-                for (const stated of [state.options, ...Object.values(state.devices)])
-                    if (stated.name === from) stated.name = to;
+            write: async (_c, change, at) => {
+                for (const [field, value] of Object.entries(change)) {
+                    const atChat =
+                        at === 'chat' ||
+                        (at === undefined && field === 'name' && (state.chat?.locked ?? null) !== null);
+                    if (atChat) {
+                        if (!state.chat) throw new Error('no chat');
+                        state.chat = { ...state.chat, locked: typeof value === 'string' ? value : null };
+                    } else if (value === undefined) delete (state.options as Record<string, unknown>)[field];
+                    else state.options = { ...state.options, [field]: value };
+                }
             },
         },
     };
     const area = backgroundsArea(ports);
     const context: ActionContext = { user, session: 's', device: null, chat: { tree: '1' }, upload: null };
-    const on = (device: string | null) => {
-        const at = { ...context, device };
-        const read = () => area.views['backgrounds']!(at) as Promise<BackgroundsView>;
-        const readChat = () => area.views['backgrounds.chat']!(at) as Promise<ChatBackgroundsView>;
-        const view = async () => ({ ...(await read()), ...(await readChat()) });
-        const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
-            area.actions[type]!({ ...at, upload }, payload);
-        return { view, act };
-    };
-    return { state, on, ...on(null) };
+    const read = () => area.views['backgrounds']!(context) as Promise<BackgroundsView>;
+    const readChat = () => area.views['backgrounds.chat']!(context) as Promise<ChatBackgroundsView>;
+    const view = async () => ({ ...(await read()), ...(await readChat()) });
+    const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
+        area.actions[type]!({ ...context, upload }, payload);
+    return { state, view, act };
 }
 
 test("sets a picked system background as the user's", async () => {
@@ -112,38 +113,14 @@ test("sets a picked system background as the user's", async () => {
     expect(w.state.options).toEqual({ name: 'b.png' });
 });
 
-test("states a pick for the tab's device, leaving other devices on the account's", async () => {
-    const w = world([{ file: 'a.png' }, { file: 'b.png' }, { file: 'c.png' }], { name: 'a.png', fitting: 'cover' });
-    await w.on('phone').act('backgrounds.select', { file: 'b.png', chat: false, forUser: false });
-    await w.on('phone').act('backgrounds.options', { tileSize: 200 });
-    expect((await w.on('phone').view()).selected.file).toBe('b.png');
-    expect((await w.on('phone').view()).options).toMatchObject({ fitting: 'cover', tileSize: 200 });
-    expect((await w.on('desktop').view()).selected.file).toBe('a.png');
-    expect((await w.on('desktop').view()).options.tileSize).toBeNull();
-});
-
-test('renames and replaces a deleted background wherever a device names it', async () => {
-    const w = world([{ file: 'a.png' }, { file: 'b.png' }, { file: 'c.png' }], { name: 'a.png' });
-    await w.on('phone').act('backgrounds.select', { file: 'b.png', chat: false, forUser: false });
-    await w.on('desktop').act('backgrounds.rename', { file: 'b.png', name: 'forest' });
-    expect((await w.on('phone').view()).selected.file).toBe('forest.png');
-    await w.on('desktop').act('backgrounds.delete', { file: 'a.png', chat: false, deleteFile: false });
-    expect((await w.on('desktop').view()).selected.file).toBe('c.png');
-    expect((await w.on('phone').view()).selected.file).toBe('forest.png');
-});
-
-test('changes the chat lock when locked unless forUser is set', async () => {
-    const w = world(
-        [{ file: 'a.png' }, { file: 'b.png' }],
-        { name: 'a.png' },
-        { list: [], locked: 'url("backgrounds/a.png")' },
-    );
+test('picks where the value comes from, and beneath the lock with forUser', async () => {
+    const w = world([{ file: 'a.png' }, { file: 'b.png' }], { name: 'a.png' }, { list: [], locked: 'a.png' });
     await w.act('backgrounds.select', { file: 'b.png', chat: false, forUser: false });
-    expect(w.state.chat?.locked).toBe('url("backgrounds/b.png")');
+    expect(w.state.chat?.locked).toBe('b.png');
     expect(w.state.options.name).toBe('a.png');
     await w.act('backgrounds.select', { file: 'a.png', chat: false, forUser: true });
     expect((await w.view()).background.url).toBe('backgrounds/b.png');
-    expect(w.state.options.name).toBe('a.png');
+    expect((await w.view()).selected.file).toBe('a.png');
 });
 
 test("locks a chat's own background over the user's", async () => {
@@ -195,7 +172,7 @@ test("selects the next background after deleting the user's", async () => {
 
 test('removes and unlocks a deleted chat background', async () => {
     const path = 'user/images/Cara/x.png';
-    const w = world([{ file: 'a.png' }], {}, { list: [path], locked: `url("${path}")` });
+    const w = world([{ file: 'a.png' }], {}, { list: [path], locked: path });
     await w.act('backgrounds.delete', { file: path, chat: true, deleteFile: true });
     expect(w.state.chat).toEqual({ list: [], locked: null });
     expect(w.state.deletedImages).toEqual([path]);
@@ -213,7 +190,7 @@ test('keeps the extension on rename and rejects a taken name', async () => {
 test('adds and locks a generated image in the chat', async () => {
     const w = world([{ file: 'a.png' }]);
     await w.act('backgrounds.addToChat', { file: 'user/images/Cara/gen.png' });
-    expect(w.state.chat).toEqual({ list: ['user/images/Cara/gen.png'], locked: 'url("user/images/Cara/gen.png")' });
+    expect(w.state.chat).toEqual({ list: ['user/images/Cara/gen.png'], locked: 'user/images/Cara/gen.png' });
 });
 
 test('sorts by title or age in either direction', async () => {
@@ -295,13 +272,6 @@ test("uses the cover file's thumbnail for a folder, else its first member's", as
     expect((await w.view()).folders[0]?.cover).toBe('/thumbnail/b.f200.webp');
 });
 
-test("parses upstream's stored CSS urls", () => {
-    expect(refOfCss('url("backgrounds/a%20b.png")')).toEqual({ file: 'a b.png', chat: false });
-    expect(refOfCss("url('user/images/C/x%20y.png')")).toEqual({ file: 'user/images/C/x y.png', chat: true });
-    expect(refOfCss(null)).toBeNull();
-    expect(refOfCss('none')).toBeNull();
-});
-
 test('picks the longest title an LLM reply names', () => {
     const files = ['forest.png', 'forest at night.jpg', 'tavern.png'];
     expect(bestTitle(files, 'The scene moves to the Forest at night.')).toBe('forest at night.jpg');
@@ -329,7 +299,7 @@ test('fetches only the chat view on a chat change', async () => {
             deleteImage: async () => {},
             images: async () => ({}),
         },
-        options: { read: async () => ({}), write: async () => {}, replaceName: async () => {} },
+        options: { read: async () => ({}), write: async () => {} },
     });
     await area.views['backgrounds.chat']!({ user, session: 's', device: null, chat: { tree: '1' } });
     expect(listed.count).toBe(0);
@@ -352,13 +322,9 @@ test('locks a model-picked background when the chat is locked', async () => {
     const w = world(
         [{ file: 'forest.png' }, { file: 'tavern.png' }],
         { name: 'tavern.png' },
-        { list: [], locked: 'url("backgrounds/tavern.png")' },
+        { list: [], locked: 'tavern.png' },
     );
     await w.act('backgrounds.pickByTitle', { reply: 'the forest' });
-    expect(w.state.chat?.locked).toBe('url("backgrounds/forest.png")');
+    expect(w.state.chat?.locked).toBe('forest.png');
     expect(w.state.options.name).toBe('tavern.png');
-});
-
-test('reads a stored lock with a broken escape', async () => {
-    expect(refOfCss('url("backgrounds/100%.png")')).toEqual({ file: '100%.png', chat: false });
 });

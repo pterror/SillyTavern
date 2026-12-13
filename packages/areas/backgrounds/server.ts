@@ -40,54 +40,49 @@ export type Ports = {
         setFolders(user: User, file: string, ids: string[]): Promise<void>;
     };
     chat: {
+        // The chat's own backgrounds, and the background its chat statement names (its lock).
         read(context: ViewContext): Promise<{ list: string[]; locked: string | null } | null>;
-        write(context: ViewContext, change: { list?: string[]; locked?: string | null }): Promise<void>;
+        write(context: ViewContext, change: { list: string[] }): Promise<void>;
         saveImage(context: ViewContext, upload: Upload): Promise<string>;
         deleteImage(context: ViewContext, path: string): Promise<void>;
         images(context: ViewContext, paths: string[]): Promise<Record<string, ImageThumbnails>>;
     };
-    // The options as the tab resolves them; a write states the fields given for the tab's device.
+    // The `background.<field>` settings as the tab resolves them; `beneathChat` sets its chat's statements aside.
     options: {
-        read(context: ViewContext): Promise<StoredOptions>;
-        write(context: ViewContext, change: StoredOptions): Promise<void>;
-        // Every statement naming `from` as the background names `to`, whichever device made it.
-        replaceName(user: User, from: string, to: string): Promise<void>;
+        read(context: ViewContext, at?: StatedAt): Promise<StoredOptions>;
+        // States each field given where the settings cascade edits it: at the place its value comes from, with
+        // `beneathChat` from the places besides the chat's, or at the tab's chat. An undefined field is taken back.
+        write(context: ViewContext, change: OptionsChange, at?: StatedAt): Promise<void>;
     };
 };
+
+// Each held as the setting `background.<field>`.
+export const OPTION_FIELDS = [
+    'name',
+    'fitting',
+    'animatedThumbnails',
+    'sortOrder',
+    'tileSize',
+] as const satisfies readonly (keyof StoredOptions)[];
+
+export type OptionsChange = { [K in keyof StoredOptions]?: StoredOptions[K] | undefined };
+
+export type StatedAt = 'chat' | 'beneathChat';
 
 const DEFAULT_FILE = '__transparent.png';
 
 const fileOrDefault = (name: string | undefined) => (name === undefined || name === '' ? DEFAULT_FILE : name);
 
-const isLocked = (chat: { locked: string | null } | null) =>
-    chat !== null && chat.locked !== null && chat.locked !== '';
+// A background setting names a file of the backgrounds folder, whose name holds no `/`, or another image by its path.
+export const refOfName = (name: string): Ref => ({ file: name, chat: name.includes('/') });
 
 const systemUrl = (file: string) => `backgrounds/${encodeURIComponent(file)}`;
 const chatUrl = (path: string) => encodeURI(path);
-const css = (url: string) => `url("${url}")`;
 const titleOf = (file: string) => {
     const name = file.split('/').pop() ?? file;
     const dot = name.lastIndexOf('.');
     return dot > 0 ? name.slice(0, dot) : name;
 };
-
-const decoded = (text: string, decode: (text: string) => string) => {
-    try {
-        return decode(text);
-    } catch {
-        return text;
-    }
-};
-
-export function refOfCss(value: string | null | undefined): Ref | null {
-    const url = /^url\(["']?(.*?)["']?\)$/.exec(value ?? '')?.[1];
-    if (url === undefined || url === '') return null;
-    const system = /^\/?backgrounds\/(.+)$/.exec(url)?.[1];
-    if (system !== undefined) return { file: decoded(system, decodeURIComponent), chat: false };
-    return { file: decoded(url, decodeURI), chat: true };
-}
-
-const cssOfRef = (ref: Ref) => css(ref.chat ? chatUrl(ref.file) : systemUrl(ref.file));
 
 function sortBy<T>(items: T[], order: SortOrder, title: (item: T) => string, age: (item: T, index: number) => number) {
     const rows = items.map((item, index) => ({ item, title: title(item), age: age(item, index) }));
@@ -123,10 +118,11 @@ function optionsOf(stored: StoredOptions): BackgroundsView['options'] {
 
 export function backgroundsArea(ports: Ports) {
     const read = async (context: ViewContext): Promise<BackgroundsView> => {
-        const [files, folders, stored] = await Promise.all([
+        const [files, folders, stored, own] = await Promise.all([
             ports.files.list(context.user),
             ports.files.folders(context.user),
             ports.options.read(context),
+            ports.options.read(context, 'beneathChat'),
         ]);
         const options = optionsOf(stored);
         const thumbnailOf = (f: SystemFile) =>
@@ -155,7 +151,7 @@ export function backgroundsArea(ports: Ports) {
                     files.find((x) => x.folders.includes(f.id));
                 return { id: f.id, name: f.name, cover: cover ? (cover.thumbnail ?? systemUrl(cover.file)) : null };
             }),
-            selected: { file: fileOrDefault(stored.name), chat: false },
+            selected: refOfName(fileOrDefault(own.name)),
             options,
         };
     };
@@ -170,8 +166,8 @@ export function backgroundsArea(ports: Ports) {
             const thumbnail = !animatedThumbnails && still !== null ? still : image?.thumbnail;
             return thumbnail ?? chatUrl(path);
         };
-        const locked = chat ? refOfCss(chat.locked) : null;
-        const background = locked ?? { file: fileOrDefault(stored.name), chat: false };
+        const locked = chat?.locked != null ? refOfName(chat.locked) : null;
+        const background = refOfName(fileOrDefault(stored.name));
         return {
             chat: chat
                 ? {
@@ -200,15 +196,17 @@ export function backgroundsArea(ports: Ports) {
     const changed: ActionResult = { changed: [VIEW, CHAT_VIEW] };
     const noChat: ActionResult = { rejected: 'Open a chat first.' };
 
-    const setUsers = (context: ViewContext, file: string) => ports.options.write(context, { name: file });
+    const pick = (context: ViewContext, file: string, at?: StatedAt) =>
+        ports.options.write(context, { name: file }, at);
 
     const lock = async (context: ActionContext, ref: Ref | null) => {
         const chat = await ports.chat.read(context);
         if (!chat) return noChat;
-        const target = ref ?? { file: fileOrDefault((await ports.options.read(context)).name), chat: false };
-        await ports.chat.write(context, { locked: cssOfRef(target) });
+        const file = ref?.file ?? fileOrDefault((await ports.options.read(context, 'beneathChat')).name);
+        await pick(context, file, 'chat');
         return changed;
     };
+    const unlock = (context: ViewContext) => ports.options.write(context, { name: undefined }, 'chat');
 
     return defineArea({
         schemas: actions,
@@ -216,15 +214,14 @@ export function backgroundsArea(ports: Ports) {
         followChat: [CHAT_VIEW],
         actions: {
             'backgrounds.select': async (context, { file, chat: isChat, forUser }) => {
-                const chat = await ports.chat.read(context);
-                if (isChat || (isLocked(chat) && !forUser)) return lock(context, { file, chat: isChat });
-                await setUsers(context, file);
+                if (isChat) return lock(context, { file, chat: true });
+                await pick(context, file, forUser ? 'beneathChat' : undefined);
                 return changed;
             },
             'backgrounds.lock': async (context, { background }) => lock(context, background),
             'backgrounds.unlock': async (context) => {
                 if (!(await ports.chat.read(context))) return noChat;
-                await ports.chat.write(context, { locked: null });
+                await unlock(context);
                 return changed;
             },
             'backgrounds.upload': async (context, { chat: toChat }) => {
@@ -232,7 +229,7 @@ export function backgroundsArea(ports: Ports) {
                 if (!context.upload.type.startsWith('image/')) return { rejected: 'Backgrounds must be images.' };
                 if (!toChat) {
                     const file = await ports.files.save(context.user, context.upload);
-                    await setUsers(context, file);
+                    await pick(context, file, 'beneathChat');
                     return changed;
                 }
                 const chat = await ports.chat.read(context);
@@ -247,31 +244,29 @@ export function backgroundsArea(ports: Ports) {
                 if (to === file) return changed;
                 if (!(await ports.files.rename(context.user, file, to)))
                     return { rejected: `Can’t rename to “${to}”: the name is taken or the file is missing.` };
-                await ports.options.replaceName(context.user, file, to);
-                const chat = await ports.chat.read(context);
-                const locked = refOfCss(chat?.locked);
-                if (locked && !locked.chat && locked.file === file)
-                    await ports.chat.write(context, { locked: cssOfRef({ file: to, chat: false }) });
+                if ((await ports.options.read(context, 'beneathChat')).name === file)
+                    await pick(context, to, 'beneathChat');
+                if ((await ports.chat.read(context))?.locked === file) await pick(context, to, 'chat');
                 return changed;
             },
             'backgrounds.delete': async (context, { file, chat: isChat, deleteFile }) => {
                 const chat = await ports.chat.read(context);
-                const locked = refOfCss(chat?.locked);
-                const wasLocked = locked !== null && locked.file === file && locked.chat === isChat;
+                const wasLocked = chat?.locked === file;
                 if (isChat) {
                     if (!chat) return noChat;
-                    await ports.chat.write(context, {
-                        list: chat.list.filter((path) => path !== file),
-                        ...(wasLocked ? { locked: null } : {}),
-                    });
+                    await ports.chat.write(context, { list: chat.list.filter((path) => path !== file) });
+                    if (wasLocked) await unlock(context);
                     if (deleteFile) await ports.chat.deleteImage(context, file);
                     return changed;
                 }
-                const before = (await read(context)).system.map((b) => b.file);
+                const view = await read(context);
+                const before = view.system.map((b) => b.file);
                 await ports.files.remove(context.user, file);
-                if (wasLocked) await ports.chat.write(context, { locked: null });
-                const at = before.indexOf(file);
-                await ports.options.replaceName(context.user, file, before[at + 1] ?? before[at - 1] ?? DEFAULT_FILE);
+                if (wasLocked) await unlock(context);
+                if (view.selected.file === file) {
+                    const at = before.indexOf(file);
+                    await pick(context, before[at + 1] ?? before[at - 1] ?? DEFAULT_FILE, 'beneathChat');
+                }
                 return changed;
             },
             'backgrounds.copyToSystem': async (context, { file, name }) => {
@@ -285,10 +280,8 @@ export function backgroundsArea(ports: Ports) {
             'backgrounds.addToChat': async (context, { file }) => {
                 const chat = await ports.chat.read(context);
                 if (!chat) return noChat;
-                await ports.chat.write(context, {
-                    list: chat.list.includes(file) ? chat.list : [...chat.list, file],
-                    locked: cssOfRef({ file, chat: true }),
-                });
+                if (!chat.list.includes(file)) await ports.chat.write(context, { list: [...chat.list, file] });
+                await pick(context, file, 'chat');
                 return changed;
             },
             'backgrounds.pickByTitle': async (context, { reply }) => {
@@ -298,8 +291,7 @@ export function backgroundsArea(ports: Ports) {
                     reply,
                 );
                 if (match === null) return { rejected: 'No matching background.' };
-                if (isLocked(await ports.chat.read(context))) return lock(context, { file: match, chat: false });
-                await setUsers(context, match);
+                await pick(context, match);
                 return changed;
             },
             'backgrounds.options': async (context, change) => {

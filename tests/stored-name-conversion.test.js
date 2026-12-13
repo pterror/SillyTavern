@@ -167,6 +167,38 @@ test('renames a world\'s name suggestion and its saved views\' row fields', asyn
     expect([userViews.changed.prompt.fields, userViews.own[0].fields]).toEqual([renamed, renamed]);
 });
 
+test('makes each chat\'s locked background the chat\'s statement of the background', async () => {
+    const fixture = await import('./converted-user.fixture.js');
+    /** @type {string[]} */
+    let nodes = [];
+    /** @type {bigint} */
+    let tree = 0n;
+    const user = await oldUser(async (lib, { store, directories }) => {
+        const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Nia', data: { name: 'Nia', description: '', first_mes: '', extensions: {} } });
+        await lib.writeCard(directories, 'nia.png', card);
+        nodes = await fixture.seedMessages(store, { avatar: 'nia.png' }, null, [
+            { name: 'You', is_user: true, mes: 'Where are we?', extra: {} },
+            { name: 'Nia', is_user: false, mes: 'A tavern.', extra: {} },
+        ]);
+        tree = await fixture.treeOf(store, { avatar: 'nia.png' });
+        const actor = { user: 'u', session: null };
+        await store.chats.mergeMetadata({ tree, at: null, set: { custom_background: 'url("backgrounds/forest.png")' }, unset: [], actor });
+        await store.chats.mergeMetadata({ tree, at: nodes[1], set: { custom_background: 'url("backgrounds/old%20tavern.png")' }, unset: [], actor });
+    });
+
+    expect((await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).counts).toMatchObject({ backgroundLocks: 2 });
+
+    const { chats } = await stores.userStore(user.directories, 'u');
+    const settings = async (/** @type {string | null} */ at) => {
+        const [message] = at === null ? [null] : await chats.messageIds([at]);
+        const state = await chats.store.chatQuery('state', { tree, ...(message === null ? {} : { at: message }) });
+        return Object.fromEntries(state.map((/** @type {{ field: string, json: string }} */ e) => [e.field, JSON.parse(e.json)]));
+    };
+    expect(await settings(null)).toEqual({ 'setting:background.name': 'forest.png' });
+    expect(await settings(nodes[0])).toEqual({ 'setting:background.name': 'forest.png' });
+    expect(await settings(nodes[1])).toEqual({ 'setting:background.name': 'old tavern.png' });
+});
+
 test('renames the reasons in each message\'s activation record', async () => {
     const fixture = await import('./converted-user.fixture.js');
     const ref = { book: '1', entry: '2' };

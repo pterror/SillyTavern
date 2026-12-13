@@ -5,7 +5,7 @@ import sanitize from 'sanitize-filename';
 import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
-import { backgroundsArea } from '@st/backgrounds/server';
+import { OPTION_FIELDS, backgroundsArea } from '@st/backgrounds/server';
 import { settingsArea } from '@st/settings/server';
 import { presetsArea } from '@st/presets/server';
 import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
@@ -50,9 +50,7 @@ import { backgroundOf, changeBackgroundFolders, imageThumbnails, imagesOf, remov
 import { settingsDocumentOf } from './settings-documents.js';
 import { modelListOf, rememberModelList } from './model-lists.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
-import { writeNamedSettings, readAllSettings } from './settings-store.js';
-import { listDevices } from './settings-places.js';
-import { BACKGROUND_FIELDS, BACKGROUND_ORDER } from './settings-schemas.js';
+import { readAllSettings } from './settings-store.js';
 import { readCardGreetings } from './first-message-state.js';
 import { changeGreetings } from './endpoints/characters.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
@@ -72,7 +70,6 @@ import { messageScopeOf } from './message-scope.js';
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'apng', 'bmp', 'avif']);
 
 const LIST_KEY = 'chat_backgrounds';
-const LOCK_KEY = 'custom_background';
 
 /**
  * @param {User} user
@@ -199,20 +196,13 @@ const backgroundPorts = {
             const there = await chat.store.chats.stateAt({ tree: chat.tree, at: chat.at, session: context.session });
             const state = there && 'state' in there ? there.state : {};
             const list = Array.isArray(state[LIST_KEY]) ? state[LIST_KEY].filter(x => typeof x === 'string') : [];
-            const locked = typeof state[LOCK_KEY] === 'string' && state[LOCK_KEY] ? state[LOCK_KEY] : null;
-            return { list, locked };
+            const stated = (await backgroundPlaces(context))?.places.find(place => place.level === 'chat')?.overrides?.[backgroundSetting('name')];
+            return { list, locked: typeof stated === 'string' && stated !== '' ? stated : null };
         },
-        async write(context, change) {
+        async write(context, { list }) {
             const chat = await openChat(context);
             if (!chat) throw new Error('No chat is open');
-            /** @type {Record<string, unknown>} */
-            const set = {};
-            /** @type {string[]} */
-            const unset = [];
-            if (change.list !== undefined) set[LIST_KEY] = change.list;
-            if (change.locked === null) unset.push(LOCK_KEY);
-            else if (change.locked !== undefined) set[LOCK_KEY] = change.locked;
-            const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at: chat.at, set, unset, actor: chat.actor });
+            const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at: chat.at, set: { [LIST_KEY]: list }, unset: [], actor: chat.actor });
             if (!merged.ok) throw new Error(`The chat's state wasn't written: ${merged.reason}`);
         },
         async saveImage(context, upload) {
@@ -254,49 +244,53 @@ const backgroundPorts = {
         },
     },
     options: {
-        async read({ user, session, device }) {
-            const document = settingsDocumentOf(user.directories);
-            if (!document) return storedBackground(user);
-            const resolved = document.resolve(await document.placesOf({ session, device }), BACKGROUND_FIELDS.map(backgroundSetting));
-            return Object.fromEntries(BACKGROUND_FIELDS.flatMap(field => {
+        async read(context, at) {
+            const tab = await backgroundPlaces(context);
+            if (!tab) return storedBackground(context.user);
+            const places = at === 'beneathChat' ? tab.places.filter(place => place.level !== 'chat') : tab.places;
+            const resolved = tab.document.resolve(places, OPTION_FIELDS.map(backgroundSetting));
+            return Object.fromEntries(OPTION_FIELDS.flatMap(field => {
                 const value = resolved[backgroundSetting(field)]?.value;
                 return value === undefined ? [] : [[field, value]];
             }));
         },
-        async write({ user, session, device }, change) {
-            const document = settingsDocumentOf(user.directories);
-            if (!document) {
-                await writeNamedSettings(directoriesOf(user), { background: { ...storedBackground(user), ...change } });
-                return;
-            }
-            const places = await document.placesOf({ session, device });
-            const level = device ? BACKGROUND_ORDER[0] : 'user';
-            for (const [field, value] of Object.entries(change)) {
-                await document.state(places, backgroundSetting(field), value, { level, session, device, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
-            }
-        },
-        async replaceName(user, from, to) {
-            const document = settingsDocumentOf(user.directories);
-            if (!document) {
-                const stored = storedBackground(user);
-                if (stored.name === from) await writeNamedSettings(directoriesOf(user), { background: { ...stored, name: to } });
-                return;
-            }
-            const setting = backgroundSetting('name');
-            const devices = (await listDevices(await libOf(user))).filter(device => device.deleted === null);
-            const devicePlaces = await Promise.all(devices.map(async ({ id }) => (await document.placesOf({ device: id })).find(place => place.level === 'device')));
-            const atUser = document.resolve([], [setting])[setting];
-            const naming = [
-                ...devicePlaces.filter(place => place !== undefined && place.overrides?.[setting] === from),
-                ...(atUser?.level === 'user' && atUser.value === from ? [{ level: 'user' }] : []),
-            ];
-            for (const place of naming) await document.statePlace(place, { set: { [setting]: to } }, { actor: { user: user.handle, session: null } });
+        async write(context, change, at) {
+            const tab = await backgroundPlaces(context);
+            if (!tab) throw new Error(`The settings of ${context.user.handle} aren't open`);
+            if (at === 'chat' && !tab.line) throw new Error('No chat is open');
+            const places = at === 'beneathChat' ? tab.places.filter(place => place.level !== 'chat') : tab.places;
+            const where = {
+                ...(at === 'chat' ? { level: 'chat' } : {}),
+                line: at === 'beneathChat' ? null : tab.line,
+                session: context.session,
+                device: context.device,
+                avatar: tab.avatar,
+                groupId: tab.groupId,
+                actor: { user: context.user.handle, session: context.session },
+            };
+            for (const [field, value] of Object.entries(change)) await tab.document.state(places, backgroundSetting(field), value, where);
         },
     },
 };
 
 /** @param {string} field */
 const backgroundSetting = field => `background.${field}`;
+
+/**
+ * The settings document of the tab's user and the places the tab reads settings from: its own, its chat's at the
+ * message it is at, the chat's character or group, the chat's world, its device. Null while the settings aren't open.
+ * @param {ViewContext} context
+ */
+async function backgroundPlaces(context) {
+    const document = settingsDocumentOf(context.user.directories);
+    if (!document) return null;
+    const chat = await openChat(context);
+    const owner = chat ? (await chat.store.lib.store.libraryKeys([chat.tree]))[0] : null;
+    const avatar = owner && owner.type !== TYPE.group ? owner.key : null;
+    const groupId = owner && owner.type === TYPE.group ? owner.key : null;
+    const places = await document.placesOf({ session: context.session, device: context.device, avatar, groupId, ...(chat ? { tree: String(chat.tree), nodeId: chat.at } : {}) });
+    return { document, places, avatar, groupId, line: chat ? { tree: chat.tree, at: chat.at } : null };
+}
 
 /**
  * The backgrounds' settings of an account whose settings aren't open as a document, as it saved them.
