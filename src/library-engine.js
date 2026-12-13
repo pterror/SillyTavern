@@ -140,6 +140,33 @@ const THUMBNAIL_FIELDS = Object.freeze(['member_thumbnails', 'member_thumbnails_
 const COLLAGE_MEMBERS = 4;
 
 /**
+ * The members whose pictures a group's collage shows.
+ * @param {Record<string, any>} group
+ * @returns {string[]}
+ */
+const collageMembers = group => (Array.isArray(group.members) ? group.members.filter(m => typeof m === 'string').slice(0, COLLAGE_MEMBERS) : []);
+
+/**
+ * The keys a group's own image may be stored under: as its URL names it, and decoded.
+ * @param {Record<string, any>} group
+ * @returns {string[]}
+ */
+function groupAvatarKeys(group) {
+    if (typeof group.avatar_url !== 'string' || !group.avatar_url) return [];
+    const key = userImageKey(group.avatar_url);
+    try {
+        return [...new Set([key, decodeURIComponent(key)])];
+    } catch {
+        return [key];
+    }
+}
+
+// The change feed's name for each type it reports; a character's is none.
+const FEED_TYPE = new Map([[TYPE.character, undefined], [TYPE.group, 'group'], [TYPE.persona, 'persona']]);
+
+const FEED_GROUP_PAGE = 500;
+
+/**
  * @param {import('./character-card-storage.js').CardParts} parts
  * @returns {{ values: Map<number | string, { text?: string, json?: string }>, lists: Map<number, string[]> }}
  */
@@ -870,15 +897,12 @@ export class LibraryEngine {
      * @param {Record<string, any>[]} groups
      */
     async withMemberThumbnails(groups) {
-        const listedMembers = (/** @type {Record<string, any>} */ g) => (Array.isArray(g.members) ? g.members.filter(m => typeof m === 'string').slice(0, COLLAGE_MEMBERS) : []);
+        const listedMembers = collageMembers;
         const members = [...new Set(groups.flatMap(listedMembers))];
         const found = members.length ? await this.entities(await this.ids(TYPE.character, members), { fields: [`${EXTENSION_PREFIX}avatar_crop`], lists: [] }) : [];
         const thumbnailsOfMember = new Map(members.map((m, i) => [m, thumbnailsOf(found[i], 'avatar')]));
-        const avatars = groups.map(g => (typeof g.avatar_url === 'string' && g.avatar_url ? userImageKey(g.avatar_url) : null));
-        const decodedAvatars = avatars.map(key => {
-            if (key === null) return null;
-            try { return decodeURIComponent(key); } catch { return key; }
-        });
+        const avatars = groups.map(g => groupAvatarKeys(g)[0] ?? null);
+        const decodedAvatars = groups.map(g => groupAvatarKeys(g).at(-1) ?? null);
         const avatarThumbnails = await imageThumbnails(this, TYPE.userImage, /** @type {string[]} */ ([...avatars, ...decodedAvatars].filter(Boolean)), 'avatar');
         for (const [i, g] of groups.entries()) {
             const decoded = decodedAvatars[i] === null ? undefined : avatarThumbnails.get(decodedAvatars[i]);
@@ -903,23 +927,106 @@ export class LibraryEngine {
      */
     async changes(sinceSeq, limit, { revisions = false } = {}) {
         const page = await this.store.chatQuery('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
-        const live = page.entries.filter((/** @type {any} */ e) => e.deletedEntity === null);
-        const keys = live.length ? await this.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
-        const keyOf = new Map(live.map((/** @type {any} */ e, /** @type {number} */ i) => [e.id, keys[i]]));
-        /** @type {{ id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' }[]} */
-        const changes = [];
-        for (const e of page.entries) {
-            if (e.deletedEntity !== null) {
-                if (e.deletedEntity.kind === TYPE.character) changes.push({ id: e.deletedEntity.key, op: 'delete' });
-                if (e.deletedEntity.kind === TYPE.group) changes.push({ id: e.deletedEntity.key, op: 'delete', type: 'group' });
-                continue;
-            }
-            const k = keyOf.get(e.id);
-            if (k && k.type === TYPE.character) changes.push({ id: k.key, op: 'upsert', fields: null, ...(revisions ? { revision: String(e.pos) } : {}) });
-            if (k && k.type === TYPE.group) changes.push({ id: k.key, op: 'upsert', type: 'group' });
-        }
+        const changes = await this.feedOf(page.entries, { revisions });
         const last = page.entries.length ? Number(page.entries[page.entries.length - 1].pos) : null;
         return { seq: last ?? Math.max(Math.trunc(sinceSeq), Number(page.end)), changes, truncated: false, hasMore: page.more };
+    }
+
+    /**
+     * Whether the feed reports anything changed after `from` up to `to`.
+     * @param {number} from
+     * @param {number} to
+     */
+    async feedChanged(from, to) {
+        let after = BigInt(from);
+        for (;;) {
+            const page = await this.store.chatQuery('entityChanges', { after, limit: 256 });
+            const entries = page.entries.filter((/** @type {any} */ e) => Number(e.pos) <= to);
+            if ((await this.feedOf(entries)).length > 0) return true;
+            if (!page.more || entries.length < page.entries.length || entries.length === 0) return false;
+            after = entries[entries.length - 1].pos;
+        }
+    }
+
+    /**
+     * The feed of changed entities: a record the feed reports counts as changed when it or anything it displays
+     * changed. Each record is reported once, as its last change left it.
+     * @param {{ pos: bigint, id: bigint, deletedEntity: { kind: number, key: string } | null }[]} entries
+     * @param {{ revisions?: boolean }} [options]
+     * @returns {Promise<{ id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' | 'persona', revision?: string }[]>}
+     */
+    async feedOf(entries, { revisions = false } = {}) {
+        const live = entries.filter(e => e.deletedEntity === null);
+        const keys = live.length ? await this.store.libraryKeys(live.map(e => e.id)) : [];
+        const keyOf = new Map(live.map((e, i) => [e.id, keys[i]]));
+        const changed = entries.flatMap(e => {
+            if (e.deletedEntity !== null) return [{ type: e.deletedEntity.kind, key: e.deletedEntity.key, deleted: true, pos: e.pos }];
+            const k = keyOf.get(e.id);
+            return k ? [{ type: k.type, key: k.key, deleted: false, pos: e.pos }] : [];
+        });
+        const displayers = await this.displayersOf(changed);
+        /** @type {Map<string, { id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' | 'persona', revision?: string }>} */
+        const feed = new Map();
+        const put = (/** @type {number} */ type, /** @type {string} */ id, /** @type {boolean} */ deleted, /** @type {bigint | null} */ pos) => {
+            const named = FEED_TYPE.get(type);
+            const change = { id, op: deleted ? /** @type {const} */ ('delete') : /** @type {const} */ ('upsert'), ...(named ? { type: named } : {}) };
+            if (type === TYPE.character && !deleted) Object.assign(change, { fields: null }, revisions && pos !== null ? { revision: String(pos) } : {});
+            const at = `${type}:${id}`;
+            feed.delete(at);
+            feed.set(at, change);
+        };
+        for (const c of changed) {
+            if (FEED_TYPE.has(c.type)) put(c.type, c.key, c.deleted, c.pos);
+            for (const shown of displayers.get(`${c.type}:${c.key}`) ?? []) put(shown.type, shown.key, false, null);
+        }
+        return [...feed.values()];
+    }
+
+    /**
+     * The records that display each of `changed`: the groups whose own image or collage shows it, and the persona its
+     * image is.
+     * @param {{ type: number, key: string }[]} changed
+     * @returns {Promise<Map<string, { type: number, key: string }[]>>} by `type:key` of the changed record
+     */
+    async displayersOf(changed) {
+        /** @type {Map<string, { type: number, key: string }[]>} */
+        const displayers = new Map();
+        const add = (/** @type {number} */ type, /** @type {string} */ key, /** @type {{ type: number, key: string }} */ shown) => {
+            const at = `${type}:${key}`;
+            if (!displayers.has(at)) displayers.set(at, []);
+            displayers.get(at)?.push(shown);
+        };
+        for (const c of changed) if (c.type === TYPE.personaImage) add(c.type, c.key, { type: TYPE.persona, key: c.key });
+        const shownByGroups = new Set(changed.filter(c => c.type === TYPE.character || c.type === TYPE.userImage).map(c => `${c.type}:${c.key}`));
+        if (shownByGroups.size === 0) return displayers;
+        for (const group of await this.allGroups()) {
+            const shows = [...collageMembers(group).map(m => `${TYPE.character}:${m}`), ...groupAvatarKeys(group).map(k => `${TYPE.userImage}:${k}`)];
+            for (const at of new Set(shows)) if (shownByGroups.has(at)) {
+                const [type, ...key] = at.split(':');
+                add(Number(type), key.join(':'), { type: TYPE.group, key: String(group.id) });
+            }
+        }
+        return displayers;
+    }
+
+    /**
+     * Every group's own image and members, members named by their character's avatar.
+     * @returns {Promise<Record<string, any>[]>}
+     */
+    async allGroups() {
+        /** @type {Record<string, any>[]} */
+        const groups = [];
+        /** @type {string | null} */
+        let after = null;
+        for (;;) {
+            const { entities, more } = await this.store.libraryOfType(TYPE.group, after, FEED_GROUP_PAGE);
+            const stored = await this.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id), { fields: [GROUP_FIELD.avatar_url], lists: [GROUP_LIST.members] });
+            for (const e of stored) if (e) groups.push(groupObject(e));
+            if (!more || entities.length === 0) break;
+            after = entities[entities.length - 1].key;
+        }
+        await this.withMembersByAvatar(groups);
+        return groups;
     }
 
     /**

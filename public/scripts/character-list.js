@@ -16,7 +16,7 @@ import { applySavedView, initSavedViews, refreshSavedViewState, restoreCurrentVi
 import { searchReadDivider } from './search-read-progress.js';
 import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
-import { updatePersonaConnectionsAvatarList } from './personas.js';
+import { takePersonaChanges, updatePersonaConnectionsAvatarList } from './personas.js';
 import { Popup } from './popup.js';
 import { setViewState, viewState, viewStorage } from './view-state.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
@@ -1041,7 +1041,7 @@ export function startLibraryChangesAt(seq) {
 
 /**
  * @param {number} sinceSeq
- * @returns {Promise<{seq: number, changes: {id: string, op: 'upsert'|'delete', type?: 'group', revision?: string}[], hasMore: boolean}>}
+ * @returns {Promise<{seq: number, changes: {id: string, op: 'upsert'|'delete', type?: 'group' | 'persona', revision?: string}[], hasMore: boolean}>}
  */
 async function fetchChangesPage(sinceSeq) {
     const changesResponse = await fetch('/api/characters/changes', {
@@ -1070,9 +1070,18 @@ async function syncCached() {
     const groupsUpserted = new Set();
     /** @type {Set<string>} */
     const groupsDeleted = new Set();
+    /** @type {Set<string>} */
+    const personasUpserted = new Set();
+    /** @type {Set<string>} */
+    const personasDeleted = new Set();
     for (;;) {
         const page = await fetchChangesPage(seq);
         for (const { id, op, type, revision } of page.changes) {
+            if (type === 'persona') {
+                (op === 'delete' ? personasUpserted : personasDeleted).delete(id);
+                (op === 'delete' ? personasDeleted : personasUpserted).add(id);
+                continue;
+            }
             const [store, live, gone] = type === 'group' ? [groupsStore, groupsUpserted, groupsDeleted] : [charactersStore, upserted, deleted];
             if (!store.has(id)) continue;
             if (type !== 'group' && op === 'upsert' && revision && charactersStore.get(id)?.card_revision === revision) {
@@ -1086,6 +1095,7 @@ async function syncCached() {
         if (!page.hasMore) break;
     }
     await applyCachedGroupChanges(groupsUpserted, groupsDeleted);
+    await takePersonaChanges(personasUpserted, personasDeleted);
     if (upserted.size > 0) {
         const full = await characterRepository.readFull([...upserted]);
         for (const avatar of upserted) {

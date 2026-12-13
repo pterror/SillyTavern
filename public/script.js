@@ -1185,6 +1185,15 @@ export function settingsHashesStored(hashes, paths) {
 }
 
 /**
+ * Whether the page holds changes at any of these settings paths that it hasn't sent.
+ * @param {string[]} paths
+ */
+export function settingsPending(paths) {
+    if (_settingsSaveWindow.full) return true;
+    return [...pendingSettingsKeys].some(key => paths.some(path => key === path || key.startsWith(`${path}.`) || path.startsWith(`${key}.`)));
+}
+
+/**
  * @param {Record<string, number> | undefined} keyHashes
  * @param {string[] | null} tops
  * @returns {boolean}

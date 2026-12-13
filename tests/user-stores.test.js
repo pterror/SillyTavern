@@ -131,7 +131,7 @@ describe('user stores', () => {
         await s.lib.setFav(0, 'Bob.png', false);
         await s.lib.deleteEntity(0, 'Cara.png');
         const after = await s.lib.changes(all.seq, 1000);
-        expect(after.changes).toEqual([{ id: 'Bob.png', op: 'upsert', fields: null }, { id: 'Cara.png', op: 'delete' }]);
+        expect(after.changes).toEqual([{ id: 'Bob.png', op: 'upsert', fields: null }, { id: '1700000000001', op: 'upsert', type: 'group' }, { id: 'Cara.png', op: 'delete' }]);
         expect(after.seq).toBeGreaterThan(all.seq);
         expect((await s.lib.changes(after.seq, 1000)).changes).toEqual([]);
         await s.lib.setLocalImportMtime('/in/a.png', 5.5, 'Alice.png');

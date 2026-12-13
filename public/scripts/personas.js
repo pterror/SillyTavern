@@ -11,6 +11,9 @@ import {
     saveMetadata,
     saveSettingsDebounced,
     setUserName,
+    settingsHashesStored,
+    settingsPending,
+    settingsTaken,
     updateMessage,
     chatOpEditMany,
 } from '../script.js';
@@ -445,6 +448,37 @@ async function uploadUserAvatar(url, name) {
     const resolvedName = data?.path || name;
     await getUserAvatars(true, resolvedName);
     return resolvedName;
+}
+
+const PERSONA_SETTINGS_PATHS = ['power_user.persona_data', 'power_user.personas', 'power_user.persona_descriptions'];
+
+/**
+ * Takes personas another tab or this one changed, as the library's change feed reported them: their records, unless
+ * the page holds persona changes of its own it hasn't saved (whose save then meets the change), and their images.
+ * @param {Set<string>} upserted
+ * @param {Set<string>} deleted
+ */
+export async function takePersonaChanges(upserted, deleted) {
+    if (upserted.size === 0 && deleted.size === 0) return;
+    if (!settingsPending(PERSONA_SETTINGS_PATHS)) {
+        const response = await fetch('/api/avatars/personas', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ avatars: [...upserted, ...deleted] }),
+        });
+        if (!response.ok) throw new Error(`Failed to read personas: ${response.statusText}`);
+        const { records, settingsHashes } = await response.json();
+        for (const [avatar, record] of Object.entries(records ?? {})) {
+            if (record === null) personaStore.remove(avatar);
+            else if (personaStore.has(avatar)) personaStore.update(avatar, record);
+            else personaStore.create(avatar, record);
+        }
+        settingsTaken(PERSONA_SETTINGS_PATHS);
+        settingsHashesStored(settingsHashes ?? {}, PERSONA_SETTINGS_PATHS);
+    }
+    await getUserAvatars(true, user_avatar);
+    setPersonaDescription();
+    updatePersonaUIStates();
 }
 
 /**

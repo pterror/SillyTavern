@@ -34,6 +34,8 @@ beforeAll(async () => {
         next();
     });
     app.use('/api/characters', router);
+    app.use('/api/images', (await import('../src/endpoints/images.js')).router);
+    app.use('/api/avatars', (await import('../src/endpoints/avatars.js')).router);
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -228,5 +230,67 @@ describe('POST /api/characters/changes', () => {
 
         const body = await (await postJson('/api/characters/changes', { sinceSeq: afterCreate.seq })).json();
         expect(body.changes).toEqual([{ id: '100', op: 'upsert', type: 'group' }, { id: '200', op: 'delete', type: 'group' }]);
+    });
+});
+
+describe('records that display a changed record', () => {
+    /** @type {Buffer} */
+    let png;
+
+    beforeAll(async () => {
+        const { Jimp } = await import('../src/jimp.js');
+        png = Buffer.from(await new Jimp({ width: 40, height: 60, color: 0x336699ff }).getBuffer('image/png'));
+    });
+
+    const end = async () => (await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json()).seq;
+    const since = async (/** @type {number} */ seq) => (await (await postJson('/api/characters/changes', { sinceSeq: seq })).json()).changes;
+
+    test('reports a group when the crop of its own image changes', async () => {
+        const saved = await (await postJson('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: '100', filename: 'avatar' })).json();
+        await user.store.lib.writeGroup({ id: '100', name: 'Party', members: [], avatar_url: saved.path });
+        await user.store.lib.writeGroup({ id: '200', name: 'Other', members: [] });
+        const seq = await end();
+        expect((await postJson('/api/images/crop', { path: saved.path, crop: { x: 0, y: 0, width: 20, height: 30 } })).status).toBe(200);
+        expect(await since(seq)).toEqual([{ id: '100', op: 'upsert', type: 'group' }]);
+    });
+
+    test('reports the groups whose collage shows a character whose crop changes', async () => {
+        fs.writeFileSync(path.join(directories.characters, 'Alice.png'), cardParser.write(png, JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } })));
+        await seedCharacter('Alice.png');
+        for (const avatar of ['B.png', 'C.png', 'D.png', 'E.png']) await seedCharacter(avatar);
+        await user.store.lib.writeGroup({ id: '100', name: 'Shown', members: ['Alice.png', 'B.png'] });
+        await user.store.lib.writeGroup({ id: '200', name: 'Past the collage', members: ['B.png', 'C.png', 'D.png', 'E.png', 'Alice.png'] });
+        await user.store.lib.writeGroup({ id: '300', name: 'Without', members: ['B.png'] });
+        const seq = await end();
+        expect((await postJson('/api/characters/crop', { avatar_url: 'Alice.png', crop: { x: 0, y: 0, width: 20, height: 30 } })).status).toBe(200);
+        expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
+    });
+
+    test('reports a persona when its record or its image changes', async () => {
+        const { writePersonaImage } = await import('../src/image-entities.js');
+        fs.writeFileSync(path.join(directories.avatars, 'face.png'), png);
+        await writePersonaImage(user.store.lib, 'face.png', png);
+        const id = user.store.lib.nextId++;
+        await user.store.lib.store.commit([{ kind: 'entityCreate', entity: id, type: TYPE.persona, key: 'face.png', added: Date.now() }, { kind: 'textValue', entity: id, field: 'name', text: 'Face' }]);
+        let seq = await end();
+
+        await user.store.lib.store.commit([{ kind: 'textValue', entity: id, field: 'description', text: 'Edited elsewhere' }]);
+        expect(await since(seq)).toEqual([{ id: 'face.png', op: 'upsert', type: 'persona' }]);
+
+        seq = await end();
+        expect((await postJson('/api/avatars/crop', { avatar: 'face.png', crop: { x: 0, y: 0, width: 20, height: 30 } })).status).toBe(200);
+        expect(await since(seq)).toEqual([{ id: 'face.png', op: 'upsert', type: 'persona' }]);
+
+        seq = await end();
+        await user.store.lib.deleteEntity(TYPE.persona, 'face.png');
+        expect(await since(seq)).toEqual([{ id: 'face.png', op: 'delete', type: 'persona' }]);
+    });
+
+    test('gives personas\' records with the hashes of the settings that hold them', async () => {
+        fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ power_user: { persona_data: { 'face.png': { name: 'Face', description: 'Kept' } } } }));
+        const body = await (await postJson('/api/avatars/personas', { avatars: ['face.png', 'gone.png'] })).json();
+        expect(body.records['face.png']).toMatchObject({ name: 'Face', description: 'Kept' });
+        expect(body.records['gone.png']).toBeNull();
+        expect(typeof body.settingsHashes['power_user.persona_data']).toBe('number');
     });
 });

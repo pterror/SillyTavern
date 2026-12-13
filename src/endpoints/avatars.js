@@ -17,6 +17,13 @@ import { avatarRefString } from '../avatar-refs.js';
 import cacheBuster from '../middleware/cacheBuster.js';
 import { pageNameStyles } from '../ui-wiring.js';
 import { PERSONA_NAME_STYLES } from '../../public/scripts/name-scopes.js';
+import { seedKeyHashes } from '../../public/scripts/hash-utils.js';
+import { openSettingsDocument } from '../settings-document.js';
+import { settingsDocumentOf } from '../settings-documents.js';
+import { pageSettings } from '../settings-hash.js';
+
+// The settings paths the page holds personas' records at.
+const PERSONA_PATHS = Object.freeze(['power_user.persona_data', 'power_user.personas', 'power_user.persona_descriptions']);
 
 export const router = express.Router();
 
@@ -52,6 +59,27 @@ export async function personaImages(request) {
 
 router.post('/get', async function (request, response) {
     response.send(await personaImages(request));
+});
+
+// Personas' records as the page's settings hold them, null for one that's gone, with the hashes of the settings paths
+// that hold them.
+router.post('/personas', async function (request, response) {
+    const avatars = request.body?.avatars;
+    if (!Array.isArray(avatars) || avatars.some(a => typeof a !== 'string')) return response.sendStatus(400);
+    try {
+        await openSettingsDocument(request.user.directories, request.user.profile.handle);
+        const document = settingsDocumentOf(request.user.directories);
+        if (!document) return response.sendStatus(500);
+        const settings = /** @type {Record<string, any>} */ (pageSettings(document.settingsFor({})));
+        const data = settings.power_user?.persona_data ?? {};
+        /** @type {Record<string, number>} */
+        const settingsHashes = {};
+        for (const path of PERSONA_PATHS) seedKeyHashes(settingsHashes, settings.power_user?.[path.slice('power_user.'.length)], path);
+        return response.send({ records: Object.fromEntries(avatars.map(a => [a, Object.hasOwn(data, a) ? data[a] : null])), settingsHashes });
+    } catch (error) {
+        console.error('Error reading personas:', error);
+        return response.sendStatus(500);
+    }
 });
 
 router.post('/delete', getFileNameValidationFunction('avatar'), async function (request, response) {

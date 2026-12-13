@@ -2246,27 +2246,6 @@ function sendHashQueryResponse(response, params) {
     return response.send(serializeQueryHashesBinary(params));
 }
 
-const FEED_TYPES = new Set([TYPE.character, TYPE.group]);
-
-/**
- * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {number} from
- * @param {number} to
- */
-async function feedChanged(lib, from, to) {
-    let after = BigInt(from);
-    for (;;) {
-        const page = await lib.store.chatQuery('entityChanges', { after, limit: 256 });
-        const entries = page.entries.filter((/** @type {any} */ e) => Number(e.pos) <= to);
-        if (entries.some((/** @type {any} */ e) => e.deletedEntity !== null && FEED_TYPES.has(e.deletedEntity.kind))) return true;
-        const live = entries.filter((/** @type {any} */ e) => e.deletedEntity === null);
-        const keys = live.length ? await lib.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
-        if (keys.some((/** @type {any} */ k) => k !== null && FEED_TYPES.has(k.type))) return true;
-        if (!page.more || entries.length < page.entries.length || entries.length === 0) return false;
-        after = entries[entries.length - 1].pos;
-    }
-}
-
 router.get('/changes/stream', async function (request, response) {
     let store;
     try {
@@ -2307,7 +2286,7 @@ router.get('/changes/stream', async function (request, response) {
             const nextEntity = await lib.changesEnd();
             const nextAssignment = (await lib.tags.entityChangesEnd()).seq;
             const nextTag = await lib.tags.changesSeq();
-            if (nextEntity !== entityEnd && await feedChanged(lib, entityEnd, nextEntity)) writeChanged();
+            if (nextEntity !== entityEnd && await lib.feedChanged(entityEnd, nextEntity)) writeChanged();
             if (nextAssignment !== assignmentEnd || records.some(r => /** @type {any} */ (r).kind === 'entityCreate' && /** @type {any} */ (r).type === TYPE.group)) writeGroupsChanged();
             if (nextTag !== tagEnd) writeTagsChanged();
             entityEnd = nextEntity;

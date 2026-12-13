@@ -81,7 +81,7 @@ mock.module('../public/scripts/tags.js', () => ({
 }));
 mock.module('../public/scripts/random-sort.js', () => ({ getRandomSortSeed: () => 42, rerollRandomSortSeed: () => 43 }));
 mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
-mock.module('../public/scripts/personas.js', () => ({ updatePersonaConnectionsAvatarList: noop }));
+mock.module('../public/scripts/personas.js', () => ({ updatePersonaConnectionsAvatarList: noop, takePersonaChanges: async () => {} }));
 mock.module('../public/scripts/popup.js', () => ({ Popup: { show: { text: async () => {} } } }));
 mock.module('../public/scripts/templates.js', () => ({ renderTemplateAsync: async () => '' }));
 mock.module('../public/scripts/util/AccountStorage.js', () => ({ accountStorage: {} }));
