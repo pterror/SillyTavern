@@ -46,6 +46,8 @@ function stand(first: PanelView = { open: false }) {
             requestedViews.push(key);
             return (key === PANEL_VIEW ? panel : () => undefined) as () => T | undefined;
         },
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

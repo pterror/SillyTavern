@@ -55,6 +55,8 @@ function mount(reject = false) {
             viewsRead++;
             return view as unknown as () => T | undefined;
         },
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

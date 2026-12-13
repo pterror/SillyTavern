@@ -370,10 +370,10 @@ function reconnect() {
     connect();
 }
 
-/** @type {{ views: (views: unknown[]) => void, connected: () => void } | null} */
+/** @type {{ views: (session: string, views: unknown[]) => void, connected: () => void } | null} */
 let newPage = null;
 
-/** @param {{ views: (views: unknown[]) => void, connected: () => void }} handlers */
+/** @param {{ views: (session: string, views: unknown[]) => void, connected: () => void }} handlers */
 export function attachNewPage(handlers) {
     newPage = handlers;
 }
@@ -401,7 +401,7 @@ function takeSessionFrame(message) {
             return true;
         }
         case 'views':
-            newPage?.views(message.views);
+            newPage?.views(message.session, message.views);
             return true;
         case 'session-position':
             if (message.position) setPosition(message.position);

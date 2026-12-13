@@ -127,7 +127,9 @@ test("answers changed views and pushes them to the user's other tabs", async () 
     expect(added.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 2 } }] });
     await settled();
     expect(pushes.a1).toEqual([]);
-    expect(pushes.a2).toMatchObject([{ type: 'views', views: [{ key: 'count', value: { count: 2 } }] }]);
+    expect(pushes.a2).toMatchObject([
+        { type: 'views', session: sessions.a2, views: [{ key: 'count', value: { count: 2 } }] },
+    ]);
     expect(pushes.b1).toEqual([]);
 });
 
@@ -393,6 +395,41 @@ test("tells areas when a tab's last stream closes", async () => {
     expect(closed).toEqual([]);
     second();
     expect(closed).toEqual([sessions.a1]);
+});
+
+test('carries the pushes of several sessions on one stream, each tagged, until each detaches', async () => {
+    const closed: string[] = [];
+    const shown = createUi(
+        [
+            defineArea({
+                schemas: {},
+                views: { where: async ({ session }) => ({ session }) },
+                actions: {},
+                openFromStart: ['where'],
+                sessionClosed: (session) => void closed.push(session),
+            }),
+        ],
+        { userOf: () => alice, chatOf: async () => null },
+    );
+    const stream: ViewPush[] = [];
+    const push = (pushed: ViewPush) => void stream.push(pushed);
+    const detachHome = shown.attach(alice, sessions.a1, null, push);
+    const detachOther = shown.attach(alice, sessions.a2, null, push);
+    await shown.changed(alice, ['where']);
+    expect(stream).toMatchObject([
+        { type: 'views', session: sessions.a1, views: [{ key: 'where', value: { session: sessions.a1 } }] },
+        { type: 'views', session: sessions.a2, views: [{ key: 'where', value: { session: sessions.a2 } }] },
+    ]);
+    detachOther();
+    expect(closed).toEqual([sessions.a2]);
+    stream.length = 0;
+    await shown.changed(alice, ['where']);
+    expect(stream).toMatchObject([{ session: sessions.a1 }]);
+    detachHome();
+    expect(closed).toEqual([sessions.a2, sessions.a1]);
+    stream.length = 0;
+    await shown.changed(alice, ['where']);
+    expect(stream).toEqual([]);
 });
 
 test('treats a session taken over by another user as a new tab', () => {

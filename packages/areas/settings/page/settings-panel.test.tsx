@@ -47,6 +47,8 @@ function stand(view: SettingsView, settingChange: { ok: true } | { ok: false; er
             return settingChange;
         },
         view: <T,>() => current as unknown as () => T | undefined,
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

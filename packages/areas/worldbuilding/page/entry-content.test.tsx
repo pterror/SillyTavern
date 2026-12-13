@@ -11,6 +11,8 @@ import { testTextPorts } from './text-ports.testing.ts';
 const client: Client = {
     send: async () => ({ ok: true }),
     view: () => () => undefined,
+    write: () => {},
+    flush: async () => true,
     receive: () => {},
     reconnected: async () => {},
     reread: async () => {},

@@ -1,24 +1,50 @@
 import { createSignal, flush } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js';
+import { SESSION_HEADER } from '@st/protocol';
 import type { ActionViews, ChatOwner, ViewFrame, ViewPush } from '@st/protocol';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
 
 export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
+// What one session shows, and the actions it sends.
 export type Client = {
     send(type: string, payload: unknown, file?: File): Promise<ActionResult>;
+    // Sends `value` (JSON) as `type`'s payload with at most one request in flight per `key`. A value written meanwhile
+    // waits; when the request answers, only the newest is sent, and only if it differs from the one just sent.
+    write(type: string, key: string, value: unknown): void;
+    // Resolves once each key's newest value is answered, first sending any the server didn't take; true when it took
+    // every one.
+    flush(): Promise<boolean>;
     view<T>(key: string): Accessor<T | undefined>;
-    receive(push: ViewPush): void;
-    reconnected: (chat: ChatOwner | null) => Promise<void>;
+    receive(views: ViewFrame[]): void;
+    // `chat`: the chat the old page shows in this session, told to the server first; left out, the server's stands.
+    reconnected: (chat?: ChatOwner | null) => Promise<void>;
     reread: (key: string) => Promise<void>;
     version: (key: string) => number;
 };
 
 export type ClientOptions = {
     headers: () => Record<string, string>;
-    nameStyleSheet?: NameStyleSheet;
+    session: () => string;
+    nameStyleSheet?: NameStyleSheet | undefined;
+};
+
+// A browser tab of the app: one stream carries the pushes of every session it shows, and each has its own client.
+export type PageWindow = {
+    home: Client;
+    // The client of `session`, made on first use.
+    client(session: string): Client;
+    receive(push: ViewPush): void;
+    reconnected(homeChat: ChatOwner | null): Promise<void>;
+};
+
+export type WindowOptions = {
+    headers: () => Record<string, string>;
+    // The session that identifies the window to the server; the window can move to another one.
+    home: () => string;
+    nameStyleSheet?: NameStyleSheet | undefined;
 };
 
 const ENDPOINT = '/api/ui/action';
@@ -51,7 +77,9 @@ async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
     if (rest.trim() !== '') yield rest;
 }
 
-export function createClient({ headers, nameStyleSheet }: ClientOptions): Client {
+export function createClient({ headers, session, nameStyleSheet }: ClientOptions): Client {
+    // Each view's names are drawn under its session's scope, so two sessions showing one view don't share them.
+    const nameStyleScopes = new Map<string, string>();
     const views = new Map<
         string,
         { set: (value: unknown) => void; patch: (change: unknown) => void; get: Accessor<unknown> }
@@ -98,8 +126,12 @@ export function createClient({ headers, nameStyleSheet }: ClientOptions): Client
                 const carried = 'patch' in frame ? frame.patch : frame.value;
                 const carriedNameStyles = isRecord(carried) ? carried['nameStyles'] : undefined;
                 if (nameStyleSheet && isNameStyles(carriedNameStyles)) {
-                    if ('patch' in frame) nameStyleSheet.add(frame.key, carriedNameStyles);
-                    else nameStyleSheet.set(frame.key, carriedNameStyles);
+                    const scope = `${session()}:${frame.key}`;
+                    const before = nameStyleScopes.get(frame.key);
+                    if (before !== undefined && before !== scope) nameStyleSheet.drop(before);
+                    nameStyleScopes.set(frame.key, scope);
+                    if ('patch' in frame) nameStyleSheet.add(scope, carriedNameStyles);
+                    else nameStyleSheet.set(scope, carriedNameStyles);
                 }
             }
         });
@@ -134,7 +166,7 @@ export function createClient({ headers, nameStyleSheet }: ClientOptions): Client
         later: (frames: ViewFrame[]) => void,
     ): Promise<unknown> => {
         let body: BodyInit;
-        const head = { ...headers() };
+        const head: Record<string, string> = { ...headers(), [SESSION_HEADER]: session() };
         if (file) {
             const form = new FormData();
             form.set('type', type);
@@ -171,16 +203,58 @@ export function createClient({ headers, nameStyleSheet }: ClientOptions): Client
         apply((await post('view.open', { key })).views);
     };
 
+    const send = async (type: string, payload: unknown, file?: File): Promise<ActionResult> => {
+        const body = await post(type, payload, file);
+        apply(body.views);
+        if (body.ok) return { ok: true, outcome: body.outcome };
+        return {
+            ok: false,
+            error: body.error,
+            ...(body.outcome === undefined ? {} : { outcome: body.outcome }),
+        };
+    };
+
+    // `taken`: the JSON of the value the server last took; `flight`: the request in flight, settled after its answer
+    // is handled.
+    type Slot = { type: string; value: string; taken: string | null; flight: Promise<void> | null };
+    const slots = new Map<string, Slot>();
+    const sendSlot = (slot: Slot) => {
+        const sent = slot.value;
+        slot.flight = send(slot.type, JSON.parse(sent) as unknown).then((result) => {
+            if (result.ok) slot.taken = sent;
+            slot.flight = null;
+            if (slot.value !== sent) sendSlot(slot);
+        });
+    };
+    const settled = async (slot: Slot) => {
+        while (slot.flight) await slot.flight;
+    };
+
     return {
-        async send(type, payload, file) {
-            const body = await post(type, payload, file);
-            apply(body.views);
-            if (body.ok) return { ok: true, outcome: body.outcome };
-            return {
-                ok: false,
-                error: body.error,
-                ...(body.outcome === undefined ? {} : { outcome: body.outcome }),
-            };
+        send,
+        write(type, key, value) {
+            const json = JSON.stringify(value);
+            let slot = slots.get(key);
+            if (!slot) {
+                slot = { type, value: json, taken: null, flight: null };
+                slots.set(key, slot);
+            }
+            slot.type = type;
+            slot.value = json;
+            if (!slot.flight && slot.value !== slot.taken) sendSlot(slot);
+        },
+        async flush() {
+            const taken = await Promise.all(
+                [...slots.values()].map(async (slot) => {
+                    await settled(slot);
+                    if (slot.value !== slot.taken) {
+                        sendSlot(slot);
+                        await settled(slot);
+                    }
+                    return slot.value === slot.taken;
+                }),
+            );
+            return taken.every(Boolean);
         },
         view<T>(key: string) {
             const known = views.has(key);
@@ -188,16 +262,37 @@ export function createClient({ headers, nameStyleSheet }: ClientOptions): Client
             if (!known) void open(key);
             return target.get as Accessor<T | undefined>;
         },
-        receive(push) {
-            apply(Array.isArray(push.views) ? push.views : []);
-        },
+        receive: apply,
         async reconnected(chat) {
             receivedVersions.clear();
             for (const [, setVersion] of versions.values()) setVersion(0);
-            apply((await post(chat ? 'chat.open' : 'chat.close', chat ?? {})).views);
+            if (chat !== undefined) apply((await post(chat ? 'chat.open' : 'chat.close', chat ?? {})).views);
             await Promise.all([...views.keys()].map((key) => open(key)));
         },
         reread: (key) => open(key),
         version: (key) => versionOf(key)[0](),
+    };
+}
+
+export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): PageWindow {
+    const homeClient = createClient({ headers, session: home, nameStyleSheet });
+    const others = new Map<string, Client>();
+    const clientOf = (session: string) => (session === home() ? homeClient : others.get(session));
+    return {
+        home: homeClient,
+        client(session) {
+            let found = clientOf(session);
+            if (!found) {
+                found = createClient({ headers, session: () => session, nameStyleSheet });
+                others.set(session, found);
+            }
+            return found;
+        },
+        receive(push) {
+            clientOf(push.session)?.receive(push.views);
+        },
+        async reconnected(homeChat) {
+            await Promise.all([homeClient.reconnected(homeChat), ...[...others.values()].map((c) => c.reconnected())]);
+        },
     };
 }

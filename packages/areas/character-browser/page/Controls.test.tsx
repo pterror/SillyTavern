@@ -79,7 +79,7 @@ function mount() {
             t,
             commands,
             focusActions: createFocusActions(commands, t),
-            client: createClient({ headers: () => ({}) }),
+            client: createClient({ headers: () => ({}), session: () => 'session' }),
         };
         const host = document.createElement('div');
         document.body.append(host);

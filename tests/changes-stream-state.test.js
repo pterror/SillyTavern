@@ -111,6 +111,22 @@ test('pushes chat state changed by another session only', async () => {
     }
 });
 
+test('tags the views it pushes with the session it belongs to', async () => {
+    const stream = await openStream('?token=viewstab0001&session=0190a1b2-0000-7000-8000-0000000000d1');
+    try {
+        expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
+        const session = stream.frames.find(f => f?.type === 'session').session;
+        const { ui, uiUser } = await import('../src/ui-wiring.js');
+        const { RENDERED_VIEW } = await import('@st/protocol/name-styles');
+        await ui.changedFor(uiUser(/** @type {any} */ ({ user: user.user })), session, [RENDERED_VIEW]);
+        const isViews = (/** @type {any} */ f) => f?.type === 'views';
+        expect(await frameArrives(stream.frames, isViews)).toBe(true);
+        expect(stream.frames.find(isViews)).toMatchObject({ session, views: [{ key: RENDERED_VIEW }] });
+    } finally {
+        stream.close();
+    }
+});
+
 test('pushes the state without a deleted linked lorebook', async () => {
     const stream = await openStream('?token=statetab0002&session=0190a1b2-0000-7000-8000-0000000000c2');
     try {

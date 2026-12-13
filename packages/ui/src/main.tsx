@@ -74,7 +74,7 @@ export type { ViewFrame } from '@st/protocol';
 export { SERVER_OWNED } from '@st/settings/page';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 export * from '@st/occlusion';
-import { createClient } from '@st/page/client';
+import { createWindow } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';
 import { commandSurfaces } from '@st/page/command-surfaces';
@@ -85,8 +85,8 @@ import { hostPopoversInModals } from '@st/page/popover';
 import { inlineName, nameElement } from '@st/page/name';
 import { RENDERED_VIEW } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
-import { UiProvider } from '@st/page/context';
-import type { Ui } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
+import type { Tab, Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
 import type { BackgroundsTab } from '@st/backgrounds/page';
 import {
@@ -160,6 +160,8 @@ export type StartOptions = {
     };
     presets: { hosts: { family: string; id: string; element: HTMLElement }[]; old: PresetsOldPage };
     headers: () => Record<string, string>;
+    // The window's home session (`X-ST-Session` of its requests).
+    home: () => string;
     t: (text: string, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
     currentChat: () => ChatOwner | null;
@@ -190,15 +192,24 @@ export type StartOptions = {
 export function start(options: StartOptions) {
     hostPopoversInModals(document);
     const nameStyleSheet = documentNameStyleSheet(document);
-    const client = createClient({ headers: options.headers, nameStyleSheet });
+    const pageWindow = createWindow({ headers: options.headers, home: options.home, nameStyleSheet });
+    const client = pageWindow.home;
     // Brings the trigger mark's rules, which every chat draws.
     client.view(RENDERED_VIEW);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
+    const homeTab: Tab = { id: 'home', session: options.home, client, active: () => true };
     const mount = (container: HTMLElement, surface: () => JSX.Element) =>
-        render(() => <UiProvider value={ui}>{surface()}</UiProvider>, container);
+        render(
+            () => (
+                <UiProvider value={ui}>
+                    <TabProvider value={homeTab}>{surface()}</TabProvider>
+                </UiProvider>
+            ),
+            container,
+        );
 
     const presets = presetsCompat(client, options.presets.old);
     const characterBrowser = createBrowser();
@@ -452,9 +463,9 @@ export function start(options: StartOptions) {
 
     return {
         receive: (push: ViewPush) => {
-            client.receive(push);
+            pageWindow.receive(push);
         },
-        reconnected: () => client.reconnected(options.currentChat()),
+        reconnected: () => pageWindow.reconnected(options.currentChat()),
         closeChat: () => client.send('chat.close', {}),
         commands: {
             register: commands.register,

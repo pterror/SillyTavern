@@ -20,6 +20,8 @@ test.each([true, false])('loads embedded lore before revealing the drawer (succe
             return ok ? { ok: true } : { ok: false, error: 'Character book not found.' };
         },
         view: () => () => undefined,
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},
@@ -112,6 +114,8 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
             return type === 'worldbuilding.navigate' ? opened : Promise.resolve({ ok: true });
         },
         view: ((key: string) => () => views[key]) as Client['view'],
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

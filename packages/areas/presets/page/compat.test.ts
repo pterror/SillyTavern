@@ -11,7 +11,7 @@ afterEach(() => {
 
 test('sends the legacy boundary independent snapshots in version order', async () => {
     globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, views: [] }))) as typeof fetch;
-    const client = createClient({ headers: () => ({}) });
+    const client = createClient({ headers: () => ({}), session: () => 'session' });
     const seen: PresetsView[] = [];
     const compat = presetsCompat(client, {
         sync: async (view) => {
@@ -31,20 +31,20 @@ test('sends the legacy boundary independent snapshots in version order', async (
         ]),
     ) as unknown as PresetsView;
     value.settingsHashes = {};
-    client.receive({ type: 'views', views: [{ key: VIEW, version: 1, value }] });
+    client.receive([{ key: VIEW, version: 1, value }]);
     await compat.settled();
     expect(seen).toHaveLength(1);
     expect(client.view<PresetsView>(VIEW)()?.openai.presets[0]?.data['temperature']).toBe(1);
     const next = structuredClone(value);
     next.openai.selected = 'B';
-    client.receive({ type: 'views', views: [{ key: VIEW, version: 2, value: next }] });
-    client.receive({ type: 'views', views: [{ key: VIEW, version: 1, value }] });
+    client.receive([{ key: VIEW, version: 2, value: next }]);
+    client.receive([{ key: VIEW, version: 1, value }]);
     await compat.settled();
     expect(seen.map((view) => view.openai.selected)).toEqual(['A', 'B']);
 });
 
 test('waits for views queued during an async backend apply', async () => {
-    const client = createClient({ headers: () => ({}) });
+    const client = createClient({ headers: () => ({}), session: () => 'session' });
     let first!: () => void;
     let second!: () => void;
     const applied: string[] = [];
@@ -62,7 +62,7 @@ test('waits for views queued during an async backend apply', async () => {
         FAMILIES.map((family) => [family, { selected: 'A', presets: [] }]),
     ) as unknown as PresetsView;
     value.settingsHashes = {};
-    client.receive({ type: 'views', views: [{ key: VIEW, version: 1, value }] });
+    client.receive([{ key: VIEW, version: 1, value }]);
     await vi.waitFor(() => expect(applied).toEqual(['A']));
     let done = false;
     const waiting = compat.settled().then(() => {
@@ -70,7 +70,7 @@ test('waits for views queued during an async backend apply', async () => {
     });
     const next = structuredClone(value);
     next.openai.selected = 'B';
-    client.receive({ type: 'views', views: [{ key: VIEW, version: 2, value: next }] });
+    client.receive([{ key: VIEW, version: 2, value: next }]);
     first();
     await vi.waitFor(() => expect(applied).toEqual(['A', 'B']));
     expect(done).toBe(false);

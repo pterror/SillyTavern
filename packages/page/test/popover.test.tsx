@@ -17,7 +17,11 @@ test.each([false, true])('opens a floating element only while connected (connect
         float(() => detached, { anchor: () => undefined, close: () => {} });
         return connected ? detached : null;
     };
-    const ui: Ui = { ...testCommands(), client: createClient({ headers: () => ({}) }), t: (text) => text };
+    const ui: Ui = {
+        ...testCommands(),
+        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        t: (text) => text,
+    };
     const dispose = render(
         () => (
             <UiProvider value={ui}>
@@ -52,7 +56,11 @@ test("consumes Escape when close returns a setter's false value", () => {
             </div>
         );
     };
-    const ui: Ui = { ...testCommands(), client: createClient({ headers: () => ({}) }), t: (text) => text };
+    const ui: Ui = {
+        ...testCommands(),
+        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        t: (text) => text,
+    };
     const closeParent = vi.fn();
     const unregister = ui.commands.register([
         {
@@ -109,7 +117,11 @@ test('tells the page a suggestion list closed, while it is still in the page, wh
         }
     };
     document.addEventListener('beforetoggle', heard, true);
-    const ui: Ui = { ...testCommands(), client: createClient({ headers: () => ({}) }), t: (text) => text };
+    const ui: Ui = {
+        ...testCommands(),
+        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        t: (text) => text,
+    };
     const dispose = render(
         () => (
             <UiProvider value={ui}>

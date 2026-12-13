@@ -41,6 +41,8 @@ function hovered(label: HoverCard['label']) {
     const client: Client = {
         send: async () => ({ ok: true }),
         view: <T,>(key: string) => (() => (key === CARD_VIEW ? cardView() : undefined)) as () => T | undefined,
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

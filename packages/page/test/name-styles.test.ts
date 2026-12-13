@@ -3,7 +3,7 @@ import { createRoot } from 'solid-js';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { NO_NAME_STYLE_ID, markCss } from '@st/protocol/name-styles';
 import type { NameStyles, ResolvedNameStyle, ResolvedMark } from '@st/protocol/name-styles';
-import { createClient } from '../src/client.ts';
+import { createClient, createWindow } from '../src/client.ts';
 import { NAME_BASE_CSS, createNameStyleSheet } from '../src/name-styles.ts';
 
 const nameStyle = (color: string, more: Partial<ResolvedNameStyle> = {}): ResolvedNameStyle => ({
@@ -121,12 +121,35 @@ test('applies the styles a client view carries and its patches', async () => {
         { key: 'v', version: 2, patch: { nameStyles: nameStylesOf({ 2: nameStyle('blue') }) } },
     ];
     globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, views: frames }))) as typeof fetch;
-    const client = createClient({ headers: () => ({}), nameStyleSheet });
+    const client = createClient({ headers: () => ({}), session: () => 'session', nameStyleSheet });
     createRoot(() => client.view('v'));
     await client.send('x', {});
     await settled();
     expect(last()).toContain('.name-style-1 { color: red; }');
     expect(last()).toContain('.name-style-2 { color: blue; }');
+});
+
+test("keeps each session's styles for one view apart, and drops a moved session's", async () => {
+    const { nameStyleSheet, last } = sheet();
+    globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, views: [] }))) as typeof fetch;
+    let home = 'home';
+    const window = createWindow({ headers: () => ({}), home: () => home, nameStyleSheet });
+    window.client('other');
+    const styled = (version: number, color: string) => ({
+        key: 'v',
+        version,
+        value: { nameStyles: nameStylesOf({ [color]: nameStyle(color) }) },
+    });
+    window.receive({ type: 'views', session: 'home', views: [styled(1, 'red')] });
+    window.receive({ type: 'views', session: 'other', views: [styled(1, 'blue')] });
+    await settled();
+    expect(last()).toContain('.name-style-red { color: red; }');
+    expect(last()).toContain('.name-style-blue { color: blue; }');
+    home = 'moved';
+    window.receive({ type: 'views', session: 'moved', views: [styled(2, 'teal')] });
+    await settled();
+    expect(last()).not.toContain('.name-style-red');
+    expect(last()).toContain('.name-style-teal { color: teal; }');
 });
 
 const markOf = (style: 'dotted' | 'dashed' | 'none'): ResolvedMark => ({

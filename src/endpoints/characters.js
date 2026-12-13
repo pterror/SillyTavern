@@ -2281,7 +2281,12 @@ router.get('/changes/stream', async function (request, response) {
 
     const send = (/** @type {object} */ frame) => response.write(`data: ${JSON.stringify(frame)}\n\n`);
     const tab = await tabStreamSession(request, store, send);
-    const detachUi = tab ? ui.attach(uiUser(request), tab.session, deviceIdOf(request.query.device), send) : null;
+    /** @type {Map<string, () => void>} the sessions whose views this stream carries, each with its detach */
+    const carried = new Map();
+    const carry = (/** @type {string} */ session) => {
+        if (!carried.has(session)) carried.set(session, ui.attach(uiUser(request), session, deviceIdOf(request.query.device), send));
+    };
+    if (tab) carry(tab.session);
 
     const presenceInterval = setInterval(() => {
         response.write(':ping\n\n');
@@ -2372,7 +2377,7 @@ router.get('/changes/stream', async function (request, response) {
         store.events.off('close', onStoreClosed);
         for (const f of [writeChanged, writeGroupsChanged, writeTagsChanged, writeViewsChanged]) f.cancel();
         clearInterval(presenceInterval);
-        detachUi?.();
+        for (const detach of carried.values()) detach();
         tab?.release();
     });
 });

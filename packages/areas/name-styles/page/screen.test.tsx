@@ -116,6 +116,8 @@ function stand(view: NameStyleView) {
             return { ok: true };
         },
         view: (() => () => view) as Client['view'],
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

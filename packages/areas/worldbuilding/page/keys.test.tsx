@@ -45,6 +45,8 @@ function stand(entry: OpenEntryView) {
     const client: Client = {
         send: async () => ({ ok: true }),
         view: () => () => undefined,
+        write: () => {},
+        flush: async () => true,
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},

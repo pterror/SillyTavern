@@ -1,7 +1,7 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { getRequestHeaders } from './request-headers.js';
-import { attachNewPage } from './tab-session.js';
+import { attachNewPage, sessionHeaderValue } from './tab-session.js';
 import { translate } from './i18n.js';
 import { fixToastrForDialogs } from './popup.js';
 import { addLayer, drawerStackChanged, raiseDrawer } from './drawer-stack.js';
@@ -39,6 +39,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         characterFields,
         groupLists,
         headers: () => getRequestHeaders(),
+        home: sessionHeaderValue,
         t: (text, key) => translate(text, key ?? null),
         quietPrompt,
         currentChat,
@@ -72,7 +73,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
     setNewUi(started);
     characterFields.ready();
     const page = started;
-    attachNewPage({ views: views => page.receive({ type: 'views', views }), connected: () => void page.reconnected() });
+    attachNewPage({ views: (session, views) => page.receive({ type: 'views', session, views }), connected: () => void page.reconnected() });
     return started;
 }
 
@@ -82,7 +83,7 @@ export { newUi, newUiStarted };
  * @param {import('/ui/entry.js').ViewFrame[] | undefined} views
  */
 export function takeViews(views) {
-    if (newUiStarted() && Array.isArray(views) && views.length) newUi().receive({ type: 'views', views });
+    if (newUiStarted() && Array.isArray(views) && views.length) newUi().receive({ type: 'views', session: sessionHeaderValue(), views });
 }
 
 export function chatClosed() {

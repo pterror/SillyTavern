@@ -22,7 +22,7 @@ function mount(search: DeletePorts['search']) {
         t,
         commands,
         focusActions: createFocusActions(commands, t),
-        client: createClient({ headers: () => ({}) }),
+        client: createClient({ headers: () => ({}), session: () => 'session' }),
     };
     const dispose = render(
         () => (

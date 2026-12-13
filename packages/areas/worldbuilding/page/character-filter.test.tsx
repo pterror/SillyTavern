@@ -9,6 +9,8 @@ import { CharacterFilterSentence } from './CharacterFilter.tsx';
 const client: Client = {
     send: async () => ({ ok: true }),
     view: () => () => undefined,
+    write: () => {},
+    flush: async () => true,
     receive: () => {},
     reconnected: async () => {},
     reread: async () => {},

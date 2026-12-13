@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import express from 'express';
 import type { Request, Response, Router } from 'express';
 import * as v from 'valibot';
-import { viewActions } from '@st/protocol';
+import { SESSION_HEADER, viewActions } from '@st/protocol';
 import type { ActionViews, ActionSchemas, ChatOwner, QueryValueOrError, ViewFrame, ViewPush } from '@st/protocol';
 
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
@@ -87,7 +87,6 @@ type Tab = {
 
 type MulterFile = { path: string; originalname: string; mimetype: string; size: number };
 
-const SESSION_HEADER = 'X-ST-Session';
 const DEVICE_HEADER = 'X-ST-Device';
 const PARTS = 1_000_000;
 
@@ -115,6 +114,8 @@ export type Ui = {
     router: Router;
     // `POST` a `{ type, payload }` to read what an area answers for a caller that isn't a tab.
     queryRouter: Router;
+    // Pushes `session`'s views to `push`, each tagged with it, until the returned detach. One stream attaches each
+    // session its window shows; the session is closed when its last stream detaches.
     attach(user: User, session: string, device: string | null, push: (push: ViewPush) => void): () => void;
     showChat(user: User, session: string, device: string | null, chat: ChatRef | null): Promise<ViewFrame[]>;
     chatMoved(user: User, session: string): Promise<void>;
@@ -206,12 +207,13 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     };
 
     const push = (tab: Tab, { frames, later }: Read) => {
-        if (frames.length > 0) for (const stream of tab.streams) stream({ type: 'views', views: frames });
+        if (frames.length > 0)
+            for (const stream of tab.streams) stream({ type: 'views', session: tab.session, views: frames });
         for (const parts of later) {
             void (async () => {
                 for await (const part of parts) {
                     if (tab.streams.size === 0) break;
-                    for (const stream of tab.streams) stream({ type: 'views', views: [part] });
+                    for (const stream of tab.streams) stream({ type: 'views', session: tab.session, views: [part] });
                 }
             })().catch((error: unknown) => console.error("[ui] a view's later part not read:", error));
         }

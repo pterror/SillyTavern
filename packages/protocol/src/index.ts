@@ -8,7 +8,11 @@ export type ActionViews =
     | { ok: true; views: ViewFrame[]; outcome?: unknown }
     | { ok: false; error: string; views: ViewFrame[]; outcome?: unknown };
 
-export type ViewPush = { type: 'views'; views: ViewFrame[] };
+// `session`: whose views these are, as a window's one stream carries the pushes of every session it shows.
+export type ViewPush = { type: 'views'; session: string; views: ViewFrame[] };
+
+// The session a request acts for.
+export const SESSION_HEADER = 'X-ST-Session';
 
 // The answer to a read: what an area answers for a caller that isn't a tab (a script), from the user's data alone.
 export type QueryValueOrError = { ok: true; value: unknown } | { ok: false; error: string };
