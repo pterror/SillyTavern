@@ -1,5 +1,5 @@
 import { getRequestHeaders } from './request-headers.js';
-import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from './popup.js';
+import { POPUP_RESULT, POPUP_TYPE, adjustCrop, callGenericPopup } from './popup.js';
 import { canViewSecrets } from './secrets.js';
 import { renderTemplateAsync } from './templates.js';
 import { ensureImageFormatSupported, getBase64Async, humanFileSize } from './utils.js';
@@ -671,7 +671,7 @@ async function openUserProfile() {
     const template = $(await renderTemplateAsync('userProfile'));
     template.find('.userName').text(currentUser.name);
     template.find('.userHandle').text(currentUser.handle);
-    template.find('.avatar img').attr('src', currentUser.avatar);
+    showAvatar(template, currentUser);
     template.find('.userRole').text(currentUser.admin ? 'Admin' : 'User');
     template.find('.userCreated').text(new Date(currentUser.created).toLocaleString());
     template.find('.hasPassword').toggle(currentUser.password);
@@ -705,14 +705,20 @@ async function openUserProfile() {
             return;
         }
 
-        await cropAndUploadAvatar(currentUser.handle, file);
+        await uploadAvatar(currentUser.handle, file);
         await getCurrentUser();
-        template.find('.avatar img').attr('src', currentUser.avatar);
+        showAvatar(template, currentUser);
+    });
+    template.find('.userAvatarCrop').on('click', async function () {
+        if (await adjustAvatarCrop(currentUser)) {
+            await getCurrentUser();
+            showAvatar(template, currentUser);
+        }
     });
     template.find('.userAvatarRemove').on('click', async function () {
         await changeAvatar(currentUser.handle, '');
         await getCurrentUser();
-        template.find('.avatar img').attr('src', currentUser.avatar);
+        showAvatar(template, currentUser);
     });
 
     if (!accountsEnabled) {
@@ -731,28 +737,48 @@ async function openUserProfile() {
 }
 
 /**
- * Crop and upload an avatar image.
+ * @param {JQuery<HTMLElement>} block
+ * @param {import('../../src/users.js').UserViewModel} user
+ */
+function showAvatar(block, user) {
+    block.find('.avatar img').attr('src', user.avatar);
+    block.find('.userAvatarCrop').toggle(user.avatar_custom);
+}
+
+/**
+ * Upload an avatar image as it is, uncropped.
  * @param {string} handle User handle
  * @param {File} file Avatar file
- * @returns {Promise<string>}
+ * @returns {Promise<void>}
  */
-async function cropAndUploadAvatar(handle, file) {
-    const dataUrl = await getBase64Async(await ensureImageFormatSupported(file));
-    const croppedImage = await callGenericPopup('Set the crop position of the avatar image', POPUP_TYPE.CROP, '', { cropAspect: 1, cropImage: dataUrl });
-    if (!croppedImage) {
-        return;
+async function uploadAvatar(handle, file) {
+    await changeAvatar(handle, await getBase64Async(await ensureImageFormatSupported(file)));
+}
+
+/**
+ * @param {import('../../src/users.js').UserViewModel} user
+ * @returns {Promise<boolean>} whether the crop changed
+ */
+async function adjustAvatarCrop(user) {
+    const chosen = await adjustCrop(`/api/users/avatar-original/${encodeURIComponent(user.handle)}`, user.avatar_crop, 1);
+    if (!chosen) return false;
+    const response = await fetch('/api/users/change-avatar-crop', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ handle: user.handle, crop: chosen.crop }),
+    });
+    if (!response.ok) {
+        toastr.error('The crop was not saved.');
+        return false;
     }
-
-    await changeAvatar(handle, String(croppedImage));
-
-    return String(croppedImage);
+    return true;
 }
 
 /**
  * Change the avatar of the user.
  * @param {string} handle User handle
- * @param {string} avatar File to upload or base64 string
- * @returns {Promise<void>} Avatar URL
+ * @param {string} avatar Data URL of the image as uploaded, or an empty string to remove it
+ * @returns {Promise<void>}
  */
 async function changeAvatar(handle, avatar) {
     try {
@@ -782,7 +808,7 @@ async function openAdminPanel() {
             userBlock.find('.userHandle').text(user.handle);
             userBlock.find('.userStatus').text(user.enabled ? 'Enabled' : 'Disabled');
             userBlock.find('.userRole').text(user.admin ? 'Admin' : 'User');
-            userBlock.find('.avatar img').attr('src', user.avatar);
+            showAvatar(userBlock, user);
             userBlock.find('.hasPassword').toggle(user.password);
             userBlock.find('.noPassword').toggle(!user.password);
             userBlock.find('.userCreated').text(new Date(user.created).toLocaleString());
@@ -808,8 +834,11 @@ async function openAdminPanel() {
                     return;
                 }
 
-                await cropAndUploadAvatar(user.handle, file);
+                await uploadAvatar(user.handle, file);
                 renderUsers();
+            });
+            userBlock.find('.userAvatarCrop').on('click', async function () {
+                if (await adjustAvatarCrop(user)) renderUsers();
             });
             userBlock.find('.userAvatarRemove').on('click', async function () {
                 await changeAvatar(user.handle, '');

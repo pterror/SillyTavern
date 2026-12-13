@@ -6,18 +6,20 @@ const STILL = /^\/thumbnail\/s[0-9a-f]{64}\.c120x180\.(?:full|\d+-\d+-\d+-\d+)\.
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {{ x: number, y: number, width: number, height: number }} [crop]
+ * @param {{ x: number, y: number, width: number, height: number } | null} crop null chooses no crop
  */
-async function confirmCrop(page, crop) {
+async function chooseCrop(page, crop) {
     const popup = page.locator('dialog.popup[open]');
     await expect(popup.locator('.cropper-container')).toBeVisible();
-    if (crop) {
-        await page.evaluate((crop) => {
-            const img = document.querySelector('dialog.popup[open] .popup-crop-image');
-            // @ts-ignore
-            $(img).cropper('setData', crop);
-        }, crop);
+    if (crop === null) {
+        await popup.locator('.popup-button-custom', { hasText: 'No crop' }).click();
+        return;
     }
+    await page.evaluate((crop) => {
+        const img = document.querySelector('dialog.popup[open] .popup-crop-image');
+        // @ts-ignore
+        $(img).cropper('setData', crop);
+    }, crop);
     await popup.locator('.popup-button-ok').click();
 }
 
@@ -147,37 +149,44 @@ test.describe('thumbnails', () => {
         expect(imageCount).toBeGreaterThan(0);
 
         await page.locator('#add_avatar_button').setInputFiles({ name: 'new.png', mimeType: 'image/png', buffer: solidPng(10, 200, 30) });
-        await confirmCrop(page);
+        await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
 
         await expect.poll(() => page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar)).not.toBe(before);
         const after = await page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar);
         expect(after).toMatch(STILL);
+        expect(after).toMatch(/\.full\.webp$/);
         await expect(page.locator(`img[src="${before}"]`)).toHaveCount(0);
-        await expect(page.locator(`img[src="${after}"]`)).toHaveCount(imageCount - 1);
-        await expect(page.locator('#avatar_load_preview')).toHaveAttribute('src', /^data:image\//);
+        await expect(page.locator(`img[src="${after}"]`)).toHaveCount(imageCount);
+        await expect(page.locator('#avatar_load_preview')).toHaveAttribute('src', after);
     });
 
     test('updates a recropped avatar everywhere without a reload', async ({ page }) => {
         const avatar = await createCharacter(page, 'Recrop');
         await openCharacter(page, avatar);
-        const image = solidPng(200, 100, 30);
         const thumbnail = () => page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar);
-        const upload = async (/** @type {{ x: number, y: number, width: number, height: number }} */ crop) => {
+        const uploadedBefore = await thumbnail();
+        await page.locator('#add_avatar_button').setInputFiles({ name: 'same.png', mimeType: 'image/png', buffer: solidPng(200, 100, 30) });
+        await expect.poll(thumbnail).not.toBe(uploadedBefore);
+        const uploaded = await thumbnail();
+        expect(uploaded).toMatch(/\.full\.webp$/);
+        const recrop = async (/** @type {{ x: number, y: number, width: number, height: number } | null} */ crop) => {
             const before = await thumbnail();
-            await page.locator('#add_avatar_button').setInputFiles({ name: 'same.png', mimeType: 'image/png', buffer: image });
-            await confirmCrop(page, crop);
+            await page.locator('#avatar_crop_button').click();
+            await chooseCrop(page, crop);
             await expect.poll(thumbnail).not.toBe(before);
             return thumbnail();
         };
-        const first = await upload({ x: 0, y: 0, width: 20, height: 30 });
+        const first = await recrop({ x: 0, y: 0, width: 20, height: 30 });
         expect(first).toMatch(/\.0-0-20-30\.webp$/);
         await expect.poll(() => page.locator(`img[src="${first}"]`).count()).toBeGreaterThan(0);
         const found = await page.locator(`img[src="${first}"]`).count();
-        const second = await upload({ x: 40, y: 30, width: 20, height: 30 });
+        const second = await recrop({ x: 40, y: 30, width: 20, height: 30 });
         expect(second).toMatch(/\.40-30-20-30\.webp$/);
         await expect(page.locator(`img[src="${first}"]`)).toHaveCount(0);
         await expect(page.locator(`img[src="${second}"]`)).toHaveCount(found);
         expect((await page.request.get(second)).status()).toBe(200);
+        const cleared = await recrop(null);
+        expect(cleared).toBe(uploaded);
     });
 
 });

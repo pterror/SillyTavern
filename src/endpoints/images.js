@@ -10,8 +10,8 @@ import { clientRelativePath, removeFileExtension } from '../util.js';
 import { MEDIA_EXTENSIONS } from '../constants.js';
 import { requestStore } from '../user-stores.js';
 import { TYPE } from '../library-codes.js';
-import { removeImage, userImageKey, writeUserImage } from '../image-entities.js';
-import { normalizeCrop, thumbnailsFor } from '../thumbnail-urls.js';
+import { removeImage, setImageCrop, userImageKey, writeUserImage } from '../image-entities.js';
+import { cropOf, normalizeCrop, thumbnailsFor, thumbnailsOf } from '../thumbnail-urls.js';
 import { userImageFile, userImageUrl } from '../user-image-path.js';
 
 const IMAGE_FORMATS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'apng', 'bmp', 'avif']);
@@ -34,10 +34,10 @@ function ensureDirectoryExistence(filePath) {
 /**
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {object} lib
- * @param {{ buffer: Buffer, format: string, subFolder?: string, filename?: string, crop?: object | null }} image
+ * @param {{ buffer: Buffer, format: string, subFolder?: string, filename?: string }} image
  * @returns {Promise<{ path: string, metadata: object | null }>}
  */
-export async function saveUserImageFile(directories, lib, { buffer, format, subFolder, filename, crop = null }) {
+export async function saveUserImageFile(directories, lib, { buffer, format, subFolder, filename }) {
     const name = filename ? `${removeFileExtension(filename)}.${format}` : `${Date.now()}.${format}`;
     const pathToNewFile = subFolder
         ? path.join(directories.userImages, sanitize(subFolder), sanitize(name))
@@ -46,7 +46,7 @@ export async function saveUserImageFile(directories, lib, { buffer, format, subF
     await writeFileAtomic(pathToNewFile, new Uint8Array(buffer));
     const relative = clientRelativePath(directories.root, pathToNewFile);
     if (!IMAGE_FORMATS.has(String(format).toLowerCase())) return { path: userImageUrl(relative), metadata: null };
-    return { path: userImageUrl(relative), metadata: await writeUserImage(lib, relative, buffer, crop) };
+    return { path: userImageUrl(relative), metadata: await writeUserImage(lib, relative, buffer, null) };
 }
 
 export const router = express.Router();
@@ -79,15 +79,49 @@ router.post('/upload', async (request, response) => {
             return response.status(400).send({ error: 'Invalid image format' });
         }
 
-        const crop = normalizeCrop(request.body.crop);
         const saved = await saveUserImageFile(request.user.directories, (await requestStore(request)).lib, {
-            buffer: Buffer.from(image, 'base64'), format, subFolder: request.body.ch_name, filename: request.body.filename, crop,
+            buffer: Buffer.from(image, 'base64'), format, subFolder: request.body.ch_name, filename: request.body.filename,
         });
         if (saved.metadata === null) return response.send({ path: saved.path });
-        response.send({ path: saved.path, ...thumbnailsFor(saved.metadata, 'avatar', crop) });
+        response.send({ path: saved.path, ...thumbnailsFor(saved.metadata, 'avatar', null) });
     } catch (error) {
         console.error(error);
         response.status(500).send({ error: 'Failed to save the image' });
+    }
+});
+
+/**
+ * @param {import('express').Request} request
+ * @returns {string | null}
+ */
+function requestedImageKey(request) {
+    const file = typeof request.body?.path === 'string' ? userImageFile(request.user.directories, request.body.path) : null;
+    return file ? userImageKey(clientRelativePath(request.user.directories.root, file)) : null;
+}
+
+router.post('/get-crop', async (request, response) => {
+    try {
+        const key = requestedImageKey(request);
+        if (!key) return response.sendStatus(400);
+        const stored = await (await requestStore(request)).lib.entity(TYPE.userImage, key);
+        if (!stored) return response.sendStatus(404);
+        return response.send({ crop: cropOf(stored) });
+    } catch (error) {
+        console.error(error);
+        return response.status(500).send({ error: 'Failed to read the crop' });
+    }
+});
+
+router.post('/crop', async (request, response) => {
+    try {
+        const key = requestedImageKey(request);
+        if (!key) return response.sendStatus(400);
+        const { lib } = await requestStore(request);
+        if (!await setImageCrop(lib, TYPE.userImage, key, normalizeCrop(request.body.crop))) return response.sendStatus(404);
+        return response.send(thumbnailsOf(await lib.entity(TYPE.userImage, key), 'avatar'));
+    } catch (error) {
+        console.error(error);
+        return response.status(500).send({ error: 'Failed to crop the image' });
     }
 });
 

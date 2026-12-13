@@ -32,7 +32,7 @@ export type GroupEditorPorts = {
     text: (element: HTMLTextAreaElement) => (() => void) | undefined;
     change: (patch: Partial<GroupSettings>) => Promise<void>;
     auto: (enabled: boolean) => void;
-    action: (action: 'create' | 'delete' | 'scenario' | 'restore' | 'back' | 'openLore') => Promise<void>;
+    action: (action: 'create' | 'delete' | 'scenario' | 'restore' | 'crop' | 'back' | 'openLore') => Promise<void>;
     lore: (name: string) => Promise<void>;
     media: (value: 'global' | 'allow' | 'forbid') => Promise<void>;
     upload: (file: File) => Promise<void>;
@@ -81,7 +81,7 @@ function Editor(props: EditorProps) {
         });
     };
     const button = (
-        action: 'create' | 'delete' | 'scenario' | 'restore' | 'back',
+        action: 'create' | 'delete' | 'scenario' | 'restore' | 'crop' | 'back',
         id: string,
         label: string,
         icon: string,
@@ -240,6 +240,7 @@ function Editor(props: EditorProps) {
                                 {button('create', 'rm_group_submit', 'Create', 'fa-check', view().members === 0)}
                             </Show>
                             <Show when={view().customAvatar}>
+                                {button('crop', 'rm_group_crop_avatar', 'Adjust crop', 'fa-crop-simple')}
                                 {button('restore', 'rm_group_restore_avatar', 'Restore collage avatar', 'fa-images')}
                             </Show>
                             <Show when={view().id}>

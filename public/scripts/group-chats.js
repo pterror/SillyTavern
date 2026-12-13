@@ -84,6 +84,7 @@ import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filt
 import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
 import { t } from './i18n.js';
+import { adjustCrop } from './popup.js';
 import { viewStorage } from './view-state.js';
 import { drawName, setNameStyles } from './names.js';
 import { CANDIDATE_NAME_STYLES } from './name-scopes.js';
@@ -1354,13 +1355,6 @@ export function groupListsUi(back) {
             host: document.getElementById('group-editor'),
             missing: document.getElementById('group-missing-members'),
             ...groupEditorTagsUi(),
-            crop(image, changed) {
-                const cropper = new window.Cropper(image, {
-                    aspectRatio: 2 / 3, autoCropArea: 1, viewMode: 2, rotatable: false,
-                    crop: event => changed(event.detail),
-                });
-                return () => cropper.destroy();
-            },
             old: {
                 text: textBox,
                 async lore(name) {
@@ -1386,6 +1380,7 @@ export function groupListsUi(back) {
                     if (action === 'delete') await onDeleteGroupClick();
                     if (action === 'scenario') await setCharacterSettingsOverrides();
                     if (action === 'restore') await restoreGroupAvatar();
+                    if (action === 'crop') await adjustGroupAvatarCrop();
                     if (action === 'openLore' && openGroupId === selected_group && chat_metadata.world_info) openWorld(chat_metadata.world_info);
                     if (action === 'back') {
                         editorVersion++;
@@ -1483,32 +1478,50 @@ function select_group_chats(groupId, skipAnimation) {
 }
 
 /**
- * Handles the upload and processing of a group avatar.
- * The selected image is read, cropped using a popup, processed into a thumbnail,
- * and then uploaded to the server.
- *
- * @param {File} file - The selected image file.
- *
- * @returns {Promise<void>} - A promise that resolves when the processing and upload is complete.
+ * Stores the selected image as the group's avatar, as uploaded and uncropped.
+ * @param {File} file
+ * @returns {Promise<void>}
  */
 async function uploadGroupAvatar(file) {
     const id = openGroupId, version = editorVersion;
     const result = await getBase64Async(file);
     if (version !== editorVersion) return;
-
-    const crop = await newUi().groupLists.crop(String(result));
-    if (!crop) return;
-
-    if (version !== editorVersion) return;
     const [, mime = 'image/png', base64 = ''] = /^data:([^;]+);base64,(.*)$/.exec(String(result)) ?? [];
     const extension = mime.split('/')[1] ?? 'png';
-    const saved = await saveUserImage(base64, String(id ?? ''), undefined, extension, crop);
-    const avatarFields = { avatar_url: saved.path, avatar_thumbnail: saved.thumbnail ?? null, ...(saved.thumbnail_still ? { avatar_thumbnail_still: saved.thumbnail_still } : {}) };
-    if (version !== editorVersion) return;
-    if (!id) { draftAvatar = avatarFields; publishGroupEditor(); return; }
+    const saved = await saveUserImage(base64, String(id ?? ''), undefined, extension);
+    if (showGroupAvatar(id, version, saved.path, saved)) await saveGroupField(id, { avatar_url: saved.path }, true, true);
+}
+
+/**
+ * @param {string | null} id
+ * @param {number} version
+ * @param {string} path
+ * @param {{ thumbnail?: string | null, thumbnail_still?: string | null }} thumbnails
+ * @returns {boolean} whether a saved group shows it
+ */
+function showGroupAvatar(id, version, path, thumbnails) {
+    const avatarFields = { avatar_url: path, avatar_thumbnail: thumbnails.thumbnail ?? null, avatar_thumbnail_still: thumbnails.thumbnail_still ?? null };
+    if (version !== editorVersion) return false;
+    if (!id) { draftAvatar = avatarFields; publishGroupEditor(); return false; }
     groupsStore.update(id, avatarFields);
     publishGroupEditor();
-    await saveGroupField(id, { avatar_url: saved.path }, true, true);
+    return true;
+}
+
+async function adjustGroupAvatarCrop() {
+    const id = openGroupId, version = editorVersion;
+    const path = id ? groupsStore.get(id)?.avatar_url : draftAvatar?.avatar_url;
+    if (!isValidImageUrl(path)) return;
+    const stored = await fetch('/api/images/get-crop', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ path }) });
+    if (!stored.ok || version !== editorVersion) return;
+    const chosen = await adjustCrop(path, (await stored.json()).crop ?? null);
+    if (!chosen || version !== editorVersion) return;
+    const response = await fetch('/api/images/crop', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ path, crop: chosen.crop }) });
+    if (!response.ok) {
+        toastr.error(t`The crop was not saved.`);
+        return;
+    }
+    showGroupAvatar(id, version, path, await response.json());
 }
 
 async function restoreGroupAvatar() {

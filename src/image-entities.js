@@ -138,6 +138,15 @@ export function writeUserImage(lib, relative, image, crop) {
 }
 
 /**
+ * @param {LibraryEngine} lib
+ * @param {string} file
+ * @param {Buffer} image
+ */
+export function writeAccountImage(lib, file, image) {
+    return writeCroppedImage(lib, TYPE.accountImage, file, image, null);
+}
+
+/**
  * @param {string} relative
  */
 export function userImageKey(relative) {

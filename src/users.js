@@ -10,15 +10,12 @@ import { Buffer } from 'node:buffer';
 // Express and other dependencies
 import storage from 'node-persist';
 import express from 'express';
-import mime from 'mime-types';
 import archiver from 'archiver';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
-import sanitize from 'sanitize-filename';
 import ipMatching from 'ip-matching';
 
 import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, UPLOADS_DIRECTORY } from './constants.js';
 import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, setPermissionsSync } from './util.js';
-import { readAllSettings } from './settings-store.js';
 import { allowKeysExposure, readSecret, writeSecret, SECRETS_FILE } from './endpoints/secrets.js';
 import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
@@ -38,7 +35,6 @@ const TRUSTED_PROXIES = filterValidIpPatterns(getConfigValue('sso.trustedProxies
  * @type {Map<string, UserDirectoryList>}
  */
 const DIRECTORIES_CACHE = new Map();
-const PUBLIC_USER_AVATAR = '/img/default-user.png';
 const COOKIE_SECRET_PATH = 'cookie-secret.txt';
 
 const STORAGE_KEYS = {
@@ -64,7 +60,9 @@ const STORAGE_KEYS = {
  * @typedef {Object} UserViewModel
  * @property {string} handle - The user's short handle. Used for directories and other references
  * @property {string} name - The user's name. Displayed in the UI
- * @property {string} avatar - The user's avatar image
+ * @property {string} avatar - The URL of the user's avatar image
+ * @property {{ x: number, y: number, width: number, height: number } | null} avatar_crop - The crop of the user's own avatar image
+ * @property {boolean} avatar_custom - Whether the user has an avatar image of their own, rather than a default persona's or none
  * @property {boolean} [admin] - Whether the user is an admin (can manage other users)
  * @property {boolean} password - Whether the user is password protected
  * @property {boolean} [enabled] - Whether the user is enabled
@@ -692,42 +690,6 @@ export function getUserDirectories(handle) {
     }
     DIRECTORIES_CACHE.set(handle, directories);
     return directories;
-}
-
-/**
- * Gets the avatar URL for the provided user.
- * @param {string} handle User handle
- * @returns {Promise<string>} User avatar URL
- */
-export async function getUserAvatar(handle) {
-    try {
-        // Check if the user has a custom avatar
-        const avatarKey = toAvatarKey(handle);
-        const avatar = await storage.getItem(avatarKey);
-
-        if (avatar) {
-            return avatar;
-        }
-
-        const directory = getUserDirectories(handle);
-        const { openSettingsDocument } = await import('./settings-document.js');
-        await openSettingsDocument(directory, handle);
-        const settings = readAllSettings(directory);
-        const avatarFile = settings?.power_user?.default_persona || settings?.user_avatar;
-        if (!avatarFile) {
-            return PUBLIC_USER_AVATAR;
-        }
-        const avatarPath = path.join(directory.avatars, sanitize(avatarFile));
-        if (!fs.existsSync(avatarPath)) {
-            return PUBLIC_USER_AVATAR;
-        }
-        const mimeType = mime.lookup(avatarPath);
-        const base64Content = fs.readFileSync(avatarPath, 'base64');
-        return `data:${mimeType};base64,${base64Content}`;
-    } catch {
-        // Ignore errors
-        return PUBLIC_USER_AVATAR;
-    }
 }
 
 /**

@@ -8,7 +8,6 @@ import {
     KEY_PREFIX,
     toKey,
     requireAdminMiddleware,
-    getUserAvatar,
     getAllUserHandles,
     getPasswordSalt,
     getPasswordHash,
@@ -16,6 +15,7 @@ import {
     ensurePublicDirectoriesExist,
 } from '../users.js';
 import { DEFAULT_USER } from '../constants.js';
+import { accountAvatar } from '../account-avatar.js';
 
 export const router = express.Router();
 
@@ -46,18 +46,14 @@ router.post('/get', requireAdminMiddleware, async (_request, response) => {
 
         /** @type {Promise<import('../users.js').UserViewModel>[]} */
         const viewModelPromises = users
-            .map(user => new Promise(resolve => {
-                getUserAvatar(user.handle).then(avatar =>
-                    resolve({
-                        handle: user.handle,
-                        name: user.name,
-                        avatar: avatar,
-                        admin: user.admin,
-                        enabled: user.enabled,
-                        created: user.created,
-                        password: !!user.password,
-                    }),
-                );
+            .map(async user => ({
+                handle: user.handle,
+                name: user.name,
+                ...await accountAvatar(user.handle),
+                admin: user.admin,
+                enabled: user.enabled,
+                created: user.created,
+                password: !!user.password,
             }));
 
         const viewModels = await Promise.all(viewModelPromises);

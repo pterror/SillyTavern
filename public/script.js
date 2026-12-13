@@ -193,14 +193,13 @@ import {
     DEFAULT_ROLE as PERSONA_DEFAULT_ROLE,
     getPersonaDescription,
     personaAvatar,
-    personaCrop,
     personaThumbnail,
     personaThing,
     drawYourName,
 } from './scripts/personas.js';
 import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
-import { frameImage, displayedThumbnail } from './scripts/displayed-thumbnail.js';
+import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, takeViews, chatClosed, newUi, newUiStarted } from './scripts/new-ui.js';
 import { SERVER_OWNED, attachActions, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
@@ -222,7 +221,7 @@ import { initMacroTooltips } from './scripts/macro-tooltip.js';
 import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
 import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
-import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs, raiseToasts } from './scripts/popup.js';
+import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
 import { renderTemplateAsync } from './scripts/templates.js';
@@ -481,7 +480,6 @@ export const chatElement = $('#chat');
 
 let dialogueResolve = null;
 let dialogueCloseStop = false;
-let crop_data = undefined;
 
 /** @type {Object<string, {v1?: string, v2: string, transform?: string}>} */
 const FORM_TO_CARD = {
@@ -4526,7 +4524,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 }
 
 /**
- * Processes the avatar image from the input element, allowing the user to crop it if necessary.
+ * Takes the avatar image from the input element as it is, uncropped.
  * @param {HTMLInputElement} input - The input element containing the avatar file.
  * @returns {Promise<void>}
  */
@@ -4536,19 +4534,9 @@ async function read_avatar_load(input) {
             create_save.avatar = input.files;
         }
 
-        crop_data = undefined;
         const file = input.files[0];
-        const fileData = await getBase64Async(file);
-
-        const dlg = new Popup('Set the crop position of the avatar image', POPUP_TYPE.CROP, '', { cropImage: fileData });
-        const croppedImage = await dlg.show();
-        if (!croppedImage) {
-            return;
-        }
-        crop_data = dlg.cropData;
-        $('#avatar_load_preview').attr('src', String(croppedImage));
-
         if (menu_type == 'create') {
+            $('#avatar_load_preview').attr('src', await getBase64Async(file));
             return;
         }
 
@@ -4560,6 +4548,26 @@ async function read_avatar_load(input) {
         await fetch(`/characters/${avatarKey}`, { method: 'GET', cache: 'reload' });
         replaceDisplayedImage(before, characterThumbnail(avatarKey));
     }
+}
+
+async function adjustCharacterCrop() {
+    const avatar = getEditorCharacterAvatar();
+    const character = charactersStore.get(avatar);
+    if (menu_type == 'create' || !character) return;
+    const chosen = await adjustCrop(`/characters/${encodeURIComponent(avatar)}`, character.data?.extensions?.avatar_crop ?? null);
+    if (!chosen) return;
+    const before = characterThumbnail(avatar);
+    const response = await fetch('/api/characters/crop', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar_url: avatar, crop: chosen.crop }),
+    });
+    if (!response.ok) {
+        toastr.error(t`The crop was not saved.`);
+        return;
+    }
+    await getOneCharacter(avatar);
+    replaceDisplayedImage(before, characterThumbnail(avatar));
 }
 
 /**
@@ -6382,6 +6390,7 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
     //$("#character_import_button").css("display", "none");
     $('#create_button').attr('value', 'Save');              // what is the use case for this?
     $('#dupe_button').show();
+    $('#avatar_crop_button').show();
     $('#create_button_label').css('display', 'none');
     $('#char_connections_button').show();
 
@@ -6479,6 +6488,7 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
     $('#create_button_label').css('display', '');
     $('#create_button').attr('value', 'Create');
     $('#dupe_button').hide();
+    $('#avatar_crop_button').hide();
     $('#char_connections_button').hide();
 
     //create text poles
@@ -7969,13 +7979,7 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
         return;
     }
     try {
-        let url = '/api/characters/create';
-
-        if (crop_data != undefined) {
-            url += `?crop=${encodeURIComponent(JSON.stringify(crop_data))}`;
-        }
-
-        const fetchResult = await fetch(url, {
+        const fetchResult = await fetch('/api/characters/create', {
             method: 'POST',
             headers: headers,
             body: await createSaveToFormData(jsonData),
@@ -8030,7 +8034,6 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
 
         console.log(`new avatar id: ${avatarId}`);
         warnUnassignedCreateTags(fetchResult.headers.get('X-Unassigned-Tag-Ids'));
-        crop_data = undefined;
 
         await selectCharacterByAvatar(avatarId);
     } catch (error) {
@@ -8046,16 +8049,11 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
  */
 async function saveCharacterAvatar(avatar, file) {
     try {
-        let avatarEditUrl = '/api/characters/edit-avatar';
-        if (crop_data != undefined) {
-            avatarEditUrl += `?crop=${encodeURIComponent(JSON.stringify(crop_data))}`;
-        }
-
         const avatarFormData = new FormData();
         avatarFormData.append('avatar', await ensureImageFormatSupported(file));
         avatarFormData.append('avatar_url', avatar);
 
-        const avatarFetchResult = await fetch(avatarEditUrl, {
+        const avatarFetchResult = await fetch('/api/characters/edit-avatar', {
             method: 'POST',
             headers: getRequestHeaders({ omitContentType: true }),
             body: avatarFormData,
@@ -8070,7 +8068,6 @@ async function saveCharacterAvatar(avatar, file) {
         $('#add_avatar_button').replaceWith(
             $('#add_avatar_button').val('').clone(true),
         );
-        crop_data = undefined;
 
         await getOneCharacter(avatar);
         await characterSaved(charactersStore.get(avatar));
@@ -10009,6 +10006,8 @@ jQuery(async function () {
         await duplicateCharacter();
     });
 
+    $('#avatar_crop_button').on('click', adjustCharacterCrop);
+
     $(document).on('click', '.mes_stop', function () {
         stopGeneration();
     });
@@ -10145,7 +10144,6 @@ jQuery(async function () {
                     const personaSrc = getUserAvatar(targetAvatarImg);
                     zoomedAvatarImgElement.attr('src', personaSrc);
                     zoomedAvatarImgElement.attr('data-izoomify-url', personaSrc);
-                    frameImage(zoomedAvatarImgElement[0], personaCrop(decodeURIComponent(targetAvatarImg)));
                 } else {
                     zoomedAvatarImgElement.attr('src', thumbURL);
                     zoomedAvatarImgElement.attr('data-izoomify-url', thumbURL);
@@ -10153,7 +10151,6 @@ jQuery(async function () {
             } else if (messageElement.attr('is_user') == 'false') { //handle char avatars
                 zoomedAvatarImgElement.attr('src', avatarSrc);
                 zoomedAvatarImgElement.attr('data-izoomify-url', avatarSrc);
-                frameImage(zoomedAvatarImgElement[0], charactersStore.get(decodeURIComponent(targetAvatarImg))?.data?.extensions?.avatar_crop);
             }
             $(`.zoomed_avatar[forChar="${charname}"]`).css('display', 'flex');
             dragElement(newElement);

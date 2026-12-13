@@ -33,7 +33,6 @@ import {
     CharacterField,
     CharacterFieldControls,
     createCharacterField,
-    cropGroupAvatar,
     GroupEditor,
     MissingMembers,
     createGroupEditor,
@@ -60,7 +59,6 @@ import type {
     ControlPorts,
     GroupPorts,
     GroupEditorPorts,
-    CropWidget,
     FieldConfig,
     FieldPorts,
     FieldView,
@@ -129,7 +127,6 @@ export type StartOptions = {
             old: GroupEditorPorts;
             input: InputPorts;
             tags: AssignedPorts;
-            crop: CropWidget;
         };
         candidates: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
         members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
@@ -542,7 +539,6 @@ export function start(options: StartOptions) {
         groupLists: {
             editor: groupEditor,
             tags: groupTags,
-            crop: (source: string) => cropGroupAvatar(source, options.groupLists.editor.crop, options.t),
             async confirm(action: 'delete' | 'restore') {
                 return (
                     (await ask(

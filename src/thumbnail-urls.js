@@ -1,7 +1,7 @@
 import { HASH } from './library-codes.js';
 
 /**
- * @typedef {'avatar' | 'bg'} ThumbnailKind
+ * @typedef {'avatar' | 'square' | 'bg'} ThumbnailKind
  * @typedef {{ name: string, cover?: { w: number, h: number }, fit?: number }} ThumbnailSpec
  * @typedef {{ x: number, y: number, width: number, height: number }} Crop
  * @typedef {{ hex: string, which: number, spec: ThumbnailSpec, crop: Crop | null, animate: boolean }} ThumbnailName
@@ -10,6 +10,7 @@ import { HASH } from './library-codes.js';
 /** @type {Readonly<Record<ThumbnailKind, ThumbnailSpec>>} */
 export const THUMBNAIL_SPECS = Object.freeze({
     avatar: { name: 'c120x180', cover: { w: 120, h: 180 } },
+    square: { name: 'c120x120', cover: { w: 120, h: 120 } },
     bg: { name: 'f200', fit: 200 },
 });
 
@@ -39,14 +40,17 @@ function cropToken(crop) {
     return crop ? `${crop.x}-${crop.y}-${crop.width}-${crop.height}` : 'full';
 }
 
+const THUMBNAIL_ROUTE = '/thumbnail/';
+
 /**
  * @param {'s' | 'a'} which
  * @param {string} hex
  * @param {ThumbnailKind} kind
  * @param {Crop | null} crop
+ * @param {string} [route] the path a thumbnail name is appended to; the default serves the requesting account's images
  */
-function url(which, hex, kind, crop) {
-    return `/thumbnail/${which}${hex}.${THUMBNAIL_SPECS[kind].name}.${cropToken(crop)}.webp`;
+function url(which, hex, kind, crop, route = THUMBNAIL_ROUTE) {
+    return `${route}${which}${hex}.${THUMBNAIL_SPECS[kind].name}.${cropToken(crop)}.webp`;
 }
 
 /**
@@ -90,11 +94,12 @@ export function cropOf(entity) {
  * @param {{ still: string | null, animated: string | null }} hashes
  * @param {ThumbnailKind} kind
  * @param {Crop | null} crop
+ * @param {string} [route]
  * @returns {Thumbnails}
  */
-export function thumbnailsFor({ still, animated }, kind, crop) {
-    const first = still === null ? null : url('s', still, kind, crop);
-    if (animated !== null) return { thumbnail: url('a', animated, kind, crop), thumbnail_still: first };
+export function thumbnailsFor({ still, animated }, kind, crop, route = THUMBNAIL_ROUTE) {
+    const first = still === null ? null : url('s', still, kind, crop, route);
+    if (animated !== null) return { thumbnail: url('a', animated, kind, crop, route), thumbnail_still: first };
     return { thumbnail: first, thumbnail_still: null };
 }
 
@@ -111,10 +116,11 @@ export function animatedUrl(hex, kind, crop = null) {
  * @param {{ hashes?: { which: number, hash: Buffer }[], values?: { field: string, json?: string }[] } | null | undefined} entity
  * @param {ThumbnailKind} kind
  * @param {Crop | null} [crop]
+ * @param {string} [route]
  * @returns {Thumbnails}
  */
-export function thumbnailsOf(entity, kind, crop = cropOf(entity)) {
-    return thumbnailsFor({ still: hashHex(entity, HASH.avatarIdentity), animated: hashHex(entity, HASH.animated) }, kind, crop);
+export function thumbnailsOf(entity, kind, crop = cropOf(entity), route = THUMBNAIL_ROUTE) {
+    return thumbnailsFor({ still: hashHex(entity, HASH.avatarIdentity), animated: hashHex(entity, HASH.animated) }, kind, crop, route);
 }
 
 /**

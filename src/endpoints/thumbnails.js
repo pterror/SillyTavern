@@ -93,7 +93,23 @@ function originalPath(directories, type, key) {
     if (type === TYPE.character) return avatarFile(directories, key);
     if (type === TYPE.personaImage) return path.join(directories.avatars, key);
     if (type === TYPE.background) return path.join(directories.backgrounds, key);
+    if (type === TYPE.accountImage) return path.join(directories.user, key);
     return null;
+}
+
+/**
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @param {{ type: number, key: string }} found
+ * @param {{ hex: string, which: number }} thumbnailRequest
+ * @returns {Promise<{ buffer: Buffer, type: number, key: string } | null>} the image, if it is the one the request names
+ */
+export async function originalNamed(directories, found, thumbnailRequest) {
+    const file = originalPath(directories, found.type, found.key);
+    if (file === null) return null;
+    const buffer = await fs.promises.readFile(file).catch(() => null);
+    if (buffer === null) return null;
+    const hex = thumbnailRequest.which === HASH.animated ? animatedHash(buffer) : stillHash(buffer);
+    return hex === thumbnailRequest.hex ? { buffer, type: found.type, key: found.key } : null;
 }
 
 /**
@@ -107,12 +123,8 @@ export async function originalOf(lib, directories, thumbnailRequest) {
     const keys = ids.length ? await lib.store.libraryKeys(ids) : [];
     for (const found of keys) {
         if (!found) continue;
-        const file = originalPath(directories, found.type, found.key);
-        if (file === null) continue;
-        const buffer = await fs.promises.readFile(file).catch(() => null);
-        if (buffer === null) continue;
-        const hex = thumbnailRequest.which === HASH.animated ? animatedHash(buffer) : stillHash(buffer);
-        if (hex === thumbnailRequest.hex) return { buffer, type: found.type, key: found.key };
+        const original = await originalNamed(directories, found, thumbnailRequest);
+        if (original) return original;
     }
     return null;
 }
@@ -159,12 +171,17 @@ export async function renderThumbnail(buffer, spec, { crop = null, animate = fal
     return Buffer.from(await image.getBuffer('image/webp', { quality: THUMBNAIL_QUALITY }));
 }
 
-router.get('/:name', async function (request, response) {
+/**
+ * Sends the thumbnail `name` names, rendered from the original `find` gives and kept in `directories`' thumbnail cache.
+ * @param {import('express').Response} response
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @param {string} name
+ * @param {(thumbnailRequest: import('../thumbnail-urls.js').ThumbnailName) => Promise<{ buffer: Buffer } | null>} find
+ */
+export async function sendThumbnail(response, directories, name, find) {
     try {
-        const name = request.params.name;
         const thumbnailRequest = parseThumbnailName(name);
         if (!thumbnailRequest) return response.sendStatus(404);
-        const directories = request.user.directories;
         const cached = path.join(directories.thumbnails, name);
         if (fs.existsSync(cached)) {
             const now = new Date();
@@ -172,8 +189,7 @@ router.get('/:name', async function (request, response) {
             response.setHeader('Cache-Control', IMMUTABLE);
             return response.sendFile(name, { root: directories.thumbnails });
         }
-        const { lib } = await userStore(directories);
-        const original = await originalOf(lib, directories, thumbnailRequest);
+        const original = await find(thumbnailRequest);
         if (!original) return response.sendStatus(404);
         const rendered = await renderThumbnail(original.buffer, thumbnailRequest.spec, { crop: thumbnailRequest.crop, animate: thumbnailRequest.animate });
         await fs.promises.mkdir(directories.thumbnails, { recursive: true });
@@ -186,4 +202,9 @@ router.get('/:name', async function (request, response) {
         console.error('[thumbnails] Failed to serve a thumbnail:', error);
         return response.sendStatus(500);
     }
+}
+
+router.get('/:name', function (request, response) {
+    const directories = request.user.directories;
+    return sendThumbnail(response, directories, request.params.name, async thumbnailRequest => originalOf((await userStore(directories)).lib, directories, thumbnailRequest));
 });

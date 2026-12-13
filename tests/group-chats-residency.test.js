@@ -251,6 +251,7 @@ mock.module('../public/scripts/popup.js', () => ({
     POPUP_TYPE: {},
     Popup: { show: { confirm: jest.fn() } },
     callGenericPopup: jest.fn(),
+    adjustCrop: jest.fn(),
 }));
 
 mock.module('../public/scripts/i18n.js', () => ({

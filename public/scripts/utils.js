@@ -772,16 +772,14 @@ export async function saveBase64AsFile(base64Data, subFolder, fileName, extensio
  * @param {string} subFolder
  * @param {string} [fileName]
  * @param {string} [extension]
- * @param {{ x: number, y: number, width: number, height: number } | null} [crop]
  * @returns {Promise<{ path: string, thumbnail?: string | null, thumbnail_still?: string | null }>}
  */
-export async function saveUserImage(base64Data, subFolder, fileName, extension, crop = null) {
+export async function saveUserImage(base64Data, subFolder, fileName, extension) {
     const requestBody = {
         image: base64Data,
         format: extension,
         ch_name: subFolder,
         filename: fileName ? String(fileName).replace(/\./g, '_') : undefined,
-        ...(crop ? { crop } : {}),
     };
 
     // Send the data URL to your backend using fetch

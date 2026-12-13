@@ -282,7 +282,7 @@ async function imageOfCardWithoutOne(request, avatar) {
  * @param {string} data
  * @param {object} [o]
  * @param {string|Buffer} [o.image]
- * @param {Crop} [o.crop]
+ * @param {Crop | null} [o.crop] the card's crop; with no image, left out keeps the stored one
  * @param {string|null} [o.contentHash]
  * @param {boolean} [o.fav]
  * @param {number} [o.dateAdded]
@@ -301,7 +301,8 @@ async function writeCharacter(request, avatar, data, { image, crop, contentHash 
         return written;
     };
     if (image === undefined) {
-        note(await lib.writeCard(directories, avatar, cardWithCrop(data, cropOf(await lib.entity(TYPE.character, avatar))), options));
+        const kept = crop === undefined ? cropOf(await lib.entity(TYPE.character, avatar)) : crop;
+        note(await lib.writeCard(directories, avatar, cardWithCrop(data, kept), options));
         return;
     }
     const withCrop = cardWithCrop(data, crop);
@@ -878,6 +879,24 @@ router.post('/edit-avatar', validateAvatarUrlMiddleware, async function (request
         return response.sendStatus(200);
     } catch (err) {
         console.error('An error occurred while editing avatar', err);
+        return sendWriteFailure(response, err);
+    }
+});
+
+router.post('/crop', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const avatar = request.body?.avatar_url;
+        if (typeof avatar !== 'string' || !avatar) {
+            return response.status(400).send('Error: no avatar_url in request body');
+        }
+        const data = await readCardContent(request.user.directories, avatar);
+        if (data === undefined) {
+            return response.status(404).send('Error: character does not exist');
+        }
+        await writeCharacter(request, avatar, data, { crop: normalizeCrop(request.body.crop) });
+        return response.sendStatus(200);
+    } catch (err) {
+        console.error('An error occurred while cropping an avatar', err);
         return sendWriteFailure(response, err);
     }
 });

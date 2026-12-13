@@ -5,7 +5,8 @@ import express from 'express';
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import { getIpAddress, retryAfter } from '../express-common.js';
 import { color, Cache, getConfigValue } from '../util.js';
-import { KEY_PREFIX, getUserAvatar, toKey, getPasswordHash, getPasswordSalt, getAccountVersion } from '../users.js';
+import { KEY_PREFIX, toKey, getPasswordHash, getPasswordSalt, getAccountVersion } from '../users.js';
+import { accountAvatar, sendAccountAvatar } from '../account-avatar.js';
 
 const DISCREET_LOGIN = getConfigValue('enableDiscreetLogin', false, 'boolean');
 const PREFER_REAL_IP_HEADER = getConfigValue('rateLimiting.preferRealIpHeader', false, 'boolean');
@@ -37,16 +38,12 @@ router.post('/list', async (_request, response) => {
         /** @type {Promise<import('../users.js').UserViewModel>[]} */
         const viewModelPromises = users
             .filter(x => x.enabled)
-            .map(user => new Promise(async (resolve) => {
-                getUserAvatar(user.handle).then(avatar =>
-                    resolve({
-                        handle: user.handle,
-                        name: user.name,
-                        created: user.created,
-                        avatar: avatar,
-                        password: !!user.password,
-                    }),
-                );
+            .map(async user => ({
+                handle: user.handle,
+                name: user.name,
+                created: user.created,
+                ...await accountAvatar(user.handle),
+                password: !!user.password,
             }));
 
         const viewModels = await Promise.all(viewModelPromises);
@@ -54,6 +51,23 @@ router.post('/list', async (_request, response) => {
         return response.json(viewModels);
     } catch (error) {
         console.error('User list failed:', error);
+        return response.sendStatus(500);
+    }
+});
+
+// Anyone may see the avatar of an account the login page lists; any other only the account itself and admins.
+router.get('/avatar/:handle/:name', async (request, response) => {
+    try {
+        const { handle, name } = request.params;
+        /** @type {import('../users.js').User | undefined} */
+        const user = await storage.getItem(toKey(handle));
+        if (!user) return response.sendStatus(404);
+        const viewer = request.user?.profile;
+        const listed = !DISCREET_LOGIN && user.enabled;
+        if (!listed && viewer?.handle !== handle && !viewer?.admin) return response.sendStatus(403);
+        return await sendAccountAvatar(response, handle, name);
+    } catch (error) {
+        console.error('Account avatar failed:', error);
         return response.sendStatus(500);
     }
 });

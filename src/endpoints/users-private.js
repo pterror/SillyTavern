@@ -5,7 +5,9 @@ import storage from 'node-persist';
 import express from 'express';
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 
-import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion } from '../users.js';
+import { toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, getAccountVersion } from '../users.js';
+import { accountAvatar, accountAvatarOriginal, setAccountAvatar, setAccountAvatarCrop } from '../account-avatar.js';
+import { normalizeCrop } from '../thumbnail-urls.js';
 import { deleteAllSettings } from '../settings-store.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
@@ -52,7 +54,7 @@ router.get('/me', async (request, response) => {
         const viewModel = {
             handle: user.handle,
             name: user.name,
-            avatar: await getUserAvatar(user.handle),
+            ...await accountAvatar(user.handle),
             admin: user.admin,
             password: !!user.password,
             created: user.created,
@@ -77,8 +79,9 @@ router.post('/change-avatar', async (request, response) => {
             return response.status(403).json({ error: 'Unauthorized' });
         }
 
-        // Avatar is not a data URL or not an empty string
-        if (!request.body.avatar.startsWith('data:image/') && request.body.avatar !== '') {
+        const avatar = typeof request.body.avatar === 'string' ? request.body.avatar : null;
+        const image = avatar === null ? null : /^data:image\/[^;,]+;base64,(.+)$/s.exec(avatar);
+        if (avatar !== '' && !image) {
             console.warn('Change avatar failed: Invalid data URL');
             return response.status(400).json({ error: 'Invalid data URL' });
         }
@@ -91,9 +94,60 @@ router.post('/change-avatar', async (request, response) => {
             return response.status(404).json({ error: 'User not found' });
         }
 
-        await storage.setItem(toAvatarKey(request.body.handle), request.body.avatar);
+        try {
+            await setAccountAvatar(user.handle, image ? Buffer.from(image[1], 'base64') : null);
+        } catch (error) {
+            console.warn('Change avatar failed:', error);
+            return response.status(400).json({ error: 'Not a valid image' });
+        }
 
         return response.sendStatus(204);
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
+router.post('/change-avatar-crop', async (request, response) => {
+    try {
+        const handle = request.body?.handle;
+        if (typeof handle !== 'string' || !handle) {
+            return response.status(400).json({ error: 'Missing required fields' });
+        }
+
+        if (handle !== request.user.profile.handle && !request.user.profile.admin) {
+            return response.status(403).json({ error: 'Unauthorized' });
+        }
+
+        if (!await storage.getItem(toKey(handle))) {
+            return response.status(404).json({ error: 'User not found' });
+        }
+
+        if (!await setAccountAvatarCrop(handle, normalizeCrop(request.body.crop))) {
+            return response.status(404).json({ error: 'No avatar to crop' });
+        }
+
+        return response.json(await accountAvatar(handle));
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
+router.get('/avatar-original/:handle', async (request, response) => {
+    try {
+        const handle = request.params.handle;
+        if (handle !== request.user.profile.handle && !request.user.profile.admin) {
+            return response.sendStatus(403);
+        }
+
+        const file = await storage.getItem(toKey(handle)) ? await accountAvatarOriginal(handle) : null;
+        if (!file) {
+            return response.sendStatus(404);
+        }
+
+        response.setHeader('Cache-Control', 'no-cache');
+        return response.sendFile(file);
     } catch (error) {
         console.error(error);
         return response.sendStatus(500);

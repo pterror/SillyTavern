@@ -464,6 +464,34 @@ describe('crops', () => {
         expect(saved.thumbnail).toBe(urls.animatedUrl(/** @type {string} */ (identity.animatedHash(image)), 'avatar', crop));
         expect(saved.thumbnail_still).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', crop));
     });
+
+    test('sets and clears a character crop without a new image', async () => {
+        const image = await solidPng(10, 120, 200, 400, 600);
+        const avatar = await createCharacter('Adjusted', image);
+        const thumbnail = async () => (await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail;
+        expect(await thumbnail()).toBe(urls.stillUrl(identity.stillHash(image), 'avatar'));
+        const crop = { x: 40, y: 60, width: 200, height: 300 };
+        expect((await post('/api/characters/crop', { avatar_url: avatar, crop })).status).toBe(200);
+        expect(await thumbnail()).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', crop));
+        expect((await post('/api/characters/get', { avatar_url: avatar }).then(r => r.json())).data.extensions.avatar_crop).toEqual(crop);
+        expect((await post('/api/characters/crop', { avatar_url: avatar, crop: null })).status).toBe(200);
+        expect(await thumbnail()).toBe(urls.stillUrl(identity.stillHash(image), 'avatar'));
+        expect((await post('/api/characters/crop', { avatar_url: 'Missing.png', crop })).status).toBe(404);
+    });
+
+    test('sets a persona image crop alone', async () => {
+        const image = await solidPng(9, 9, 9, 40, 60);
+        const form = new FormData();
+        form.set('avatar', new Blob([image]), 'upload');
+        form.set('overwrite_name', 'still.png');
+        await fetch(`${baseUrl}/api/avatars/upload`, { method: 'POST', body: form });
+        const crop = { x: 0, y: 0, width: 20, height: 30 };
+        const saved = await (await post('/api/avatars/crop', { avatar: 'still.png', crop })).json();
+        expect(saved).toEqual({ thumbnail: urls.stillUrl(identity.stillHash(image), 'avatar', crop), thumbnail_still: null, crop });
+        expect((await (await post('/api/avatars/get')).json()).crops['still.png']).toEqual(crop);
+        expect(fs.readFileSync(path.join(user.directories.avatars, 'still.png')).equals(image)).toBe(true);
+        expect((await post('/api/avatars/crop', { avatar: 'missing.png', crop })).status).toBe(404);
+    });
 });
 
 describe('user images', () => {
@@ -491,5 +519,16 @@ describe('user images', () => {
         expect((await get(tile)).status).toBe(200);
         expect((await post('/api/images/delete', { path: saved.path })).status).toBe(200);
         expect((await user.store.lib.ids(codes.TYPE.userImage, ['user/images/Alice/bg.png']))[0]).toBeNull();
+    });
+
+    test('sets and reads an upload\'s crop alone', async () => {
+        const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: '7', filename: 'group' })).json();
+        expect(await (await post('/api/images/get-crop', { path: saved.path })).json()).toEqual({ crop: null });
+        const crop = { x: 10, y: 10, width: 100, height: 150 };
+        const cropped = await (await post('/api/images/crop', { path: saved.path, crop })).json();
+        expect(cropped.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar', crop));
+        expect(await (await post('/api/images/get-crop', { path: saved.path })).json()).toEqual({ crop });
+        expect((await get(cropped.thumbnail)).status).toBe(200);
+        expect((await post('/api/images/crop', { path: '../escape.png', crop })).status).toBe(400);
     });
 });

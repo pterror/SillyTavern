@@ -31,7 +31,6 @@ import {
     download,
     ensureImageFormatSupported,
     flashHighlight,
-    getBase64Async,
     onlyUnique,
     parseJsonFile,
     setInfoBlock,
@@ -45,7 +44,7 @@ import { debounce_timeout, persona_description_defaults, persona_description_pos
 import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { groupsStore, selected_group } from './group-chats.js';
 import { getGroupRows } from './group-store.js';
-import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
+import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { openWorld, worldNames } from './world-links.js';
 import { renderTemplateAsync } from './templates.js';
@@ -168,13 +167,6 @@ export function drawYourName() {
 }
 /** @type {Map<string, { x: number, y: number, width: number, height: number }>} */
 const personaCrops = new Map();
-
-/**
- * @param {string | undefined | null} avatar
- */
-export function personaCrop(avatar) {
-    return avatar ? personaCrops.get(avatar) ?? null : null;
-}
 
 /**
  * @param {string} avatar
@@ -455,6 +447,28 @@ async function uploadUserAvatar(url, name) {
     return resolvedName;
 }
 
+/**
+ * @param {string} avatar
+ */
+async function adjustPersonaCrop(avatar) {
+    if (!avatar) return;
+    const chosen = await adjustCrop(getUserAvatar(avatar), personaCrops.get(avatar) ?? null);
+    if (!chosen) return;
+    const response = await fetch('/api/avatars/crop', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar, crop: chosen.crop }),
+    });
+    if (!response.ok) {
+        toastr.error(t`The crop was not saved.`);
+        return;
+    }
+    const saved = await response.json();
+    if (saved.crop) personaCrops.set(avatar, saved.crop);
+    else personaCrops.delete(avatar);
+    rememberPersonaImage(avatar, saved);
+}
+
 async function changeUserAvatar(e) {
     const form = document.getElementById('form_upload_avatar');
 
@@ -471,24 +485,13 @@ async function changeUserAvatar(e) {
     }
 
     const formData = new FormData(form);
-    const dataUrl = await getBase64Async(file);
-    let url = '/api/avatars/upload';
-
-    const dlg = new Popup(t`Set the crop position of the avatar image`, POPUP_TYPE.CROP, '', { cropImage: dataUrl });
-    if (!await dlg.show()) {
-        return;
-    }
-    if (dlg.cropData !== undefined) {
-        url += `?crop=${encodeURIComponent(JSON.stringify(dlg.cropData))}`;
-    }
-
     const rawFile = formData.get('avatar');
     if (rawFile instanceof File) {
         const convertedFile = await ensureImageFormatSupported(rawFile);
         formData.set('avatar', convertedFile);
     }
 
-    const response = await fetch(url, {
+    const response = await fetch('/api/avatars/upload', {
         method: 'POST',
         headers: getRequestHeaders({ omitContentType: true }),
         cache: 'no-cache',
@@ -2108,6 +2111,8 @@ export async function initPersonas() {
     });
 
     $('#persona_duplicate_button').on('click', () => duplicatePersona(user_avatar));
+
+    $('#persona_crop_button').on('click', () => adjustPersonaCrop(user_avatar));
 
     $('#persona_set_image_button').on('click', function () {
         if (!user_avatar) {

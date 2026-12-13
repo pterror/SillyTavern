@@ -11,7 +11,7 @@ import { getFileNameValidationFunction } from '../middleware/validateFileName.js
 import { requestStore } from '../user-stores.js';
 import { avatarPathOf } from '../character-avatars.js';
 import { TYPE } from '../library-codes.js';
-import { imagesOf, removeImage, writePersonaImage } from '../image-entities.js';
+import { imagesOf, removeImage, setImageCrop, writePersonaImage } from '../image-entities.js';
 import { cropOf, normalizeCrop, thumbnailsFor, thumbnailsOf } from '../thumbnail-urls.js';
 import { avatarRefString } from '../avatar-refs.js';
 import cacheBuster from '../middleware/cacheBuster.js';
@@ -71,6 +71,20 @@ router.post('/delete', getFileNameValidationFunction('avatar'), async function (
         return response.send({ result: 'ok' });
     }
     return removed ? response.send({ result: 'ok' }) : response.sendStatus(404);
+});
+
+router.post('/crop', getFileNameValidationFunction('avatar'), async function (request, response) {
+    const file = request.body?.avatar;
+    if (typeof file !== 'string' || !file || file !== sanitize(file)) return response.sendStatus(400);
+    try {
+        const { lib } = await requestStore(request);
+        const crop = normalizeCrop(request.body.crop);
+        if (!await setImageCrop(lib, TYPE.personaImage, file, crop)) return response.sendStatus(404);
+        return response.send({ ...thumbnailsOf(await lib.entity(TYPE.personaImage, file), 'avatar'), crop });
+    } catch (error) {
+        console.error('Error cropping a persona image:', error);
+        return response.sendStatus(500);
+    }
 });
 
 /**

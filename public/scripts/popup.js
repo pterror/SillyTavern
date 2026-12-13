@@ -16,7 +16,7 @@ export const POPUP_TYPE = {
     INPUT: 3,
     /** Popup without any button controls. Used to simply display content, with a small X in the corner. */
     DISPLAY: 4,
-    /** Popup that displays an image to crop. Returns a cropped image in result. */
+    /** Popup that frames an image. Returns the framing rectangle in the image's pixels, or null when cancelled. */
     CROP: 5,
 };
 
@@ -61,6 +61,11 @@ export const POPUP_RESULT = {
  * @property {(popup: Popup) => Promise<void?>|void?} [onOpen=null] - Handler called after the popup opens
  * @property {number?} [cropAspect=null] - Aspect ratio for the crop popup
  * @property {string?} [cropImage=null] - Image URL to display in the crop popup
+ * @property {CropRect?} [cropRect=null] - The rectangle the crop popup starts from
+ */
+
+/**
+ * @typedef {{ x: number, y: number, width: number, height: number }} CropRect
  */
 
 /**
@@ -217,6 +222,7 @@ export class Popup {
         onOpen = null,
         cropAspect = null,
         cropImage = null,
+        cropRect = null,
     } = {}) {
         Popup.util.popups.push(this);
 
@@ -499,6 +505,7 @@ export class Popup {
                     autoCropArea: 1,
                     viewMode: 2,
                     rotatable: false,
+                    ...(cropRect ? { data: cropRect } : {}),
                     crop: (event) => {
                         this.cropData = event.detail;
                     },
@@ -506,8 +513,7 @@ export class Popup {
                 // Crop shows OK if not explicitly set to false, and CANCEL if not explicitly set to false
                 if (okButton === false) this.okButton.style.display = 'none';
                 if (cancelButton === false) this.cancelButton.style.display = 'none';
-                // Override default captions for crop on OK->Crop
-                if (!okButton) this.okButton.textContent = template.getAttribute('popup-button-crop');
+                if (!okButton) this.okButton.textContent = template.getAttribute('popup-button-save');
                 break;
             }
             default: {
@@ -739,11 +745,8 @@ export class Popup {
             else value = false; // Might a custom negative value?
         }
 
-        // Cropped image should be returned as a data URL
         if (this.type === POPUP_TYPE.CROP) {
-            value = result >= POPUP_RESULT.AFFIRMATIVE
-                ? $(this.cropImage).data('cropper').getCroppedCanvas().toDataURL('image/jpeg')
-                : null;
+            value = result === POPUP_RESULT.AFFIRMATIVE && this.cropData ? this.cropData : null;
         }
 
         if (this.customInputs?.length) {
@@ -894,6 +897,25 @@ export function callGenericPopup(content, type, inputValue = '', popupOptions = 
         popupOptions,
     );
     return popup.show();
+}
+
+/**
+ * Asks how to frame an image, starting from its current framing.
+ * @param {string} image URL of the image as uploaded
+ * @param {CropRect | null} crop
+ * @param {number} [aspect]
+ * @returns {Promise<{ crop: CropRect | null } | null>} the chosen framing (null for the whole image), or null when cancelled
+ */
+export async function adjustCrop(image, crop, aspect = 2 / 3) {
+    const popup = new Popup(t`Adjust the crop of the avatar image`, POPUP_TYPE.CROP, '', {
+        cropImage: image,
+        cropAspect: aspect,
+        cropRect: crop,
+        customButtons: crop ? [{ text: t`No crop`, result: POPUP_RESULT.CUSTOM1 }] : null,
+    });
+    const value = await popup.show();
+    if (popup.result === POPUP_RESULT.CUSTOM1) return { crop: null };
+    return value && typeof value === 'object' ? { crop: /** @type {CropRect} */ (value) } : null;
 }
 
 /**
