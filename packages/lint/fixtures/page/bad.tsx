@@ -15,6 +15,7 @@ export function Bad(props: { label: string; html: string }) {
     const node = document.createElement('div');
     node.innerHTML = props.html; // expect: st(no-html-strings)
     node.insertAdjacentHTML('beforeend', props.html); // expect: st(no-html-strings)
+    node.ownerDocument.write(props.html); // expect: st(no-html-strings)
     setTimeout(() => counter++, 10); // expect: eslint(no-restricted-globals)
     void fetch('/api'); // expect: eslint(no-restricted-globals)
     localStorage.setItem('a', 'b'); // expect: eslint(no-restricted-globals)

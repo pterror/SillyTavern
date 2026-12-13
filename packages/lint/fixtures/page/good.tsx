@@ -7,6 +7,8 @@ function Child(props: { name: string; onPick: (name: string) => void }) {
 
 export function Good(props: { label: string }) {
     const [count, setCount] = createSignal(0);
+    const drafts = { write: (text: string) => text.length };
+    drafts.write(props.label);
     return (
         <button title={props.label} onClick={() => setCount(count() + 1)}>
             {count()} {count() * 2}
