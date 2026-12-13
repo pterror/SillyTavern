@@ -83,16 +83,18 @@ function solidPng(r, g, b) {
  * @param {string} name
  */
 async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
+    const image = solidPng(120, 80, 200);
+    return page.evaluate(async ({ name, image }) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders({ omitContentType: true });
         const form = new FormData();
         form.set('ch_name', name);
         form.set('first_mes', 'Hello.');
+        form.set('avatar', new Blob([Uint8Array.from(atob(image), c => c.charCodeAt(0))], { type: 'image/png' }), 'avatar.png');
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return (await response.text()).trim();
-    }, name);
+    }, { name, image: image.toString('base64') });
 }
 
 /**
@@ -187,6 +189,49 @@ test.describe('thumbnails', () => {
         expect((await page.request.get(second)).status()).toBe(200);
         const cleared = await recrop(null);
         expect(cleared).toBe(uploaded);
+    });
+
+    test('removes an avatar after confirming, everywhere and in other tabs', async ({ page }) => {
+        const avatar = await createCharacter(page, 'Removed');
+        const id = await page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const ctx = stTest.context();
+            const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: 'Removed group', members: [avatar] }) });
+            return String((await response.json()).id);
+        }, avatar);
+        await openCharacter(page, avatar);
+        const thumbnail = (/** @type {import('@playwright/test').Page} */ tab) => tab.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar);
+        const collage = (/** @type {import('@playwright/test').Page} */ tab) => tab.evaluate(async (id) => {
+            const { groupsStore } = await import('/scripts/group-store.js');
+            const { getGroupAvatarView } = await import('/scripts/group-chats.js');
+            return getGroupAvatarView(groupsStore.get(id)).images[0];
+        }, id);
+        const before = await thumbnail(page);
+        expect(before).toMatch(STILL);
+        const remove = page.locator('#avatar_remove_button');
+        await expect(remove).toBeVisible();
+
+        const other = await page.context().newPage();
+        await testSetup.awaitST({ page: other });
+        await other.evaluate(async (id) => {
+            const { openGroupById } = await import('/scripts/group-chats.js');
+            await openGroupById(id);
+        }, id);
+        await expect.poll(() => collage(other)).toBe(before);
+
+        await remove.click();
+        await page.locator('dialog.popup[open] .popup-button-cancel').click();
+        expect(await thumbnail(page)).toBe(before);
+
+        await remove.click();
+        await page.locator('dialog.popup[open] .popup-button-ok').click();
+        await expect.poll(() => thumbnail(page)).toBe('img/ai4.png');
+        await expect(page.locator('#avatar_load_preview')).toHaveAttribute('src', 'img/ai4.png');
+        await expect(page.locator(`img[src="${before}"]`)).toHaveCount(0);
+        await expect(remove).toBeHidden();
+        await expect.poll(() => thumbnail(other), { timeout: 10000 }).toBe('img/ai4.png');
+        await expect.poll(() => collage(other), { timeout: 10000 }).toBe('img/ai4.png');
+        await other.close();
     });
 
 });

@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
@@ -28,7 +29,9 @@ beforeAll(async () => {
     process.chdir(path.resolve(originalCwd, '..'));
 
     const express = (await import('express')).default;
+    const multer = (await import('multer')).default;
     const app = express();
+    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-residency-test-uploads-')) }).single('avatar'));
     app.use(express.json());
     app.use((req, res, next) => {
         req.user = user.user;
@@ -59,6 +62,14 @@ const post = (route, body) => fetch(`${baseUrl}/api/characters/${route}`, {
     body: JSON.stringify(body),
 });
 
+/** @param {Record<string, string>} fields */
+function createWithImage(fields) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    form.set('avatar', new Blob([fs.readFileSync('public/img/ai4.png')], { type: 'image/png' }), 'avatar.png');
+    return fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form });
+}
+
 async function imageFile(avatar) {
     const file = avatars.avatarFile(directories, avatar);
     return fs.existsSync(file) ? file : null;
@@ -83,7 +94,7 @@ const changeSeq = () => user.store.lib.changesEnd();
 
 describe('metadata-only edits', () => {
     test('stores a text-only merge in the db and keeps the file unchanged', async () => {
-        expect((await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' })).status).toBe(200);
+        expect((await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' })).status).toBe(200);
 
         expect(JSON.parse(await cardJsonOf('Alice.png')).data.description).toBe('original');
         const before = await fileStamp('Alice.png');
@@ -110,7 +121,7 @@ describe('metadata-only edits', () => {
     });
 
     test('replaces the stored copy on each edit', async () => {
-        await post('create', { ch_name: 'Alice', description: 'v1', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'v1', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
 
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'v2' } });
@@ -122,7 +133,7 @@ describe('metadata-only edits', () => {
     });
 
     test('treats a rename as a metadata-only edit', async () => {
-        await post('create', { ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
 
         expect((await post('rename', { avatar_url: 'Alice.png', new_name: 'Alicia' })).status).toBe(200);
@@ -136,7 +147,7 @@ describe('metadata-only edits', () => {
 
 describe('character export', () => {
     test('exports a PNG with the edited content', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
         await expect(chunkOnDisk('Alice.png')).rejects.toThrow('PNG metadata does not contain any');
@@ -150,7 +161,7 @@ describe('character export', () => {
     });
 
     test('does not change the stored file', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
         const before = await fileStamp('Alice.png');
 
@@ -173,7 +184,7 @@ describe('character export', () => {
 
 describe('character duplicate', () => {
     test('copies the image and stores the edited content in the row', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
         const response = await post('duplicate', { avatar_url: 'Alice.png' });
@@ -214,7 +225,7 @@ describe('greeting operations', () => {
     });
 
     test('stores its result without changing the PNG', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
 
         expect((await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' })).status).toBe(200);
@@ -377,7 +388,7 @@ describe('greeting edit responses', () => {
 
 describe('a character whose PNG is missing', () => {
     test('returns the stored card from /batch without reading the PNG', async () => {
-        await post('create', { ch_name: 'Alice', description: 'from-db', file_name: 'Alice' });
+        await createWithImage({ ch_name: 'Alice', description: 'from-db', file_name: 'Alice' });
         fs.rmSync(/** @type {string} */ (await imageFile('Alice.png')), { force: true });
 
         const batch = await (await post('batch', { avatars: ['Alice.png'] })).json();

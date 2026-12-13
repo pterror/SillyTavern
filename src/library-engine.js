@@ -569,8 +569,8 @@ export class LibraryEngine {
      * @param {string} cardJson
      * @param {object} [options]
      * @param {string | null} [options.contentHash]
-     * @param {string | null} [options.avatarIdentityHash]
-     * @param {string | null} [options.animatedHash]
+     * @param {string | null} [options.avatarIdentityHash] the hash of the character's own image; null: it has none; left out keeps the stored one
+     * @param {string | null} [options.animatedHash] null: its image isn't animated; left out keeps the stored one
      * @param {number} [options.dateAdded]
      * @param {boolean} [options.fav]
      * @param {{ from: string, pastChats: boolean, at?: number }} [options.renamed]
@@ -578,7 +578,7 @@ export class LibraryEngine {
      * @param {import('./greeting-items.js').GreetingModel} [options.greetings] the card's greetings with their ids, in the card's order
      * @returns {Promise<{ id: bigint, records: number, unreachableLoops: import('./world-info-engine.js').UnreachableLoop[], dropped: string[] }>} dropped: the texts of the duplicate greetings removed from the card
      */
-    writeCard(directories, avatar, cardJson, { contentHash = null, avatarIdentityHash = null, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings } = {}) {
+    writeCard(directories, avatar, cardJson, { contentHash = null, avatarIdentityHash, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings } = {}) {
         return this.serialized(TYPE.character, avatar, async () => {
             const { card, dropped } = collapseGreetings(JSON.parse(cardJson));
             const stored = await this.entity(TYPE.character, avatar);
@@ -623,21 +623,20 @@ export class LibraryEngine {
             if (stored?.dataSize !== size) records.push(...basedOn(based, [{ kind: 'dataSize', entity: id, size }]));
             const ms = parseCreateDateToEpochMs(normalized.create_date);
             if (!stored || (stored.createMs ?? null) !== ms) records.push(...basedOn(based, [{ kind: 'createDate', entity: id, ...(ms === null ? {} : { ms }) }]));
-            const hashes = [[HASH.identity, computeContentIdentityHash(card)], [HASH.content, contentHash], [HASH.avatarIdentity, avatarIdentityHash]];
+            const hashes = [[HASH.identity, computeContentIdentityHash(card)], [HASH.content, contentHash]];
             for (const [which, hex] of hashes) {
                 if (hex === null) continue;
                 const had = stored?.hashes.find(h => h.which === which);
                 if (had && had.hash.toString('hex') === hex) continue;
                 records.push(...basedOn(based, [{ kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') }]));
             }
-            if (animatedHash !== undefined) {
-                const had = stored?.hashes.find(h => h.which === HASH.animated);
-                const hadHex = had ? had.hash.toString('hex') : null;
-                if (hadHex !== animatedHash) {
-                    records.push(animatedHash === null
-                        ? { kind: 'cardHash', entity: id, which: HASH.animated }
-                        : { kind: 'cardHash', entity: id, which: HASH.animated, hash: Buffer.from(animatedHash, 'hex') });
-                }
+            for (const [which, hex] of [[HASH.avatarIdentity, avatarIdentityHash], [HASH.animated, animatedHash]]) {
+                if (hex === undefined) continue;
+                const had = stored?.hashes.find(h => h.which === which);
+                if ((had ? had.hash.toString('hex') : null) === hex) continue;
+                records.push(...basedOn(based, [hex === null
+                    ? { kind: 'cardHash', entity: id, which }
+                    : { kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') }]));
             }
             records.push(...this.tags.addRecords(stored ?? { id, tags: [] }, tags));
             if (!stored) records.push({ kind: 'entityCreate', entity: id, type: TYPE.character, key: avatar, added: dateAdded });

@@ -4557,7 +4557,30 @@ async function read_avatar_load(input) {
         }
         await fetch(`/characters/${avatarKey}`, { method: 'GET', cache: 'reload' });
         replaceDisplayedImage(before, characterThumbnail(avatarKey));
+        $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatarKey)?.thumbnail));
     }
+}
+
+async function removeCharacterAvatar() {
+    const avatar = getEditorCharacterAvatar();
+    if (menu_type == 'create' || !charactersStore.get(avatar)?.thumbnail) return;
+    const confirmed = await Popup.show.confirm(t`Remove the character's avatar?`, t`It will show the default image until you upload a new one.`);
+    if (!confirmed) return;
+    const before = characterThumbnail(avatar);
+    const response = await fetch('/api/characters/remove-avatar', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar_url: avatar }),
+    });
+    if (!response.ok) {
+        toastr.error(t`The avatar was not removed.`);
+        return;
+    }
+    await getOneCharacter(avatar);
+    await characterSaved(charactersStore.get(avatar));
+    await fetch(`/characters/${avatar}`, { method: 'GET', cache: 'reload' });
+    replaceDisplayedImage(before, characterThumbnail(avatar));
+    if (getEditorCharacterAvatar() === avatar) $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatar)?.thumbnail));
 }
 
 async function adjustCharacterCrop() {
@@ -6401,6 +6424,7 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
     $('#create_button').attr('value', 'Save');              // what is the use case for this?
     $('#dupe_button').show();
     $('#avatar_crop_button').show();
+    $('#avatar_remove_button').toggle(Boolean(character.thumbnail));
     $('#create_button_label').css('display', 'none');
     $('#char_connections_button').show();
 
@@ -6499,6 +6523,7 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
     $('#create_button').attr('value', 'Create');
     $('#dupe_button').hide();
     $('#avatar_crop_button').hide();
+    $('#avatar_remove_button').hide();
     $('#char_connections_button').hide();
 
     //create text poles
@@ -10017,6 +10042,7 @@ jQuery(async function () {
     });
 
     $('#avatar_crop_button').on('click', adjustCharacterCrop);
+    $('#avatar_remove_button').on('click', removeCharacterAvatar);
 
     $(document).on('click', '.mes_stop', function () {
         stopGeneration();

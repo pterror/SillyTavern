@@ -494,6 +494,58 @@ describe('crops', () => {
     });
 });
 
+describe('characters without an avatar', () => {
+    const DEFAULT_IMAGE = 'public/img/ai4.png';
+
+    /** @param {string} avatar */
+    async function exportedImage(avatar) {
+        const { default: extract } = await import('png-chunks-extract');
+        const exported = Buffer.from(await (await post('/api/characters/export', { format: 'png', avatar_url: avatar })).arrayBuffer());
+        return extract(new Uint8Array(exported)).filter(c => c.name !== 'tEXt');
+    }
+
+    test('removes an animated, cropped avatar and keeps the rest of the card', async () => {
+        const { default: extract } = await import('png-chunks-extract');
+        const moving = await realApng(60, 90, [[200, 0, 0], [0, 200, 0]]);
+        const avatar = await createCharacter('Bare', moving, { x: 0, y: 0, width: 40, height: 60 });
+        expect((await post('/api/characters/merge-attributes', { avatar, data: { description: 'kept' } })).status).toBe(200);
+        const before = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        expect(before.thumbnail_still).toBeTruthy();
+
+        expect((await post('/api/characters/remove-avatar', { avatar_url: avatar })).status).toBe(200);
+
+        const after = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        expect(after.thumbnail).toBeNull();
+        expect(after.thumbnail_still).toBeUndefined();
+        expect(after.data.extensions.avatar_crop).toBeUndefined();
+        expect(after.data.description).toBe('kept');
+        expect(after.data.name).toBe('Bare');
+        const entity = await user.store.lib.entity(codes.TYPE.character, avatar);
+        expect(entity?.hashes.map(h => h.which).filter(w => w === codes.HASH.avatarIdentity || w === codes.HASH.animated)).toEqual([]);
+        const { avatarFile } = await import('../src/character-avatars.js');
+        expect(fs.existsSync(avatarFile(user.directories, avatar))).toBe(false);
+        expect(await exportedImage(avatar)).toEqual(extract(new Uint8Array(fs.readFileSync(DEFAULT_IMAGE))));
+        expect((await post('/api/characters/remove-avatar', { avatar_url: avatar })).status).toBe(200);
+        expect((await post('/api/characters/remove-avatar', { avatar_url: 'Missing.png' })).status).toBe(404);
+    });
+
+    test('creates a character without an upload as one without an avatar', async () => {
+        const form = new FormData();
+        form.set('ch_name', 'Blank');
+        const avatar = (await (await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form })).text()).trim();
+        const character = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        expect(character.thumbnail).toBeNull();
+        const { avatarFile } = await import('../src/character-avatars.js');
+        expect(fs.existsSync(avatarFile(user.directories, avatar))).toBe(false);
+
+        const form2 = new FormData();
+        form2.set('avatar_url', avatar);
+        form2.set('avatar', new Blob([png]), 'upload');
+        expect((await fetch(`${baseUrl}/api/characters/edit-avatar`, { method: 'POST', body: form2 })).status).toBe(200);
+        expect((await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
+    });
+});
+
 describe('user images', () => {
     test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('round-trips the special folder name %s', async folder => {
         const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: folder, filename: 'bg%23#1' })).json();

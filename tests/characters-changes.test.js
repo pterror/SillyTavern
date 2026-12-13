@@ -266,6 +266,18 @@ describe('records that display a changed record', () => {
         expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
     });
 
+    test('reports the groups whose collage shows a character whose avatar is removed', async () => {
+        const { stillHash, animatedHash } = await import('../src/image-identity.js');
+        fs.writeFileSync(path.join(directories.characters, 'Alice.png'), png);
+        await user.store.lib.writeCard(directories, 'Alice.png', JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } }), { avatarIdentityHash: stillHash(png), animatedHash: animatedHash(png) });
+        await seedCharacter('B.png');
+        await user.store.lib.writeGroup({ id: '100', name: 'Shown', members: ['Alice.png', 'B.png'] });
+        await user.store.lib.writeGroup({ id: '300', name: 'Without', members: ['B.png'] });
+        const seq = await end();
+        expect((await postJson('/api/characters/remove-avatar', { avatar_url: 'Alice.png' })).status).toBe(200);
+        expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
+    });
+
     test('reports a persona when its record or its image changes', async () => {
         const { writePersonaImage } = await import('../src/image-entities.js');
         fs.writeFileSync(path.join(directories.avatars, 'face.png'), png);

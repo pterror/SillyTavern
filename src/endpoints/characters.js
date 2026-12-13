@@ -15,7 +15,6 @@ import mime from 'mime-types';
 import { cardImage, PNG_SIGNATURE } from '../card-image.js';
 import storage from 'node-persist';
 
-import { DEFAULT_AVATAR_PATH } from '../constants.js';
 import { default as validateAvatarUrlMiddleware, getFileNameValidationFunction, forbiddenRegExp } from '../middleware/validateFileName.js';
 import { debounce, deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, uuidv7, writeBackpressured } from '../util.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
@@ -269,20 +268,10 @@ export async function materializeCardPng(directories, avatar) {
 /**
  * @param {import('express').Request} request
  * @param {string} avatar
- * @returns {Promise<string | undefined>} the image to write a card that brings none with: the default one for a new character; none for a stored one, which keeps its picture
- */
-async function imageOfCardWithoutOne(request, avatar) {
-    const { lib } = await userStore(request.user.directories);
-    return (await lib.ids(TYPE.character, [avatar]))[0] === null ? DEFAULT_AVATAR_PATH : undefined;
-}
-
-/**
- * @param {import('express').Request} request
- * @param {string} avatar
  * @param {string} data
  * @param {object} [o]
- * @param {string|Buffer} [o.image]
- * @param {Crop | null} [o.crop] the card's crop; with no image, left out keeps the stored one
+ * @param {string|Buffer|null} [o.image] null: the character has no image of its own, and no crop; left out keeps the stored image, if any
+ * @param {Crop | null} [o.crop] the card's crop; with no image given, left out keeps the stored one
  * @param {string|null} [o.contentHash]
  * @param {boolean} [o.fav]
  * @param {number} [o.dateAdded]
@@ -303,6 +292,13 @@ async function writeCharacter(request, avatar, data, { image, crop, contentHash 
     if (image === undefined) {
         const kept = crop === undefined ? cropOf(await lib.entity(TYPE.character, avatar)) : crop;
         note(await lib.writeCard(directories, avatar, cardWithCrop(data, kept), options));
+        return;
+    }
+    if (image === null) {
+        await inAvatarLane(lib, avatar, async () => {
+            note(await lib.writeCard(directories, avatar, cardWithCrop(data, null), { ...options, avatarIdentityHash: null, animatedHash: null }));
+            fs.rmSync(avatarFile(directories, avatar), { force: true });
+        });
         return;
     }
     const withCrop = cardWithCrop(data, crop);
@@ -465,7 +461,7 @@ async function importFromYaml(uploadPath, context, preservedFileName) {
         'tags': '',
     });
     omitInstallLocalFields(char);
-    await writeCharacter(context.request, fileName, JSON.stringify(char), { image: await imageOfCardWithoutOne(context.request, fileName), contentHash: context.contentHash ?? null, dropped: context.dropped });
+    await writeCharacter(context.request, fileName, JSON.stringify(char), { contentHash: context.contentHash ?? null, dropped: context.dropped });
     return fileName;
 }
 
@@ -608,7 +604,7 @@ async function importFromJson(uploadPath, { request, contentHash, dropped }, pre
     const data = buildJsonImportData(rawText, request.user.directories, characterBasename(pngName));
     if (data === null) return '';
 
-    await writeCharacter(request, pngName, data, { image: await imageOfCardWithoutOne(request, pngName), contentHash: contentHash ?? null, dropped });
+    await writeCharacter(request, pngName, data, { contentHash: contentHash ?? null, dropped });
     return pngName;
 }
 
@@ -784,7 +780,7 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
         const avatarName = `${internalName}.${extension}`;
 
         if (!request.file) {
-            await writeCharacter(request, avatarName, char, { image: DEFAULT_AVATAR_PATH, fav: initialFav });
+            await writeCharacter(request, avatarName, char, { fav: initialFav });
         } else {
             const crop = tryParse(request.query.crop);
             const uploadPath = path.join(request.file.destination, request.file.filename);
@@ -897,6 +893,25 @@ router.post('/crop', validateAvatarUrlMiddleware, async function (request, respo
         return response.sendStatus(200);
     } catch (err) {
         console.error('An error occurred while cropping an avatar', err);
+        return sendWriteFailure(response, err);
+    }
+});
+
+router.post('/remove-avatar', validateAvatarUrlMiddleware, async function (request, response) {
+    try {
+        const avatar = request.body?.avatar_url;
+        if (typeof avatar !== 'string' || !avatar) {
+            return response.status(400).send('Error: no avatar_url in request body');
+        }
+        const data = await readCardContent(request.user.directories, avatar);
+        if (data === undefined) {
+            return response.status(404).send('Error: character does not exist');
+        }
+        await writeCharacter(request, avatar, data, { image: null });
+        cacheBuster.bust(request, response);
+        return response.sendStatus(200);
+    } catch (err) {
+        console.error('An error occurred while removing an avatar', err);
         return sendWriteFailure(response, err);
     }
 });

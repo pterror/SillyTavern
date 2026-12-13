@@ -28,6 +28,7 @@ async function createUncachedCharacter(page, name) {
         form.set('ch_name', name);
         form.set('first_mes', `Hello from ${name}.`);
         form.set('description', `Description of ${name}.`);
+        form.set('avatar', await (await fetch('/img/ai4.png')).blob(), 'avatar.png');
         const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
