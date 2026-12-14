@@ -125,7 +125,7 @@ test.describe('changes reach every tab', () => {
         const other = await anotherTab(page);
         await inPersonasPage(page, async (personas) => {
             await personas.locator(`.persona-row[data-avatar="${avatar}"]`).click();
-            await expect(personas.locator(`.persona-row[data-avatar="${avatar}"]`)).toHaveClass(/persona-in-use/);
+            await expect(personas.locator('.persona-editor')).toHaveAttribute('data-avatar', avatar);
             const box = personas.locator('.persona-description-box');
             await box.locator('.fa-pencil').click();
             await page.keyboard.insertText('Written in the first tab');

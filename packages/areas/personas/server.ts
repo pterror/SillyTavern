@@ -51,6 +51,8 @@ export type Ports = {
         // was written, or null.
         write(context: ViewContext, range: Range, avatar: string | undefined): Promise<string | null>;
     };
+    // Each text with its name macros filled in as the tab reads them, `{{user}}` being its persona.
+    filledNames(context: ViewContext, texts: { persona: string; text: string }[]): Promise<string[]>;
     // The user's name, for a persona in use that has none.
     username(user: User): Promise<string | null>;
     // The tab's range of settings levels, which its level slider states.
@@ -60,7 +62,12 @@ export type Ports = {
 
 const USER_RANGE: Range = { from: 'default', to: 'user' };
 
-const viewState = v.object({ sort: v.picklist(SORTS), grid: v.boolean() });
+// `open`: the persona the page shows, by its avatar; null: the one in use.
+const viewState = v.object({
+    sort: v.picklist(SORTS),
+    grid: v.boolean(),
+    open: v.optional(v.nullable(v.string()), null),
+});
 
 // What `fields` states, over `record`.
 const withFields = <T extends object>(record: T, fields: object): T => ({
@@ -107,7 +114,7 @@ const sorted = (personas: StoredPersona[], sort: Sort) =>
 
 export function personasArea(ports: Ports) {
     const shown = sessionState('personas', viewState);
-    const stateOf = (session: string) => shown.get(session) ?? { sort: 'asc' as Sort, grid: false };
+    const stateOf = (session: string) => shown.get(session) ?? { sort: 'asc' as Sort, grid: false, open: null };
 
     const read = async (context: ViewContext): Promise<PersonasView> => {
         const range = await ports.range(context);
@@ -116,12 +123,18 @@ export function personasArea(ports: Ports) {
             ports.images.list(context.user),
             ports.inUse.read(context, range),
         ]);
-        const { sort, grid } = stateOf(context.session);
-        const list: Persona[] = sorted(personas, sort).map(({ avatar, record, thing }) => ({
+        const { sort, grid, open } = stateOf(context.session);
+        const ordered = sorted(personas, sort);
+        const previews = await ports.filledNames(
+            context,
+            ordered.map(({ avatar, record }) => ({ persona: avatar, text: record.description })),
+        );
+        const list: Persona[] = ordered.map(({ avatar, record, thing }, i) => ({
             avatar,
             name: { thing, text: record.name, labelKind: 'name' },
             title: record.title,
             description: record.description,
+            preview: previews[i] ?? record.description,
             position: record.position,
             depth: record.depth,
             role: record.role,
@@ -130,8 +143,10 @@ export function personasArea(ports: Ports) {
             thumbnail: images[avatar]?.thumbnail ?? '',
             crop: images[avatar]?.crop ?? null,
         }));
+        const has = (avatar: string | null) => avatar !== null && personas.some((p) => p.avatar === avatar);
         return {
             personas: list,
+            open: has(open) ? open : has(inUse.avatar) ? inUse.avatar : null,
             inUse: {
                 avatar: inUse.avatar,
                 missing: inUse.avatar !== null && !personas.some((p) => p.avatar === inUse.avatar),
@@ -179,6 +194,12 @@ export function personasArea(ports: Ports) {
         await ports.write(context, { set: [{ avatar, record }] });
         return changed;
     };
+    // A persona made: the page shows it.
+    const made = async (context: ActionContext, avatar: string, record: PersonaRecord) => {
+        await ports.write(context, { set: [{ avatar, record }] });
+        shown.set(context.session, { ...stateOf(context.session), open: avatar });
+        return changed;
+    };
 
     const area = defineArea({
         schemas: actions,
@@ -190,7 +211,7 @@ export function personasArea(ports: Ports) {
                 (await find(context.user, avatar)) ? state(context, avatar) : missing,
             'personas.unset': async (context) => state(context, undefined),
             'personas.create': async (context, { name, title }) =>
-                set(context, await ports.images.copy(context.user, null, null), recordOf(name, { title })),
+                made(context, await ports.images.copy(context.user, null, null), recordOf(name, { title })),
             'personas.name': async (context, { avatar, name }) => {
                 if (!(await ports.images.list(context.user))[avatar]) return { rejected: 'That image is gone.' };
                 const found = await find(context.user, avatar);
@@ -205,8 +226,8 @@ export function personasArea(ports: Ports) {
                     await ports.images.save(context.user, context.upload, payload.avatar);
                     return changed;
                 }
-                const made = await ports.images.save(context.user, context.upload, null);
-                return set(context, made, recordOf(payload.name, { description: payload.description }));
+                const avatar = await ports.images.save(context.user, context.upload, null);
+                return made(context, avatar, recordOf(payload.name, { description: payload.description }));
             },
             'personas.edit': async (context, { avatar, fields }) => {
                 const found = await find(context.user, avatar);
@@ -216,8 +237,7 @@ export function personasArea(ports: Ports) {
             'personas.duplicate': async (context, { avatar }) => {
                 const found = await find(context.user, avatar);
                 if (!found) return missing;
-                const made = await ports.images.copy(context.user, avatar, null);
-                return set(context, made, { ...found.record });
+                return made(context, await ports.images.copy(context.user, avatar, null), { ...found.record });
             },
             'personas.delete': async (context, { avatar }) => {
                 if (!(await find(context.user, avatar))) return missing;

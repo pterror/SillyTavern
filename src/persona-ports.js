@@ -69,9 +69,10 @@ function newAvatar(directories) {
  * @param {import('@st/personas/server').Ports['inUse']} o.inUse
  * @param {import('@st/personas/server').Ports['range']} o.range
  * @param {import('@st/personas/server').Ports['nameStylesOf']} o.nameStylesOf
+ * @param {import('@st/personas/server').Ports['filledNames']} o.filledNames
  * @returns {import('@st/personas/server').Ports}
  */
-export function personaPorts({ inUse, range, nameStylesOf }) {
+export function personaPorts({ inUse, range, nameStylesOf, filledNames }) {
     return {
         async personas(user) {
             const { lib } = await storeOf(user);
@@ -162,6 +163,7 @@ export function personaPorts({ inUse, range, nameStylesOf }) {
             return (await store.people.byAvatar([character])).get(character)?.name ?? null;
         },
         inUse,
+        filledNames,
         async username(user) {
             const name = (await documentOf(user)).model().statements.username;
             return typeof name === 'string' && name !== '' ? name : null;

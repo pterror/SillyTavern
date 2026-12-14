@@ -20,12 +20,14 @@ export const SORTS = ['asc', 'desc'] as const;
 
 export type Sort = (typeof SORTS)[number];
 
-// `avatar`: the persona's key, its image's file name. `image`: the image's URL, `thumbnail` its thumbnail's.
+// `avatar`: the persona's key, its image's file name. `preview`: the description with its name macros filled in as
+// the tab reads them, `{{user}}` being this persona. `image`: the image's URL, `thumbnail` its thumbnail's.
 export type Persona = {
     avatar: string;
     name: Named;
     title: string;
     description: string;
+    preview: string;
     position: number;
     depth: number;
     role: number;
@@ -41,9 +43,11 @@ export type Crop = { x: number; y: number; width: number; height: number };
 // `level`: the level stating it; `atTop`: whether that is the range's top level, so that it can be taken back there.
 export type InUse = { avatar: string | null; missing: boolean; level: string | null; atTop: boolean };
 
-// `chat`: whether the tab has a chat, whose messages can be attributed to the persona in use.
+// `open`: the persona the page shows: the one opened, else the one in use, else none. `chat`: whether the tab has a
+// chat, whose messages can be attributed to the persona in use.
 export type PersonasView = {
     personas: Persona[];
+    open: string | null;
     inUse: InUse;
     sort: Sort;
     grid: boolean;
@@ -92,7 +96,8 @@ export const actions = {
     'personas.duplicate': v.object({ avatar }),
     'personas.delete': v.object({ avatar }),
     'personas.crop': v.object({ avatar, crop: v.nullable(crop) }),
-    'personas.view': v.partial(v.object({ sort: v.picklist(SORTS), grid: v.boolean() })),
+    // `open`: the persona the page shows; null: the one in use.
+    'personas.view': v.partial(v.object({ sort: v.picklist(SORTS), grid: v.boolean(), open: v.nullable(avatar) })),
     // A persona made from a character: its image and name, and `description`; one made from it before is overwritten.
     'personas.fromCharacter': v.object({ character: avatar, description: v.string() }),
     // Answers a `Backup`.

@@ -16,14 +16,14 @@ type Actions = typeof actions;
 
 // What the page asks of the old page: its image cropper (`crop`, null when cancelled), its conversion of an image the
 // browser can't draw, its attribution of the chat's user messages to the persona in use, and its text box's reader,
-// editor and count for the description.
+// editor and count for the description of the persona `persona` names, whose macros are filled in with it as `{{user}}`.
 export type OldPage = {
     crop(image: string, crop: Crop | null): Promise<{ crop: Crop | null } | null>;
     imageFile(file: File): Promise<File>;
     attributeMessages(): Promise<void>;
-    textPorts(): Omit<TextBoxPorts, 'changed'>;
+    textPorts(persona: () => string): Omit<TextBoxPorts, 'changed'>;
     // Opens the text box's text in the expanded editor, which shows each change in it and `changed`.
-    expand(state: ReturnType<typeof createTextBox>, changed: (text: string) => void): void;
+    expand(state: ReturnType<typeof createTextBox>, changed: (text: string) => void, persona: string): void;
 };
 
 const POSITION_LABELS: [number, string][] = [
@@ -47,7 +47,8 @@ function download({ fileName, json }: Backup) {
     URL.revokeObjectURL(link.href);
 }
 
-// The personas page: the personas, and the one in use as the tab's level range resolves it, picked at its top.
+// The personas page: the personas, one of them open to edit (the one in use until another is opened), and the one in use
+// as the tab's level range resolves it, picked at its top.
 // `levels`: the level slider that states the range. `worlds`: the names of the user's worlds, a persona's lore;
 // `openWorld` opens one in the Worlds page. `openUsageStats`: opens the usage stats of every chat with `open`, answering
 // why it couldn't, or null.
@@ -81,10 +82,10 @@ export function Personas(props: {
                 p.description.toLowerCase().includes(words),
         );
     });
-    const inUse = createMemo(() => {
-        const avatar = view()?.inUse.avatar;
-        return view()?.personas.find((p) => p.avatar === avatar) ?? null;
-    });
+    const find = (avatar: string | null | undefined) => view()?.personas.find((p) => p.avatar === avatar) ?? null;
+    const opened = createMemo(() => find(view()?.open));
+    const inUse = createMemo(() => find(view()?.inUse.avatar));
+    const open = (persona: Persona) => void act('personas.view', { open: persona.avatar });
     const edit = (persona: Persona, fields: Fields) => act('personas.edit', { avatar: persona.avatar, fields });
 
     const create = async () => {
@@ -159,15 +160,19 @@ export function Personas(props: {
 
     const Row = (row: { persona: Persona }) => (
         <div
-            class={classes('persona-row', { 'persona-in-use': view()?.inUse.avatar === row.persona.avatar })}
+            class={classes('persona-row', {
+                'persona-in-use': view()?.inUse.avatar === row.persona.avatar,
+                'persona-open': view()?.open === row.persona.avatar,
+            })}
+            aria-current={view()?.open === row.persona.avatar ? 'true' : undefined}
             data-avatar={row.persona.avatar}
             role="button"
             tabindex="0"
-            onClick={() => void act('personas.use', { avatar: row.persona.avatar })}
+            onClick={() => open(row.persona)}
             onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
-                    void act('personas.use', { avatar: row.persona.avatar });
+                    open(row.persona);
                 }
             }}
         >
@@ -179,7 +184,7 @@ export function Personas(props: {
                         <small class="persona-title">{row.persona.title}</small>
                     </Show>
                 </div>
-                <div class="persona-description">{row.persona.description}</div>
+                <div class="persona-description">{row.persona.preview}</div>
             </div>
         </div>
     );
@@ -199,12 +204,28 @@ export function Personas(props: {
             client.write('personas.edit', `description:${avatar}`, { avatar, fields: { description: text } });
         };
         return (
-            <div class="persona-editor">
+            <div class="persona-editor" data-avatar={persona().avatar}>
                 <div class="persona-editor-head">
                     <img class="persona-image" src={persona().thumbnail} alt="" />
                     <h4 class="persona-name">
                         <Name named={persona().name} />
                     </h4>
+                    <Show
+                        when={view()?.inUse.avatar === persona().avatar && view()?.inUse.atTop}
+                        fallback={
+                            <button
+                                type="button"
+                                class="menu_button menu_button_icon persona-use"
+                                title={t('Use this persona at the top level of the range')}
+                                onClick={() => void act('personas.use', { avatar: persona().avatar })}
+                            >
+                                <i class="fa-solid fa-user-check" />
+                                <span>{t('Use')}</span>
+                            </button>
+                        }
+                    >
+                        <span class="persona-in-use-mark">{t('In use')}</span>
+                    </Show>
                     <div class="persona-buttons">
                         <button
                             type="button"
@@ -262,14 +283,14 @@ export function Personas(props: {
                             class="fa-solid fa-maximize right_menu_button"
                             title={t('Expand the editor')}
                             aria-label={t('Expand the editor')}
-                            onClick={() => props.old.expand(description, writeDescription)}
+                            onClick={() => props.old.expand(description, writeDescription, persona().avatar)}
                         />
                     </span>
                     <div class="text_box persona-description-box">
                         <TextBox
                             state={description}
                             placeholder={t('Example: [{{user}} is a 28-year-old Romanian cat girl.]')}
-                            old={{ ...props.old.textPorts(), changed: writeDescription }}
+                            old={{ ...props.old.textPorts(() => persona().avatar), changed: writeDescription }}
                         />
                     </div>
                 </div>
@@ -430,7 +451,7 @@ export function Personas(props: {
                         <For each={shown()}>{(persona) => <Row persona={persona} />}</For>
                     </div>
                 </div>
-                <div class="personas-in-use-column">
+                <div class="personas-open-column">
                     <h4 class="standoutHeader">{t('Current Persona')}</h4>
                     <div class="personas-in-use-level">
                         <Show
@@ -439,6 +460,18 @@ export function Personas(props: {
                         >
                             {(level) => (
                                 <span>
+                                    <Show when={inUse()}>
+                                        {(persona) => (
+                                            <button
+                                                type="button"
+                                                class="personas-in-use-name"
+                                                title={t('Open the persona in use')}
+                                                onClick={() => open(persona())}
+                                            >
+                                                <Name named={persona().name} />
+                                            </button>
+                                        )}
+                                    </Show>{' '}
                                     {t('Stated at')} <LevelName level={level()} />
                                 </span>
                             )}
@@ -458,7 +491,7 @@ export function Personas(props: {
                     <Show when={view()?.inUse.missing}>
                         <div class="personas-notice">{t('The persona these levels name is gone.')}</div>
                     </Show>
-                    <Show when={inUse()}>{(persona) => <Editor persona={persona()} />}</Show>
+                    <Show when={opened()}>{(persona) => <Editor persona={persona()} />}</Show>
                 </div>
             </div>
         </div>

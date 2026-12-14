@@ -6,7 +6,7 @@ import { translate } from './i18n.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
-import { expandText, promptTextPorts } from './text-box-editor.js';
+import { expandText, personaScope, promptTextPorts } from './text-box-editor.js';
 import { ensureImageFormatSupported } from './utils.js';
 import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -95,11 +95,11 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             crop: (image, crop) => adjustCrop(image, crop),
             imageFile: file => ensureImageFormatSupported(file),
             attributeMessages: attributeMessagesToPersona,
-            textPorts() {
-                const ports = promptTextPorts({ kind: 'notes' });
+            textPorts(persona) {
+                const ports = promptTextPorts({ kind: 'notes', scope: personaScope(persona) });
                 return { ...ports, count: host => ports.count(host, { draft: true }) };
             },
-            expand: (state, changed) => void expandText({ text: state.read(), kind: 'notes', macros: true, state, changed }),
+            expand: (state, changed, persona) => void expandText({ text: state.read(), kind: 'notes', macros: true, state, changed, scope: personaScope(() => persona) }),
         },
         containers: {
             backgroundLayer: element('bg1'),

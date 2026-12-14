@@ -1,3 +1,4 @@
+/* The list and the open persona scroll each on its own; the header and the slider stay. */
 .personas-page {
     display: flex;
     flex-direction: column;
@@ -5,7 +6,13 @@
     gap: 5px;
     min-height: 0;
     padding: 5px;
-    overflow-y: auto;
+    overflow: hidden;
+}
+
+.personas-header,
+.personas-page > .settings_level_range,
+.personas-page > .personas-notice {
+    flex-shrink: 0;
 }
 
 .personas-header,
@@ -25,24 +32,55 @@
 
 .personas-columns {
     display: flex;
-    flex-wrap: wrap;
+    flex-grow: 1;
     gap: 10px;
     min-height: 0;
 }
 
 .personas-list-column,
-.personas-in-use-column {
+.personas-open-column {
     display: flex;
-    flex: 1 1 320px;
     flex-direction: column;
     gap: 5px;
     min-width: 0;
+    min-height: 0;
+}
+
+.personas-list-column {
+    flex: 0 0 clamp(260px, 35%, 420px);
+}
+
+.personas-open-column {
+    flex: 1 1 0;
+    overflow-y: auto;
 }
 
 .personas-list {
     display: flex;
     flex-direction: column;
+    flex-grow: 1;
     gap: 5px;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* Narrow, the open persona goes under the list and the page scrolls as one. */
+@media screen and (max-width: 768px) {
+    .personas-page {
+        overflow-y: auto;
+    }
+
+    .personas-columns {
+        flex-direction: column;
+        flex-grow: 0;
+    }
+
+    .personas-list-column,
+    .personas-open-column,
+    .personas-list {
+        flex: none;
+        overflow-y: visible;
+    }
 }
 
 .personas-grid .personas-list {
@@ -66,7 +104,23 @@
 
 .persona-row.persona-in-use {
     border-color: var(--SmartThemeQuoteColor);
+}
+
+.persona-row.persona-open {
     background-color: var(--white20a);
+}
+
+.personas-in-use-name {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.persona-in-use-mark {
+    color: var(--SmartThemeQuoteColor);
 }
 
 .personas-grid .persona-row {

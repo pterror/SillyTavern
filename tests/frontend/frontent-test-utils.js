@@ -409,6 +409,9 @@ export async function usePersona(page, avatar) {
     await inPersonasPage(page, async (personas) => {
         const row = personas.locator(`.persona-row[data-avatar="${avatar}"]`);
         await row.click();
+        await expect(personas.locator(`.persona-editor[data-avatar="${avatar}"]`)).toBeVisible();
+        const use = personas.locator('.persona-editor .persona-use');
+        if (await use.count() > 0) await use.click();
         await expect(row).toHaveClass(/persona-in-use/);
     });
 }

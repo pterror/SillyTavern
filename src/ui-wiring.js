@@ -73,6 +73,8 @@ import { hashGreetingText } from './greeting-ops.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 import { scopeMacroValues } from './message-macros.js';
 import { messageScopeOf } from './message-scope.js';
+import { substituteNames } from './name-substitution.js';
+import { nameMacrosIn } from '../public/scripts/name-macros.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 /** @typedef {import('@st/server-ui').ViewContext} ViewContext */
@@ -810,6 +812,24 @@ const personas = personasArea(personaPorts({
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
             return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [['persona', avatar]]);
         },
+    },
+    async filledNames(context, texts) {
+        if (!texts.some(({ text }) => nameMacrosIn(text).length > 0)) return texts.map(({ text }) => text);
+        const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+        const where = {
+            avatar: owner && 'avatar' in owner ? owner.avatar : null,
+            groupId: owner && 'group' in owner ? owner.group : null,
+            chat: /** @type {any} */ (context.chat),
+        };
+        const { scopeNamesOf } = await import('./endpoints/macros.js');
+        /** @type {Map<string, ReturnType<typeof scopeNamesOf>>} */
+        const scopes = new Map();
+        return Promise.all(texts.map(async ({ persona, text }) => {
+            if (nameMacrosIn(text).length === 0) return text;
+            let scope = scopes.get(persona);
+            if (!scope) scopes.set(persona, scope = scopeNamesOf(directoriesOf(context.user), { ...where, persona }));
+            return substituteNames(text, (await scope).names);
+        }));
     },
     range: context => settings.tabRange(context),
     nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),

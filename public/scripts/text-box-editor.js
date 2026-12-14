@@ -294,7 +294,14 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
 }
 
 /**
- * Opens a text in the expanded editor, its macros filled in from the open chat.
+ * The open chat's macro scope for texts written with a persona, which `{{user}}` names.
+ * @param {() => string} persona the persona's avatar, as it is now
+ * @returns {() => import('./macro-values.js').MacroScope}
+ */
+export const personaScope = persona => () => ({ ...deps.macroScope(), persona: persona() });
+
+/**
+ * Opens a text in the expanded editor, its macros filled in from `scope`, by default the open chat's.
  * @param {object} options
  * @param {string} options.text
  * @param {'notes'|'literal'} [options.kind]
@@ -306,9 +313,9 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
  * @param {{ read(): string, show(text: string): void }} [options.state] the text box it expands, which shows each change
  * @param {(text: string) => void} options.changed
  * @param {() => void} [options.closed]
+ * @param {() => import('./macro-values.js').MacroScope} [options.scope] as it is now
  */
-export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {} }) {
-    const scope = () => deps.macroScope();
+export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {}, scope = () => deps.macroScope() }) {
     const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind, placeholder, scope, tab,
         editorClass: 'expanded_editor_text macro_preview_content mes_text',
     });

@@ -72,6 +72,7 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
                 return null;
             },
         },
+        filledNames: async (_context, texts) => texts.map(({ persona, text }) => text.replaceAll('{{user}}', persona)),
         username: async () => 'Me',
         range: async () => state.range,
         nameStylesOf: async () => ({ styles: {}, things: {} }),
@@ -105,6 +106,24 @@ test('lists the personas sorted, with the one the range resolves in use', async 
     expect(await w.inUse()).toEqual({ avatar: 'b.png', name: 'Bea' });
     await w.act('personas.view', { sort: 'desc' });
     expect((await w.view()).personas.map((p) => p.name.text)).toEqual(['Bea', 'Ann']);
+});
+
+test('shows the persona opened, else the one in use; a persona made is opened', async () => {
+    const w = world({ 'a.png': ANN, 'b.png': BEA }, { user: 'a.png' });
+    expect((await w.view()).open).toBe('a.png');
+    await w.act('personas.view', { open: 'b.png' });
+    expect(await w.view()).toMatchObject({ open: 'b.png', inUse: { avatar: 'a.png' } });
+    await w.act('personas.delete', { avatar: 'b.png' });
+    expect((await w.view()).open).toBe('a.png');
+    await w.act('personas.create', { name: 'Cy', title: '' });
+    expect((await w.view()).open).toBe('new1.png');
+    await w.act('personas.view', { open: null });
+    expect((await w.view()).open).toBe('a.png');
+});
+
+test("previews each persona's description with its names filled in as that persona", async () => {
+    const w = world({ 'a.png': ANN });
+    expect((await w.view()).personas[0]).toMatchObject({ description: 'Ann is {{user}}.', preview: 'Ann is a.png.' });
 });
 
 test('states a pick at the top of the range, and takes it back there', async () => {

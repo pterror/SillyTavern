@@ -34,6 +34,18 @@ const row = (page, avatar) => personasPage(page).locator(`.persona-row[data-avat
 const editor = page => personasPage(page).locator('.persona-editor');
 
 /**
+ * Opens the persona, then uses it at the top of the page's level range.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ */
+async function use(page, avatar) {
+    await row(page, avatar).click();
+    await expect(editor(page)).toHaveAttribute('data-avatar', avatar);
+    await editor(page).locator('.persona-use').click();
+    await expect(row(page, avatar)).toHaveClass(/persona-in-use/);
+}
+
+/**
  * The name the chat tab's messages are sent as.
  * @param {import('@playwright/test').Page} page
  */
@@ -58,14 +70,18 @@ async function topHandleAt(page, level) {
 test.describe('personas', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('opens bound to the chat tab, and puts a picked persona in use for its messages', async ({ page }) => {
+    test('opens a clicked persona without using it, and puts it in use for the chat tab\'s messages', async ({ page }) => {
         await openSeraphina(page);
         const ann = await createPersona(page, 'Ann');
         await openPersonas(page);
-        await expect(tabs(page).last()).toContainText('Personas · Seraphina');
+        await expect(tabs(page).last()).toHaveText('Personas');
+        await expect(personasPage(page).locator('.settings_chat_target select option:checked')).toContainText('Seraphina');
         await row(page, ann).click();
-        await expect(row(page, ann)).toHaveClass(/persona-in-use/);
+        await expect(row(page, ann)).toHaveClass(/persona-open/);
+        await expect(row(page, ann)).not.toHaveClass(/persona-in-use/);
         await expect(editor(page).locator('.persona-name')).toHaveText('Ann');
+        await editor(page).locator('.persona-use').click();
+        await expect(row(page, ann)).toHaveClass(/persona-in-use/);
         await expect.poll(() => sentAs(page)).toBe('Ann');
     });
 
@@ -74,13 +90,11 @@ test.describe('personas', () => {
         const bo = await createPersona(page, 'Bo');
         const cy = await createPersona(page, 'Cy');
         await openPersonas(page);
-        await row(page, bo).click();
-        await expect(row(page, bo)).toHaveClass(/persona-in-use/);
+        await use(page, bo);
 
         await topHandleAt(page, 'chat');
-        await row(page, cy).click();
-        await expect(row(page, cy)).toHaveClass(/persona-in-use/);
-        await expect(personasPage(page).locator('.personas-in-use-level')).toContainText('Chat');
+        await use(page, cy);
+        await expect(personasPage(page).locator('.personas-in-use-level .settings_level_name[data-level="chat"]')).toHaveText('Chat');
         await expect.poll(() => sentAs(page)).toBe('Cy');
 
         await personasPage(page).locator('.personas-unset').click();
@@ -91,13 +105,12 @@ test.describe('personas', () => {
     test('keeps an edited description and the page across a reload', async ({ page }) => {
         const di = await createPersona(page, 'Di');
         await openPersonas(page);
-        await row(page, di).click();
-        await expect(row(page, di)).toHaveClass(/persona-in-use/);
+        await use(page, di);
         const box = editor(page).locator('.persona-description-box');
         await box.locator('.fa-pencil').click();
         await page.keyboard.insertText('Di is {{user}}.');
         await box.locator('.fa-check').click();
-        await expect(row(page, di).locator('.persona-description')).toHaveText('Di is {{user}}.');
+        await expect(row(page, di).locator('.persona-description')).toHaveText('Di is Di.');
 
         await page.reload();
         await testSetup.awaitST({ page });
@@ -109,7 +122,7 @@ test.describe('personas', () => {
         const ed = await createPersona(page, 'Ed');
         await openPersonas(page);
         await row(page, ed).click();
-        await expect(row(page, ed)).toHaveClass(/persona-in-use/);
+        await expect(editor(page)).toHaveAttribute('data-avatar', ed);
         await editor(page).locator('button[title="Rename Persona"]').click();
         await dialog(page).locator('.popup-input').fill('Edda');
         await dialog(page).locator('.popup-button-ok').click();
@@ -118,7 +131,12 @@ test.describe('personas', () => {
         await editor(page).locator('button[title="Duplicate Persona"]').click();
         await dialog(page).locator('.popup-button-ok').click();
         await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(2);
+        // The copy is opened.
+        await expect(editor(page)).not.toHaveAttribute('data-avatar', ed);
+        await expect(editor(page).locator('.persona-name')).toHaveText('Edda');
 
+        await row(page, ed).click();
+        await expect(editor(page)).toHaveAttribute('data-avatar', ed);
         await editor(page).locator('button[title="Delete Persona"]').click();
         await dialog(page).locator('.popup-button-ok').click();
         await expect(row(page, ed)).toHaveCount(0);
