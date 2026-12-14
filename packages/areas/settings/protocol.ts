@@ -1717,7 +1717,7 @@ export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] 
 // `range` with each end moved inward onto a level of `present` (broadest first, holding `default`); with none between
 // its ends, both on the nearest present level below `to`.
 export function rangeWithin(range: LevelRange, present: readonly Level[]): LevelRange {
-    const to = present.findLast((level) => positionOf(level) <= positionOf(range.to)) ?? 'default';
+    const to = [...present].reverse().find((level) => positionOf(level) <= positionOf(range.to)) ?? 'default';
     const from = present.find((level) => positionOf(level) >= positionOf(range.from)) ?? to;
     return positionOf(from) <= positionOf(to) ? { from, to } : { from: to, to };
 }
