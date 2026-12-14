@@ -5,6 +5,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./search": "./src/search.ts",
+        "./levels": "./src/levels.ts",
         "./name-styles": "./src/name-styles.ts"
     },
     "dependencies": {

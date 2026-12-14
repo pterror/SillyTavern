@@ -371,7 +371,7 @@ test("resends dependent views when a tab's range changes", async () => {
 test('offers only the levels the tab has, and reads a range within them', async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'default', to: 'group' })).toMatchObject({
-        rejected: expect.any(String),
+        rejected: 'This tab has no “Group” level.',
     });
     expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({ changed: ['settings'] });
     w.levels.chat['oai_settings.temp_openai'] = 0.2;

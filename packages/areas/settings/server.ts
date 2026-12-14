@@ -15,6 +15,7 @@ import {
 } from './protocol.ts';
 import type { Level, LevelRange, PresentLevel, Range, SamplerSelect, SettingsView } from './protocol.ts';
 import type { ChatOwner } from '@st/protocol';
+import { levelName } from '@st/protocol/levels';
 import { defineArea } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
 import { MINUS_ONE_BACKENDS, limitsOfSettings } from './model-limits.ts';
@@ -325,7 +326,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
                 const present = await ports.levels(context, await ownerOf(context));
                 const missing = [range.from, range.to].find((end) => !present.some(({ level }) => level === end));
-                if (missing !== undefined) return { rejected: `This tab has no ${missing} level.` };
+                if (missing !== undefined) return { rejected: `This tab has no “${levelName(missing)}” level.` };
                 await ports.setViewState(context, RANGE_STATE, range);
                 return { changed: [VIEW, ...followRange] };
             },
