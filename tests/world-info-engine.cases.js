@@ -337,36 +337,6 @@ export function worldInfoEngineTests(kind) {
             expect(await books.write('Plain', withCardBook(plain))).toBe('card copy');
             await same('Plain', json(plain));
         });
-
-        test('edits a stored copy found by the scan', async () => {
-            const r = rng(37);
-            const copy = withCardBook(makeBook(r, 3));
-            await storeCardCopy('Copy A', copy);
-            await storeCardCopy('Copy B', { ...makeBook(r, 2), originalData: { entries: [1, 'not an entry'] } });
-            for (const name of ['Plain 1', 'Plain 2', 'Plain 3']) await books.write(name, makeBook(r, 2));
-            await books.write('Odd', { ...makeBook(r, 2), originalData: { name: 'no entries' } });
-
-            const next = { ...copy.originalData, name: 'renamed card book' };
-            const applied = await books.apply('Copy A', [], [{ key: 'originalData', base_hash: hashUtils.jsonHash(copy.originalData), value: next }]);
-            expect(applied).toMatchObject({ ok: true, conflicts: [] });
-
-            const copies = [];
-            let scanned = 0;
-            let after;
-            for (;;) {
-                const page = await books.cardCopyPage({ after, limit: 2 });
-                scanned += page.scanned;
-                copies.push(...page.copies);
-                if (!page.more) break;
-                after = page.after;
-            }
-            expect(scanned).toBe(6);
-            expect(copies).toEqual(['Copy A', 'Copy B']);
-
-            for (const name of copies) expect(await books.delete(name)).toEqual({ characters: [], trees: [], choosers: [] });
-            expect((await books.cardCopyPage()).copies).toEqual([]);
-            expect((await books.list()).map(b => b.file_id)).toEqual(['Odd', 'Plain 1', 'Plain 2', 'Plain 3']);
-        });
     });
 
 

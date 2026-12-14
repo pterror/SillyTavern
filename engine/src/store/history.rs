@@ -31,8 +31,6 @@ pub const KEEP: u64 = 217;
 // A world's deleted entries by the delete that took them (its set), and each one's set.
 pub const DELETED_SET: u64 = 254;
 pub const DELETED_SET_OF: u64 = 255;
-// The set of the entries deleted before deletes had sets of their own; it isn't undone as one.
-pub const EARLIER_SET: u64 = 0;
 
 pub const PURGE_SLICE: usize = 256;
 
@@ -2243,50 +2241,6 @@ impl Deriver for DeletedIn {
     fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
         Ok(())
     }
-}
-
-// One step of putting the entries deleted before deletes had sets in the earlier set, and of keeping each entity's
-// version: the entities with a history after `after`, `batch` of them. The next step's `after`, or None when done.
-pub fn sets_and_versions_conversion_step(
-    view: &View,
-    out: &mut Out,
-    after: Option<u64>,
-    batch: usize,
-) -> Result<Option<u64>, StoreError> {
-    let end = key::prefix_end(&key::of(HIST));
-    let mut from = match after {
-        Some(e) => key::prefix_end(&key::id(HIST, e)),
-        None => key::of(HIST),
-    };
-    let mut last = None;
-    for _ in 0..batch {
-        let Some((hk, _)) = view.scan(&from, &end, 1)?.into_iter().next() else {
-            return Ok(None);
-        };
-        let mut at = key::of(HIST).len();
-        let e = get_u64(&hk, &mut at).ok_or_else(|| corrupt("a history key doesn't decode"))?;
-        let mut newest = 0;
-        for slot in slots(view, e)? {
-            for part in [VALUES, POSITIONS] {
-                if let Some((c, _)) = latest(view, e, slot.as_ref(), part)? {
-                    newest = newest.max(c);
-                }
-            }
-        }
-        out.max(key::id(LAST, e), newest);
-        if let Some([gp, _, _]) = deletion(view, e)?
-            && view.get(&key::id(DELETED_SET_OF, e))?.is_none()
-        {
-            let (was, _) = view.record(gp)?;
-            if id(&was, 1) == ENTRY {
-                let (book, _) = books::parse_entry_key(bytes(&was, 2))?;
-                file_in_set(out, book, EARLIER_SET, e);
-            }
-        }
-        last = Some(e);
-        from = key::prefix_end(&key::id(HIST, e));
-    }
-    Ok(last)
 }
 
 static VALUE_CHANGE: ValueChange = ValueChange;

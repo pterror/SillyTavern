@@ -454,32 +454,6 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: groups linked greetings under their card greeting at cutover`, async () => {
-        const store = await engine.Store.open(path.join(root, `engine-grouping-${kind}`));
-        await storeCardGreetings(store, ivy, { greetings: [{ id: 5, text: 'Greeting 1' }], defaultId: 5 });
-        const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: storedGreetingModel(store) });
-        const t = ivy.id;
-        const said = (/** @type {string} */ mes, /** @type {Record<string, any>} */ extra = {}) => ({ name: 'Ivy', is_user: false, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes, extra });
-        const ids = [];
-        for (const content of [said('Greeting 1, edited', { greeting_id: 5 }), said('plain'), said('Greeting 1'), said('from a deleted one', { greeting_id: 2 })]) {
-            ids.push(...(await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [content], actor })).node_ids);
-        }
-        const internal = await chats.messageIds(ids);
-        const { user } = await chats.knownActorIds(actor);
-        await store.commit(internal.map(message => ({ kind: 'messagePlace', message, first: false, group: 0, user })));
-        const groups = async () => (await store.chatQuery('rootGroups', { tree: t })).map(g => Number(g.group));
-        assert.deepEqual(await groups(), [0]);
-
-        assert.equal(await chats.groupFirstMessages({ tree: t, actor }), 3);
-        assert.deepEqual(await groups(), [0, 3, 6]);
-        const group = async (/** @type {number} */ g) => (await store.chatQuery('children', { tree: t, group: g, limit: 10 })).ids;
-        assert.deepEqual(await group(6), [internal[0], internal[2]], 'the one holding the greeting last');
-        assert.deepEqual(await group(0), [internal[1]]);
-        assert.deepEqual(await group(3), [internal[3]]);
-        assert.equal(await chats.groupFirstMessages({ tree: t, actor }), 0, 'a second run has nothing left to move');
-        await store.close();
-    });
-
     test(`${kind}: places new swipes, grafts and moves where requested`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-places-${kind}`));
         const chats = await ChatEngine.open(store, people);

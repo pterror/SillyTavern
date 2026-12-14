@@ -340,17 +340,6 @@ pub fn entry_deleted(
     Ok(())
 }
 
-// The recount's first step: every sorted tree goes, for the steps to build again.
-pub fn cleared(view: &View, out: &mut Out) -> Result<(), StoreError> {
-    for structure in [SORTED_EDGE, SORTED_COUNT.id(), SORTED_LEAF] {
-        let prefix = key::of(structure);
-        for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-            out.del(stored_key);
-        }
-    }
-    Ok(())
-}
-
 pub fn count(view: &View, book: u64, sort: Sort) -> Result<u64, StoreError> {
     tree::count(view, &sorted_tree(book, sort), CountScope::Every)
 }

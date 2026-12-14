@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicU64;
 
 use super::chat::{self, FOLLOWING, MES, PINNED};
 use super::chat_query::Js;
@@ -3150,65 +3150,6 @@ fn place_moves_message_among_swipes() {
     drop(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     assert_eq!(replies(&s), vec![1, 3, 2], "a reopen keeps the order");
-    drop(s);
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn cutover_keeps_reply_and_greeting_order() {
-    let dir = temp_dir("order-cutover");
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
-    let old = |structure: u64, owner: u64, time: i64, m: u64| {
-        let mut k = key::id(structure, owner);
-        crate::keyspace::val::put_u64(&mut k, (time + (1 << 53)) as u64);
-        crate::keyspace::val::put_u64(&mut k, m);
-        k
-    };
-    let mut keys = Vec::new();
-    for (m, time) in [(11u64, 5i64), (12, 1), (13, 9)] {
-        keys.push(old(93, 10, time, m));
-    }
-    for (m, time) in [(10u64, 3i64), (20, 2)] {
-        keys.push(old(94, 7, time, m));
-    }
-    let written = keys.clone();
-    s.derive_now(move |_, out| {
-        for k in written {
-            out.put(k, Vec::new());
-        }
-        chat::shape_add(out, 10, 3);
-        chat::shape_add(out, 10, chat::SHAPE_KEYED);
-        Ok(())
-    })
-    .unwrap();
-    let mut steps = 0;
-    loop {
-        let more = Arc::new(AtomicBool::new(false));
-        let seen = more.clone();
-        s.derive_now(move |v, out| {
-            seen.store(order::conversion_step(v, out, 2)?, Ordering::Relaxed);
-            Ok(())
-        })
-        .unwrap();
-        steps += 1;
-        if !more.load(Ordering::Relaxed) {
-            break;
-        }
-    }
-    assert_eq!(steps, 3);
-    s.derived(|v| {
-        assert_eq!(order::all(v, order::List::children(10))?, vec![12, 11, 13]);
-        assert_eq!(order::all(v, order::List::roots(7, 0))?, vec![20, 10]);
-        for k in &keys {
-            assert_eq!(v.get(k)?, None);
-        }
-        let shape = chat::shapes(v, &[10])?[0];
-        assert_eq!((shape.replies, shape.keyed), (3, true));
-        let raw = v.get(&key::id(chat::SHAPE, 10))?.unwrap();
-        assert_eq!(crate::keyspace::val::counter_value(&raw), Some(chat::SHAPE_KEYED));
-        Ok(())
-    })
-    .unwrap();
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

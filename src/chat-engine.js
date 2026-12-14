@@ -2293,35 +2293,6 @@ export class ChatEngine {
     }
 
     /**
-     * The cutover's second step: the cutover puts a tree's openings in group 0, in the order they had; this moves each
-     * linked one into its greeting's group, keeping that order, the one holding the greeting last.
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {Actor} p.actor
-     * @returns {Promise<number>} how many moved
-     */
-    groupFirstMessages({ tree, actor }) {
-        return this.serialized(tree, async () => {
-            const ids = await this.listed(tree, null, 0);
-            if (!ids.length || (await this.owner(tree)).group) return 0;
-            const stored = await this.stored(ids);
-            const decoded = await this.decoded(ids.map(id => stored.get(id)));
-            const records = [];
-            const user = await this.idOf(SPACE.user, actor.user, 'user', records);
-            let moved = 0;
-            for (const [i, id] of ids.entries()) {
-                const extra = decoded[i]?.extra;
-                if (!Number.isInteger(extra?.greeting_id)) continue;
-                const group = greetingGroup(tree, tree, extra.greeting_id);
-                records.push({ kind: 'messagePlace', message: id, first: false, group, user });
-                moved++;
-            }
-            if (moved) await this.store.commit(records);
-            return moved;
-        });
-    }
-
-    /**
      * Moves a message among its alternatives.
      * @param {object} p
      * @param {bigint} p.tree

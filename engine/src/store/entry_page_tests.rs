@@ -6,7 +6,7 @@ use super::entry_label;
 use super::entry_page;
 use super::references;
 use super::relations;
-use super::relations_tests::{IN, book, create, derive_job, history_user, index, rec, set_json, soft_delete, strong, text};
+use super::relations_tests::{IN, book, create, history_user, index, rec, set_json, soft_delete, strong, text};
 use super::*;
 use crate::log::format::{FieldRef, Value};
 
@@ -124,44 +124,6 @@ fn key_counts_entries_it_triggers() {
     assert_eq!(key_items_of(&store, "Varro").is_some(), true);
     store.commit_wait(vec![rec("valueDelete", vec![Value::Sel(0, 102), Value::Field(FieldRef::Code(library::ITEM_BASE)), Value::Absent, Value::Absent])]).unwrap();
     assert_eq!(key_items_of(&store, "Varro"), None, "a count that reaches nothing is no key at all");
-
-    let before = key_items_of(&store, "Ilse");
-    let indexes = [references::KEY_ENTRIES_BY_TEXT, references::NAMES_BY_FOLD, references::NAMES_CHECKED_ONE_BY_ONE];
-    let dump = |store: &Store| {
-        read(store, |view| {
-            let mut all = Vec::new();
-            for structure in indexes {
-                let prefix = key::of(structure);
-                all.extend(view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)?);
-            }
-            Ok(all)
-        })
-    };
-    let built = dump(&store);
-    assert_eq!(built.len(), 3, "{built:?}");
-    derive_job(&store, move |view, out| {
-        for structure in indexes {
-            let prefix = key::of(structure);
-            for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-                out.del(stored_key);
-            }
-        }
-        out.put(key::ids(references::UNINDEXED_BEFORE_NAMES_INDEX, 1, 101), Vec::new());
-        Ok(())
-    });
-    assert!(dump(&store).is_empty());
-    let mut after: Option<Vec<u8>> = None;
-    loop {
-        let from = after.clone();
-        after = derive_job(&store, move |view, out| relations::world_order_conversion_step(view, out, from.as_deref(), 2));
-        if after.is_none() {
-            break;
-        }
-    }
-    assert_eq!(key_items_of(&store, "Ilse"), before, "the conversion counts every key again, the same");
-    assert_eq!(dump(&store), built, "the conversion lists every key's entries and every name again, the same");
-    let unindexed = key::of(references::UNINDEXED_BEFORE_NAMES_INDEX);
-    assert!(read(&store, |view| view.scan(&unindexed, &key::prefix_end(&unindexed), 1)).is_empty());
     assert_eq!(also_brings_up(&store, 101)[0], ("Ilse".into(), 0.0));
     store.close();
     let _ = fs::remove_dir_all(&dir);

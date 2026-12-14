@@ -30,33 +30,9 @@ function tempRoot() {
 }
 
 describe('user stores', () => {
-    test('rejects an old-format user directory without creating anything', async () => {
-        const root = path.join(tempRoot(), 'u');
-        fs.mkdirSync(root);
-        fs.writeFileSync(path.join(root, 'message-tree.sqlite'), '');
-        const line = await stores.oldFormatLine({ root });
-        expect(line).toContain('this version can\'t open');
-        expect(line?.includes('\n')).toBe(false);
-        await expect(stores.assertConverted([{ root }])).rejects.toThrow(stores.OldFormatError);
-        await expect(stores.userStore({ root })).rejects.toThrow('this version can\'t open');
-        expect(fs.existsSync(path.join(root, stores.STORE_DIR))).toBe(false);
-    });
-
-    test('rejects old files only without store/', async () => {
-        for (const file of ['character-metadata.sqlite', 'message-tree.sqlite']) {
-            const root = path.join(tempRoot(), 'u');
-            fs.mkdirSync(root);
-            fs.writeFileSync(path.join(root, file), '');
-            expect(await stores.oldFormatLine({ root })).toContain(`(${file})`);
-            fs.mkdirSync(path.join(root, stores.STORE_DIR));
-            expect(await stores.oldFormatLine({ root })).toBeNull();
-        }
-    });
-
     test('creates a store marked for default tags for a new user', async () => {
         const root = path.join(tempRoot(), 'u');
         fs.mkdirSync(root);
-        expect(await stores.oldFormatLine({ root })).toBeNull();
         const first = stores.userStore({ root });
         expect(stores.userStore({ root })).toBe(first);
         const s = await first;
@@ -79,12 +55,6 @@ describe('user stores', () => {
         expect(await s.lib.store.meta(['tags_seed_pending'])).toEqual(['true']);
         await s.lib.books.write('Shared', { entries: { 0: { content: 'one' } } });
         expect(here.worldBookSync('Shared').entries).toHaveLength(1);
-
-        const old = path.join(tempRoot(), 'u');
-        fs.mkdirSync(old);
-        fs.writeFileSync(path.join(old, 'message-tree.sqlite'), '');
-        expect(() => stores.engineStoreHere({ root: old })).toThrow(stores.OldFormatError);
-        expect(fs.existsSync(path.join(old, stores.STORE_DIR))).toBe(false);
     });
 
     test('serves the standard user', async () => {
@@ -95,7 +65,6 @@ describe('user stores', () => {
         for (const d of Object.values(directories)) fs.mkdirSync(d, { recursive: true });
         const s = await stores.userStore(directories, 'u');
         await (await import('./standard-user.fixture.js')).buildStandardUser({ directories, store: s });
-        expect(await stores.oldFormatLine({ root })).toBeNull();
         const [card] = /** @type {any[]} */ (await s.lib.cards(['Alice.png']));
         expect(card.data.name).toBe('Alice');
         const rows = (await s.lib.query({ sortField: 'name', sortOrder: 'asc', limit: 50 })).rows;

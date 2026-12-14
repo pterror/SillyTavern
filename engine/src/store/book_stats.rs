@@ -110,16 +110,6 @@ fn add(out: &mut Out, structure: u64, id: u64, d: Stat) {
     }
 }
 
-pub fn entry_key_of_tracked_book(
-    view: &View,
-    k: &[u8],
-) -> Result<Option<(u64, EntryKey)>, StoreError> {
-    Ok(match owner_of(view, ENTRY, k)? {
-        Some(Owner::Entry { book, own_key }) => Some((book, own_key)),
-        _ => None,
-    })
-}
-
 pub fn entry_of_tracked_book(view: &View, e: u64) -> Result<Option<(u64, EntryKey)>, StoreError> {
     Ok(match owner(view, e)? {
         Some(Owner::Entry { book, own_key }) => Some((book, own_key)),
@@ -270,66 +260,6 @@ pub fn created(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Resul
         super::sorts::entry_came(view, out, *book, e, own_key)?;
     }
     Ok(())
-}
-
-/// One step of counting every live entry and book again from its stored fields, for a store whose counts predate the
-/// derivers that keep them. The first step (`after` none) drops every count and sorted tree; each step then counts `batch` entities of
-/// the entity index (books, owned books, entries) in key order and returns the last key read, or none at the end.
-pub fn recount_step(
-    view: &View,
-    out: &mut Out,
-    after: Option<&[u8]>,
-    batch: usize,
-) -> Result<Option<Vec<u8>>, StoreError> {
-    let first = key::id(key::ENTITY_KEY, BOOK);
-    let end = key::id(key::ENTITY_KEY, ENTRY + 1);
-    let start = match after {
-        Some(at) => {
-            let mut k = at.to_vec();
-            k.push(0);
-            k
-        }
-        None => first.to_vec(),
-    };
-    let mut local = BTreeMap::new();
-    if after.is_none() {
-        let mut cleared = Out::default();
-        for structure in [STAT_FIELD, STAT_ENTRY, STAT_BOOK] {
-            let p = key::of(structure);
-            for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-                cleared.del(k);
-            }
-        }
-        super::sorts::cleared(view, &mut cleared)?;
-        out.entries.extend(cleared.entries.iter().cloned());
-        cleared.apply(&mut local);
-    }
-    let found = view.scan(&start, &end, batch)?;
-    for (_, value) in &found {
-        let e = super::library::parse_uvarint(value)?;
-        let layered = view.with_layer(&local);
-        let Some(o) = owner(&layered, e)? else {
-            continue;
-        };
-        let mut counted = Out::default();
-        if let Owner::Entry { book, own_key } = &o {
-            counted.add(key::ids(STAT_BOOK, *book, ENTRIES), 1);
-            super::sorts::entry_came(&layered, &mut counted, *book, e, own_key)?;
-        }
-        let p = key::id(key::HEAD, e);
-        for (hk, _) in layered.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-            let f = super::library::field_after(&hk, key::HEAD)?;
-            if let Some(t) = super::kinds::text_value(&layered, e, &f)? {
-                stat_written(&layered, &mut counted, &o, e, &f, false, Some(&t))?;
-            }
-            if let Some(j) = super::history::json_value(&layered, e, &f)? {
-                stat_written(&layered, &mut counted, &o, e, &f, true, Some(&j))?;
-            }
-        }
-        out.entries.extend(counted.entries.iter().cloned());
-        counted.apply(&mut local);
-    }
-    Ok((found.len() == batch).then(|| found.last().map(|(k, _)| k.clone())).flatten())
 }
 
 fn drop_fields(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {

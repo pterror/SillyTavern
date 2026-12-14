@@ -1,8 +1,5 @@
-import { SHOWN_GREETING, SHOWN_GREETING_FIELD, writePlace } from './settings-places.js';
+import { SHOWN_GREETING, writePlace } from './settings-places.js';
 import { resolveSettingsFor } from './settings-reads.js';
-
-/** On a tab's view, followed by an avatar: where the shown greeting was kept before it was a statement. */
-export const SELECTED_GREETING_FIELD = SHOWN_GREETING_FIELD;
 
 /**
  * The greeting a tab's character info shows for a character, as stated: its id, and the order of the move that showed

@@ -15,9 +15,6 @@ use crate::search::Scope;
 
 pub const KEY_FIELD: u32 = 0;
 pub const CONTENT_FIELD: u32 = 4;
-// (b, e, item) → (): what names the search index couldn't look up were, before the names index; only the lorebook
-// conversion's first step reads it, to delete it.
-pub const UNINDEXED_BEFORE_NAMES_INDEX: u64 = 222;
 pub const KEY_ITEMS_BY_TEXT: u64 = 239;
 // (b, key text, e) → count (Add): the entry's key items with exactly that text.
 pub const KEY_ENTRIES_BY_TEXT: u64 = 248;
@@ -154,23 +151,6 @@ pub fn key_written(
 pub fn entry_deleted(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
     let texts = key_texts_of(view, book, entry)?;
     change_key_items(view, out, book, entry, count_changes(texts, -1))
-}
-
-// The lorebook conversion's first step: every count and index of keys and names goes, for the steps to build again.
-pub fn key_items_cleared(view: &View, out: &mut Out) -> Result<(), StoreError> {
-    for structure in [
-        KEY_ITEMS_BY_TEXT,
-        KEY_ENTRIES_BY_TEXT,
-        NAMES_BY_FOLD,
-        NAMES_CHECKED_ONE_BY_ONE,
-        UNINDEXED_BEFORE_NAMES_INDEX,
-    ] {
-        let prefix = key::of(structure);
-        for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-            out.del(stored_key);
-        }
-    }
-    Ok(())
 }
 
 /// The other entries of the world with a key of exactly `key_text`, by id: the first `limit` labels.

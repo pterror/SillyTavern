@@ -3,7 +3,7 @@
 Today: Bun and git required; `git clone`, then `start.sh` (`scripts/start.mjs`) runs `bun install` when the lockfile,
 the patches, the install settings or Bun's version changed since the last install, builds or fetches the page (`scripts/build-ui.mjs --ensure`), and fetches the engine by
 source hash from a GitHub release (`engine/fetch.js`), building it with cargo between releases (Rust). There are
-no data migrations: the only one is importing upstream's data. Updating is `git pull` and the same script.
+no data migrations (importing upstream's data is an import, not one). Updating is `git pull` and the same script.
 
 ## The goal
 
@@ -76,8 +76,11 @@ native modules, prebuilt and tested on that platform.
 
 ## Changes to our own data formats
 
-While there are no users, a change to our own formats is a hard cutover. The only migrations supported are from
-upstream. How our own formats change once there are users is not decided.
+While there are no users, a change to our own formats is a hard cutover: the repo keeps no code that converts or
+reads an earlier format of ours, and a store opens without checking what format it was written in. Data that must be
+carried over (the developer's own) is converted by a throwaway script run from outside the repo, never committed.
+Upstream SillyTavern's data is imported; that is not a migration, and it stays. How our own formats change once there
+are users is not decided.
 
 ## Also
 

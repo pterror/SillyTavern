@@ -68,10 +68,3 @@ two actions copy one to the other, each one request:
   keeps its replies. Disabled unless a chat with this character (or a group it is a member of) is open.
 - **Show in character info**, in the opening's message menu, pages the pager to the greeting the opening is linked to
   and opens character info on it. Disabled when the opening has no live link.
-
-## Conversions
-
-Run once with the server stopped; the server refuses a store not converted: `scripts/convert-greeting-choices.mjs`
-(choices stored as positions become ids; openings rewritten), `scripts/convert-greeting-duplicates.mjs` (a card's later
-copies of a text removed, and everything naming one names the kept one), `scripts/convert-greeting-links-exact.mjs`
-(links made by text without surrounding whitespace dropped).

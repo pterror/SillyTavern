@@ -12,49 +12,7 @@ import { openReading } from '../engine/reads.js';
 import { flushTabUse } from './tab-use.js';
 
 export const STORE_DIR = 'store';
-export const GREETINGS_BY_ID = 'greetings-by-id';
-export const GREETING_LINKS = 'greeting-links';
-export const GREETINGS_UNIQUE = 'greetings-unique';
-export const WORLDBUILDING_INDEXED = 'worldbuilding-indexed';
-export const WORLDBUILDING_KEYS_AND_NAMES_INDEXED = 'worldbuilding-keys-and-names-indexed';
-export const WORLDBUILDING_ENTRIES_COUNTED = 'worldbuilding-entries-counted';
-export const WORLDBUILDING_ENTRIES_SORTED = 'worldbuilding-entries-sorted';
-export const WORLDBUILDING_VERSIONS_AND_DELETE_SETS = 'worldbuilding-versions-and-delete-sets';
-export const CARD_BOOK_COPIES_DELETED = 'card-lorebook-copies-deleted';
-export const MESSAGE_ORDER = 'message-order';
-export const GREETING_LINKS_EXACT = 'greeting-links-exact';
-export const STORED_NAMES_SETTINGS = 'stored-names-settings';
-export const STORED_NAMES_WORLDBUILDING = 'stored-names-worldbuilding';
-export const STORED_NAMES_ACTIVATIONS = 'stored-names-activations';
-export const STORED_NAMES_NAME_STYLES = 'stored-names-name-styles';
-export const STORED_NAMES_IMAGES = 'stored-names-images';
-export const STORED_NAMES_BACKGROUND_LOCKS = 'stored-names-background-locks';
-// A store the stored-names conversion has run on has every marker; one it hasn't finished is converted again.
-export const STORED_NAMES_MARKERS = Object.freeze([STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING, STORED_NAMES_ACTIVATIONS, STORED_NAMES_NAME_STYLES, STORED_NAMES_IMAGES, STORED_NAMES_BACKGROUND_LOCKS]);
-// A store the lorebook conversion has run on has every marker; one marked only by an earlier run is converted again.
-export const WORLDBUILDING_MARKERS = Object.freeze([WORLDBUILDING_INDEXED, WORLDBUILDING_KEYS_AND_NAMES_INDEXED, WORLDBUILDING_ENTRIES_COUNTED, WORLDBUILDING_ENTRIES_SORTED, WORLDBUILDING_VERSIONS_AND_DELETE_SETS]);
-
-const CONVERSIONS = Object.freeze([
-    { markers: [GREETINGS_BY_ID, GREETING_LINKS], script: 'convert-greeting-choices.mjs', why: 'has chats whose greetings aren\'t kept by greeting id yet' },
-    { markers: [GREETINGS_UNIQUE], script: 'convert-greeting-duplicates.mjs', why: 'has cards with the same greeting twice' },
-    { markers: WORLDBUILDING_MARKERS, script: 'convert-lorebooks-to-worldbuilding.mjs', why: 'has lorebooks whose entries aren\'t yet ordered, linked, counted and sorted for worldbuilding, or were counted before every entry was' },
-    { markers: [CARD_BOOK_COPIES_DELETED], script: 'convert-card-lorebook-copies.mjs', why: 'has lorebooks made from a character\'s own lorebook (by "Import Card Lore")' },
-    { markers: [MESSAGE_ORDER], script: 'convert-message-order.mjs', why: 'has chats whose alternatives aren\'t yet kept in an order of their own' },
-    { markers: [GREETING_LINKS_EXACT], script: 'convert-greeting-links-exact.mjs', why: 'has chats whose openings may hold a card greeting whose text differs from theirs in whitespace' },
-    { markers: STORED_NAMES_MARKERS, script: 'convert-stored-names.mjs', why: 'has data stored under names this version renamed' },
-]);
-
-/**
- * @param {string} dir a new store
- */
-function markConverted(dir) {
-    for (const { markers } of CONVERSIONS) for (const marker of markers) fs.writeFileSync(path.join(dir, marker), '');
-}
-const OLD_LIBRARY = 'character-metadata.sqlite';
-const OLD_CHATS = 'message-tree.sqlite';
 export const NAMED_THUMBNAILS = Object.freeze(['bg', 'avatar', 'persona'].map(d => path.join('thumbnails', d)));
-
-export class OldFormatError extends Error {}
 
 /**
  * @typedef {object} UserStore
@@ -98,45 +56,10 @@ export function setStoreEngine(getBinding) {
 }
 
 /**
- * @param {{ root: string }} directories
- * @returns {Promise<string | null>}
- */
-export async function oldFormatLine(directories) {
-    return oldFormatLineHere(directories);
-}
-
-/**
- * @param {{ root: string }} directories
- * @returns {string | null}
- */
-function oldFormatLineHere(directories) {
-    const store = path.join(directories.root, STORE_DIR);
-    if (fs.existsSync(store)) {
-        if (fs.readdirSync(store).length === 0) return null;
-        const due = CONVERSIONS.find(c => !c.markers.every(marker => fs.existsSync(path.join(store, marker))));
-        if (!due) return null;
-        return `${directories.root} ${due.why}: run node scripts/${due.script} --data-root <the folder holding it> once, with the server stopped`;
-    }
-    const old = [OLD_LIBRARY, OLD_CHATS].filter(f => fs.existsSync(path.join(directories.root, f)));
-    if (!old.length) return null;
-    return `${directories.root} holds data in the format before the engine (${old.join(', ')}) and no ${STORE_DIR}/: this version can't open it`;
-}
-
-/**
  * @param {string} root
  */
 function dropNamedThumbnails(root) {
     for (const d of NAMED_THUMBNAILS) fs.rmSync(path.join(root, d), { recursive: true, force: true });
-}
-
-/**
- * @param {{ root: string }[]} directoriesList
- */
-export async function assertConverted(directoriesList) {
-    for (const d of directoriesList) {
-        const line = await oldFormatLine(d);
-        if (line) throw new OldFormatError(line);
-    }
 }
 
 /**
@@ -166,13 +89,10 @@ export function userStore(directories, handle = path.basename(directories.root))
 async function openStore(root, handle) {
     const dir = path.join(root, STORE_DIR);
     if (!fs.existsSync(dir)) dropNamedThumbnails(root);
-    const line = await oldFormatLine({ root });
-    if (line) throw new OldFormatError(line);
     const made = createdHere.delete(root) || !fs.existsSync(dir);
     const lib = await LibraryEngine.open(engineOf(), dir);
     try {
         if (made) {
-            markConverted(dir);
             await lib.keepPairs();
             await lib.tags.markSeedPending();
             await markUpstreamImportPending(lib);
@@ -227,15 +147,12 @@ export function engineStoreHere(directories) {
     if (closed.has(key)) throw new UserStoreClosedError(`the account at ${key} is closed`);
     const dir = path.join(key, STORE_DIR);
     if (!open.has(key)) {
-        if (!fs.existsSync(dir)) dropNamedThumbnails(key);
-        const line = oldFormatLineHere({ root: key });
-        if (line) throw new OldFormatError(line);
-        if (!fs.existsSync(dir)) createdHere.add(key);
+        if (!fs.existsSync(dir)) {
+            dropNamedThumbnails(key);
+            createdHere.add(key);
+        }
     }
     const store = engineOf().Store.openSync(dir);
-    if (createdHere.has(key)) {
-        markConverted(dir);
-    }
     openedHere.set(key, store);
     return store;
 }

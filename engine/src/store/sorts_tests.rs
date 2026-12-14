@@ -3,7 +3,7 @@ use std::fs;
 
 use super::books::ENTRY;
 use super::entry_label::{COMMENT, CONTENT};
-use super::relations_tests::{book, create, derive_job, history_user, rec, text};
+use super::relations_tests::{book, create, history_user, rec, text};
 use super::sorts::{self, SORTS, Sort};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value};
@@ -202,7 +202,7 @@ fn write_field(changes: &mut Changes, rng: &mut Rng, entity: u64, entry: &mut En
 }
 
 #[test]
-fn writes_keep_sorts_and_recount_matches() {
+fn writes_keep_sorts() {
     let dir = temp_dir("model");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);
@@ -261,16 +261,6 @@ fn writes_keep_sorts_and_recount_matches() {
         check(&store, &model, &format!("round {round}"));
     }
     assert!(model.values().filter(|e| e.live).count() > 20, "the rounds leave a sizeable world");
-
-    let mut after: Option<Vec<u8>> = None;
-    loop {
-        let from = after.clone();
-        after = derive_job(&store, move |view, out| book_stats::recount_step(view, out, from.as_deref(), 3));
-        if after.is_none() {
-            break;
-        }
-    }
-    check(&store, &model, "the recount");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }

@@ -276,15 +276,6 @@ pub fn root_groups(view: &View, tree: u64) -> Result<Js, StoreError> {
     Ok(Js::Arr(out))
 }
 
-/// A page of the trees whose openings the cutover put in group 0, and where the next page starts.
-pub fn ungrouped_trees(view: &View, after: Option<u64>, limit: usize) -> Result<Js, StoreError> {
-    let (trees, next) = order::trees_with_ungrouped_roots(view, after, limit)?;
-    Ok(Js::Obj(vec![
-        ("trees", Js::Arr(trees.into_iter().map(Js::Big).collect())),
-        ("next", opt_big(next)),
-    ]))
-}
-
 pub fn path(view: &View, at: Option<u64>) -> Result<Js, StoreError> {
     Ok(Js::Arr(
         chat::path_to(view, at)?.into_iter().map(Js::Big).collect(),

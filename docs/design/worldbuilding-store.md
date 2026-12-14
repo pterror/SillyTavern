@@ -178,14 +178,3 @@ A selection is tab state: `{ book, base, filter, except }`, base `none` (the exc
 filter. `bulk` freezes the selection into a job (book fields `\u0001bulkJob:<n>` and its cursor) and runs the first
 chunk in its own request, so up to 1,000 entries is one commit. Walks go by entity id or key, which never change, so
 each entry is met once.
-
-## Existing stores
-
-The server refuses a store until it has run the one-time conversions (`CONVERSIONS` in `src/user-stores.js`), each
-run with the server stopped:
-
-- `scripts/convert-lorebooks-to-worldbuilding.mjs`: rewrites relations to name targets by entity id, puts every entry
-  in its world's order, indexes relations, keys and names, and sets each entry's names offer state.
-- `scripts/convert-card-lorebook-copies.mjs`: deletes every world made from a character's own lorebook by upstream's
-  "Import Card Lore", whatever edits it has had since. Such a world is told by the `originalData` upstream wrote into it, so a
-  world upstream duplicated or re-imported from one goes too. No write takes such a world again.

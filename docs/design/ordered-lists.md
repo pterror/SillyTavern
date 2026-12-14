@@ -50,8 +50,6 @@ is.
 - An edit changes no order. Upstream imports append in their array order.
 - The swipe list opens at the current one's place, and a typed number is a select; none of these reads the
   whole list.
-- Stores from before this format are converted once by `scripts/convert-message-order.mjs` with the server stopped; a
-  store without the mark is refused at start.
 
 ## Openings and card greetings
 

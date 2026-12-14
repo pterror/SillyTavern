@@ -1575,24 +1575,6 @@ fn kept_version_matches_random_changes() {
     }
 }
 
-fn derive_now<T: Send + 'static>(
-    s: &Store,
-    f: impl FnOnce(&super::derive::View, &mut super::derive::Out) -> Result<T, StoreError> + Send + 'static,
-) -> T {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let got = Arc::new(Mutex::new(None));
-    let put = got.clone();
-    s.inner.submit(Job::Derive(
-        Box::new(move |view, out| {
-            *put.lock().unwrap() = Some(f(view, out)?);
-            Ok(())
-        }),
-        Box::new(move |r| tx.send(r).unwrap()),
-    ));
-    rx.recv().unwrap().unwrap();
-    got.lock().unwrap().take().unwrap()
-}
-
 fn deleted_in(e: u64, set: u64) -> Record {
     rec(
         "deletedIn",
@@ -1628,37 +1610,6 @@ fn deletes_set_tracks_restores() {
     assert_eq!(listed(&s, 8), Vec::<u64>::new(), "another delete's set");
     s.commit_wait_current(vec![restore(102, "1:0")]).unwrap();
     assert_eq!(listed(&s, 7), Vec::<u64>::new(), "restored");
-    drop(s);
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn conversion_keeps_versions_and_deletions() {
-    let dir = temp_dir("sets-and-versions");
-    let s = open(&dir);
-    s.commit_wait_current(vec![set(100, &content(), "x", false, NOBODY)])
-        .unwrap();
-    s.commit_wait_current(vec![set(101, &content(), "y", false, NOBODY)])
-        .unwrap();
-    s.commit_wait_current(vec![entity_delete(102)]).unwrap();
-    derive_now(&s, |_, out| {
-        out.del(super::kinds::key::id(history::LAST, ENTRY_ID));
-        Ok(())
-    });
-    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 0);
-    assert_eq!(listed(&s, history::EARLIER_SET), Vec::<u64>::new());
-    let mut after = None;
-    loop {
-        let next = derive_now(&s, move |view, out| {
-            history::sets_and_versions_conversion_step(view, out, after, 1)
-        });
-        if next.is_none() {
-            break;
-        }
-        after = next;
-    }
-    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 102);
-    assert_eq!(listed(&s, history::EARLIER_SET), vec![ENTRY_ID]);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

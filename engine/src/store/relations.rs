@@ -22,7 +22,6 @@ pub const KINDS_BEING_MERGED: u64 = 235;
 pub const RETAINED_RELATIONS_BY_KIND: u64 = 236;
 pub const RELATIONS_OF_DELETED_ENTRIES_BY_KIND: u64 = 237;
 pub const KIND_MERGE_RECORDS_DUE: u64 = 238;
-const RELATION_COUNT_BEFORE_SOURCES_TREES: u64 = 230;
 pub const SOURCES_ORDER_EDGE: u64 = 240;
 pub const SOURCES_ORDER_COUNT: AddMapKind = AddMapKind::new(241);
 
@@ -1104,102 +1103,6 @@ pub fn display_index_changed(
     tree::insert_entry(&mut writes, &book_tree, &tree::order_key(new_order, entity), &slots)?;
     writes.finish(out);
     Ok(())
-}
-
-fn sources_of_entry_placed(view: &View, out: &mut Out, book: u64, source: u64) -> Result<(), StoreError> {
-    let mut writes = LayeredWrites::new(view);
-    for ((kind, target), stored) in stored_relations_of_entry(view, source)? {
-        if stored.state != RelationState::InUse {
-            continue;
-        }
-        let sources = sources_tree(book, kind, target);
-        let leaf = source_leaf(&stored.relation.position, source);
-        if !tree::contains_entry(&writes, &sources, &leaf)? {
-            tree::insert_entry(&mut writes, &sources, &leaf, &[])?;
-        }
-    }
-    writes.finish(out);
-    Ok(())
-}
-
-pub fn world_order_conversion_step(
-    view: &View,
-    out: &mut Out,
-    after: Option<&[u8]>,
-    batch: usize,
-) -> Result<Option<Vec<u8>>, StoreError> {
-    let prefix = super::library::entity_key_key(ENTRY, b"");
-    let prefix = &prefix[..prefix.len() - 2];
-    let start = match after {
-        Some(after_key) => {
-            let mut stored_key = after_key.to_vec();
-            stored_key.push(0);
-            stored_key
-        }
-        None => prefix.to_vec(),
-    };
-    let found = view.scan(&start, &key::prefix_end(prefix), batch)?;
-    let mut local = BTreeMap::new();
-    if after.is_none() {
-        let mut cleared = Out::default();
-        super::references::key_items_cleared(view, &mut cleared)?;
-        let counts = key::of(RELATION_COUNT_BEFORE_SOURCES_TREES);
-        for (stored_key, _) in view.scan(&counts, &key::prefix_end(&counts), usize::MAX)? {
-            cleared.del(stored_key);
-        }
-        out.entries.extend(cleared.entries.iter().cloned());
-        cleared.apply(&mut local);
-    }
-    for (stored_key, value) in &found {
-        let layered_view = view.with_layer(&local);
-        let mut read_at = prefix.len();
-        let entry_key_bytes = get_bytes(stored_key, &mut read_at)
-            .ok_or_else(|| corrupt("an entry key doesn't decode"))?;
-        let Some((book, own_key)) =
-            super::book_stats::entry_key_of_tracked_book(&layered_view, &entry_key_bytes)?
-        else {
-            continue;
-        };
-        let entity = super::library::parse_uvarint(value)?;
-        let mut derived = Out::default();
-        if !tree::contains_entry(
-            &layered_view,
-            &order_tree_space(book),
-            &order_key_of_entry(&layered_view, entity, &own_key)?,
-        )? {
-            entry_created(&layered_view, &mut derived, book, entity, &own_key)?;
-        }
-        out.entries.extend(derived.entries.iter().cloned());
-        derived.apply(&mut local);
-        let layered_view = view.with_layer(&local);
-        let json = super::history::json_value(&layered_view, entity, &relations_field())?;
-        let mut derived = Out::default();
-        relations_field_written(
-            &layered_view,
-            &mut derived,
-            book,
-            entity,
-            &own_key,
-            json.as_deref(),
-        )?;
-        out.entries.extend(derived.entries.iter().cloned());
-        derived.apply(&mut local);
-        let layered_view = view.with_layer(&local);
-        let mut derived = Out::default();
-        sources_of_entry_placed(&layered_view, &mut derived, book, entity)?;
-        out.entries.extend(derived.entries.iter().cloned());
-        derived.apply(&mut local);
-        let layered_view = view.with_layer(&local);
-        let mut derived = Out::default();
-        super::references::entry_keys_came(&layered_view, &mut derived, book, entity)?;
-        super::name_suggestion::entry_came(&layered_view, &mut derived, book, entity)?;
-        out.entries.extend(derived.entries.iter().cloned());
-        derived.apply(&mut local);
-    }
-    commit_checks::strip(out);
-    Ok((found.len() == batch)
-        .then(|| found.last().map(|(stored_key, _)| stored_key.clone()))
-        .flatten())
 }
 
 struct Item {

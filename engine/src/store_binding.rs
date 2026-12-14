@@ -1622,91 +1622,12 @@ impl Store {
     }
 
     #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
-    pub fn message_order_conversion_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.message_order_conversion_step(
-            batch.max(1) as usize,
-            Box::new(move |r| match r {
-                Ok(more) => deferred.resolve(move |_| Ok(more)),
-                Err(e) => deferred.reject(store_error(e)),
-            }),
-        );
-        Ok(promise)
-    }
-
-    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
     pub fn recent_history_build_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         self.store.recent_history_build_step(batch.max(1) as usize, Box::new(move |r| match r {
             Ok(more) => deferred.resolve(move |_| Ok(more)),
             Err(e) => deferred.reject(store_error(e)),
         }));
-        Ok(promise)
-    }
-
-    #[napi(
-        ts_args_type = "after: Buffer | null, batch: number",
-        ts_return_type = "Promise<Buffer | null>"
-    )]
-    pub fn book_stats_recount_step<'env>(
-        &self,
-        env: &'env Env,
-        after: Option<Buffer>,
-        batch: u32,
-    ) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.book_stats_recount_step(
-            after.map(|b| b.to_vec()),
-            batch.max(1) as usize,
-            Box::new(move |r| match r {
-                Ok(next) => deferred.resolve(move |_| Ok(next.map(Buffer::from))),
-                Err(e) => deferred.reject(store_error(e)),
-            }),
-        );
-        Ok(promise)
-    }
-
-    #[napi(
-        ts_args_type = "after: bigint | null, batch: number",
-        ts_return_type = "Promise<bigint | null>"
-    )]
-    pub fn sets_and_versions_conversion_step<'env>(
-        &self,
-        env: &'env Env,
-        after: Option<BigInt>,
-        batch: u32,
-    ) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.sets_and_versions_conversion_step(
-            after.map(|b| b.get_u64().1),
-            batch.max(1) as usize,
-            Box::new(move |r| match r {
-                Ok(next) => deferred.resolve(move |_| Ok(next.map(BigInt::from))),
-                Err(e) => deferred.reject(store_error(e)),
-            }),
-        );
-        Ok(promise)
-    }
-
-    #[napi(
-        ts_args_type = "after: Buffer | null, batch: number",
-        ts_return_type = "Promise<Buffer | null>"
-    )]
-    pub fn world_order_conversion_step<'env>(
-        &self,
-        env: &'env Env,
-        after: Option<Buffer>,
-        batch: u32,
-    ) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.world_order_conversion_step(
-            after.map(|b| b.to_vec()),
-            batch.max(1) as usize,
-            Box::new(move |r| match r {
-                Ok(next) => deferred.resolve(move |_| Ok(next.map(Buffer::from))),
-                Err(e) => deferred.reject(store_error(e)),
-            }),
-        );
         Ok(promise)
     }
 
@@ -2775,10 +2696,6 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
         "rootGroups" => {
             let tree = req_integer(a, "tree")?;
             Box::new(move |s| s.chat_query(|v| cr::root_groups(v, tree)).map(JsTree))
-        }
-        "ungroupedTrees" => {
-            let (after, limit) = (opt_integer(a, "after")?, limit(a)?);
-            Box::new(move |s| s.chat_query(|v| cr::ungrouped_trees(v, after, limit)).map(JsTree))
         }
         "ranks" => {
             let ids = integers(a, "ids")?;

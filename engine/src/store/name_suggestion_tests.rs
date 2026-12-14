@@ -7,7 +7,7 @@ use super::entry_label::{self, COMMENT, LabelKind};
 use super::kinds::key;
 use super::name_suggestion::{self, NAME_SUGGESTION_COUNTS, NAMES_STATE_OF_ENTRY, SUGGESTION_MARKS, SUGGESTED_ENTRIES};
 use super::relations;
-use super::relations_tests::{book, create, derive_job, history_user, rec, set_text, text};
+use super::relations_tests::{book, create, history_user, rec, set_text, text};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value};
 
@@ -308,28 +308,6 @@ fn writes_track_named_or_suggested() {
         reached.1 = reached.1.max(count(&store, 1));
     }
     assert!(reached.0 > 1 && reached.1 > 1, "the rounds reach both states: {reached:?}");
-
-    derive_job(&store, |view, out| {
-        for structure in [NAMES_STATE_OF_ENTRY, SUGGESTED_ENTRIES, NAME_SUGGESTION_COUNTS] {
-            let prefix = key::of(structure);
-            for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-                out.del(stored_key);
-            }
-        }
-        Ok(())
-    });
-    assert!(suggested_index(&store).is_empty());
-    for _ in 0..2 {
-        let mut after: Option<Vec<u8>> = None;
-        loop {
-            let from = after.clone();
-            after = derive_job(&store, move |view, out| relations::world_order_conversion_step(view, out, from.as_deref(), 7));
-            if after.is_none() {
-                break;
-            }
-        }
-        check(&store, &model, "the conversion");
-    }
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1186,24 +1186,6 @@ export class WorldInfoEngine {
     }
 
     /**
-     * @param {{ after?: string, limit?: number }} [page]
-     * @returns {Promise<{ scanned: number, copies: string[], after: string | undefined, more: boolean }>}
-     */
-    async cardCopyPage({ after, limit = 1000 } = {}) {
-        const page = await this.store.worldQuery('books', { after, limit });
-        /** @type {{ id: bigint, key: string }[]} */
-        const books = page.books;
-        const entities = await this.lib.entities(books.map(b => b.id));
-        const copy = await this.cardCopies(books.map((b, i) => ({ id: b.id, entity: entities[i] })));
-        return {
-            scanned: books.length,
-            copies: books.filter((_, i) => copy[i]).map(b => b.key),
-            after: books.length ? books[books.length - 1].key : after,
-            more: page.more,
-        };
-    }
-
-    /**
      * @param {bigint} book
      * @returns {Promise<bigint[]>}
      */
@@ -2126,37 +2108,6 @@ export class WorldInfoEngine {
         }
         if (changed.size === 0) return [];
         return this.store.worldQuery('worldbuildingUnreachableAmong', { book, entries: [...changed], limit });
-    }
-
-    /**
-     * @param {bigint} book
-     * @returns {Promise<number>}
-     */
-    async relationsByEntity(book) {
-        const stored = await this.storedEntries(book);
-        /** @type {Map<string, bigint>} */
-        const entityOfKey = new Map(stored.map(({ entity }) => [entity.key.slice(entity.key.indexOf(':') + 1), entity.id]));
-        const targets = { entityOfKey, liveAfter: new Set([...entityOfKey.values()].map(String)) };
-        const stamp = await this.stamper(null, []);
-        const writes = historyWrites(stamp);
-        let rewritten = 0;
-        /** @type {object[]} */
-        let records = [];
-        for (const { entity } of stored) {
-            const field = entity.values.find(value => value.field === RELATIONS_FIELD);
-            if (!field || field.json === undefined) continue;
-            const relations = JSON.parse(field.json);
-            if (!Array.isArray(relations) || !relations.some(relation => isPlainObject(relation) && 'target' in relation)) continue;
-            const converted = relationsListOf(relationsForStore({ extensions: { relations } }, targets, relations));
-            pushAll(records, basedOn(entity, writes.json(entity.id, RELATIONS_FIELD, JSON.stringify(converted), field.json)));
-            rewritten++;
-            if (records.length >= RELATION_CHANGES_PER_STEP) {
-                await this.store.commit(records);
-                records = [];
-            }
-        }
-        if (records.length > 0) await this.store.commit(records);
-        return rewritten;
     }
 
     /**

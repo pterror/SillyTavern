@@ -35,10 +35,6 @@
 - Accounts, redesigned, not ported (`core/PLAN.md`, Users).
 - Store integrity in the engine: background scrubbing, page-level backup and restore, and repair of a damaged block on
   read are missing; there is no blob store with content hashes, pins and per-account charges.
-- Our own format changes: `docs/design/install-and-update.md` says they are hard cutovers with no migrations, yet
-  seven `scripts/convert-*.mjs` conversions exist, and opening a store whose markers are missing refuses to start until
-  the user stops the server and runs one by hand (`CONVERSIONS`, `src/user-stores.js`). Decide between the doc as
-  written and conversions that run when a store opens, after a backup, with no manual step.
 - Request timing built into the architecture, so every endpoint and action reports it without per-endpoint code: the
   time of each step (store reads, queue waits, engine calls, each part of an answer) and the size of the answer and of
   its large parts. Sizes come from the one serialization the answer needs anyway, never an extra pass, and the total

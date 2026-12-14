@@ -71,7 +71,7 @@ import { checkForNewContent } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
 import { ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { diskCache, stopDroppedWatches } from './endpoints/characters.js';
-import { OldFormatError, assertConverted, closeUserStores, setStoreEngine } from './user-stores.js';
+import { closeUserStores, setStoreEngine } from './user-stores.js';
 import { resumeAccounts } from './user-accounts.js';
 import { initializeLocalImportScan, disposeLocalImportScan } from './local-import-scan.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -543,13 +543,6 @@ async function loadStoreEngine() {
         setStoreEngine(getEngine);
     } catch (err) {
         if (!(err instanceof EngineFetchError || err instanceof EngineLoadError)) throw err;
-        console.error(color.red(err.message));
-        process.exit(1);
-    }
-    try {
-        await assertConverted(await getUserDirectoriesList());
-    } catch (err) {
-        if (!(err instanceof OldFormatError)) throw err;
         console.error(color.red(err.message));
         process.exit(1);
     }

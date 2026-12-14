@@ -726,22 +726,6 @@ impl Store {
         ));
     }
 
-    pub fn message_order_conversion_step(
-        &self,
-        batch: usize,
-        done: Box<dyn FnOnce(StoreResult<bool>) + Send>,
-    ) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(order::conversion_step(view, out, batch)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
     pub fn recent_history_build_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
         let more = Arc::new(AtomicBool::new(false));
         let found = more.clone();
@@ -751,58 +735,6 @@ impl Store {
                 Ok(())
             }),
             Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
-    pub fn book_stats_recount_step(
-        &self,
-        after: Option<Vec<u8>>,
-        batch: usize,
-        done: Box<dyn FnOnce(StoreResult<Option<Vec<u8>>>) + Send>,
-    ) {
-        let next = Arc::new(Mutex::new(None));
-        let found = next.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                *found.lock().unwrap() = book_stats::recount_step(view, out, after.as_deref(), batch)?;
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| next.lock().unwrap().take()))),
-        ));
-    }
-
-    pub fn sets_and_versions_conversion_step(
-        &self,
-        after: Option<u64>,
-        batch: usize,
-        done: Box<dyn FnOnce(StoreResult<Option<u64>>) + Send>,
-    ) {
-        let next = Arc::new(Mutex::new(None));
-        let found = next.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                *found.lock().unwrap() = history::sets_and_versions_conversion_step(view, out, after, batch)?;
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| *next.lock().unwrap()))),
-        ));
-    }
-
-    pub fn world_order_conversion_step(
-        &self,
-        after: Option<Vec<u8>>,
-        batch: usize,
-        done: Box<dyn FnOnce(StoreResult<Option<Vec<u8>>>) + Send>,
-    ) {
-        let next = Arc::new(Mutex::new(None));
-        let found = next.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                *found.lock().unwrap() =
-                    relations::world_order_conversion_step(view, out, after.as_deref(), batch)?;
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| next.lock().unwrap().take()))),
         ));
     }
 
