@@ -22,6 +22,7 @@ import { STATS_BACKUP_FILE } from './old-stats-file.js';
 import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
 import { VIEW as RECENT_HISTORY_VIEW } from '@st/recent-history/protocol';
+import { recentHistoryPorts } from './recent-history-ports.js';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
@@ -694,58 +695,7 @@ onUserStoreOpened(({ events, root, handle }) => {
     });
 });
 
-/**
- * @param {import('./chat-engine.js').HistoryMessage} m
- * @returns {import('@st/recent-history/protocol').Message}
- */
-const historyMessageOf = m => ({
-    nodeId: m.node_id,
-    text: m.mes,
-    name: m.name,
-    role: m.is_system ? 'system' : m.is_user ? 'user' : 'assistant',
-    date: typeof m.send_date === 'string' || typeof m.send_date === 'number' ? m.send_date : null,
-});
-
-const recentHistory = recentHistoryArea({
-    async entries(context, of, before, limit) {
-        const store = await userStore(directoriesOf(context.user), context.user.handle);
-        let tree = null;
-        if (of === 'chat') {
-            if (!context.chat) return null;
-            tree = BigInt(context.chat.tree);
-        }
-        const page = await store.chats.recentHistory({ tree, before, limit });
-        const trees = [...new Set(page.entries.map(e => e.tree))];
-        const keys = await store.lib.store.libraryKeys(trees);
-        const names = await store.people.owners(trees);
-        /** @type {Map<bigint, import('@st/protocol').ChatOwner>} */
-        const owners = new Map();
-        trees.forEach((tree, i) => {
-            const key = keys[i];
-            if (key) owners.set(tree, key.type === TYPE.group ? { group: key.key } : { avatar: key.key });
-        });
-        /** @type {import('@st/recent-history/server').Listed[]} */
-        const entries = [];
-        for (const e of page.entries) {
-            const owner = owners.get(e.tree);
-            if (!owner) continue;
-            entries.push({
-                id: e.group ?? `at:${e.message.node_id}`,
-                group: e.group,
-                chat: { owner, name: names.get(e.tree)?.name ?? '' },
-                message: historyMessageOf(e.message),
-                split: e.split === null ? null : e.split.number === null ? { start: true } : { number: e.split.number },
-                leaves: e.leaves,
-            });
-        }
-        return { entries, next: page.next };
-    },
-    async leaves(context, group, before, limit) {
-        const store = await userStore(directoriesOf(context.user), context.user.handle);
-        const page = await store.chats.historyLeaves({ group, before, limit });
-        return { leaves: page.leaves.map(historyMessageOf), next: page.next };
-    },
-});
+const recentHistory = recentHistoryArea(recentHistoryPorts);
 
 /** @type {import('@st/usage-stats/server').Stored} */
 const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes: 0, genMs: 0, genUnknown: 0, firstUserAt: null };

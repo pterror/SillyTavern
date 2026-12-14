@@ -1,9 +1,10 @@
 import { expect, test } from 'vite-plus/test';
-import { VIEW } from './protocol.ts';
-import type { ListView, Message, Of } from './protocol.ts';
+import { FOUND_VIEW, VIEW } from './protocol.ts';
+import type { FoundView, ListView, Message, Of } from './protocol.ts';
 import { PAGE, LEAVES_PAGE, recentHistoryArea } from './server.ts';
 import type { Listed, Ports } from './server.ts';
-import type { ActionContext, User } from '@st/server-ui';
+import type { ActionContext, ActionResult, User } from '@st/server-ui';
+import type { ChatOwner } from '@st/protocol';
 
 const message = (n: number): Message => ({ nodeId: `n${n}`, text: `m${n}`, name: 'Ivy', role: 'assistant', date: n });
 
@@ -12,12 +13,15 @@ const listed = (n: number, leaves = 0): Listed => ({
     group: leaves === 0 ? null : `g${n}`,
     chat: { owner: { avatar: 'ivy.png' }, name: 'Ivy - 1' },
     message: message(n),
+    label: null,
     split: leaves === 0 ? null : { number: 3 },
     leaves,
 });
 
 function stand(total: number, groupLeaves = 0) {
     const historyQueries: { of: Of; before: string | null }[] = [];
+    const pins = new Map<string, ChatOwner>();
+    const done: string[] = [];
     const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? groupLeaves : 0));
     const ports: Ports = {
         entries: async (context, of, before, limit) => {
@@ -37,6 +41,28 @@ function stand(total: number, groupLeaves = 0) {
             expect(group).toBe('g1');
             return { leaves, next: to < count ? String(to) : null };
         },
+        pinned: async () =>
+            [...pins].reverse().map(([nodeId, owner]) => ({
+                chat: { owner, name: 'Ivy - 1' },
+                message: message(Number(nodeId.slice(1))),
+                label: null,
+            })),
+        pin: async (_context, chat, nodeId, pinned) => {
+            pins.delete(nodeId);
+            if (pinned) pins.set(nodeId, chat);
+        },
+        rename: async (context, chat, nodeId, name) => {
+            if (nodeId === 'gone') return 'unknown node';
+            done.push(`rename ${context.session} ${JSON.stringify(chat)} ${nodeId} ${name}`);
+            return null;
+        },
+        deleteLine: async (context, chat, nodeId) => {
+            done.push(`delete ${context.session} ${JSON.stringify(chat)} ${nodeId}`);
+            return null;
+        },
+        find: async (_user, kind, query, limit) => [
+            { owner: kind === 'group' ? { group: 'g' } : { avatar: 'ivy.png' }, name: `${query} ${limit}` },
+        ],
     };
     const { area, showing } = recentHistoryArea(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
@@ -54,7 +80,8 @@ function stand(total: number, groupLeaves = 0) {
         return parts;
     };
     const last = async (chat = true) => (await read(chat)).at(-1)!;
-    return { act, read, last, historyQueries, showing };
+    const found = async () => area.views[FOUND_VIEW]!(context(true)) as Promise<FoundView>;
+    return { act, read, last, found, historyQueries, showing, pins, done };
 }
 
 test('fetches entries a page at a time in order', async () => {
@@ -110,9 +137,69 @@ test('fetches nothing without an open chat and hides a closed history', async ()
     expect(showing('/u')).toBe(false);
     await act('recentHistory.open', { of: 'chat' }, false);
     expect(showing('/u')).toBe(true);
-    expect(await last(false)).toEqual({ of: 'chat', entries: [], more: false, chatOpen: false });
+    expect(await last(false)).toEqual({ of: 'chat', pinned: [], entries: [], more: false, chatOpen: false });
     await act('recentHistory.close', {});
-    expect(await last()).toEqual({ of: null, entries: [], more: false, chatOpen: true });
+    expect(await last()).toEqual({ of: null, pinned: [], entries: [], more: false, chatOpen: true });
     expect(showing('/u')).toBe(false);
     expect('rejected' in (await act('recentHistory.more', {}))).toBe(true);
+});
+
+const rejection = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
+
+test('lists pinned messages first, leaving them out of the entries, with all chats only', async () => {
+    const { act, last, pins } = stand(4);
+    await act('recentHistory.open', { of: 'all' });
+    expect(
+        rejection(await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n2', pinned: true })),
+    ).toBeNull();
+    await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n0', pinned: true });
+    const view = await last();
+    expect(view.pinned.map((p) => p.message.nodeId)).toEqual(['n0', 'n2']);
+    expect(view.entries.map((e) => e.message.nodeId)).toEqual(['n1', 'n3']);
+
+    await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n0', pinned: false });
+    expect([...pins.keys()]).toEqual(['n2']);
+    expect((await last()).entries.map((e) => e.message.nodeId)).toEqual(['n0', 'n1', 'n3']);
+
+    await act('recentHistory.open', { of: 'chat' });
+    const chat = await last();
+    expect(chat.pinned).toEqual([]);
+    expect(chat.entries).toHaveLength(4);
+});
+
+test('takes the pins the page kept, in order', async () => {
+    const { act, pins } = stand(4);
+    const pinned = [
+        { chat: { avatar: 'ivy.png' }, nodeId: 'n3' },
+        { chat: { group: 'g' }, nodeId: 'n1' },
+    ];
+    expect(rejection(await act('recentHistory.takePins', { pins: pinned }))).toBeNull();
+    expect([...pins]).toEqual([
+        ['n3', { avatar: 'ivy.png' }],
+        ['n1', { group: 'g' }],
+    ]);
+});
+
+test('renames and deletes the line ending at a message as the tab', async () => {
+    const { act, done } = stand(2);
+    expect(
+        rejection(await act('recentHistory.rename', { chat: { avatar: 'ivy.png' }, nodeId: 'n1', name: 'Kept' })),
+    ).toBeNull();
+    expect(
+        rejection(await act('recentHistory.rename', { chat: { avatar: 'ivy.png' }, nodeId: 'gone', name: 'x' })),
+    ).toBe('unknown node');
+    expect(rejection(await act('recentHistory.delete', { chat: { group: 'g' }, nodeId: 'n0' }))).toBeNull();
+    expect(done).toEqual(['rename s {"avatar":"ivy.png"} n1 Kept', 'delete s {"group":"g"} n0']);
+});
+
+test('finds characters or groups for a new chat until the picker closes', async () => {
+    const { act, found } = stand(0);
+    expect(await found()).toBeNull();
+    expect(await act('recentHistory.find', { kind: 'group', query: 'gr' })).toEqual({
+        changed: [FOUND_VIEW],
+        opensViews: [FOUND_VIEW],
+    });
+    expect(await found()).toEqual({ kind: 'group', query: 'gr', chats: [{ owner: { group: 'g' }, name: 'gr 20' }] });
+    await act('recentHistory.find', { kind: null, query: '' });
+    expect(await found()).toBeNull();
 });

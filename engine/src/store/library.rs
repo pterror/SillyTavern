@@ -33,7 +33,9 @@ pub const NAME_STYLE: u64 = 39;
 pub const TAB_USE: u64 = 40;
 // An account's own picture, as uploaded (src/account-avatar.js).
 pub const ACCOUNT_IMAGE: u64 = 41;
-pub const LAST_TYPE: u64 = ACCOUNT_IMAGE;
+// A message pinned to the top of recent history (src/pins.js).
+pub const PIN: u64 = 42;
+pub const LAST_TYPE: u64 = PIN;
 
 pub fn has_history(kind: u64) -> bool {
     kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind)

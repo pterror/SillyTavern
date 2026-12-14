@@ -19,7 +19,7 @@ export type QueryValueOrError = { ok: true; value: unknown } | { ok: false; erro
 
 export type ActionSchemas = Record<string, v.GenericSchema>;
 
-const chatOwner = v.union([
+export const chatOwner = v.union([
     v.object({ avatar: v.pipe(v.string(), v.minLength(1)) }),
     v.object({ group: v.pipe(v.string(), v.minLength(1)) }),
 ]);

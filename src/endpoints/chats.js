@@ -18,6 +18,7 @@ import { storedMessagesOf } from '../stored-messages.js';
 import { chatLinks, storedChatLinks } from '../chat-links.js';
 import { requestStore } from '../user-stores.js';
 import { chatContext } from '../chat-request.js';
+import { nameRow } from '../chat-rows.js';
 import { groupObjects } from './groups.js';
 import { wholeCharacter } from './characters.js';
 import { chatOpenParts } from '../chat-open-parts.js';
@@ -657,13 +658,7 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
         if (!name || (!nodeId && !bookmark)) return response.sendStatus(400);
         const chat = await chatOf(request);
         if (!chat) return response.status(400).send({ error: true });
-        const { chats } = chat.store;
-        const at = bookmark ? null : await chats.messageOf(chat.tree, nodeId);
-        if (!bookmark && !at) return response.status(409).send({ error: true, reason: 'unknown node' });
-        const [there] = at ? await chats.bookmarkAt([at.id]) : [null];
-        const named = bookmark || there !== null
-            ? await chats.changeBookmark({ tree: chat.tree, bookmark: bookmark || String(there), change: { name } })
-            : await chats.createBookmark({ tree: chat.tree, node_id: nodeId, name, actor: chat.session.actor() });
+        const named = await nameRow(chat.store.chats, { tree: chat.tree, nodeId, bookmark, name, actor: chat.session.actor() });
         if (!named.ok) return response.status(409).send({ error: true, reason: named.reason });
         return response.send({ ok: true, label: name, ...('bookmark' in named ? { bookmark: String(named.bookmark) } : {}) });
     } catch (error) {
