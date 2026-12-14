@@ -29,7 +29,15 @@ function drawTab(compat: ReturnType<typeof worldbuildingCompat>, tab: Client, ac
     const dispose = render(
         () => (
             <UiProvider value={{ client: oldClient, ...testCommands(), t: (text) => text }}>
-                <TabProvider value={{ id: 'tab', session: () => 'page', client: tab, active }}>
+                <TabProvider
+                    value={{
+                        id: 'tab',
+                        session: () => 'page',
+                        client: tab,
+                        active,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
                     <Worldbuilding
                         asked={compat.asked}
                         took={compat.took}

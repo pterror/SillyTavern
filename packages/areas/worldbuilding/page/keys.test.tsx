@@ -73,7 +73,15 @@ function stand(entry: OpenEntryView) {
     render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <TabProvider value={{ id: 'tab', session: () => 'page', client, active: () => true }}>
+                <TabProvider
+                    value={{
+                        id: 'tab',
+                        session: () => 'page',
+                        client,
+                        active: () => true,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
                     <WbProvider value={wb}>
                         <Names entry={entry} />
                         <Triggers entry={entry} />

@@ -79,7 +79,15 @@ function hovered(label: HoverCard['label']) {
     const dispose = render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <TabProvider value={{ id: 'tab', session: () => 'page', client, active: () => true }}>
+                <TabProvider
+                    value={{
+                        id: 'tab',
+                        session: () => 'page',
+                        client,
+                        active: () => true,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
                     <WbProvider value={wb}>
                         <TextPortsProvider value={testTextPorts}>
                             <Probe />
