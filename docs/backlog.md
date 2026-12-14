@@ -194,7 +194,8 @@
   text per rule set. "Find-and-replace and its presets" is not how users think of this. Before any design, find out
   how users think of it: when they would need find and replace; what edits they would want to make to a chat message;
   what bad card formats they might meet and want to patch; regex for display (e.g. a statblock shown as rich HTML,
-  though statblocks could be done better through scripting).
+  though statblocks could be done better through scripting). Not designed: the user must be consulted before
+  deciding how it works. Imported regex presets are stored as presets stating `regex/*` settings that nothing reads.
 - LLM rewrite actions (tense, proofreading, person) with an inline diff.
 
 ## Worldbuilding and lore
