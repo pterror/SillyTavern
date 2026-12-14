@@ -305,8 +305,6 @@ test('stores the user message as sent and the prompt with page additions', async
     assert.equal(generateResponse.status, 200);
     assert.ok(generate.seen.prompt.includes('Thunder rolls.'), 'the message the page added is in the prompt');
     assert.deepEqual(data.stored.map(s => s.ref), ['o', 'e', 'u']);
-    const made = generateResponse.headers.get('X-ST-Session-Moved');
-    assert.ok(made, 'a tab with no session is handed the one its writes were made through');
     const userNode = data.stored.find(s => s.ref === 'u').node_id;
     const reloaded = (await pathTo({ avatar }, data.reply?.node_id)).messages;
     assert.deepEqual(reloaded.map(m => m.mes), ['Hi.', 'Thunder rolls.', sent.mes, 'At dawn.']);
@@ -315,7 +313,8 @@ test('stores the user message as sent and the prompt with page additions', async
         assert.equal(storedUser[key], sent[key], `the stored user message keeps ${key} as sent`);
     }
     assert.equal(storedUser.extra.bias, 'Calmly');
-    assert.equal((await user.store.chats.pointer(made)).at, data.reply?.node_id, 'the session is at the reply');
+    const sessions = (await user.store.chats.sessionsInTree({ tree: await treeOf(user.store, { avatar }), limit: 10 })).rows;
+    assert.deepEqual(sessions.map(s => s.at), [data.reply?.node_id], 'a request with no session writes through one new session, left at the reply');
 });
 
 test('starts a new chat without a greeting with the user message', async () => {

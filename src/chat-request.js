@@ -88,18 +88,6 @@ export async function loadChatHistory(chat, { nodeId }) {
 }
 
 /**
- * @param {import('express').Response} response
- * @param {import('./request-session.js').RequestSession} session
- */
-export function setSessionHeaders(response, session) {
-    const writeHead = response.writeHead;
-    response.writeHead = /** @type {any} */ (function (/** @type {any[]} */ ...args) {
-        if (!response.headersSent) session.setHeaders(response);
-        return writeHead.apply(this, args);
-    });
-}
-
-/**
  * @param {{ drops?: { bookmarks: unknown[], changes: unknown[] } }} withDrops
  */
 export function droppedOf(withDrops) {

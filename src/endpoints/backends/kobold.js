@@ -17,7 +17,7 @@ import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
 import { answerReply, unstoredReply } from '../../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings } from '../../reply-reasoning.js';
-import { setSessionHeaders, chatContext } from '../../chat-request.js';
+import { chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
@@ -195,7 +195,6 @@ export const generateKobold = withGenerationStop(async function (request, respon
         if (!chat) {
             return response_generate.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
         }
-        setSessionHeaders(response_generate, chat.session);
         const turn = await generateTurnOf(response_generate, chat, request.body);
         if (!turn) return;
         const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;

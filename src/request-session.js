@@ -1,8 +1,6 @@
 import { newSessionKey } from './chat-engine.js';
 
 export const SESSION_HEADER = 'X-ST-Session';
-export const SESSION_MOVED_HEADER = 'X-ST-Session-Moved';
-export const SESSION_DELETED_HEADER = 'X-ST-Session-Deleted';
 export const DEVICE_HEADER = 'X-ST-Device';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -63,7 +61,7 @@ export class RequestSession {
     /**
      * @param {string} header
      * @param {string} user
-     * @param {{ session: string | null, identifier: string, deleted?: true }} resolved
+     * @param {{ session: string | null, identifier: string }} resolved
      */
     constructor(header, user, resolved) {
         this.header = header;
@@ -90,16 +88,6 @@ export class RequestSession {
      */
     reader() {
         return { user: this.user, session: this.resolved.session ?? this.made };
-    }
-
-    /**
-     * @param {{ setHeader(name: string, value: string): unknown }} res
-     * @param {{ moved?: boolean }} [o]
-     */
-    setHeaders(res, { moved = false } = {}) {
-        if (this.resolved.deleted) res.setHeader(SESSION_DELETED_HEADER, '1');
-        const session = this.made ?? (moved ? this.resolved.session : null);
-        if (session) res.setHeader(SESSION_MOVED_HEADER, session);
     }
 }
 

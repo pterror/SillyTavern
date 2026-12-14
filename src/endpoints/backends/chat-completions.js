@@ -75,7 +75,7 @@ import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, rep
 import { readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
 import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
-import { setSessionHeaders, chatContext } from '../../chat-request.js';
+import { chatContext } from '../../chat-request.js';
 import { storedForm } from '../../chat-engine.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import {
@@ -3112,7 +3112,6 @@ export const generateChatCompletion = withGenerationStop(async function (request
             if (!chat) {
                 return response.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
             }
-            setSessionHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
             const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote } = turn;

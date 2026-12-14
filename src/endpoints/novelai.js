@@ -17,7 +17,7 @@ import { getGroupsByIds } from './groups.js';
 import { answerLogprobs, novelAiTokenLogprobs } from '../reply-logprobs.js';
 import { answerReply, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
-import { setSessionHeaders, chatContext } from '../chat-request.js';
+import { chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
@@ -327,7 +327,6 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         if (!chat) {
             return res.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
         }
-        setSessionHeaders(res, chat.session);
         const turn = await generateTurnOf(res, chat, req.body);
         if (!turn) return;
         const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;

@@ -33,7 +33,7 @@ import { getGroupsByIds } from '../groups.js';
 import { answerLogprobs } from '../../reply-logprobs.js';
 import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
-import { setSessionHeaders, chatContext } from '../../chat-request.js';
+import { chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
@@ -580,7 +580,6 @@ export const generateTextCompletion = withGenerationStop(async function (request
             if (!chat) {
                 return response.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
             }
-            setSessionHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
             const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;

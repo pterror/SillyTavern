@@ -476,7 +476,6 @@ async function chatEndFields(response, chat) {
 async function loadSameSwipe(request, response, chat, parent, same) {
     const { chats } = chat.store;
     const actor = chat.session.actor();
-    chat.session.setHeaders(response, { moved: true });
     const firstMessage = parent === null ? await firstMessageStateForPage(request, chat) : {};
     const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
     const path = loaded?.messages ?? [];
@@ -509,7 +508,6 @@ async function openedChatOf(request, response, body) {
     if (body.go_to === null || typeof body.go_to === 'string') {
         const went = await chats.goTo({ tree: chat.tree, node_id: body.go_to, actor: chat.session.actor() });
         if (!went.ok) return { status: 404 };
-        chat.session.setHeaders(response, { moved: true });
     }
     const at = fresh ? null : await chats.landingOf(chat.tree, chat.session.reader());
     const loaded = at === null ? null : await chats.load({ tree: chat.tree, at, session: chat.session.reader().session });
@@ -596,7 +594,6 @@ router.post('/bookmark', validateAvatarUrlMiddleware, async function (request, r
         const opened = request.body.open === true
             ? (await openedChatOf(request, response, { avatar_url: request.body.avatar_url, group_id: request.body.group_id, go_to: nodeId, send_keys: request.body.send_keys, parts: request.body.parts })).body
             : undefined;
-        chat.session.setHeaders(response, { moved: !!nodeId });
         return response.send({ ok: true, node_id: nodeId, bookmark: String(made.bookmark), label: made.name, opened, stored: storedMessagesOf(response) ?? undefined });
     } catch (error) {
         console.error('Error bookmarking a message:', error);
@@ -665,7 +662,6 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
             ? await chats.changeBookmark({ tree: chat.tree, bookmark, change: { delete: true } })
             : await chats.deleteLine({ tree: chat.tree, node_id: nodeId, actor: chat.session.actor(), confirm: 'any' });
         if (!deleted.ok) return response.status(409).send(deleted);
-        chat.session.setHeaders(response, { moved: true });
         const opened = request.body.open === true
             ? (await openedChatOf(request, response, { avatar_url: request.body.avatar_url, group_id: request.body.group_id, send_keys: request.body.send_keys, parts: request.body.parts })).body
             : undefined;
@@ -693,7 +689,6 @@ router.post('/new', validateAvatarUrlMiddleware, async function (request, respon
         }
         const went = await chats.goTo({ tree: chat.tree, node_id: null, actor });
         if (!went.ok) return response.status(400).send({ error: went.reason });
-        chat.session.setHeaders(response, { moved: true });
         const opened = (await openedChatOf(request, response, { avatar_url: request.body.avatar_url, group_id: request.body.group_id, send_keys: request.body.send_keys, parts: request.body.parts })).body;
         return response.send({ ok: true, ...await chatEndFields(response, chat), opened });
     } catch (error) {
@@ -848,7 +843,6 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
                 page_messages: messages.length ? { refs: messages.map((_, i) => (typeof sendKeys[i] === 'string' ? sendKeys[i] : '')), messages } : undefined,
             });
             if (!written) return;
-            chat.session.setHeaders(response, { moved: true });
             return response.send(await firstAppendedBody(request, response, chat, written.pushedIds));
         }
         const contents = (Array.isArray(request.body.messages) ? request.body.messages : []).map(storedForm);
@@ -858,7 +852,6 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
         }
         const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
         const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: (await chat.writer?.()) ?? null });
-        chat.session.setHeaders(response, { moved: result.ok });
         return response.status(result.ok ? 200 : 409).send(await appendedBody(request, chat, result));
     } catch (error) {
         console.error('Error appending messages:', error);
@@ -911,7 +904,6 @@ router.post('/first-message/use-greeting', validateAvatarUrlMiddleware, async fu
         if (character === null) return response.status(409).send({ ok: false, reason: 'no such greeting' });
         const used = await chat.store.chats.useCardGreeting({ tree: chat.tree, greeting: { card: character, id }, actor: chat.session.actor() });
         if (!used.ok) return response.status(409).send(used);
-        chat.session.setHeaders(response, { moved: true });
         const { body } = await openedChatOf(request, response, { ...owner, send_keys: request.body.send_keys, parts: request.body.parts });
         return response.send({ ok: true, opened: body });
     } catch (error) {
@@ -978,7 +970,6 @@ router.post('/message/graft', validateAvatarUrlMiddleware, async function (reque
             tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, before, content: storedForm(request.body.content),
             sendKey: typeof request.body.send_key === 'string' ? request.body.send_key : null, actor: chat.session.actor(), writer: (await chat.writer?.()) ?? null,
         });
-        chat.session.setHeaders(response, { moved: result.ok });
         return response.status(result.ok ? 200 : 409).send(await graftedBody(request, response, chat, after, result));
     } catch (error) {
         console.error('Error grafting message:', error);
@@ -995,7 +986,6 @@ router.post('/message/cut', validateAvatarUrlMiddleware, async function (request
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
         const preview = request.body.preview === true;
         const result = await chat.store.chats.cutFromPath({ tree: chat.tree, first, last, actor: chat.session.actor(), preview, confirm: request.body.confirm });
-        chat.session.setHeaders(response, { moved: result.ok && !preview });
         return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, shown: await shownLine(request, response, chat, request.body.below) } : result);
     } catch (error) {
         console.error('Error cutting messages:', error);
@@ -1014,7 +1004,6 @@ router.post('/message/swipe/delete', validateAvatarUrlMiddleware, async function
             tree: chat.tree, node_id: node, actor: chat.session.actor(),
             preview, confirm: request.body.confirm,
         });
-        chat.session.setHeaders(response, { moved: result.ok && !preview });
         return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, ...await chatEndFields(response, chat) } : result);
     } catch (error) {
         console.error('Error deleting alternative:', error);
@@ -1042,7 +1031,6 @@ function siblingOf(given) {
  * @param {import('../chat-request.js').ChatContext} chat
  */
 async function cardGreetingReached(request, response, chat) {
-    chat.session.setHeaders(response, { moved: true });
     const firstMessage = await firstMessageStateForPage(request, chat);
     const shown = /** @type {any} */ (firstMessage).first_message;
     const message = shown ? { ...shown } : undefined;
@@ -1169,7 +1157,6 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
         } else if (!(await chats.goTo({ tree: chat.tree, node_id: child, actor })).ok) {
             return response.status(409).send({ ok: false, reason: 'unknown node' });
         }
-        chat.session.setHeaders(response, { moved: true });
         const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
         const messages = loaded?.messages ?? [];
         const at = messages.findIndex(m => m.node_id === child);
@@ -1204,7 +1191,6 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
         const set = body.set && typeof body.set === 'object' && !Array.isArray(body.set) ? body.set : {};
         const unset = Array.isArray(body.unset) ? body.unset : [];
         const merged = await chats.mergeMetadata({ tree: chat.tree, at, set, unset, actor });
-        chat.session.setHeaders(response);
         if (!merged.ok) {
             const there = await chats.stateAt({ tree: chat.tree, at, session: actor.session });
             return response.status(409).send({ ok: false, reason: merged.reason, state: there && 'state' in there ? there.state : {} });
@@ -1243,7 +1229,6 @@ async function editMetadata(response, chat, edit) {
     const actor = chat.session.actor();
     const at = await chat.store.chats.landingOf(chat.tree, actor);
     const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at, set: {}, unset: [], actor, edit });
-    chat.session.setHeaders(response);
     if (merged.ok) return true;
     response.status(409).send({ ok: false, reason: merged.reason });
     return false;
@@ -1273,7 +1258,6 @@ async function storeMessage(request, response, chat, message) {
             ? { node_id: null, first_message: one, page_metadata: body.page_metadata }
             : { node_id: null, first_message: body.first_message, page_metadata: body.page_metadata, page_messages: one });
         if (!written) return;
-        chat.session.setHeaders(response, { moved: true });
         const opening = /** @type {string} */ (written.nodeId);
         const nodeIds = body.first_message === undefined ? [opening] : written.pushedIds;
         return response.send({ ...await firstAppendedBody(request, response, chat, nodeIds), shown: await shownLine(request, response, chat, null) });
@@ -1283,11 +1267,9 @@ async function storeMessage(request, response, chat, message) {
     const content = storedForm(message);
     if (before !== '') {
         const result = await chat.store.chats.graftMessage({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, before, content, sendKey, actor, writer });
-        chat.session.setHeaders(response, { moved: result.ok });
         return response.status(result.ok ? 200 : 409).send(await graftedBody(request, response, chat, after, result));
     }
     const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [content], sendKeys: [sendKey], actor, writer });
-    chat.session.setHeaders(response, { moved: result.ok });
     if (!result.ok) return response.status(409).send(result);
     return response.send({ ...await appendedBody(request, chat, result), shown: await shownLine(request, response, chat, after) });
 }
@@ -1538,7 +1520,6 @@ router.post('/group/import', async function (request, response) {
             console.error('Group chat import failed: the chat could not be stored.');
             return response.send({ error: true });
         }
-        chat.session.setHeaders(response, { moved: true });
         return response.send({ res: true, node_id: end });
     } catch (error) {
         console.error(error);
@@ -1607,7 +1588,6 @@ router.post('/import', validateAvatarUrlMiddleware, async function (request, res
         } else {
             return response.send({ error: true });
         }
-        chat.session.setHeaders(response, { moved: ends.length > 0 });
         return notSaved
             ? response.send({ error: true, message: `${notSaved} of the chats could not be saved.`, node_ids: ends })
             : response.send({ res: true, node_ids: ends });

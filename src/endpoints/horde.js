@@ -7,7 +7,7 @@ import { storeUserMessage } from '../stored-messages.js';
 import { persistAssistantReply, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
 import { startItemizing } from '../prompt-itemization.js';
-import { setSessionHeaders, chatContext } from '../chat-request.js';
+import { chatContext } from '../chat-request.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import {
@@ -228,7 +228,6 @@ async function buildRawActionHordePayload(request, response) {
     const directories = request.user.directories;
     const chat = await chatContext(request, { avatar: characterAvatar, group: groupId });
     if (!chat) throw new Error(groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}`);
-    setSessionHeaders(response, chat.session);
     const turn = await generateTurnOf(response, chat, request.body);
     if (!turn) return null;
     const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
