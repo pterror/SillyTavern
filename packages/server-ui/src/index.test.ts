@@ -28,6 +28,7 @@ const area = defineArea({
         'count.refuse': v.object({}),
         'count.fail': v.object({}),
         'own.both': v.object({}),
+        'items.write': v.object({ text: v.string() }),
     },
     views: {
         count: async ({ user, chat }) => ({ count: counts.get(user.handle) ?? 0, chat: chat?.tree ?? null }),
@@ -55,6 +56,11 @@ const area = defineArea({
             throw new Error('failed');
         },
         'own.both': async () => ({ changed: ['count', 'parts'], own: ['count'] }),
+        'items.write': async (_context, { text }) => {
+            items = [{ id: 'a', text }];
+            ui.storeChanged(alice, 'store');
+            return { changed: [], own: ['items'] };
+        },
     },
     querySchemas: { 'count.get': v.object({ plus: v.number() }) },
     queries: { 'count.get': async ({ user }, { plus }) => ({ count: (counts.get(user.handle) ?? 0) + plus }) },
@@ -361,4 +367,15 @@ test.each([
     [[], ['a'], [['a']]],
 ])('edits %j into %j', (from, to, edits) => {
     expect(listEdits(from, to)).toEqual(edits);
+});
+
+test('answers once an own view the action marked only through the store is pushed', async () => {
+    items = [{ id: 'a', text: 'A' }];
+    const window = await windowOf();
+    await send(window.home, 'view.open', { key: 'items' });
+    window.pushes.length = 0;
+    const answer = await send(window.home, 'items.write', { text: 'A2' });
+    const itemsPush = window.pushes.find((push) => rootKey(window.home, 'items') in push.read)!;
+    expect(answer.body.at?.seq).toBe(itemsPush.seq);
+    expect(changesOf(window.pushes)).toMatchObject([{ k: 'item:a', f: { text: { s: 'A2' } } }]);
 });

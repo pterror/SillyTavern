@@ -119,7 +119,18 @@ export type CurrentOverview = Grouping & { sort: ViewSort; endRank: number; layo
 // `sort`: a field's sort reads the world ungrouped (`groupBy` null); grouped, the world's order.
 export type OverviewQuery = Grouping & { sort: ViewSort; firstRank: number; endRank: number; layout: OverviewLayout };
 
-export type OverviewRange = { topLevelCount: number; firstRank: number; entries: OverviewCell[] };
+// A top-level cell as the store reads it, with its rank among the top-level entries.
+export type Ranked<T> = T & { topLevelRank: number };
+
+export type OverviewRange = { topLevelCount: number; firstRank: number; entries: Ranked<OverviewCell>[] };
+
+export type RankedSection = Omit<BacklinksSection, 'entries'> & { entries: Ranked<EntryCell>[] };
+
+// A cell without its rank, which is its place in a list and so not part of what the cell is.
+const unranked = <T extends object>(ranked: Ranked<T>): T => {
+    const { topLevelRank: _, ...cell } = ranked;
+    return cell as unknown as T;
+};
 
 // `groupBy` undefined: the world's default grouping, its first relation kind (none when it has none). `around`: an
 // occurrence whose top-level entry the read reaches.
@@ -297,7 +308,7 @@ export type Ports = {
     undoMarkTitleKeysAsNames(who: Who, book: string): Promise<NameSuggestionChange>;
     readOverview(user: User, query: OverviewQuery): Promise<OverviewRange | null>;
     stepOverview(user: User, query: Grouping & { layout: OverviewLayout } & OverviewStep): Promise<StepLanding | null>;
-    readBacklinks(user: User, query: BacklinksQuery): Promise<BacklinksSection[] | null>;
+    readBacklinks(user: User, query: BacklinksQuery): Promise<RankedSection[] | null>;
     stepBacklinks(
         user: User,
         query: { book: string; entry: string; kind: string; layout: OverviewLayout } & OverviewStep,
@@ -439,11 +450,6 @@ const NO_BACKLINKS: BacklinksView = { book: null };
 
 const NO_KEY_ENTRIES: KeyEntriesView = { book: null };
 const NO_KEY_SUGGESTIONS: KeySuggestionsView = { book: null };
-
-// The views that show how many entries a world has; an action that adds or takes away an entry answers them all.
-const VIEWS_COUNTING_ENTRIES = [OVERVIEW_VIEW, RESULTS_VIEW, FOUND_VIEW, WORLDS_VIEW, WORLD_VIEW, SELECTION_VIEW];
-
-const VIEWS_OF_CARDS = [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW];
 
 const NO_RESULTS: ResultsView = { book: null };
 
@@ -869,13 +875,13 @@ export function worldbuildingArea(ports: Ports) {
                 loops: { book, found: relationChange.unreachableLoops },
             },
         });
-        return { changed: [...VIEWS_OF_CARDS, LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
+        return { changed: [LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
     };
 
     const rejectedWrite = (rejection: EntryWriteRejection): ActionResult => {
         if (rejection === 'missing') return { rejected: WORLD_MISSING };
         if (rejection === 'no entry') {
-            return { rejected: NO_SUCH_ENTRY, changed: [...VIEWS_OF_CARDS, FOUND_VIEW], own: [] };
+            return { rejected: NO_SUCH_ENTRY };
         }
         return { rejected: rejection.rejected };
     };
@@ -886,7 +892,7 @@ export function worldbuildingArea(ports: Ports) {
         edit: EntryEdit,
     ): Promise<ActionResult> => {
         const done = await ports.editEntry(who(context), book, entry, edit, version);
-        if (done === 'ok') return { changed: [...VIEWS_OF_CARDS, FOUND_VIEW], own: [ENTRY_VIEW] };
+        if (done === 'ok') return { changed: [], own: [ENTRY_VIEW] };
         if (typeof done === 'object' && 'conflict' in done) return { rejected: CHANGED_ELSEWHERE, outcome: done };
         return rejectedWrite(done);
     };
@@ -928,17 +934,19 @@ export function worldbuildingArea(ports: Ports) {
         if (!open) return NO_BACKLINKS;
         const { book } = open;
         const { entry, backlinks } = open.openEntry;
-        const sections = await ports.readBacklinks(context.user, {
-            book,
-            entry,
-            layout: backlinks.layout,
-            endRank: backlinks.endRank,
-            loadedRanges: backlinks.ranges,
-            maxCards: MAX_CARDS_PER_REQUEST,
-        });
-        for (const section of sections ?? [])
+        const sections = (
+            (await ports.readBacklinks(context.user, {
+                book,
+                entry,
+                layout: backlinks.layout,
+                endRank: backlinks.endRank,
+                loadedRanges: backlinks.ranges,
+                maxCards: MAX_CARDS_PER_REQUEST,
+            })) ?? []
+        ).map((section) => ({ ...section, entries: section.entries.map(unranked) }));
+        for (const section of sections)
             await asCards(context, book, ['backlinks', book, entry, backlinks.layout, section.kind], section.entries);
-        return { book, entry, sections: sections ?? [] };
+        return { book, entry, sections };
     };
 
     const readResultsView = async (context: ViewContext): Promise<ResultsView> => {
@@ -1071,17 +1079,11 @@ export function worldbuildingArea(ports: Ports) {
                 more: cell?.more ?? false,
             };
         });
-        const read = [
-            'axes',
-            book,
-            overview.groupBy,
-            overview.layout,
-            columns,
-            rows,
-            filtered?.query ?? '',
-            filtered?.chips ?? [],
-        ];
-        for (const cell of rendered) await asCards(context, book, [read, cell.column, cell.row], cell.entries);
+        const read = ['axes', book, overview.groupBy, overview.layout, filtered?.query ?? '', filtered?.chips ?? []];
+        // A cell is named by its axis items, not their places, so a column added or moved keeps its cards' keys.
+        const itemOf = (items: AxisItem[], at: number | null) => (at === null ? null : (items[at] ?? null));
+        for (const cell of rendered)
+            await asCards(context, book, [read, itemOf(columns, cell.column), itemOf(rows, cell.row)], cell.entries);
         return {
             book,
             columns: headers.slice(0, columns.length),
@@ -1102,8 +1104,8 @@ export function worldbuildingArea(ports: Ports) {
         const { book, groupBy, endRank } = overview;
         const sort = groupBy === null ? overview.sort : WORLD_SORT;
         const pageSize = pageSizeOf(overview);
-        const page = async (at: number): Promise<OverviewRange | null> => {
-            const overviewRange = await ports.readOverview(context.user, {
+        const page = async (at: number) => {
+            const ranked = await ports.readOverview(context.user, {
                 book,
                 groupBy,
                 sort,
@@ -1111,13 +1113,14 @@ export function worldbuildingArea(ports: Ports) {
                 endRank: Math.min(endRank, (at + 1) * pageSize),
                 layout: renderedLayout(overview),
             });
-            if (overviewRange)
-                await asCards(
-                    context,
-                    book,
-                    ['overview', book, groupBy, sort, renderedLayout(overview)],
-                    overviewRange.entries,
-                );
+            if (!ranked) return null;
+            const overviewRange = { ...ranked, entries: ranked.entries.map(unranked) };
+            await asCards(
+                context,
+                book,
+                ['overview', book, groupBy, sort, renderedLayout(overview)],
+                overviewRange.entries,
+            );
             return overviewRange;
         };
         const first = await page(0);
@@ -1178,12 +1181,12 @@ export function worldbuildingArea(ports: Ports) {
         lastChange: LastChange | null,
     ): Promise<ActionResult> => {
         const done = await change;
-        if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
-        if (done !== 'ok') return { rejected: done.rejected, changed: [WORLD_VIEW] };
-        if (lastChange === null) return { changed: [WORLD_VIEW] };
+        if (done === 'missing') return { rejected: WORLD_MISSING };
+        if (done !== 'ok') return { rejected: done.rejected };
+        if (lastChange === null) return { changed: [], own: [WORLD_VIEW] };
         remember(context.session, { lastChange });
         return {
-            changed: [...VIEWS_OF_CARDS, FOUND_VIEW, WORLD_VIEW, LAST_CHANGE_VIEW],
+            changed: [LAST_CHANGE_VIEW],
             own: [WORLD_VIEW, LAST_CHANGE_VIEW],
         };
     };
@@ -1310,7 +1313,7 @@ export function worldbuildingArea(ports: Ports) {
         made: NewWorld | 'missing',
         overview: { layout: OverviewLayout; ahead: number },
     ): Promise<ActionResult> => {
-        if (made === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+        if (made === 'missing') return { rejected: WORLD_MISSING };
         if ('rejected' in made) return { rejected: made.rejected };
         const worldChanges = await showWorld(context, made.book, { ...overview, around: null });
         return {
@@ -1341,12 +1344,10 @@ export function worldbuildingArea(ports: Ports) {
         done: 'ok' | 'missing' | 'no entry' | { rejected: string },
         entry: string | null,
     ): ActionResult => {
-        if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+        if (done === 'missing') return { rejected: WORLD_MISSING };
         if (done === 'no entry') return rejectedWrite(done);
         if (done !== 'ok') return { rejected: done.rejected };
-        return entry === null
-            ? { changed: [WORLD_VIEW, WORLDS_VIEW], own: [WORLD_VIEW] }
-            : { changed: [...VIEWS_OF_CARDS, CARD_VIEW], own: [ENTRY_VIEW] };
+        return entry === null ? { changed: [], own: [WORLD_VIEW] } : { changed: [], own: [ENTRY_VIEW] };
     };
 
     const rendered = (
@@ -1509,7 +1510,7 @@ export function worldbuildingArea(ports: Ports) {
                         return showWorld(context, to.book, { ...overview, groupBy: to.groupBy, around: to.around });
                     case 'named': {
                         const book = await ports.worldNamed(context.user, to.world);
-                        if (book === null) return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                        if (book === null) return { rejected: WORLD_MISSING };
                         const entry = to.uid === null ? null : await ports.entryOfUid(context.user, book, to.uid);
                         if (to.uid !== null && entry === null) return { rejected: NO_SUCH_ENTRY };
                         return openAt(context, book, entry, overview, backlinks);
@@ -1542,35 +1543,29 @@ export function worldbuildingArea(ports: Ports) {
                 const kind = await ports.createRelationKind(who(context), book, name);
                 if (kind === null) return { rejected: WORLD_MISSING };
                 remember(context.session, { lastChange: { ...NOTHING_CHANGED, createdKind: { book, kind } } });
-                return { changed: [RELATION_KINDS_VIEW, LAST_CHANGE_VIEW] };
+                return { changed: [LAST_CHANGE_VIEW], own: [RELATION_KINDS_VIEW, LAST_CHANGE_VIEW] };
             },
             'worldbuilding.renameRelationKind': async (context, { book, kind, name }) => {
                 const done = await ports.renameRelationKind(who(context), book, kind, name);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
-                if (done === 'no kind') return { rejected: NO_SUCH_KIND, changed: [RELATION_KINDS_VIEW] };
-                return {
-                    changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
-                    own: [RELATION_KINDS_VIEW],
-                };
+                if (done === 'no kind') return { rejected: NO_SUCH_KIND };
+                return { changed: [], own: [RELATION_KINDS_VIEW] };
             },
             'worldbuilding.deleteRelationKind': async (context, { book, kind }) => {
                 const done = await ports.deleteRelationKind(who(context), book, kind);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
-                if (done === 'no kind') return { rejected: NO_SUCH_KIND, changed: [RELATION_KINDS_VIEW] };
+                if (done === 'no kind') return { rejected: NO_SUCH_KIND };
                 if (done === 'in use') return { rejected: 'Relations of this type still exist.' };
                 if (done === 'being merged') return { rejected: BEING_MERGED };
-                return { changed: [RELATION_KINDS_VIEW] };
+                return { changed: [], own: [RELATION_KINDS_VIEW] };
             },
             'worldbuilding.mergeRelationKind': async (context, { book, kind, into }) => {
                 const done = await ports.mergeRelationKind(who(context), book, kind, into);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
-                if (done === 'no kind') return { rejected: NO_SUCH_KIND, changed: [RELATION_KINDS_VIEW] };
+                if (done === 'no kind') return { rejected: NO_SUCH_KIND };
                 if (done === 'same kind') return { rejected: 'A relation type can’t be merged into itself.' };
                 if (done === 'being merged') return { rejected: BEING_MERGED };
-                return {
-                    changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
-                    own: [RELATION_KINDS_VIEW],
-                };
+                return { changed: [], own: [RELATION_KINDS_VIEW] };
             },
             'worldbuilding.addRelation': (context, relation) =>
                 relationChanged(context, { change: 'add', ...relation }),
@@ -1651,12 +1646,12 @@ export function worldbuildingArea(ports: Ports) {
                 else remember(context.session, { lastChange });
                 return open
                     ? {
-                          changed: [...VIEWS_COUNTING_ENTRIES, LAST_CHANGE_VIEW],
+                          changed: [LAST_CHANGE_VIEW],
                           opensViews: [ENTRY_VIEW, BACKLINKS_VIEW],
                           own: [ENTRY_VIEW, LAST_CHANGE_VIEW],
                       }
                     : {
-                          changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
+                          changed: [LAST_CHANGE_VIEW],
                           own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
                       };
             },
@@ -1670,7 +1665,7 @@ export function worldbuildingArea(ports: Ports) {
                 else remember(context.session, { lastChange });
                 const deletion: Deleted = { deleted: { book, set: done.set, one: done.label } };
                 return {
-                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
+                    changed: [LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
                     own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
                     outcome: deletion,
                 };
@@ -1684,7 +1679,7 @@ export function worldbuildingArea(ports: Ports) {
                 const open = entryOf(context.session);
                 const ownView = open?.book === book && open.openEntry.entry === entry ? ENTRY_VIEW : OVERVIEW_VIEW;
                 return {
-                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
+                    changed: [LAST_CHANGE_VIEW],
                     own: [ownView, LAST_CHANGE_VIEW],
                 };
             },
@@ -1697,12 +1692,11 @@ export function worldbuildingArea(ports: Ports) {
                     movedEntry: { book, entry, toBook, newEntry: moved.entry },
                     loops: { book, found: moved.unreachableLoops },
                 };
-                const changed = [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW];
                 const open = entryOf(context.session);
                 const overview = overviewOf(context.session);
                 if (!overview || open?.book !== book || open.openEntry.entry !== entry) {
                     remember(context.session, { lastChange });
-                    return { changed, own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
+                    return { changed: [LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
                 }
                 const worldChanges = await showWorld(context, toBook, {
                     layout: overview.layout,
@@ -1711,9 +1705,9 @@ export function worldbuildingArea(ports: Ports) {
                 });
                 rememberEntry(context.session, openedNow(moved.entry, open.openEntry.backlinks), { lastChange });
                 return {
-                    changed: [...new Set([...changed, ...worldChanges.changed])].filter(
-                        (view) => !worldChanges.opensViews.includes(view),
-                    ),
+                    changed: [
+                        ...new Set([ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW, ...worldChanges.changed]),
+                    ].filter((view) => !worldChanges.opensViews.includes(view)),
                     opensViews: worldChanges.opensViews,
                     own: [WORLD_VIEW, LAST_CHANGE_VIEW],
                 };
@@ -1725,7 +1719,7 @@ export function worldbuildingArea(ports: Ports) {
                 remember(context.session, {
                     lastChange: { ...NOTHING_CHANGED, createdEntry: { book: toBook, entry: copied.entry } },
                 });
-                return { changed: [...VIEWS_COUNTING_ENTRIES, LAST_CHANGE_VIEW], own: [WORLDS_VIEW, LAST_CHANGE_VIEW] };
+                return { changed: [LAST_CHANGE_VIEW], own: [WORLDS_VIEW, LAST_CHANGE_VIEW] };
             },
             'worldbuilding.duplicateEntry': async (context, { book, entry, loopCheckLimit }) => {
                 const made = await ports.duplicateEntry(who(context), book, entry, loopCheckLimit);
@@ -1737,15 +1731,12 @@ export function worldbuildingArea(ports: Ports) {
                         loops: { book, found: made.unreachableLoops },
                     },
                 });
-                return {
-                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
-                    own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
-                };
+                return { changed: [LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
             },
             'worldbuilding.placeInWorldOrder': async (context, { book, entry, after }) => {
                 const done = await ports.placeInWorldOrder(who(context), book, entry, after);
                 if (done !== 'ok') return rejectedWrite(done);
-                return { changed: VIEWS_OF_CARDS, own: [OVERVIEW_VIEW] };
+                return { changed: [], own: [OVERVIEW_VIEW] };
             },
             'worldbuilding.applySortAsOrder': async (context, { book, start, step, ascending }) => {
                 const overview = overviewOf(context.session);
@@ -1757,9 +1748,9 @@ export function worldbuildingArea(ports: Ports) {
                     step,
                     ascending,
                 });
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if ('rejected' in done) return done;
-                return { changed: VIEWS_OF_CARDS, own: [OVERVIEW_VIEW], outcome: done };
+                return { changed: [], own: [OVERVIEW_VIEW], outcome: done };
             },
             'worldbuilding.openWorlds': async () => ({ changed: [], opensViews: [WORLDS_VIEW] }),
             'worldbuilding.showCard': async (context, { entries, reply }) => {
@@ -1768,8 +1759,8 @@ export function worldbuildingArea(ports: Ports) {
             },
             'worldbuilding.setWorldDescription': async (context, { book, description }) => {
                 const done = await ports.setWorldDescription(who(context), book, description);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
-                return { changed: [WORLD_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
+                return { changed: [], own: [WORLD_VIEW] };
             },
             'worldbuilding.setPicture': async (context, { book, entry }) => {
                 if (!context.upload) return { rejected: 'Choose a picture.' };
@@ -1781,16 +1772,16 @@ export function worldbuildingArea(ports: Ports) {
                 showNewWorld(context, await ports.createWorld(who(context), name), overview),
             'worldbuilding.renameWorld': async (context, { book, name }) => {
                 const done = await ports.renameWorld(who(context), book, name);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if (done !== 'ok') return { rejected: done.rejected };
-                return { changed: [WORLDS_VIEW, WORLD_VIEW] };
+                return { changed: [], own: [WORLDS_VIEW, WORLD_VIEW] };
             },
             'worldbuilding.duplicateWorld': async (context, { book, overview }) =>
                 showNewWorld(context, await ports.duplicateWorld(who(context), book), overview),
             'worldbuilding.deleteWorld': async (context, { book }) => {
                 const openOverview = overviewOf(context.session);
                 const done = await ports.deleteWorld(who(context), book);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if ('rejected' in done) return { rejected: done.rejected };
                 dropWorldState(book);
                 if (openOverview?.book === book) {
@@ -1831,15 +1822,15 @@ export function worldbuildingArea(ports: Ports) {
             },
             'worldbuilding.exportWorld': async (context, { book }) => {
                 const exported = await ports.exportWorld(context.user, book);
-                if (!exported) return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (!exported) return { rejected: WORLD_MISSING };
                 if ('rejected' in exported) return { rejected: exported.rejected };
                 return { changed: [], outcome: exported };
             },
             'worldbuilding.setGlobal': async (context, { changes }) => {
                 const done = await ports.setGlobal(who(context), changes);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if (done !== 'ok') return { rejected: done.rejected };
-                return { changed: [WORLDS_VIEW, WORLD_VIEW] };
+                return { changed: [], own: [WORLDS_VIEW, WORLD_VIEW] };
             },
             'worldbuilding.markTitleKeysAsNames': (context, { book }) =>
                 nameSuggestionChanged(context, ports.markTitleKeysAsNames(who(context), book), {
@@ -1913,7 +1904,7 @@ export function worldbuildingArea(ports: Ports) {
             }),
             'worldbuilding.showView': async (context, { book, view, overview }) => {
                 const stored = await ports.readViews(context.user, book);
-                if (!stored) return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (!stored) return { rejected: WORLD_MISSING };
                 const tabs = tabsOf(stored);
                 const chosen = view === null ? null : tabs.find((tab) => tab.id === view);
                 if (chosen === undefined) return { rejected: NO_SUCH_VIEW, changed: [VIEWS_VIEW] };
@@ -1955,7 +1946,7 @@ export function worldbuildingArea(ports: Ports) {
                       }
                     : { ...userViews, changed: { ...userViews.changed, [tabView.saved.id]: tabView.view } };
                 const done = await ports.writeUserViews(who(context), book, next);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 remember(context.session, { view: { ...tabView.state, draft: null } });
                 return { changed: [VIEWS_VIEW] };
             },
@@ -1972,12 +1963,12 @@ export function worldbuildingArea(ports: Ports) {
                 if (!worlds) return { rejected: NOT_THE_WORLDS_VIEW };
                 const { [tabView.saved.id]: _dropped, ...changed } = userViews.changed;
                 const done = await ports.writeUserViews(who(context), book, { ...userViews, changed });
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 return showViewOf(context, book, tabView.state.id, null, worlds, overview);
             },
             'worldbuilding.addView': async (context, { book, overview }) => {
                 const stored = await ports.readViews(context.user, book);
-                if (!stored) return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (!stored) return { rejected: WORLD_MISSING };
                 const tabView = await currentView(context.user, context.session);
                 const ids = new Set(tabsOf(stored).map((view) => view.id));
                 let n = stored.userViews.own.length + 1;
@@ -2003,12 +1994,12 @@ export function worldbuildingArea(ports: Ports) {
                     ...stored.userViews,
                     own: [...stored.userViews.own, made],
                 });
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 return showViewOf(context, book, made.id, null, made, overview);
             },
             'worldbuilding.renameView': async (context, { book, view, name }) => {
                 const stored = await ports.readViews(context.user, book);
-                if (!stored) return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (!stored) return { rejected: WORLD_MISSING };
                 const { userViews } = stored;
                 const renamed = <T extends { name: string }>(savedView: T): T => ({ ...savedView, name });
                 const done = userViews.own.some((own) => own.id === view)
@@ -2031,7 +2022,7 @@ export function worldbuildingArea(ports: Ports) {
                               ),
                           },
                       );
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if (done === 'no view') return { rejected: NO_SUCH_VIEW, changed: [VIEWS_VIEW] };
                 const state = stateOf(context.session).view;
                 if (state?.book === book && state.id === view && state.draft)
@@ -2040,7 +2031,7 @@ export function worldbuildingArea(ports: Ports) {
             },
             'worldbuilding.deleteView': async (context, { book, view, overview }) => {
                 const stored = await ports.readViews(context.user, book);
-                if (!stored) return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (!stored) return { rejected: WORLD_MISSING };
                 const { userViews } = stored;
                 const own = userViews.own.some((savedView) => savedView.id === view);
                 const { [view]: _dropped, ...changed } = userViews.changed;
@@ -2056,7 +2047,7 @@ export function worldbuildingArea(ports: Ports) {
                           { deleted: true },
                           { ...userViews, changed },
                       );
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if (done === 'no view') return { rejected: NO_SUCH_VIEW, changed: [VIEWS_VIEW] };
                 const state = stateOf(context.session).view;
                 if (state?.book !== book || state.id !== view) return { changed: [VIEWS_VIEW] };
@@ -2138,8 +2129,7 @@ export function worldbuildingArea(ports: Ports) {
                 if (!last) return { changed: [] };
                 const relationChange = await ports.changeRelations(who(context), book, applied, loopCheckLimit);
                 if (relationChange === 'missing') return { rejected: WORLD_MISSING };
-                if ('rejected' in relationChange)
-                    return { rejected: relationChange.rejected, changed: [...VIEWS_OF_CARDS] };
+                if ('rejected' in relationChange) return { rejected: relationChange.rejected };
                 const target = last.change === 'move' ? last.newTarget : last.target;
                 remember(context.session, {
                     lastChange: {
@@ -2148,23 +2138,21 @@ export function worldbuildingArea(ports: Ports) {
                         loops: { book, found: relationChange.unreachableLoops },
                     },
                 });
-                return { changed: [...VIEWS_OF_CARDS, LAST_CHANGE_VIEW], own: [AXES_VIEW, LAST_CHANGE_VIEW] };
+                return { changed: [LAST_CHANGE_VIEW], own: [AXES_VIEW, LAST_CHANGE_VIEW] };
             },
             'worldbuilding.bulk': withOverview(async (context, overview, { book, action, loopCheckLimit }) => {
                 if (overview.book !== book) return { rejected: WORLD_NOT_OPEN };
                 const selection = currentSelection(context.session);
                 if (!selection) return { rejected: NOTHING_SELECTED_ERROR, changed: [SELECTION_VIEW] };
                 const done = await ports.startBulk(who(context), selection, action, loopCheckLimit);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if ('rejected' in done) return { rejected: done.rejected };
                 remember(context.session, {
                     selection: null,
                     lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } },
                 });
                 return {
-                    changed: [
-                        ...new Set([...VIEWS_COUNTING_ENTRIES, ...VIEWS_OF_CARDS, BULK_JOBS_VIEW, LAST_CHANGE_VIEW]),
-                    ],
+                    changed: [SELECTION_VIEW, LAST_CHANGE_VIEW],
                     own: [SELECTION_VIEW, BULK_JOBS_VIEW, LAST_CHANGE_VIEW],
                     ...(done.deleted ? { outcome: { deleted: { book, ...done.deleted } } } : {}),
                 };
@@ -2172,16 +2160,14 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.undoDelete': async (context, { book, set }) => {
                 if (set === EARLIER_SET) return { rejected: NOTHING_TO_UNDO };
                 const done = await ports.restoreDeleted(who(context), book, set);
-                if (done === 'missing') return { rejected: WORLD_MISSING, changed: [WORLDS_VIEW] };
+                if (done === 'missing') return { rejected: WORLD_MISSING };
                 if ('rejected' in done) return { rejected: done.rejected };
                 if (done.restored === 0) return { rejected: NOTHING_TO_UNDO };
                 remember(context.session, {
                     lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } },
                 });
                 return {
-                    changed: [
-                        ...new Set([...VIEWS_COUNTING_ENTRIES, ...VIEWS_OF_CARDS, BULK_JOBS_VIEW, LAST_CHANGE_VIEW]),
-                    ],
+                    changed: [LAST_CHANGE_VIEW],
                     own: [OVERVIEW_VIEW, BULK_JOBS_VIEW, LAST_CHANGE_VIEW],
                 };
             },

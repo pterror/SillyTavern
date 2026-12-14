@@ -83,7 +83,7 @@ test('stores an entry style sanitized on every write', async () => {
     const [stored] = await lib.entities([BigInt(entry)], { fields: [NAME_STYLE_FIELD], lists: [] });
     assert.deepEqual(JSON.parse(stored.values[0].json), { rest: [{ property: 'color', value: 'teal' }] });
     const declarationsChange = await set({ thing: entry }, 'wordHover', [{ property: 'text-shadow', value: '0 0 2px gold' }, { property: 'width', value: '9px' }]);
-    assert.deepEqual(declarationsChange.changed, ['nameStyles.nameStyle', 'nameStyles.rendered']);
+    assert.deepEqual(declarationsChange.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
     assert.deepEqual(declarationsChange.outcome, { rejected: [{ property: 'width', value: '9px', why: 'This property can’t be set.' }] });
     const exported = JSON.parse((await worlds.exportWorld(uiUser, book)).json);
     assert.deepEqual(exported.entries[0].extensions.nameStyle, {
@@ -128,7 +128,7 @@ test('moves a shared style between world and user without rewriting its uses', a
     const id = (await act('nameStyles.makeShared', { name: 'Moving', world: book, usedBy: a })).outcome.id;
     await set({ shared: { id, world: book } }, 'rest', red);
     assert.deepEqual((await renderedNameStyles([a]))[a].layers.rest, red);
-    assert.deepEqual((await act('nameStyles.moveShared', { shared: { id, world: book }, to: null })).changed, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
+    assert.deepEqual((await act('nameStyles.moveShared', { shared: { id, world: book }, to: null })).own, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
     assert.deepEqual((await renderedNameStyles([a]))[a].layers.rest, red);
     const exported = JSON.parse((await worlds.exportWorld(uiUser, book)).json);
     assert.equal(exported.sharedNameStyles, undefined);
@@ -291,7 +291,7 @@ test('moves an effect between the levels that render a name', async () => {
     const moved = await act('nameStyles.applyTo', {
         thing: a, what: { state: 'rest', properties: ['color'] }, from: { thing: a }, to: { newShared: { name: 'Teal', world: book } },
     });
-    assert.deepEqual(moved.changed, ['nameStyles.nameStyle', 'nameStyles.rendered']);
+    assert.deepEqual(moved.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
     await act('nameStyles.open', { thing: a });
     const view = await nameStyles.area.views['nameStyles.nameStyle'](context);
     const shared = view.levels[2];
@@ -324,7 +324,7 @@ test('crops a thumbnail from the item picture or another image', async () => {
     assert.equal((await act('nameStyles.cropPicture', { thing: a, crop: { x: 0.9, y: 0, width: 0.5, height: 0.5 } })).rejected, 'The crop must cover at least 5% of each side.');
     assert.equal((await act('nameStyles.uploadPicture', { thing: a }, upload('n.txt', 'hello'))).rejected, 'That file is no image: send a PNG, JPEG, WebP or GIF.');
     const sent = await act('nameStyles.uploadPicture', { thing: a }, upload('i.png', image));
-    assert.deepEqual(sent.changed, ['nameStyles.nameStyle', 'nameStyles.rendered']);
+    assert.deepEqual(sent.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
     const id = `${crypto.createHash('sha256').update(image).digest('hex')}.png`;
     assert.deepEqual((await renderedNameStyles([a]))[a].picture, { before: true, after: false, crop: null, image: `/stored-images/${id}` });
     assert.ok(fs.existsSync(path.join(storedImagesDirectory(user.directories.root), id)));
@@ -374,7 +374,7 @@ test('renders the theme trigger mark per state in every view', async () => {
     const at = { style: 'dotted', color: 'currentColor', opacity: 1 };
     assert.deepEqual((await nameStyles.area.views['nameStyles.rendered'](context)).nameStyles.mark, { rest: at, earlierReply: at, messageHover: at, wordHover: at });
     const changed = await act('nameStyles.setMark', { change: { rest: { style: 'none' }, messageHover: { style: 'dashed', color: ' #ff0000 ' } } });
-    assert.deepEqual(changed.changed, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
+    assert.deepEqual(changed.own, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
     const pointed = { style: 'dashed', color: '#ff0000', opacity: 1 };
     assert.deepEqual((await nameStyles.area.views['nameStyles.rendered'](context)).nameStyles.mark, {
         rest: { ...at, style: 'none' },
@@ -434,7 +434,7 @@ test('lists, renames and deletes user shared styles in theme settings', async ()
     assert.equal((await nameStyles.area.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id && s.name === 'Gilded'), true);
     await act('nameStyles.renameShared', { shared, name: 'Gilt' });
     assert.equal((await nameStyles.area.views['nameStyles.theme'](context)).shared.find(s => s.id === shared.id)?.name, 'Gilt');
-    assert.deepEqual((await act('nameStyles.deleteShared', { shared })).changed, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
+    assert.deepEqual((await act('nameStyles.deleteShared', { shared })).own, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
     assert.equal((await nameStyles.area.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id), false);
 });
 
@@ -451,7 +451,7 @@ test('stores tag and group styles by entity id', async () => {
         return stored?.values[0] === undefined ? undefined : JSON.parse(stored.values[0].json);
     };
     for (const [kind, thing] of Object.entries(things)) {
-        assert.deepEqual((await set({ thing }, 'rest', teal)).changed, ['nameStyles.nameStyle', 'nameStyles.rendered']);
+        assert.deepEqual((await set({ thing }, 'rest', teal)).own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
         await act('nameStyles.open', { thing });
         const view = /** @type {any} */ (await nameStyles.area.views['nameStyles.nameStyle'](context));
         assert.equal(view.kind, kind);

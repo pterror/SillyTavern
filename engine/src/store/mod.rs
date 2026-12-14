@@ -346,6 +346,8 @@ struct Inner {
     /// Names this opening, so that what one store's reads visited is never matched with another's changes.
     id: u64,
     watchers: Mutex<Vec<Watcher>>,
+    /// How many changes the watchers have been told of.
+    told: AtomicU64,
 }
 
 /// Told of each publish of derived entries, on the thread that published them.
@@ -501,6 +503,7 @@ impl Store {
                 lock: Mutex::new(Some(Arc::new(held))),
                 id: OPENINGS.fetch_add(1, Ordering::Relaxed),
                 watchers: Mutex::default(),
+                told: AtomicU64::new(0),
             }
         });
         if !read_only {
@@ -629,6 +632,11 @@ impl Store {
     /// What a snapshot of this store visits, to give `snapshot_visiting`.
     pub fn visits(&self) -> visits::Visited {
         visits::Visited::new(self.inner.id)
+    }
+
+    /// How many changes the watchers have been told of: a write that has resolved is among them.
+    pub fn told(&self) -> u64 {
+        self.inner.told.load(Ordering::Acquire)
     }
 
     /// Has `watcher` told of every later publish of derived entries.
@@ -1337,9 +1345,12 @@ impl Inner {
         self.tell(visits::Changed::all(self.id));
     }
 
-    fn tell(&self, changed: visits::Changed) {
+    // Numbers each change while holding the watchers, so they are told of changes in the order of their numbers.
+    fn tell(&self, mut changed: visits::Changed) {
+        let watchers = self.watchers.lock().unwrap();
+        changed.seq = self.told.fetch_add(1, Ordering::AcqRel) + 1;
         let changed = Arc::new(changed);
-        for w in self.watchers.lock().unwrap().iter() {
+        for w in watchers.iter() {
             w(changed.clone());
         }
     }

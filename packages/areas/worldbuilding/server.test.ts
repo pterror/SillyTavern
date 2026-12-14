@@ -76,7 +76,6 @@ import type {
     NameSuggestion,
     OverviewLayout,
     OverviewView,
-    BacklinksSection,
     BacklinksView,
     RelationKindsView,
     ReportedLoop,
@@ -103,6 +102,7 @@ import type {
     CellsQuery,
     UserViews,
     StoredViews,
+    RankedSection,
 } from './server.ts';
 import { patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User } from '@st/server-ui';
@@ -668,7 +668,7 @@ function world(
             portCalls.backlinks.push(q);
             const found = entries.get(q.entry);
             if (q.book !== '1' || !found || found.deleted) return null;
-            return backlinksOf(q.entry).map(({ kind, sources }): BacklinksSection => {
+            return backlinksOf(q.entry).map(({ kind, sources }): RankedSection => {
                 const loadedRange = q.loadedRanges.find((range) => range.kind === kind);
                 const [firstRank, endRank] = loadedRange
                     ? [loadedRange.firstRank, loadedRange.endRank]
@@ -1089,7 +1089,7 @@ test('opens a world with its overview, kinds and last change', async () => {
     });
     const view = await w.view<OverviewView>(OVERVIEW_VIEW);
     expect(view).toMatchObject({ book: '1', groupBy: '1', topLevelCount: 1000, pageSize: PAGE, pageCount: 1 });
-    expect(entriesOf(view).map((i) => i.topLevelRank)).toEqual([...Array(PAGE).keys()]);
+    expect(entriesOf(view).map((i) => Number(i.occurrence) - 100)).toEqual([...Array(PAGE).keys()]);
     expect(w.portCalls.overview[0]).toMatchObject({ layout: LAYOUT });
     expect(await w.view<RelationKindsView>(RELATION_KINDS_VIEW)).toEqual({
         book: '1',
@@ -1115,7 +1115,7 @@ test('fetches entries up to an occurrence when opening around it', async () => {
     expect(w.portCalls.step).toEqual([{ book: '1', groupBy: '1', from: '600/7/+', by: 0 }]);
     const view = await w.view<OverviewView>(OVERVIEW_VIEW);
     expect(view.pageCount).toBe(Math.ceil(501 / PAGE));
-    expect(entriesOf(view).map((i) => i.topLevelRank)).toEqual([...Array(501).keys()]);
+    expect(entriesOf(view).map((i) => Number(i.occurrence) - 100)).toEqual([...Array(501).keys()]);
 });
 
 test('fetches a full page of top-level entries on open', async () => {
@@ -1242,12 +1242,12 @@ test('lists every world in name order with entries and usage', async () => {
         ],
     });
     expect(await w.act('worldbuilding.setGlobal', { changes: [{ book: '2', isGlobal: true }] })).toEqual({
-        changed: [WORLDS_VIEW, WORLD_VIEW],
+        changed: [],
+        own: [WORLDS_VIEW, WORLD_VIEW],
     });
     expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[1]?.isGlobal).toBe(true);
     expect(await w.act('worldbuilding.setGlobal', { changes: [{ book: '9', isGlobal: true }] })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
 });
 
@@ -1288,7 +1288,8 @@ test('renames a world and rejects a taken name or deleted world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.renameWorld', { book: '1', name: 'Lantern' })).toEqual({
-        changed: [WORLDS_VIEW, WORLD_VIEW],
+        changed: [],
+        own: [WORLDS_VIEW, WORLD_VIEW],
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '1', name: 'Lantern' });
     expect(await w.act('worldbuilding.renameWorld', { book: '2', name: 'Lantern' })).toEqual({
@@ -1296,7 +1297,6 @@ test('renames a world and rejects a taken name or deleted world', async () => {
     });
     expect(await w.act('worldbuilding.renameWorld', { book: '9', name: 'x' })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
 });
 
@@ -1309,7 +1309,6 @@ test('duplicates or imports a world and opens it', async () => {
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '10', name: 'World 1 (1)' });
     expect(await w.act('worldbuilding.duplicateWorld', { book: '9', overview: worldRange })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
     expect(await w.act('worldbuilding.importWorld', { overview: worldRange })).toEqual({
         rejected: 'Choose a file to import.',
@@ -1412,7 +1411,6 @@ test('leaves another tab with no world when its world is deleted', async () => {
     expect(await listedNames(w)).toEqual(['World 2']);
     expect(await w.act('worldbuilding.deleteWorld', { book: '1' })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
 });
 
@@ -1424,7 +1422,6 @@ test("returns an exported world's file in the action response", async () => {
     });
     expect(await w.act('worldbuilding.exportWorld', { book: '9' })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
 });
 
@@ -1453,7 +1450,8 @@ test('creates, renames and deletes kinds in their world', async () => {
         opensViews: [RELATION_KINDS_VIEW, LAST_CHANGE_VIEW],
     });
     expect(await w.act('worldbuilding.createRelationKind', { book: '1', name: 'In' })).toEqual({
-        changed: [RELATION_KINDS_VIEW, LAST_CHANGE_VIEW],
+        changed: [LAST_CHANGE_VIEW],
+        own: [RELATION_KINDS_VIEW, LAST_CHANGE_VIEW],
     });
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual({
         ...NOTHING_CHANGED,
@@ -1464,7 +1462,7 @@ test('creates, renames and deletes kinds in their world', async () => {
         { id: '2', name: 'In', mergingInto: null },
     ]);
     expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '1', name: 'inside' })).toEqual({
-        changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
+        changed: [],
         own: [RELATION_KINDS_VIEW],
     });
     expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '9', name: 'x' })).toMatchObject({
@@ -1477,7 +1475,7 @@ test('creates, renames and deletes kinds in their world', async () => {
         rejected: 'A relation type can’t be merged into itself.',
     });
     expect(await w.act('worldbuilding.mergeRelationKind', { book: '1', kind: '2', into: '1' })).toEqual({
-        changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
+        changed: [],
         own: [RELATION_KINDS_VIEW],
     });
     expect((await w.view<RelationKindsView>(RELATION_KINDS_VIEW)).kinds[1]).toEqual({
@@ -1542,7 +1540,7 @@ test('reports unreached loops from a relation change', async () => {
         loopCheckLimit: 500,
     };
     expect(await w.act('worldbuilding.addRelation', add)).toEqual({
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, LAST_CHANGE_VIEW],
+        changed: [LAST_CHANGE_VIEW],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
     });
     expect(w.portCalls.changes[0]).toEqual({
@@ -1701,7 +1699,7 @@ test('edits an entry and explains a rejection', async () => {
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     const both = {
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
+        changed: [],
         own: [ENTRY_VIEW],
     };
     expect(
@@ -1744,8 +1742,6 @@ test('edits an entry and explains a rejection', async () => {
     ).toEqual(both);
     expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '1', entry: '404', text: '' })).toEqual({
         rejected: 'Entry not found.',
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
-        own: [],
     });
     expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '2', entry: '7', text: '' })).toEqual({
         rejected: 'World not found.',
@@ -1784,7 +1780,7 @@ test('creates an entry and reports what it made', async () => {
         loopCheckLimit: 300,
     };
     expect(await w.act('worldbuilding.createEntry', make)).toEqual({
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, FOUND_VIEW, WORLDS_VIEW, WORLD_VIEW, SELECTION_VIEW, LAST_CHANGE_VIEW],
+        changed: [LAST_CHANGE_VIEW],
         opensViews: [ENTRY_VIEW, BACKLINKS_VIEW],
         own: [ENTRY_VIEW, LAST_CHANGE_VIEW],
     });
@@ -1800,17 +1796,7 @@ test('creates an entry and reports what it made', async () => {
     });
     const related = { ...make, after: null, name: null, relation: { kind: '1', target: '8' }, open: null };
     expect(await w.act('worldbuilding.createEntry', related)).toEqual({
-        changed: [
-            OVERVIEW_VIEW,
-            RESULTS_VIEW,
-            FOUND_VIEW,
-            WORLDS_VIEW,
-            WORLD_VIEW,
-            SELECTION_VIEW,
-            ENTRY_VIEW,
-            BACKLINKS_VIEW,
-            LAST_CHANGE_VIEW,
-        ],
+        changed: [LAST_CHANGE_VIEW],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toMatchObject({ entry: '50' });
@@ -1836,29 +1822,15 @@ test('closes a deleted open entry and returns its undo', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
-    const all = {
-        changed: [
-            OVERVIEW_VIEW,
-            RESULTS_VIEW,
-            FOUND_VIEW,
-            WORLDS_VIEW,
-            WORLD_VIEW,
-            SELECTION_VIEW,
-            ENTRY_VIEW,
-            BACKLINKS_VIEW,
-            LAST_CHANGE_VIEW,
-        ],
-    };
+    const all = { changed: [LAST_CHANGE_VIEW] };
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '7' })).toEqual({
-        ...all,
+        changed: [LAST_CHANGE_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
         outcome: { deleted: { book: '1', set: '57', one: named('7', 'name 7') } },
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '7' })).toEqual({
         rejected: 'Entry not found.',
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
-        own: [],
     });
     expect(await w.act('worldbuilding.restoreEntry', { book: '1', entry: '7' })).toEqual({
         ...all,
@@ -1939,7 +1911,7 @@ test('opens the target world when moving the open entry', async () => {
         rejected: 'The world to move it to no longer exists.',
     });
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '2' })).toEqual({
-        changed: [FOUND_VIEW, WORLDS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
+        changed: [ENTRY_VIEW, BACKLINKS_VIEW],
         opensViews: WORLD_VIEWS,
         own: [WORLD_VIEW, LAST_CHANGE_VIEW],
     });
@@ -2000,17 +1972,7 @@ test('keeps the open entry when moving another', async () => {
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { backlinks }));
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '2' })).toEqual({
-        changed: [
-            OVERVIEW_VIEW,
-            RESULTS_VIEW,
-            FOUND_VIEW,
-            WORLDS_VIEW,
-            WORLD_VIEW,
-            SELECTION_VIEW,
-            ENTRY_VIEW,
-            BACKLINKS_VIEW,
-            LAST_CHANGE_VIEW,
-        ],
+        changed: [LAST_CHANGE_VIEW],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '1' });
@@ -2105,7 +2067,10 @@ const backlinksOpen = (view: BacklinksView) => {
 };
 
 const ranksOf = (view: BacklinksView) =>
-    backlinksOpen(view).sections.map((section) => [section.kind, section.entries.map((cell) => cell.topLevelRank)]);
+    backlinksOpen(view).sections.map((section) => [
+        section.kind,
+        section.entries.map((cell) => rankOf(cell.occurrence)),
+    ]);
 
 test("opens an entry's references by kind in the same response", async () => {
     const w = world(3);
@@ -2370,22 +2335,21 @@ test('shows a chip for a deleted entry under its last label', async () => {
     await w.act('worldbuilding.setFilter', filter);
     await w.view<ResultsView>(RESULTS_VIEW);
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '8' })).toMatchObject({
-        changed: expect.arrayContaining([RESULTS_VIEW, FOUND_VIEW]),
+        changed: [LAST_CHANGE_VIEW],
     });
     expect(await w.view<ResultsView>(RESULTS_VIEW)).toMatchObject({
         filter: { chips: [{ target: named('8', 'name 8'), targetDeleted: true }] },
     });
 });
 
-test('refreshes results on card changes and clears them in another world', async () => {
+test('keeps results open through card changes and clears them in another world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.setFilter', filter);
-    expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '1', entry: '7', text: 'x' })).toMatchObject(
-        {
-            changed: expect.arrayContaining([RESULTS_VIEW, FOUND_VIEW]),
-        },
-    );
+    expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '1', entry: '7', text: 'x' })).toEqual({
+        changed: [],
+        own: [ENTRY_VIEW],
+    });
     expect(
         await w.act('worldbuilding.addRelation', {
             book: '1',
@@ -2397,10 +2361,12 @@ test('refreshes results on card changes and clears them in another world', async
             weak: false,
             loopCheckLimit: 10,
         }),
-    ).toMatchObject({ changed: expect.arrayContaining([RESULTS_VIEW]) });
-    expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '1', name: 'within' })).toMatchObject({
-        changed: expect.arrayContaining([RESULTS_VIEW]),
+    ).toEqual({ changed: [LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] });
+    expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '1', name: 'within' })).toEqual({
+        changed: [],
+        own: [RELATION_KINDS_VIEW],
     });
+    expect(await w.view<ResultsView>(RESULTS_VIEW)).toMatchObject({ book: '1' });
     expect(await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: null }))).toEqual({
         changed: [],
         opensViews: WORLD_VIEWS,
@@ -2456,17 +2422,7 @@ test('validates search schemas', () => {
 test('marks an imported book from its header suggestion', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    const cardViews = [
-        OVERVIEW_VIEW,
-        RESULTS_VIEW,
-        ENTRY_VIEW,
-        BACKLINKS_VIEW,
-        SELECTION_VIEW,
-        AXES_VIEW,
-        FOUND_VIEW,
-        WORLD_VIEW,
-        LAST_CHANGE_VIEW,
-    ];
+    const cardViews = [LAST_CHANGE_VIEW];
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '1' })).toEqual({
         changed: cardViews,
         own: [WORLD_VIEW, LAST_CHANGE_VIEW],
@@ -2480,7 +2436,6 @@ test('marks an imported book from its header suggestion', async () => {
     expect(await w.otherView<LastChangeView>(LAST_CHANGE_VIEW)).toEqual(NOTHING_CHANGED);
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '1' })).toEqual({
         rejected: 'This world offers no names to mark.',
-        changed: [WORLD_VIEW],
     });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
         changed: cardViews,
@@ -2490,11 +2445,9 @@ test('marks an imported book from its header suggestion', async () => {
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: { running: 'undoing' } });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
         rejected: 'Nothing was marked to take back.',
-        changed: [WORLD_VIEW],
     });
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '9' })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
 });
 
@@ -2502,7 +2455,10 @@ test('hides the suggestion once dismissed', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.createRelationKind', { book: '1', name: 'in' });
-    expect(await w.act('worldbuilding.declineNameSuggestion', { book: '1' })).toEqual({ changed: [WORLD_VIEW] });
+    expect(await w.act('worldbuilding.declineNameSuggestion', { book: '1' })).toEqual({
+        changed: [],
+        own: [WORLD_VIEW],
+    });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: null });
     expect((await w.view<LastChangeView>(LAST_CHANGE_VIEW)).createdKind).toEqual({ book: '1', kind: '2' });
     expect(v.safeParse(actions['worldbuilding.declineNameSuggestion'], { book: 'one' }).success).toBe(false);
@@ -2648,19 +2604,7 @@ test('runs a bulk action over the selection and clears it', async () => {
 
     expect(await w.view<BulkJobsView>(BULK_JOBS_VIEW)).toEqual({ book: '1', jobs: [] });
     expect(await w.act('worldbuilding.bulk', { book: '1', action: moveTo, loopCheckLimit: 400 })).toEqual({
-        changed: [
-            OVERVIEW_VIEW,
-            RESULTS_VIEW,
-            FOUND_VIEW,
-            WORLDS_VIEW,
-            WORLD_VIEW,
-            SELECTION_VIEW,
-            ENTRY_VIEW,
-            BACKLINKS_VIEW,
-            AXES_VIEW,
-            BULK_JOBS_VIEW,
-            LAST_CHANGE_VIEW,
-        ],
+        changed: [SELECTION_VIEW, LAST_CHANGE_VIEW],
         own: [SELECTION_VIEW, BULK_JOBS_VIEW, LAST_CHANGE_VIEW],
     });
     expect(w.portCalls.bulk.at(-1)).toEqual({
@@ -2891,7 +2835,7 @@ test('opens a world and entry by name and uid', async () => {
                 { overview: currentWorld, backlinks: backlinks },
             ),
         ),
-    ).toEqual({ rejected: 'World not found.', changed: [WORLDS_VIEW] });
+    ).toEqual({ rejected: 'World not found.' });
     expect(
         await w.act(
             'worldbuilding.navigate',
@@ -2953,12 +2897,12 @@ test('sets the world description in one action', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.setWorldDescription', { book: '1', description: 'A drowned delta.' })).toEqual({
-        changed: [WORLD_VIEW],
+        changed: [],
+        own: [WORLD_VIEW],
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ description: 'A drowned delta.' });
     expect(await w.act('worldbuilding.setWorldDescription', { book: '3', description: '' })).toEqual({
         rejected: 'World not found.',
-        changed: [WORLDS_VIEW],
     });
 });
 
@@ -2969,13 +2913,13 @@ test('uploads and removes world and entry pictures', async () => {
         rejected: 'Choose a picture.',
     });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: null }, upload('coast.png'))).toEqual({
-        changed: [WORLD_VIEW, WORLDS_VIEW],
+        changed: [],
         own: [WORLD_VIEW],
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ picture: '/stored-images/coast.png' });
     expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[0]).toMatchObject({ picture: '/stored-images/coast.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('ilse.png'))).toEqual({
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, CARD_VIEW],
+        changed: [],
         own: [ENTRY_VIEW],
     });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));

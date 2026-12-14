@@ -348,6 +348,8 @@ export function swipesArea(ports: Ports) {
     }
 
     const all: ActionResult = { changed: [...VIEWS] };
+    // A write to the store marks the list's views by itself; they show it before the answer.
+    const wrote: ActionResult = { changed: [], own: [...VIEWS] };
 
     return defineArea({
         schemas: actions,
@@ -388,11 +390,10 @@ export function swipesArea(ports: Ports) {
                 if (!result.ok) {
                     return {
                         rejected: result.reason,
-                        changed: [...VIEWS],
                         ...(result.same === undefined ? {} : { outcome: { same: result.same } }),
                     };
                 }
-                return { ...all, outcome: { firstMessage: result.firstMessage } };
+                return { ...wrote, outcome: { firstMessage: result.firstMessage } };
             },
             'swipes.move': async (context, { nodeId, side, target }) => {
                 const openList = openListOf(context);
@@ -413,10 +414,10 @@ export function swipesArea(ports: Ports) {
                 const currentNode =
                     openList.current === null ? null : (openList.items[openList.current]?.nodeId ?? null);
                 const result = await ports.move(context, nodeId, insertAt);
-                if (!result.ok) return { rejected: result.reason, changed: [...VIEWS] };
+                if (!result.ok) return { rejected: result.reason };
                 const order = openList.items.map((item) => item.nodeId).filter((id) => id !== nodeId);
                 order.splice('first' in insertAt ? 0 : order.indexOf(insertAt.after) + 1, 0, nodeId);
-                return { ...all, outcome: { current: currentNode === null ? null : order.indexOf(currentNode) } };
+                return { ...wrote, outcome: { current: currentNode === null ? null : order.indexOf(currentNode) } };
             },
         },
     });

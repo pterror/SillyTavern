@@ -68,3 +68,48 @@ export async function changing(change) {
         }
     }
 }
+
+/**
+ * @param {any} store a store of the binding
+ */
+function toldBeforeResolving(store) {
+    /** @type {Set<(changes: any) => void>} */
+    const watchers = new Set();
+    let told = 0;
+    /** @type {{ seq: number, resolve: () => void }[]} */
+    let waiting = [];
+    const watch = store.watch.bind(store);
+    store.watch = (/** @type {(changes: any) => void} */ watcher) => {
+        if (watchers.size === 0) {
+            watch((/** @type {any} */ changes) => {
+                for (const each of watchers) each(changes);
+                told = changes.seq;
+                waiting = waiting.filter(w => (w.seq <= told ? (w.resolve(), false) : true));
+            });
+        }
+        watchers.add(watcher);
+    };
+    const commit = store.commit;
+    store.commit = (/** @type {object[]} */ records) => commit(records).then(async (/** @type {unknown} */ out) => {
+        const seq = store.told();
+        if (watchers.size > 0 && seq > told) await new Promise(resolve => waiting.push({ seq, resolve: () => resolve(undefined) }));
+        return out;
+    });
+    return store;
+}
+
+/**
+ * The binding with each store's commit resolving only after its watchers (`watch`) were told of what it changed, so
+ * that what a caller does after a commit sees every view the commit changed marked.
+ * @param {any} binding
+ */
+export function withWatchesTold(binding) {
+    return {
+        ...binding,
+        Store: {
+            open: async (/** @type {string} */ dir) => toldBeforeResolving(await binding.Store.open(dir)),
+            openReadOnly: async (/** @type {string} */ dir) => toldBeforeResolving(await binding.Store.openReadOnly(dir)),
+            openSync: (/** @type {string} */ dir) => toldBeforeResolving(binding.Store.openSync(dir)),
+        },
+    };
+}

@@ -364,7 +364,12 @@ export function nameStylesArea(ports: Ports) {
     const fromWrite = (written: NameStyleWriteStatus, rejected: Rejection[] = [], theme = false): ActionResult => {
         if (written === 'missing') return { rejected: NOT_FOUND, changed: [NAME_STYLE_VIEW] };
         if (typeof written === 'object') return { rejected: written.rejected, changed: [NAME_STYLE_VIEW] };
-        return { changed: [NAME_STYLE_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], outcome: { rejected } };
+        // Name styles are stored: the write marks the views that read them by itself.
+        return {
+            changed: [],
+            own: [NAME_STYLE_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])],
+            outcome: { rejected },
+        };
     };
 
     async function editLayer(
@@ -713,7 +718,7 @@ export function nameStylesArea(ports: Ports) {
                 const result = await applyTo(context, payload);
                 const made = 'newShared' in payload.to && payload.to.newShared.world === null;
                 return made && !('rejected' in result)
-                    ? { ...result, changed: [...result.changed, THEME_VIEW] }
+                    ? { ...result, own: [...(result.own ?? result.changed), THEME_VIEW] }
                     : result;
             },
             'nameStyles.cropPicture': async (context, { thing, crop }) => {
@@ -737,7 +742,7 @@ export function nameStylesArea(ports: Ports) {
                 if (!context.upload) return { rejected: NO_UPLOAD, changed: [] };
                 const made = await ports.uploadFont(who(context), world, context.upload, name);
                 if (made === 'missing' || 'rejected' in made) return fromWrite(made);
-                return { changed: [NAME_STYLE_VIEW], outcome: { id: made.id } };
+                return { changed: [], own: [NAME_STYLE_VIEW], outcome: { id: made.id } };
             },
         },
     });

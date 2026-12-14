@@ -77,13 +77,13 @@ export function TopLevel(props: {
         <>
             <div class={props.rows ? 'wb-trs' : 'wb-grid wb-top'} ref={(element) => (list = element)}>
                 <For keyed={false} each={entries()}>
-                    {(cell) => (
+                    {(cell, rank) => (
                         <Show
                             when={props.rows}
                             fallback={
                                 <div
                                     class={['wb-top-cell', { 'wb-wide': cell().region.length > 0 }]}
-                                    data-rank={cell().topLevelRank}
+                                    data-rank={rank}
                                     data-entry={entryOf(cell())}
                                     data-name={nameOf(cell())}
                                 >
@@ -94,7 +94,7 @@ export function TopLevel(props: {
                             {(draw) => (
                                 <div
                                     class="wb-top-row"
-                                    data-rank={cell().topLevelRank}
+                                    data-rank={rank}
                                     data-entry={entryOf(cell())}
                                     data-name={nameOf(cell())}
                                 >

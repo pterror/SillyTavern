@@ -201,7 +201,8 @@ export function sameLayout(one: OverviewLayout, other: OverviewLayout): boolean 
     );
 }
 
-export type OverviewCell = (EntryCell | DeletedEntryPlaceholderCell) & { topLevelRank: number };
+// A top-level card; its rank is its place in the overview's pages, which the list's order carries.
+export type OverviewCell = EntryCell | DeletedEntryPlaceholderCell;
 
 // One read's worth of top-level entries: page `k` holds the ranks from `k * pageSize`.
 export type OverviewPage = { firstRank: number; entries: OverviewCell[] };
@@ -368,7 +369,7 @@ export type BacklinksSection = {
     kindName: string | null;
     count: number;
     firstRank: number;
-    entries: (EntryCell & { topLevelRank: number })[];
+    entries: EntryCell[];
     stepLanding: StepLanding | null;
 };
 

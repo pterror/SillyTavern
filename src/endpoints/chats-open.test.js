@@ -299,7 +299,7 @@ test('returns the character\'s styles again after a style edit', async () => {
     const uiUser = { handle: 'u', directories };
     const context = { user: uiUser, session: tab, chat: null, upload: null };
     const edit = await nameStyles.area.actions['nameStyles.setDeclarations'](context, { level: { thing: String(thing) }, state: 'rest', set: [{ property: 'color', value: 'teal' }], reset: [] });
-    assert.deepEqual(edit.changed, ['nameStyles.nameStyle', 'nameStyles.rendered']);
+    assert.deepEqual(edit.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
     const renderedView = await nameStyles.area.views['nameStyles.rendered'](context);
     assert.deepEqual(renderedView.nameStyles.styles[renderedView.nameStyles.things[String(thing)]].layers.rest, [{ property: 'color', value: 'teal' }]);
 

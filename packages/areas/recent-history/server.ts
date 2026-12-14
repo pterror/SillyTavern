@@ -117,7 +117,9 @@ export function recentHistoryArea(ports: Ports) {
         return { ...find, chats: await ports.find(context.user, find.kind, find.query, FOUND) };
     };
 
-    const done = (rejected: string | null) => (rejected === null ? { changed: [VIEW] } : { rejected, changed: [VIEW] });
+    // A write to the store marks the list by itself; the list shows it before the answer.
+    const wrote = { changed: [], own: [VIEW] };
+    const done = (rejected: string | null) => (rejected === null ? wrote : { rejected });
 
     const area = defineArea({
         schemas: actions,
@@ -163,7 +165,7 @@ export function recentHistoryArea(ports: Ports) {
             },
             'recentHistory.pin': async (context, { chat, nodeId, pinned }) => {
                 await ports.pin(context, chat, nodeId, pinned);
-                return { changed: [VIEW] };
+                return wrote;
             },
             'recentHistory.rename': async (context, { chat, nodeId, name }) =>
                 done(await ports.rename(context, chat, nodeId, name)),
@@ -171,7 +173,7 @@ export function recentHistoryArea(ports: Ports) {
                 done(await ports.deleteLine(context, chat, nodeId)),
             'recentHistory.takePins': async (context, { pins }) => {
                 for (const { chat, nodeId } of pins) await ports.pin(context, chat, nodeId, true);
-                return { changed: [VIEW] };
+                return wrote;
             },
             'recentHistory.find': async ({ session }, { kind, query }) => {
                 if (kind === null) {

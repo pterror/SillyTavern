@@ -119,6 +119,8 @@ impl Visited {
 /// The derived keys one publish to a store's keyspace wrote, sorted; `all` for a publish that may have changed any.
 pub struct Changed {
     store: u64,
+    /// Its number among the changes a store's watchers were told of, from 1.
+    pub(crate) seq: u64,
     keys: Vec<Vec<u8>>,
     all: bool,
 }
@@ -129,6 +131,7 @@ impl Changed {
         keys.dedup();
         Changed {
             store,
+            seq: 0,
             keys,
             all: false,
         }
@@ -137,9 +140,14 @@ impl Changed {
     pub(crate) fn all(store: u64) -> Changed {
         Changed {
             store,
+            seq: 0,
             keys: Vec::new(),
             all: true,
         }
+    }
+
+    pub fn seq(&self) -> u64 {
+        self.seq
     }
 
     pub fn len(&self) -> usize {

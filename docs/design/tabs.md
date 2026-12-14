@@ -93,7 +93,10 @@ How it is built (`packages/server-ui`, `packages/page/src/client.ts`, the wire f
   raced the stream) reports what it holds again. An entity no shown view reaches is dropped on both sides.
 - An action's answer carries no views: it names the push after which the window shows what the action did (its own
   views are pushed first), and the client resolves once it has applied that push. The other views it changed follow
-  on the stream; the user's other windows are pushed the same way.
+  on the stream; the user's other windows are pushed the same way. An action's `changed` names only the views whose
+  state outside the store it changed; its `own` names the views that show what it did, however they were marked. A
+  commit resolves only once the store's watchers were told of it, so the views it changed are marked before the
+  action answers.
 - A view read in parts sends each part's difference; a `patch()` part is merged into what the window holds. A part of
   a read older than one already shown is dropped.
 - Read sets are the derived keys a read depended on (`engine/src/store/visits.rs`): a point get its key, found or not;
@@ -109,8 +112,10 @@ How it is built (`packages/server-ui`, `packages/page/src/client.ts`, the wire f
   it: it reads it again (a swipe list's counts and matches read its rows).
 - An entity's key carries what its fields depend on besides the thing it is (`contextKey`): a swipe row is keyed by the
   list's target and the tab's chat (its place, card, the open chat's openings and its macros' scope follow from them),
-  a worldbuilding card by its occurrence among the cells of one read (world, grouping, layout with its text length,
-  filter, and whether the shown view's rows show tokens). So lists of them go as keyed edits.
+  a worldbuilding card by its occurrence (its path of entry ids through the grouping, not a place in the list) among the
+  cells of one read (world, grouping, sort, layout with its text length, filter, the board cell's axis items, and
+  whether the shown view's rows show tokens). A key names content, never a place: a cell carries no rank, the order of
+  a list's ids is its place, so inserting or moving an entry sends a keyed edit and nothing for the cells it shifts.
 - Not built yet: a range as a view parameter. Recent history's range (pages read, groups expanded) is its session's
   area state, set by actions; `chat.line` is the first view that needs a range anchored at a message.
 

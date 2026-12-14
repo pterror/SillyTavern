@@ -426,7 +426,8 @@ test('applies greeting operations to the card they name', async () => {
             text: 'B2',
         }),
     ).toEqual({
-        changed: ['swipes.list', 'swipes.counts', 'swipes.matches'],
+        changed: [],
+        own: ['swipes.list', 'swipes.counts', 'swipes.matches'],
         outcome: { firstMessage: null },
     });
     await w.act('swipes.greeting', {
@@ -500,14 +501,13 @@ test("rejects greeting operations on a message's swipes", async () => {
     expect(w.state.ops).toEqual([]);
 });
 
-test('explains a rejected operation and refetches the views', async () => {
+test('explains a rejected operation', async () => {
     const w = greetingsWorld(['A']);
     await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
     await w.list();
     w.state.reject = 'expected_hash does not match';
     expect(await w.act('swipes.greeting', { op: 'delete', avatar: 'cara.png', id: 0, hash: 1 })).toEqual({
         rejected: 'expected_hash does not match',
-        changed: ['swipes.list', 'swipes.counts', 'swipes.matches'],
     });
 });
 

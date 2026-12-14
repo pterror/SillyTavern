@@ -6,7 +6,7 @@ import { DIST_DIR, sourceKey } from './source-hash.js';
 import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
 import { instantiateWasmBinding } from './wasm.js';
 import { withSnapshotReads } from './reads.js';
-import { withConflicts } from './changes.js';
+import { withConflicts, withWatchesTold } from './changes.js';
 
 export class EngineLoadError extends Error {}
 
@@ -14,7 +14,7 @@ export class EngineLoadError extends Error {}
  * @param {any} binding
  */
 function storeBinding(binding) {
-    return withConflicts(withSnapshotReads(binding));
+    return withWatchesTold(withConflicts(withSnapshotReads(binding)));
 }
 
 /** @type {{ kind: 'native'|'wasm', file: string, binding: any }|null} */

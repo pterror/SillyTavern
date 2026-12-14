@@ -52,7 +52,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const toldOf = async (/** @type {object[]} */ records) => {
             const before = told.length;
             await store.commit(records);
-            while (told.length === before) await new Promise(resolve => setImmediate(resolve));
+            assert.ok(told.length > before, 'a commit resolves once its watchers were told of it');
             return told.slice(before);
         };
         assert.ok((await toldOf([fav(2n, true)])).every(changes => !r.visited().meets(changes)), 'another entity');

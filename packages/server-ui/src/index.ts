@@ -21,9 +21,10 @@ export type Upload = { path: string; name: string; type: string; size: number };
 
 export type ActionContext = ViewContext & { upload: Upload | null };
 
-// `changed`: the views whose state outside the store the action changed (what the store holds marks the views that read
-// it by itself). `own`: the views of `changed` and `opensViews` that show what the action did, pushed before the
-// answer; the rest follow it. Without it every view is the action's own.
+// `changed`: the views whose state outside the store the action changed; a view whose last read the action's writes to
+// the store changed is marked by them (`storeChanged`, told before a write resolves). `own`: the views that show what
+// the action did, however they were marked, pushed before the answer; the rest follow it. Without it the views of
+// `changed` and `opensViews` are its own.
 export type ActionResult =
     | { changed: string[]; opensViews?: string[]; own?: string[]; outcome?: unknown }
     | { rejected: string; changed?: string[]; own?: string[]; outcome?: unknown };
@@ -559,10 +560,6 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
             }
             const changed = [...new Set([...(result.changed ?? []), ...opensViews])];
             const own = result.own ?? changed;
-            for (const key of own) {
-                if (!changed.includes(key))
-                    throw new Error(`The action ${type} calls ${key} its own but didn't change it`);
-            }
             markEverywhere(user, changed, window);
             const at = await answerAt(
                 window,

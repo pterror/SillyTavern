@@ -1778,6 +1778,12 @@ impl Store {
         }
     }
 
+    /// How many changes the watchers have been told of; a write that has resolved is among them.
+    #[napi]
+    pub fn told(&self) -> f64 {
+        self.store.told() as f64
+    }
+
     /// Calls `watcher` after each publish of derived entries (a commit, a job's step, a cleaning), with what it
     /// changed. It doesn't keep the process alive.
     #[napi(ts_args_type = "watcher: (changes: Changes) => void")]
@@ -1818,6 +1824,12 @@ pub struct Changes(Arc<Changed>);
 
 #[napi]
 impl Changes {
+    /// Its number among the changes the store's watchers were told of.
+    #[napi(getter)]
+    pub fn seq(&self) -> f64 {
+        self.0.seq() as f64
+    }
+
     /// How many derived keys it wrote.
     #[napi(getter)]
     pub fn keys(&self) -> u32 {

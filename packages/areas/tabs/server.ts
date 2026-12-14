@@ -157,7 +157,8 @@ export function tabsArea(ports: Ports) {
             const rejected = await run(window);
             if (rejected !== null) return { rejected, changed: [VIEW] };
             await write(user, home, window);
-            return { changed: [VIEW] };
+            // The window is stored: the write marks the list by itself.
+            return { changed: [], own: [VIEW] };
         });
 
     const close = async (user: User, window: Stored, id: string) => {
