@@ -50,6 +50,8 @@ export const DEAD_PATHS = Object.freeze([
     'power_user.movingUI', 'power_user.movingUIState', 'power_user.movingUIPreset', 'power_user.bogus_folders',
     'power_user.persona_show_notifications', 'power_user.persona_sort_order', 'power_user.persona_allow_multi_connections',
     'power_user.persona_auto_lock', 'power_user.model_templates_mappings', 'extension_settings.connectionManager',
+    'power_user.instruct_derived', 'power_user.context_derived', 'power_user.instruct.activation_regex',
+    'power_user.instruct.bind_to_context',
 ]);
 
 export const DERIVED_PATHS = Object.freeze([

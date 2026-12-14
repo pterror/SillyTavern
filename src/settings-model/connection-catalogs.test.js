@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
 import {
-    apiOfConnectionType, connectionTypeOfApi, profileToUpstream, profilesFromUpstream,
-    proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream,
+    apiOfConnectionType, connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream,
 } from './connection-catalogs.js';
 
 const json = value => JSON.parse(JSON.stringify(value));
@@ -21,6 +20,7 @@ test('selects connection types by upstream /api names', () => {
     assert.equal(apiOfConnectionType('openai:openai'), 'openai');
     assert.equal(apiOfConnectionType('openai:makersuite'), 'google');
 });
+
 
 test('stores proxies by name with the selected one as a ref', () => {
     const proxies = [{ name: 'None', url: '', password: '' }, { name: 'Mine', url: 'http://p', password: 'pw' }];
@@ -49,31 +49,4 @@ test('keys server history by label and URL', () => {
     assert.equal(drafts[2].key, 'kobold http://127.0.0.1:5001 #2');
     assert.equal(warnings.length, 1);
     assert.deepEqual(serverHistoryToUpstream(json(drafts)), servers);
-});
-
-test('round-trips a connection profile', () => {
-    const profiles = [
-        { id: 'p1', mode: 'tc', name: 'Local', api: 'llamacpp', preset: 'Universal-Light', instruct: 'ChatML', context: 'ChatML', 'instruct-state': 'true', 'api-url': 'http://127.0.0.1:8080', exclude: ['tokenizer'] },
-        { id: 'p2', mode: 'cc', name: 'Claude', api: 'claude', preset: 'Default', model: 'claude-x', 'reasoning-template': 'Blank', proxy: 'None', exclude: [] },
-        { id: 'p3', mode: 'tc', name: 'Alias', api: 'kcpp' },
-        { id: 'p4', mode: 'cc', name: 'None yet', api: 'deepseek' },
-        { id: 'p1', mode: 'cc', name: 'Copy' },
-    ];
-    const connections = { 'textgenerationwebui:llamacpp': 'c-llama', 'textgenerationwebui:koboldcpp': 'c-kcpp', 'openai:claude': 'c-claude' };
-    const { profiles: drafts, selected, warnings } = profilesFromUpstream({ profiles: structuredClone(profiles), selectedProfile: 'p2' }, type => connections[type]);
-    assert.equal(selected, 'p2');
-    assert.deepEqual(drafts.map(p => p.key), ['p1', 'p2', 'p3', 'p4', 'p1 #2']);
-    assert.equal(warnings.length, 1);
-    assert.deepEqual(drafts[0].values, {
-        mode: 'tc', name: 'Local', connection: 'c-llama', preset: 'textgenerationwebui:Universal-Light',
-        instruct: 'instruct:ChatML', context: 'context:ChatML', 'instruct-state': 'true', 'api-url': 'http://127.0.0.1:8080',
-    });
-    assert.deepEqual(drafts[0].lists, { 0: ['tokenizer'] });
-    assert.equal(drafts[1].values['reasoning-template'], 'reasoning:Blank');
-    assert.equal(drafts[2].values.api, 'kcpp');
-    assert.equal(drafts[3].values.api, 'deepseek');
-
-    const byKey = { 'c-llama': 'textgenerationwebui:llamacpp', 'c-kcpp': 'textgenerationwebui:koboldcpp', 'c-claude': 'openai:claude' };
-    const connection = key => byKey[key] ? { type: TYPE.connection, key, values: { type: byKey[key] } } : undefined;
-    assert.deepEqual(json(drafts).map(p => profileToUpstream(p, connection)), profiles);
 });

@@ -10,9 +10,7 @@ import {
 } from '../script.js';
 import { max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
-import { deriveTemplatesFromChatTemplate } from './chat-templates.js';
 import { t } from './i18n.js';
-import { autoSelectInstructPreset, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 
 import { power_user, registerDebugFunction } from './power-user.js';
@@ -456,20 +454,13 @@ async function getStatusTextgen() {
             setOnlineStatus('no_connection');
         }
 
-        power_user.chat_template_hash = '';
-
-        // Determine instruct mode preset
-        const autoSelected = await autoSelectInstructPreset(online_status);
-
         const supportsTokenization = response.headers.get('x-supports-tokenization') === 'true';
         supportsTokenization ? sessionStorage.setItem(TOKENIZER_SUPPORTED_KEY, 'true') : sessionStorage.removeItem(TOKENIZER_SUPPORTED_KEY);
 
-        const wantsInstructDerivation = !autoSelected && (power_user.instruct.enabled && power_user.instruct_derived);
-        const wantsContextDerivation = !autoSelected && power_user.context_derived;
         const wantsContextSize = power_user.context_size_derived;
         const supportsChatTemplate = [textgen_types.KOBOLDCPP, textgen_types.LLAMACPP].includes(textgenerationwebui_settings.type);
 
-        if (supportsChatTemplate && (wantsInstructDerivation || wantsContextDerivation || wantsContextSize)) {
+        if (supportsChatTemplate && wantsContextSize) {
             const model = textgenerationwebui_settings.type === textgen_types.LLAMACPP
                 ? textgenerationwebui_settings.llamacpp_model
                 : undefined;
@@ -487,10 +478,7 @@ async function getStatusTextgen() {
             if (response.ok) {
                 const data = await response.json();
                 if (data) {
-                    const { chat_template, chat_template_hash } = data;
-                    power_user.chat_template_hash = chat_template_hash;
-
-                    if (wantsContextSize && 'default_generation_settings' in data) {
+                    if ('default_generation_settings' in data) {
                         const backend_max_context = data.default_generation_settings.n_ctx;
                         if (backend_max_context && typeof backend_max_context === 'number') {
                             const old_value = max_context;
@@ -502,17 +490,6 @@ async function getStatusTextgen() {
                                 toastr.info(`${old_value} ⇒ ${max_context}`, 'Context Size Changed');
                             }
                         }
-                    }
-                    console.log(`We have chat template ${chat_template.split('\n')[0]}...`);
-                    const savedTemplate = power_user.model_templates_mappings[chat_template_hash];
-                    const derivedTemplate = await deriveTemplatesFromChatTemplate(chat_template, chat_template_hash);
-                    const { context, instruct } = savedTemplate ?? derivedTemplate;
-
-                    if (wantsContextDerivation && context) {
-                        await selectContextPreset(context, { isAuto: true });
-                    }
-                    if (wantsInstructDerivation && power_user.instruct.enabled && instruct) {
-                        await selectInstructPreset(instruct, { isAuto: true });
                     }
                 }
             }

@@ -7,7 +7,6 @@ import { amount_gen, max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
 import { SECRET_KEYS, writeSecret } from './secrets.js';
 import { isMobile } from './RossAscends-mods.js';
-import { autoSelectInstructPreset } from './instruct-mode.js';
 import { t } from './i18n.js';
 
 let models = [];
@@ -255,7 +254,6 @@ export function initHorde() {
         horde_settings.models = Array.isArray(modelValue) ? modelValue : [];
         console.log('Updated Horde models', horde_settings.models);
 
-        await autoSelectInstructPreset(horde_settings.models.join(' '));
         if (horde_settings.models.length) {
             adjustHordeGenerationParams(max_context, amount_gen);
         } else {

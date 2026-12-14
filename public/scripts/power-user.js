@@ -8,7 +8,6 @@ import {
     getFirstDisplayedMessageId,
     setAnimationDuration,
     ANIMATION_DURATION_DEFAULT,
-    online_status,
     extension_prompt_types,
     extension_prompt_roles,
 } from '../script.js';
@@ -23,7 +22,6 @@ import { groups } from './group-store.js';
 import {
     loadInstructMode,
     names_behavior_types,
-    updateBindModelTemplatesState,
 } from './instruct-mode.js';
 
 import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
@@ -40,7 +38,6 @@ import { fuzzySearchCategories } from './filters.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { loadReasoningTemplates } from './reasoning.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
-import { bindModelTemplates } from './chat-templates.js';
 import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
@@ -241,8 +238,6 @@ export const power_user = {
         wrap: true,
         macro: true,
         names_behavior: names_behavior_types.FORCE,
-        activation_regex: '',
-        bind_to_context: false,
         user_alignment_message: '',
         system_same_as_user: false,
         /** @deprecated Use output_suffix instead */
@@ -262,13 +257,7 @@ export const power_user = {
         story_string_depth: 1,
     },
 
-    instruct_derived: false,
-    context_derived: false,
     context_size_derived: false,
-    /** User-defined model identifier / chat template hash to instruct/context template mappings */
-    model_templates_mappings: {},
-    /** The chat template hash of the currently loaded model, if any; used when deriving mappings */
-    chat_template_hash: '',
 
     sysprompt: {
         enabled: true,
@@ -843,14 +832,6 @@ export async function loadPowerUserSettings(settings, data) {
         delete power_user.import_card_tags;
     }
 
-    if (power_user?.instruct?.derived === true) {
-        power_user.instruct_derived = true;
-        delete power_user.instruct.derived;
-    }
-
-    // Reset the saved chat template hash
-    power_user.chat_template_hash = '';
-
     $('#single_line').prop('checked', power_user.single_line);
     $('#trim_spaces').prop('checked', power_user.trim_spaces);
     showAutoSwipe();
@@ -860,8 +841,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#encode_tags').prop('checked', power_user.encode_tags);
     $('#example_messages_behavior').val(getExampleMessagesBehavior());
     $(`#example_messages_behavior option[value="${getExampleMessagesBehavior()}"]`).prop('selected', true);
-    $('#instruct_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct_derived);
-    $('#context_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.context_derived);
     $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
 
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
@@ -1799,26 +1778,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.single_line');
     });
 
-    $('#context_derived').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.context_derived = value;
-        saveSettingsDebounced('power_user.context_derived');
-    });
-
-    $('#context_derived').on('change', function () {
-        $('#context_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.context_derived);
-    });
-
-    $('#instruct_derived').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.instruct_derived = value;
-        saveSettingsDebounced('power_user.instruct_derived');
-    });
-
-    $('#instruct_derived').on('change', function () {
-        $('#instruct_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct_derived);
-    });
-
     $('#context_size_derived').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.context_size_derived = value;
@@ -1833,14 +1792,6 @@ jQuery(() => {
         const value = Number($(this).val());
         $('#context_story_string_inject_settings').toggle(value === extension_prompt_types.IN_CHAT);
     });
-
-    $('#bind_model_templates').on('input', function () {
-        if (bindModelTemplates(power_user, online_status)) {
-            saveSettingsDebounced('power_user.model_templates_mappings');
-        }
-    });
-
-    $('#bind_model_templates').on('change', updateBindModelTemplatesState);
 
     $('#always-force-name2-checkbox').on('change', function () {
         power_user.always_force_name2 = !!$(this).prop('checked');

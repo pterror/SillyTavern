@@ -1,12 +1,8 @@
 'use strict';
 
-import { online_status, saveSettingsDebounced } from '../script.js';
-import {
-    power_user,
-    context_presets,
-} from './power-user.js';
-import { getPresetManager } from './preset-manager.js';
-import { regexFromString, resetScrollHeight } from './utils.js';
+import { saveSettingsDebounced } from '../script.js';
+import { power_user } from './power-user.js';
+import { resetScrollHeight } from './utils.js';
 
 /**
  * @type {InstructSettings[]} Instruct mode presets.
@@ -31,7 +27,6 @@ export async function applyInstructTemplate(name, current) {
     }
     $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
     $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
-    $('#instruct_bind_to_context').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.bind_to_context);
     updateSystemSequenceControls(power_user.instruct.system_same_as_user);
 }
 
@@ -64,8 +59,6 @@ export async function loadInstructMode(data) {
 
     $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
     $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
-    $('#instruct_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct_derived);
-    $('#instruct_bind_to_context').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.bind_to_context);
 
     controls.forEach(control => {
         const $element = $(`#${control.id}`);
@@ -108,178 +101,14 @@ export async function loadInstructMode(data) {
     });
 }
 
-/**
- * Updates the bind model template state based on the current model, instruct and context preset.
- */
-export function updateBindModelTemplatesState() {
-    const bindModelTemplates = power_user.model_templates_mappings[online_status] ?? power_user.model_templates_mappings[power_user.chat_template_hash];
-    const bindingsMatch = (bindModelTemplates && power_user.context.preset === bindModelTemplates.context && (!power_user.instruct.enabled || power_user.instruct.preset === bindModelTemplates.instruct)) ?? false;
-    const currentState = $('#bind_model_templates').prop('checked');
-    if (bindingsMatch === currentState) {
-        // No change needed
-        return;
-    }
-    $('#bind_model_templates').prop('checked', bindingsMatch);
-}
-
-/**
- * Select context template if not already selected.
- * @param {string} preset Preset name.
- * @param {object} [options={}] Optional arguments.
- * @param {boolean} [options.quiet=false] Suppress toast messages.
- * @param {boolean} [options.isAuto=false] Is auto-select.
- */
-export async function selectContextPreset(preset, { quiet = false, isAuto = false } = {}) {
-    const presetExists = context_presets.some(x => x.name === preset);
-    if (!presetExists) {
-        console.warn(`Context template "${preset}" not found`);
-        return;
-    }
-
-    const changed = preset !== power_user.context.preset;
-
-    // If context template is not already selected, select it
-    if (changed) {
-        await getPresetManager('context').selectPreset(preset);
-        !quiet && toastr.info(`Context Template: "${preset}" ${isAuto ? 'auto-' : ''}selected`);
-    }
-
-    updateBindModelTemplatesState();
-}
-
-/**
- * Select instruct preset if not already selected.
- * @param {string} preset Preset name.
- * @param {object} [options={}] Optional arguments.
- * @param {boolean} [options.quiet=false] Suppress toast messages.
- * @param {boolean} [options.isAuto=false] Is auto-select.
- */
-export async function selectInstructPreset(preset, { quiet = false, isAuto = false } = {}) {
-    const presetExists = instruct_presets.some(x => x.name === preset);
-    if (!presetExists) {
-        console.warn(`Instruct template "${preset}" not found`);
-        return;
-    }
-
-    const presetChanged = preset !== power_user.instruct.preset;
-    const enabledChanged = !power_user.instruct.enabled;
-
-    // If instruct preset is not already selected, select it
-    if (presetChanged) {
-        await getPresetManager('instruct').selectPreset(preset);
-        !quiet && toastr.info(`Instruct Template: "${preset}" ${isAuto ? 'auto-' : ''}selected`);
-    }
-
-    if (!presetChanged && enabledChanged) await getPresetManager('instruct').selectPreset(preset);
-    if (enabledChanged) !quiet && toastr.info('Instruct Mode enabled');
-
-    updateBindModelTemplatesState();
-}
-
-/**
- * Automatically select instruct preset based on model id.
- * Otherwise, if default instruct preset is set, selects it.
- * @param {string} modelId Model name reported by the API.
- * @returns {Promise<boolean>} True if instruct preset was activated by model id, false otherwise.
- */
-export async function autoSelectInstructPreset(modelId) {
-    const modelTemplatesMap = power_user.model_templates_mappings[modelId];
-
-    if (modelTemplatesMap) {
-        const { instruct, context } = modelTemplatesMap;
-        if (instruct) {
-            await selectInstructPreset(instruct, { isAuto: true });
-        }
-        if (context) {
-            await selectContextPreset(context, { isAuto: true });
-        }
-        return true;
-    } else {
-        updateBindModelTemplatesState();
-    }
-
-    // If instruct mode is disabled, don't do anything
-    if (!power_user.instruct.enabled) {
-        return false;
-    }
-
-    // Select matching instruct preset
-    let foundMatch = false;
-
-    for (const preset of instruct_presets) {
-        // If activation regex is set, check if it matches the model id
-        if (preset.activation_regex) {
-            try {
-                const regex = regexFromString(preset.activation_regex);
-
-                // Stop on first match so it won't cycle back and forth between presets if multiple regexes match
-                if (regex instanceof RegExp && regex.test(modelId)) {
-                    await selectInstructPreset(preset.name, { isAuto: true });
-                    foundMatch = true;
-                    break;
-                }
-            } catch {
-                // If regex is invalid, ignore it
-                console.warn(`Invalid instruct activation regex in preset "${preset.name}"`);
-            }
-        }
-    }
-
-    // If no match was found, auto-select instruct preset
-    if (!foundMatch && power_user.instruct.bind_to_context) {
-        for (const instruct_preset of instruct_presets) {
-            // If instruct preset matches the context template
-            if (instruct_preset.name === power_user.context.preset) {
-                await selectInstructPreset(instruct_preset.name, { isAuto: true });
-                foundMatch = true;
-                break;
-            }
-        }
-    }
-
-    return foundMatch;
-}
-
-/**
- * Select context template matching instruct preset.
- * @param {string} name Preset name.
- */
-async function selectMatchingContextTemplate(name) {
-    for (const context_preset of context_presets) {
-        // If context template matches the instruct preset
-        if (context_preset.name === name) {
-            await selectContextPreset(context_preset.name, { isAuto: true });
-            break;
-        }
-    }
-}
-
 jQuery(() => {
     $('#instruct_system_same_as_user').on('input', function () {
         updateSystemSequenceControls($(this).prop('checked'));
     });
 
-    $('#instruct_enabled').on('change', async function () {
-        //color toggle for the main switch
+    $('#instruct_enabled').on('change', function () {
         $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
         $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
-
-        if (!power_user.instruct.bind_to_context) {
-            return;
-        }
-
-        // When instruct mode gets enabled, select context template matching selected instruct preset
-        if (power_user.instruct.enabled) {
-            await selectMatchingContextTemplate(power_user.instruct.preset);
-        }
-    });
-
-    $('#instruct_derived').on('change', function () {
-        $('#instruct_derived').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct_derived);
-    });
-
-    $('#instruct_bind_to_context').on('change', function () {
-        $('#instruct_bind_to_context').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.bind_to_context);
     });
 
     if (!CSS.supports('field-sizing', 'content')) {

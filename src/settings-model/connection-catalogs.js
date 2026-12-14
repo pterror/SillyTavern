@@ -3,7 +3,6 @@ import { buildConnectApiMap } from '../../public/scripts/connect-api-map.js';
 import { chat_completion_sources } from '../../public/scripts/chat-completion-defaults.js';
 import { textgen_types } from '../../public/scripts/textgen-connection-defaults.js';
 import { draft, without } from './entity-draft.js';
-import { templateKey } from './templates.js';
 
 const API_NAMES = Object.entries(buildConnectApiMap(textgen_types, chat_completion_sources));
 
@@ -106,71 +105,4 @@ export function serverHistoryToUpstream(servers) {
         const at = server.key.lastIndexOf(' ');
         return { label: server.key.slice(0, at), url: server.key.slice(at + 1), ...server.values };
     });
-}
-
-const PROFILE_TEMPLATES = Object.freeze({ instruct: 'instruct', context: 'context', sysprompt: 'sysprompt', 'reasoning-template': 'reasoning' });
-
-const PROFILE_PRESET_FAMILY = Object.freeze({ cc: 'openai', tc: 'textgenerationwebui' });
-
-/**
- * @param {Record<string, any>} profile
- * @param {(type: string) => string | undefined} connectionOf
- * @param {Set<string>} seen
- * @param {string[]} warnings
- * @returns {EntityDraft}
- */
-export function profileFromUpstream(profile, connectionOf, seen, warnings) {
-    const key = uniqueKey(String(profile.id ?? ''), seen, 'connection profile', warnings);
-    /** @type {Record<string, unknown>} */
-    const values = without(profile, ['id', 'exclude']);
-    if (key !== profile.id) values.id = profile.id;
-    const family = PROFILE_PRESET_FAMILY[profile.mode];
-    if (typeof profile.preset === 'string' && family) values.preset = `${family}:${profile.preset}`;
-    for (const [field, kind] of Object.entries(PROFILE_TEMPLATES)) {
-        if (typeof profile[field] === 'string') values[field] = templateKey(kind, profile[field]);
-    }
-    if (typeof profile.api === 'string') {
-        const type = connectionTypeOfApi(profile.api);
-        const connection = type ? connectionOf(type) : undefined;
-        if (connection && apiOfConnectionType(type) === profile.api) {
-            delete values.api;
-            values.connection = connection;
-        }
-    }
-    return draft(TYPE.connectionProfile, key, values, Array.isArray(profile.exclude) ? { 0: [...profile.exclude] } : undefined);
-}
-
-/**
- * @param {EntityDraft} profile
- * @param {(key: string) => EntityDraft | undefined} connection
- * @returns {Record<string, unknown>}
- */
-export function profileToUpstream(profile, connection) {
-    /** @type {Record<string, any>} */
-    const out = { id: profile.key, ...without(profile.values, ['connection']) };
-    if (typeof profile.values.connection === 'string') {
-        const type = connection(profile.values.connection)?.values.type;
-        if (typeof type === 'string') out.api = apiOfConnectionType(type);
-    }
-    const family = PROFILE_PRESET_FAMILY[out.mode];
-    if (typeof out.preset === 'string' && family) out.preset = out.preset.slice(family.length + 1);
-    for (const [field, kind] of Object.entries(PROFILE_TEMPLATES)) {
-        if (typeof out[field] === 'string') out[field] = out[field].slice(kind.length + 1);
-    }
-    if (profile.lists?.[0]) out.exclude = [...profile.lists[0]];
-    return out;
-}
-
-/**
- * @param {{ profiles?: Record<string, any>[], selectedProfile?: string | null }} connectionManager
- * @param {(type: string) => string | undefined} connectionOf
- * @returns {{ profiles: EntityDraft[], selected: string | null | undefined, warnings: string[] }}
- */
-export function profilesFromUpstream(connectionManager, connectionOf) {
-    /** @type {string[]} */
-    const warnings = [];
-    const seen = new Set();
-    const profiles = (Array.isArray(connectionManager?.profiles) ? connectionManager.profiles : [])
-        .map(profile => profileFromUpstream(profile ?? {}, connectionOf, seen, warnings));
-    return { profiles, selected: connectionManager?.selectedProfile, warnings };
 }

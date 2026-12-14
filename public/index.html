@@ -2782,12 +2782,6 @@
                                 <div>
                                     <span data-i18n="Context Template">Context Template</span>
                                 </div>
-                                <div class="flex-container">
-                                    <label for="context_derived" class="checkbox_label flex1" title="Derive from Model Metadata, if possible." data-i18n="[title]context_derived">
-                                        <input id="context_derived" type="checkbox" style="display:none;" />
-                                        <small><i class="fa-solid fa-bolt menu_button margin0"></i></small>
-                                    </label>
-                                </div>
                             </h4>
                             <div id="context_template_presets"></div>
                             <div>
@@ -2889,14 +2883,6 @@
                                 <span data-i18n="Instruct Template">Instruct Template</span>
                             </div>
                             <div class="flex-container">
-                                <label for="instruct_derived" class="checkbox_label flex1" title="Derive from Model Metadata, if possible." data-i18n="[title]instruct_derived">
-                                    <input id="instruct_derived" type="checkbox" style="display:none;" />
-                                    <small><i class="fa-solid fa-bolt menu_button margin0"></i></small>
-                                </label>
-                                <label for="instruct_bind_to_context" class="checkbox_label flex1" title="Bind to Context&#10;If enabled, Context templates will be automatically selected based on selected Instruct template name or by preference." data-i18n="[title]instruct_bind_to_context">
-                                    <input id="instruct_bind_to_context" type="checkbox" style="display:none;" />
-                                    <small><i class="fa-solid fa-link menu_button margin0"></i></small>
-                                </label>
                                 <label id="instruct_enabled_label" for="instruct_enabled" class="checkbox_label flex1" title="Enable Instruct Mode" data-i18n="[title]instruct_enabled">
                                     <input id="instruct_enabled" type="checkbox" style="display:none;" />
                                     <small><i class="fa-solid fa-power-off menu_button togglable margin0"></i></small>
@@ -2907,15 +2893,6 @@
 
 
                             <div id="instruct_template_presets"></div>
-                            <label>
-                                <small>
-                                    <span data-i18n="Activation Regex">Activation Regex</span>
-                                    <span class="fa-solid fa-circle-question" data-i18n="[title]instruct_template_activation_regex_desc" title="When connecting to an API or choosing a model, automatically activate this Instruct Template if the model name matches the provided regular expression."></span>
-                                </small>
-                            </label>
-                            <div>
-                                <input type="text" id="instruct_activation_regex" class="text_pole textarea_compact" placeholder="e.g. /llama(-)?[3|3.1]/i">
-                            </div>
                             <div>
                                 <label for="instruct_wrap" class="checkbox_label">
                                     <input id="instruct_wrap" type="checkbox" />
@@ -3330,13 +3307,6 @@
                         </div>
                         <div>
                             <h4 class="standoutHeader" data-i18n="Miscellaneous">Miscellaneous</h4>
-                            <div name="bindModelPresetBlock" data-cc-null>
-                                <label for="bind_model_templates" class="checkbox_label">
-                                    <input id="bind_model_templates" type="checkbox" />
-                                    <small data-i18n="Bind Model to Templates">Bind Model to Templates</small>
-                                    <span class="fa-solid fa-circle-question" data-i18n="[title]bind_model_templates_desc" title="When connecting to an API or choosing a model, automatically activate the current Instruct and Context templates if the model name or its chat template matches the currently loaded model."></span>
-                                </label>
-                            </div>
                             <div>
                                 <small>
                                     <span data-i18n="Non-markdown strings">

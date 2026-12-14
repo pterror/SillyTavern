@@ -2,7 +2,6 @@ import { getAtPath, setAtPath } from './hash-utils.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 
 import {
-    getCurrentCharacter,
     koboldai_setting_names,
     koboldai_settings,
     nai_settings,
@@ -15,10 +14,8 @@ import {
 } from '../script.js';
 import { amount_gen, main_api, max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
-import { eventSource, event_types } from './events.js';
-import { groupsStore, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
-import { applyInstructTemplate, instruct_presets, updateBindModelTemplatesState } from './instruct-mode.js';
+import { applyInstructTemplate, instruct_presets } from './instruct-mode.js';
 import { kai_settings, applyKoboldPreset } from './kai-settings.js';
 import { convertNovelPreset, applyNovelPreset } from './nai-settings.js';
 import { applyChatCompletionPreset, oai_settings, openai_setting_names, openai_settings } from './chat-completion-settings.js';
@@ -37,38 +34,6 @@ import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LEN
 import { download, ensurePlainObject, parseJsonFile } from './utils.js';
 
 const presetManagers = {};
-
-/**
- * Automatically select a preset for current API based on character or group name.
- */
-async function autoSelectPreset() {
-    const presetManager = getPresetManager();
-
-    if (!presetManager) {
-        console.debug(`Preset Manager not found for API: ${main_api}`);
-        return;
-    }
-
-    const name = selected_group ? groupsStore.get(selected_group)?.name : getCurrentCharacter()?.name;
-
-    if (!name) {
-        console.debug(`Preset candidate not found for API: ${main_api}`);
-        return;
-    }
-
-    const preset = presetManager.findPreset(name);
-    const selectedPreset = presetManager.getSelectedPreset();
-
-    if (preset === selectedPreset) {
-        console.debug(`Preset already selected for API: ${main_api}, name: ${name}`);
-        return;
-    }
-
-    if (preset !== undefined && preset !== null) {
-        console.log(`Preset found for API: ${main_api}, name: ${name}`);
-        await presetManager.selectPreset(preset);
-    }
-}
 
 /**
  * Gets a preset manager by API id.
@@ -757,7 +722,6 @@ function showNotImported(warnings) {
 }
 
 export async function initPresetManager() {
-    eventSource.on(event_types.CHAT_CHANGED, autoSelectPreset);
     registerPresetManagers();
 
     $('#af_master_import').on('click', () => {
@@ -853,7 +817,6 @@ export function presetUi() {
                     taken.push(`${config.object}.${config.selection}`);
                 }
             }
-            updateBindModelTemplatesState();
             settingsHashesStored(view.settingsHashes, ['power_user.preset_order', 'oai_settings.bind_preset_to_connection']);
             settingsTaken(taken);
             first = false;

@@ -8,7 +8,6 @@ import {
 } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { t } from './i18n.js';
-import { autoSelectInstructPreset } from './instruct-mode.js';
 
 import { getSortableDelay, versionCompare } from './utils.js';
 import { main_api } from './generation-params.js';
@@ -310,7 +309,6 @@ async function getStatusKobold() {
             throw new Error(`Missing mandatory Kobold version in data: ${JSON.stringify(data)}`);
         }
 
-        await autoSelectInstructPreset(online_status);
         setKoboldFlags(data.koboldUnitedVersion, data.koboldCppVersion);
 
         if (online_status === 'no_connection' && data.response) {

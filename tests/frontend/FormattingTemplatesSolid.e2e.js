@@ -22,63 +22,6 @@ test.beforeEach(async ({ page }) => {
     await expect(page.locator('#context_presets, #instruct_presets, select[data-preset-manager-for=context], select[data-preset-manager-for=instruct]')).toHaveCount(0);
 });
 
-test('syncs a linked pair selection to another tab without cascading actions', async ({ page, context }) => {
-    const name = 'Paired';
-    await page.evaluate(async name => {
-        const { getPresetManager } = await import('/scripts/preset-manager.js');
-        for (const suffix of ['', '-other']) {
-            await getPresetManager('context').savePreset(name + suffix, {
-                name: name + suffix, story_string: `Story ${suffix}`, story_string_position: 1,
-                always_force_name2: false, single_line: true,
-            }, { skipUpdate: true });
-            await getPresetManager('instruct').savePreset(name + suffix, {
-                name: name + suffix, input_sequence: `User ${suffix}`, output_sequence: 'Assistant',
-                separator_sequence: 'Legacy suffix', system_same_as_user: !suffix, enabled: false, bind_to_context: false,
-            }, { skipUpdate: true });
-        }
-        $('#instruct_enabled').prop('checked', false).trigger('input');
-        $('#instruct_bind_to_context').prop('checked', true).trigger('input').trigger('change');
-    }, name);
-    await expect.poll(async () => (await stored(page)).power_user.instruct.bind_to_context).toBe(true);
-    const other = await context.newPage();
-    await testSetup.awaitST({ page: other });
-    const selections = [];
-    page.on('request', request => {
-        if (request.url().endsWith('/api/ui/action') && request.postDataJSON()?.type === 'presets.select') selections.push(request.postDataJSON().payload);
-    });
-    await page.locator('#context_template_control').click();
-    await page.locator('#context_template_control').pressSequentially(name);
-    await page.locator('#context_template_control').press('Enter');
-    await expect(page.locator('#instruct_template_control')).toContainText(name);
-    await expect(page.locator('#instruct_enabled')).toBeChecked();
-    await expect(page.locator('#instruct_bind_to_context')).toBeChecked();
-    await expect.poll(() => storyTexts(page)).toEqual(['Story ']);
-    await expect(page.locator('#instruct_output_suffix')).toHaveValue('Legacy suffix');
-    await expect(page.locator('#instruct_system_sequence')).toHaveAttribute('readonly', '');
-    await expect(other.locator('#context_template_control')).toContainText(name);
-    await expect(other.locator('#instruct_template_control')).toContainText(name);
-    expect(selections).toEqual([{ family: 'context', name }]);
-
-    await page.locator('#instruct_template_control').click();
-    await page.locator('#instruct_template_control').pressSequentially(`${name}-other`);
-    await page.locator('#instruct_template_control').press('Enter');
-    await expect(page.locator('#context_template_control')).toContainText(`${name}-other`);
-    await expect(page.locator('#instruct_system_sequence')).not.toHaveAttribute('readonly', '');
-    await expect.poll(() => storyTexts(other)).toEqual(['Story -other']);
-    expect(selections).toHaveLength(2);
-    await page.evaluate(async name => {
-        const { power_user } = await import('/scripts/power-user.js');
-        const { autoSelectInstructPreset } = await import('/scripts/instruct-mode.js');
-        power_user.model_templates_mappings['Test model'] = { instruct: name, context: name };
-        await autoSelectInstructPreset('Test model');
-        if (power_user.context.preset !== name || power_user.instruct.preset !== name) throw new Error('Selection returned before application');
-    }, name);
-    await page.reload();
-    await expect(page.locator('#context_template_control')).toContainText(name);
-    await expect(page.locator('#instruct_template_control')).toContainText(name);
-    await other.close();
-});
-
 test('preserves metadata and global fields across context edits', async ({ page }) => {
     const name = 'Edited context';
     const panel = page.locator('#context_template_presets .st-presets');

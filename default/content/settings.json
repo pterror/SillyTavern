@@ -141,7 +141,6 @@
             "wrap": true,
             "macro": true,
             "names_behavior": "force",
-            "activation_regex": "",
             "first_output_sequence": "",
             "skip_examples": false,
             "output_suffix": "\n\n",
