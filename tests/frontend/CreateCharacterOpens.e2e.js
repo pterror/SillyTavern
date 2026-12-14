@@ -1,6 +1,9 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
+/** @param {import('@playwright/test').Page} page */
+const chatTab = page => page.locator('#tab_strip [role=tab]').nth(1);
+
 test('opens a created character without searching the list', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = 'Opened';
@@ -23,6 +26,8 @@ test('opens a created character without searching the list', async ({ page }) =>
     await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar);
     // @ts-ignore
     await expect.poll(() => page.evaluate(() => stTest.context().name2)).toBe(name);
+    await expect(chatTab(page)).toHaveAttribute('aria-selected', 'true');
+    await expect(chatTab(page)).toContainText(name);
     await expect(page.locator('#toast-container .toast', { hasText: 'Character Created' })).toHaveCount(0);
     expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
 });
