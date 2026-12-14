@@ -2,7 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
-import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
+import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 
 const json = value => JSON.parse(JSON.stringify(value));
@@ -40,19 +40,19 @@ test('rekeys a script with a missing or repeated id', () => {
     assert.deepEqual(regexScriptsToUpstream(json(card.scripts), 'Alice.png'), json(scripts));
 });
 
-test('stores regex presets as script lists with a selected slot', () => {
+test('makes regex presets presets stating the scripts each turns on', () => {
     const presets = [
         { id: 'p1', name: 'Chat', isSelected: false, global: [{ id: 'r1' }], scoped: [], preset: [{ id: 'r9' }] },
         { id: 'p2', name: 'Prose', isSelected: true, global: [{ id: 'r1' }, { id: 'r2' }], scoped: [{ id: 's1' }], preset: [] },
     ];
-    const { presets: drafts, selected, warnings } = regexPresetsFromUpstream(structuredClone(presets), keys());
+    const { drafts, keyOf, selected, warnings } = regexPresetsFromUpstream(structuredClone(presets), { newKey: keys(), has: name => name === 'Chat' });
     assert.deepEqual(warnings, []);
-    assert.equal(selected, 'p2');
-    assert.deepEqual(drafts[1].values, { name: 'Prose' });
-    assert.deepEqual(drafts[1].lists, { 0: ['r1', 'r2'], 1: ['s1'], 2: [] });
-    assert.deepEqual(regexPresetsToUpstream(json(drafts), selected), presets);
-    const twice = regexPresetsFromUpstream([{ ...presets[0], isSelected: true }, presets[1]], keys());
-    assert.equal(twice.selected, 'p1');
+    assert.deepEqual([...keyOf], [['p1', 'new-1'], ['p2', 'new-2']]);
+    assert.equal(selected, 'new-2');
+    assert.deepEqual(drafts.map(d => [d.type, d.values.name]), [[TYPE.preset, 'Chat (Regex)'], [TYPE.preset, 'Prose']]);
+    assert.deepEqual(drafts[1].values, { name: 'Prose', 'o:regex/global': ['r1', 'r2'], 'o:regex/scoped': ['s1'], 'o:regex/preset': [] });
+    const twice = regexPresetsFromUpstream([{ ...presets[0], isSelected: true }, presets[1]], { newKey: keys(), has: () => false });
+    assert.equal(twice.selected, 'new-1');
     assert.equal(twice.warnings.length, 1);
 });
 

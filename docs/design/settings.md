@@ -46,17 +46,19 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
   theme) becomes the user's `presets`, first. A connection profile becomes a preset selecting the presets it names,
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
   the API and source, that source's model and server, the proxy's address and password, the secret, instruct and
-  system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing. Its regex preset
-  is kept as `connection/regex-preset`, read by nothing: regex presets are a catalog of their own, not presets settings
-  are read with. The profile upstream had selected is the user's last selection, so
-  what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
+  system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
+  is one it selects. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
+  `regex/scoped`, `regex/preset`, by script id); upstream's selected one is the user's selection. The profile upstream
+  had selected is the user's last selection, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
   for generation and prompt building reads them resolved, presets included, and never a preset's file.
-- The connection is settings like any other, named as upstream's paths hold them: `main_api`, the chat completion
-  source and each source's model and options (`oai_settings.claude_model`), the text completion backend and each
-  one's model and server (`textgenerationwebui_settings.server_urls.<type>`), Kobold's server, NovelAI's model, Horde's
-  settings, the proxy's address and password, Extras' address. The secret a request uses is the setting
-  `oai_settings.secret_id` or `textgenerationwebui_settings.secret_id`, a stored secret's id; with none the active one
-  is used, and secrets' values stay in the secrets store. A value the user's selected presets give is the user's
+- The connection is settings like any other, under `connection/`: `connection/api`, the chat completion source
+  (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
+  completion backend (`connection/text/source`) and each one's model, options and server
+  (`connection/text/<type>/url`), Kobold's server, NovelAI's model, Horde's settings (`connection/horde/<key>`), the
+  proxy's address and password (`connection/proxy/url`, `/password`), Extras' address. The page and upstream hold them
+  at upstream's paths, which only the import and the page's settings map. The secret a request uses is
+  `connection/secret`, a stored secret's id; with none, or one that isn't the key's, the active one is used, and
+  secrets' values stay in the secrets store. A value the user's selected presets give is the user's
   statement only when the user's is another.
 - No two presets have a name. A name files of several kinds have is followed by the kind ("Default (Chat
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if

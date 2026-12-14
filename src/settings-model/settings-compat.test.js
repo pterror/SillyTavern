@@ -231,8 +231,11 @@ test('round-trips a settings file using every catalog', () => {
     settings.extension_settings.caption = { ...settings.extension_settings.caption, source: 'multimodal', multimodal_api: 'anthropic' };
     settings.extension_settings.tts = { ...settings.extension_settings.tts, currentProvider: 'System' };
     const { model, back, warnings } = roundTrip(settings);
-    assert.deepEqual(lost(settings, back), []);
+    assert.deepEqual(lost(settings, back).filter(l => !l.startsWith('extension_settings.regex_presets:')), [], 'regex presets are presets');
     assert.deepEqual(warnings, []);
+    const regex = presetNamed(model, 'Mine');
+    assert.deepEqual(regex?.overrides, { 'regex/global': ['r1'], 'regex/scoped': [], 'regex/preset': [] });
+    assert.ok(/** @type {string[]} */ (model.user.overrides.presets).includes(/** @type {string} */ (regex?.key)), 'the regex preset upstream had selected');
     const claude = model.entities.find(e => e.values.type === 'openai:claude');
     assert.equal(model.statements.capabilities.captioning, claude.key);
 });
@@ -248,7 +251,7 @@ test('a connection profile is a preset selecting what it names and the templates
     const names = (/** @type {unknown} */ list) => /** @type {string[]} */ (list).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
     assert.deepEqual(names(profile?.overrides.presets), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
     assert.deepEqual(
-        [profile?.overrides.main_api, profile?.overrides['textgenerationwebui_settings.type'], profile?.overrides['textgenerationwebui_settings.custom_model']],
+        [profile?.overrides['connection/api'], profile?.overrides['connection/text/source'], profile?.overrides['connection/text/ooba/model']],
         ['textgenerationwebui', 'koboldcpp', undefined],
     );
     assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'KoboldCpp has no model setting');
@@ -267,25 +270,30 @@ test('states a connection profile\'s connection and options as the settings they
             id: 'cc', mode: 'cc', name: 'Router', api: 'openrouter', model: 'meta/llama', proxy: 'Mine', 'secret-id': 's1', 'prompt-post-processing': 'none',
             'stop-strings': '["END"]', 'start-reply-with': '', 'regex-preset': 'rp1',
         },
+        { id: 'none', mode: 'cc', name: 'Lost', 'regex-preset': 'gone' },
         { id: 'tc', mode: 'tc', name: 'Llama', api: 'llamacpp', 'api-url': 'http://127.0.0.1:8080', tokenizer: 'llama3', 'instruct-state': 'false', 'sysprompt-state': 'true' },
     ] };
+    settings.extension_settings.regex_presets = [{ id: 'rp1', name: 'Tidy', global: [{ id: 'r1' }] }];
     const model = imported(settings);
+    assert.deepEqual(presetNamed(model, 'Router')?.overrides.presets, [presetNamed(model, 'Tidy')?.key], 'the profile\'s regex preset');
+    assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"gone"')));
     const overrides = (/** @type {string} */ name) => Object.fromEntries(Object.entries(presetNamed(model, name)?.overrides ?? {}).filter(([id]) => id !== 'presets'));
     assert.deepEqual(overrides('Router'), {
-        main_api: 'openai', 'oai_settings.chat_completion_source': 'openrouter', 'oai_settings.openrouter_model': 'meta/llama',
-        'oai_settings.reverse_proxy': 'http://proxy', 'oai_settings.proxy_password': 'pw', 'oai_settings.secret_id': 's1',
-        'oai_settings.custom_prompt_post_processing': '', 'power_user.custom_stopping_strings': '["END"]', 'power_user.user_prompt_bias': '',
-        'connection/regex-preset': 'rp1',
+        'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
+        'connection/proxy/url': 'http://proxy', 'connection/proxy/password': 'pw', 'connection/secret': 's1',
+        'connection/chat/prompt_post_processing': '', 'power_user.custom_stopping_strings': '["END"]', 'power_user.user_prompt_bias': '',
     });
     assert.deepEqual(overrides('Llama'), {
-        main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'llamacpp', 'textgenerationwebui_settings.server_urls.llamacpp': 'http://127.0.0.1:8080',
+        'connection/api': 'textgenerationwebui', 'connection/text/source': 'llamacpp', 'connection/text/llamacpp/url': 'http://127.0.0.1:8080',
         'power_user.tokenizer': 12, 'power_user.instruct.enabled': false, 'power_user.sysprompt.enabled': true,
     });
 });
 
 test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'preset.openai/temperature', path: 'oai_settings.temp_openai' });
-    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'oai_settings.claude_model', path: 'oai_settings.claude_model' });
+    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/chat/claude/model', path: 'oai_settings.claude_model' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'field', field: 'connection/text/ooba/url', path: 'textgenerationwebui_settings.server_urls.ooba' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'selection', group: 'preset.openai', path: 'oai_settings.preset_settings_openai' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'preset.textgenerationwebui/temp', path: 'textgenerationwebui_settings.temp' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'textgenerationwebui_settings.streaming', path: 'textgenerationwebui_settings.streaming' });

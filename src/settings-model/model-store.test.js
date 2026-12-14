@@ -8,7 +8,6 @@ import { LibraryEngine, cardParts } from '../library-engine.js';
 import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { readCatalog, readDraft, writeDrafts } from './model-store.js';
 import { biasListFromUpstream } from './sampler-presets.js';
-import { regexPresetsFromUpstream } from './regex.js';
 import { draft } from './entity-draft.js';
 import { presetDraft, presetOf, sectionFile, sectionStatements } from './presets.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
@@ -72,12 +71,10 @@ test('stores refs as ids', async () => {
     assert.deepEqual(await readDraft(lib, TYPE.user, 'u'), json(user));
 });
 
-test('round-trips ref lists and nested part lists', async () => {
+test('round-trips nested part lists', async () => {
     const lib = await open('lists');
-    const { presets } = regexPresetsFromUpstream([{ id: 'rp', name: 'Mine', isSelected: false, global: [{ id: 'r1' }, { id: 'r2' }], scoped: [], preset: [] }], () => 'x');
     const { list } = biasListFromUpstream('Mine', [{ id: 'b1', text: 'hi', value: 5 }, { id: 'b2', text: 'yo', value: -5 }]);
-    await writeDrafts(lib, [...presets, list]);
-    assert.deepEqual(await readDraft(lib, TYPE.regexPreset, 'rp'), json(presets[0]));
+    await writeDrafts(lib, [list]);
     assert.deepEqual(await readDraft(lib, TYPE.biasList, 'Mine'), json(list));
 });
 

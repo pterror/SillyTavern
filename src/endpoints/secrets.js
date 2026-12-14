@@ -263,7 +263,8 @@ export class SecretManager {
     /**
      * Reads the active secret value for a given key
      * @param {string} key Secret key
-     * @param {string?} id ID of the secret to read (optional)
+     * @param {string?} id ID of the secret to read (optional); the setting `connection/secret` is one for every key, so
+     *   an id that is none of this key's secrets reads the active one
      * @returns {string} Secret value or empty string if not found
      */
     readSecret(key, id) {
@@ -275,7 +276,7 @@ export class SecretManager {
         const secretArray = secrets[key];
 
         if (Array.isArray(secretArray) && secretArray.length > 0) {
-            const activeSecret = secretArray.find(s => id ? s.id === id : s.active);
+            const activeSecret = (id ? secretArray.find(s => s.id === id) : undefined) ?? secretArray.find(s => s.active);
             return activeSecret?.value || '';
         }
 

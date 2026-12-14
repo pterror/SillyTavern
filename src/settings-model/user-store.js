@@ -11,7 +11,7 @@ import { CHOICE, SELECTION_FIELD, chooseRecord, readChoices, selectionOf } from 
 
 
 const CATALOG_TYPES = Object.freeze([
-    TYPE.connection, TYPE.proxy, TYPE.persona, TYPE.serverHistory, TYPE.regexScript, TYPE.regexPreset, TYPE.dataBankFile,
+    TYPE.connection, TYPE.proxy, TYPE.persona, TYPE.serverHistory, TYPE.regexScript, TYPE.dataBankFile,
     TYPE.biasList, TYPE.preset,
 ]);
 
@@ -126,7 +126,6 @@ export function userDraftOf(handle, model, owners) {
     };
     for (const [name, statement] of Object.entries(statements.capabilities ?? {})) slot(`capability.${name}`, capabilityValue(statement));
     slot('proxy', statements.proxy);
-    slot('regexPreset', statements.regexPreset);
     slot('username', statements.username);
     slot('disabledElsewhere', statements.dataBank?.disabledElsewhere);
     slot('sources', statements.sources);
@@ -137,7 +136,6 @@ export function userDraftOf(handle, model, owners) {
     /** @type {Record<number, string[] | undefined>} */
     const lists = {
         [USER_LISTS.regexScripts]: statements.regexScripts,
-        [USER_LISTS.regexPresets]: statements.regexPresets,
         [USER_LISTS.proxies]: model.entities.filter(e => e.type === TYPE.proxy).map(e => e.key),
         [USER_LISTS.dataBank]: statements.dataBank?.user,
         [USER_LISTS.characters]: ownerList(TYPE.character),
@@ -295,7 +293,6 @@ export async function readUserModel(lib, handle) {
     }
     const list = (/** @type {number} */ n) => /** @type {string[] | undefined} */ (user.lists?.[n]);
     if (list(USER_LISTS.regexScripts)) statements.regexScripts = list(USER_LISTS.regexScripts);
-    if (list(USER_LISTS.regexPresets)) statements.regexPresets = list(USER_LISTS.regexPresets);
     if (user.values['s:dataBank'] === true) {
         statements.dataBank = { user: list(USER_LISTS.dataBank) ?? [], characters: [], disabledElsewhere: disabledElsewhere ?? [] };
     }

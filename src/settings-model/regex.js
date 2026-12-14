@@ -1,5 +1,6 @@
 import { TYPE } from '../library-codes.js';
 import { draft, keyedPart, partRecord, without } from './entity-draft.js';
+import { presetDraft } from './presets.js';
 
 const SCRIPT_LISTS = Object.freeze(['trimStrings', 'placement']);
 
@@ -85,44 +86,42 @@ export function regexScriptsToUpstream(scripts, holder) {
 }
 
 /**
+ * Upstream's regex presets as presets: each states, per scope, the scripts it turns on (`regex/global`, `regex/scoped`,
+ * `regex/preset`: upstream's lists, by script id). A name another preset has gets " (Regex)", then a number.
  * @param {Record<string, any>[]} presets
- * @param {(hint: string) => string} newKey
- * @returns {{ presets: EntityDraft[], selected: string | undefined, warnings: string[] }}
+ * @param {{ newKey: (hint: string) => string, has: (name: string) => boolean }} options `has`: whether a preset has a name
+ * @returns {{ drafts: EntityDraft[], keyOf: Map<string, string>, selected: string | undefined, warnings: string[] }}
+ *   `keyOf`: each upstream id's preset
  */
-export function regexPresetsFromUpstream(presets, newKey) {
+export function regexPresetsFromUpstream(presets, { newKey, has }) {
     /** @type {string[]} */
     const warnings = [];
+    /** @type {EntityDraft[]} */
+    const drafts = [];
+    /** @type {Map<string, string>} */
+    const keyOf = new Map();
+    const used = new Set();
     let selected;
-    const drafts = keyedById(presets, 'regex preset', newKey, warnings).map(({ record, key, keyed }) => {
+    for (const [index, record] of (Array.isArray(presets) ? presets : []).entries()) {
+        if (!record || typeof record !== 'object') continue;
+        const taken = (/** @type {string} */ name) => used.has(name) || has(name);
+        const named = typeof record.name === 'string' && record.name !== '' ? record.name : `Regex preset ${index + 1}`;
+        const base = taken(named) ? `${named} (Regex)` : named;
+        let name = base;
+        for (let n = 2; taken(name); n++) name = `${base} ${n}`;
+        used.add(name);
+        const key = newKey(`preset:regex:${record.id ?? index}`);
+        if (typeof record.id === 'string' && record.id !== '' && !keyOf.has(record.id)) keyOf.set(record.id, key);
         if (record.isSelected === true) {
             if (selected === undefined) selected = key;
-            else warnings.push(`regex preset ${JSON.stringify(key)} is also marked selected; ${JSON.stringify(selected)} is`);
+            else warnings.push(`regex preset ${JSON.stringify(name)} is also marked selected; the first one marked is`);
         }
-        /** @type {Record<number, string[]>} */
-        const lists = {};
-        PRESET_LISTS.forEach((field, list) => {
-            if (Array.isArray(record[field])) lists[list] = record[field].map(item => String(item?.id));
-        });
-        const taken = [...(keyed ? ['id'] : []), 'isSelected', ...PRESET_LISTS.filter(field => Array.isArray(record[field]))];
-        return draft(TYPE.regexPreset, key, without(record, taken), lists);
-    });
-    return { presets: drafts, selected, warnings };
-}
-
-/**
- * @param {EntityDraft[]} presets
- * @param {string | undefined} selected
- * @returns {Record<string, unknown>[]}
- */
-export function regexPresetsToUpstream(presets, selected) {
-    return presets.map((preset) => {
         /** @type {Record<string, unknown>} */
-        const record = catalogRecord(preset);
-        record.isSelected = preset.key === selected;
-        PRESET_LISTS.forEach((field, list) => {
-            const items = preset.lists?.[list];
-            if (items) record[field] = items.map(id => ({ id }));
-        });
-        return record;
-    });
+        const overrides = {};
+        for (const field of PRESET_LISTS) {
+            if (Array.isArray(record[field])) overrides[`regex/${field}`] = record[field].map(item => String(item?.id));
+        }
+        drafts.push(presetDraft(key, name, overrides));
+    }
+    return { drafts, keyOf, selected, warnings };
 }

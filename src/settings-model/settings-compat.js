@@ -9,12 +9,12 @@ import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { SECTIONS, holdsSection, presetDraft, presetList, presetOf, presetsIn, sectionFile } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
-import { COVERED, SERVER_URLS, connectionDefaults, modelSettingOf } from './connections.js';
+import { SERVER_URLS, connectionDefaults, connectionIdOf, connectionPathsOf, modelPathOf } from './connections.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizers } from '../tokenizer-ids.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
-import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
+import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 
 const FAMILIES = Object.freeze({
@@ -210,14 +210,14 @@ const CC_URL_SETTINGS = Object.freeze({
  * A connection profile's connection and options as the settings they set. Upstream's profile holds what its slash
  * commands read (`api` a /api name, `tokenizer` a tokenizer's lowercased name, `instruct-state` and `sysprompt-state`
  * 'true' or 'false', `prompt-post-processing` 'none' for none, `proxy` a proxy's name, `secret-id` a stored secret's
- * id); `regex-preset` names a regex preset, which isn't a preset settings are read with, so it is kept as it came.
+ * id, `regex-preset` a regex preset's id).
  * @param {Record<string, any>} profile
  * @param {Record<string, any>[]} proxies upstream's `proxies`
  * @param {(warning: string) => void} warn
  * @returns {{ overrides: Record<string, unknown>, family: string | undefined }} `family`: of the connection's API
  */
 function profileSettings(profile, proxies, warn) {
-    /** @type {Record<string, unknown>} */
+    /** @type {Record<string, unknown>} the page's paths */
     const overrides = {};
     const type = typeof profile.api === 'string' ? connectionTypeOfApi(profile.api) : undefined;
     if (typeof profile.api === 'string' && type === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`);
@@ -229,7 +229,7 @@ function profileSettings(profile, proxies, warn) {
     if (family === 'textgenerationwebui') overrides['textgenerationwebui_settings.type'] = source;
     const given = (/** @type {string} */ field) => typeof profile[field] === 'string' && (profile[field] !== '' || ['stop-strings', 'start-reply-with'].includes(field));
     if (given('model')) {
-        const setting = (family === 'openai' || family === 'textgenerationwebui') && source !== undefined ? modelSettingOf(family, source)
+        const setting = (family === 'openai' || family === 'textgenerationwebui') && source !== undefined ? modelPathOf(family, source)
             : family === 'novel' ? 'nai_settings.model_novel' : undefined;
         if (setting) overrides[setting] = profile.model;
         else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`);
@@ -261,8 +261,7 @@ function profileSettings(profile, proxies, warn) {
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
     if (given('prompt-post-processing')) overrides['oai_settings.custom_prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
-    if (given('regex-preset')) overrides['connection/regex-preset'] = profile['regex-preset'];
-    return { overrides, family };
+    return { overrides: Object.fromEntries(Object.entries(overrides).map(([path, value]) => [connectionIdOf(path) ?? path, value])), family };
 }
 
 const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context' });
@@ -276,10 +275,11 @@ const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: '
  * @param {Presets} presets
  * @param {(hint: string) => string} newKey
  * @param {Record<string, any>[]} proxies upstream's `proxies`
+ * @param {Map<string, string>} regexPresets each upstream regex preset's id: its preset
  * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[] }} `selected`: the key of the
  *   profile upstream had selected
  */
-function profilePresets(manager, bindings, presets, newKey, proxies) {
+function profilePresets(manager, bindings, presets, newKey, proxies, regexPresets) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
@@ -305,6 +305,11 @@ function profilePresets(manager, bindings, presets, newKey, proxies) {
         const family = connection.family !== undefined && connection.family !== 'horde' ? `preset.${connection.family}` : PROFILE_FAMILY[profile.mode];
         if (family) select(family, profile.preset);
         for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(section, profile[field]);
+        if (typeof profile['regex-preset'] === 'string' && profile['regex-preset'] !== '') {
+            const key = regexPresets.get(profile['regex-preset']);
+            if (key === undefined) warnings.push(`${label} names the regex preset ${JSON.stringify(profile['regex-preset'])}, which is none upstream had; left out`);
+            else selected.push(key);
+        }
         const binding = typeof profile.model === 'string' ? bindings?.[profile.model] : undefined;
         if (binding && typeof binding === 'object') {
             bound.add(profile.model);
@@ -374,10 +379,16 @@ export function importUpstream(upstream, { presets, newKey }) {
         }
     }
 
-    const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey, Array.isArray(settings.proxies) ? settings.proxies : []);
+    const regex = regexPresetsFromUpstream(at(settings, 'extension_settings.regex_presets'), { newKey, has: withDrafts(presets, entities).has });
+    entities.push(...regex.drafts);
+    warnings.push(...regex.warnings);
+    drop(settings, 'extension_settings.regex_presets');
+
+    const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey, Array.isArray(settings.proxies) ? settings.proxies : [], regex.keyOf);
     entities.push(...profiles.drafts);
     warnings.push(...profiles.warnings);
-    if (profiles.selected !== undefined) settings[PRESETS] = [profiles.selected];
+    const selected = [regex.selected, profiles.selected].filter(key => key !== undefined);
+    if (selected.length > 0) settings[PRESETS] = selected;
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
@@ -479,12 +490,14 @@ export function modelOf(own, { presets, newKey }) {
         }
         user.overrides[id] = value;
     };
+    /** A page's path: its connection setting's name, else the path. */
+    const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(connectionIdOf(path) ?? path, value);
 
     const ext = settings.extension_settings ?? {};
     const urls = at(settings, SERVER_URLS);
-    if (urls && typeof urls === 'object') for (const [type, url] of Object.entries(urls)) state(`${SERVER_URLS}.${type}`, url);
+    if (urls && typeof urls === 'object') for (const [type, url] of Object.entries(urls)) stateAt(`${SERVER_URLS}.${type}`, url);
     drop(settings, SERVER_URLS);
-    for (const key of ['apiUrl', 'autoConnect']) if (Object.hasOwn(ext, key)) state(`extension_settings.${key}`, ext[key]);
+    for (const key of ['apiUrl', 'autoConnect']) if (Object.hasOwn(ext, key)) stateAt(`extension_settings.${key}`, ext[key]);
     statements.secrets = typeof ext.apiKey === 'string' && ext.apiKey !== '' ? [{ value: ext.apiKey }] : [];
     for (const key of ['apiUrl', 'apiKey', 'autoConnect']) delete ext[key];
     const fromCapabilities = capabilitiesFromUpstream(ext, entities, newKey);
@@ -529,14 +542,6 @@ export function modelOf(own, { presets, newKey }) {
         warnings.push(...scripts.warnings);
         delete ext.regex;
     }
-    if (Array.isArray(ext.regex_presets)) {
-        const presets = regexPresetsFromUpstream(ext.regex_presets, newKey);
-        entities.push(...presets.presets);
-        statements.regexPreset = presets.selected;
-        statements.regexPresets = presets.presets.map(p => p.key);
-        warnings.push(...presets.warnings);
-        delete ext.regex_presets;
-    }
     if (ext.attachments || ext.character_attachments || ext.disabled_attachments) {
         const bank = dataBankFromUpstream(ext);
         entities.push(...bank.files);
@@ -570,14 +575,14 @@ export function modelOf(own, { presets, newKey }) {
     const unknown = {};
     for (const [key, value] of Object.entries(settings)) {
         if (TOP_PREFERENCES.includes(key)) {
-            state(key, value);
+            stateAt(key, value);
         } else if (value && typeof value === 'object' && !Array.isArray(value) && PREFERENCE_CONTAINERS.includes(key)) {
             for (const [inner, innerValue] of Object.entries(value)) {
                 if (key === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, inner) && innerValue && typeof innerValue === 'object') {
                     for (const [k, v] of Object.entries(innerValue)) state(`power_user.${inner}.${k}`, v);
                     continue;
                 }
-                state(`${key}.${inner}`, innerValue);
+                stateAt(`${key}.${inner}`, innerValue);
             }
         } else {
             unknown[key] = value;
@@ -681,6 +686,13 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     }
 
     for (const path of new Set(order.read.flatMap(place => Object.keys(place.overrides ?? {})))) {
+        if (path.startsWith('connection/')) {
+            for (const at of connectionPathsOf(path)) {
+                const value = resolved(path, at);
+                if (value !== undefined && !isAppDefault(value)) put(settings, at, structuredClone(value));
+            }
+            continue;
+        }
         // Stores may still hold `ext:variables`, the retired global variables' other settings.
         if (path.includes('/') || path.startsWith('ext:') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
         const value = resolved(path, path);
@@ -708,7 +720,6 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     put(settings, 'power_user.persona_descriptions', persona.persona_descriptions);
     if (persona.username !== undefined) settings.username = persona.username;
     if (statements.regexScripts) settings.extension_settings.regex = regexScriptsToUpstream(statements.regexScripts.map(key => entities.find(e => e.key === key)));
-    if (statements.regexPresets) settings.extension_settings.regex_presets = regexPresetsToUpstream(statements.regexPresets.map(key => entities.find(e => e.key === key)), statements.regexPreset);
     if (statements.dataBank) Object.assign(settings.extension_settings, dataBankToUpstream(byType(TYPE.dataBankFile), statements.dataBank));
     const biasLists = byType(TYPE.biasList);
     if (biasLists.length) settings.oai_settings.bias_presets = Object.fromEntries(biasLists.map(list => [list.key, biasListToUpstream(list)]));
@@ -728,7 +739,7 @@ const CATALOG_PATHS = Object.freeze([
     'proxies', 'selected_proxy', 'power_user.servers', 'power_user.personas',
     'power_user.persona_descriptions', 'power_user.persona_data', 'username',
     'oai_settings.bias_presets', 'extension_settings.regex',
-    'extension_settings.regex_presets', 'extension_settings.attachments',
+    'extension_settings.attachments',
     'extension_settings.character_attachments', 'extension_settings.disabled_attachments',
 ]);
 
@@ -750,14 +761,11 @@ export function unitOfPath(keys) {
     for (const [group, path] of selections) if (dotted === path) return { kind: 'selection', group, path };
     const [top, second, third] = keys;
     if (Object.values(TEXT_PRESET_LENGTH_KEYS).includes(top) && keys.length === 1) return { kind: 'field', field: top, path: top };
-    if (dotted.startsWith(`${SERVER_URLS}.`) && keys.length === 3) return { kind: 'field', field: dotted, path: dotted };
+    const connection = connectionIdOf(dotted);
+    if (connection !== undefined) return { kind: 'field', field: connection, path: dotted };
     if (top === 'oai_settings' && second !== undefined) {
         const presetKey = Object.keys(CC_PRESET_KEYS).find(key => CC_PRESET_KEYS[key] === second);
         if (presetKey) return { kind: 'field', field: `preset.openai/${presetKey}`, path: `oai_settings.${second}` };
-    }
-    if ((top === 'textgenerationwebui_settings' && (COVERED.text.includes(second) || second === 'type'))
-        || (top === 'kai_settings' && second === 'api_server') || (top === 'nai_settings' && second === 'model_novel')) {
-        return { kind: 'field', field: `${top}.${second}`, path: `${top}.${second}` };
     }
     const family = Object.keys(FAMILIES).find(f => f !== 'openai' && FAMILIES[f].object === top);
     if (family && second !== undefined && !PRESET_EXCLUDED_KEYS.includes(second)) return { kind: 'field', field: `preset.${family}/${second}`, path: `${top}.${second}` };
@@ -770,7 +778,6 @@ export function unitOfPath(keys) {
         if (THEME_FIELDS.includes(second)) return { kind: 'field', field: `theme/${second}`, path: `power_user.${second}` };
     }
     if (top === 'extension_settings' && second !== undefined) {
-        if (['apiUrl', 'autoConnect'].includes(second)) return { kind: 'field', field: `extension_settings.${second}`, path: `extension_settings.${second}` };
         if (second === 'apiKey') return { kind: 'connection', path: 'extension_settings.apiKey' };
         return { kind: 'ext', key: second };
     }
