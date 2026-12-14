@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type * as v from 'valibot';
-import { defineArea } from '@st/server-ui';
+import * as v from 'valibot';
+import { defineArea, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import { NAME_STYLE_STATES, MARK_STATES, NO_NAME_STYLE_ID } from '@st/protocol/name-styles';
 import type {
@@ -112,8 +112,6 @@ function withLayer(
     return next;
 }
 
-type Session = { open: string | null };
-
 type Leveled = { item: LevelItem; nameStyle: StoredNameStyle };
 
 const styleId = (nameStyle: ResolvedNameStyle): string =>
@@ -177,16 +175,9 @@ export function placementOf(nameStyles: StoredNameStyle[]): Placement {
 }
 
 export function nameStylesArea(ports: Ports) {
-    const sessions = new Map<string, Session>();
+    // The thing the tab's look is open for.
+    const open = sessionState('nameStyles', v.pipe(v.string(), v.minLength(1)));
     const renderedBy = new Map<string, Map<string, string[]>>();
-    const sessionOf = (session: string): Session => {
-        let found = sessions.get(session);
-        if (!found) {
-            found = { open: null };
-            sessions.set(session, found);
-        }
-        return found;
-    };
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
     async function resolve(user: User, things: string[], givenTheme?: Theme): Promise<Map<string, ResolvedNameStyle>> {
@@ -317,7 +308,7 @@ export function nameStylesArea(ports: Ports) {
     }
 
     async function readNameStyleView(context: ViewContext): Promise<NameStyleView> {
-        const thing = sessionOf(context.session).open;
+        const thing = open.get(context.session);
         if (thing === null) return { thing: null };
         const chain = await chainOf(context.user, thing);
         if (!chain) return { thing: null };
@@ -548,15 +539,15 @@ export function nameStylesArea(ports: Ports) {
             }),
         },
         openFromStart: [RENDERED_VIEW],
+        state: open,
         sessionClosed: (session) => {
-            sessions.delete(session);
             renderedBy.delete(session);
         },
         actions: {
             'nameStyles.open': async (context, { thing }) => {
                 const [record] = await ports.readThings(context.user, [thing]);
                 if (!record) return { rejected: NOT_FOUND, changed: [] };
-                sessionOf(context.session).open = thing;
+                open.set(context.session, thing);
                 return { changed: [], opensViews: [NAME_STYLE_VIEW, RENDERED_VIEW], own: [NAME_STYLE_VIEW] };
             },
             'nameStyles.setDeclarations': (context, { level, state, set, reset }) =>

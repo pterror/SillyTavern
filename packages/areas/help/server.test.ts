@@ -65,16 +65,9 @@ test('shows the topic picked or named again', async () => {
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'overview' });
 });
 
-test("keeps each tab's topic until the tab goes away", async () => {
+test("keeps each tab's topic", async () => {
     const { run, read } = stand();
     const sessions = Array.from({ length: 100 }, (_, i) => `t${i}`);
     for (const session of sessions) await run('help.open', tab(session), { name: 'hotkeys' });
     for (const session of sessions) expect(await read(PANEL_VIEW, tab(session))).toEqual({ topic: 'hotkeys' });
-});
-
-test('drops the topic of a closed tab', async () => {
-    const { area, run, read } = stand();
-    await run('help.open', tab('a'), { name: 'hotkeys' });
-    area.sessionClosed('a');
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'overview' });
 });

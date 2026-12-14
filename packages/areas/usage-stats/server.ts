@@ -1,6 +1,6 @@
 import { actions, queries, VIEW } from './protocol.ts';
 import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
-import { defineArea } from '@st/server-ui';
+import { defineArea, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 
 // As the store counts them: `charMsgs` counts every alternative of a reply, `swipes` the alternatives past the first
@@ -35,8 +35,7 @@ export const countsOf = (stored: Stored): Counts => ({
 });
 
 export function usageStatsArea(ports: Ports) {
-    // By session, until its tab is gone.
-    const openStats = new Map<string, { of: StatsOf }>();
+    const shown = sessionState('usageStats', actions['usageStats.open']);
 
     const statsOf = async (user: User, of: StatsOf): Promise<Stats> => {
         if (of.of === 'character') {
@@ -47,8 +46,8 @@ export function usageStatsArea(ports: Ports) {
     };
 
     const read = async ({ user, session }: ViewContext): Promise<StatsView> => {
-        const held = openStats.get(session);
-        return held ? statsOf(user, held.of) : { of: null };
+        const of = shown.get(session);
+        return of ? statsOf(user, of) : { of: null };
     };
 
     const area = defineArea({
@@ -58,12 +57,10 @@ export function usageStatsArea(ports: Ports) {
         queries: {
             'usageStats.get': async ({ user }, of) => statsOf(user, of),
         },
-        sessionClosed: (session) => {
-            openStats.delete(session);
-        },
+        state: shown,
         actions: {
             'usageStats.open': async ({ session }, of) => {
-                openStats.set(session, { of });
+                shown.set(session, of);
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
         },

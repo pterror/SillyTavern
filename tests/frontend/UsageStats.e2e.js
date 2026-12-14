@@ -25,4 +25,20 @@ test.describe('usage stats', () => {
         await expect(stats(page).locator('h3')).toHaveText('Character Stats');
         await expect(statsTabs(page)).toHaveCount(1);
     });
+
+    test('a reload shows the stats the tab showed', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await page.setViewportSize({ width: 1400, height: 900 });
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().openCharacterChat('default_Seraphina.png');
+        });
+        await expect(chatBox(page)).toBeVisible();
+        await page.locator('.rm_stats_button').evaluate(button => /** @type {HTMLElement} */ (button).click());
+        await expect(stats(page).locator('h3')).toHaveText('Character Stats');
+
+        await testSetup.awaitST({ page });
+        await expect(statsTabs(page)).toHaveAttribute('aria-selected', 'true');
+        await expect(stats(page).locator('h3')).toHaveText('Character Stats');
+    });
 });

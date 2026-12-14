@@ -25,8 +25,11 @@ export type Ports = {
     forkSession(user: User, from: string): Promise<string | null>;
     // Gives `to` the tab-level settings statements `from` makes, unless it makes some already.
     copyTabStatements(user: User, from: string, to: string): Promise<void>;
+    // Gives `to` the areas' states for `from` (`@st/server-ui` `SessionStore`).
+    copyTabState(user: User, from: string, to: string): Promise<void>;
     // Why the session couldn't go there, or null. `go` null: into the tree as `tabs.open` with no `go`.
     goTo(user: User, session: string, chat: ChatOwner, go: Go | null): Promise<string | null>;
+    // Deletes the session and the areas' states for it.
     deleteSession(user: User, session: string): Promise<void>;
     named(user: User, session: string): Promise<boolean>;
     // The tree the session is in, or null.
@@ -101,14 +104,18 @@ export function tabsArea(ports: Ports, pages: readonly PageSpec[] = []) {
         const fromHome = from.tabs[0]!.session;
         const home = ports.newSession();
         await ports.copyTabStatements(user, fromHome, home);
+        await ports.copyTabState(user, fromHome, home);
         const tabs = [homeTab(home)];
         for (const tab of from.tabs.slice(1)) {
             if (tab.kind !== 'page') {
                 const session = await forkTab(user, tab.session);
-                if (session !== null) tabs.push({ ...tab, session });
+                if (session === null) continue;
+                await ports.copyTabState(user, tab.session, session);
+                tabs.push({ ...tab, session });
             } else if (tab.bound === null || tabs.some((each) => each.id === tab.bound)) {
                 const session = ports.newSession();
                 await ports.copyTabStatements(user, tab.session, session);
+                await ports.copyTabState(user, tab.session, session);
                 tabs.push({ ...tab, session });
             }
         }

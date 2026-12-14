@@ -1,6 +1,7 @@
-import { actions, FOUND_VIEW, VIEW } from './protocol.ts';
+import { actions, FOUND_VIEW, KINDS, OF, VIEW } from './protocol.ts';
 import type { Chat, Entry, FoundView, Kind, Leaves, ListView, Message, Of, Pinned } from './protocol.ts';
-import { defineArea, entity } from '@st/server-ui';
+import * as v from 'valibot';
+import { defineArea, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 
@@ -55,15 +56,20 @@ const previewed = <T extends { message: Message }>(each: T): T => ({
     message: { ...each.message, text: previewOf(each.message.text) },
 });
 
-// `of` null: the tab has chosen none (`ListView`).
-type History = {
-    of: Of | null;
-    pages: number;
-    // By entry id, the pages of its places read.
-    expanded: Map<string, number>;
-};
+const pageCount = v.pipe(v.number(), v.integer(), v.minValue(1));
 
-const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: new Map() });
+// `of` null: the tab has chosen none (`ListView`). `expanded`: by entry id, the pages of its places read. `finding`: what
+// the picker of a chat to start looks for; null while it is closed.
+const tabState = v.object({
+    of: v.nullable(v.picklist(OF)),
+    pages: pageCount,
+    expanded: v.record(v.string(), pageCount),
+    finding: v.nullable(v.object({ kind: v.picklist(KINDS), query: v.string() })),
+});
+
+type History = v.InferOutput<typeof tabState>;
+
+const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: {}, finding: null });
 
 // A page bound to a chat tab acts for that tab's session; Home and an unbound page act for their own and have no chat.
 const boundIn = (context: ViewContext): boolean => context.actsFor !== context.session;
@@ -72,17 +78,11 @@ const ofIn = (history: History, context: ViewContext): Of =>
     boundIn(context) ? (history.of ?? (context.chat !== null ? 'chat' : 'all')) : 'all';
 
 export function recentHistoryArea(ports: Ports) {
-    // By session, until its tab is gone.
-    const histories = new Map<string, History>();
-    const historyOf = ({ session }: ViewContext): History => {
-        let history = histories.get(session);
-        if (!history) {
-            history = fresh(null);
-            histories.set(session, history);
-        }
-        return history;
+    const histories = sessionState('recentHistory', tabState);
+    const historyOf = ({ session }: ViewContext): History => histories.get(session) ?? fresh(null);
+    const change = (context: ViewContext, edit: (history: History) => History) => {
+        histories.set(context.session, edit(historyOf(context)));
     };
-    const finding = new Map<string, { kind: Kind; query: string }>();
 
     // An entry and a pin are entities: the window holds each once, and a change sends only what changed.
 
@@ -100,7 +100,7 @@ export function recentHistoryArea(ports: Ports) {
     };
 
     const readList = async (context: ViewContext): Promise<ListView> => {
-        const history = histories.get(context.session) ?? fresh(null);
+        const history = historyOf(context);
         const chatOpen = context.chat !== null;
         const of = ofIn(history, context);
         const pinned = (of === 'all' ? await ports.pinned(context) : []).map((each) =>
@@ -119,7 +119,7 @@ export function recentHistoryArea(ports: Ports) {
                 entries.push(
                     entity(`recentHistory.entry:${listed.id}`, previewed({ ...rest, others: Math.max(0, count - 1) })),
                 );
-                const pages = group === null ? undefined : history.expanded.get(listed.id);
+                const pages = group === null ? undefined : history.expanded[listed.id];
                 if (pages !== undefined) leaves[listed.id] = await leavesOf(context, listed, pages);
             }
             before = entryPage.next;
@@ -129,7 +129,7 @@ export function recentHistoryArea(ports: Ports) {
     };
 
     const readFound = async (context: ViewContext): Promise<FoundView> => {
-        const find = finding.get(context.session);
+        const find = historyOf(context).finding;
         if (!find) return null;
         return { ...find, chats: await ports.find(context.user, find.kind, find.query, FOUND) };
     };
@@ -141,36 +141,33 @@ export function recentHistoryArea(ports: Ports) {
     const area = defineArea({
         schemas: actions,
         views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
-        sessionClosed: (session) => {
-            histories.delete(session);
-            finding.delete(session);
-        },
+        state: histories,
         actions: {
             'recentHistory.open': async (context, { of }) => {
                 if (of === 'chat' && !boundIn(context))
                     return { rejected: 'This tab acts on no chat.', changed: [VIEW] };
-                const before = histories.get(context.session);
-                histories.set(
-                    context.session,
-                    before && ofIn(before, context) === of ? { ...before, of, pages: 1 } : fresh(of),
+                change(context, (before) =>
+                    ofIn(before, context) === of
+                        ? { ...before, of, pages: 1 }
+                        : { ...fresh(of), finding: before.finding },
                 );
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
             'recentHistory.more': async (context) => {
-                historyOf(context).pages++;
+                change(context, (history) => ({ ...history, pages: history.pages + 1 }));
                 return { changed: [VIEW] };
             },
             'recentHistory.expand': async (context, { id, open }) => {
-                const { expanded } = historyOf(context);
-                if (open) expanded.set(id, expanded.get(id) ?? 1);
-                else expanded.delete(id);
+                change(context, (history) => {
+                    const { [id]: pages, ...expanded } = history.expanded;
+                    return { ...history, expanded: open ? { ...expanded, [id]: pages ?? 1 } : expanded };
+                });
                 return { changed: [VIEW] };
             },
             'recentHistory.moreLeaves': async (context, { id }) => {
-                const { expanded } = historyOf(context);
-                const pages = expanded.get(id);
+                const pages = historyOf(context).expanded[id];
                 if (pages === undefined) return { rejected: 'That group is not expanded.', changed: [VIEW] };
-                expanded.set(id, pages + 1);
+                change(context, (history) => ({ ...history, expanded: { ...history.expanded, [id]: pages + 1 } }));
                 return { changed: [VIEW] };
             },
             'recentHistory.pin': async (context, { chat, nodeId, pinned }) => {
@@ -185,12 +182,9 @@ export function recentHistoryArea(ports: Ports) {
                 for (const { chat, nodeId } of pins) await ports.pin(context, chat, nodeId, true);
                 return wrote;
             },
-            'recentHistory.find': async ({ session }, { kind, query }) => {
-                if (kind === null) {
-                    finding.delete(session);
-                    return { changed: [FOUND_VIEW] };
-                }
-                finding.set(session, { kind, query });
+            'recentHistory.find': async (context, { kind, query }) => {
+                change(context, (history) => ({ ...history, finding: kind === null ? null : { kind, query } }));
+                if (kind === null) return { changed: [FOUND_VIEW] };
                 return { changed: [FOUND_VIEW], opensViews: [FOUND_VIEW] };
             },
         },

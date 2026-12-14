@@ -41,6 +41,12 @@ import {
     ENTRIES_NAMED_PER_LOOP,
     LOOPS_LIMIT,
     WORLD_SORT,
+    axisItem,
+    chip,
+    drawing,
+    layout,
+    rowField,
+    viewSort,
 } from './protocol.ts';
 import type {
     AxesView,
@@ -98,7 +104,8 @@ import type {
     Deleted,
     EntryVersion,
 } from './protocol.ts';
-import { contextKey, defineArea, entity, patch, patchOf } from '@st/server-ui';
+import * as v from 'valibot';
+import { contextKey, defineArea, entity, patch, patchOf, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
 
@@ -426,8 +433,6 @@ export type Ports = {
     ): Promise<{ changed: number } | 'missing' | { rejected: string }>;
 };
 
-const SESSIONS_REMEMBERED = 32;
-
 const NO_OVERVIEW: OverviewView = { book: null, groupBy: null, topLevelCount: 0, pageSize: 0, pageCount: 0, pages: {} };
 
 // `loops`: the loops the change left, in the world it changed.
@@ -541,37 +546,143 @@ type CurrentViewState = { book: string; id: string | null; draft: SavedView | nu
 // How many pages of CELL_CARDS_PER_PAGE each cell of the shown board or grid draws, by `cellKey`; none: one.
 type CellPages = { book: string; view: string | null; pages: Record<string, number> };
 
-type SessionState = {
+// What the tab shows, kept with its session. `filtersSet` and `entriesOpened` count the filters and entries the tab has
+// shown, each the generation of the one it shows.
+type TabState = {
     view: CurrentViewState | null;
-    // The overview the tab's last read of it sent, and how many pages: a later read of the same one patches those and
-    // nulls the pages it no longer has.
-    overviewSent: { key: string; count: number } | null;
     cellPages: CellPages | null;
     world: CurrentWorldState | null;
-    card: CardRequest | null;
     kindsOfBook: string | null;
     lastChange: LastChange;
     filter: CurrentFilter | null;
+    selection: SessionSelection | null;
+    filtersSet: number;
+    entriesOpened: number;
+};
+
+// What the tab's reads in progress hold: what the last read of the overview sent, the entry card its pointer is over, and
+// what its pickers look for.
+type Transient = {
+    // The overview the tab's last read of it sent, and how many pages: a later read of the same one patches those and
+    // nulls the pages it no longer has.
+    overviewSent: { key: string; count: number } | null;
+    card: CardRequest | null;
     finding: { book: string; query: string } | null;
     findingCharacters: string | null;
     suggestingKeys: { book: string; typed: string } | null;
-    selection: SessionSelection | null;
 };
 
-const NO_SESSION_STATE: SessionState = {
+type SessionState = TabState & Transient;
+
+const NO_TAB_STATE: TabState = {
     view: null,
-    overviewSent: null,
     cellPages: null,
     world: null,
-    card: null,
     kindsOfBook: null,
     lastChange: NOTHING_CHANGED,
     filter: null,
+    selection: null,
+    filtersSet: 0,
+    entriesOpened: 0,
+};
+
+const NO_TRANSIENT: Transient = {
+    overviewSent: null,
+    card: null,
     finding: null,
     findingCharacters: null,
     suggestingKeys: null,
-    selection: null,
 };
+
+const TAB_STATE_KEYS = Object.keys(NO_TAB_STATE) as (keyof TabState)[];
+
+const count = v.pipe(v.number(), v.integer(), v.minValue(0));
+const named = v.object({ thing: v.string(), text: v.string(), labelKind: v.picklist(['name', 'title', 'excerpt']) });
+const pagesRun = v.object({ from: v.nullable(v.string()), pages: count });
+const savedView = v.object({
+    id: v.string(),
+    name: v.string(),
+    groupBy: v.nullable(v.string()),
+    sort: viewSort,
+    drawing,
+    fields: v.array(rowField),
+    query: v.string(),
+    chips: v.array(chip),
+    columns: v.array(axisItem),
+    rows: v.array(axisItem),
+});
+const entryAt = { book: v.string(), entry: v.string() };
+const tabState: v.GenericSchema<unknown, TabState> = v.object({
+    view: v.nullable(v.object({ book: v.string(), id: v.nullable(v.string()), draft: v.nullable(savedView) })),
+    cellPages: v.nullable(
+        v.object({ book: v.string(), view: v.nullable(v.string()), pages: v.record(v.string(), count) }),
+    ),
+    world: v.nullable(
+        v.object({
+            overview: v.object({
+                book: v.string(),
+                groupBy: v.nullable(v.string()),
+                sort: viewSort,
+                endRank: count,
+                layout,
+            }),
+            entry: v.nullable(
+                v.object({
+                    entry: v.string(),
+                    label: v.nullable(named),
+                    mentions: v.object({ ...pagesRun.entries, generation: count }),
+                    backlinks: v.object({
+                        endRank: count,
+                        layout,
+                        ranges: v.array(
+                            v.object({
+                                kind: v.string(),
+                                firstRank: count,
+                                endRank: count,
+                                stepLandedOn: v.nullable(v.string()),
+                            }),
+                        ),
+                    }),
+                    keyEntriesOf: v.nullable(v.string()),
+                }),
+            ),
+        }),
+    ),
+    kindsOfBook: v.nullable(v.string()),
+    lastChange: v.object({
+        createdKind: v.nullable(v.object({ book: v.string(), kind: v.string() })),
+        changedRelation: v.nullable(v.object({ ...entryAt, kind: v.string(), target: v.string() })),
+        createdEntry: v.nullable(v.object(entryAt)),
+        movedEntry: v.nullable(v.object({ ...entryAt, toBook: v.string(), newEntry: v.string() })),
+        markedTitleKeys: v.nullable(v.object({ book: v.string() })),
+        loops: v.nullable(
+            v.object({
+                book: v.string(),
+                found: v.array(v.object({ entry: v.string(), kind: v.string(), entries: v.array(v.string()) })),
+            }),
+        ),
+    }),
+    filter: v.nullable(
+        v.object({
+            book: v.string(),
+            query: v.string(),
+            chips: v.array(v.object({ ...chip.entries, label: named })),
+            pageSize: count,
+            generation: count,
+            run: pagesRun,
+        }),
+    ),
+    selection: v.nullable(
+        v.object({
+            book: v.string(),
+            base: v.picklist(['none', 'matching']),
+            filter: v.nullable(v.object({ query: v.string(), chips: v.array(chip) })),
+            except: v.array(v.string()),
+        }),
+    ),
+    filtersSet: count,
+    entriesOpened: count,
+});
 
 type CurrentEntry = { book: string; openEntry: OpenEntry };
 
@@ -668,21 +779,27 @@ const RESULTS_PAGE_SIZE = 40;
 type Occurring = { occurrence: string; entry?: string; cardSettings?: CardSettings; region?: readonly Occurring[] };
 
 export function worldbuildingArea(ports: Ports) {
-    const bySession = new Map<string, SessionState>();
-    let filtersSet = 0;
-    let entriesOpened = 0;
-    const openedNow = (entry: string, backlinks: BacklinksViewport) => opened(entry, backlinks, ++entriesOpened);
+    const tabStates = sessionState('worldbuilding', tabState);
+    const transients = new Map<string, Transient>();
 
-    const stateOf = (session: string) => bySession.get(session) ?? NO_SESSION_STATE;
+    const stateOf = (session: string): SessionState => ({
+        ...(tabStates.get(session) ?? NO_TAB_STATE),
+        ...(transients.get(session) ?? NO_TRANSIENT),
+    });
 
     const remember = (session: string, change: Partial<SessionState>) => {
-        const state = { ...stateOf(session), ...change };
-        bySession.delete(session);
-        bySession.set(session, state);
-        for (const old of bySession.keys()) {
-            if (bySession.size <= SESSIONS_REMEMBERED) break;
-            bySession.delete(old);
-        }
+        const { overviewSent, card, finding, findingCharacters, suggestingKeys, ...rest } = {
+            ...stateOf(session),
+            ...change,
+        };
+        transients.set(session, { overviewSent, card, finding, findingCharacters, suggestingKeys });
+        if (TAB_STATE_KEYS.some((key) => key in change)) tabStates.set(session, rest);
+    };
+
+    const openedNow = (session: string, entry: string, backlinks: BacklinksViewport) => {
+        const entriesOpened = stateOf(session).entriesOpened + 1;
+        remember(session, { entriesOpened });
+        return opened(entry, backlinks, entriesOpened);
     };
 
     const overviewOf = (session: string): CurrentOverview | null => stateOf(session).world?.overview ?? null;
@@ -850,8 +967,10 @@ export function worldbuildingArea(ports: Ports) {
         }
         const closes = entryOf(context.session) !== null;
         const size = pageSize ?? filter?.pageSize ?? RESULTS_PAGE_SIZE;
+        const filtersSet = stateOf(context.session).filtersSet + 1;
         rememberEntry(context.session, null, {
-            filter: { book, query, chips: labeledChips, pageSize: size, generation: ++filtersSet, run: FIRST_PAGE },
+            filter: { book, query, chips: labeledChips, pageSize: size, generation: filtersSet, run: FIRST_PAGE },
+            filtersSet,
             ...selectionChange,
         });
         return {
@@ -918,13 +1037,9 @@ export function worldbuildingArea(ports: Ports) {
                 next: taggedCursor(page.next),
             })),
         };
-        const state = stateOf(context.session);
-        const world = state.world;
+        const world = stateOf(context.session).world;
         if (world?.overview.book === book && world.entry?.entry === openEntry.entry) {
-            bySession.set(context.session, {
-                ...state,
-                world: { ...world, entry: { ...world.entry, label: entryContent.label } },
-            });
+            remember(context.session, { world: { ...world, entry: { ...world.entry, label: entryContent.label } } });
         }
         return { book, entry: openEntry.entry, ...entryContent, mentionedIn };
     };
@@ -980,10 +1095,9 @@ export function worldbuildingArea(ports: Ports) {
             entries: page.entries,
             next: taggedCursor(page.next),
         }));
-        const sessionState = stateOf(context.session);
-        if (sessionState.filter === filter) {
+        if (stateOf(context.session).filter === filter) {
             const labeledChips = chips.map(({ kind, target, depth, label }) => ({ kind, target, depth, label }));
-            bySession.set(context.session, { ...sessionState, filter: { ...filter, chips: labeledChips } });
+            remember(context.session, { filter: { ...filter, chips: labeledChips } });
         }
         return {
             book: filter.book,
@@ -1299,7 +1413,7 @@ export function worldbuildingArea(ports: Ports) {
         const groupBy = previousOverview?.book === book ? previousOverview.groupBy : undefined;
         const worldChanges = await showWorld(context, book, { ...overview, groupBy, around: entry }, false);
         if (entry === null) return worldChanges;
-        rememberEntry(context.session, openedNow(entry, backlinks));
+        rememberEntry(context.session, openedNow(context.session, entry, backlinks));
         const entryViews = [ENTRY_VIEW, BACKLINKS_VIEW];
         return {
             changed: worldChanges.changed.filter((view) => !entryViews.includes(view)),
@@ -1324,12 +1438,13 @@ export function worldbuildingArea(ports: Ports) {
     };
 
     const dropWorldState = (book: string) => {
-        for (const [session, state] of bySession) {
+        const sessions = new Set([...tabStates.held().map(([session]) => session), ...transients.keys()]);
+        for (const session of sessions) {
+            const state = stateOf(session);
             const openBook = state.world?.overview.book;
             const cardShows = state.card?.entries.some((at) => at.book === book) === true;
             if (![openBook, state.kindsOfBook, state.finding?.book].includes(book) && !cardShows) continue;
-            bySession.set(session, {
-                ...state,
+            remember(session, {
                 card: cardShows ? null : state.card,
                 world: openBook === book ? null : state.world,
                 kindsOfBook: state.kindsOfBook === book ? null : state.kindsOfBook,
@@ -1489,8 +1604,9 @@ export function worldbuildingArea(ports: Ports) {
             },
         }),
         followChat: [WORLD_VIEW],
+        state: tabStates,
         sessionClosed: (session) => {
-            bySession.delete(session);
+            transients.delete(session);
         },
         actions: {
             'worldbuilding.setViewport': async (context, { layout, ahead }) => {
@@ -1528,7 +1644,7 @@ export function worldbuildingArea(ports: Ports) {
                     }
                     case 'entry':
                         if (!overviewOf(context.session)) return { rejected: NO_WORLD_OPEN };
-                        rememberEntry(context.session, openedNow(to.entry, backlinks));
+                        rememberEntry(context.session, openedNow(context.session, to.entry, backlinks));
                         return { changed: [], opensViews: [ENTRY_VIEW, BACKLINKS_VIEW], own: [ENTRY_VIEW] };
                     case 'back':
                         rememberEntry(context.session, null);
@@ -1642,7 +1758,10 @@ export function worldbuildingArea(ports: Ports) {
                     createdEntry: { book, entry: made.entry },
                     loops: { book, found: made.unreachableLoops },
                 };
-                if (open) rememberEntry(context.session, openedNow(made.entry, open.backlinks), { lastChange });
+                if (open)
+                    rememberEntry(context.session, openedNow(context.session, made.entry, open.backlinks), {
+                        lastChange,
+                    });
                 else remember(context.session, { lastChange });
                 return open
                     ? {
@@ -1703,7 +1822,9 @@ export function worldbuildingArea(ports: Ports) {
                     ahead: overview.endRank,
                     around: moved.entry,
                 });
-                rememberEntry(context.session, openedNow(moved.entry, open.openEntry.backlinks), { lastChange });
+                rememberEntry(context.session, openedNow(context.session, moved.entry, open.openEntry.backlinks), {
+                    lastChange,
+                });
                 return {
                     changed: [
                         ...new Set([ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW, ...worldChanges.changed]),

@@ -8,12 +8,13 @@ import type { ChatOwner } from '@st/protocol';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-// Sessions, each in a tree or none, the tab statements each makes, and the windows kept.
+// Sessions, each in a tree or none, the tab statements each makes, the areas' states for each, and the windows kept.
 function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
     const trees = new Map<string, string | null>();
     const statements = new Map<string, string>();
+    const tabStates = new Map<string, string>();
     const named = new Set<string>();
     const deleted: string[] = [];
     const forked: string[] = [];
@@ -36,6 +37,10 @@ function stand() {
         copyTabStatements: async (_user, from, to) => {
             const stated = statements.get(from);
             if (stated !== undefined && !statements.has(to)) statements.set(to, stated);
+        },
+        copyTabState: async (_user, from, to) => {
+            const kept = tabStates.get(from);
+            if (kept !== undefined) tabStates.set(to, kept);
         },
         goTo: async (_user, session, chat, go) => {
             const tree = 'avatar' in chat ? 't1' : 't2';
@@ -69,7 +74,7 @@ function stand() {
     const act = (home: string, type: string, payload: unknown): Promise<ActionResult> =>
         tabs.area.actions[type]!(context(home), payload);
     const list = async (home: string) => (await tabs.area.views[VIEW]!(context(home))) as ListView;
-    return { tabs, act, list, windows, trees, statements, named, deleted, forked };
+    return { tabs, act, list, windows, trees, statements, tabStates, named, deleted, forked };
 }
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -310,4 +315,20 @@ test('a duplicated window keeps its page tabs with sessions of their own', async
         session: copiedPage!.session,
         actsFor: copiedChat!.session,
     });
+});
+
+test("a duplicated window's tabs keep the areas' states their originals have", async () => {
+    const { tabs, act, list, tabStates } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    const [, chat, page] = (await list(home)).tabs;
+    tabStates.set(home, 'home state');
+    tabStates.set(chat!.session, 'chat state');
+    tabStates.set(page!.session, 'page state');
+    const copy = await tabs.startWindow(user, { home: null, from: home });
+    const [copiedHome, copiedChat, copiedPage] = (await list(copy.home)).tabs;
+    expect(tabStates.get(copiedHome!.session)).toBe('home state');
+    expect(tabStates.get(copiedChat!.session)).toBe('chat state');
+    expect(tabStates.get(copiedPage!.session)).toBe('page state');
 });

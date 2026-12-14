@@ -11,6 +11,7 @@ import { readPlaces, writePlace } from './settings-places.js';
 import { startSource } from './tab-start.js';
 import { tabPorts } from './tab-ports.js';
 import { recentHistoryPorts } from './recent-history-ports.js';
+import { readTabStates, writeTabState } from './tab-states.js';
 import { tabsArea } from '@st/tabs/server';
 import { HOME, VIEW } from '@st/tabs/protocol';
 
@@ -34,7 +35,7 @@ async function newStore() {
     await store.lib.writeCard(directories, avatar, card);
     /** @type {import('@st/server-ui').User} */
     const user = { handle, directories: /** @type {any} */ (directories) };
-    const tabs = tabsArea(tabPorts);
+    const tabs = tabsArea(tabPorts, [{ id: 'help', actsOnChat: false }]);
     const context = (/** @type {string} */ session) => ({ user, session, actsFor: session, device: null, chat: null, upload: null });
     const act = (/** @type {string} */ home, /** @type {string} */ type, /** @type {unknown} */ payload) => tabs.area.actions[type](context(home), payload);
     const list = async (/** @type {string} */ home) => /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.area.views[VIEW](context(home)));
@@ -161,4 +162,23 @@ test('with no record of use, a new window starts from the newest tab that states
     await state(store, B, { 'view/Characters_PerPage': 'B' });
     assert.equal(await store.lib.entity(TYPE.tabUse, 'last'), null);
     assert.equal(await startSource(store.lib), B);
+});
+
+test('a page\'s state is kept with its session, copied with its window and deleted with its tab', async () => {
+    const { store, user, tabs, act, list } = await newStore();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    const page = (await list(home)).tabs[1];
+    await writeTabState(store.lib, page.session, 'help', 'hotkeys');
+    assert.deepEqual(await readTabStates(store.lib, page.session), { help: 'hotkeys' });
+
+    const copy = await tabs.startWindow(user, { home: null, from: home });
+    const copied = (await list(copy.home)).tabs[1];
+    assert.notEqual(copied.session, page.session);
+    assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
+
+    assert.equal('rejected' in await act(home, 'tabs.close', { id: page.id }), false);
+    assert.deepEqual(await readTabStates(store.lib, page.session), {});
+    assert.equal(await store.lib.entity(TYPE.tabState, page.session), null);
+    assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
 });

@@ -37,7 +37,9 @@ pub const ACCOUNT_IMAGE: u64 = 41;
 pub const PIN: u64 = 42;
 // A browser window's tabs, keyed by its home session (src/windows.js).
 pub const WINDOW: u64 = 43;
-pub const LAST_TYPE: u64 = WINDOW;
+// The areas' state for a tab, keyed by its session (src/tab-states.js).
+pub const TAB_STATE: u64 = 44;
+pub const LAST_TYPE: u64 = TAB_STATE;
 
 pub fn has_history(kind: u64) -> bool {
     kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind)

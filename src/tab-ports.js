@@ -5,6 +5,7 @@ import { useTab } from './tab-use.js';
 import { startSource } from './tab-start.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
 import { ownerOfTree } from './tree-owner.js';
+import { copyTabStates, deleteTabStates } from './tab-states.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 
@@ -25,6 +26,9 @@ export const tabPorts = {
     },
     async copyTabStatements(user, from, to) {
         await copyTabStatements(await storeOf(user), from, to, { user: user.handle, session: to });
+    },
+    async copyTabState(user, from, to) {
+        await copyTabStates((await storeOf(user)).lib, from, to);
     },
     async goTo(user, session, chat, go) {
         const store = await storeOf(user);
@@ -49,7 +53,9 @@ export const tabPorts = {
         return went.ok ? null : went.reason ?? 'The tab could not go there.';
     },
     async deleteSession(user, session) {
-        await (await storeOf(user)).chats.deleteSession(session);
+        const store = await storeOf(user);
+        await store.chats.deleteSession(session);
+        await deleteTabStates(store.lib, session);
     },
     async named(user, session) {
         const { chats } = await storeOf(user);

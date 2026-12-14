@@ -28,6 +28,7 @@ import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { tabPorts } from './tab-ports.js';
+import { readTabStates, writeTabState } from './tab-states.js';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
@@ -783,6 +784,10 @@ const presetScopeOf = async context => ({
 });
 
 export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area, tabs.area], {
+    sessionStore: {
+        read: async (user, session) => readTabStates(await libOf(user), session),
+        write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
+    },
     // Each read of a view is one reading (`engine/reads.js`); a view read in parts reads them all in it.
     reading() {
         const one = openReading();

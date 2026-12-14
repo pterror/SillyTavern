@@ -1,6 +1,7 @@
-import { actions, PANEL_VIEW } from './protocol.ts';
+import * as v from 'valibot';
+import { actions, PANEL_VIEW, TOPICS } from './protocol.ts';
 import type { PanelView, Topic } from './protocol.ts';
-import { defineArea } from '@st/server-ui';
+import { defineArea, sessionState } from '@st/server-ui';
 
 const NAMES: Record<Topic, readonly string[]> = {
     overview: ['help'],
@@ -17,15 +18,15 @@ export function topicNamed(name: string): Topic {
 }
 
 export function helpArea() {
-    /** By session, until its tab is gone; a tab with none shows the overview. */
-    const topics = new Map<string, Topic>();
+    // A tab with none shows the overview.
+    const topics = sessionState('help', v.picklist(TOPICS));
 
     return defineArea({
         schemas: actions,
         views: {
             [PANEL_VIEW]: async (context): Promise<PanelView> => ({ topic: topics.get(context.session) ?? 'overview' }),
         },
-        sessionClosed: (session) => void topics.delete(session),
+        state: topics,
         actions: {
             'help.open': async (context, { name }) => {
                 topics.set(context.session, topicNamed(name));

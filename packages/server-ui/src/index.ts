@@ -7,8 +7,12 @@ import { SESSION_HEADER, rootKey, viewActions } from '@st/protocol';
 import type { ActionAnswer, ActionSchemas, ChatOwner, EntityChange, QueryValueOrError, ViewPush } from '@st/protocol';
 import { build, diffEntity, reachOf } from './held.ts';
 import type { Held } from './held.ts';
+import { keptOf } from './session-state.ts';
+import type { SessionState, SessionStore } from './session-state.ts';
 
 export { contextKey, entity } from './held.ts';
+export { sessionState } from './session-state.ts';
+export type { SessionState, SessionStore } from './session-state.ts';
 
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
@@ -64,7 +68,9 @@ export type Area = {
     followChat: string[];
     // Open in every tab from its start, with no view.open.
     openFromStart: string[];
+    // Forgets what the area holds for the session besides its `state`: its tab is shown nowhere now.
     sessionClosed: (session: string) => void;
+    state: SessionState<unknown> | null;
 };
 
 export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(area: {
@@ -76,6 +82,8 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     followChat?: string[];
     openFromStart?: string[];
     sessionClosed?: (session: string) => void;
+    // The area's state for each session that is the tab's own, kept with the session.
+    state?: SessionState<unknown>;
 }): Area {
     const queries: Area['queries'] = {};
     for (const [type, schema] of Object.entries(area.querySchemas ?? {})) {
@@ -91,6 +99,7 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
         followChat: area.followChat ?? [],
         openFromStart: area.openFromStart ?? [],
         sessionClosed: area.sessionClosed ?? (() => {}),
+        state: area.state ?? null,
     };
 }
 
@@ -118,6 +127,8 @@ export type UiOptions = {
     userOf: (request: Request) => User | null;
     chatOf: (user: User, owner: ChatOwner) => Promise<ChatRef | null>;
     reading?: () => Reading;
+    // Without it, the areas' session states are held only while their tabs are.
+    sessionStore?: SessionStore;
 };
 
 // A window's stream: it carries the sessions attached to it, once the page has told it what it holds (`window.sync`).
@@ -151,6 +162,8 @@ type Tab = {
     chat: ChatRef | null;
     open: Set<string>;
     windows: Set<Window>;
+    // Settles once the session's states are loaded.
+    ready: Promise<void>;
 };
 
 // A view as a window shows it: `reach` the entities its last read reached, itself among them; `visited` what that read
@@ -195,7 +208,7 @@ const isParts = (value: unknown): value is AsyncIterable<unknown> =>
     typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions): Ui {
+export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore }: UiOptions): Ui {
     const views = new Map<string, Area['views'][string]>();
     const actions = new Map<string, { schema: v.GenericSchema; run: Area['actions'][string]; views: string[] }>();
     const followChat = new Set<string>();
@@ -221,6 +234,39 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
         }
     }
 
+    const states = areas.flatMap((area) => (area.state ? [area.state] : []));
+    if (new Set(states.map((state) => state.name)).size < states.length)
+        throw new Error('Two areas define a session state of one name');
+    // The writes of each session's states not yet settled, chained in the order they were made.
+    const writes = new Map<string, Promise<void>>();
+    const userKey = (user: User) => `${user.directories.root}\0`;
+    const writeKey = (user: User, session: string) => `${userKey(user)}${session}`;
+    const readStates = async (user: User, session: string) => {
+        if (!sessionStore) return {};
+        await writes.get(writeKey(user, session));
+        return sessionStore.read(user, session);
+    };
+    if (sessionStore) {
+        const keeper = {
+            write(user: User, session: string, name: string, value: unknown) {
+                const key = writeKey(user, session);
+                const written = (writes.get(key) ?? Promise.resolve())
+                    .then(() => sessionStore.write(user, session, name, value))
+                    .catch((error: unknown) => console.error(`[ui] the state ${name} of a tab not stored:`, error));
+                writes.set(key, written);
+                void written.then(() => {
+                    if (writes.get(key) === written) writes.delete(key);
+                });
+            },
+            read: readStates,
+        };
+        for (const state of states) keptOf(state).keep(keeper);
+    }
+    // Settles once every state change of the user's made so far is stored.
+    const statesStored = async (user: User) => {
+        await Promise.all([...writes].filter(([key]) => key.startsWith(userKey(user))).map(([, written]) => written));
+    };
+
     const tabs = new Map<string, Tab>();
     const windows = new Set<Window>();
     let lastVersion = 0;
@@ -230,7 +276,20 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
     const closeTab = (tab: Tab) => {
         if (tabs.get(tab.session) !== tab) return;
         tabs.delete(tab.session);
+        for (const state of states) keptOf(state).forget(tab.session);
         for (const area of areas) area.sessionClosed(tab.session);
+    };
+
+    const load = async (tab: Tab) => {
+        if (states.length === 0) return;
+        let read: Record<string, unknown> = {};
+        try {
+            read = await readStates(tab.user, tab.session);
+        } catch (error) {
+            console.error('[ui] the states of a tab not read:', error);
+        }
+        if (tabs.get(tab.session) !== tab) return;
+        for (const state of states) keptOf(state).loaded(tab.user, tab.session, read[state.name]);
     };
 
     const tabOf = (user: User, session: string, device: string | null): Tab => {
@@ -248,8 +307,10 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
                 chat: null,
                 open: new Set(openFromStart),
                 windows: new Set(),
+                ready: Promise.resolve(),
             };
             tabs.set(session, tab);
+            tab.ready = load(tab);
         }
         if (device !== null) tab.device = device;
         return tab;
@@ -322,6 +383,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
         if (!shown || !shown.tab.open.has(shown.key) || !window.tabs.has(shown.tab)) return;
         const reader = views.get(shown.key);
         if (!reader) throw new Error(`No view ${shown.key}`);
+        await shown.tab.ready;
         const started = ++shown.started;
         const one = reading?.() ?? null;
         const within = <T>(run: () => T): T => (one ? one.run(run) : run());
@@ -590,7 +652,9 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
                 return;
             }
             mayHaveChanged = action.views;
+            await tab.ready;
             const result = await action.run({ ...contextOf(tab), upload }, parsed.output);
+            await statesStored(user);
             const opensViews = 'opensViews' in result ? (result.opensViews ?? []) : [];
             for (const key of opensViews) {
                 if (!views.has(key)) throw new Error(`The action ${type} opens no view ${key}`);

@@ -57,7 +57,7 @@ async function seed() {
 
 async function run() {
     const { store, ids } = await seed();
-    const window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
+    let window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
     try {
         {
             const view = await showStats(window, { of: 'all' });
@@ -103,6 +103,14 @@ async function run() {
             assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}', 'an existing backup is not overwritten');
             const view = await showStats(window, { of: 'all' });
             assert.equal(view.oldStatsFile, STATS_BACKUP_FILE);
+        }
+
+        {
+            await showStats(window, { of: 'character', avatar: 'rex.png' });
+            await window.close();
+            window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
+            await window.act('view.open', { key: VIEW });
+            assert.equal(window.view(VIEW).avatar, 'rex.png', 'a tab shows what it showed after the server forgot it');
         }
     } finally {
         await window.close();

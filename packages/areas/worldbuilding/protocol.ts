@@ -642,7 +642,7 @@ const kindName = v.pipe(v.string(), v.trim(), v.minLength(1));
 const loopCheckLimit = v.pipe(positiveWholeNumber, v.maxValue(LOOP_CHECK_VISITS_PER_WRITE));
 
 const regionLayout = v.object({ columns: positiveWholeNumber, rows: positiveWholeNumber });
-const layout = v.object({
+export const layout = v.object({
     regionsByNestingLevel: v.array(regionLayout),
     cardTextCharacters: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
@@ -708,9 +708,9 @@ const keyText = v.pipe(v.string(), v.trim(), v.minLength(1));
 const keyAs = v.picklist(['name', 'trigger']);
 const cursor = v.pipe(v.string(), v.minLength(1));
 const depth = v.picklist(['directly', 'anyDepth']);
-const chip = v.object({ kind: kindId, target: entityId, depth });
-const rowField = v.picklist(ROW_FIELDS);
-const axisItem = v.object({
+export const chip = v.object({ kind: kindId, target: entityId, depth });
+export const rowField = v.picklist(ROW_FIELDS);
+export const axisItem = v.object({
     kind: kindId,
     is: v.union([v.object({ target: entityId, depth }), v.picklist(['any', 'none'])]),
 });
@@ -721,8 +721,8 @@ const cellAt = v.object({
 });
 const viewId = v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,40}$/));
 const viewName = v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter a view name.'), v.maxLength(80));
-const viewSort = v.strictObject({ by: v.picklist(SORTS), descending: v.boolean() });
-const drawing = v.picklist(['cards', 'rows']);
+export const viewSort = v.strictObject({ by: v.picklist(SORTS), descending: v.boolean() });
+export const drawing = v.picklist(['cards', 'rows']);
 const viewChangeFields = v.partial(
     v.strictObject({
         groupBy: v.nullable(kindId),

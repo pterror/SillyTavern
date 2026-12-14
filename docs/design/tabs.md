@@ -14,7 +14,11 @@ once, each generating on its own.
   acts on a chat is bound to the chat tab it was opened from, shown in its title ("Backgrounds · Seraphina"), so what it
   edits doesn't change when the user switches tabs. Pages opened from Home are unbound. One instance per page and
   binding; opening it again focuses it.
-- A page tab has a session of its own, which its area keys the page's own state by (`ViewContext.session`). A bound
+- A page tab has a session of its own, which its area keys the page's own state by (`ViewContext.session`). That state
+  is the tab's (`sessionState`, `packages/server-ui`), server state like the rest: kept in the store with the session
+  (`src/tab-states.js`), held while the tab is shown and written through on each change, deleted with the session and
+  copied with a duplicated window, so a reload shows what the tab showed. What a read in progress holds (a hover card, a
+  picker's results, what the last read sent) stays in memory and goes with the tab's connection. A bound
   page acts for its chat tab's session (`ViewContext.actsFor`, `chat`): the place in the chat, the tab-level settings
   and chat edits are that tab's. The server knows the binding from the window's tabs (`sessionsOf`, given to the
   stream's `attach`); a view following a chat follows it in the tabs acting for that chat tab too.
@@ -56,7 +60,7 @@ once, each generating on its own.
 ### Persistence
 
 - The window's tab list, active tab and preview tab are server state, one library entity per window keyed by its home
-  session, written by every tab action. Reload restores them.
+  session, written by every tab action. Reload restores them. Each tab's own state is an entity keyed by its session.
 - A new window starts with Home and a fork of the last-used window's active chat tab. A duplicated browser tab forks
   every session in the list, so two windows never share a session; its page tabs get new sessions with their tab-level
   statements, and keep their bindings.
