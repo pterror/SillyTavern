@@ -20,12 +20,14 @@ export function useUi(): Ui {
     return useContext(UiContext);
 }
 
-// The tab a surface is drawn in: its session's client, and whether it's the window's active tab.
+// The tab a surface is drawn in: its session's client, and whether it's the window's active tab. `openPage` opens a page
+// from it (`tabs.openPage`), answering the client of the page's tab's session or why it couldn't.
 export type Tab = {
     id: string;
     session: Accessor<string>;
     client: Client;
     active: Accessor<boolean>;
+    openPage: (page: string) => Promise<{ client: Client } | { error: string }>;
 };
 
 const TabContext = createContext<Tab>();

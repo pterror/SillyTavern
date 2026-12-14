@@ -3,6 +3,17 @@ import type { ChatOwner } from '@st/protocol';
 import { HOME, VIEW } from '../protocol.ts';
 import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 
+// Opens the page from the tab `from` (`tabs.openPage`): the client of its tab's session, or why it couldn't.
+export async function openPage(
+    window: PageWindow,
+    page: string,
+    from: string,
+): Promise<{ client: Client } | { error: string }> {
+    const opened = await window.home.send('tabs.openPage', { page, from });
+    if (!opened.ok) return { error: opened.error };
+    return { client: window.client((opened.outcome as OpenedPage).session) };
+}
+
 // What old code asks of the window's tabs: its requests act for the chat tab's session (docs/design/tabs.md, stage 1).
 export function tabsCompat(window: PageWindow) {
     const view = window.home.view<ListView>(VIEW);
@@ -20,12 +31,8 @@ export function tabsCompat(window: PageWindow) {
             const opened = await window.home.send('tabs.open', go === undefined ? { chat } : { chat, go });
             return opened.ok ? null : opened.error;
         },
-        // Opens the page from the active tab (`tabs.openPage`): the client of its tab's session, or why it couldn't.
-        openPage: async (page: string): Promise<{ client: Client } | { error: string }> => {
-            const opened = await window.home.send('tabs.openPage', { page, from: active()?.id ?? HOME });
-            if (!opened.ok) return { error: opened.error };
-            return { client: window.client((opened.outcome as OpenedPage).session) };
-        },
+        // Opens the page from the active tab.
+        openPage: (page: string) => openPage(window, page, active()?.id ?? HOME),
     };
 }
 

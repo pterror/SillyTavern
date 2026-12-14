@@ -55,7 +55,15 @@ function stand() {
                     t: (text) => text,
                 }}
             >
-                <TabProvider value={{ id: 'help', session: () => 'help', client, active }}>
+                <TabProvider
+                    value={{
+                        id: 'help',
+                        session: () => 'help',
+                        client,
+                        active,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
                     <Help />
                 </TabProvider>
             </UiProvider>

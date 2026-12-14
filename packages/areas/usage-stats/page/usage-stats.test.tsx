@@ -37,7 +37,15 @@ function mount() {
         render(
             () => (
                 <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                    <TabProvider value={{ id: 'stats', session: () => 'stats', client, active: () => true }}>
+                    <TabProvider
+                        value={{
+                            id: 'stats',
+                            session: () => 'stats',
+                            client,
+                            active: () => true,
+                            openPage: async () => ({ error: 'no tabs' }),
+                        }}
+                    >
                         <UsageStats />
                     </TabProvider>
                 </UiProvider>

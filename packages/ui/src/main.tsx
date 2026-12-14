@@ -115,7 +115,7 @@ import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Home, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
-import { PageTabs, TabStrip, tabsCompat } from '@st/tabs/page';
+import { PageTabs, TabStrip, openPage, tabsCompat } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
@@ -228,12 +228,14 @@ export function start(options: StartOptions) {
         session: options.home,
         client: pageWindow.home,
         active: () => tabs.active()?.id === HOME,
+        openPage: (page) => openPage(pageWindow, page, HOME),
     };
     const oldTab: Tab = {
         id: 'old',
         session: options.oldSession,
         client,
         active: () => tabs.active()?.kind === 'chat',
+        openPage: tabs.openPage,
     };
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
