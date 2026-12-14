@@ -101,7 +101,12 @@ test.describe('prompt text boxes', () => {
             source.id = 'dynamic-prompt-test';
             source.dataset.textBox = 'literal';
             source.value = 'Dynamic original';
-            document.body.append(source);
+            // In the top layer: the page's own layers cover the window.
+            const host = document.createElement('div');
+            host.popover = 'manual';
+            host.append(source);
+            document.body.append(host);
+            host.showPopover();
             window['__disposePrompt'] = textBox(source);
         });
         const box = page.locator('#dynamic-prompt-test + .text_box');
@@ -113,7 +118,7 @@ test.describe('prompt text boxes', () => {
         await expect(box).toHaveCount(0);
         await expect(page.locator('#dynamic-prompt-test')).toHaveValue('Dynamic original!');
         expect(await page.locator('#dynamic-prompt-test').evaluate(source => Object.hasOwn(source, 'value'))).toBe(false);
-        await page.locator('#dynamic-prompt-test').evaluate(source => source.remove());
+        await page.locator('#dynamic-prompt-test').evaluate(source => source.parentElement.remove());
     });
 
     test('uses the shared editor when expanded', async ({ page }) => {
