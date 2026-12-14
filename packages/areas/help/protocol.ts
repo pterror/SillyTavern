@@ -1,5 +1,7 @@
 import * as v from 'valibot';
-import type { ActionSchemas } from '@st/protocol';
+import type { ActionSchemas, PageSpec } from '@st/protocol';
+
+export const PAGE: PageSpec = { id: 'help', actsOnChat: false };
 
 export const PANEL_VIEW = 'help.panel';
 

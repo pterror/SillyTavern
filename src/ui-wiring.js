@@ -21,6 +21,12 @@ import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { tabsArea } from '@st/tabs/server';
+import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
+import { PAGE as HELP_PAGE } from '@st/help/protocol';
+import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
+import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
+import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
+import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { tabPorts } from './tab-ports.js';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
@@ -651,7 +657,7 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
 
 const recentHistory = recentHistoryArea(recentHistoryPorts);
 
-export const tabs = tabsArea(tabPorts);
+export const tabs = tabsArea(tabPorts, [RECENT_HISTORY_PAGE, BACKGROUNDS_PAGE, USAGE_STATS_PAGE, HELP_PAGE, NAME_STYLES_PAGE, WORLDBUILDING_PAGE]);
 
 /** @type {import('@st/usage-stats/server').Stored} */
 const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes: 0, genMs: 0, genUnknown: 0, firstUserAt: null };

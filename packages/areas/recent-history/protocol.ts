@@ -1,6 +1,9 @@
 import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
-import type { ActionSchemas, ChatOwner } from '@st/protocol';
+import type { ActionSchemas, ChatOwner, PageSpec } from '@st/protocol';
+
+// Acts on the chat of the tab it is bound to: that chat's history.
+export const PAGE: PageSpec = { id: 'recentHistory', actsOnChat: true };
 
 export const VIEW = 'recentHistory.list';
 

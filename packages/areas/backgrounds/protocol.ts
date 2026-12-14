@@ -1,5 +1,8 @@
 import * as v from 'valibot';
-import type { ActionSchemas } from '@st/protocol';
+import type { ActionSchemas, PageSpec } from '@st/protocol';
+
+// Acts on the chat of the tab it is bound to: its backgrounds, and the background the tab shows.
+export const PAGE: PageSpec = { id: 'backgrounds', actsOnChat: true };
 
 export const VIEW = 'backgrounds';
 export const CHAT_VIEW = 'backgrounds.chat';

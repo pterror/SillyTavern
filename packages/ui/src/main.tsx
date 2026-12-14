@@ -244,6 +244,8 @@ export function start(options: StartOptions) {
             container,
         );
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
+    // The pages a tab can show, by the id their area gives them; complete before the tabs are drawn, at the end.
+    const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
 
     const presets = presetsCompat(client, options.presets.old);
     const characterBrowser = createBrowser();
@@ -474,8 +476,35 @@ export function start(options: StartOptions) {
             return rejected ?? (await options.recentHistory.show(chat.owner));
         },
     };
-    // The pages a tab can show, by the id their area gives them.
-    const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
+
+    const recentHistory = recentHistoryCompat(client);
+    const showRecentHistory = (of: 'chat' | 'all') => {
+        void recentHistory.open(of).then((rejected) => {
+            if (rejected !== null) options.recentHistory.failed(rejected);
+        });
+    };
+    const openRecentHistory = () => {
+        showRecentHistory(options.currentChat() ? 'chat' : 'all');
+    };
+    commands.register([
+        {
+            id: 'history.recent',
+            label: options.t('Recent history'),
+            category: options.t('Chat'),
+            run: openRecentHistory,
+        },
+    ]);
+    const recentHistoryHost = document.createElement('div');
+    document.body.append(recentHistoryHost);
+    mount(recentHistoryHost, () => (
+        <RecentHistory
+            openHistory={recentHistory.openHistory()}
+            old={recentHistoryOld}
+            onShow={showRecentHistory}
+            onClose={() => recentHistory.close()}
+        />
+    ));
+
     const { main, tabStrip, home, pageTabs } = options.containers;
     mountIn(tabStrip, () => <TabStrip old={options.tabs} pages={pages} />, homeTab);
     mountIn(
@@ -512,34 +541,6 @@ export function start(options: StartOptions) {
         },
         homeTab,
     );
-
-    const recentHistory = recentHistoryCompat(client);
-    const showRecentHistory = (of: 'chat' | 'all') => {
-        void recentHistory.open(of).then((rejected) => {
-            if (rejected !== null) options.recentHistory.failed(rejected);
-        });
-    };
-    const openRecentHistory = () => {
-        showRecentHistory(options.currentChat() ? 'chat' : 'all');
-    };
-    commands.register([
-        {
-            id: 'history.recent',
-            label: options.t('Recent history'),
-            category: options.t('Chat'),
-            run: openRecentHistory,
-        },
-    ]);
-    const recentHistoryHost = document.createElement('div');
-    document.body.append(recentHistoryHost);
-    mount(recentHistoryHost, () => (
-        <RecentHistory
-            openHistory={recentHistory.openHistory()}
-            old={recentHistoryOld}
-            onShow={showRecentHistory}
-            onClose={() => recentHistory.close()}
-        />
-    ));
 
     return {
         receive: (push: ViewPush) => {

@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import type { ActionSchemas } from '@st/protocol';
+import type { ActionSchemas, PageSpec } from '@st/protocol';
 import { RENDERED_VIEW, NAME_STYLE_STATES, MARK_STYLES } from '@st/protocol/name-styles';
 import type {
     Declaration,
@@ -19,6 +19,8 @@ import {
     SHARED_NAME_STYLE_NAME_AT_MOST,
 } from './name-style.ts';
 import type { Rejection, StoredNameStyle, StoredMark } from './name-style.ts';
+
+export const PAGE: PageSpec = { id: 'nameStyles', actsOnChat: false };
 
 export type { Rejection, StoredNameStyle, StoredMark };
 
