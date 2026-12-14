@@ -69,6 +69,7 @@ function world() {
     const context: ActionContext = {
         user: { handle: 'u', directories: { root: '/u' } },
         session: 's',
+        actsFor: 's',
         device: null,
         chat: null,
         upload: null,

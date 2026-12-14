@@ -1,5 +1,5 @@
-/* The main area (#sheld): the tab strip, then the active tab's body. Home is drawn in #home_tab; the chat tab's body is
-   the old chat, #chat and #form_sheld. */
+/* The main area (#sheld): the tab strip, then the active tab's body. Home is drawn in #home_tab, the page tabs in
+   #page_tabs; the chat tab's body is the old chat, #chat and #form_sheld. */
 
 #tab_strip {
     flex-shrink: 0;
@@ -78,8 +78,111 @@
 }
 
 #sheld.tab-shows-home #chat,
-#sheld.tab-shows-home #form_sheld {
+#sheld.tab-shows-home #form_sheld,
+#sheld.tab-shows-page #chat,
+#sheld.tab-shows-page #form_sheld {
     display: none;
+}
+
+#page_tabs {
+    display: none;
+    flex-grow: 1;
+    min-height: 0;
+    background-color: var(--SmartThemeChatTintColor);
+    z-index: 30;
+}
+
+#sheld.tab-shows-page #page_tabs {
+    display: flex;
+    flex-direction: column;
+}
+
+.page-tab {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.page-tab[hidden] {
+    display: none;
+}
+
+/* At narrow widths the strip is one button naming the active tab, which opens the tabs as a list. */
+.tab-list-header {
+    display: none;
+    position: relative;
+}
+
+@media screen and (max-width: 1000px) {
+    .tab-strip {
+        display: none;
+    }
+
+    .tab-list-header {
+        display: block;
+    }
+}
+
+.tab-list-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 10px;
+    border: none;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+    background-color: var(--SmartThemeBlurTintColor);
+    color: inherit;
+    cursor: pointer;
+}
+
+.tab-list-toggle .tab-strip-title {
+    flex: 1;
+    min-width: 0;
+    text-align: start;
+}
+
+.tab-list-count {
+    min-width: 1.5em;
+    padding: 0 4px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 4px;
+    font-size: smaller;
+}
+
+.tab-list {
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    max-height: 60dvh;
+    overflow-y: auto;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+    z-index: 32;
+}
+
+.tab-list-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.tab-list-item .tab-strip-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.tab-list-item.active {
+    background-color: var(--SmartThemeChatTintColor);
 }
 
 .home-tab {

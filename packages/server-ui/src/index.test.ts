@@ -306,6 +306,21 @@ test("marks the chat's views when the chat changes", async () => {
     expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { chat: { s: '7' } } } } }]);
 });
 
+test('a tab acting for another reads its chat, and follows it', async () => {
+    const window = await windowOf();
+    const page = newSession();
+    window.connection.attach(page, window.home);
+    await send(window.home, 'chat.open', { avatar: 'x.png' });
+    await send(page, 'view.open', { key: 'count' });
+    expect(changesOf(window.pushes).at(-1)).toMatchObject({ v: { value: { chat: 'c:x.png' } } });
+    window.pushes.length = 0;
+    ui.showChat(alice, window.home, null, { tree: '7' });
+    await settled();
+    expect(changesOf(window.pushes)).toMatchObject([
+        { k: rootKey(page, 'count'), f: { value: { r: { chat: { s: '7' } } } } },
+    ]);
+});
+
 test('refuses what it cannot run, and marks the area changed after a failure', async () => {
     const window = await windowOf();
     expect((await send(window.home, 'count.refuse', {})).body).toMatchObject({ ok: false, error: 'not now' });

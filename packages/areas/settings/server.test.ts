@@ -68,6 +68,7 @@ function world() {
     const context = (session = 's1', chat: { tree: string } | null = { tree: 'cara' }): ActionContext => ({
         user,
         session,
+        actsFor: session,
         device: null,
         chat,
         upload: null,
@@ -314,7 +315,7 @@ test("resends dependent views when a tab's range changes", async () => {
         },
         { followRange: ['presets'] },
     );
-    const context: ActionContext = { user, session: 's1', device: null, chat: null, upload: null };
+    const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
     expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'user' });
     expect(await area.actions['settings.range']!(context, { from: 'default', to: 'character' })).toEqual({
         changed: ['settings', 'presets'],

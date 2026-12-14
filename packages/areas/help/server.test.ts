@@ -4,7 +4,14 @@ import { helpArea, topicNamed } from './server.ts';
 import type { ActionContext, User, ViewContext } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
-const tab = (session: string): ActionContext => ({ user, session, device: null, chat: null, upload: null });
+const tab = (session: string): ActionContext => ({
+    user,
+    session,
+    actsFor: session,
+    device: null,
+    chat: null,
+    upload: null,
+});
 
 function stand() {
     const area = helpArea();

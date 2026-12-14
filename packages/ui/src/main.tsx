@@ -112,8 +112,8 @@ import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from 
 import { Help, helpCompat } from '@st/help/page';
 import { Home, RecentHistory, recentHistoryCompat } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
-import { TabStrip, tabsCompat } from '@st/tabs/page';
-import type { OldPage as TabsOldPage } from '@st/tabs/page';
+import { PageTabs, TabStrip, tabsCompat } from '@st/tabs/page';
+import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
@@ -200,11 +200,12 @@ export type StartOptions = {
         tgCfg: HTMLElement;
         worldbuilding: HTMLElement;
         usageStats: UsageStatsButtons;
-        // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip and Home are drawn
-        // in it.
+        // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip, Home and the
+        // page tabs are drawn in it.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
+        pageTabs: HTMLElement;
     };
 };
 
@@ -220,7 +221,7 @@ export function start(options: StartOptions) {
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
-    const tabs = tabsCompat(pageWindow.home);
+    const tabs = tabsCompat(pageWindow);
     const homeTab: Tab = {
         id: HOME,
         session: options.home,
@@ -473,8 +474,20 @@ export function start(options: StartOptions) {
             return rejected ?? (await options.recentHistory.show(chat.owner));
         },
     };
-    const { main, tabStrip, home } = options.containers;
-    mountIn(tabStrip, () => <TabStrip old={options.tabs} />, homeTab);
+    // The pages a tab can show, by the id their area gives them.
+    const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
+    const { main, tabStrip, home, pageTabs } = options.containers;
+    mountIn(tabStrip, () => <TabStrip old={options.tabs} pages={pages} />, homeTab);
+    mountIn(
+        pageTabs,
+        () => (
+            <PageTabs
+                pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
+                window={pageWindow}
+            />
+        ),
+        homeTab,
+    );
     mountIn(
         home,
         () => {

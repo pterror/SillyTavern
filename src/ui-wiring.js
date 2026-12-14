@@ -83,7 +83,7 @@ async function openChat(context) {
     if (!context.chat) return null;
     const store = await userStore(directoriesOf(context.user), context.user.handle);
     const tree = BigInt(context.chat.tree);
-    const actor = { user: context.user.handle, session: context.session };
+    const actor = { user: context.user.handle, session: context.actsFor };
     const at = await store.chats.landingOf(tree, actor);
     return { store, tree, actor, at };
 }
@@ -261,11 +261,11 @@ const backgroundPorts = {
             const where = {
                 ...(at === 'chat' ? { level: 'chat' } : {}),
                 line: at === 'beneathChat' ? null : tab.line,
-                session: context.session,
+                session: context.actsFor,
                 device: context.device,
                 avatar: tab.avatar,
                 groupId: tab.groupId,
-                actor: { user: context.user.handle, session: context.session },
+                actor: { user: context.user.handle, session: context.actsFor },
             };
             for (const [field, value] of Object.entries(change)) await tab.document.state(places, backgroundSetting(field), value, where);
         },
@@ -287,7 +287,7 @@ async function backgroundPlaces(context) {
     const owner = chat ? (await chat.store.lib.store.libraryKeys([chat.tree]))[0] : null;
     const avatar = owner && owner.type !== TYPE.group ? owner.key : null;
     const groupId = owner && owner.type === TYPE.group ? owner.key : null;
-    const places = await document.placesOf({ session: context.session, device: context.device, avatar, groupId, ...(chat ? { tree: String(chat.tree), nodeId: chat.at } : {}) });
+    const places = await document.placesOf({ session: context.actsFor, device: context.device, avatar, groupId, ...(chat ? { tree: String(chat.tree), nodeId: chat.at } : {}) });
     return { document, places, avatar, groupId, line: chat ? { tree: chat.tree, at: chat.at } : null };
 }
 
@@ -379,7 +379,7 @@ async function chatOfTab(context) {
     const [key] = await store.lib.store.libraryKeys([tree]);
     const avatar = key && key.type !== TYPE.group ? key.key : null;
     const groupId = key && key.type === TYPE.group ? key.key : null;
-    return { store, tree, avatar, groupId, actor: { user: context.user.handle, session: context.session } };
+    return { store, tree, avatar, groupId, actor: { user: context.user.handle, session: context.actsFor } };
 }
 
 /**
@@ -545,7 +545,7 @@ const swipesPorts = {
     async greeting(context, avatar, op) {
         const directories = directoriesOf(context.user);
         const store = await userStore(directories, context.user.handle);
-        const actor = { user: context.user.handle, session: context.session };
+        const actor = { user: context.user.handle, session: context.actsFor };
         const chat = await chatOfTab(context);
         const group = chat?.groupId ? { tree: chat.tree, groupId: chat.groupId } : undefined;
         const { result, firstMessage } = await changeGreetings({ directories, store, actor, avatar, change: op, group });
@@ -713,7 +713,7 @@ const worldbuildingPorts = {
     async chatReadsWorld(context, book) {
         if (!context.chat) return false;
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        return chatReadsBook(directoriesOf(context.user), store, BigInt(context.chat.tree), { user: context.user.handle, session: context.session }, BigInt(book));
+        return chatReadsBook(directoriesOf(context.user), store, BigInt(context.chat.tree), { user: context.user.handle, session: context.actsFor }, BigInt(book));
     },
     async triggeredBy(context, reply, entries) {
         if (!context.chat) return entries.map(() => null);
@@ -815,10 +815,7 @@ const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW] });
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({
-    user: context.user,
-    session: context.session,
-    device: context.device,
-    chat: context.chat,
+    ...context,
     owner: context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null,
     range: await settings.tabRange(context),
 });
@@ -850,7 +847,7 @@ export async function pageNameStyles(request, scope, things, { adding = false } 
     const session = sessionHeaderOf(request);
     const thingIds = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
     if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return nameStyles.nameStylesOf({ user: uiUser(request), session, device: deviceHeaderOf(request), chat: null }, scope, thingIds, { adding });
+    return nameStyles.nameStylesOf({ user: uiUser(request), session, actsFor: session, device: deviceHeaderOf(request), chat: null }, scope, thingIds, { adding });
 }
 
 /**

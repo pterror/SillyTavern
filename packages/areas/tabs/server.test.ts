@@ -54,8 +54,18 @@ function stand() {
             return owner ? { owner, name: `name of ${tree}` } : null;
         },
     };
-    const tabs = tabsArea(ports);
-    const context = (session: string): ActionContext => ({ user, session, device: null, chat: null, upload: null });
+    const tabs = tabsArea(ports, [
+        { id: 'backgrounds', actsOnChat: true },
+        { id: 'help', actsOnChat: false },
+    ]);
+    const context = (session: string): ActionContext => ({
+        user,
+        session,
+        actsFor: session,
+        device: null,
+        chat: null,
+        upload: null,
+    });
     const act = (home: string, type: string, payload: unknown): Promise<ActionResult> =>
         tabs.area.actions[type]!(context(home), payload);
     const list = async (home: string) => (await tabs.area.views[VIEW]!(context(home))) as ListView;
@@ -213,8 +223,91 @@ test('deleting a tree closes every chat tab on it in every window', async () => 
 test('names the sessions a window shows for its stream', async () => {
     const { tabs, act, list } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    expect(await tabs.sessionsOf(user, home)).toEqual({ all: [home], chat: null });
+    expect(await tabs.sessionsOf(user, home)).toEqual({ all: [{ session: home, actsFor: null }], chat: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(home)).tabs[1]!.session;
-    expect(await tabs.sessionsOf(user, home)).toEqual({ all: [home, chat], chat });
+    const chat = (await list(home)).tabs[1]!;
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    const page = (await list(home)).tabs[2]!.session;
+    expect(await tabs.sessionsOf(user, home)).toEqual({
+        all: [
+            { session: home, actsFor: null },
+            { session: chat.session, actsFor: null },
+            { session: page, actsFor: chat.session },
+        ],
+        chat: chat.session,
+    });
+});
+
+test('a page acting on a chat is bound to the chat tab it is opened from, one tab per page and binding', async () => {
+    const { tabs, act, list, statements } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    const chat = (await list(home)).tabs[1]!;
+    statements.set(chat.session, 'chat statements');
+
+    const opened = await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    const bound = (await list(home)).tabs[2]!;
+    expect(opened).toMatchObject({ outcome: { session: bound.session } });
+    expect(bound).toMatchObject({ kind: 'page', page: 'backgrounds', bound: chat.id, title: chat.title });
+    expect((await list(home)).active).toBe(bound.id);
+    expect(statements.get(bound.session)).toBe('chat statements');
+
+    // Opened from the bound page, or again from its chat tab: the same tab.
+    await act(home, 'tabs.activate', { id: HOME });
+    expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from: bound.id })).toMatchObject({
+        outcome: { session: bound.session },
+    });
+    expect((await list(home)).active).toBe(bound.id);
+    expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id })).toMatchObject({
+        outcome: { session: bound.session },
+    });
+
+    // From Home: unbound, a tab of its own.
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: HOME });
+    const unbound = (await list(home)).tabs[1]!;
+    expect(unbound).toMatchObject({ kind: 'page', page: 'backgrounds', bound: null, title: null });
+    expect((await list(home)).tabs).toHaveLength(4);
+
+    // A page acting on no chat is unbound wherever it is opened from.
+    await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
+    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    expect((await list(home)).tabs.filter((tab) => tab.page === 'help')).toMatchObject([{ bound: null }]);
+
+    expect(rejected(await act(home, 'tabs.openPage', { page: 'nope', from: HOME }))).not.toBeNull();
+    expect(rejected(await act(home, 'tabs.openPage', { page: 'help', from: 'nope' }))).not.toBeNull();
+});
+
+test('closing a chat tab closes the pages bound to it and deletes their sessions', async () => {
+    const { tabs, act, list, deleted } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    const chat = (await list(home)).tabs[1]!;
+    await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    const before = await list(home);
+    const bound = before.tabs.find((tab) => tab.bound === chat.id)!;
+    const help = before.tabs.find((tab) => tab.page === 'help')!;
+    expect(before.active).toBe(bound.id);
+
+    await act(home, 'tabs.close', { id: chat.id });
+    const after = await list(home);
+    expect(after.tabs.map((tab) => tab.id)).toEqual([HOME, help.id]);
+    expect(after.active).toBe(help.id);
+    expect(deleted).toEqual([chat.session, bound.session]);
+});
+
+test('a duplicated window keeps its page tabs with sessions of their own', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    const chat = (await list(home)).tabs[1]!;
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    const copy = await tabs.startWindow(user, { home: null, from: home });
+    const [, copiedChat, copiedPage] = (await list(copy.home)).tabs;
+    expect(copiedPage).toMatchObject({ id: (await list(home)).tabs[2]!.id, bound: chat.id });
+    expect(copiedPage!.session).not.toBe((await list(home)).tabs[2]!.session);
+    expect((await tabs.sessionsOf(user, copy.home)).all[2]).toEqual({
+        session: copiedPage!.session,
+        actsFor: copiedChat!.session,
+    });
 });

@@ -32,6 +32,8 @@ export type PageWindow = {
     home: Client;
     // The client of `session`, made on first use.
     client(session: string): Client;
+    // The window no longer shows `session` (its tab is closed): its client is forgotten, and no longer synced.
+    release(session: string): void;
     // A client acting for whichever session `session` names at the time. `chat`: the chat the old page shows in it,
     // told to the server on reconnect.
     follow(session: () => string, chat: () => ChatOwner | null): Client;
@@ -318,6 +320,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
         moved: () => void;
     };
     const clients: Shown[] = [];
+    const shownBy = new WeakMap<Client, Shown>();
 
     const sync = async () => {
         const sessions: Record<string, { views: string[]; chat?: ChatOwner | null }> = {};
@@ -366,7 +369,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
             while (slot.flight) await slot.flight;
         };
 
-        return {
+        const client: Client = {
             send,
             write(type, key, value) {
                 const json = JSON.stringify(value);
@@ -408,6 +411,8 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
             reread: open,
             version: (key) => versionOf(rootOf(key))[0](),
         };
+        shownBy.set(client, mine);
+        return client;
     };
 
     const homeClient = makeClient(home, null);
@@ -422,6 +427,12 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
                 others.set(session, found);
             }
             return found;
+        },
+        release(session) {
+            const found = others.get(session);
+            if (!found) return;
+            others.delete(session);
+            clients.splice(clients.indexOf(shownBy.get(found)!), 1);
         },
         follow: (session, chat) => makeClient(session, chat),
         receive,

@@ -14,7 +14,7 @@ const { emptyUser } = await import('../../tests/converted-user.fixture.js');
 const user = await emptyUser('st-worldbuilding-entries-test-');
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
-const tab = { user: uiUser, session: 's', device: null, chat: null };
+const tab = { user: uiUser, session: 's', actsFor: 's', device: null, chat: null };
 const who = { user: uiUser, session: 's' };
 /**
  * An edit made against the entry as it is now

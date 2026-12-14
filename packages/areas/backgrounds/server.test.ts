@@ -93,7 +93,14 @@ function world(
         },
     };
     const area = backgroundsArea(ports);
-    const context: ActionContext = { user, session: 's', device: null, chat: { tree: '1' }, upload: null };
+    const context: ActionContext = {
+        user,
+        session: 's',
+        actsFor: 's',
+        device: null,
+        chat: { tree: '1' },
+        upload: null,
+    };
     const read = () => area.views['backgrounds']!(context) as Promise<BackgroundsView>;
     const readChat = () => area.views['backgrounds.chat']!(context) as Promise<ChatBackgroundsView>;
     const view = async () => ({ ...(await read()), ...(await readChat()) });
@@ -301,7 +308,7 @@ test('fetches only the chat view on a chat change', async () => {
         },
         options: { read: async () => ({}), write: async () => {} },
     });
-    await area.views['backgrounds.chat']!({ user, session: 's', device: null, chat: { tree: '1' } });
+    await area.views['backgrounds.chat']!({ user, session: 's', actsFor: 's', device: null, chat: { tree: '1' } });
     expect(listed.count).toBe(0);
     expect(area.followChat).toEqual(['backgrounds.chat']);
     void w;

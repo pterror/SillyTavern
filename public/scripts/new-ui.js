@@ -118,6 +118,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             main: element('sheld'),
             tabStrip: element('tab_strip'),
             home: element('home_tab'),
+            pageTabs: element('page_tabs'),
         },
     });
     oldSession = sessionHeaderValue();

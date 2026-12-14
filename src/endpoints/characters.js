@@ -2299,11 +2299,11 @@ router.get('/changes/stream', async function (request, response) {
         const sync = () => syncing = syncing.then(async () => {
             const { all, chat } = await tabs.sessionsOf(user, tab.home);
             if (closed) return;
-            for (const session of all) {
-                if (!carried.has(session)) carried.set(session, windowConnection.attach(session));
+            for (const { session, actsFor } of all) {
+                if (!carried.has(session)) carried.set(session, windowConnection.attach(session, actsFor));
             }
             for (const [session, detach] of carried) {
-                if (all.includes(session)) continue;
+                if (all.some(each => each.session === session)) continue;
                 detach();
                 carried.delete(session);
             }

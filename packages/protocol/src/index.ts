@@ -57,6 +57,10 @@ export const chatOwner = v.union([
 
 export type ChatOwner = v.InferOutput<typeof chatOwner>;
 
+// A surface an area shows in a tab of its own (docs/design/tabs.md). `actsOnChat`: its views read the chat of the tab
+// they act for, so it is bound to the chat tab it is opened from.
+export type PageSpec = { id: string; actsOnChat: boolean };
+
 export const viewActions = {
     'view.open': v.object({ key: v.string() }),
     'view.close': v.object({ key: v.string() }),

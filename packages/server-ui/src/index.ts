@@ -14,8 +14,17 @@ export type User = { handle: string; directories: { root: string } & Record<stri
 
 export type ChatRef = { tree: string };
 
-// `device`: the browser the tab is in (`X-ST-Device`), as its latest request named it; null until one does.
-export type ViewContext = { user: User; session: string; device: string | null; chat: ChatRef | null };
+// `session`: the tab the view is shown in, which an area keys its own state for the tab by. `actsFor`: the session whose
+// place in its chat and whose tab-level settings the view reads and writes: for a page bound to a chat tab, that tab's,
+// else `session`. `chat`: the chat `actsFor` shows. `device`: the browser the tab is in (`X-ST-Device`), as its latest
+// request named it; null until one does.
+export type ViewContext = {
+    user: User;
+    session: string;
+    actsFor: string;
+    device: string | null;
+    chat: ChatRef | null;
+};
 
 export type Upload = { path: string; name: string; type: string; size: number };
 
@@ -112,8 +121,9 @@ export type UiOptions = {
 };
 
 // A window's stream: it carries the sessions attached to it, once the page has told it what it holds (`window.sync`).
+// `actsFor`: the session a page's tab is bound to (`ViewContext.actsFor`); null for a tab that acts for itself.
 export type Connection = {
-    attach(session: string): () => void;
+    attach(session: string, actsFor?: string | null): () => void;
     close(): void;
 };
 
@@ -132,9 +142,11 @@ export type Ui = {
     closeUser(user: User): void;
 };
 
+// `chat`: the chat the old page shows in the session; `actsFor` as `Connection.attach` names it.
 type Tab = {
     user: User;
     session: string;
+    actsFor: string | null;
     device: string | null;
     chat: ChatRef | null;
     open: Set<string>;
@@ -228,11 +240,24 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
                 for (const window of [...tab.windows]) detach(window, tab);
                 closeTab(tab);
             }
-            tab = { user, session, device, chat: null, open: new Set(openFromStart), windows: new Set() };
+            tab = {
+                user,
+                session,
+                actsFor: null,
+                device,
+                chat: null,
+                open: new Set(openFromStart),
+                windows: new Set(),
+            };
             tabs.set(session, tab);
         }
         if (device !== null) tab.device = device;
         return tab;
+    };
+
+    const contextOf = (tab: Tab): ViewContext => {
+        const chat = tab.actsFor === null ? tab.chat : (tabs.get(tab.actsFor)?.chat ?? null);
+        return { user: tab.user, session: tab.session, actsFor: tab.actsFor ?? tab.session, device: tab.device, chat };
     };
 
     const send = (window: Window, entities: EntityChange[], drop: string[], read: Record<string, number>) => {
@@ -308,7 +333,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
         const { tab } = shown;
         let value: unknown;
         try {
-            value = within(() => reader({ user: tab.user, session: tab.session, device: tab.device, chat: tab.chat }));
+            value = within(() => reader(contextOf(tab)));
         } catch (error) {
             finish();
             throw error;
@@ -430,6 +455,25 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
     // The newest window showing the tab: a page that reconnects has its new stream before its old one is gone.
     const windowOf = (tab: Tab): Window | null => [...tab.windows].at(-1) ?? null;
 
+    // Marks the views that follow the tab's chat, in it and in the tabs acting for it; `actor`'s window is flushed by its
+    // caller, the rest are scheduled. Answers the roots marked in `actor`.
+    const markChatFollowers = (tab: Tab, actor: Window | null): string[] => {
+        const roots: string[] = [];
+        const followers = [...tabs.values()].filter(
+            (each) => each === tab || (each.actsFor === tab.session && sameUser(each.user, tab.user)),
+        );
+        for (const follower of followers) {
+            for (const window of follower.windows) {
+                for (const key of followChat) {
+                    const root = mark(window, follower, key);
+                    if (root !== null && window === actor) roots.push(root);
+                }
+                if (window !== actor) schedule(window);
+            }
+        }
+        return roots;
+    };
+
     const answerAt = async (window: Window | null, first: string[]) =>
         window && window.synced ? { conn: window.id, seq: await flush(window, first) } : null;
 
@@ -509,10 +553,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
                     return;
                 }
                 tab.chat = type === 'chat.open' ? await chatOf(user, parsed.output as ChatOwner) : null;
-                const roots = [...tab.windows].flatMap((shownIn) =>
-                    [...followChat].flatMap((key) => mark(shownIn, tab!, key) ?? []),
-                );
-                for (const shownIn of tab.windows) if (shownIn !== window) schedule(shownIn);
+                const roots = markChatFollowers(tab, window);
                 respond({ ok: true, at: await answerAt(window, roots) });
                 return;
             }
@@ -549,10 +590,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
                 return;
             }
             mayHaveChanged = action.views;
-            const result = await action.run(
-                { user, session, device: tab.device, chat: tab.chat, upload },
-                parsed.output,
-            );
+            const result = await action.run({ ...contextOf(tab), upload }, parsed.output);
             const opensViews = 'opensViews' in result ? (result.opensViews ?? []) : [];
             for (const key of opensViews) {
                 if (!views.has(key)) throw new Error(`The action ${type} opens no view ${key}`);
@@ -645,8 +683,15 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
             };
             windows.add(window);
             return {
-                attach(session) {
+                attach(session, actsFor = null) {
                     const tab = tabOf(user, session, device);
+                    if (tab.actsFor !== actsFor) {
+                        tab.actsFor = actsFor;
+                        for (const shownIn of tab.windows) {
+                            for (const key of tab.open) mark(shownIn, tab, key);
+                            schedule(shownIn);
+                        }
+                    }
                     tab.windows.add(window);
                     window.tabs.add(tab);
                     for (const key of tab.open) mark(window, tab, key);
@@ -671,10 +716,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
             const tab = tabOf(user, session, device);
             if (tab.chat?.tree === chat?.tree) return;
             tab.chat = chat;
-            for (const window of tab.windows) {
-                for (const key of followChat) mark(window, tab, key);
-                schedule(window);
-            }
+            markChatFollowers(tab, null);
         },
         changed(user, keys) {
             markEverywhere(user, keys, null);

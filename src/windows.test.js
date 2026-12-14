@@ -35,7 +35,7 @@ async function newStore() {
     /** @type {import('@st/server-ui').User} */
     const user = { handle, directories: /** @type {any} */ (directories) };
     const tabs = tabsArea(tabPorts);
-    const context = (/** @type {string} */ session) => ({ user, session, device: null, chat: null, upload: null });
+    const context = (/** @type {string} */ session) => ({ user, session, actsFor: session, device: null, chat: null, upload: null });
     const act = (/** @type {string} */ home, /** @type {string} */ type, /** @type {unknown} */ payload) => tabs.area.actions[type](context(home), payload);
     const list = async (/** @type {string} */ home) => /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.area.views[VIEW](context(home)));
     const [tree] = await store.people.trees([{ avatar }]);

@@ -1,10 +1,13 @@
 import { actions, HOME, VIEW } from './protocol.ts';
-import type { Go, ListView, Tab } from './protocol.ts';
+import type { Go, ListView, Tab, Title } from './protocol.ts';
 import { defineArea, entity } from '@st/server-ui';
 import type { ActionResult, User } from '@st/server-ui';
-import type { ChatOwner } from '@st/protocol';
+import type { ChatOwner, PageSpec } from '@st/protocol';
 
-export type StoredTab = { id: string; kind: 'home' | 'chat'; session: string };
+// `page` and `bound` as `Tab`'s.
+export type StoredTab =
+    | { id: string; kind: 'home' | 'chat'; session: string }
+    | { id: string; kind: 'page'; session: string; page: string; bound: string | null };
 
 // A window as it is kept: Home first, its session the window's home session.
 export type Stored = { tabs: StoredTab[]; active: string; listOpen: boolean };
@@ -47,7 +50,10 @@ const activeChatOf = (window: Stored): StoredTab | null => {
 
 const homeTab = (session: string): StoredTab => ({ id: HOME, kind: 'home', session });
 
-export function tabsArea(ports: Ports) {
+// `pages`: the pages a tab can show.
+export function tabsArea(ports: Ports, pages: readonly PageSpec[] = []) {
+    const pageSpecs = new Map(pages.map((spec) => [spec.id, spec]));
+
     const queues = new Map<string, Promise<unknown>>();
     const serialized = <T>(user: User, home: string, run: () => Promise<T>): Promise<T> => {
         const key = `${user.directories.root}\0${home}`;
@@ -97,8 +103,14 @@ export function tabsArea(ports: Ports) {
         await ports.copyTabStatements(user, fromHome, home);
         const tabs = [homeTab(home)];
         for (const tab of from.tabs.slice(1)) {
-            const session = await forkTab(user, tab.session);
-            if (session !== null) tabs.push({ ...tab, session });
+            if (tab.kind !== 'page') {
+                const session = await forkTab(user, tab.session);
+                if (session !== null) tabs.push({ ...tab, session });
+            } else if (tab.bound === null || tabs.some((each) => each.id === tab.bound)) {
+                const session = ports.newSession();
+                await ports.copyTabStatements(user, tab.session, session);
+                tabs.push({ ...tab, session });
+            }
         }
         const window = {
             tabs,
@@ -161,12 +173,25 @@ export function tabsArea(ports: Ports) {
             return { changed: [], own: [VIEW] };
         });
 
+    // Closes the tab and the pages bound to it; the active one among them gives way to the first tab right of the
+    // closed one, else the last left of it.
     const close = async (user: User, window: Stored, id: string) => {
         const at = window.tabs.findIndex((tab) => tab.id === id);
-        const [tab] = window.tabs.splice(at, 1);
-        if (window.active === id) window.active = (window.tabs[at] ?? window.tabs[at - 1])!.id;
-        if (tab?.kind === 'chat' && !(await ports.named(user, tab.session)))
-            await ports.deleteSession(user, tab.session);
+        const closing = window.tabs.filter((tab) => tab.id === id || (tab.kind === 'page' && tab.bound === id));
+        const kept = (tab: StoredTab) => !closing.includes(tab);
+        if (closing.some((tab) => tab.id === window.active))
+            window.active = (window.tabs.slice(at + 1).find(kept) ?? window.tabs.slice(0, at).findLast(kept))!.id;
+        window.tabs = window.tabs.filter(kept);
+        for (const tab of closing)
+            if (tab.kind !== 'home' && !(await ports.named(user, tab.session)))
+                await ports.deleteSession(user, tab.session);
+    };
+
+    // The chat tab a page opened from `from` acts on: none for a page that acts on no chat.
+    const bindingOf = (spec: PageSpec, from: StoredTab): string | null => {
+        if (!spec.actsOnChat) return null;
+        if (from.kind === 'chat') return from.id;
+        return from.kind === 'page' ? from.bound : null;
     };
 
     const readList = async ({ user, session }: { user: User; session: string }): Promise<ListView> => {
@@ -175,12 +200,23 @@ export function tabsArea(ports: Ports) {
             active: HOME,
             listOpen: false,
         };
-        const tabs: Tab[] = [];
+        const titles = new Map<string, Title>();
         for (const tab of window.tabs) {
             const tree = tab.kind === 'chat' ? await ports.treeOf(user, tab.session) : null;
-            const title = tree === null ? null : await ports.chatOf(user, tree);
-            tabs.push(entity(`tabs.tab:${tab.session}`, { ...tab, title, status: 'idle' as const }));
+            titles.set(tab.id, tree === null ? null : await ports.chatOf(user, tree));
         }
+        const tabs: Tab[] = window.tabs.map((tab) => {
+            const page = tab.kind === 'page' ? { page: tab.page, bound: tab.bound } : { page: null, bound: null };
+            const title = (page.bound === null ? titles.get(tab.id) : titles.get(page.bound)) ?? null;
+            return entity(`tabs.tab:${tab.session}`, {
+                id: tab.id,
+                kind: tab.kind,
+                session: tab.session,
+                title,
+                status: 'idle' as const,
+                ...page,
+            });
+        });
         return { tabs, active: window.active, listOpen: window.listOpen };
     };
 
@@ -200,12 +236,36 @@ export function tabsArea(ports: Ports) {
                     const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
                     if (rejected !== null) return rejected;
                     window.active = tab.id;
+                    window.listOpen = false;
                     return null;
                 }),
+            'tabs.openPage': ({ user, session }, { page, from }) => {
+                let opened: string | null = null;
+                return change(user, session, async (window) => {
+                    const spec = pageSpecs.get(page);
+                    if (!spec) return 'There is no such page.';
+                    const opener = window.tabs.find((tab) => tab.id === from);
+                    if (!opener) return 'There is no such tab.';
+                    const bound = bindingOf(spec, opener);
+                    let tab = window.tabs.find(
+                        (each) => each.kind === 'page' && each.page === page && each.bound === bound,
+                    );
+                    if (!tab) {
+                        tab = { id: newId(), kind: 'page', session: ports.newSession(), page, bound };
+                        await ports.copyTabStatements(user, opener.session, tab.session);
+                        window.tabs.splice(window.tabs.indexOf(opener) + 1, 0, tab);
+                    }
+                    window.active = tab.id;
+                    window.listOpen = false;
+                    opened = tab.session;
+                    return null;
+                }).then((result) => (opened === null ? result : { ...result, outcome: { session: opened } }));
+            },
             'tabs.activate': ({ user, session }, { id }) =>
                 change(user, session, async (window) => {
                     if (!window.tabs.some((tab) => tab.id === id)) return 'There is no such tab.';
                     window.active = id;
+                    window.listOpen = false;
                     return null;
                 }),
             'tabs.close': ({ user, session }, { id }) =>
@@ -235,11 +295,22 @@ export function tabsArea(ports: Ports) {
     return {
         area,
         startWindow,
-        // The sessions the window's tabs show, Home's first, and its chat tab's.
-        async sessionsOf(user: User, home: string): Promise<{ all: string[]; chat: string | null }> {
+        // The sessions the window's tabs show, Home's first, each with the session it acts for (`ViewContext.actsFor`):
+        // a bound page's chat tab's, else null; and its chat tab's.
+        async sessionsOf(
+            user: User,
+            home: string,
+        ): Promise<{ all: { session: string; actsFor: string | null }[]; chat: string | null }> {
             const window = await ports.readWindow(user, home);
-            if (!window) return { all: [home], chat: null };
-            return { all: window.tabs.map((tab) => tab.session), chat: chatTabOf(window)?.session ?? null };
+            if (!window) return { all: [{ session: home, actsFor: null }], chat: null };
+            const sessionOf = (id: string | null) => window.tabs.find((tab) => tab.id === id)?.session ?? null;
+            return {
+                all: window.tabs.map((tab) => ({
+                    session: tab.session,
+                    actsFor: tab.kind === 'page' ? sessionOf(tab.bound) : null,
+                })),
+                chat: chatTabOf(window)?.session ?? null,
+            };
         },
         // Calls `listener` after each change of the window's tabs, until the returned unwatch.
         watch(user: User, home: string, listener: () => void): () => void {

@@ -17,7 +17,7 @@ const user = await emptyUser('st-worldbuilding-card-book-test-');
 afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
-const tab = { user: uiUser, session: 's', device: null, chat: null };
+const tab = { user: uiUser, session: 's', actsFor: 's', device: null, chat: null };
 const who = { user: uiUser, session: 's' };
 /**
  * An edit made against the entry as it is now

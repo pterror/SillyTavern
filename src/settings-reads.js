@@ -56,7 +56,7 @@ export function resolveSettingsFor(directories, context, names) {
  * @param {{ tree: bigint, session?: { reader(): { session: string | null } }, device?: string | null } | null} [names.chat]
  * @param {string | null} [names.nodeId]
  * @param {bigint | null} [names.world] the world of the settings' subject (an entry's or a world's), when not the line's
- * @param {{ session: string, device: string | null } | null} [names.tab] the tab read, when no chat says
+ * @param {{ actsFor: string, device: string | null } | null} [names.tab] the tab read (`ViewContext`), when no chat says
  * @param {{ get(name: string): string | undefined } | null} [names.request] the request whose tab and device read, when no chat or tab says
  * @returns {Promise<SettingsContext>}
  */
@@ -64,7 +64,7 @@ export async function settingsContextOf(directories, { avatar = null, groupId = 
     /** @type {SettingsContext} */
     const context = { avatar: avatar || null, groupId: groupId || null, tree: chat ? String(chat.tree) : null, nodeId: nodeId ?? null };
     const document = settingsDocumentOf(directories);
-    const session = chat?.session?.reader().session ?? tab?.session ?? (request ? sessionHeaderOf(request) ?? null : null);
+    const session = chat?.session?.reader().session ?? tab?.actsFor ?? (request ? sessionHeaderOf(request) ?? null : null);
     const device = chat?.device ?? tab?.device ?? (request ? deviceHeaderOf(request) : null);
     const where = { ...context, session, device, world };
     // Settings not yet held as a model have no character levels; the other places are the library's.

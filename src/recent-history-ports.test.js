@@ -30,7 +30,7 @@ async function newStore() {
     await store.lib.writeCard(directories, avatar, card);
     /** @type {import('@st/server-ui').User} */
     const user = { handle, directories: /** @type {any} */ (directories) };
-    const context = (/** @type {string} */ session) => ({ user, session, device: null, chat: null });
+    const context = (/** @type {string} */ session) => ({ user, session, actsFor: session, device: null, chat: null });
     const [tree] = await store.people.trees([{ avatar }]);
     const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
     /** Sends `texts` in the session's chat, each after the last. */
