@@ -18,7 +18,7 @@ import type {
     InputPorts,
     AssignedPorts,
 } from '@st/tags/page';
-import { For, createSignal, flush } from 'solid-js';
+import { For, createEffect, createSignal, flush } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
@@ -110,8 +110,12 @@ import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations
 import { UsageStats } from '@st/usage-stats/page';
 import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/page';
 import { Help, helpCompat } from '@st/help/page';
-import { RecentHistory, recentHistoryCompat } from '@st/recent-history/page';
+import { Home, RecentHistory, recentHistoryCompat } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
+import { TabStrip, tabsCompat } from '@st/tabs/page';
+import type { OldPage as TabsOldPage } from '@st/tabs/page';
+import { HOME } from '@st/tabs/protocol';
+import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as HelpOldPage } from '@st/help/page';
@@ -160,8 +164,11 @@ export type StartOptions = {
     };
     presets: { hosts: { family: string; id: string; element: HTMLElement }[]; old: PresetsOldPage };
     headers: () => Record<string, string>;
-    // The window's home session (`X-ST-Session` of its requests).
+    // The window's home session, Home's.
     home: () => string;
+    // The session old code acts for: the chat tab's, or the window's home while it has none (docs/design/tabs.md,
+    // stage 1).
+    oldSession: () => string;
     t: (text: string, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
     currentChat: () => ChatOwner | null;
@@ -169,7 +176,14 @@ export type StartOptions = {
     activations: ActivationsOldPage;
     usageStats: UsageStatsOldPage;
     help: HelpOldPage;
-    recentHistory: RecentHistoryOldPage;
+    recentHistory: Omit<RecentHistoryOldPage, 'go'> & {
+        // Draws the chat where the chat tab is; why it couldn't, or null.
+        show(chat: ChatOwner): Promise<string | null>;
+    };
+    tabs: TabsOldPage & {
+        // The window's chat tab's session changed: null, it has none.
+        chatTabChanged(session: string | null): void;
+    };
     worldbuilding: WorldbuildingOldPage;
     containers: {
         backgrounds: HTMLElement;
@@ -186,6 +200,11 @@ export type StartOptions = {
         tgCfg: HTMLElement;
         worldbuilding: HTMLElement;
         usageStats: UsageStatsButtons;
+        // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip and Home are drawn
+        // in it.
+        main: HTMLElement;
+        tabStrip: HTMLElement;
+        home: HTMLElement;
     };
 };
 
@@ -193,23 +212,37 @@ export function start(options: StartOptions) {
     hostPopoversInModals(document);
     const nameStyleSheet = documentNameStyleSheet(document);
     const pageWindow = createWindow({ headers: options.headers, home: options.home, nameStyleSheet });
-    const client = pageWindow.home;
+    // Old code's surfaces show what its session shows.
+    const client = pageWindow.follow(options.oldSession, options.currentChat);
     // Brings the trigger mark's rules, which every chat draws.
     client.view(RENDERED_VIEW);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
-    const homeTab: Tab = { id: 'home', session: options.home, client, active: () => true };
-    const mount = (container: HTMLElement, surface: () => JSX.Element) =>
+    const tabs = tabsCompat(pageWindow.home);
+    const homeTab: Tab = {
+        id: HOME,
+        session: options.home,
+        client: pageWindow.home,
+        active: () => tabs.active()?.id === HOME,
+    };
+    const oldTab: Tab = {
+        id: 'old',
+        session: options.oldSession,
+        client,
+        active: () => tabs.active()?.kind === 'chat',
+    };
+    const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
             () => (
                 <UiProvider value={ui}>
-                    <TabProvider value={homeTab}>{surface()}</TabProvider>
+                    <TabProvider value={tab}>{surface()}</TabProvider>
                 </UiProvider>
             ),
             container,
         );
+    const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
 
     const presets = presetsCompat(client, options.presets.old);
     const characterBrowser = createBrowser();
@@ -433,6 +466,40 @@ export function start(options: StartOptions) {
         />
     ));
 
+    const recentHistoryOld: RecentHistoryOldPage = {
+        ...options.recentHistory,
+        async go(chat, nodeId) {
+            const rejected = await tabs.open(chat.owner, nodeId === null ? { opening: true } : { message: nodeId });
+            return rejected ?? (await options.recentHistory.show(chat.owner));
+        },
+    };
+    const { main, tabStrip, home } = options.containers;
+    mountIn(tabStrip, () => <TabStrip old={options.tabs} />, homeTab);
+    mountIn(
+        home,
+        () => {
+            createEffect(
+                () => tabs.active()?.kind ?? null,
+                (kind: TabKind | null) => {
+                    for (const each of ['home', 'chat', 'page'] as const)
+                        main.classList.toggle(`tab-shows-${each}`, kind === each);
+                },
+            );
+            createEffect(
+                () => {
+                    const list = tabs.view();
+                    return list === undefined ? undefined : (tabs.chatTab()?.session ?? null);
+                },
+                (session: string | null | undefined) => {
+                    if (session === undefined) return;
+                    options.tabs.chatTabChanged(session);
+                },
+            );
+            return <Home old={recentHistoryOld} />;
+        },
+        homeTab,
+    );
+
     const recentHistory = recentHistoryCompat(client);
     const showRecentHistory = (of: 'chat' | 'all') => {
         void recentHistory.open(of).then((rejected) => {
@@ -455,7 +522,7 @@ export function start(options: StartOptions) {
     mount(recentHistoryHost, () => (
         <RecentHistory
             openHistory={recentHistory.openHistory()}
-            old={options.recentHistory}
+            old={recentHistoryOld}
             onShow={showRecentHistory}
             onClose={() => recentHistory.close()}
         />
@@ -465,8 +532,17 @@ export function start(options: StartOptions) {
         receive: (push: ViewPush) => {
             pageWindow.receive(push);
         },
-        reconnected: () => pageWindow.reconnected(options.currentChat()),
-        closeChat: () => client.send('chat.close', {}),
+        reconnected: () => pageWindow.reconnected(),
+        // The old page's session changed: its surfaces show the new one's views.
+        oldSessionMoved: () => client.reconnected(options.currentChat()),
+        tabs: {
+            open: tabs.open,
+            // The window's chat tab's session, once its tabs are read; null while it has none.
+            chatSession: (): string | null | undefined =>
+                tabs.view() === undefined ? undefined : (tabs.chatTab()?.session ?? null),
+        },
+        takePins: (pins: { chat: ChatOwner; nodeId: string }[]) =>
+            pageWindow.home.send('recentHistory.takePins', { pins }),
         commands: {
             register: commands.register,
             all: commands.all,

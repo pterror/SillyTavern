@@ -218,7 +218,7 @@ test('sends each request with its own session, and the home one wherever the win
     expect(view()).toBe('followed');
 });
 
-test("reopens each client's views on reconnect, telling the home session's chat", async () => {
+test("reopens each client's views on reconnect, telling a following client's chat", async () => {
     const asked: { session: string | null; type: string }[] = [];
     globalThis.fetch = (async (_url: string, init: { body: string; headers: Record<string, string> }) => {
         const { type } = JSON.parse(init.body) as Sent;
@@ -229,17 +229,48 @@ test("reopens each client's views on reconnect, telling the home session's chat"
     }) as typeof fetch;
     const window = createWindow({ headers: () => ({}), home: () => 'home' });
     const other = window.client('other');
+    const old = window.follow(
+        () => 'chat',
+        () => ({ avatar: 'cara.png' }),
+    );
     const homeView = createRoot(() => window.home.view<string>('k'));
     const otherView = createRoot(() => other.view<string>('k'));
+    const oldView = createRoot(() => old.view<string>('k'));
     window.receive({ type: 'views', session: 'home', views: [frame(1_000_000, 'old home')] });
     window.receive({ type: 'views', session: 'other', views: [frame(1_000_000, 'old other')] });
+    window.receive({ type: 'views', session: 'chat', views: [frame(1_000_000, 'old chat')] });
     await turn();
     asked.length = 0;
-    await window.reconnected({ avatar: 'cara.png' });
-    expect(asked.filter((a) => a.session === 'home').map((a) => a.type)).toEqual(['chat.open', 'view.open']);
+    await window.reconnected();
+    expect(asked.filter((a) => a.session === 'home').map((a) => a.type)).toEqual(['view.open']);
     expect(asked.filter((a) => a.session === 'other').map((a) => a.type)).toEqual(['view.open']);
+    expect(asked.filter((a) => a.session === 'chat').map((a) => a.type)).toEqual(['chat.open', 'view.open']);
     expect(homeView()).toBe('fresh home');
     expect(otherView()).toBe('fresh other');
+    expect(oldView()).toBe('fresh chat');
+});
+
+test('a following client acts for and takes the pushes of the session it follows', async () => {
+    const sent: (string | null)[] = [];
+    globalThis.fetch = (async (_url: string, init: { headers: Record<string, string> }) => {
+        sent.push(init.headers['X-ST-Session'] ?? null);
+        return new Response(JSON.stringify({ ok: true, views: [] }));
+    }) as typeof fetch;
+    let followed = 'home';
+    const window = createWindow({ headers: () => ({}), home: () => 'home' });
+    const old = window.follow(
+        () => followed,
+        () => null,
+    );
+    const view = createRoot(() => old.view<string>('k'));
+    window.receive({ type: 'views', session: 'home', views: [frame(1, 'at home')] });
+    expect(view()).toBe('at home');
+    followed = 'chat';
+    await old.send('x', {});
+    window.receive({ type: 'views', session: 'home', views: [frame(2, 'home only')] });
+    window.receive({ type: 'views', session: 'chat', views: [frame(3, 'in the chat')] });
+    expect(view()).toBe('in the chat');
+    expect(sent.at(-1)).toBe('chat');
 });
 
 test('writes with one request in flight per key, sending only the newest value after it answers', async () => {

@@ -97,22 +97,6 @@ test.describe('unloaded character readers', () => {
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('keeps and opens an unloaded welcome page assistant', async ({ page }) => {
-        const avatar = await createUncachedCharacter(page, 'Assistant');
-        const kept = await page.evaluate(async (avatar) => {
-            const { accountStorage } = await import('./scripts/util/AccountStorage.js');
-            const { getPermanentAssistantAvatar } = await import('./scripts/welcome-screen.js');
-            accountStorage.setItem('assistant', avatar);
-            return getPermanentAssistantAvatar();
-        }, avatar);
-        expect(kept).toBe(avatar);
-
-        await page.evaluate(async () => (await import('./scripts/welcome-screen.js')).openPermanentAssistantCard());
-        await expect.poll(() => currentAvatar(page)).toBe(avatar);
-        const stored = await page.evaluate(async () => (await import('./scripts/util/AccountStorage.js')).accountStorage.getItem('assistant'));
-        expect(stored).toBe(avatar);
-    });
-
     test('unloads a character once another opens', async ({ page }) => {
         const first = await createUncachedCharacter(page, 'ReleaseFirst');
         const second = await createUncachedCharacter(page, 'ReleaseSecond');

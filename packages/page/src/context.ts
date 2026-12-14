@@ -5,7 +5,7 @@ import type { Commands } from './commands.ts';
 import type { FocusActions } from './focus-actions.ts';
 
 export type Ui = {
-    // The window's home session's client.
+    // The client of the session old code acts for (docs/design/tabs.md, stage 1); a surface in a tab uses its tab's.
     client: Client;
     commands: Commands;
     focusActions: FocusActions;

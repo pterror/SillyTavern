@@ -200,12 +200,12 @@ import {
 import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
-import { startNewUi, takeViews, chatClosed, newUi, newUiStarted } from './scripts/new-ui.js';
+import { startNewUi, takeViews, newUi, newUiStarted } from './scripts/new-ui.js';
 import { SERVER_OWNED, attachActions, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
-import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
+import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
 import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
@@ -243,15 +243,15 @@ import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { refreshViewState, setViewState, takeViewState, viewState, viewStorage } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
-import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
 import { initDevices } from './scripts/devices.js';
 import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
 import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageItemization } from './scripts/itemized-prompts.js';
-import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
+import { getSystemMessageByType, initSystemMessages, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
-import { observeSessionHeaders, onChangeStream, prepareTabSession } from './scripts/tab-session.js';
+import { onChangeStream, prepareTabSession } from './scripts/tab-session.js';
+import { openInChatTab } from './scripts/chat-tab.js';
 import { watchTabUse } from './scripts/tab-use.js';
 import { onStoppedReply, replyJson, wholeReplyOf } from './scripts/generation-request.js';
 import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
@@ -419,7 +419,6 @@ export const characterGroupOverlay = new BulkEditOverlay();
 // array for prompt token calculations
 
 export const systemUserName = 'SillyTavern System';
-export const neutralCharacterName = 'Assistant';
 export let name2 = systemUserName;
 
 /**
@@ -1035,7 +1034,6 @@ async function getClientVersion() {
         }
 
         $('#version_display').text(displayVersion);
-        $('#version_display_welcome').text(displayVersion);
     } catch (err) {
         console.error('Couldn\'t get client version', err);
     }
@@ -1225,7 +1223,6 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
 
 //MARK: firstLoadInit
 async function firstLoadInit() {
-    observeSessionHeaders();
     watchTabUse();
     try {
         const tokenResponse = await fetch('/csrf-token');
@@ -1496,7 +1493,6 @@ async function firstLoadInit() {
     initServerHistory();
     initSettingsSearch();
     initReasoning();
-    initWelcomeScreen();
 
     setStage('Starting up');
     initDataMaid();
@@ -1594,11 +1590,15 @@ export function resultCheckStatus() {
 
 /**
  * @param {string} avatar
- * @param {{ switchMenu?: boolean, toastMissing?: boolean }} [options]
+ * @param {{ switchMenu?: boolean, toastMissing?: boolean, inTab?: boolean }} [options] `inTab`: the chat tab is where
+ *   it should be already, as when it is drawn again or the tab was just opened
  * @returns {Promise<boolean>} false when there is no such character
  */
-export async function selectCharacterByAvatar(avatar, { switchMenu = true, toastMissing = true } = {}) {
+export async function selectCharacterByAvatar(avatar, { switchMenu = true, toastMissing = true, inTab = false } = {}) {
     if (selected_group && is_group_generating) {
+        return true;
+    }
+    if (!inTab && !await openInChatTab({ avatar })) {
         return true;
     }
 
@@ -1713,6 +1713,23 @@ export async function nameChatListRow(owner, row, name) {
     if (!response.ok) return false;
     await eventSource.emit(event_types.CHAT_RENAMED, { ...owner, node_id: row.node_id, name: name.trim() });
     return true;
+}
+
+/**
+ * Draws the chat where the chat tab is, once the tab went there (`tabs.open`).
+ * @param {{ avatar_url: string } | { group_id: string }} owner
+ * @returns {Promise<boolean>} whether the chat shows it
+ */
+export async function showTabChat(owner) {
+    if (JSON.stringify(owner) === JSON.stringify(openChatOwner())) {
+        const opened = await requestChatOpen(owner).catch(() => null);
+        if (!opened) return false;
+        if ('group_id' in owner) await showOpenedGroupChat(owner.group_id, opened);
+        else await showOpenedCharacterChat(opened);
+        return true;
+    }
+    if ('group_id' in owner) return openGroupById(owner.group_id, { inTab: true });
+    return selectCharacterByAvatar(owner.avatar_url, { inTab: true });
 }
 
 /**
@@ -2204,7 +2221,6 @@ function cancelQueuedSend(reason) {
  * @returns {Promise<void>} A promise that resolves when the chat is reloaded.
  */
 async function reloadCurrentChatUnsafe() {
-    preserveNeutralChat();
     await clearChat({ clearData: true });
 
     const selection = getSelectionState();
@@ -2214,7 +2230,6 @@ async function reloadCurrentChatUnsafe() {
         await openCharacterConversation();
     } else {
         resetChatState();
-        restoreNeutralChat();
         await getCharacters();
         await printMessages();
         await eventSource.emit(event_types.CHAT_CHANGED);
@@ -2236,7 +2251,7 @@ async function sendTextareaMessage(pressed) {
         notSent();
         return;
     }
-    if (swipeState !== SWIPE_STATE.NONE || is_send_press) {
+    if (swipeState !== SWIPE_STATE.NONE || is_send_press || getSelectionState().type === 'none') {
         notSent();
         return;
     }
@@ -2266,12 +2281,8 @@ async function sendTextareaMessage(pressed) {
         generateType = 'continue';
     }
 
-    const noChat = getSelectionState().type === 'none';
     const taken = pressed ?? takeChatBoxText();
-    const typed = { text: taken.text, sent: noChat ? null : taken.sent };
-    if (textareaText && noChat && name2 !== neutralCharacterName) {
-        await newAssistantChat({ temporary: false });
-    }
+    const typed = { text: taken.text, sent: taken.sent };
 
     let generation = await Generate(generateType, { typed });
     showSwipeButtons();
@@ -4377,15 +4388,11 @@ export function deactivateSendButtons() {
 }
 
 export function resetChatState() {
-    // replaces deleted charcter name with system user since it will be displayed next.
-    name2 = (getSelectionState().type !== 'character' && neutralCharacterName) ? neutralCharacterName : systemUserName;
+    name2 = systemUserName;
     setCharacterId(undefined);
-    // sets up system user to tell user about having deleted a character
-    chat.splice(0, chat.length, ...SAFETY_CHAT);
-    // resets chat metadata
+    chat.splice(0, chat.length);
     setChatMetadata({});
     _resetMetadataSaveSnapshot();
-    chatClosed();
 }
 
 /**
@@ -5673,9 +5680,9 @@ export function messageIdOf(element) {
     return Number($(element).closest('.mes').attr('mesid'));
 }
 
-/** @returns {boolean} whether a chat is open: a character's, a group's or the temporary one */
+/** @returns {boolean} whether a character's or a group's chat is open */
 function chatIsOpen() {
-    return getSelectionState().type !== 'none' || name2 === neutralCharacterName;
+    return getSelectionState().type !== 'none';
 }
 
 /**
@@ -8755,35 +8762,36 @@ export async function nameOpenLine(name) {
 }
 
 /**
- * Closes the current chat, clearing all associated data and resetting the UI.
- * If a message generation is in progress, it prompts the user to stop it first.
- * @returns {Promise<boolean>} True if the chat was successfully closed, false otherwise.
+ * Whether the open chat can be left now: not while a field is edited or a reply is generated, which says so itself.
+ * @returns {boolean}
  */
-export async function closeCurrentChat() {
-    if (blockWhileFieldEditing()) {
-        return false;
-    }
-    if (is_send_press == false) {
-        await clearChat({ clearData: true });
-        resetSelectedGroup();
-        setCharacterId(undefined);
-        setCharacterName('');
-        setActiveCharacter(null);
-        setActiveGroup(null);
-        this_edit_mes_id = undefined;
-        setChatMetadata({});
-        _resetMetadataSaveSnapshot();
-        chatClosed();
-        selected_button = 'characters';
-        $('#rm_button_selected_ch').children('h2').text('');
-        closeRightMenu('rm_ch_create_block');
-        select_rm_characters();
-        await eventSource.emit(event_types.CHAT_CHANGED);
-        return true;
-    } else {
+export function mayLeaveChat() {
+    if (blockWhileFieldEditing()) return false;
+    if (is_send_press) {
         toastr.info(t`Please stop the message generation first.`);
         return false;
     }
+    return true;
+}
+
+/**
+ * Stops drawing the open chat: its chat tab is closed, or its character is gone.
+ */
+export async function clearOpenChat() {
+    await clearChat({ clearData: true });
+    resetSelectedGroup();
+    setCharacterId(undefined);
+    setCharacterName('');
+    setActiveCharacter(null);
+    setActiveGroup(null);
+    this_edit_mes_id = undefined;
+    setChatMetadata({});
+    _resetMetadataSaveSnapshot();
+    selected_button = 'characters';
+    $('#rm_button_selected_ch').children('h2').text('');
+    closeRightMenu('rm_ch_create_block');
+    select_rm_characters();
+    await eventSource.emit(event_types.CHAT_CHANGED);
 }
 
 function doCharListDisplaySwitch() {
@@ -8800,26 +8808,11 @@ function doCharListDisplaySwitch() {
  * @return {Promise<boolean>} - A promise that resolves when the character is successfully deleted
  */
 export async function deleteCharacter(characterKey, { deleteChats = true } = {}) {
-    if (blockWhileFieldEditing()) {
-        return false;
-    }
     if (!Array.isArray(characterKey)) {
         characterKey = [characterKey];
     }
-
-    const inTempChat = getSelectionState().type === 'none' && name2 === neutralCharacterName;
-    if (inTempChat) {
-        const confirmClose = await Popup.show.confirm(
-            t`You are currently in a temporary chat.`,
-            t`Deleting this character will close the chat and you will lose any unsaved messages. Do you want to proceed?`,
-        );
-        if (!confirmClose) {
-            return false;
-        }
-    }
-
-    const closeChatResult = await closeCurrentChat();
-    if (!closeChatResult) {
+    const open = openChatOwner();
+    if (open && 'avatar_url' in open && characterKey.includes(open.avatar_url) && !mayLeaveChat()) {
         return false;
     }
 
@@ -8890,47 +8883,21 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
 }
 
 /**
- * Function to delete a character from UI after character deletion API success.
- * It manages necessary UI changes such as unsetting
- * character ID, resetting chat metadata, deselecting character's tab
- * panel, removing character name from navigation tabs, clearing chat, fetching updated list of characters.
- * It also ensures to save the settings after all the operations.
+ * Takes deleted characters out of the page: their list rows, and the open chat when it is one of theirs (its chat tab
+ * closes with it on the server).
  * @param {{avatar: string, entity: object}[]} [removedCharacters] The just-deleted characters, so charactersStore can report exactly what happened instead of a generic reset.
  */
 export async function removeCharacterFromUI(removedCharacters = []) {
-    preserveNeutralChat();
-    await clearChat();
-    resetChatState();
+    const open = openChatOwner();
+    if (open && 'avatar_url' in open && removedCharacters.some(({ avatar }) => avatar === open.avatar_url)) await clearOpenChat();
     closeRightMenu('rm_ch_create_block');
     $(document.getElementById('rm_button_selected_ch')).children('h2').text('');
-    restoreNeutralChat();
     const knownRemovals = removedCharacters.length > 0;
     await getCharacters({ silent: knownRemovals, skipPrint: knownRemovals });
     for (const { avatar, entity } of removedCharacters) {
         charactersStore.reportRemoved(avatar, entity);
         removeCharacterListRow(avatar);
     }
-    await printMessages();
-    await eventSource.emit(event_types.CHAT_CHANGED);
-}
-
-/**
- * Creates a new assistant chat.
- * @param {object} params - Parameters for the new assistant chat
- * @param {boolean} [params.temporary=false] I need a temporary secretary
- * @returns {Promise<void>} - A promise that resolves when the new assistant chat is created
- */
-export async function newAssistantChat({ temporary = false } = {}) {
-    await clearChat();
-    if (!temporary) {
-        return openPermanentAssistantChat();
-    }
-    chat.splice(0, chat.length);
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-    chatClosed();
-    setCharacterName(neutralCharacterName);
-    sendSystemMessage(system_message_types.ASSISTANT_NOTE);
 }
 
 /**
@@ -9588,11 +9555,8 @@ jQuery(async function () {
         var id = $(this).attr('id');
 
         if (id == 'option_select_chat') {
-            if (getSelectionState().type === 'none' && !is_send_press) {
-                await openPermanentAssistantCard();
-            }
-            const selectionAfterAssistantCard = getSelectionState();
-            if ((selectionAfterAssistantCard.type === 'group' && !is_group_generating) || (selectionAfterAssistantCard.type === 'character' && !is_send_press)) {
+            const selection = getSelectionState();
+            if ((selection.type === 'group' && !is_group_generating) || (selection.type === 'character' && !is_send_press)) {
                 await displayPastChats();
                 console.log('displaying shadow');
                 $('#shadow_select_chat_popup').css('display', 'block');

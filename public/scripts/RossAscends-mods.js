@@ -50,6 +50,7 @@ import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 import { Popup } from './popup.js';
 import { setViewState, viewState } from './view-state.js';
 import { kai_settings } from './kai-settings.js';
+import { hasChatTab } from './tab-session.js';
 
 var RPanelPin = document.getElementById('rm_button_panel_pin');
 var LPanelPin = document.getElementById('lm_button_panel_pin');
@@ -166,7 +167,6 @@ export function swipeLast(side, repeated) {
     return true;
 }
 
-export { humanizedDateTime } from './humanized-date.js';
 
 export function getMessageTimeStamp(timestamp = Date.now()) {
     const date = new Date(timestamp);
@@ -297,9 +297,11 @@ export async function RA_CountCharTokens() {
     $('#result_info_text').toggleClass('neutral_warning', showWarning);
     $('#chartokenwarning').toggle(showWarning);
 }
+/** Draws the chat tab's chat, when the window has one. */
 async function RA_autoloadchat() {
+    if (!hasChatTab()) return;
     if (active_character !== null && active_character !== undefined) {
-        const found = await selectCharacterByAvatar(String(active_character), { toastMissing: false });
+        const found = await selectCharacterByAvatar(String(active_character), { toastMissing: false, inTab: true });
         if (found) {
             applyTagsOnCharacterSelect();
         } else {
@@ -315,7 +317,7 @@ async function RA_autoloadchat() {
             setActiveGroup(null);
             saveSettingsDebounced('active_character', 'active_group');
         } else {
-            const result = await openGroupById(String(active_group));
+            const result = await openGroupById(String(active_group), { inTab: true });
             if (!result) {
                 setActiveGroup(null);
                 saveSettingsDebounced('active_character', 'active_group');

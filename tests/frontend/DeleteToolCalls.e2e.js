@@ -6,7 +6,8 @@ test.describe('deleting assistant messages with tool calls', () => {
 
     test('deletes preceding tool calls', async ({ page }) => {
         const result = await page.evaluate(async () => {
-            const { addOneMessage, chat, deleteMessage, newAssistantChat } = await import('./script.js');
+            const { addOneMessage, chat, deleteMessage, reloadCurrentChat } = await import('./script.js');
+            await window.stTest.context().openCharacterChat('default_Seraphina.png');
             const testMessages = new Set(['Run a tool', 'Tool result', 'Done']);
             const snapshot = () => chat
                 .filter(message => testMessages.has(message.mes))
@@ -33,12 +34,11 @@ test.describe('deleting assistant messages with tool calls', () => {
                 }
             };
 
-            await newAssistantChat({ temporary: true });
             await addMessages();
             await deleteMessage(chat.length - 1, undefined, false);
             const automatic = snapshot();
 
-            await newAssistantChat({ temporary: true });
+            await reloadCurrentChat();
             await addMessages();
             document.querySelector('#option_delete_mes').click();
             const lastMessage = window['$'](`.mes[mesid="${chat.length - 1}"]`);

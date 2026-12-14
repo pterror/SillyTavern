@@ -194,14 +194,6 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                     </span>
                     <Show when={props.row.type === 'character'}>
                         <small class="ch_additional_info ch_add_placeholder">+++</small>
-                        <Show when={props.row.assistant}>
-                            <small
-                                class="ch_assistant"
-                                title={t('This character will be used as a welcome page assistant.')}
-                            >
-                                <i class="fa-solid fa-sm fa-user-graduate" />
-                            </small>
-                        </Show>
                         <small
                             class={[
                                 'ch_additional_info character_version',

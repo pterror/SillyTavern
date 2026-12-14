@@ -99,24 +99,24 @@ beforeEach(() => {
         const body = JSON.parse(init.body);
         starts.push(body);
         const session = body.session ?? (body.from ? `fork-of-${body.from}` : `new-${++made}`);
-        return { ok: true, status: 200, json: async () => ({ session, position: body.from ? { length: body.length, cursor: body.cursor } : null }) };
+        return { ok: true, status: 200, json: async () => ({ session, chat: `chat-of-${session}` }) };
     };
 });
 
 describe('tab session', () => {
-    test('starts a new tab as the session the server starts for it, before anything else is sent', async () => {
+    test('starts a new tab as the window the server starts for it, before anything else is sent', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         expect(tab.sessionHeaderValue()).toBe('none');
         await tick();
         expect(starts).toEqual([{ session: null }]);
-        expect(tab.sessionHeaderValue()).toBe('new-1');
+        expect(tab.tabSession()).toBe('new-1');
+        expect(tab.sessionHeaderValue()).toBe('chat-of-new-1');
         expect(lastStream().url.searchParams.get('session')).toBe('new-1');
         expect(lastStream().url.searchParams.get('claim')).toBeNull();
         const token = lastStream().url.searchParams.get('token');
-        lastStream().send({ type: 'session', session: 'new-1', held: false, position: { length: 3, cursor: 2 } });
+        lastStream().send({ type: 'session', session: 'new-1', held: false });
         await ready;
-        expect(tab.tabPosition()).toEqual({ length: 3, cursor: 2 });
         expect(ourLocks).toEqual(['st-session:new-1']);
         lastStream().onopen();
         lastStream().onerror();
@@ -131,10 +131,10 @@ describe('tab session', () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
-        expect(tab.sessionHeaderValue()).toBe('s2');
+        expect(tab.tabSession()).toBe('s2');
         expect(lastStream().url.searchParams.get('session')).toBe('s2');
         expect(lastStream().url.searchParams.get('token')).toBe('token-abc');
-        lastStream().send({ type: 'session', session: 's2', held: false, position: { length: 1, cursor: 1 } });
+        lastStream().send({ type: 'session', session: 's2', held: false });
         await ready;
         expect(starts).toEqual([{ session: 's2' }]);
         expect(tab.tabSession()).toBe('s2');
@@ -142,17 +142,17 @@ describe('tab session', () => {
 
     test('forks the session of a duplicated tab', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's3');
-        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 5, cursor: 4 }));
         othersLocks = ['st-session:s3'];
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
         await tick();
-        expect(starts).toEqual([{ session: null, from: 's3', length: 5, cursor: 4 }]);
+        expect(starts).toEqual([{ session: null, from: 's3' }]);
         expect(lastStream().url.searchParams.get('session')).toBe('fork-of-s3');
-        lastStream().send({ type: 'session', session: 'fork-of-s3', held: false, position: { length: 5, cursor: 4 } });
+        lastStream().send({ type: 'session', session: 'fork-of-s3', held: false });
         await ready;
-        expect(tab.sessionHeaderValue()).toBe('fork-of-s3');
+        expect(tab.tabSession()).toBe('fork-of-s3');
+        expect(tab.sessionHeaderValue()).toBe('chat-of-fork-of-s3');
         expect(ourLocks).toEqual(['st-session:fork-of-s3']);
     });
 
@@ -166,9 +166,9 @@ describe('tab session', () => {
         await tick();
         expect(starts).toEqual([{ session: 's6' }]);
         expect(lastStream().url.searchParams.get('session')).toBe('s6');
-        lastStream().send({ type: 'session', session: 's6', held: false, position: null });
+        lastStream().send({ type: 'session', session: 's6', held: false });
         await ready;
-        expect(tab.sessionHeaderValue()).toBe('s6');
+        expect(tab.tabSession()).toBe('s6');
         expect(ourLocks).toEqual(['st-session:s6']);
         expect(globalThis.sessionStorage.getItem('st:tab-left')).toBeFalsy();
     });
@@ -191,10 +191,10 @@ describe('tab session', () => {
             expect(streams).toEqual([]);
             await advanceTimersByTimeAsync(60000);
             expect(starts).toEqual([{ session: 's5' }]);
-            lastStream().send({ type: 'session', session: 's5', held: false, position: null });
+            lastStream().send({ type: 'session', session: 's5', held: false });
             await ready;
             expect(loaded).toBe(true);
-            expect(tab.sessionHeaderValue()).toBe('s5');
+            expect(tab.tabSession()).toBe('s5');
             error.mockRestore();
         } finally {
             jest.useRealTimers();
@@ -203,30 +203,30 @@ describe('tab session', () => {
 
     test('forks a restored tab whose session was taken', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's4');
-        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
         const first = lastStream();
-        first.send({ type: 'session', session: 's4', held: true, position: null });
+        first.send({ type: 'session', session: 's4', held: true });
         await tick();
         await tick();
         expect(first.closed).toBe(true);
-        expect(forks()).toEqual([{ session: null, from: 's4', length: 2, cursor: 2 }]);
+        expect(forks()).toEqual([{ session: null, from: 's4' }]);
         expect(lastStream().url.searchParams.get('session')).toBe('fork-of-s4');
-        lastStream().send({ type: 'session', session: 'fork-of-s4', held: false, position: { length: 2, cursor: 2 } });
+        lastStream().send({ type: 'session', session: 'fork-of-s4', held: false });
         await ready;
-        expect(tab.sessionHeaderValue()).toBe('fork-of-s4');
+        expect(tab.tabSession()).toBe('fork-of-s4');
     });
 
-    test('keeps its place as the session moves', async () => {
+});
+
+describe('the stream', () => {
+    test('hands the page every frame that isn\'t the window\'s', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
-        lastStream().send({ type: 'session', session: 'new-1', held: false, position: null });
+        lastStream().send({ type: 'session', session: 'new-1', held: false });
         await ready;
-        lastStream().send({ type: 'session-position', position: { length: 4, cursor: 3 } });
-        expect(tab.tabPosition()).toEqual({ length: 4, cursor: 3 });
         lastStream().send({ type: 'tags-changed' });
         /** @type {any[]} */
         const got = [];
@@ -234,50 +234,32 @@ describe('tab session', () => {
         lastStream().send({ type: 'views-changed' });
         expect(got).toEqual([{ type: 'tags-changed' }, { type: 'views-changed' }]);
     });
-
-    test('starts a new session for the tab after a delete', async () => {
-        const tab = await load();
-        const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        await tick();
-        lastStream().send({ type: 'session', session: 'new-1', held: false, position: null });
-        await ready;
-        tab.sessionDeleted();
-        expect(tab.tabSession()).toBeNull();
-        await tick();
-        expect(starts).toEqual([{ session: null }, { session: null }]);
-        expect(tab.sessionHeaderValue()).toBe('new-2');
-        expect(lastStream().url.searchParams.get('session')).toBe('new-2');
-    });
 });
 
-describe('session responses', () => {
-    test('follows moved and deleted sessions in fetch and jQuery responses', async () => {
+describe('the session old code acts for', () => {
+    test('is the window\'s chat tab\'s, as its tabs show it once read, else the window\'s home', async () => {
         globalThis.EventSource = undefined;
         const tab = await load();
         await tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        /** @type {Record<string, string>} */
-        let next = {};
-        /** @type {Function | null} */
-        let onAjax = null;
-        const scope = {
-            fetch: async () => ({ headers: new Map(Object.entries(next)) }),
-            document: {},
-            jQuery: () => ({ ajaxComplete: (/** @type {Function} */ f) => { onAjax = f; } }),
-        };
-        tab.observeSessionHeaders(scope);
-        next = { [tab.SESSION_MOVED_HEADER]: 's6' };
-        await scope.fetch();
-        expect(tab.sessionHeaderValue()).toBe('s6');
-        next = {};
-        await scope.fetch();
-        expect(tab.sessionHeaderValue()).toBe('s6');
-        next = { [tab.SESSION_DELETED_HEADER]: '1' };
-        await scope.fetch();
-        expect(tab.tabSession()).toBeNull();
-        await tick();
-        expect(tab.sessionHeaderValue()).toBe('new-2');
-        /** @type {any} */ (onAjax)(null, { getResponseHeader: (/** @type {string} */ n) => (n === tab.SESSION_MOVED_HEADER ? 's7' : null) });
-        expect(tab.sessionHeaderValue()).toBe('s7');
+        expect(tab.sessionHeaderValue()).toBe('chat-of-new-1');
+        expect(tab.hasChatTab()).toBe(true);
+        /** @type {string | null | undefined} */
+        let shown;
+        tab.followChatTab(() => shown);
+        expect(tab.sessionHeaderValue()).toBe('chat-of-new-1');
+        shown = 'opened';
+        expect(tab.sessionHeaderValue()).toBe('opened');
+        shown = null;
+        expect(tab.sessionHeaderValue()).toBe('new-1');
+        expect(tab.hasChatTab()).toBe(false);
+    });
+
+    test('clears the place the page kept before windows', async () => {
+        globalThis.EventSource = undefined;
+        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));
+        const tab = await load();
+        await tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
+        expect(globalThis.sessionStorage.getItem('st:tab-position')).toBeNull();
     });
 
     test('keeps the session in memory without storage', async () => {
@@ -287,11 +269,7 @@ describe('session responses', () => {
         globalThis.localStorage = broken;
         const tab = await load();
         await tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        expect(tab.sessionHeaderValue()).toBe('new-1');
-        tab.sessionMoved('s8');
-        expect(tab.sessionHeaderValue()).toBe('s8');
-        tab.sessionDeleted();
-        expect(tab.tabSession()).toBeNull();
+        expect(tab.tabSession()).toBe('new-1');
     });
 });
 
@@ -299,12 +277,11 @@ describe('tabs sharing a token without Web Locks', () => {
     async function openTab() {
         globalThis.sessionStorage.setItem('st:tab-session', 's9');
         globalThis.sessionStorage.setItem('st:tab-token', 'tok-9tok-9');
-        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));
         withoutLocks();
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
-        lastStream().send({ type: 'session', session: 's9', held: false, position: { length: 2, cursor: 2 } });
+        lastStream().send({ type: 'session', session: 's9', held: false });
         await ready;
         return tab;
     }
@@ -339,13 +316,13 @@ describe('tabs sharing a token without Web Locks', () => {
         await tick();
         await tick();
         expect(channels[0].posted.length).toBe(1);
-        expect(forks()).toEqual([{ session: null, from: 's9', length: 2, cursor: 2 }]);
+        expect(forks()).toEqual([{ session: null, from: 's9' }]);
         expect(tab.tabToken()).not.toBe('tok-9tok-9');
         expect(tab.tabSession()).toBe('fork-of-s9');
         expect(lastStream().url.searchParams.get('session')).toBe('fork-of-s9');
         expect(lastStream().url.searchParams.get('token')).toBe(tab.tabToken());
         expect(streams[0].closed).toBe(true);
-        expect(tab.tabPosition()).toEqual({ length: 2, cursor: 2 });
+        expect(tab.sessionHeaderValue()).toBe('chat-of-fork-of-s9');
         channels[0].hear({ type: 'here', session: 's9', token: 'tok-9tok-9', loaded: loaded - 9, tie });
         await tick();
         expect(forks().length).toBe(1);
@@ -386,7 +363,7 @@ describe('tabs sharing a token without Web Locks', () => {
         expect(tab.tabToken()).not.toBe('tok-9tok-9');
         await tick();
         expect(lastStream().url.searchParams.get('token')).toBe(tab.tabToken());
-        lastStream().send({ type: 'session', session: tab.tabSession(), held: false, position: null });
+        lastStream().send({ type: 'session', session: tab.tabSession(), held: false });
         await ready;
     });
 
@@ -394,7 +371,7 @@ describe('tabs sharing a token without Web Locks', () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
-        lastStream().send({ type: 'session', session: 'new-1', held: false, position: null });
+        lastStream().send({ type: 'session', session: 'new-1', held: false });
         await ready;
         expect(channels).toEqual([]);
     });
@@ -412,12 +389,11 @@ describe('unresponsive stream', () => {
         expect(loaded).toBe(false);
         await advanceTimersByTimeAsync(1);
         await ready;
-        expect(tab.sessionHeaderValue()).toBe('new-1');
+        expect(tab.tabSession()).toBe('new-1');
         const before = streams.length;
-        lastStream().send({ type: 'session', session: 'new-1', held: false, position: { length: 1, cursor: 1 } });
+        lastStream().send({ type: 'session', session: 'new-1', held: false });
         expect(streams.length).toBe(before);
-        expect(tab.sessionHeaderValue()).toBe('new-1');
-        expect(tab.tabPosition()).toEqual({ length: 1, cursor: 1 });
+        expect(tab.tabSession()).toBe('new-1');
     });
 
     test('keeps a stored session', async () => {
@@ -426,29 +402,19 @@ describe('unresponsive stream', () => {
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
         await ready;
-        expect(tab.sessionHeaderValue()).toBe('s13');
+        expect(tab.tabSession()).toBe('s13');
         expect(lastStream().url.searchParams.get('session')).toBe('s13');
-        lastStream().send({ type: 'session', session: 's13', held: false, position: null });
-        expect(tab.sessionHeaderValue()).toBe('s13');
-    });
-
-    test('keeps a session the server moves meanwhile', async () => {
-        const tab = await load();
-        const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
-        await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
-        await ready;
-        tab.sessionMoved('s14');
-        expect(tab.sessionHeaderValue()).toBe('s14');
-        expect(lastStream().url.searchParams.get('session')).toBe('s14');
+        lastStream().send({ type: 'session', session: 's13', held: false });
+        expect(tab.tabSession()).toBe('s13');
     });
 
     test('adds no wait when the stream responds in time', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await advanceTimersByTimeAsync(0);
-        lastStream().send({ type: 'session', session: 'new-1', held: false, position: null });
+        lastStream().send({ type: 'session', session: 'new-1', held: false });
         await ready;
         await advanceTimersByTimeAsync(tab.STREAM_WAIT_MS * 2);
-        expect(tab.sessionHeaderValue()).toBe('new-1');
+        expect(tab.tabSession()).toBe('new-1');
     });
 });

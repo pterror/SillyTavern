@@ -23,6 +23,9 @@ import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
 import { VIEW as RECENT_HISTORY_VIEW } from '@st/recent-history/protocol';
 import { recentHistoryPorts } from './recent-history-ports.js';
+import { tabsArea } from '@st/tabs/server';
+import { VIEW as TABS_VIEW } from '@st/tabs/protocol';
+import { tabPorts } from './tab-ports.js';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
@@ -684,6 +687,16 @@ onUserStoreOpened(({ events, root, handle }) => {
             ui.changed(user, [RECENT_HISTORY_VIEW]).catch(error => console.error('Pushing the recent history failed.', error));
         });
     });
+    // A tab's title is its tree's name, which follows its session's moves and the tree's renames.
+    let tabsQueued = false;
+    events.on('commit', () => {
+        if (tabsQueued) return;
+        tabsQueued = true;
+        setImmediate(() => {
+            tabsQueued = false;
+            ui.changed(user, [TABS_VIEW]).catch(error => console.error('Pushing the tabs failed.', error));
+        });
+    });
     let statsQueued = false;
     events.on('commit', () => {
         if (statsQueued || !usageStats.showing(root)) return;
@@ -696,6 +709,8 @@ onUserStoreOpened(({ events, root, handle }) => {
 });
 
 const recentHistory = recentHistoryArea(recentHistoryPorts);
+
+export const tabs = tabsArea(tabPorts);
 
 /** @type {import('@st/usage-stats/server').Stored} */
 const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes: 0, genMs: 0, genUnknown: 0, firstUserAt: null };
@@ -907,7 +922,7 @@ function viewsReadOnce(area) {
     return { ...area, views: Object.fromEntries(Object.entries(area.views).map(([key, read]) => [key, readOnce(read)])) };
 }
 
-export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area].map(viewsReadOnce), {
+export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area, tabs.area].map(viewsReadOnce), {
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);

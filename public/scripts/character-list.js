@@ -20,7 +20,6 @@ import { takePersonaChanges, updatePersonaConnectionsAvatarList } from './person
 import { Popup } from './popup.js';
 import { setViewState, viewState, viewStorage } from './view-state.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
-import { getPermanentAssistantAvatar } from './welcome-screen.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced, characterGroupOverlay } from '../script.js';
@@ -480,7 +479,7 @@ function browserRow(entity, index) {
     return {
         id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
         name, thing: String(item.thing ?? ''), image: folder || group ? '' : characterThumbnail(item),
-        favorite: normalizeFav(item.fav), assistant: !folder && !group && item.avatar === getPermanentAssistantAvatar(),
+        favorite: normalizeFav(item.fav),
         description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
         creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
         filename: !folder && !group ? item.avatar : '',

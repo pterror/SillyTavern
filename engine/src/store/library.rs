@@ -35,7 +35,9 @@ pub const TAB_USE: u64 = 40;
 pub const ACCOUNT_IMAGE: u64 = 41;
 // A message pinned to the top of recent history (src/pins.js).
 pub const PIN: u64 = 42;
-pub const LAST_TYPE: u64 = PIN;
+// A browser window's tabs, keyed by its home session (src/windows.js).
+pub const WINDOW: u64 = 43;
+pub const LAST_TYPE: u64 = WINDOW;
 
 pub fn has_history(kind: u64) -> bool {
     kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind)

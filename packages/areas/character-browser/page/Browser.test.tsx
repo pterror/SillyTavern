@@ -20,7 +20,6 @@ const row = (id: string, name: string): Row => ({
     thing: '123',
     image: '/avatar.png',
     favorite: false,
-    assistant: false,
     description: 'Notes',
     version: '',
     filename: '',

@@ -47,6 +47,14 @@ function createEditableReasoningMessageHtml({ detailsAttributes = 'data-has-cont
 test.describe('Reasoning hidden blocks', () => {
     test.beforeEach(testSetup.awaitST);
 
+    // The chat these tests draw into is the chat tab's body.
+    test.beforeEach(async ({ page }) => {
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().openCharacterChat('default_Seraphina.png');
+        });
+    });
+
     test('keeps unrelated hidden reasoning blocks hidden while another block is being edited', async ({ page }) => {
         const result = await page.evaluate(() => {
             const chat = document.getElementById('chat');

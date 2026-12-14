@@ -1,0 +1,185 @@
+import { test, expect } from './fixtures.js';
+import { chatBox, testSetup } from './frontent-test-utils.js';
+
+const SERAPHINA = 'default_Seraphina.png';
+
+/** @param {import('@playwright/test').Page} page */
+const tabs = page => page.locator('#tab_strip [role=tab]');
+
+/** @param {import('@playwright/test').Page} page */
+const homeRows = page => page.locator('#home_tab .recent-history-entry');
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ */
+async function openChat(page, avatar) {
+    await page.evaluate(async (avatar) => {
+        // @ts-ignore
+        await stTest.context().openCharacterChat(avatar);
+    }, avatar);
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @returns {Promise<string>} the new character's avatar
+ */
+async function newCharacter(page, name) {
+    return page.evaluate(async (name) => {
+        // @ts-ignore
+        const context = stTest.context();
+        const form = new FormData();
+        form.set('ch_name', name);
+        form.set('first_mes', `Hello from ${name}.`);
+        const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
+        if (!response.ok) throw new Error(`create failed: ${response.status}`);
+        const avatar = await response.text();
+        await context.getCharacters();
+        return avatar;
+    }, name);
+}
+
+/**
+ * Seraphina's chat with the user's "hello", and the window back on Home.
+ * @param {import('@playwright/test').Page} page
+ */
+async function homeWithAChat(page) {
+    await testSetup.awaitST({ page });
+    await openChat(page, SERAPHINA);
+    await page.evaluate(async () => {
+        // @ts-ignore
+        await stTest.context().sendMessageAsUser('hello');
+    });
+    await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('hello');
+    await tabs(page).first().click();
+    await expect(homeRows(page).filter({ hasText: 'hello' })).toHaveCount(1);
+}
+
+test.describe('tabs', () => {
+    test('Home is a first tab with no close button and no chat box', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await expect(tabs(page)).toHaveCount(1);
+        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs(page).first().locator('.tab-strip-close')).toHaveCount(0);
+        await expect(page.locator('#home_tab .home-tab')).toBeVisible();
+        await expect(page.locator('#send_form')).toBeHidden();
+
+        await openChat(page, SERAPHINA);
+        await expect(tabs(page)).toHaveCount(2);
+        await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs(page).nth(1)).toContainText('Seraphina');
+        await expect(page.locator('#send_form')).toBeVisible();
+        await expect(page.locator('#home_tab .home-tab')).toBeHidden();
+
+        await tabs(page).first().click();
+        await expect(page.locator('#send_form')).toBeHidden();
+        await expect(page.locator('#chat')).toBeHidden();
+    });
+
+    test('a reload restores the tabs and the active tab', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await openChat(page, SERAPHINA);
+        await expect(tabs(page).nth(1)).toContainText('Seraphina');
+        await tabs(page).first().click();
+        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+
+        await testSetup.awaitST({ page });
+        await expect(tabs(page)).toHaveCount(2);
+        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs(page).nth(1)).toContainText('Seraphina');
+        await tabs(page).nth(1).click();
+        await expect(page.locator('#chat .mes').first()).toBeVisible();
+        await expect(page.locator('#chat .mes .name_text').first()).toHaveText('Seraphina');
+
+        await testSetup.awaitST({ page });
+        await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+        await expect(chatBox(page)).toBeVisible();
+    });
+
+    test('closing the chat tab lands on Home', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await openChat(page, SERAPHINA);
+        await expect(tabs(page)).toHaveCount(2);
+        await tabs(page).nth(1).locator('.tab-strip-close').click();
+        await expect(tabs(page)).toHaveCount(1);
+        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+        expect(await page.evaluate(() => {
+            // @ts-ignore
+            return stTest.context().characterId;
+        })).toBeUndefined();
+    });
+
+    test('deleting the open character lands on Home', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Doomed');
+        await openChat(page, avatar);
+        await expect(tabs(page).nth(1)).toContainText('Doomed');
+        await page.evaluate(async (avatar) => {
+            const { deleteCharacter } = await import('/script.js');
+            await deleteCharacter(avatar);
+        }, avatar);
+        await expect(tabs(page)).toHaveCount(1);
+        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#send_form')).toBeHidden();
+    });
+
+    test('opening an entry from Home shows it in the chat tab', async ({ page }) => {
+        await homeWithAChat(page);
+        await homeRows(page).filter({ hasText: 'hello' }).locator('.select_chat_block_wrapper').click();
+        await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('hello');
+    });
+});
+
+test.describe('Home', () => {
+    test('pins, renames and deletes a line', async ({ page }) => {
+        await homeWithAChat(page);
+        const row = () => homeRows(page).filter({ hasText: 'hello' });
+
+        await row().locator('.recent-history-pin').click();
+        await expect(row()).toHaveClass(/recent-history-pinned/);
+        await expect(row().locator('.recent-history-pin')).toHaveAttribute('aria-pressed', 'true');
+        await expect(homeRows(page).first()).toContainText('hello');
+
+        await row().locator('.recent-history-rename').click();
+        const dialog = page.locator('dialog[open].popup');
+        await dialog.locator('input.popup-input').fill('Kept line');
+        await dialog.locator('.popup-button-ok').click();
+        await expect(row().locator('.recent-history-label')).toContainText('Kept line');
+
+        await row().locator('.recent-history-pin').click();
+        await expect(row()).not.toHaveClass(/recent-history-pinned/);
+
+        await row().locator('.recent-history-delete').click();
+        await page.locator('dialog[open].popup .popup-button-ok').click();
+        await expect(row()).toHaveCount(0);
+    });
+
+    test('takes the pins the page kept', async ({ page }) => {
+        await homeWithAChat(page);
+        const nodeId = await page.evaluate(() => {
+            // @ts-ignore
+            const { chat } = stTest.context();
+            return chat.at(-1).node_id;
+        });
+        await page.evaluate(({ nodeId, avatar }) => {
+            localStorage.setItem('pinnedChats', JSON.stringify({ [`char_${avatar}_${nodeId}`]: { avatar, node_id: nodeId } }));
+        }, { nodeId, avatar: SERAPHINA });
+        await testSetup.awaitST({ page });
+        await tabs(page).first().click();
+        await expect(homeRows(page).first()).toHaveClass(/recent-history-pinned/);
+        await expect(homeRows(page).first()).toContainText('hello');
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('pinnedChats'))).toBeNull();
+    });
+
+    test('starts a new chat with a character it finds', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await page.locator('#home_tab .home-new-chat-kinds .menu_button').first().click();
+        await page.locator('#home_tab .home-new-chat-picker input').fill('Sera');
+        await page.locator('#home_tab .home-new-chat-found .menu_button', { hasText: 'Seraphina' }).click();
+        await expect(tabs(page)).toHaveCount(2);
+        await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#chat .mes .name_text').first()).toHaveText('Seraphina');
+    });
+});

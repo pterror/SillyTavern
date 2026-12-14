@@ -36,8 +36,11 @@ export type PageWindow = {
     home: Client;
     // The client of `session`, made on first use.
     client(session: string): Client;
+    // A client acting for whichever session `session` names at the time; pushes reach it while they are that
+    // session's. `chat`: the chat the old page shows in it, told to the server on reconnect.
+    follow(session: () => string, chat: () => ChatOwner | null): Client;
     receive(push: ViewPush): void;
-    reconnected(homeChat: ChatOwner | null): Promise<void>;
+    reconnected(): Promise<void>;
 };
 
 export type WindowOptions = {
@@ -262,7 +265,8 @@ export function createClient({ headers, session, nameStyleSheet }: ClientOptions
             if (!known) void open(key);
             return target.get as Accessor<T | undefined>;
         },
-        receive: apply,
+        // A push reaches only the views this client shows: two clients of one session each take their own.
+        receive: (frames) => apply(frames.filter((frame) => views.has(frame.key))),
         async reconnected(chat) {
             receivedVersions.clear();
             for (const [, setVersion] of versions.values()) setVersion(0);
@@ -278,6 +282,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
     const homeClient = createClient({ headers, session: home, nameStyleSheet });
     const others = new Map<string, Client>();
     const clientOf = (session: string) => (session === home() ? homeClient : others.get(session));
+    const followers: { client: Client; session: () => string; chat: () => ChatOwner | null }[] = [];
     return {
         home: homeClient,
         client(session) {
@@ -288,11 +293,23 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
             }
             return found;
         },
+        follow(session, chat) {
+            const client = createClient({ headers, session, nameStyleSheet });
+            followers.push({ client, session, chat });
+            return client;
+        },
         receive(push) {
             clientOf(push.session)?.receive(push.views);
+            for (const follower of followers) {
+                if (follower.session() === push.session) follower.client.receive(push.views);
+            }
         },
-        async reconnected(homeChat) {
-            await Promise.all([homeClient.reconnected(homeChat), ...[...others.values()].map((c) => c.reconnected())]);
+        async reconnected() {
+            await Promise.all([
+                homeClient.reconnected(),
+                ...[...others.values()].map((c) => c.reconnected()),
+                ...followers.map((f) => f.client.reconnected(f.chat())),
+            ]);
         },
     };
 }

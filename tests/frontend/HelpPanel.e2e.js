@@ -17,6 +17,17 @@ async function openHelp(page, topic = '') {
     expect(rejected).toBeNull();
 }
 
+/**
+ * Opens a chat, whose tab has the chat box.
+ * @param {import('@playwright/test').Page} page
+ */
+async function openChat(page) {
+    await page.evaluate(async () => {
+        await window['stTest'].context().openCharacterChat('default_Seraphina.png');
+    });
+    await expect(chatBox(page)).toBeVisible();
+}
+
 const panel = page => page.locator('.helpLayer');
 test('focuses search on Ctrl+F and closes on Escape', async ({ page }) => {
     await testSetup.awaitST({ page });
@@ -38,6 +49,7 @@ test.describe('Help panel', () => {
     });
 
     test('swaps with the chat in front when drawers are stacked', async ({ page }) => {
+        await openChat(page);
         await setStackedDrawers(page, true);
         await openHelp(page);
         await page.locator('#chatDrawerIcon').click();
@@ -88,6 +100,7 @@ test.describe('Hotkeys', () => {
     const rectOf = locator => locator.evaluate(element => element.getBoundingClientRect().toJSON());
 
     test('shows the cheatsheet while Ctrl is held and keeps chat focus', async ({ page }) => {
+        await openChat(page);
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await expect(overlay(page)).toBeVisible();

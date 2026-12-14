@@ -93,7 +93,6 @@ mock.module('../public/scripts/personas.js', () => ({ updatePersonaConnectionsAv
 mock.module('../public/scripts/popup.js', () => ({ Popup: { show: { text: async () => {} } } }));
 mock.module('../public/scripts/templates.js', () => ({ renderTemplateAsync: async () => '' }));
 mock.module('../public/scripts/util/AccountStorage.js', () => ({ accountStorage: {} }));
-mock.module('../public/scripts/welcome-screen.js', () => ({ getPermanentAssistantAvatar: () => '' }));
 mock.module('../public/scripts/events.js', () => ({ event_types: {}, eventSource: { on: noop, emit: async () => {} } }));
 mock.module('../public/script.js', () => ({
     saveSettingsDebounced: noop,

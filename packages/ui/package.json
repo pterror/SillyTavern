@@ -16,6 +16,7 @@
         "@st/recent-history": "workspace:*",
         "@st/settings": "workspace:*",
         "@st/swipes": "workspace:*",
+        "@st/tabs": "workspace:*",
         "@st/tags": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",

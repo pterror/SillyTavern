@@ -186,6 +186,10 @@ async function expectCountChangeMovesNothing(page, root, save, slot) {
 test.describe('an editor keeps its layout', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
+        await page.evaluate(async () => {
+            // @ts-ignore
+            await stTest.context().openCharacterChat('default_Seraphina.png');
+        });
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 

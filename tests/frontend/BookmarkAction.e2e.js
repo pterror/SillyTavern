@@ -91,8 +91,8 @@ test('forks in one request and goes to the bookmarked message, with its metadata
     const state = await page.evaluate(async () => {
         // @ts-ignore
         const context = stTest.context();
-        const { tabSession } = await import('/scripts/tab-session.js');
-        return { session: tabSession(), messages: context.chat.map(m => m.mes), note: context.chatMetadata.note_prompt ?? null };
+        const { sessionHeaderValue } = await import('/scripts/tab-session.js');
+        return { session: sessionHeaderValue(), messages: context.chat.map(m => m.mes), note: context.chatMetadata.note_prompt ?? null };
     });
     expect(state.messages).toEqual(['Hello.', 'Where to?', 'North.']);
     expect(state.note).toBe('Stay calm.');

@@ -25,16 +25,12 @@ test.describe('character panel in create mode', () => {
 
         await page.locator('#rm_button_selected_ch').click();
         await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'editcharacter');
-        expect(await enabledOptions(page)).toEqual(expect.arrayContaining(['replace_update', 'import_tags', 'convert_to_persona', 'set_as_assistant']));
+        expect(await enabledOptions(page)).toEqual(expect.arrayContaining(['replace_update', 'import_tags', 'convert_to_persona']));
         await expect(page.locator('#creators_note_styles_button')).toBeVisible();
     });
 
     test('saves a lorebook linked before creation', async ({ page }) => {
         const book = 'CreateBook';
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await (await import('/script.js')).closeCurrentChat();
-        });
         await makeWorld(page, book);
         await page.locator('#WIDrawerIcon').click();
         // @ts-ignore

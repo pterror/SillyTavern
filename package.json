@@ -55,6 +55,7 @@
         "@st/serve-ui": "workspace:*",
         "@st/server-ui": "workspace:*",
         "@st/settings": "workspace:*",
+        "@st/tabs": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
         "archiver": "^7.0.1",

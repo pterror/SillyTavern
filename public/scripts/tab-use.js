@@ -1,15 +1,16 @@
 import { getRequestHeaders } from './request-headers.js';
-import { sessionHeaderValue } from './tab-session.js';
+import { tabSession } from './tab-session.js';
 
 /** The least time between two reports of the user acting in the tab; input within it is reported once it is over. */
 export const TAB_USE_REPORT_MS = 3000;
 
 const INPUTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
 
-/** Tells the server the user acted in the tab, which makes it the tab used last. */
+/** Tells the server the user acted in the window, which makes it the window used last. */
 function reportTabUse() {
-    if (sessionHeaderValue() === 'none') return;
-    void fetch('/api/tab/used', { method: 'POST', headers: getRequestHeaders(), keepalive: true })
+    const window = tabSession();
+    if (window === null) return;
+    void fetch('/api/tab/used', { method: 'POST', headers: { ...getRequestHeaders(), 'X-ST-Session': window }, keepalive: true })
         .catch(err => console.error('Reporting the tab\'s use failed:', err));
 }
 

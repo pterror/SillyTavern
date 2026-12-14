@@ -357,27 +357,6 @@ export function throttle(func, limit = 300) {
 }
 
 /**
- * Checks if an element is in the viewport.
- * @param {Element} el The element to check.
- * @returns {boolean} True if the element is in the viewport, false otherwise.
- */
-export function isElementInViewport(el) {
-    if (!el) {
-        return false;
-    }
-    if (typeof jQuery === 'function' && el instanceof jQuery) {
-        el = el[0];
-    }
-    var rect = el.getBoundingClientRect();
-    return (
-        rect.top >= 0 &&
-        rect.left >= 0 &&
-        rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) && /* or $(window).height() */
-        rect.right <= (window.innerWidth || document.documentElement.clientWidth) /* or $(window).width() */
-    );
-}
-
-/**
  * Returns a promise that resolves after the specified number of milliseconds.
  * @param {number} ms The number of milliseconds to wait.
  * @returns {Promise<void>} A promise that resolves after the specified number of milliseconds.

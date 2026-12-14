@@ -37,6 +37,10 @@ test.describe('user HTML image lightbox', () => {
 
     test.describe('chat message', () => {
         test.beforeEach(async ({ page }) => {
+            await page.evaluate(async () => {
+                // @ts-ignore
+                await stTest.context().openCharacterChat('default_Seraphina.png');
+            });
             await page.evaluate((image) => {
                 const context = window['stTest'].context();
                 const message = {

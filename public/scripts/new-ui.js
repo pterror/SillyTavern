@@ -1,11 +1,56 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { getRequestHeaders } from './request-headers.js';
-import { attachNewPage, sessionHeaderValue } from './tab-session.js';
+import { attachNewPage, followChatTab, sessionHeaderValue, tabSession } from './tab-session.js';
 import { translate } from './i18n.js';
 import { fixToastrForDialogs } from './popup.js';
 import { addLayer, drawerStackChanged, raiseDrawer } from './drawer-stack.js';
 import { recentHistoryOldPage } from './recent-history.js';
+import { clearOpenChat, mayLeaveChat, openChatOwner } from '../script.js';
+import { accountStorage } from './util/AccountStorage.js';
+
+/** Where the page kept the messages pinned to the welcome screen, before pins were the server's. */
+const OLD_PINS_KEY = 'pinnedChats';
+
+/** @type {string | null} the session old code acted for when it last looked */
+let oldSession = null;
+
+/** @type {import('/ui/entry.js').StartOptions['tabs']} */
+const tabsOldPage = {
+    mayClose: () => mayLeaveChat(),
+    failed: message => toastr.warning(message),
+    chatTabChanged(session) {
+        const now = sessionHeaderValue();
+        if (now === oldSession) return;
+        oldSession = now;
+        if (session === null && openChatOwner()) void clearOpenChat();
+        if (newUiStarted()) void newUi().oldSessionMoved();
+    },
+};
+
+/**
+ * Gives the server the pins the page kept, once.
+ * @param {ReturnType<typeof start>} started
+ */
+function takeOldPins(started) {
+    const kept = accountStorage.getItem(OLD_PINS_KEY);
+    if (kept === null) return;
+    /** @type {{ chat: { avatar: string } | { group: string }, nodeId: string }[]} */
+    const pins = [];
+    try {
+        for (const pin of Object.values(JSON.parse(kept) ?? {})) {
+            if (typeof pin?.node_id !== 'string') continue;
+            if (typeof pin.group === 'string' && pin.group !== '') pins.push({ chat: { group: pin.group }, nodeId: pin.node_id });
+            else if (typeof pin.avatar === 'string' && pin.avatar !== '') pins.push({ chat: { avatar: pin.avatar }, nodeId: pin.node_id });
+        }
+    } catch (error) {
+        console.warn('The pins the page kept are unreadable; they are dropped.', error);
+    }
+    void started.takePins(pins).then(taken => {
+        if (taken.ok) accountStorage.removeItem(OLD_PINS_KEY);
+        else console.error('The pins the page kept were not taken:', taken.error);
+    });
+}
 
 /** @type {import('/ui/entry.js').StartOptions['help']} */
 const helpOldPage = {
@@ -39,7 +84,9 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         characterFields,
         groupLists,
         headers: () => getRequestHeaders(),
-        home: sessionHeaderValue,
+        home: () => tabSession() ?? 'none',
+        oldSession: sessionHeaderValue,
+        tabs: tabsOldPage,
         t: (text, key) => translate(text, key ?? null),
         quietPrompt,
         currentChat,
@@ -68,9 +115,15 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             tgCfg: element('tg_cfg_fields'),
             worldbuilding: element('Worldbuilding'),
             usageStats: { all: one('.user_stats_button'), character: one('.rm_stats_button') },
+            main: element('sheld'),
+            tabStrip: element('tab_strip'),
+            home: element('home_tab'),
         },
     });
+    oldSession = sessionHeaderValue();
+    followChatTab(() => started.tabs.chatSession());
     setNewUi(started);
+    takeOldPins(started);
     characterFields.ready();
     const page = started;
     attachNewPage({ views: (session, views) => page.receive({ type: 'views', session, views }), connected: () => void page.reconnected() });
@@ -84,8 +137,4 @@ export { newUi, newUiStarted };
  */
 export function takeViews(views) {
     if (newUiStarted() && Array.isArray(views) && views.length) newUi().receive({ type: 'views', session: sessionHeaderValue(), views });
-}
-
-export function chatClosed() {
-    if (newUiStarted()) void newUi().closeChat();
 }

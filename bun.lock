@@ -60,6 +60,7 @@
         "@st/server-ui": "workspace:*",
         "@st/settings": "workspace:*",
         "@st/swipes": "workspace:*",
+        "@st/tabs": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
         "archiver": "^7.0.1",
@@ -291,6 +292,20 @@
         "vite-plus": "1.1.0",
       },
     },
+    "packages/areas/tabs": {
+      "name": "@st/tabs",
+      "dependencies": {
+        "@solidjs/web": "2.0.0",
+        "@st/page": "workspace:*",
+        "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
+        "solid-js": "2.0.0",
+        "valibot": "1.5.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
     "packages/areas/tags": {
       "name": "@st/tags",
       "dependencies": {
@@ -419,6 +434,7 @@
         "@st/recent-history": "workspace:*",
         "@st/settings": "workspace:*",
         "@st/swipes": "workspace:*",
+        "@st/tabs": "workspace:*",
         "@st/tags": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
@@ -964,6 +980,8 @@
     "@st/settings": ["@st/settings@workspace:packages/areas/settings"],
 
     "@st/swipes": ["@st/swipes@workspace:packages/areas/swipes"],
+
+    "@st/tabs": ["@st/tabs@workspace:packages/areas/tabs"],
 
     "@st/tags": ["@st/tags@workspace:packages/areas/tags"],
 

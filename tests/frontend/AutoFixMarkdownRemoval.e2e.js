@@ -93,9 +93,8 @@ test.describe('removed Auto-fix Markdown setting', () => {
 
     test('keeps spaces around nested emphasis in messages', async ({ page }) => {
         await page.evaluate(async (text) => {
-            const { newAssistantChat } = await import('/script.js');
-            await newAssistantChat({ temporary: true });
             const context = window['stTest'].context();
+            await context.openCharacterChat('default_Seraphina.png');
             for (const isUser of [false, true]) {
                 const message = { name: isUser ? 'User' : 'Bot', is_user: isUser, is_system: false, send_date: new Date().toISOString(), mes: text, extra: {} };
                 context.chat.push(message);

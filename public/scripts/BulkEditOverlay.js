@@ -2,7 +2,7 @@ import { newUi, newUiStarted } from './new-ui-page.js';
 
 import {
     characterThumbnail,
-    closeCurrentChat,
+    mayLeaveChat,
     removeCharacterFromUI,
     getPastCharacterChats,
 } from '../script.js';
@@ -582,7 +582,7 @@ class BulkEditOverlay {
             const deleteChats = await newUi().characterBrowser.confirmDelete(prepared.count, await selectionSamples(prepared));
             if (deleteChats === null) return;
 
-            if (prepared.containsCurrent && !await closeCurrentChat()) return;
+            if (prepared.containsCurrent && !mayLeaveChat()) return;
 
             const cachedByAvatar = new Map(charactersStore.getAll().map(character => [character.avatar, character]));
             /** @type {Map<string, any[]>} */

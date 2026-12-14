@@ -5,11 +5,20 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-/** @param {import('@playwright/test').Page} page */
-async function tabState(page) {
+/**
+ * The window's home session, the session old code acts for, and its tabs as the strip shows them.
+ * @param {import('@playwright/test').Page} page
+ */
+async function windowState(page) {
     return page.evaluate(async () => {
-        const { tabSession, tabPosition } = await import('/scripts/tab-session.js');
-        return { session: tabSession(), position: tabPosition() };
+        const { tabSession, sessionHeaderValue } = await import('/scripts/tab-session.js');
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        return {
+            home: tabSession(),
+            old: sessionHeaderValue(),
+            chat: newUi().tabs.chatSession(),
+            tabs: [...document.querySelectorAll('#tab_strip [role=tab]')].map(tab => ({ id: tab.getAttribute('data-tab'), title: tab.textContent })),
+        };
     });
 }
 
@@ -40,70 +49,55 @@ async function freshTab(context) {
 }
 
 /**
+ * Opens Seraphina's chat in the window's chat tab, and waits until the strip names it.
  * @param {import('@playwright/test').Page} page
  */
-async function moveToNewCharacter(page) {
-    const { position } = await tabState(page);
-    await page.evaluate(async (name) => {
+async function openChat(page) {
+    await page.evaluate(async () => {
         // @ts-ignore
-        const context = stTest.context();
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        const avatar = await response.text();
-        const chose = await fetch('/api/chats/message/select', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, sibling: { parent: null, index: 0 } }) });
-        if (!chose.ok) throw new Error(`choose failed: ${chose.status}`);
-    }, 'Tab');
-    await expect.poll(async () => (await tabState(page)).position.length).toBe(position.length + 1);
+        await stTest.context().openCharacterChat('default_Seraphina.png');
+    });
+    await expect(page.locator('#tab_strip [role=tab]').nth(1)).toContainText('Seraphina');
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 500));
-
-test('gives each new tab a session of its own that starts as a copy of the tab used last', async ({ browser, baseURL }) => {
+test('a new window starts with Home and a fork of the active chat tab of the window used last', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
-        await moveToNewCharacter(first);
-        const before = await tabState(first);
-        expect(before.session).not.toBeNull();
+        expect((await windowState(first)).tabs.map(tab => tab.id)).toEqual(['home']);
+        await openChat(first);
+        const before = await windowState(first);
+        expect(before.chat).not.toBeNull();
+        expect(before.old).toBe(before.chat);
+        expect(before.old).not.toBe(before.home);
 
         const second = await freshTab(context);
-        const copied = await tabState(second);
-        expect(copied.session).not.toBeNull();
-        expect(copied.session).not.toBe(before.session);
-        expect(copied.position).toEqual(before.position);
-
-        await first.close();
-        await settle();
-        const reopened = await tabState(await freshTab(context));
-        expect(reopened.session).not.toBeNull();
-        expect([before.session, copied.session]).not.toContain(reopened.session);
-        expect(reopened.position).toEqual(copied.position);
+        await expect(second.locator('#tab_strip [role=tab]').nth(1)).toContainText('Seraphina');
+        const copied = await windowState(second);
+        expect(copied.home).not.toBe(before.home);
+        expect(copied.chat).not.toBeNull();
+        expect(copied.chat).not.toBe(before.chat);
+        expect(copied.old).toBe(copied.chat);
+        expect(await windowState(first)).toEqual(before);
     } finally {
         await context.close();
     }
 });
 
-test('forks the session for a duplicated tab', async ({ browser, baseURL }) => {
+test('a duplicated window forks every session in its list', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const original = await freshTab(context);
-        await moveToNewCharacter(original);
-        await moveToNewCharacter(original);
-        const before = await tabState(original);
+        await openChat(original);
+        const before = await windowState(original);
 
         const duplicate = await tabWith(context, await tabStorage(original));
-        const forked = await tabState(duplicate);
-        expect(forked.session).not.toBe(before.session);
-        expect(forked.position).toEqual(before.position);
-
-        await moveToNewCharacter(duplicate);
-        expect(await tabState(original)).toEqual(before);
-        await moveToNewCharacter(original);
-        expect((await tabState(original)).session).toBe(before.session);
-        expect((await tabState(duplicate)).position).toEqual({ length: before.position.length + 1, cursor: before.position.length + 1 });
+        await expect(duplicate.locator('#tab_strip [role=tab]').nth(1)).toContainText('Seraphina');
+        const forked = await windowState(duplicate);
+        expect(forked.home).not.toBe(before.home);
+        expect(forked.chat).not.toBe(before.chat);
+        expect(forked.tabs).toEqual(before.tabs);
+        expect(await windowState(original)).toEqual(before);
     } finally {
         await context.close();
     }
@@ -116,35 +110,30 @@ async function withoutWebLocks(context) {
     });
 }
 
-test('forks a duplicated tab without Web Locks', async ({ browser, baseURL }) => {
+test('forks a duplicated window without Web Locks', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         await withoutWebLocks(context);
         const original = await freshTab(context);
         expect(await original.evaluate(() => navigator.locks)).toBeUndefined();
-        await moveToNewCharacter(original);
-        await moveToNewCharacter(original);
-        const before = await tabState(original);
+        await openChat(original);
+        const before = await windowState(original);
         const storage = await tabStorage(original);
 
         const duplicate = await tabWith(context, storage);
         expect(await duplicate.evaluate(() => navigator.locks)).toBeUndefined();
-        await expect.poll(async () => (await tabState(duplicate)).session).not.toBe(before.session);
-        expect((await tabState(duplicate)).position).toEqual(before.position);
+        await expect.poll(async () => (await windowState(duplicate)).home).not.toBe(before.home);
+        await expect.poll(async () => (await windowState(duplicate)).chat).not.toBe(before.chat);
         expect((await tabStorage(duplicate))['st:tab-token']).not.toBe(storage['st:tab-token']);
 
-        expect(await tabState(original)).toEqual(before);
+        expect(await windowState(original)).toEqual(before);
         expect((await tabStorage(original))['st:tab-token']).toBe(storage['st:tab-token']);
-        await moveToNewCharacter(duplicate);
-        expect(await tabState(original)).toEqual(before);
-        await moveToNewCharacter(original);
-        expect((await tabState(original)).session).toBe(before.session);
     } finally {
         await context.close();
     }
 });
 
-test('loads with a session only once the server starts the tab, whether or not the stream connects', async ({ browser, baseURL }) => {
+test('loads with a session only once the server starts the window, whether or not the stream connects', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         let startsRefused = 2;
@@ -161,14 +150,14 @@ test('loads with a session only once the server starts the tab, whether or not t
         await testSetup.awaitST({ page });
 
         expect(startsRefused).toBeLessThan(0);
-        const { session } = await tabState(page);
-        expect(session).not.toBeNull();
-        expect(sent.filter(r => r.path !== '/api/chats/session/start' && r.session !== session)).toEqual([]);
+        const { home, old } = await windowState(page);
+        expect(home).not.toBeNull();
+        expect(sent.filter(r => r.path !== '/api/chats/session/start' && r.session !== old && r.session !== home)).toEqual([]);
 
         const streamed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/changes/stream' && r.ok(), { timeout: 30000 });
         streamDown = false;
-        expect(new URL((await streamed).url()).searchParams.get('session')).toBe(session);
-        expect((await tabState(page)).session).toBe(session);
+        expect(new URL((await streamed).url()).searchParams.get('session')).toBe(home);
+        expect((await windowState(page)).home).toBe(home);
     } finally {
         await context.close();
     }

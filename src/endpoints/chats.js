@@ -11,7 +11,6 @@ import { readAllSettings } from '../settings-store.js';
 import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
 import { chatTexts, textCounts } from '../text-token-counts.js';
 import { selectedGreeting } from '../tab-views.js';
-import { startTab } from '../tab-start.js';
 import { hashGreetingText } from '../greeting-ops.js';
 import { applyPageWrites } from '../page-writes.js';
 import { storedMessagesOf } from '../stored-messages.js';
@@ -26,8 +25,8 @@ import { countedFirstMessageState, countSent, storedMessageCounts } from '../mes
 import { chatMacroOwner, draftWithMacros, scopeMacroValues, sentMacroValues, storedMessageMacros } from '../message-macros.js';
 import { storedAuthorship } from '../message-authorship.js';
 import { deviceHeaderOf, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
-import { pageNameStyles, ui, uiUser } from '../ui-wiring.js';
-import { CHATS_NAME_STYLES, CHAT_NAME_STYLES, RECENT_NAME_STYLES } from '../../public/scripts/name-scopes.js';
+import { pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
+import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
 import { PlaceError, insertPositionOf, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
@@ -1747,90 +1746,24 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
     }
 });
 
-const RECENT_MAX = 1000;
-
 const TAB_SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Starts a page of a tab (`startTab`): `session`, the tab's own, else none for a tab that needs one, leaving `from` at
- * its place `length` and `cursor`. Answers the tab's session and its place.
+ * Starts a window's page (`startWindow`): `session`, the window's home session, else none for a window that needs one,
+ * a duplicate of the window `from` is the home of. Answers the window's home session and its chat tab's session.
  */
 router.post('/session/start', async function (request, response) {
     try {
-        const { session = null, from = null, length = 0, cursor = 0 } = request.body ?? {};
-        const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
+        const { session = null, from = null } = request.body ?? {};
         const key = (/** @type {unknown} */ k) => k === null || (typeof k === 'string' && TAB_SESSION_KEY.test(k));
-        if (!key(session) || !key(from) || (session !== null && from !== null) || !count(length) || !count(cursor)) {
-            return response.status(400).send({ error: 'invalid tab start' });
+        if (!key(session) || !key(from) || (session !== null && from !== null)) {
+            return response.status(400).send({ error: 'invalid window start' });
         }
-        const store = await requestStore(request);
-        return response.send(await startTab(store, { user: request.user.profile.handle, session, from, position: from === null ? null : { length, cursor } }));
+        const started = await tabs.startWindow(uiUser(request), { home: session, from });
+        return response.send({ session: started.home, chat: started.chat });
     } catch (error) {
-        console.error('Starting a tab failed:', error);
+        console.error('Starting a window failed:', error);
         return response.sendStatus(500);
     }
 });
 
-/**
- * Every character's and group's tips (`ChatEngine.recentRows`), the latest first, after the pinned ones: `pinned`
- * names messages, each by its node id and its character or group.
- */
-router.post('/recent', async function (request, response) {
-    try {
-        const paged = request.body.paged === true;
-        const before = typeof request.body.before === 'string' && /^[\w-]+$/.test(request.body.before) ? request.body.before : null;
-        /** @type {{ node_id?: string, avatar?: string, group?: string }[]} */
-        const pinnedChats = Array.isArray(request.body.pinned) && before === null ? request.body.pinned : [];
-        const max = Math.min(RECENT_MAX, Math.max(0, parseInt(request.body.max ?? RECENT_MAX) || 0));
-        const withMetadata = !!request.body.metadata;
-        const store = await requestStore(request);
-        const { chats } = store;
-
-        const ownerOf = async (/** @type {bigint} */ tree) => {
-            const [key] = await store.lib.store.libraryKeys([tree]);
-            if (!key) return null;
-            return key.type === TYPE.group ? { group: key.key } : { avatar: key.key };
-        };
-        const info = (/** @type {import('../chat-engine.js').ListRow} */ r, /** @type {{ avatar?: string, group?: string }} */ owner) => ({
-            node_id: r.at,
-            kind: r.kind,
-            label: r.name,
-            bookmark: r.bookmark,
-            thing: String(r.tree),
-            ...(r.bookmark !== null ? { label_thing: `bookmark-${r.bookmark}` } : {}),
-            ...owner,
-            split: r.split === null ? null : { number: r.split.number },
-            others: r.others,
-            chat_items: r.message_count,
-            mes: r.last_mes ?? '[No messages]',
-            last_mes: r.last_activity,
-            chat_metadata: withMetadata ? r.chat_metadata : undefined,
-        });
-
-        const pinned = [];
-        for (const pin of pinnedChats) {
-            const owner = typeof pin.group === 'string' && pin.group !== '' ? { group: pin.group } : typeof pin.avatar === 'string' && pin.avatar !== '' ? { avatar: pin.avatar } : null;
-            if (!owner || typeof pin.node_id !== 'string') continue;
-            const chat = await chatContext(request, owner);
-            if (!chat) continue;
-            for (const row of await chats.messageRows(chat.tree, [pin.node_id], withMetadata)) pinned.push(info(row, owner));
-        }
-        const recent = await chats.recentRows({ before, limit: max, withMetadata });
-        const rows = [];
-        for (const r of recent.rows) {
-            const owner = await ownerOf(r.tree);
-            if (!owner) continue;
-            if (pinned.some(p => p.node_id === r.at)) continue;
-            rows.push(info(r, owner));
-        }
-        if (paged) {
-            const recentChats = [...pinned, ...rows];
-            const nameStyles = await pageNameStyles(request, RECENT_NAME_STYLES, recentChats.flatMap(c => [c.thing, c.label_thing]), { adding: before !== null });
-            return response.send({ chats: recentChats, nameStyles, next: recent.next });
-        }
-        return response.send([...pinned, ...rows]);
-    } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
-    }
-});

@@ -49,7 +49,7 @@ import { droppedOf } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
 import { deviceIdOf, requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { settingsContextOf } from '../settings-reads.js';
-import { SWIPES_VIEWS, pageNameStyles, ui, uiUser } from '../ui-wiring.js';
+import { SWIPES_VIEWS, pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
@@ -1553,6 +1553,7 @@ async function deleteOneCharacter(request, avatarUrl, deleteChats) {
         console.error('[characters/delete] Failed to delete the character:', err);
         return { ok: false, status: 500 };
     }
+    await tabs.treeDeleted(uiUser(request), String(e.id)).catch(error => console.error('[characters/delete] Its chat tabs were not closed:', error));
     await inAvatarLane(store.lib, avatarUrl, async () => fs.rmSync(avatarFile(request.user.directories, avatarUrl), { force: true }));
     return { ok: true, dropped };
 }
@@ -2284,10 +2285,30 @@ router.get('/changes/stream', async function (request, response) {
     const tab = await tabStreamSession(request, store, send);
     /** @type {Map<string, () => void>} the sessions whose views this stream carries, each with its detach */
     const carried = new Map();
-    const carry = (/** @type {string} */ session) => {
-        if (!carried.has(session)) carried.set(session, ui.attach(uiUser(request), session, deviceIdOf(request.query.device), send));
-    };
-    if (tab) carry(tab.session);
+    let closed = false;
+    /** @type {(() => void) | null} */
+    let unwatchWindow = null;
+    if (tab) {
+        const user = uiUser(request);
+        const device = deviceIdOf(request.query.device);
+        // The stream carries every session the window's tabs show, as they change.
+        let syncing = Promise.resolve();
+        const sync = () => syncing = syncing.then(async () => {
+            const { all, chat } = await tabs.sessionsOf(user, tab.home);
+            if (closed) return;
+            for (const session of all) {
+                if (!carried.has(session)) carried.set(session, ui.attach(user, session, device, send));
+            }
+            for (const [session, detach] of carried) {
+                if (all.includes(session)) continue;
+                detach();
+                carried.delete(session);
+            }
+            tab.follow(chat ?? tab.home);
+        }).catch(error => console.error('[characters/changes/stream] The window\'s sessions were not carried:', error));
+        unwatchWindow = tabs.watch(user, tab.home, () => void sync());
+        await sync();
+    }
 
     const presenceInterval = setInterval(() => {
         response.write(':ping\n\n');
@@ -2315,10 +2336,10 @@ router.get('/changes/stream', async function (request, response) {
             tagEnd = nextTag;
             await tab?.told(records);
             if (tab && records.some(r => CHAT_MOVES.has(/** @type {any} */ (r).kind))) {
-                ui.chatMoved(uiUser(request), tab.session).catch(error => console.error('[ui] chat views not pushed:', error));
+                ui.chatMoved(uiUser(request), tab.chat()).catch(error => console.error('[ui] chat views not pushed:', error));
             }
             if (tab && !(/** @type {any} */ (records).greetingEdit) && records.some(r => SWIPE_CHANGES.has(/** @type {any} */ (r).kind))) {
-                ui.changedFor(uiUser(request), tab.session, SWIPES_VIEWS).catch(error => console.error('[ui] alternatives not pushed:', error));
+                ui.changedFor(uiUser(request), tab.chat(), SWIPES_VIEWS).catch(error => console.error('[ui] alternatives not pushed:', error));
             }
         } catch (err) {
             console.error('[characters/changes/stream] A change could not be told:', err);
@@ -2330,7 +2351,7 @@ router.get('/changes/stream', async function (request, response) {
             try {
                 let firstMessage;
                 if (tab) {
-                    const here = await store.chats.pointer(tab.session);
+                    const here = await store.chats.pointer(tab.chat());
                     if (here && (here.tree === event.card || (await store.people.members(here.tree)).some(member => member.id === event.card))) {
                         firstMessage = { owner: await greetingEditOwner(store, here.tree), revision: event.revision };
                     }
@@ -2342,7 +2363,7 @@ router.get('/changes/stream', async function (request, response) {
     const onTagChanges = () => writeTagsChanged();
     const onMessageCounts = (/** @type {object[]} */ counts) => send({ type: 'message-counts', counts });
     const onChatLinks = (/** @type {{ session: string, links: object }} */ pushed) => {
-        if (tab && pushed.session === tab.session) send({ type: 'chat-links', links: pushed.links });
+        if (tab && pushed.session === tab.chat()) send({ type: 'chat-links', links: pushed.links });
     };
     const onTagOrderSettled = () => send({ type: 'tag-order-settled' });
     const onTagMoveFailed = (/** @type {object} */ payload, /** @type {{ delivered?: boolean }} */ ack) => {
@@ -2378,6 +2399,8 @@ router.get('/changes/stream', async function (request, response) {
         store.events.off('close', onStoreClosed);
         for (const f of [writeChanged, writeGroupsChanged, writeTagsChanged, writeViewsChanged]) f.cancel();
         clearInterval(presenceInterval);
+        closed = true;
+        unwatchWindow?.();
         for (const detach of carried.values()) detach();
         tab?.release();
     });
@@ -2388,13 +2411,14 @@ const TAB_TOKEN = /^[0-9A-Za-z_-]{8,64}$/;
 const SWIPE_CHANGES = new Set(['messageAppend', 'messageParent', 'messagePlace', 'subtreeDelete', 'textEdit', 'textValue', 'jsonValue', 'valueDelete', 'greetingChoice', 'pointerMove', 'pointerRoot', 'historyStep']);
 const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
 const CHAT_MOVES = new Set([...STATE_KINDS, 'pointerMove', 'pointerRoot', 'historyStep']);
-const SESSION_KINDS = new Set(['pointerMove', 'pointerRoot', 'historyStep', 'sessionFork', 'messageAppend']);
 
 /**
  * @param {import('express').Request} request
  * @param {import('../user-stores.js').UserStore} store
  * @param {(frame: object) => void} send
- * @returns {Promise<{ session: string, told(records: object[]): Promise<void>, release(): void } | null>}
+ * @returns {Promise<{ home: string, chat(): string, follow(session: string): void, told(records: object[]): Promise<void>, release(): void } | null>}
+ *   `home`: the window's home session, which the stream holds; `chat`: the session whose chat the old page shows, which
+ *   its frames follow (`follow`)
  */
 async function tabStreamSession(request, store, send) {
     const token = typeof request.query.token === 'string' && TAB_TOKEN.test(request.query.token) ? request.query.token : null;
@@ -2409,16 +2433,17 @@ async function tabStreamSession(request, store, send) {
         claim.release();
         return null;
     }
-    const { session } = claim;
+    const home = claim.session;
+    let session = home;
     const ownerOf = async (/** @type {bigint} */ tree) => {
         const [key] = await store.lib.store.libraryKeys([tree]);
         if (!key) return null;
         return key.type === TYPE.group ? { group: key.key } : { avatar: key.key };
     };
-    send({ type: 'session', session, held: claim.held, position: claim.held ? null : await chats.sessionPosition(session) });
+    send({ type: 'session', session: home, held: claim.held });
     if (claim.held) return null;
     /** @type {bigint | null} */
-    let sid = await chats.sessionId(session);
+    let sid = null;
     /** @type {{ chatAt: string, hash: number } | null} */
     let statePushed = null;
     let stateChain = Promise.resolve();
@@ -2470,16 +2495,19 @@ async function tabStreamSession(request, store, send) {
         for (const frame of await draftFrames(store, records)) send(frame);
     };
     return {
-        session,
+        home,
+        chat: () => session,
+        follow(next) {
+            if (next === session) return;
+            session = next;
+            sid = null;
+            statePushed = null;
+            firstMessageStatePushed = null;
+        },
         async told(records) {
             stateChain = stateChain.then(() => pushState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The chat state was not pushed:', error));
             stateChain = stateChain.then(() => pushFirstMessageState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The openings were not pushed:', error));
             stateChain = stateChain.then(() => pushDrafts(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The drafts were not pushed:', error));
-            const ours = /** @type {any[]} */ (records).filter(r => SESSION_KINDS.has(r.kind) && r.session !== undefined);
-            if (!ours.length) return;
-            sid ??= await chats.sessionId(session);
-            if (sid === null) return;
-            if (ours.some(r => r.session === sid)) send({ type: 'session-position', position: await chats.sessionPosition(session) });
         },
         release: claim.release,
     };

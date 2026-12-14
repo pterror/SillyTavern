@@ -1,0 +1,274 @@
+import { actions, HOME, VIEW } from './protocol.ts';
+import type { Go, ListView, Tab } from './protocol.ts';
+import { defineArea } from '@st/server-ui';
+import type { ActionResult, User } from '@st/server-ui';
+import type { ChatOwner } from '@st/protocol';
+
+export type StoredTab = { id: string; kind: 'home' | 'chat'; session: string };
+
+// A window as it is kept: Home first, its session the window's home session.
+export type Stored = { tabs: StoredTab[]; active: string; listOpen: boolean };
+
+export type Ports = {
+    readWindow(user: User, home: string): Promise<Stored | null>;
+    writeWindow(user: User, home: string, window: Stored): Promise<void>;
+    // Every window's home session.
+    windows(user: User): Promise<string[]>;
+    // The home session of the window used last; in a store from before windows, the session of the tab used last.
+    lastUsed(user: User): Promise<string | null>;
+    used(user: User, home: string): Promise<void>;
+    newSession(): string;
+    // A new session whose history is `from`'s, at `from`'s place; null when `from` has none.
+    forkSession(user: User, from: string): Promise<string | null>;
+    // Gives `to` the tab-level settings statements `from` makes, unless it makes some already.
+    copyTabStatements(user: User, from: string, to: string): Promise<void>;
+    // Why the session couldn't go there, or null. `go` null: into the tree as `tabs.open` with no `go`.
+    goTo(user: User, session: string, chat: ChatOwner, go: Go | null): Promise<string | null>;
+    deleteSession(user: User, session: string): Promise<void>;
+    named(user: User, session: string): Promise<boolean>;
+    // The tree the session is in, or null.
+    treeOf(user: User, session: string): Promise<string | null>;
+    // The tree's character or group and its name; null when it is no one's.
+    chatOf(user: User, tree: string): Promise<{ owner: ChatOwner; name: string } | null>;
+};
+
+// `chat`: the session of the window's chat tab, which old code's requests act for (docs/design/tabs.md, stage 1).
+export type Started = { home: string; chat: string | null };
+
+const newId = (): string => crypto.randomUUID();
+
+const chatTabOf = (window: Stored): StoredTab | null => window.tabs.find((tab) => tab.kind === 'chat') ?? null;
+
+// The active tab when it is a chat tab, else the first chat tab.
+const activeChatOf = (window: Stored): StoredTab | null => {
+    const active = window.tabs.find((tab) => tab.id === window.active);
+    return active?.kind === 'chat' ? active : chatTabOf(window);
+};
+
+const homeTab = (session: string): StoredTab => ({ id: HOME, kind: 'home', session });
+
+export function tabsArea(ports: Ports) {
+    const queues = new Map<string, Promise<unknown>>();
+    const serialized = <T>(user: User, home: string, run: () => Promise<T>): Promise<T> => {
+        const key = `${user.directories.root}\0${home}`;
+        const result = (queues.get(key) ?? Promise.resolve()).then(run, run);
+        const settled = result.catch(() => {});
+        queues.set(key, settled);
+        void settled.then(() => {
+            if (queues.get(key) === settled) queues.delete(key);
+        });
+        return result;
+    };
+
+    const watchers = new Map<string, Set<() => void>>();
+    const watchKey = (user: User, home: string) => `${user.directories.root}\0${home}`;
+    const write = async (user: User, home: string, window: Stored) => {
+        await ports.writeWindow(user, home, window);
+        for (const listener of watchers.get(watchKey(user, home)) ?? []) listener();
+    };
+
+    const forkTab = async (user: User, from: string): Promise<string | null> => {
+        const session = await ports.forkSession(user, from);
+        if (session !== null) await ports.copyTabStatements(user, from, session);
+        return session;
+    };
+
+    // The chat a new window's chat tab forks: the active chat tab of the window `last` is the home of, or `last`
+    // itself when it is a session from before windows that is in a tree.
+    const chatSourceOf = async (user: User, last: string | null): Promise<string | null> => {
+        if (last === null) return null;
+        const window = await ports.readWindow(user, last);
+        if (window) return activeChatOf(window)?.session ?? null;
+        return (await ports.treeOf(user, last)) === null ? null : last;
+    };
+
+    const make = async (user: User, home: string, chatFrom: string | null): Promise<Stored> => {
+        const chat = chatFrom === null ? null : await forkTab(user, chatFrom);
+        const tabs = [homeTab(home)];
+        if (chat !== null) tabs.push({ id: newId(), kind: 'chat', session: chat });
+        const window = { tabs, active: tabs.at(-1)!.id, listOpen: false };
+        await write(user, home, window);
+        return window;
+    };
+
+    const duplicate = async (user: User, from: Stored): Promise<{ home: string; window: Stored }> => {
+        const fromHome = from.tabs[0]!.session;
+        const home = ports.newSession();
+        await ports.copyTabStatements(user, fromHome, home);
+        const tabs = [homeTab(home)];
+        for (const tab of from.tabs.slice(1)) {
+            const session = await forkTab(user, tab.session);
+            if (session !== null) tabs.push({ ...tab, session });
+        }
+        const window = {
+            tabs,
+            active: tabs.some((tab) => tab.id === from.active) ? from.active : HOME,
+            listOpen: from.listOpen,
+        };
+        await write(user, home, window);
+        return { home, window };
+    };
+
+    const startedOf = (home: string, window: Stored): Started => ({
+        home,
+        chat: chatTabOf(window)?.session ?? null,
+    });
+
+    /**
+     * Starts a window's page. `home`: the window's own home session; null for a window that needs one, a duplicate of
+     * the window `from` is the home of, or with no `from` a new window: Home and a fork of the active chat tab of the
+     * window used last. A home session with no window is one from before windows: its window's chat tab forks it.
+     */
+    const startWindow = async (user: User, { home, from }: { home: string | null; from: string | null }) => {
+        if (home !== null) {
+            const started = await serialized(user, home, async () => {
+                const window =
+                    (await ports.readWindow(user, home)) ??
+                    (await make(
+                        user,
+                        home,
+                        (await ports.treeOf(user, home)) === null
+                            ? await chatSourceOf(user, await ports.lastUsed(user))
+                            : home,
+                    ));
+                return startedOf(home, window);
+            });
+            await ports.used(user, started.home);
+            return started;
+        }
+        const source = from === null ? null : await ports.readWindow(user, from);
+        if (source) {
+            const made = await duplicate(user, source);
+            await ports.used(user, made.home);
+            return startedOf(made.home, made.window);
+        }
+        const last = from ?? (await ports.lastUsed(user));
+        const made = ports.newSession();
+        if (last !== null) await ports.copyTabStatements(user, last, made);
+        const window = await make(user, made, await chatSourceOf(user, last));
+        await ports.used(user, made);
+        return startedOf(made, window);
+    };
+
+    const change = (user: User, home: string, run: (window: Stored) => Promise<string | null>) =>
+        serialized(user, home, async (): Promise<ActionResult> => {
+            const window = await ports.readWindow(user, home);
+            if (!window) return { rejected: 'This window has no tabs.', changed: [VIEW] };
+            const rejected = await run(window);
+            if (rejected !== null) return { rejected, changed: [VIEW] };
+            await write(user, home, window);
+            return { changed: [VIEW] };
+        });
+
+    const close = async (user: User, window: Stored, id: string) => {
+        const at = window.tabs.findIndex((tab) => tab.id === id);
+        const [tab] = window.tabs.splice(at, 1);
+        if (window.active === id) window.active = (window.tabs[at] ?? window.tabs[at - 1])!.id;
+        if (tab?.kind === 'chat' && !(await ports.named(user, tab.session)))
+            await ports.deleteSession(user, tab.session);
+    };
+
+    const readList = async ({ user, session }: { user: User; session: string }): Promise<ListView> => {
+        const window = (await ports.readWindow(user, session)) ?? {
+            tabs: [homeTab(session)],
+            active: HOME,
+            listOpen: false,
+        };
+        const tabs: Tab[] = [];
+        for (const tab of window.tabs) {
+            const tree = tab.kind === 'chat' ? await ports.treeOf(user, tab.session) : null;
+            tabs.push({ ...tab, title: tree === null ? null : await ports.chatOf(user, tree), status: 'idle' });
+        }
+        return { tabs, active: window.active, listOpen: window.listOpen };
+    };
+
+    const area = defineArea({
+        schemas: actions,
+        views: { [VIEW]: readList },
+        actions: {
+            'tabs.open': ({ user, session }, { chat, go }) =>
+                change(user, session, async (window) => {
+                    let tab = chatTabOf(window);
+                    if (!tab) {
+                        const opener = window.tabs.find((each) => each.id === window.active) ?? window.tabs[0]!;
+                        tab = { id: newId(), kind: 'chat', session: ports.newSession() };
+                        await ports.copyTabStatements(user, opener.session, tab.session);
+                        window.tabs.splice(window.tabs.indexOf(opener) + 1, 0, tab);
+                    }
+                    const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
+                    if (rejected !== null) return rejected;
+                    window.active = tab.id;
+                    return null;
+                }),
+            'tabs.activate': ({ user, session }, { id }) =>
+                change(user, session, async (window) => {
+                    if (!window.tabs.some((tab) => tab.id === id)) return 'There is no such tab.';
+                    window.active = id;
+                    return null;
+                }),
+            'tabs.close': ({ user, session }, { id }) =>
+                change(user, session, async (window) => {
+                    if (id === HOME) return "Home can't be closed.";
+                    if (!window.tabs.some((tab) => tab.id === id)) return 'There is no such tab.';
+                    await close(user, window, id);
+                    return null;
+                }),
+            'tabs.move': ({ user, session }, { id, to }) =>
+                change(user, session, async (window) => {
+                    if (id === HOME) return 'Home stays first.';
+                    const at = window.tabs.findIndex((tab) => tab.id === id);
+                    if (at < 0) return 'There is no such tab.';
+                    const [tab] = window.tabs.splice(at, 1);
+                    window.tabs.splice(Math.min(to, window.tabs.length), 0, tab!);
+                    return null;
+                }),
+            'tabs.showList': ({ user, session }, { open }) =>
+                change(user, session, async (window) => {
+                    window.listOpen = open;
+                    return null;
+                }),
+        },
+    });
+
+    return {
+        area,
+        startWindow,
+        // The sessions the window's tabs show, Home's first, and its chat tab's.
+        async sessionsOf(user: User, home: string): Promise<{ all: string[]; chat: string | null }> {
+            const window = await ports.readWindow(user, home);
+            if (!window) return { all: [home], chat: null };
+            return { all: window.tabs.map((tab) => tab.session), chat: chatTabOf(window)?.session ?? null };
+        },
+        // Calls `listener` after each change of the window's tabs, until the returned unwatch.
+        watch(user: User, home: string, listener: () => void): () => void {
+            const key = watchKey(user, home);
+            let listeners = watchers.get(key);
+            if (!listeners) {
+                listeners = new Set();
+                watchers.set(key, listeners);
+            }
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+                if (listeners.size === 0) watchers.delete(key);
+            };
+        },
+        // Closes every chat tab in the tree, in every window of the user's: its tree, or its character or group, is
+        // deleted.
+        async treeDeleted(user: User, tree: string): Promise<void> {
+            for (const home of await ports.windows(user)) {
+                await serialized(user, home, async () => {
+                    const window = await ports.readWindow(user, home);
+                    if (!window) return;
+                    let closed = false;
+                    for (const tab of [...window.tabs]) {
+                        if (tab.kind !== 'chat' || (await ports.treeOf(user, tab.session)) !== tree) continue;
+                        await close(user, window, tab.id);
+                        closed = true;
+                    }
+                    if (closed) await write(user, home, window);
+                });
+            }
+        },
+    };
+}

@@ -1,4 +1,5 @@
 import { newUi, newUiStarted } from './new-ui-page.js';
+import { openInChatTab } from './chat-tab.js';
 import { textBox } from './text-box-editor.js';
 import { takeTextCounts } from './text-counts.js';
 import { displayedThumbnail } from './displayed-thumbnail.js';
@@ -1547,14 +1548,20 @@ async function groupMemberAction(id, action) {
 /**
  * Opens a group chat by its ID and updates the UI accordingly.
  * @param {string} groupId ID of the group to open
+ * @param {{ inTab?: boolean }} [options] `inTab`: the chat tab is where it should be already, as when it is drawn
+ *   again or the tab was just opened
  * @returns {Promise<boolean>} Whether the group was opened
  */
-export async function openGroupById(groupId) {
+export async function openGroupById(groupId, { inTab = false } = {}) {
     if (blockWhileFieldEditing()) {
         return false;
     }
 
     if (is_send_press || is_group_generating) {
+        return false;
+    }
+
+    if (!inTab && !await openInChatTab({ group: groupId })) {
         return false;
     }
 

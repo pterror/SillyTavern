@@ -9,13 +9,7 @@ import {
     chatOpEdit,
     chatOpEditMany,
     updateMessage,
-    neutralCharacterName,
-    updateChatMetadata,
-    system_message_types,
     openChatMacroScope,
-    getSystemMessageByType,
-    printMessages,
-    clearChat,
     refreshSwipeButtons,
     getMediaIndex,
     getMediaDisplay,
@@ -29,7 +23,7 @@ import { openExpandedText } from './text-box-editor.js';
 import { cardTextSetup, styleScopeOf } from './message-text.js';
 import { MacroValues } from './macro-values.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
-import { chat, chat_metadata } from './chat-state.js';
+import { chat } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { eventSource, event_types } from './events.js';
@@ -45,8 +39,6 @@ import {
     getStringHash,
     humanFileSize,
     saveBase64AsFile,
-    download,
-    getFileText,
     getFileExtension,
     convertTextToBase64,
     isSameFile,
@@ -56,7 +48,6 @@ import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { DragAndDropHandler } from './dragdrop.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-import { humanizedDateTime } from './RossAscends-mods.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SWIPE_DIRECTION } from './constants.js';
 
@@ -1039,33 +1030,6 @@ async function openFilePopup(attachment) {
     callGenericPopup(modalTemplate, POPUP_TYPE.TEXT, '', { wide: true, large: true });
 }
 
-const NEUTRAL_CHAT_KEY = 'neutralChat';
-
-export function preserveNeutralChat() {
-    if (getSelectionState().type !== 'none' || name2 !== neutralCharacterName) {
-        return;
-    }
-
-    sessionStorage.setItem(NEUTRAL_CHAT_KEY, JSON.stringify({ chat, chat_metadata }));
-}
-
-export function restoreNeutralChat() {
-    if (getSelectionState().type !== 'none' || name2 !== neutralCharacterName) {
-        return;
-    }
-
-    const neutralChat = sessionStorage.getItem(NEUTRAL_CHAT_KEY);
-    if (!neutralChat) {
-        return;
-    }
-
-    const { chat: neutralChatData, chat_metadata: neutralChatMetadata } = JSON.parse(neutralChat);
-    chat.splice(0, chat.length, ...neutralChatData);
-    updateChatMetadata(neutralChatMetadata, true);
-    sessionStorage.removeItem(NEUTRAL_CHAT_KEY);
-}
-
-
 export function initMessageMediaVolume() {
     const startAtUserVolume = (/** @type {Event} */ event) => {
         const media = event.target;
@@ -1180,50 +1144,6 @@ export function initChatUtilities() {
         const fileBlock = $(this).closest('.mes_file_container');
         const fileIndex = Number(fileBlock.attr('data-index'));
         await viewMessageFile(messageId, fileIndex);
-    });
-
-    $(document).on('click', '.assistant_note_export', async function (_e) {
-        /** @type {ChatHeader} */
-        const chatHeader = {
-            chat_metadata: chat_metadata,
-            user_name: 'unused',
-            character_name: 'unused',
-        };
-        const chatToSave = [
-            chatHeader,
-            ...chat.filter(x => x?.extra?.type !== system_message_types.ASSISTANT_NOTE),
-        ];
-
-        download(chatToSave.map((m) => JSON.stringify(m)).join('\n'), `Assistant - ${humanizedDateTime()}.jsonl`, 'application/json');
-    });
-
-    $(document).on('click', '.assistant_note_import', async function () {
-        const importFile = async () => {
-            const file = fileInput.files[0];
-            if (!file) {
-                return;
-            }
-
-            try {
-                const text = await getFileText(file);
-                const lines = text.split('\n').filter(line => line.trim() !== '');
-                const messages = lines.map(line => JSON.parse(line));
-                const metadata = messages.shift()?.chat_metadata || {};
-                messages.unshift(getSystemMessageByType(system_message_types.ASSISTANT_NOTE));
-                await clearChat();
-                chat.splice(0, chat.length, ...messages);
-                updateChatMetadata(metadata, true);
-                await printMessages();
-            } catch (error) {
-                console.error('Error importing assistant chat:', error);
-                toastr.error(t`It's either corrupted or not a valid JSONL file.`, t`Failed to import chat`);
-            }
-        };
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.jsonl';
-        fileInput.addEventListener('change', importFile);
-        fileInput.click();
     });
 
     const fileInput = document.getElementById('file_form_input');

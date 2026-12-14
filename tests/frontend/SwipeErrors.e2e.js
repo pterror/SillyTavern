@@ -215,9 +215,22 @@ test.describe('swipe switch errors', () => {
     });
 
     test('says the greeting of a member removed in another tab is no longer beside the one shown', async ({ page }) => {
+        // The page isn't told of the removal: the switch is what finds it.
+        await page.addInitScript(() => {
+            const Source = window.EventSource;
+            window['openStreams'] = [];
+            window.EventSource = class extends Source {
+                constructor(...args) {
+                    super(...args);
+                    window['openStreams'].push(this);
+                }
+            };
+        });
+        await testSetup.awaitST({ page });
         const ann = await createCharacter(page, 'MemberAnn', ['Ann']);
         const bo = await createCharacter(page, 'MemberBo', ['Bo']);
         const groupId = await openNewGroup(page, [ann, bo]);
+        await page.evaluate(() => window['openStreams'].forEach(stream => stream.close()));
         const other = await otherTab(page);
         expect(describeReply(await post(other, '/api/groups/members', { id: groupId, op: 'remove', avatar: bo }))).toBe('200');
         await other.close();

@@ -181,7 +181,7 @@ test.describe('a tab session\'s state', () => {
             await first.locator('#chat').hover();
             await first.mouse.wheel(0, -200);
             await firstUsed;
-            expect(asked.filter(p => p !== '/api/tab/used')).toEqual([]);
+            expect(asked.filter(p => p.startsWith('/api/') && p !== '/api/tab/used')).toEqual([]);
 
             /** @type {string[]} */
             const secondReports = [];

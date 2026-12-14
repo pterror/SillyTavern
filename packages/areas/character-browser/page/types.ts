@@ -11,7 +11,6 @@ export type Row = {
     thing: string;
     image: string;
     favorite: boolean;
-    assistant: boolean;
     description: string;
     version: string;
     creator?: string;

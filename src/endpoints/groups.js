@@ -10,6 +10,7 @@ import { requestSession, requireSessionHeader } from '../request-session.js';
 import { droppedOf } from '../chat-request.js';
 import { groupTexts, textCounts } from '../text-token-counts.js';
 import { settingsContextOf } from '../settings-reads.js';
+import { tabs, uiUser } from '../ui-wiring.js';
 
 export const router = express.Router();
 router.use(requireSessionHeader);
@@ -246,6 +247,7 @@ router.post('/delete', validateGroupIdBody, async (request, response) => {
         drops = droppedOf(deleted);
         if (drops) console.warn(`[groups/delete] Deleting group ${id} dropped:`, JSON.stringify(drops));
         await store.lib.deleteEntity(TYPE.group, id);
+        await tabs.treeDeleted(uiUser(request), String(tree)).catch(error => console.error('[groups/delete] Its chat tabs were not closed:', error));
     }
     return response.send({ ok: true, ...(drops ? { dropped: drops } : {}) });
 });

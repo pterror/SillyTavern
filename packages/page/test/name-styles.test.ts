@@ -134,7 +134,7 @@ test("keeps each session's styles for one view apart, and drops a moved session'
     globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, views: [] }))) as typeof fetch;
     let home = 'home';
     const window = createWindow({ headers: () => ({}), home: () => home, nameStyleSheet });
-    window.client('other');
+    createRoot(() => [window.home.view('v'), window.client('other').view('v')]);
     const styled = (version: number, color: string) => ({
         key: 'v',
         version,
