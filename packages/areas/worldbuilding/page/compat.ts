@@ -12,30 +12,28 @@ export type Target = NavigationTarget | { import: File };
 // nothing yet, while an open that may have made the tab is unanswered; null, nothing.
 export type Asked = { target: Target } | 'any' | 'wait' | null;
 
-// `notify`: the app's toast; with `action`, a button on it that runs `run`. `showTabs`: brings the main area, where the
-// tabs are, in front of the drawers. `text`: the app's reader and editor.
+// `notify`: the app's toast; with `action`, a button on it that runs `run`. `text`: the app's reader and editor.
 export type OldPage = {
-    showTabs(): void;
     notify(notice: string, action?: { label: string; run: () => void }): void;
     text: TextPorts;
 };
 
-// Opens a page's tab from the active tab: the client of its session, or why it couldn't.
+// Opens a page's tab: the client of its session, or why it couldn't.
 export type OpenPage = (page: string) => Promise<{ client: Client } | { error: string }>;
 
-// `client`: the old page's, which the chat's cards and the world list old code reads are drawn from.
+// `client`: the old page's, which the chat's cards and the world list old code reads are drawn from. `openPage` opens the
+// page's tab for what the old page asks.
 export function worldbuildingCompat(client: Client, openPage: OpenPage, old: OldPage) {
     const [opening, setOpening] = createSignal(0);
     const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: Target } | 'any'>>(new Map());
-    const open = async (target: Target | null) => {
+    const open = async (target: Target | null, opener: OpenPage = openPage) => {
         setOpening((count) => count + 1);
-        const opened = await openPage(PAGE.id);
+        const opened = await opener(PAGE.id);
         if ('client' in opened) {
             setAsked((now) => new Map(now).set(opened.client, target === null ? 'any' : { target }));
         }
         setOpening((count) => count - 1);
         if ('error' in opened) old.notify(opened.error);
-        else old.showTabs();
     };
     const worldsView = client.view<WorldsView>(WORLDS_VIEW);
     const worlds = (): World[] | null => worldsView()?.worlds ?? null;
@@ -51,7 +49,8 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
                 return next;
             });
         },
-        open: () => open(null),
+        // Shows what the page showed, opening its tab with `opener`.
+        open: (opener: OpenPage) => open(null, opener),
         openWorld: (world: string) => open({ kind: 'named', world, uid: null }),
         // An entry by its world's and its own ids.
         openEntryAt: (book: string, entry: string) => open({ kind: 'at', book, entry }),

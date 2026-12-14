@@ -92,14 +92,13 @@ test('renders a tag in its style', async ({ page }) => {
     await expect.poll(() => styleOf(rowName, 'background-color')).toBe('rgb(10, 20, 30)');
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
     await row.locator('.tag_view_name_style').click();
-    await page.keyboard.press('Escape');
     await expect(row).toBeHidden();
+    await expect(page.locator('#right-nav-panel')).toBeHidden();
     const lookTabs = page.locator('.tab-strip-tab[title="Look"]');
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
     const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
     await expect(screen).toBeVisible();
-    await page.locator('#rightNavDrawerIcon').click();
     await expect(screen.locator('.name-style-title')).toHaveText('Rogue');
     await screen.locator('.name-style-sth-selected').click();
     await expect(screen.locator('.name-style-sth-selected')).toHaveAttribute('aria-checked', 'true');

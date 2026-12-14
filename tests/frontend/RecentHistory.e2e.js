@@ -85,11 +85,14 @@ test.describe('recent history', () => {
 
         await tabs(page).first().click();
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
-        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await page.keyboard.press(`${MOD}+k`);
+        await page.keyboard.type('recent history');
+        await page.keyboard.press('Enter');
         await expect(historyTabs(page)).toHaveCount(2);
         const unbound = historyTabs(page).filter({ hasText: /^Recent history$/ });
         await expect(unbound).toHaveAttribute('aria-selected', 'true');
-        await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('All chats');
+        await expect(rows(page).first()).toContainText('other one');
+        await expect(history(page).locator('[role=tab]')).toHaveCount(0);
 
         await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('.tab-strip-close').click();
         await expect(historyTabs(page)).toHaveCount(1);

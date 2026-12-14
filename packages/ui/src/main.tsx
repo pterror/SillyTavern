@@ -115,7 +115,7 @@ import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Home, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
-import { PageTabs, TabStrip, openPage, tabsCompat } from '@st/tabs/page';
+import { PageTabs, TabStrip, pageOpener, tabsCompat } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
@@ -186,6 +186,8 @@ export type StartOptions = {
     tabs: TabsOldPage & {
         // The window's chat tab's session changed: null, it has none.
         chatTabChanged(session: string | null): void;
+        // A page was opened, and its tab is the active one: what covers the main area gives way to it.
+        pageShown(): void;
     };
     worldbuilding: WorldbuildingOldPage;
     containers: {
@@ -224,13 +226,14 @@ export function start(options: StartOptions) {
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
-    const tabs = tabsCompat(pageWindow);
+    const openPage = pageOpener(pageWindow, () => options.tabs.pageShown());
+    const tabs = tabsCompat(pageWindow, openPage);
     const homeTab: Tab = {
         id: HOME,
         session: options.home,
         client: pageWindow.home,
         active: () => tabs.active()?.id === HOME,
-        openPage: (page) => openPage(pageWindow, page, HOME),
+        openPage: (page) => openPage(page, HOME),
     };
     const oldTab: Tab = {
         id: 'old',
@@ -251,8 +254,8 @@ export function start(options: StartOptions) {
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
     // The pages a tab can show, by the id their area gives them; complete before the tabs are drawn, at the end.
     const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
-    // Opens the page's tab from the active one and sends its session the action that says what to show; why it
-    // couldn't, or null.
+    // Opens the page's tab from the old page's and sends its session the action that says what to show; why it couldn't,
+    // or null.
     const showInPage = async (page: string, type: string, payload: unknown): Promise<string | null> => {
         const opened = await tabs.openPage(page);
         if ('error' in opened) return opened.error;
@@ -466,7 +469,7 @@ export function start(options: StartOptions) {
     );
 
     const worldbuilding = worldbuildingCompat(client, tabs.openPage, options.worldbuilding);
-    options.containers.worldbuilding.addEventListener('click', () => void worldbuilding.open());
+    options.containers.worldbuilding.addEventListener('click', () => void worldbuilding.open(tabs.openPageFromShown));
     pages[WORLDBUILDING_PAGE.id] = {
         label: options.t('Worlds'),
         icon: 'fa-book-atlas',
@@ -506,8 +509,8 @@ export function start(options: StartOptions) {
         icon: 'fa-clock-rotate-left',
         body: () => <RecentHistory old={recentHistoryOld} />,
     };
-    const openRecentHistory = () => {
-        void tabs.openPage(RECENT_HISTORY_PAGE.id).then((opened) => {
+    const openRecentHistory = (open: (page: string) => ReturnType<typeof openPage>) => {
+        void open(RECENT_HISTORY_PAGE.id).then((opened) => {
             if ('error' in opened) options.recentHistory.failed(opened.error);
         });
     };
@@ -516,7 +519,9 @@ export function start(options: StartOptions) {
             id: 'history.recent',
             label: options.t('Recent history'),
             category: options.t('Chat'),
-            run: openRecentHistory,
+            run: () => {
+                openRecentHistory(tabs.openPageFromShown);
+            },
         },
     ]);
 
@@ -528,6 +533,7 @@ export function start(options: StartOptions) {
             <PageTabs
                 pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
                 window={pageWindow}
+                openPage={openPage}
             />
         ),
         homeTab,
@@ -566,9 +572,9 @@ export function start(options: StartOptions) {
         oldSessionMoved: () => client.sessionMoved(options.currentChat()),
         tabs: {
             open: tabs.open,
-            // Opens the page from the active tab; why it couldn't, or null.
-            openPage: async (page: string): Promise<string | null> => {
-                const opened = await tabs.openPage(page);
+            // Opens the page from the tab the window shows, for the top bar; why it couldn't, or null.
+            openPageFromShown: async (page: string): Promise<string | null> => {
+                const opened = await tabs.openPageFromShown(page);
                 return 'error' in opened ? opened.error : null;
             },
             // The window's chat tab's session, once its tabs are read; null while it has none.
@@ -967,7 +973,11 @@ export function start(options: StartOptions) {
             // Shows the topic `name` names in the help's tab; why it couldn't, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
         },
-        recentHistory: { open: openRecentHistory },
+        recentHistory: {
+            open: () => {
+                openRecentHistory(tabs.openPage);
+            },
+        },
         names: {
             element: nameElement,
             inline: inlineName,

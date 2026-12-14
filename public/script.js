@@ -1419,7 +1419,6 @@ async function firstLoadInit() {
         swipes: swipesOldPage,
         activations: activationsOldPage,
         worldbuilding: {
-            showTabs: bringChatForward,
             notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
@@ -6212,6 +6211,29 @@ function closeDrawerContent(content) {
     onDrawersChanged();
 }
 
+function closeUnpinnedDrawers() {
+    const open = document.querySelectorAll('.openDrawer:not(.pinnedOpen)');
+    if (open.length === 0) return;
+    document.querySelectorAll('.openIcon:not(.drawerPinnedOpen)').forEach(el => el.classList.replace('openIcon', 'closedIcon'));
+    open.forEach(closeDrawerContent);
+}
+
+/**
+ * Shows the main area, where a page was just opened: what was over it gives way, as a click outside it would, or
+ * Escape, and as the command palette closes once it runs a command. The modal dialogs and the light-dismissed popovers
+ * close, the unpinned drawers close, and the main area comes in front of the drawers left open.
+ */
+export function showMainArea() {
+    for (const dialog of [...document.querySelectorAll('dialog:modal')].reverse()) {
+        /** @type {HTMLDialogElement} */ (dialog).requestClose();
+    }
+    for (const popover of document.querySelectorAll('[popover="auto"]:popover-open')) {
+        /** @type {HTMLElement} */ (popover).hidePopover();
+    }
+    closeUnpinnedDrawers();
+    bringChatForward();
+}
+
 /**
  * @param {Element} content
  * @returns {Element|null}
@@ -8922,9 +8944,8 @@ function doDrawerOpenClick() {
 export async function doNavbarIconClick() {
     const page = $(this).attr('data-page');
     if (page) {
-        const rejected = await newUi().tabs.openPage(page);
+        const rejected = await newUi().tabs.openPageFromShown(page);
         if (rejected !== null) toastr.error(rejected);
-        else bringChatForward();
         return;
     }
     if ($(this).parent().is('#chat-button')) {
@@ -10052,15 +10073,8 @@ jQuery(async function () {
 
         // This autocloses open drawers that are not pinned if a click happens inside the app which does not target them.
         const targetParentHasOpenDrawer = clickTarget.parents('.openDrawer').length;
-        if (!clickTarget.hasClass('drawer-icon') && !clickTarget.hasClass('openDrawer')) {
-            const $openDrawers = $('.openDrawer').not('.pinnedOpen');
-            if ($openDrawers.length && targetParentHasOpenDrawer === 0) {
-                // Toggle icon and drawer classes
-                $('.openIcon').not('.drawerPinnedOpen').toggleClass('closedIcon openIcon');
-                for (const el of $openDrawers) {
-                    closeDrawerContent(el);
-                }
-            }
+        if (!clickTarget.hasClass('drawer-icon') && !clickTarget.hasClass('openDrawer') && targetParentHasOpenDrawer === 0) {
+            closeUnpinnedDrawers();
         }
     });
 

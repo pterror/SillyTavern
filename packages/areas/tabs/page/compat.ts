@@ -3,19 +3,22 @@ import type { ChatOwner } from '@st/protocol';
 import { HOME, VIEW } from '../protocol.ts';
 import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 
-// Opens the page from the tab `from` (`tabs.openPage`): the client of its tab's session, or why it couldn't.
-export async function openPage(
-    window: PageWindow,
-    page: string,
-    from: string,
-): Promise<{ client: Client } | { error: string }> {
-    const opened = await window.home.send('tabs.openPage', { page, from });
-    if (!opened.ok) return { error: opened.error };
-    return { client: window.client((opened.outcome as OpenedPage).session) };
+// Opens a page from the tab `from` (`tabs.openPage`): the client of its tab's session, or why it couldn't.
+export type PageOpener = (page: string, from: string) => Promise<{ client: Client } | { error: string }>;
+
+// The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn, so that what covers
+// the main area gives way to it.
+export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
+    return async (page, from) => {
+        const opened = await window.home.send('tabs.openPage', { page, from });
+        if (!opened.ok) return { error: opened.error };
+        shown();
+        return { client: window.client((opened.outcome as OpenedPage).session) };
+    };
 }
 
 // What old code asks of the window's tabs: its requests act for the chat tab's session (docs/design/tabs.md, stage 1).
-export function tabsCompat(window: PageWindow) {
+export function tabsCompat(window: PageWindow, openPage: PageOpener) {
     const view = window.home.view<ListView>(VIEW);
     const chatTab = (): Tab | null => view()?.tabs.find((tab) => tab.kind === 'chat') ?? null;
     const active = (): Tab | null => {
@@ -31,8 +34,12 @@ export function tabsCompat(window: PageWindow) {
             const opened = await window.home.send('tabs.open', go === undefined ? { chat } : { chat, go });
             return opened.ok ? null : opened.error;
         },
-        // Opens the page from the active tab.
-        openPage: (page: string) => openPage(window, page, active()?.id ?? HOME),
+        // Opens the page from the tab the old page is drawn for: the chat tab, or Home while there is none, whose
+        // session old code acts for.
+        openPage: (page: string) => openPage(page, chatTab()?.id ?? HOME),
+        // Opens the page from the tab the window shows, for what is outside every tab (the top bar, the palette).
+        // Called as the input that opens it is handled, that is the tab the user saw.
+        openPageFromShown: (page: string) => openPage(page, active()?.id ?? HOME),
     };
 }
 

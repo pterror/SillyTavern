@@ -4,7 +4,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { attachNewPage, followChatTab, sessionHeaderValue, tabSession } from './tab-session.js';
 import { translate } from './i18n.js';
 import { recentHistoryOldPage } from './recent-history.js';
-import { clearOpenChat, mayLeaveChat, openChatOwner } from '../script.js';
+import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 
 /** Where the page kept the messages pinned to the welcome screen, before pins were the server's. */
@@ -17,6 +17,7 @@ let oldSession = null;
 const tabsOldPage = {
     mayClose: () => mayLeaveChat(),
     failed: message => toastr.warning(message),
+    pageShown: showMainArea,
     chatTabChanged(session) {
         const now = sessionHeaderValue();
         if (now === oldSession) return;
