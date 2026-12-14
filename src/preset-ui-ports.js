@@ -26,7 +26,7 @@ const fields = {
 };
 
 const isTemplate = family => ['sysprompt', 'context', 'instruct', 'reasoning'].includes(family);
-const bundleGroup = family => `${isTemplate(family) ? 'template' : 'preset'}.${family}`;
+const bundleGroup = family => family === 'connection' ? CONNECTION : `${isTemplate(family) ? 'template' : 'preset'}.${family}`;
 
 /**
  * The writes that apply one template: its name, and each value it gives, at the setting it gives it to.
@@ -168,13 +168,17 @@ export const presetPorts = {
     },
     connection: async scope => structuredClone(connectionIn(await settingsIn(scope))),
     async list(scope, family) {
-        const [object, key] = fields[family];
         const { user } = scope;
         const settings = await settingsIn(scope);
         const order = settings.power_user?.preset_order?.[family] ?? [];
         const rows = await listBundles(/** @type {any} */ (user.directories), bundleGroup(family), { order: 'locale' });
         const rank = new Map(order.map((/** @type {string} */ name, /** @type {number} */ index) => [name, index]));
         rows.sort((a, b) => (rank.get(a.name) ?? Infinity) - (rank.get(b.name) ?? Infinity));
+        if (family === 'connection') {
+            const selected = settings[CONNECTION_PROFILE];
+            return { selected: typeof selected === 'string' ? selected : '', presets: rows.map(({ name, file }) => ({ name, data: file })) };
+        }
+        const [object, key] = fields[family];
         const stored = getAtPath(settings, object);
         const current = family === 'reasoning' ? { ...DEFAULT_REASONING_SETTINGS, ...stored } : stored;
         return {
@@ -188,6 +192,7 @@ export const presetPorts = {
         };
     },
     async select(scope, family, name) {
+        if (family === 'connection') return selectProfile(scope, name);
         const preset = (await presetPorts.list(scope, family)).presets.find(p => p.name === name)?.data;
         const writes = isTemplate(family) ? templateWrites(family, name, preset) : presetWrites(family, name, preset);
         const context = writeContextOf(scope);
@@ -196,6 +201,7 @@ export const presetPorts = {
     },
     async current(scope, family) {
         const settings = await settingsIn(scope);
+        if (family === 'connection') return connectionFile(settings);
         const [object] = fields[family];
         if (family === 'openai') {
             return Object.fromEntries(Object.entries(settingsToUpdate).map(([key, [, setting]]) => [key, structuredClone(settings[object]?.[setting])]));
@@ -229,6 +235,7 @@ export const presetPorts = {
     },
     remove: (user, family, name) => deleteBundle(/** @type {any} */ (user.directories), bundleGroup(family), name),
     async defaults(user, family, name) {
+        if (family === 'connection') return null;
         const directories = /** @type {any} */ (user.directories);
         const folder = bundleFolder(directories, bundleGroup(family));
         const preset = getDefaultPresets(directories).find(preset => preset.folder === folder && preset.name === name);
@@ -238,23 +245,53 @@ export const presetPorts = {
         const order = (await settingsIn(scope)).power_user?.preset_order ?? {};
         return documentOf(scope.user).writeAt(writeContextOf(scope), scope.range, 'power_user.preset_order', { ...order, [family]: names });
     },
-    async profiles(scope) {
-        const names = documentOf(scope.user).presets().filter(p => holdsSection(CONNECTION, p.overrides)).map(p => p.name);
-        const selected = (await settingsIn(scope))[CONNECTION_PROFILE];
-        return { selected: typeof selected === 'string' ? selected : '', names: names.sort((a, b) => a.localeCompare(b)) };
-    },
-    // As a section's preset is picked: with what the profile states, written at the user level, taken back elsewhere.
-    async selectProfile(scope, name) {
-        const document = documentOf(scope.user);
-        const profile = document.presets().find(p => p.name === name && holdsSection(CONNECTION, p.overrides));
-        if (name !== '' && !profile) return 'The profile no longer exists.';
-        /** @type {[string, unknown][]} */
-        const states = Object.entries(profile?.overrides ?? {}).flatMap(([id, value]) => pagePathsOf(id).map(path => /** @type {[string, unknown]} */ ([path, value])));
-        const context = writeContextOf(scope);
-        const routes = await Promise.all(states.map(([path]) => document.route(context, scope.range, path)));
-        return document.writeAll(context, scope.range, [
-            [CONNECTION_PROFILE, name],
-            ...states.map(([path, value], index) => /** @type {[string, unknown]} */ ([path, routes[index].to === 'user' ? value : undefined])),
-        ]);
-    },
 };
+
+/**
+ * Picks a profile as a section's preset is picked: what it states is written at the user level, where it then is no
+ * statement of the user's, and taken back at a place or a preset.
+ * @param {import('@st/presets/server').Scope} scope
+ * @param {string} name '' for none
+ * @returns {Promise<string | null>}
+ */
+async function selectProfile(scope, name) {
+    const document = documentOf(scope.user);
+    const profile = document.presets().find(p => p.name === name && holdsSection(CONNECTION, p.overrides));
+    if (name !== '' && !profile) return 'The profile no longer exists.';
+    /** @type {[string, unknown][]} */
+    const states = Object.entries(profile?.overrides ?? {}).flatMap(([id, value]) => pagePathsOf(id).map(path => /** @type {[string, unknown]} */ ([path, value])));
+    const context = writeContextOf(scope);
+    const routes = await Promise.all(states.map(([path]) => document.route(context, scope.range, path)));
+    return document.writeAll(context, scope.range, [
+        [CONNECTION_PROFILE, name],
+        ...states.map(([path, value], index) => /** @type {[string, unknown]} */ ([path, routes[index].to === 'user' ? value : undefined])),
+    ]);
+}
+
+// The settings of the API in use a profile saved now holds, by the API (`main_api`), besides the secret.
+const API_SETTINGS = Object.freeze({
+    openai: ['connection/chat/', 'connection/proxy/'], textgenerationwebui: ['connection/text/'], kobold: ['connection/kobold/'],
+    novel: ['connection/novel/'], koboldhorde: ['connection/horde/'],
+});
+
+/**
+ * The connection in use as a profile's file: its settings named without `connection/`, of the API in use and, of its
+ * source or backend, only that one's.
+ * @param {Record<string, any>} settings as the range resolves them
+ * @returns {Record<string, unknown>}
+ */
+function connectionFile(settings) {
+    const api = settings.main_api;
+    const source = api === 'openai' ? settings.oai_settings?.chat_completion_source : settings.textgenerationwebui_settings?.type;
+    /** @type {Record<string, unknown>} */
+    const file = {};
+    for (const [path, value] of Object.entries(connectionIn(settings))) {
+        const id = /** @type {string} */ (connectionIdOf(path));
+        const parts = id.split('/');
+        const ofApi = id === 'connection/api' || id === 'connection/secret' || (API_SETTINGS[api] ?? []).some((/** @type {string} */ prefix) => id.startsWith(prefix));
+        // `connection/<chat|text>/<source>/<key>`: one source's; `connection/<chat|text>/<key>`: the family's.
+        const ofSource = !['chat', 'text'].includes(parts[1]) || parts.length === 3 || parts[2] === source;
+        if (ofApi && ofSource) file[id.slice('connection/'.length)] = structuredClone(value);
+    }
+    return file;
+}

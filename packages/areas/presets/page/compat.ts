@@ -77,7 +77,6 @@ export function presetsCompat(client: Client, old: OldPage) {
         rename: (family: Family, name: string, to: string) => send('presets.rename', { family, name, to }),
         remove: (family: Family, name: string) => send('presets.delete', { family, name }),
         order: (family: Family, names: string[]) => send('presets.order', { family, names }),
-        pickProfile: (name: string) => send('presets.profile', { name }),
     };
 }
 

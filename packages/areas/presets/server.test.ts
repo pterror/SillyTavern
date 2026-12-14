@@ -21,7 +21,6 @@ function world() {
     let fail = false;
     let range = { from: 'default', to: 'user' };
     const selections: string[] = [];
-    const profiles = { selected: '', names: ['Local'] };
     const scopes: Scope[] = [];
     const ports: Ports = {
         scopeOf: async (context) => ({
@@ -62,12 +61,7 @@ function world() {
             catalog.presets = names.map((name) => catalog.presets.find((preset) => preset.name === name)!);
             return null;
         },
-        profiles: async () => structuredClone(profiles),
         connection: async () => ({ main_api: 'openai' }),
-        selectProfile: async (_scope, name) => {
-            profiles.selected = name;
-            return null;
-        },
     };
     const area = presetsArea(ports);
     const context: ActionContext = {
@@ -82,7 +76,6 @@ function world() {
         area.actions[type]!(context, { family: 'openai', ...payload });
     return {
         catalogs,
-        profiles,
         selections,
         scopes,
         area,
@@ -97,20 +90,16 @@ function world() {
     };
 }
 
-test('picks a connection profile, or none, and refuses a missing one or the defaults', async () => {
+test('picks no connection profile, and selects none after deleting the one in use', async () => {
     const w = world();
-    const pick = (name: string) => w.area.actions['presets.profile']!(w.context, { name });
-    expect(await pick('Local')).toEqual({ changed: ['presets', 'settings'] });
-    expect(w.profiles.selected).toBe('Local');
-    expect(await pick('gone')).toHaveProperty('rejected');
-    expect(await pick('')).toEqual({ changed: ['presets', 'settings'] });
-    expect(w.profiles.selected).toBe('');
-    w.rangeTo('default');
-    expect(await pick('Local')).toHaveProperty('rejected');
-    expect(((await w.area.views['presets']!(w.context)) as PresetsView).profiles).toEqual({
-        selected: '',
-        names: ['Local'],
-    });
+    const act = (type: string, payload: Record<string, unknown>) =>
+        w.area.actions[type]!(w.context, { family: 'connection', ...payload });
+    expect(await act('presets.select', { name: '' })).toEqual({ changed: ['presets', 'settings'] });
+    expect(w.catalogs.connection.selected).toBe('');
+    await act('presets.select', { name: 'A' });
+    await act('presets.delete', { name: 'A' });
+    expect(w.catalogs.connection.selected).toBe('');
+    expect(await w.act('presets.select', { name: '' })).toHaveProperty('rejected');
 });
 
 test('rejects selecting a missing preset', async () => {

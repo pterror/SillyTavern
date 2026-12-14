@@ -69,7 +69,9 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
   its place, taking back with `minus` one selected farther, and takes back that level's own statements of the
   section's settings so the preset's show. The connection profiles have a picker of their own, a section's: it lists the
   presets holding connection settings and no section's, and picking one writes what it states at the user level, or
-  takes that level's statements of it back elsewhere. Saving writes the section's values into the preset with the name, which
+  takes that level's statements of it back elsewhere. They are managed as a section's presets are: saving one stores
+  the connection in use (the API, its source's or backend's settings, the secret, and for chat completion the proxy),
+  and one is renamed, imported, exported, and deleted whole. Saving writes the section's values into the preset with the name, which
   then holds them if it didn't, and leaves its other settings. The response and context lengths are settings like any
   other: whichever preset read first states them gives them.
 

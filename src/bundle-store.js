@@ -4,7 +4,7 @@ import sanitize from 'sanitize-filename';
 
 import { settingsDocumentOf } from './settings-documents.js';
 import { deleteBundleFile, listBundleFiles, readBundleFile, renameBundleFile, writeBundleFile } from './bundle-files.js';
-import { SECTIONS, holdsSection, inSection, sectionFile, sectionStatements } from './settings-model/presets.js';
+import { CONNECTION, SECTIONS, holdsSection, inSection, sectionFile, sectionStatements } from './settings-model/presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/story-string.js';
 
 // A section's presets, as upstream's files of the section: the settings of the section a preset states, named by the
@@ -16,6 +16,13 @@ import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/s
 function safeName(name) {
     return typeof name === 'string' ? sanitize(name) : '';
 }
+
+/**
+ * Whether a group is managed here: a section, or the connection profiles, whose files are their connection settings
+ * named without `connection/`.
+ * @param {string} group
+ */
+const managed = group => SECTIONS.includes(group) || group === CONNECTION;
 
 /**
  * Whether a section's files hold their name.
@@ -67,7 +74,7 @@ export async function writeBundle(directories, group, name, content, warnings = 
     const document = settingsDocumentOf(directories);
     if (!document) return writeBundleFile(directories, group, name, content);
     const safe = safeName(name);
-    if (!safe || !content || typeof content !== 'object' || !SECTIONS.includes(group)) return undefined;
+    if (!safe || !content || typeof content !== 'object' || !managed(group)) return undefined;
     let file = /** @type {Record<string, any>} */ (content);
     if (group === 'template.context') {
         const { context, unconverted } = contextWithStoryPrompts(file);
@@ -75,6 +82,8 @@ export async function writeBundle(directories, group, name, content, warnings = 
         file = context;
     }
     const preset = document.presets().find(p => p.name === safe);
+    // A preset holding a section's settings would hold the connection without being a profile.
+    if (group === CONNECTION && preset && SECTIONS.some(section => holdsSection(section, preset.overrides))) return undefined;
     const kept = Object.fromEntries(Object.entries(preset?.overrides ?? {}).filter(([field]) => !inSection(group, field)));
     await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name: safe, overrides: { ...kept, ...sectionStatements(group, file) } }] });
     return safe;
@@ -82,7 +91,7 @@ export async function writeBundle(directories, group, name, content, warnings = 
 
 /**
  * Takes a section's settings out of the preset of the section with the name, and the preset with them when it states
- * nothing else.
+ * nothing else; a profile goes whole.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} group
  * @param {unknown} name
@@ -93,7 +102,7 @@ export async function deleteBundle(directories, group, name) {
     if (!document) return deleteBundleFile(directories, group, name);
     const preset = presetOfSection(document, group, safeName(name));
     if (!preset) return false;
-    const kept = Object.fromEntries(Object.entries(preset.overrides).filter(([field]) => !inSection(group, field)));
+    const kept = group === CONNECTION ? {} : Object.fromEntries(Object.entries(preset.overrides).filter(([field]) => !inSection(group, field)));
     await document.writePresets(Object.keys(kept).length ? { put: [{ ...preset, overrides: kept }] } : { delete: [preset.key] });
     return true;
 }
@@ -110,7 +119,7 @@ export async function renameBundle(directories, group, name, newName) {
     const document = settingsDocumentOf(directories);
     if (!document) return renameBundleFile(directories, group, name, newName);
     const [from, to] = [safeName(name), safeName(newName)];
-    if (!from || !to || !SECTIONS.includes(group)) return 'invalid';
+    if (!from || !to || !managed(group)) return 'invalid';
     const preset = presetOfSection(document, group, from);
     if (!preset) return 'missing';
     if (document.presets().some(p => p.key !== preset.key && p.name === to)) return 'taken';

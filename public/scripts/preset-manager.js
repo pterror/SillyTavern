@@ -827,5 +827,7 @@ export function presetUi() {
             return family === 'novel' ? convertNovelPreset(data) : data;
         },
     };
-    return { hosts, profiles: document.getElementById('connection_profile_block'), old };
+    // The connection profiles are presets the page holds nothing of, but their picker.
+    hosts.push({ family: 'connection', id: 'connection_profile', element: document.getElementById('connection_profile_block') });
+    return { hosts, old };
 }

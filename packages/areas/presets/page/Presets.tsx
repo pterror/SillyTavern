@@ -16,8 +16,9 @@ const TITLES: Record<Family, string> = {
     context: 'Context templates',
     instruct: 'Instruct templates',
     reasoning: 'Reasoning templates',
+    connection: 'Connection profiles',
 };
-const SENSITIVE = [
+const OPENAI_SENSITIVE = [
     'reverse_proxy',
     'proxy_password',
     'custom_url',
@@ -30,6 +31,12 @@ const SENSITIVE = [
     'azure_deployment_name',
     'workers_ai_account_id',
 ];
+
+/** Proxy, secret and server settings, which a preset shared with others shouldn't carry unasked. */
+const isSensitive = (family: Family, key: string) =>
+    family === 'connection'
+        ? key.startsWith('proxy/') || key === 'secret' || key.endsWith('/url')
+        : family === 'openai' && OPENAI_SENSITIVE.includes(key);
 
 export function Presets(props: { family: Family; old: PresetsCompat; id: string }) {
     const { client, t } = useUi();
@@ -109,7 +116,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
         }
     };
     const sensitive = async (data: Record<string, unknown>) => {
-        const fields = SENSITIVE.filter((key) => Boolean(data[key]));
+        const fields = Object.keys(data).filter((key) => isSensitive(props.family, key) && Boolean(data[key]));
         if (fields.length === 0) return data;
         const answer = await ask(
             {
@@ -125,7 +132,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
         );
         if (answer === null) return null;
         return answer === 'remove'
-            ? Object.fromEntries(Object.entries(data).filter(([key]) => !SENSITIVE.includes(key)))
+            ? Object.fromEntries(Object.entries(data).filter(([key]) => !isSensitive(props.family, key)))
             : data;
     };
     const importFile = async (file: File) => {
@@ -136,11 +143,9 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
             parsed as Record<string, unknown>,
             file.name.replace(/\.[^/.]+$/, ''),
         );
-        if (props.family === 'openai') {
-            const safe = await sensitive(data);
-            if (!safe) return;
-            data = safe;
-        }
+        const safe = await sensitive(data);
+        if (!safe) return;
+        data = safe;
         const name =
             props.family !== 'openai' && typeof data['name'] === 'string'
                 ? data['name']
@@ -154,12 +159,8 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
         const name = selected();
         const preset = catalog()?.presets.find((preset) => preset.name === name);
         if (!preset) return;
-        let data = preset.data;
-        if (props.family === 'openai') {
-            const safe = await sensitive(data);
-            if (!safe) return;
-            data = safe;
-        }
+        const data = await sensitive(preset.data);
+        if (!data) return;
         const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 4)], { type: 'application/json' }));
         const link = document.createElement('a');
         link.href = url;
@@ -205,6 +206,7 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
                     value={selected()}
                     options={[
                         ...(props.family === 'kobold' ? [{ value: 'gui', label: t('GUI KoboldAI Settings') }] : []),
+                        ...(props.family === 'connection' ? [{ value: '', label: t('<None>') }] : []),
                         ...(catalog()?.presets ?? []).map((preset) => ({ value: preset.name, label: preset.name })),
                     ]}
                     disabled={busy() || !catalog()}
