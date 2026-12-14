@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers, stackMismatches, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, setStackedDrawers, stackMismatches } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -36,13 +36,8 @@ test.describe('stacked drawers', () => {
         await setStackedDrawers(page, true);
         await openCharacterManagementDrawer(page);
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-        await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);
-    });
-
-    test('cuts the chat under a popup', async ({ page }) => {
-        await page.evaluate(() => { void window['stTest'].context().callGenericPopup('A popup over the chat.', 1); });
-        await expect(page.locator('dialog.popup[open]')).toBeVisible();
-        await expectOccludes(page, 'dialog[open]', '#sheld');
+        await page.locator('#rightNavDrawerIcon').click();
+        await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
     });
 
     test('cuts character info under the talkativeness popover', async ({ page }) => {
@@ -64,13 +59,6 @@ test.describe('stacked drawers', () => {
         await page.locator('#character_view_picker').click();
         await expect(page.locator('.view_picker_popover')).toBeVisible();
         await expectOccludes(page, '.view_picker_popover', '#right-nav-panel');
-    });
-
-    test('cuts the chat under chat box suggestions', async ({ page }) => {
-        await chatBox(page).click();
-        await page.keyboard.type('Hi @');
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
-        await expectOccludes(page, '#chat_box .cm-tooltip, #chat_box .cm-completionInfo', '#sheld');
     });
 
     test('covers the whole screen with the loading overlay', async ({ page }) => {

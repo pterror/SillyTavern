@@ -20,7 +20,8 @@ async function loadApp(page) {
 async function openAliceChat(page) {
     await openCharacterManagementDrawer(page);
     await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-    await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);
+    await page.locator('#rightNavDrawerIcon').click();
+    await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
 }
 
 const settle = (/** @type {import('@playwright/test').Page} */ page) => page.waitForTimeout(700);
@@ -39,11 +40,10 @@ for (const { layout, width, height } of [
 
         test('shows each top-bar drawer only where nothing covers it', async ({ page }) => {
             test.setTimeout(90000);
-            const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:not(#chat-button):has(> .drawer-toggle)')]
+            const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]
                 .filter(el => el.checkVisibility()).map(el => el.id));
             const wrong = {};
             for (const id of drawers) {
-                await page.locator('#chatDrawerIcon').click();
                 await page.locator(`#${id} > .drawer-toggle`).click();
                 await settle(page);
                 const mismatches = await stackMismatches(page);
@@ -53,7 +53,6 @@ for (const { layout, width, height } of [
         });
 
         test('cuts the chat to a drawer\'s new height', async ({ page }) => {
-            await page.locator('#chatDrawerIcon').click();
             await page.locator('#sys-settings-button > .drawer-toggle').click();
             await settle(page);
             const heights = [];
@@ -92,26 +91,6 @@ test.describe('desktop', () => {
             };
         });
         expect(owners).toEqual({ radius: 10, outsideLeft: 'sheld', outsideRight: 'sheld', insideLeft: 'rm_api_block' });
-    });
-
-    test('hides every part of a wholly hidden layer, even while fading', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
-        await page.locator('#right-nav-panel .right_menu_button').first().evaluate(el => { el.style.transition = 'all 10s'; });
-        await page.locator('#chatDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/stackCovered/);
-        const hits = await page.evaluate(() => {
-            const panel = document.getElementById('right-nav-panel');
-            const out = [];
-            for (let x = 3; x < innerWidth; x += 7) {
-                for (let y = 3; y < innerHeight; y += 7) {
-                    const el = document.elementFromPoint(x, y);
-                    if (panel.contains(el)) out.push(`${x},${y}: ${el.className}`);
-                }
-            }
-            return out.slice(0, 5);
-        });
-        expect(hits).toEqual([]);
     });
 
     test('brings a zoomed avatar in front of a visible drawer', async ({ page }) => {

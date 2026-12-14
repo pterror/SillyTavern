@@ -12,24 +12,6 @@ body.stackedDrawers #top-settings-holder > .drawer > .drawer-content {
     z-index: calc(3000 + var(--drawerOrder, 0));
 }
 
-#chat-button {
-    display: none;
-}
-
-body.stackedDrawers #chat-button {
-    display: flex;
-}
-
-.drawer-icon.chatDrawerIcon {
-    opacity: 0.3;
-    transition: all var(--animation-duration-2x);
-}
-
-.drawer-icon.chatDrawerIcon:hover,
-.drawer-icon.chatDrawerIcon.stackFront {
-    opacity: 1;
-}
-
 body.stackedDrawers .stackCovered {
     visibility: hidden;
     clip-path: inset(50%) !important;

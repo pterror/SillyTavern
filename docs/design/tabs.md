@@ -30,8 +30,7 @@ once, each generating on its own.
   page's surfaces (its drawers, menus and dialogs) are the chat tab's, whose session they act for; what is no tab's (the
   top bar, the palette) opens from the tab the window shows as the input is handled.
 - Opening a page shows it: what covers the main area gives way, as a command palette closes once it runs a command.
-  Modal dialogs and light-dismissed popovers close, unpinned drawers close, and the main area comes in front of the
-  drawers left open.
+  Modal dialogs and light-dismissed popovers close, and unpinned drawers close.
 - Home is a permanent first tab with no close button: recent lines across all trees with pin, rename and delete, and
   "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
   fallback.
@@ -209,9 +208,10 @@ shown fullscreen covers it instead. Home and page tabs fill it. The chat width s
 chat tab's body (`#chat_tab`), the chat's column (`--chatColumnWidth`, `--chatColumnLeft`): centered in the main area
 and no wider than it. A drawer bar along the top or bottom edge lies over the chat's column, and the drawers dropping
 from any drawer bar are centered in the main area, so they move with it as a side panel is pinned. Floating windows
-that open in a side panel's place (the floating prompt, CFG, logprobs, zoomed avatars) take its width. The drawer
-stack keeps `#sheld` as one layer that covers what it paints, its strip and the active tab's body, so a floating window
-beside the chat's column isn't under the main area. Below 1000px the side panels and the main area each fill the
+that open in a side panel's place (the floating prompt, CFG, logprobs, zoomed avatars) take its width. Drawers and
+floating windows lie over the main area in either drawer mode: stacked drawers (`body.stackedDrawers`,
+`public/scripts/drawer-stack.js`) order the drawers and floating windows among themselves only, and the main area is
+no layer of that stack. Below 1000px the side panels and the main area each fill the
 window.
 
 ## Mobile

@@ -154,6 +154,8 @@ test.describe('top-layer floating elements', () => {
 
         await openCharacterManagementDrawer(page);
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
+        await page.locator('#rightNavDrawerIcon').click();
+        await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
         await sweep('a chat');
 
         await page.locator('#talkativeness_button').click();

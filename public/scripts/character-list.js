@@ -1,4 +1,4 @@
-import { openGroupById, selected_group } from './group-chats.js';
+import { openGroupById } from './group-chats.js';
 import { showHotswapFavs } from './RossAscends-mods.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
 import { getGroupAvatarView, applyCachedGroupChanges } from './group-chats.js';
@@ -23,7 +23,6 @@ import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced, characterGroupOverlay } from '../script.js';
-import { bringChatForward } from './drawer-stack.js';
 import { setNameStyles } from './names.js';
 import { LIST_NAME_STYLES } from './name-scopes.js';
 import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
@@ -536,10 +535,8 @@ export function characterBrowserUi() {
                     const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
                     if (item) cacheGroup(item);
                     await openGroupById(id);
-                    if (selected_group === id) bringChatForward();
                 } else {
                     await selectCharacterByAvatar(id);
-                    if (!selected_group && this_avatar === id) bringChatForward();
                 }
             },
             async bulk(action) {

@@ -51,13 +51,12 @@ test.describe('stacked drawers', () => {
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_print_characters_block .character_select').first().click();
         await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
-        await page.locator('[data-stack-front-of="sheld"]').click();
         await page.waitForTimeout(600);
         const wrong = await page.evaluate(async () => {
             const { drawerOrder } = await import('./scripts/drawer-stack.js');
-            const layers = [...document.querySelectorAll('#sheld, #top-settings-holder > .drawer > .drawer-content')]
+            const layers = [...document.querySelectorAll('#top-settings-holder > .drawer > .drawer-content')]
                 .filter(el => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)
-                .sort((a, b) => drawerOrder(a) - drawerOrder(b) || Number(b.id === 'sheld') - Number(a.id === 'sheld'));
+                .sort((a, b) => drawerOrder(a) - drawerOrder(b));
             const out = [];
             for (let x = 5; x < innerWidth; x += 23) {
                 for (let y = 40; y < innerHeight; y += 23) {
@@ -97,23 +96,4 @@ test.describe('stacked drawers', () => {
         expect(rewrites).toEqual([]);
     });
 
-    test('brings the picked character\'s chat to the front', async ({ page }) => {
-        await page.setViewportSize({ width: 1400, height: 900 });
-        await loadApp(page);
-        await setStackedDrawers(page, true);
-        await openCharacterManagementDrawer(page);
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
-        await page.locator('[data-stack-front-of="sheld"]').click();
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#chatDrawerIcon')).not.toHaveClass(/stackFront/);
-        await page.locator('#rm_print_characters_block .character_select').first().click();
-        await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);
-        await expect(page.locator('#sheld')).not.toHaveAttribute('data-stack-cut', 'true');
-        const hit = await page.evaluate(() => {
-            const box = document.getElementById('sheld').getBoundingClientRect();
-            const el = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-            return document.getElementById('sheld').contains(el);
-        });
-        expect(hit).toBe(true);
-    });
 });

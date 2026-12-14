@@ -253,7 +253,7 @@ export function chatBox(page) {
  * @returns {Promise<string[]>}
  */
 export function stackMismatches(page, {
-    layers = '#sheld, .drawer-content, #movingDivs > *, body > .draggable',
+    layers = '.drawer-content, #movingDivs > *, body > .draggable',
     overlays = '',
     step = 17,
 } = {}) {
@@ -262,7 +262,7 @@ export function stackMismatches(page, {
         const isDisplayed = (/** @type {HTMLElement} */ el) => getComputedStyle(el).display !== 'none'
             && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
         const ordered = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(layers)]).filter(isDisplayed)
-            .sort((a, b) => drawerOrder(a) - drawerOrder(b) || Number(b.id === 'sheld') - Number(a.id === 'sheld'));
+            .sort((a, b) => drawerOrder(a) - drawerOrder(b));
         const all = [...ordered, ...(overlays ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(overlays)]).filter(isDisplayed) : [])];
         const distance = (/** @type {HTMLElement} */ el, x, y) => {
             const r = el.getBoundingClientRect();

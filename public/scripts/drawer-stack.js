@@ -4,10 +4,9 @@ import { viewStorage } from './view-state.js';
 const STACK_DRAWER_SELECTOR = '#top-settings-holder > .drawer > .drawer-content';
 const DRAWER_SELECTOR = '.drawer-content';
 const FLOATING_SELECTOR = '#movingDivs > *, body > .draggable';
-const MAIN_ID = 'sheld';
 const CHAT_TAB_ID = 'chat_tab';
 const OPEN_SELECTOR = ':popover-open, dialog[open]';
-const ORDERED_SELECTOR = `#${MAIN_ID}, ${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
+const ORDERED_SELECTOR = `${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
 const HOLE_SOURCE = 'drawer-stack';
 const MAX_ORDER = 1000;
@@ -27,7 +26,7 @@ let onVisibilityChanged = () => {};
 /** @type {(el: HTMLElement) => void} */
 let onFront = raiseDrawer;
 let frame = 0;
-/** @type {{ ordered: HTMLElement[], icons: HTMLElement[] } | null} */
+/** @type {{ ordered: HTMLElement[] } | null} */
 let found = null;
 
 /**
@@ -41,7 +40,6 @@ function findLayers() {
     if (!found) {
         found = {
             ordered: /** @type {HTMLElement[]} */ ([...document.querySelectorAll(ORDERED_SELECTOR)]),
-            icons: /** @type {HTMLElement[]} */ ([...document.querySelectorAll('[data-stack-front-of]')]),
         };
     }
     return found;
@@ -123,7 +121,6 @@ const wasEditing = new WeakSet();
 function compareOrder(a, b) {
     return Number(isEditing(a)) - Number(isEditing(b))
         || drawerOrder(a) - drawerOrder(b)
-        || Number(b.id === MAIN_ID) - Number(a.id === MAIN_ID)
         || (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 }
 
@@ -246,8 +243,8 @@ function paintedBoxes(el, box, whole, depth = 4, painters, byVisibility = true) 
 }
 
 /**
- * What a panel paints: its box, if it paints one; else what its children paint (the main area paints only its tab strip
- * and the active tab's body), shown or not: a panel's visibility is the stack's (stackCovered)
+ * What a panel paints: its box, if it paints one; else what its children paint, shown or not: a panel's visibility is
+ * the stack's (stackCovered)
  * @param {HTMLElement} el
  * @param {DOMRect} box
  * @param {Set<HTMLElement>} [painters] gets each child whose box is in the answer
@@ -405,7 +402,6 @@ function isSplitByOne(box, layers, alsoHidden) {
  */
 function raiseAppearedLayers(ordered) {
     for (const el of ordered) {
-        if (el.id === MAIN_ID) continue;
         const visible = isVisible(el);
         const frontedWhileHidden = hiddenOrder.has(el) && hiddenOrder.get(el) !== drawerOrder(el);
         if (visible && !wasVisible.has(el) && !frontedWhileHidden) raiseDrawer(el);
@@ -448,7 +444,7 @@ function updateDrawerStack() {
             if (!visibleLayers.has(el)) changed = clearLayer(el) || changed;
         }
         const chat = document.getElementById(CHAT_TAB_ID);
-        const chatBox = chat && visibleLayers.has(document.getElementById(MAIN_ID)) && chat.checkVisibility() ? chat.getBoundingClientRect() : null;
+        const chatBox = chat?.checkVisibility() ? chat.getBoundingClientRect() : null;
         const bar = document.getElementById('top-settings-holder');
         const barBoxes = bar ? [bar.getBoundingClientRect()] : [];
         /** @type {{ el: HTMLElement, covers: Rect[] }[]} */
@@ -465,7 +461,6 @@ function updateDrawerStack() {
         }
         watchParts(parts);
     }
-    updateFrontIcons(ordered);
     if (changed) onVisibilityChanged();
 }
 
@@ -479,23 +474,6 @@ function isLayerInFront(el, ordered = orderedLayers()) {
     const painted = panelBoxes(el, el.getBoundingClientRect());
     return !ordered.some(other => other !== el && !el.contains(other) && isVisible(other) && compareOrder(el, other) < 0
         && painted.some(part => holesIn(part, panelBoxes(other, other.getBoundingClientRect())).length > 0));
-}
-
-/**
- * @param {HTMLElement[]} ordered
- */
-function updateFrontIcons(ordered) {
-    for (const icon of findLayers().icons) {
-        const layer = document.getElementById(icon.dataset.stackFrontOf ?? '');
-        icon.classList.toggle('stackFront', stackOn() && !!layer && isLayerInFront(layer, ordered));
-    }
-}
-
-export function bringChatForward() {
-    const chat = document.getElementById(MAIN_ID);
-    if (!chat || !stackOn() || isLayerInFront(chat)) return;
-    raiseDrawer(chat);
-    updateDrawerStack();
 }
 
 /** @returns {HTMLElement[]} */

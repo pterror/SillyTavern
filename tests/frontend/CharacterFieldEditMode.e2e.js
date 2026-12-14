@@ -1007,7 +1007,7 @@ test.describe('expanded editor layer', () => {
         });
     });
 
-    test('yields to the chat and drawers with stacked drawers on', async ({ page }) => {
+    test('yields to drawers with stacked drawers on', async ({ page }) => {
         await setStackedDrawers(page, true);
         await withCharacter(page, description, 'original', async () => {
             await openInfoTab(page, description.tab);
@@ -1015,12 +1015,6 @@ test.describe('expanded editor layer', () => {
             await expect(layer(page)).toBeVisible();
             const box = await layer(page).boundingBox();
             const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-            await expect.poll(() => layerAt(page, center.x, center.y)).toBe('editor');
-
-            await page.locator('#chatDrawerIcon').click();
-            await expect.poll(() => layerAt(page, center.x, center.y)).toBe('sheld');
-
-            await page.mouse.click(box.x + 5, box.y + box.height / 2);
             await expect.poll(() => layerAt(page, center.x, center.y)).toBe('editor');
 
             const drawer = await page.locator('#char-info-panel').boundingBox();

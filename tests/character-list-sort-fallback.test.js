@@ -36,7 +36,6 @@ mock.module('../public/scripts/character-store.js', () => ({
     this_avatar: undefined,
 }));
 mock.module('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
-mock.module('../public/scripts/drawer-stack.js', () => ({ bringChatForward: noop }));
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
     sortEntitiesList: () => { throw new Error('the list is never sorted in the browser'); },

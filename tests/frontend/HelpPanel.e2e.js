@@ -176,17 +176,6 @@ test.describe('Hotkeys', () => {
         expect(nextCtrl.left - k.right).toBeGreaterThan(inBinding * 2);
     });
 
-    test('cuts the chat under the cheatsheet layer with stacked drawers', async ({ page }) => {
-        await setStackedDrawers(page, true);
-        await chatBox(page).focus();
-        await page.keyboard.down('Control');
-        await expect(overlay(page)).toBeVisible();
-        await expect(page.locator('#sheld')).toHaveAttribute('data-stack-cut', 'true');
-        await page.keyboard.up('Control');
-        await expect(overlay(page)).toHaveCount(0);
-        await expect(page.locator('#sheld')).not.toHaveAttribute('data-stack-cut', 'true');
-    });
-
     test('stays hidden when a shortcut is pressed with Ctrl', async ({ page }) => {
         await chatBox(page).focus();
         await page.keyboard.down('Control');

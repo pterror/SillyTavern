@@ -232,7 +232,7 @@ import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
-import { initDrawerStack, isDrawerCovered, frontmostOf, raiseDrawer, drawerStackChanged, addLayer, bringChatForward, restoreLayerOrder } from './scripts/drawer-stack.js';
+import { initDrawerStack, isDrawerCovered, frontmostOf, raiseDrawer, drawerStackChanged, addLayer, restoreLayerOrder } from './scripts/drawer-stack.js';
 import { initSystemPrompts } from './scripts/sysprompt.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
@@ -6221,7 +6221,7 @@ function closeUnpinnedDrawers() {
 /**
  * Shows the main area, where a page was just opened: what was over it gives way, as a click outside it would, or
  * Escape, and as the command palette closes once it runs a command. The modal dialogs and the light-dismissed popovers
- * close, the unpinned drawers close, and the main area comes in front of the drawers left open.
+ * close, and the unpinned drawers close.
  */
 export function showMainArea() {
     for (const dialog of [...document.querySelectorAll('dialog:modal')].reverse()) {
@@ -6231,7 +6231,6 @@ export function showMainArea() {
         /** @type {HTMLElement} */ (popover).hidePopover();
     }
     closeUnpinnedDrawers();
-    bringChatForward();
 }
 
 /**
@@ -8948,10 +8947,6 @@ export async function doNavbarIconClick() {
         if (rejected !== null) toastr.error(rejected);
         return;
     }
-    if ($(this).parent().is('#chat-button')) {
-        bringChatForward();
-        return;
-    }
     const icon = $(this).find('.drawer-icon');
     const drawer = $(this).parent().find('.drawer-content');
     const drawerWasOpenAlready = $(this).parent().find('.drawer-content').hasClass('openDrawer');
@@ -9115,7 +9110,6 @@ jQuery(async function () {
     $(document).on('click', '.character_select:not([data-search-result-id])', async function () {
         const avatar = $(this).attr('data-avatar');
         await selectCharacterByAvatar(avatar);
-        if (!selected_group && String(this_avatar) === String(avatar)) bringChatForward();
     });
 
 

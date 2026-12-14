@@ -21,7 +21,7 @@ import {
 } from './utils.js';
 import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
-import { addLayer, bringChatForward } from './drawer-stack.js';
+import { addLayer } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
 import { externalMediaForbidden, power_user, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
@@ -1804,7 +1804,6 @@ jQuery(() => {
     $(document).on('click', '.group_select:not([data-search-result-id])', async function () {
         const groupId = $(this).attr('data-grid');
         await openGroupById(groupId);
-        if (selected_group === groupId) bringChatForward();
     });
     $('#groupCurrentMemberPopoutButton').on('click', event => {
         event.stopPropagation();
