@@ -19,8 +19,13 @@ once, each generating on its own.
   and chat edits are that tab's. The server knows the binding from the window's tabs (`sessionsOf`, given to the
   stream's `attach`); a view following a chat follows it in the tabs acting for that chat tab too.
 - An area declares its page (`PAGE`, `PageSpec`) and whether it acts on a chat; a page that doesn't is never bound. A
-  page opened from a bound page is bound to the same chat tab. Opening sends `tabs.openPage` from the active tab, then
-  the area's own action (what to show) in the page's session.
+  page opened from a bound page is bound to the same chat tab. Opening sends `tabs.openPage` from the tab it was asked
+  in, then the area's own action (what to show) in the page's session. A surface's tab is its `TabContext`'s; the old
+  page's surfaces (its drawers, menus and dialogs) are the chat tab's, whose session they act for; what is no tab's (the
+  top bar, the palette) opens from the tab the window shows as the input is handled.
+- Opening a page shows it: what covers the main area gives way, as a command palette closes once it runs a command.
+  Modal dialogs and light-dismissed popovers close, unpinned drawers close, and the main area comes in front of the
+  drawers left open.
 - Home is a permanent first tab with no close button: recent lines across all trees with pin, rename and delete, and
   "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
   fallback.
