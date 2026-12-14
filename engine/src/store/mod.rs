@@ -1124,15 +1124,6 @@ pub trait Reads {
         self.derived(|v| library_query::by_hash(v, which, hash, limit))
     }
 
-    fn library_by_hashes(
-        &self,
-        a: (u64, &[u8]),
-        b: (u64, &[u8]),
-        limit: usize,
-    ) -> StoreResult<Vec<u64>> {
-        self.derived(|v| library_query::by_hashes(v, a, b, limit))
-    }
-
     fn tag_page(&self, q: &tags::Query) -> StoreResult<tags::Page> {
         self.derived(|v| tags::page(v, q))
     }

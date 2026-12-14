@@ -487,9 +487,6 @@ describe('library engine', () => {
         for (const [oldFind, engFind, hashes] of lookups) {
             for (const h of /** @type {any[]} */ (hashes)) expect(await /** @type {any} */ (engFind)(h)).toBe(await /** @type {any} */ (oldFind)(directories, h));
         }
-        for (const [cih, aih] of [[identity('one'), hex(13)], [identity('one'), hex(11)], [identity('two'), hex(13)], [identity('one'), null]]) {
-            expect(await library.findByIdentityHashes(cih, aih)).toBe(await metadataDb.findCharacterIdByIdentityHashes(directories, cih, aih));
-        }
     });
 
     test('counts hidden entities of the listed kinds less the page rows', async () => {

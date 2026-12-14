@@ -1200,23 +1200,6 @@ export class LibraryEngine {
         return id === undefined ? null : (await this.entities([id]))[0]?.key ?? null;
     }
 
-    /**
-     * @param {string | null} contentIdentityHash
-     * @param {string | null} avatarIdentityHash
-     * @returns {Promise<string | null>}
-     */
-    async findByIdentityHashes(contentIdentityHash, avatarIdentityHash) {
-        if (contentIdentityHash === null || avatarIdentityHash === null) return null;
-        const lookup = () => this.store.libraryByHashes(HASH.identity, Buffer.from(contentIdentityHash, 'hex'), HASH.avatarIdentity, Buffer.from(avatarIdentityHash, 'hex'), 1);
-        let [id] = await lookup();
-        if (id === undefined) {
-            const candidates = await this.store.libraryByHash(HASH.avatarIdentity, Buffer.from(avatarIdentityHash, 'hex'), Number.MAX_SAFE_INTEGER);
-            for (const candidate of candidates) await this.refreshIdentityHash(candidate);
-            [id] = await lookup();
-        }
-        return id === undefined ? null : (await this.entities([id]))[0]?.key ?? null;
-    }
-
     /** @param {bigint} id */
     async refreshIdentityHash(id) {
         const [key] = await this.store.libraryKeys([id]);
