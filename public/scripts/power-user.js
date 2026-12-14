@@ -205,6 +205,7 @@ export const power_user = {
     custom_css: '',
 
     stacked_drawers: false,
+    tab_icons_only: false,
     drawer_bar_position: 'top',
     drawer_bar_position_mobile: 'top',
     theme: 'Default (Dark) 1.7.1',
@@ -377,6 +378,12 @@ function switchStackedDrawers() {
     onStackedDrawersChanged();
     refreshTagsDrawerUnderlayClip();
     drawerStackChanged();
+}
+
+// The tab strip shows each tab's icon or image alone; its name stays its tooltip and accessible name.
+function switchTabIconsOnly() {
+    $('body').toggleClass('tabIconsOnly', power_user.tab_icons_only);
+    $('#tab_icons_only').prop('checked', power_user.tab_icons_only);
 }
 
 const drawerBarPositions = ['top', 'bottom', 'left', 'right'];
@@ -814,6 +821,10 @@ export async function loadPowerUserSettings(settings, data) {
         power_user.stacked_drawers = false;
     }
 
+    if (typeof power_user.tab_icons_only !== 'boolean') {
+        power_user.tab_icons_only = false;
+    }
+
     if (typeof power_user.chat_width !== 'number') {
         power_user.chat_width = 50;
     }
@@ -915,6 +926,7 @@ export async function loadPowerUserSettings(settings, data) {
     await loadReasoningTemplates(data);
     loadMaxContextUnlocked();
     switchStackedDrawers();
+    switchTabIconsOnly();
     applyDrawerBarPosition();
     applyDrawerBarMobilePosition();
     loadCharListState();
@@ -1888,6 +1900,12 @@ jQuery(() => {
         power_user.stacked_drawers = !!$('#stackedDrawers').prop('checked');
         switchStackedDrawers();
         saveSettingsDebounced('power_user.stacked_drawers');
+    });
+
+    $('#tab_icons_only').on('change', () => {
+        power_user.tab_icons_only = !!$('#tab_icons_only').prop('checked');
+        switchTabIconsOnly();
+        saveSettingsDebounced('power_user.tab_icons_only');
     });
 
     $('#customCSS').on('input', () => {

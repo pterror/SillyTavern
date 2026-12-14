@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, testSetup } from './frontent-test-utils.js';
+import { awaitPowerUserSettingStored, chatBox, testSetup } from './frontent-test-utils.js';
 
 const SERAPHINA = 'default_Seraphina.png';
 
@@ -111,6 +111,26 @@ test.describe('tabs', () => {
         }, [SERAPHINA]);
         await expect(tabs(page).nth(1)).toContainText('Collage group');
         await expect(tabs(page).nth(1).locator('.tab-strip-avatar.avatar_collage.collage_1 img')).toHaveCount(1);
+    });
+
+    test('Tab Icons Only hides every tab name in the strip, keeping it as the tooltip and accessible name', async ({ page }) => {
+        await homeWithAChat(page);
+        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await expect(tabs(page)).toHaveCount(3);
+        const titles = tabs(page).locator('.tab-strip-title');
+        await expect(titles.first()).toBeVisible();
+
+        await page.locator('#tab_icons_only').evaluate(el => el.click());
+        await awaitPowerUserSettingStored(page, 'tab_icons_only');
+        for (const each of await titles.all()) await expect(each).toBeHidden();
+        await expect(tabs(page).nth(1).locator('.tab-strip-avatar img')).toBeVisible();
+        await expect(page.getByRole('tab', { name: 'Seraphina', exact: true })).toHaveAttribute('title', 'Seraphina');
+        await expect(page.getByRole('tab', { name: 'Recent history · Seraphina' })).toHaveCount(1);
+        await expect(page.getByRole('tab', { name: 'Home' })).toHaveCount(1);
+
+        await testSetup.awaitST({ page });
+        await expect(page.locator('#tab_icons_only')).toBeChecked();
+        for (const each of await titles.all()) await expect(each).toBeHidden();
     });
 
     test('a reload restores the tabs and the active tab', async ({ page }) => {

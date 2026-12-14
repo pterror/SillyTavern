@@ -101,6 +101,7 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
                                     aria-selected={tab.id === list().active ? 'true' : 'false'}
                                     tabindex={tab.id === list().active ? '0' : '-1'}
                                     title={title(tab)}
+                                    aria-label={title(tab)}
                                     data-tab={tab.id}
                                     draggable={tab.id === HOME ? 'false' : 'true'}
                                     onClick={() => activate(list(), tab)}

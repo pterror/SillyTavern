@@ -83,6 +83,15 @@
     text-overflow: ellipsis;
 }
 
+/* Tab Icons Only (power_user.tab_icons_only): the strip's tabs show no names; the list at narrow widths keeps them. */
+body.tabIconsOnly .tab-strip .tab-strip-title {
+    display: none;
+}
+
+body.tabIconsOnly .tab-strip-tab {
+    min-width: 0;
+}
+
 /* A chat tab's character or group image, square, in its icon's place. */
 .tab-strip-avatar.avatar,
 .tab-strip-avatar.missing-avatar {
