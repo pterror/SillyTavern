@@ -91,8 +91,9 @@ test('a look edited in the Look tab is drawn in the chat', async ({ page }) => {
     const chatTabId = await chatTab.getAttribute('data-tab');
 
     await page.locator('#character_name_style_inline').click();
-    const lookTab = page.locator('.tab-strip-tab[title="Look"]');
+    const lookTab = page.locator('.tab-strip-tab[title^="Look"]');
     await expect(lookTab).toHaveAttribute('aria-selected', 'true');
+    await expect(lookTab).toHaveAttribute('title', `Look · ${name}`);
     const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
     await expect(screen.locator('.name-style-title')).toHaveText(name);
     await screen.locator('.name-style-tbar [aria-label="Color"]').click();

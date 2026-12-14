@@ -1,7 +1,7 @@
 import { actions, HOME, VIEW } from './protocol.ts';
 import type { Go, ListView, Tab, Title } from './protocol.ts';
 import { defineArea, entity } from '@st/server-ui';
-import type { ActionResult, User } from '@st/server-ui';
+import type { ActionResult, Subject, User } from '@st/server-ui';
 import type { ChatOwner, PageSpec } from '@st/protocol';
 
 // `page` and `bound` as `Tab`'s.
@@ -38,6 +38,9 @@ export type Ports = {
     chatOf(user: User, tree: string): Promise<{ owner: ChatOwner; name: string } | null>;
 };
 
+// A page a tab can show, with what its area names as what the page edits in a session.
+export type Page = PageSpec & { subject?: Subject };
+
 // `chat`: the session of the window's chat tab, which old code's requests act for (docs/design/tabs.md, stage 1).
 export type Started = { home: string; chat: string | null };
 
@@ -54,7 +57,7 @@ const activeChatOf = (window: Stored): StoredTab | null => {
 const homeTab = (session: string): StoredTab => ({ id: HOME, kind: 'home', session });
 
 // `pages`: the pages a tab can show.
-export function tabsArea(ports: Ports, pages: readonly PageSpec[] = []) {
+export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     const pageSpecs = new Map(pages.map((spec) => [spec.id, spec]));
 
     const queues = new Map<string, Promise<unknown>>();
@@ -208,9 +211,12 @@ export function tabsArea(ports: Ports, pages: readonly PageSpec[] = []) {
             listOpen: false,
         };
         const titles = new Map<string, Title>();
+        const subjects = new Map<string, string | null>();
         for (const tab of window.tabs) {
             const tree = tab.kind === 'chat' ? await ports.treeOf(user, tab.session) : null;
             titles.set(tab.id, tree === null ? null : await ports.chatOf(user, tree));
+            const subject = tab.kind === 'page' ? pageSpecs.get(tab.page)?.subject : undefined;
+            subjects.set(tab.id, subject ? await subject(user, tab.session) : null);
         }
         const tabs: Tab[] = window.tabs.map((tab) => {
             const page = tab.kind === 'page' ? { page: tab.page, bound: tab.bound } : { page: null, bound: null };
@@ -220,6 +226,7 @@ export function tabsArea(ports: Ports, pages: readonly PageSpec[] = []) {
                 kind: tab.kind,
                 session: tab.session,
                 title,
+                subject: subjects.get(tab.id) ?? null,
                 status: 'idle' as const,
                 ...page,
             });

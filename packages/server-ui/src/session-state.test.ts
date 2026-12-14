@@ -36,6 +36,7 @@ function serve(store: SessionStore) {
             },
         },
         state: note,
+        subject: async (user, session) => (await note.stored(user, session))?.text ?? null,
     });
     const ui = createUi([area], { userOf: () => alice, chatOf: async () => null, sessionStore: store });
     const app = express();
@@ -96,13 +97,13 @@ test('a state stored in another shape is none', async () => {
     expect(await serve(store).shown(session)).toBeNull();
 });
 
-test('a state as stored is read through the store, from any session', async () => {
+test("an area's subject reads the state as stored, from any session", async () => {
     const store = storeOf();
-    const { send, note } = serve(store);
+    const { send, area } = serve(store);
     const session = newSession();
     await send(session, 'note.write', { text: 'Rogue' });
-    expect(await note.stored(alice, session)).toEqual({ text: 'Rogue' });
-    expect(await note.stored(alice, newSession())).toBeNull();
+    expect(await area.subject!(alice, session)).toBe('Rogue');
+    expect(await area.subject!(alice, newSession())).toBeNull();
 });
 
 test('two areas may not keep states of one name', () => {

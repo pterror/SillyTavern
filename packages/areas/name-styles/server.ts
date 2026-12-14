@@ -540,6 +540,14 @@ export function nameStylesArea(ports: Ports) {
         },
         openFromStart: [RENDERED_VIEW],
         state: open,
+        subject: async (user, session) => {
+            const thing = await open.stored(user, session);
+            if (thing === null) return null;
+            const [record] = await ports.readThings(user, [thing]);
+            const described = record ? await ports.describe(user, thing, record.kind) : null;
+            const text = described?.named.text ?? '';
+            return text === '' ? null : text;
+        },
         sessionClosed: (session) => {
             renderedBy.delete(session);
         },

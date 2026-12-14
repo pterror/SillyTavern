@@ -197,7 +197,7 @@ async function withFonts(lib, book, fonts) {
 /**
  * The world actions and the worlds views of the worldbuilding area, over the store.
  * @param {WorldPortsWiring} wiring
- * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
+ * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'worldName' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
  */
 export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
@@ -262,6 +262,12 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
             if (book === null) return null;
             const [entity] = await lib.entities([book]);
             return (await cardBookOf(lib, entity)) !== null ? String(book) : null;
+        },
+        async worldName(user, book) {
+            const lib = await libOf(user);
+            const id = BigInt(book);
+            const card = await cardBookOf(lib, (await lib.entities([id]))[0]);
+            return card === null ? worldKey(lib, id) : card.bookName || card.characterName;
         },
         async worldNamed(user, name) {
             const found = await (await libOf(user)).books.find(name);

@@ -13,7 +13,9 @@ once, each generating on its own.
 - A page tab hosts an area's surface (Recent history, Backgrounds, settings, the character editor, ...). A page that
   acts on a chat is bound to the chat tab it was opened from, shown in its title ("Backgrounds · Seraphina"), so what it
   edits doesn't change when the user switches tabs. Pages opened from Home are unbound. One instance per page and
-  binding; opening it again focuses it.
+  binding; opening it again focuses it. A page that edits a thing names it after its label, before the chat it is
+  bound to ("Look · Rogue", "Worlds · Eldoria · Seraphina"): its area's `subject`, read from the page's state as
+  stored, so the title follows it.
 - A page tab has a session of its own, which its area keys the page's own state by (`ViewContext.session`). That state
   is the tab's (`sessionState`, `packages/server-ui`), server state like the rest: kept in the store with the session
   (`src/tab-states.js`), held while the tab is shown and written through on each change, deleted with the session and

@@ -28,7 +28,9 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
         if (tab.kind === 'home') return t('Home');
         if (tab.kind === 'chat') return chatName(tab);
         const page = props.pages[tab.page ?? '']?.label ?? tab.page ?? '';
-        return tab.bound === null ? page : `${page} · ${chatName(tab)}`;
+        return [page, tab.subject, tab.bound === null ? null : chatName(tab)]
+            .filter((part) => part !== null)
+            .join(' · ');
     };
     const icon = (tab: Tab) => {
         if (tab.kind === 'home') return 'fa-house';

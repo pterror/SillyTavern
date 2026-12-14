@@ -526,6 +526,7 @@ function world(
             return { styles: { s: NAME_STYLE }, things: Object.fromEntries(things.map((thing) => [thing, 's'])) };
         },
         readWorlds: async () => [...worlds.values()].sort((a, b) => a.name.localeCompare(b.name)),
+        worldName: async (_u, book) => (book === cardBook.id ? cardBook : worlds.get(book))?.name ?? null,
         readWorld: async (_u, book) => {
             const found = book === cardBook.id ? cardBook : worlds.get(book);
             if (!found) return null;

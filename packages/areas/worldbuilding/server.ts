@@ -272,6 +272,8 @@ export type Ports = {
     ): Promise<NameStyles>;
     readWorlds(user: User): Promise<World[]>;
     readWorld(user: User, book: string): Promise<Omit<OpenWorldView, 'inCurrentChat'> | null>;
+    // The world's name, null when there is no such world.
+    worldName(user: User, book: string): Promise<string | null>;
     // Whether a reply in the tab's chat reads the world; false with no chat.
     chatReadsWorld(context: ViewContext, book: string): Promise<boolean>;
     // The character's own lorebook, null when it has none.
@@ -1605,6 +1607,10 @@ export function worldbuildingArea(ports: Ports) {
         }),
         followChat: [WORLD_VIEW],
         state: tabStates,
+        subject: async (user, session) => {
+            const book = (await tabStates.stored(user, session))?.world?.overview.book;
+            return book === undefined ? null : ports.worldName(user, book);
+        },
         sessionClosed: (session) => {
             transients.delete(session);
         },

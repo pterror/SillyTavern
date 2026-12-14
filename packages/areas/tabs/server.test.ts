@@ -8,13 +8,15 @@ import type { ChatOwner } from '@st/protocol';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-// Sessions, each in a tree or none, the tab statements each makes, the areas' states for each, and the windows kept.
+// Sessions, each in a tree or none, the tab statements each makes, what each page edits, the areas' states for each,
+// and the windows kept.
 function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
     const trees = new Map<string, string | null>();
     const statements = new Map<string, string>();
     const tabStates = new Map<string, string>();
+    const editing = new Map<string, string>();
     const named = new Set<string>();
     const deleted: string[] = [];
     const forked: string[] = [];
@@ -60,7 +62,7 @@ function stand() {
         },
     };
     const tabs = tabsArea(ports, [
-        { id: 'backgrounds', actsOnChat: true },
+        { id: 'backgrounds', actsOnChat: true, subject: async (_user, session) => editing.get(session) ?? null },
         { id: 'help', actsOnChat: false },
     ]);
     const context = (session: string): ActionContext => ({
@@ -74,7 +76,7 @@ function stand() {
     const act = (home: string, type: string, payload: unknown): Promise<ActionResult> =>
         tabs.area.actions[type]!(context(home), payload);
     const list = async (home: string) => (await tabs.area.views[VIEW]!(context(home))) as ListView;
-    return { tabs, act, list, windows, trees, statements, tabStates, named, deleted, forked };
+    return { tabs, act, list, windows, trees, statements, tabStates, editing, named, deleted, forked };
 }
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -331,4 +333,19 @@ test("a duplicated window's tabs keep the areas' states their originals have", a
     expect(tabStates.get(copiedHome!.session)).toBe('home state');
     expect(tabStates.get(copiedChat!.session)).toBe('chat state');
     expect(tabStates.get(copiedPage!.session)).toBe('page state');
+});
+
+test("a page's tab names what its area says the page edits in the tab's session", async () => {
+    const { tabs, act, list, editing } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    const chat = (await list(home)).tabs[1]!;
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    const page = (await list(home)).tabs.find((tab) => tab.page === 'backgrounds')!;
+    expect(page.subject).toBeNull();
+    editing.set(page.session, 'Dusk');
+    const shown = await list(home);
+    expect(shown.tabs.find((tab) => tab.id === page.id)).toMatchObject({ subject: 'Dusk', title: chat.title });
+    expect(shown.tabs.filter((tab) => tab.subject !== null).map((tab) => tab.id)).toEqual([page.id]);
 });

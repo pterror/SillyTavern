@@ -94,9 +94,10 @@ test('renders a tag in its style', async ({ page }) => {
     await row.locator('.tag_view_name_style').click();
     await expect(row).toBeHidden();
     await expect(page.locator('#right-nav-panel')).toBeHidden();
-    const lookTabs = page.locator('.tab-strip-tab[title="Look"]');
+    const lookTabs = page.locator('.tab-strip-tab[title^="Look"]');
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
+    await expect(lookTabs).toHaveAttribute('title', 'Look · Rogue');
     const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
     await expect(screen).toBeVisible();
     await expect(screen.locator('.name-style-title')).toHaveText('Rogue');
@@ -113,6 +114,7 @@ test('renders a tag in its style', async ({ page }) => {
     }, String(bard.thing))).toBeNull();
     await expect(screen.locator('.name-style-title')).toHaveText('Bard');
     await expect(lookTabs).toHaveCount(1);
+    await expect(lookTabs).toHaveAttribute('title', 'Look · Bard');
 
     expect(await setRest(page, String(tag.thing), [{ property: 'color', value: 'rgb(4, 5, 6)' }])).toBeNull();
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');

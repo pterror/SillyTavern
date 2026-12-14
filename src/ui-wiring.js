@@ -614,8 +614,6 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
 
 const recentHistory = recentHistoryArea(recentHistoryPorts);
 
-export const tabs = tabsArea(tabPorts, [RECENT_HISTORY_PAGE, BACKGROUNDS_PAGE, USAGE_STATS_PAGE, HELP_PAGE, NAME_STYLES_PAGE, WORLDBUILDING_PAGE]);
-
 /** @type {import('@st/usage-stats/server').Stored} */
 const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes: 0, genMs: 0, genUnknown: 0, firstUserAt: null };
 
@@ -783,7 +781,27 @@ const presetScopeOf = async context => ({
     range: await settings.tabRange(context),
 });
 
-export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area, tabs.area], {
+const backgrounds = backgroundsArea(backgroundPorts);
+const worldbuilding = worldbuildingArea(worldbuildingPorts);
+const help = helpArea();
+
+/**
+ *  {import('@st/protocol').PageSpec} spec
+ *  {import('@st/server-ui').Area} area the page's
+ *  {import('@st/tabs/server').Page}
+ */
+const pageOf = (spec, area) => (area.subject ? { ...spec, subject: area.subject } : spec);
+
+export const tabs = tabsArea(tabPorts, [
+    pageOf(RECENT_HISTORY_PAGE, recentHistory.area),
+    pageOf(BACKGROUNDS_PAGE, backgrounds),
+    pageOf(USAGE_STATS_PAGE, usageStats.area),
+    pageOf(HELP_PAGE, help),
+    pageOf(NAME_STYLES_PAGE, nameStyles.area),
+    pageOf(WORLDBUILDING_PAGE, worldbuilding),
+]);
+
+export const ui = createUi([backgrounds, settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, usageStats.area, help, recentHistory.area, tabs.area], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

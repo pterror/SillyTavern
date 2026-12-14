@@ -16,12 +16,14 @@ export type Status = 'idle';
 export type Title = { owner: ChatOwner; name: string } | null;
 
 // `page`: a page tab's page, by the id its area gives it. `bound`: the chat tab a page acts on, whose title is then
-// `title`; null for a chat tab, Home, and a page bound to none.
+// `title`; null for a chat tab, Home, and a page bound to none. `subject`: the name of what a page edits; null for a tab
+// that isn't a page or a page that edits nothing.
 export type Tab = {
     id: string;
     kind: Kind;
     session: string;
     title: Title;
+    subject: string | null;
     status: Status;
     page: string | null;
     bound: string | null;

@@ -71,7 +71,11 @@ export type Area = {
     // Forgets what the area holds for the session besides its `state`: its tab is shown nowhere now.
     sessionClosed: (session: string) => void;
     state: SessionState<unknown> | null;
+    subject: Subject | null;
 };
+
+// What the area's page in the session edits, by name, for its tab's title; null while it edits nothing.
+export type Subject = (user: User, session: string) => Promise<string | null>;
 
 export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(area: {
     schemas: S;
@@ -84,6 +88,7 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     sessionClosed?: (session: string) => void;
     // The area's state for each session that is the tab's own, kept with the session.
     state?: SessionState<unknown>;
+    subject?: Subject;
 }): Area {
     const queries: Area['queries'] = {};
     for (const [type, schema] of Object.entries(area.querySchemas ?? {})) {
@@ -100,6 +105,7 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
         openFromStart: area.openFromStart ?? [],
         sessionClosed: area.sessionClosed ?? (() => {}),
         state: area.state ?? null,
+        subject: area.subject ?? null,
     };
 }
 
