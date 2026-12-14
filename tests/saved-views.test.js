@@ -167,8 +167,8 @@ describe('/api/views', () => {
     });
 
     test('reports each write to the change stream once', async () => {
-        const roots = [];
-        const listener = root => roots.push(root);
+        const handles = [];
+        const listener = handle => handles.push(handle);
         savedViews.savedViewsEvents.on('changed', listener);
         try {
             const { body: made } = await post('create', { name: 'A', view: {} });
@@ -178,7 +178,7 @@ describe('/api/views', () => {
         } finally {
             savedViews.savedViewsEvents.off('changed', listener);
         }
-        expect(roots).toEqual([user.root, user.root, user.root]);
+        expect(handles).toEqual([user.user.profile.handle, user.user.profile.handle, user.user.profile.handle]);
     });
     /** @param {() => Promise<unknown>} act */
     async function commitsOf(act) {

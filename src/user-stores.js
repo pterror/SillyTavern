@@ -64,7 +64,8 @@ function dropNamedThumbnails(root) {
 
 /**
  * @param {{ root: string }} directories
- * @param {string} [handle]
+ * @param {string} [handle] the account's, which is who the store's changes are reported for (`onUserStoreOpened`); by
+ * default the root's folder name, which is the handle `getUserDirectories` made it from
  * @returns {Promise<UserStore>}
  */
 export function userStore(directories, handle = path.basename(directories.root)) {

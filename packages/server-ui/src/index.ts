@@ -14,6 +14,7 @@ export { contextKey, entity } from './held.ts';
 export { sessionState } from './session-state.ts';
 export type { SessionState, SessionStore } from './session-state.ts';
 
+// `handle` is who the user is, and users are told apart by it alone: one folder has many spellings.
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
 export type ChatRef = { tree: string };
@@ -249,7 +250,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         throw new Error('Two areas define a session state of one name');
     // The writes of each session's states not yet settled, chained in the order they were made.
     const writes = new Map<string, Promise<void>>();
-    const userKey = (user: User) => `${user.directories.root}\0`;
+    const userKey = (user: User) => `${user.handle}\0`;
     const writeKey = (user: User, session: string) => `${userKey(user)}${session}`;
     const readStates = async (user: User, session: string) => {
         if (!sessionStore) return {};
@@ -281,7 +282,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
     const windows = new Set<Window>();
     let lastVersion = 0;
     const nextVersion = () => (lastVersion = Math.max(lastVersion + 1, Date.now() * 1000));
-    const sameUser = (a: User, b: User) => a.directories.root === b.directories.root;
+    const sameUser = (a: User, b: User) => a.handle === b.handle;
 
     const closeTab = (tab: Tab) => {
         if (tabs.get(tab.session) !== tab) return;

@@ -49,7 +49,7 @@ export async function closeAccount(handle, directories) {
     await closeUserStore(directories);
     ui.closeUser({ handle, directories: /** @type {any} */ (directories) });
     tabs.closeUser({ handle, directories: /** @type {any} */ (directories) });
-    forgetChatLinks(directories.root);
+    forgetChatLinks(handle);
     setSettingsDocument(directories, undefined);
     forgetModelLists(directories);
     forgetCacheSizes(directories.root);

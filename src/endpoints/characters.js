@@ -2367,9 +2367,8 @@ router.get('/changes/stream', async function (request, response) {
         send({ type: 'tag-move-failed', ...payload });
         if (ack) ack.delivered = true;
     };
-    const root = request.user.directories.root;
-    const onViewsChanged = (/** @type {string} */ changedRoot) => {
-        if (changedRoot === root) writeViewsChanged();
+    const onViewsChanged = (/** @type {string} */ handle) => {
+        if (handle === store.handle) writeViewsChanged();
     };
 
     store.events.on('commit', onCommit);

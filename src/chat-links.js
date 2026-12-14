@@ -171,12 +171,12 @@ export function resolveChatLinkNameStyles(resolve) {
 }
 
 /**
- * Forgets the links tracked for the sessions of the user whose folder is `root`, as for an account closed.
- * @param {string} root
+ * Forgets the links tracked for the sessions of the user `handle`, as for an account closed.
+ * @param {string} handle
  */
-export function forgetChatLinks(root) {
+export function forgetChatLinks(handle) {
     for (const [session, sessionLinks] of [...trackedBySession]) {
-        if (sessionLinks.directories.root === root) trackedBySession.delete(session);
+        if (sessionLinks.handle === handle) trackedBySession.delete(session);
     }
 }
 
@@ -351,7 +351,7 @@ export async function chatLinksSettled() {
 
 // One relink at a time per store, each reading the store after every commit it covers: pushes leave in the order of
 // the commits they answer, so the last one a tab gets is never older than one before it.
-onUserStoreOpened(({ events, lib, root }) => {
+onUserStoreOpened(({ events, lib, handle }) => {
     let pending = /** @type {any[] | null} */ (null);
     let running = /** @type {Promise<void> | null} */ (null);
     const drain = async () => {
@@ -362,7 +362,7 @@ onUserStoreOpened(({ events, lib, root }) => {
             await reading(async () => {
                 if (!await touchesNames(lib, seen)) return;
                 for (const [session, sessionLinks] of [...trackedBySession]) {
-                    if (sessionLinks.directories.root !== root) continue;
+                    if (sessionLinks.handle !== handle) continue;
                     await relink(session, sessionLinks, await userStore(sessionLinks.directories, sessionLinks.handle));
                 }
             });
@@ -378,7 +378,7 @@ onUserStoreOpened(({ events, lib, root }) => {
         relinking.add(run);
     };
     events.on('commit', (/** @type {any[]} */ records) => {
-        if (![...trackedBySession.values()].some(h => h.directories.root === root)) return;
+        if (![...trackedBySession.values()].some(h => h.handle === handle)) return;
         if (pending) pending.push(...records);
         else pending = [...records];
         if (!running) start();

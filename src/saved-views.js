@@ -7,6 +7,7 @@ import { FIELD, TYPE } from './library-codes.js';
 import { userStore } from './user-stores.js';
 import { placeEntries } from './world-info-engine.js';
 
+/** 'changed' gives the handle of the account whose saved views a write changed, as its store (`UserStore.handle`) has it. */
 export const savedViewsEvents = new EventEmitter();
 savedViewsEvents.setMaxListeners(0);
 
@@ -662,7 +663,7 @@ export async function createSavedView(directories, { name, view }) {
         const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last ?? 0) + POSITION_GAP });
         await lib.store.commit(records);
     });
-    savedViewsEvents.emit('changed', directories.root);
+    savedViewsEvents.emit('changed', (await userStore(directories)).handle);
     return { id: key, name, view: canonical };
 }
 
@@ -686,7 +687,7 @@ export async function changeSavedView(directories, id, { name, view }) {
         return { result: { id, ...next }, wrote: records.length > 0 };
     });
     if (done === null) return null;
-    if (done.wrote) savedViewsEvents.emit('changed', directories.root);
+    if (done.wrote) savedViewsEvents.emit('changed', (await userStore(directories)).handle);
     return done.result;
 }
 
@@ -714,7 +715,7 @@ export async function deleteSavedView(directories, id) {
         await lib.store.commit(records);
         return true;
     });
-    if (deleted) savedViewsEvents.emit('changed', directories.root);
+    if (deleted) savedViewsEvents.emit('changed', (await userStore(directories)).handle);
     return deleted;
 }
 
@@ -766,6 +767,6 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         await lib.store.commit(order.map((item, i) => ({ kind: 'itemPlace', entity: owner, list: VIEWS, item, position: top + POSITION_GAP * (i + 1) })));
         return 'moved';
     });
-    if (outcome === 'moved') savedViewsEvents.emit('changed', directories.root);
+    if (outcome === 'moved') savedViewsEvents.emit('changed', (await userStore(directories)).handle);
     return outcome;
 }

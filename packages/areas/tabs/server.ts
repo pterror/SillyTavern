@@ -76,7 +76,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     // before left it, not as the caller's reading saw it before its turn.
     const queues = new Map<string, Promise<unknown>>();
     const serialized = <T>(user: User, home: string, run: () => Promise<T>): Promise<T> => {
-        const key = `${user.directories.root}\0${home}`;
+        const key = `${user.handle}\0${home}`;
         const turn = async () => (await within(run)).value;
         const result = (queues.get(key) ?? Promise.resolve()).then(turn, turn);
         const settled = result.catch(() => {});
@@ -88,7 +88,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     };
 
     const watchers = new Map<string, Set<() => void>>();
-    const watchKey = (user: User, home: string) => `${user.directories.root}\0${home}`;
+    const watchKey = (user: User, home: string) => `${user.handle}\0${home}`;
     const write = async (user: User, home: string, window: Stored) => {
         await ports.writeWindow(user, home, window);
         for (const listener of watchers.get(watchKey(user, home)) ?? []) listener();
@@ -407,7 +407,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         // check read what `changes` (as `storeChanged` gives it) changed are checked again. Resolves once no change is
         // left unchecked.
         storeChanged(user: User, changes: unknown): Promise<void> {
-            const key = user.directories.root;
+            const key = user.handle;
             const checking: Checks = checks.get(key) ?? { list: null, windows: new Map(), changes: [], running: null };
             checks.set(key, checking);
             checking.changes.push(changes);
@@ -422,7 +422,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         },
         // Forgets what the user's checks read, as for a user whose account is closed: what the store they read is gone.
         closeUser(user: User): void {
-            checks.delete(user.directories.root);
+            checks.delete(user.handle);
         },
         // Closes every chat tab in the tree, in every window of the user's: its tree, or its character or group, is
         // deleted.
