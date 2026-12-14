@@ -245,7 +245,7 @@
 
     #chat_tab {
         width: auto;
-        margin-inline-start: 0;
+        margin-inline: 0;
     }
 
     .wi-settings {
@@ -526,7 +526,7 @@
 
     @media not screen and (max-width: 1000px) {
         :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #top-bar {
-            width: 100vw;
+            width: auto;
         }
 
         :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #sheld {
@@ -543,7 +543,7 @@
 
         :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #chat_tab {
             width: auto;
-            margin-inline-start: 0;
+            margin-inline: 0;
         }
     }
 

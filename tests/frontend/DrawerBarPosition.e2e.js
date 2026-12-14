@@ -23,7 +23,8 @@ function rect(page, selector) {
 }
 
 /**
- * The chat's column, with a chat open in the active tab
+ * The chat's column, with a chat open in the active tab and no side panel open, so the main area spans the space
+ * between the drawer bars
  * @param {import('@playwright/test').Page} page
  */
 async function chatRect(page) {
@@ -32,6 +33,9 @@ async function chatRect(page) {
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat_tab')).toBeVisible();
+    for (const [icon, panel] of [['#leftNavDrawerIcon', '#left-nav-panel'], ['#rightNavDrawerIcon', '#right-nav-panel'], ['#charInfoDrawerIcon', '#char-info-panel']]) {
+        if (await page.locator(panel).evaluate(el => el.classList.contains('openDrawer'))) await closeByIcon(page, icon, panel);
+    }
     return rect(page, '#chat_tab');
 }
 
@@ -92,6 +96,29 @@ test.describe('Drawer bar position', () => {
         const drawer = await openedRect(page, '#user-settings-block');
         expect(drawer.top).toBeCloseTo(size, 1);
     });
+
+    for (const position of /** @type {const} */ (['top', 'bottom'])) {
+        test(`keeps the ${position} bar and its drawers over the main area beside a pinned side panel`, async ({ page }) => {
+            await setDrawerBarPosition(page, position);
+            await chatRect(page);
+            const holderAlone = await rect(page, '#top-settings-holder');
+            await openByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
+            expectSameRect(await rect(page, '#top-settings-holder'), holderAlone);
+
+            await page.locator('#lm_button_panel_pin').evaluate(el => el.click());
+            await expect(page.locator('#lm_button_panel_pin')).toBeChecked();
+            const chat = await rect(page, '#chat_tab');
+            expect(chat.left).toBeGreaterThan(holderAlone.left);
+            for (const selector of ['#top-bar', '#top-settings-holder']) {
+                const bar = await rect(page, selector);
+                expect(bar.left).toBeCloseTo(chat.left, 1);
+                expect(bar.width).toBeCloseTo(chat.width, 1);
+            }
+            const drawer = await openByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
+            expect(drawer.left).toBeCloseTo(chat.left, 1);
+            expect(drawer.width).toBeCloseTo(chat.width, 1);
+        });
+    }
 
     test('places the bar at the bottom edge at chat width', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
@@ -226,6 +253,18 @@ async function openByIcon(page, iconSelector, drawerSelector) {
  * @param {import('@playwright/test').Page} page
  * @param {string} iconSelector
  * @param {string} drawerSelector
+ * @param {string} pinSelector
+ */
+async function openPinned(page, iconSelector, drawerSelector, pinSelector) {
+    await openByIcon(page, iconSelector, drawerSelector);
+    await page.locator(pinSelector).evaluate(el => el.click());
+    await expect(page.locator(pinSelector)).toBeChecked();
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} iconSelector
+ * @param {string} drawerSelector
  */
 async function closeByIcon(page, iconSelector, drawerSelector) {
     await page.locator(iconSelector).click();
@@ -296,25 +335,49 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             await expectCentered(await chWidthInSheld(page, 40));
         });
 
-        test(`sizes both sidebars equally beside the chat, and the main area between them`, async ({ page }) => {
+        test(`lays unpinned sidebars over the main area, and sizes it between the pinned ones with the chat centered in it`, async ({ page }) => {
             const size = await barSize(page);
             const space = spaceBeside(side, size);
             const bar = await rect(page, '#top-bar');
             const main = await rect(page, '#sheld');
             expect(main.left).toBeCloseTo(space.left, 1);
             expect(main.width).toBeCloseTo(space.width, 1);
+            const alone = await chatRect(page);
+            const expectChatCentered = async (area) => {
+                const chat = await rect(page, '#chat_tab');
+                expect(chat.width).toBeCloseTo(Math.min(alone.width, area.width), 1);
+                expect(chat.left - area.left).toBeCloseTo(area.left + area.width - (chat.left + chat.width), 1);
+            };
+            await expectChatCentered(main);
 
             const left = await openByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
+            expectSameRect(await rect(page, '#sheld'), main);
+            expectSameRect(await rect(page, '#chat_tab'), alone);
+
+            await page.locator('#lm_button_panel_pin').evaluate(el => el.click());
+            await expect(page.locator('#lm_button_panel_pin')).toBeChecked();
             const besideLeft = await rect(page, '#sheld');
             expect(besideLeft.left).toBeCloseTo(left.left + left.width + 1, 1);
             expect(besideLeft.left + besideLeft.width).toBeCloseTo(space.right, 1);
-            await closeByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
+            await expectChatCentered(besideLeft);
+
             const right = await openByIcon(page, '#charInfoDrawerIcon', '#char-info-panel');
+            expectSameRect(await rect(page, '#sheld'), besideLeft);
+
+            await page.locator('#charInfo_button_panel_pin').evaluate(el => el.click());
+            await expect(page.locator('#charInfo_button_panel_pin')).toBeChecked();
+            const between = await rect(page, '#sheld');
+            expect(between.left).toBeCloseTo(left.left + left.width + 1, 1);
+            expect(between.left + between.width).toBeCloseTo(right.left - 1, 1);
+            await expectChatCentered(between);
+            await closeByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
+
             const besideRight = await rect(page, '#sheld');
             expect(besideRight.left).toBeCloseTo(space.left, 1);
             expect(besideRight.left + besideRight.width).toBeCloseTo(right.left - 1, 1);
+            await expectChatCentered(besideRight);
             await closeByIcon(page, '#charInfoDrawerIcon', '#char-info-panel');
-            const chat = await chatRect(page);
+            expectSameRect(await rect(page, '#sheld'), main);
 
             expect(left.left).toBeCloseTo(space.left, 1);
             expect(right.left + right.width).toBeCloseTo(space.right, 1);
@@ -324,9 +387,15 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
                 expect(right.left + right.width).toBeCloseTo(bar.left, 1);
             }
             expect(left.width).toBeCloseTo(right.width, 1);
-            expect(left.width).toBeCloseTo((space.width - chat.width - 2) / 2, 1);
-            expect(left.left + left.width).toBeCloseTo(chat.left - 1, 1);
-            expect(right.left).toBeCloseTo(chat.left + chat.width + 1, 1);
+            expect(left.width).toBeCloseTo(space.width / 4, 1);
+        });
+
+        test(`keeps the sidebars' width whatever the chat width`, async ({ page }) => {
+            const space = spaceBeside(side, await barSize(page));
+            await setSettingInput(page, '#chat_width_max', 'chat_width_max', 40);
+            const left = await openByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
+            expect(left.width).toBeCloseTo(space.width / 4, 1);
+            await closeByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
         });
 
         test(`opens a drawer from the top edge in line with the chat`, async ({ page }) => {
@@ -336,6 +405,12 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(drawer.left).toBeCloseTo(chat.left, 1);
             expect(drawer.width).toBeCloseTo(chat.width, 1);
             await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
+
+            await openPinned(page, '#leftNavDrawerIcon', '#left-nav-panel', '#lm_button_panel_pin');
+            const pinned = await rect(page, '#chat_tab');
+            const beside = await openByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
+            expect(beside.left).toBeCloseTo(pinned.left, 1);
+            expect(beside.width).toBeCloseTo(pinned.width, 1);
         });
 
         test(`fits fullscreen character management beside the bar`, async ({ page }) => {

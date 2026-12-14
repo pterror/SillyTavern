@@ -37,6 +37,19 @@ body.stackedDrawers .stackCovered {
 }
 
 @media not screen and (max-width: 1000px) {
+    /* A drawer bar along the top or bottom edge lies over the chat's column. A drawer's container offsets
+       (--drawerContainer*) are the drawer bar's distances from the window's sides, so the drawers dropping from any
+       drawer bar are centered in the main area. */
+    #top-settings-holder {
+        width: var(--chatColumnWidth);
+        margin-inline: var(--chatColumnLeft) 0;
+    }
+
+    #top-settings-holder > .drawer > .drawer-content {
+        --drawerContainerLeft: var(--chatColumnLeft);
+        --drawerContainerRight: calc(100dvw - var(--chatColumnLeft) - var(--chatColumnWidth));
+    }
+
     :root:has(> body.drawerBarBottom) {
         --drawerBarTop: 0px;
         --drawerBarBottom: var(--topBarBlockSize);
@@ -83,12 +96,14 @@ body.stackedDrawers .stackCovered {
     }
 
     body.drawerBarLeft #top-bar {
+        left: 0;
         right: auto;
         box-shadow: 2px 0 20px 0 var(--black70a);
     }
 
     body.drawerBarRight #top-bar {
         left: auto;
+        right: 0;
         box-shadow: -2px 0 20px 0 var(--black70a);
     }
 
@@ -124,11 +139,13 @@ body.stackedDrawers .stackCovered {
     }
 
     body.drawerBarLeft #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+        --drawerContainerLeft: 0px;
         --drawerContainerRight: calc(100dvw - var(--topBarBlockSize));
     }
 
     body.drawerBarRight #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
         --drawerContainerLeft: calc(100dvw - var(--topBarBlockSize));
+        --drawerContainerRight: 0px;
     }
 }
 

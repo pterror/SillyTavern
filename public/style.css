@@ -158,11 +158,19 @@
     --drawerBarLeft: 0px;
     --drawerBarRight: 0px;
     --besideDrawerBarWidth: calc(100dvw - var(--drawerBarLeft) - var(--drawerBarRight));
-    /* A side panel fills the space beside the chat's column, which is centered between the drawer bars. */
-    --sidePanelWidth: calc((var(--besideDrawerBarWidth) - var(--sheldWidth) - 2px) / 2);
-    /* How far the main area's sides are from the drawer bars: the side panels open beside it (tabs.css). */
+    /* A side panel's own width: the room the default chat width (half the space between the drawer bars) leaves at
+       each side */
+    --sidePanelWidth: calc(var(--besideDrawerBarWidth) / 4);
+    /* How far the main area's sides are from the drawer bars: the side panels pinned beside it (tabs.css). */
     --mainAreaInsetLeft: 0px;
     --mainAreaInsetRight: 0px;
+    /* How far the main area's sides are from the window's, and its width */
+    --mainAreaLeft: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft));
+    --mainAreaRight: calc(var(--drawerBarRight) + var(--mainAreaInsetRight));
+    --mainAreaWidth: calc(100dvw - var(--mainAreaLeft) - var(--mainAreaRight));
+    /* The chat's column: the chat width, no wider than the main area, centered in it */
+    --chatColumnWidth: min(var(--sheldWidth), var(--mainAreaWidth));
+    --chatColumnLeft: calc(var(--mainAreaLeft) + (var(--mainAreaWidth) - var(--chatColumnWidth)) / 2);
 
     /*styles for the color picker*/
     --tool-cool-color-picker-btn-bg: transparent;
@@ -826,10 +834,10 @@ hr {
 /*TOPPER margin*/
 
 #top-bar {
-    width: var(--sheldWidth);
+    width: var(--chatColumnWidth);
     margin: 0 auto;
-    left: 0;
-    right: 0;
+    left: var(--mainAreaLeft);
+    right: var(--mainAreaRight);
     display: inline-block;
     height: var(--bottomFormBlockSize);
     position: absolute;
@@ -849,8 +857,8 @@ hr {
     overflow-x: hidden;
     position: absolute;
     top: var(--drawerBarTop);
-    left: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft));
-    right: calc(var(--drawerBarRight) + var(--mainAreaInsetRight));
+    left: var(--mainAreaLeft);
+    right: var(--mainAreaRight);
     z-index: 30;
     min-height: 100px;
     min-width: 100px;
@@ -2745,7 +2753,7 @@ input[type="file"] {
     top: 0;
     margin: 0;
     right: unset;
-    width: calc(((var(--besideDrawerBarWidth) - var(--sheldWidth)) / 2) - 1px);
+    width: var(--sidePanelWidth);
     height: unset;
 
 }
@@ -5782,8 +5790,8 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     display: none;
     position: absolute;
     top: calc(var(--drawerBarTop) - var(--drawerContainerTop));
-    left: calc(var(--drawerBarLeft) - var(--drawerContainerLeft));
-    right: calc(var(--drawerBarRight) - var(--drawerContainerRight));
+    left: calc(var(--mainAreaLeft) - var(--drawerContainerLeft));
+    right: calc(var(--mainAreaRight) - var(--drawerContainerRight));
     margin: 0 auto;
     height: 0;
     /* z-index: 1000 !important; */
@@ -5855,7 +5863,7 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 
 .fillRight {
     right: var(--drawerBarRight);
-    left: calc(100% - var(--sheldWidth) /2 + var(--sheldWidth) +1px);
+    left: auto;
     z-index: 3000;
 }
 
@@ -6075,7 +6083,7 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     min-height: 100px;
     max-height: 90vh;
     max-width: 90vw;
-    width: calc((var(--besideDrawerBarWidth) - var(--sheldWidth)) /2);
+    width: var(--sidePanelWidth);
     position: absolute;
     padding: 0;
     filter: drop-shadow(1px 1px 2px var(--black50a));
@@ -6093,9 +6101,8 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 .zoomed_avatar {
     /* Max height with 2/3 aspect ratio */
     --maxWidth: calc(90vh * 0.666);
-    --leftGapWidth: calc((var(--besideDrawerBarWidth) - var(--sheldWidth)) / 2);
-    /* Left position of the avatar (half of the gap minus half of the avatar width) */
-    --leftPosition: calc(var(--drawerBarLeft) + max(0px, calc((var(--leftGapWidth) - var(--maxWidth)) / 2)));
+    /* Centered in the left side panel's place */
+    --leftPosition: calc(var(--drawerBarLeft) + max(0px, calc((var(--sidePanelWidth) - var(--maxWidth)) / 2)));
     padding: 0;
     border: 0;
     background-color: transparent;

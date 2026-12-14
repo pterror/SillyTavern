@@ -199,12 +199,20 @@ through the same sink, so none aborts on disconnect.
 
 ## Layout
 
-The main area (`#sheld`) is the tab strip over the active tab's body, and spans the space between the drawer bars less
-the side panels open beside it (`--mainAreaInsetLeft`, `--mainAreaInsetRight`, `public/css/tabs.css`); a side panel
+The side panels have their own width (`--sidePanelWidth`, a quarter of the space between the drawer bars: what the
+default chat width leaves at each side). An unpinned side panel is transient, as a click outside it closes it: it lies
+over the main area (`#sheld`, the tab strip over the active tab's body), so nothing under the pointer moves as it
+opens or closes. A pinned one takes its space, as VS Code's side bar does: the main area spans the space between the
+drawer bars less the pinned side panels open beside it (`--mainAreaInsetLeft`, `--mainAreaInsetRight`,
+`public/css/tabs.css`; `--mainAreaLeft`, `--mainAreaRight`, `--mainAreaWidth` in `public/style.css`). A side panel
 shown fullscreen covers it instead. Home and page tabs fill it. The chat width setting (`--sheldWidth`) sizes only the
-chat tab's body (`#chat_tab`), a column centered between the drawer bars, so it stays put as side panels open: they
-fill the space beside it. The drawer stack keeps `#sheld` as one layer that covers what it paints, its strip and the
-active tab's body, so a floating window beside the chat's column isn't under the main area.
+chat tab's body (`#chat_tab`), the chat's column (`--chatColumnWidth`, `--chatColumnLeft`): centered in the main area
+and no wider than it. A drawer bar along the top or bottom edge lies over the chat's column, and the drawers dropping
+from any drawer bar are centered in the main area, so they move with it as a side panel is pinned. Floating windows
+that open in a side panel's place (the floating prompt, CFG, logprobs, zoomed avatars) take its width. The drawer
+stack keeps `#sheld` as one layer that covers what it paints, its strip and the active tab's body, so a floating window
+beside the chat's column isn't under the main area. Below 1000px the side panels and the main area each fill the
+window.
 
 ## Mobile
 

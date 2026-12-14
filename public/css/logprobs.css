@@ -16,7 +16,7 @@
     top: 0;
     margin: 0;
     right: unset;
-    width: calc(((var(--besideDrawerBarWidth) - var(--sheldWidth)) / 2) - 1px);
+    width: var(--sidePanelWidth);
 }
 
 .logprobs_panel_header {
