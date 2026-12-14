@@ -41,12 +41,23 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
   and the presets selected are read in the next one (their own `presets`, `order/` and `on/` included). A preset that
   selects itself or its selector adds nothing; one that isn't there does nothing.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
-  set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`), named as its file; upstream's
-  choice of each (per API, per template, the theme) becomes the user's `presets`, first. A connection profile becomes
-  a preset selecting the presets it names, and the templates bound to its model for the kinds it names none of; the
-  rest of it is stated as `connection/<field>`. The profile upstream had selected is the user's last selection, so
+  set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
+  connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the
+  theme) becomes the user's `presets`, first. A connection profile becomes a preset selecting the presets it names,
+  and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
+  the API and source, that source's model and server, the proxy's address and password, the secret, instruct and
+  system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing. Its regex preset
+  is kept as `connection/regex-preset`, read by nothing: regex presets are a catalog of their own, not presets settings
+  are read with. The profile upstream had selected is the user's last selection, so
   what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
   for generation and prompt building reads them resolved, presets included, and never a preset's file.
+- The connection is settings like any other, named as upstream's paths hold them: `main_api`, the chat completion
+  source and each source's model and options (`oai_settings.claude_model`), the text completion backend and each
+  one's model and server (`textgenerationwebui_settings.server_urls.<type>`), Kobold's server, NovelAI's model, Horde's
+  settings, the proxy's address and password, Extras' address. The secret a request uses is the setting
+  `oai_settings.secret_id` or `textgenerationwebui_settings.secret_id`, a stored secret's id; with none the active one
+  is used, and secrets' values stay in the secrets store. A value the user's selected presets give is the user's
+  statement only when the user's is another.
 - No two presets have a name. A name files of several kinds have is followed by the kind ("Default (Chat
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if
   that is taken too.
@@ -116,7 +127,7 @@ as `order/` resolves it, from user to tab, each preset in use at its place in th
 the level selecting it) and named by the preset's name, in the preset color. There is no single preset position. A chat's owner is a character or a group, one position; a level the
 tab lacks (character during a group chat, chat with no chat open) isn't offered. The panel shows the settings resolved
 from the levels inside the range; the top handle is where edits go, and an edit the top level can't hold (a
-connection, which only the user's level holds) goes to the next level down in the range that can, refused only when
+catalog, which only the user's level holds) goes to the next level down in the range that can, refused only when
 none can. Each field carries a stripe in the color of the level its value comes from, as theme variables, and the
 slider's positions are labeled so color is never the only cue. The colors are Okabe–Ito: default (none), preset (green), you (blue), character (orange) and chat (purple).
 

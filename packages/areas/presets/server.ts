@@ -10,9 +10,7 @@ export type Scope = ViewContext & { owner: ChatOwner | null; range: { from: stri
 
 export type Ports = {
     scopeOf(context: ViewContext): Promise<Scope>;
-    binding(scope: Scope): Promise<boolean>;
-    // `bind`, `select` and `order` answer why nothing was written, or null.
-    bind(scope: Scope, enabled: boolean): Promise<string | null>;
+    // `select` and `order` answer why nothing was written, or null.
     settingsHashes(scope: Scope): Promise<Record<string, number>>;
     list(scope: Scope, family: Family): Promise<Catalog>;
     select(scope: Scope, family: Family, name: string): Promise<string | null>;
@@ -54,17 +52,12 @@ export function presetsArea(ports: Ports) {
                     ),
                     {
                         settingsHashes: await ports.settingsHashes(scope),
-                        bindConnection: await ports.binding(scope),
                     },
                 ) as PresetsView;
             },
         },
         followChat: [VIEW],
         actions: {
-            'presets.bindConnection': async (context, { enabled }) => {
-                const refused = await ports.bind(await ports.scopeOf(context), enabled);
-                return refused === null ? changed : { rejected: refused };
-            },
             'presets.select': async (context, { family, name }) => {
                 const scope = await ports.scopeOf(context);
                 if (!(family === 'kobold' && name === 'gui') && !(await exists(scope, family, name)))

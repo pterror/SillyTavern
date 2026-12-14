@@ -77,15 +77,15 @@ test('captures canonical values in Solid preset ports', async () => {
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
     const user = { handle, directories };
-    await settingsStore.writeSettingsKeys(directories, { 'oai_settings.temp_openai': 0.43, 'oai_settings.bind_preset_to_connection': false });
-    const before = settingsStore.readAllSettings(directories).oai_settings.chat_completion_source;
+    await settingsStore.writeSettingsKeys(directories, { 'oai_settings.temp_openai': 0.43 });
     const current = await presetPorts.current(userScope(user), 'openai');
     assert.equal(current.temperature, 0.43);
     await presetPorts.save(user, 'openai', { name: 'UI custom', data: { temperature: 0.29, chat_completion_source: 'custom', custom_url: 'http://localhost:1234' } });
     await presetPorts.select(userScope(user), 'openai', 'UI custom');
     let savedSettings = settingsStore.readAllSettings(directories);
     assert.equal(savedSettings.oai_settings.temp_openai, 0.29);
-    assert.equal(savedSettings.oai_settings.chat_completion_source, before);
+    assert.equal(savedSettings.oai_settings.chat_completion_source, 'custom', 'a preset holding a connection gives it');
+    assert.equal(savedSettings.oai_settings.custom_url, 'http://localhost:1234');
     await reopen(directories, handle);
     savedSettings = settingsStore.readAllSettings(directories);
     assert.equal(savedSettings.oai_settings.temp_openai, 0.29);
@@ -472,8 +472,6 @@ test('writes nothing where no level of the range holds a setting', async () => {
     const before = structuredClone(document.settings);
     const refusals = [
         [{}, { from: 'default', to: 'default' }, [['oai_settings.temp_openai', 0.2]]],
-        [{}, { from: 'default', to: `preset:${presetKey(document, 'preset.openai', document.settings.oai_settings.preset_settings_openai)}` }, [['oai_settings.temp_openai', 0.2], ['oai_settings.chat_completion_source', 'claude']]],
-        [{ groupId: 'g1' }, { from: 'group', to: 'group' }, [['power_user.auto_swipe', true], ['oai_settings.chat_completion_source', 'claude']]],
         [{}, { from: 'character', to: 'tab' }, [['power_user.auto_swipe', true]]],
     ];
     for (const [context, range, entries] of refusals) {
@@ -491,8 +489,10 @@ test('writes what the top level can\'t hold at the next level down in the range 
     const source = document.settings.oai_settings.chat_completion_source === 'claude' ? 'openai' : 'claude';
     assert.equal(await document.writeAll({ groupId: 'g1' }, { from: 'default', to: 'tab' }, [['power_user.auto_swipe', !swipe], ['oai_settings.chat_completion_source', source]]), null);
     assert.equal(document.view({ groupId: 'g1' }).sources['power_user.auto_swipe'], 'group');
+    assert.equal(document.view({ groupId: 'g1' }).sources['oai_settings.chat_completion_source'], 'group', 'a connection is a setting like any other');
+    assert.equal(document.view({ groupId: 'g1' }).settings.oai_settings.chat_completion_source, source);
     assert.equal(document.view({}).settings.power_user.auto_swipe, swipe);
-    assert.equal(document.settings.oai_settings.chat_completion_source, source);
+    assert.notEqual(document.settings.oai_settings.chat_completion_source, source);
     assert.equal(await document.writeAt({}, { from: 'default', to: 'character' }, 'power_user.auto_swipe', true), null);
     assert.equal(document.view({}).sources['power_user.auto_swipe'], 'user');
 });

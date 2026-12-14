@@ -124,8 +124,6 @@ export function userDraftOf(handle, model, owners) {
     const slot = (/** @type {string} */ name, /** @type {unknown} */ value) => {
         if (value !== undefined) values[`s:${name}`] = value;
     };
-    slot('textGeneration', statements.textGeneration);
-    for (const [family, key] of Object.entries(statements.remembered ?? {})) slot(`remembered.${family}`, key);
     for (const [name, statement] of Object.entries(statements.capabilities ?? {})) slot(`capability.${name}`, capabilityValue(statement));
     slot('proxy', statements.proxy);
     slot('regexPreset', statements.regexPreset);
@@ -275,7 +273,7 @@ export async function readUserModel(lib, handle) {
     /** @type {UserModel['user']} */
     const level = { level: 'user', overrides: {} };
     /** @type {Record<string, any>} */
-    const statements = { remembered: {}, capabilities: {} };
+    const statements = { capabilities: {} };
     /** @type {unknown} */
     let disabledElsewhere;
     /** @type {{ type: number, key: string, says: OwnerStatements }[]} */
@@ -289,7 +287,6 @@ export async function readUserModel(lib, handle) {
         if (field.startsWith('o:')) level.overrides[name] = value;
         else if (field.startsWith('ext:')) ext[name] = value;
         else if (field.startsWith('key:')) unknown[name] = value;
-        else if (name.startsWith('remembered.')) statements.remembered[name.slice('remembered.'.length)] = value;
         else if (name.startsWith('capability.')) statements.capabilities[name.slice('capability.'.length)] = capabilityOf(value);
         else if (name === 'disabledElsewhere') disabledElsewhere = value;
         else if (name.startsWith('order.')) (statements.order ??= {})[name.slice('order.'.length)] = value;

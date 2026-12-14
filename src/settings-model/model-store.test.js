@@ -63,10 +63,10 @@ test('replaces only what changed on rewrite', async () => {
 test('stores refs as ids', async () => {
     const lib = await open('refs');
     const connection = draft(TYPE.connection, 'c1', { type: 'openai:claude', model: 'claude-x' });
-    const user = draft(TYPE.user, 'u', { 's:textGeneration': 'c1', 's:proxy': 'Mine' });
+    const user = draft(TYPE.user, 'u', { 's:capability.captioning': 'c1', 's:proxy': 'Mine' });
     const ids = await writeDrafts(lib, [connection, user]);
     const [stored] = await lib.entities([ids.get(`${TYPE.user}:u`)]);
-    const connectionValue = stored.values.find(v => v.field === 's:textGeneration');
+    const connectionValue = stored.values.find(v => v.field === 's:capability.captioning');
     assert.equal(connectionValue.text, String(ids.get(`${TYPE.connection}:c1`)));
     assert.notEqual((await lib.ids(TYPE.proxy, ['Mine']))[0], null);
     assert.deepEqual(await readDraft(lib, TYPE.user, 'u'), json(user));

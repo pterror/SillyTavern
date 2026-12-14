@@ -256,6 +256,9 @@ export async function createGenerationParameters(settings, model, type, messages
         delete generate_data.stop;
     }
 
+    // The stored secret the settings choose; absent, the backends use the active one.
+    if (typeof settings.secret_id === 'string' && settings.secret_id !== '') generate_data.secret_id = settings.secret_id;
+
     if (settings.reverse_proxy && proxySupportedSources.includes(settings.chat_completion_source)) {
         generate_data.reverse_proxy = settings.reverse_proxy;
         generate_data.proxy_password = settings.proxy_password;

@@ -247,7 +247,11 @@ test('a connection profile is a preset selecting what it names and the templates
     const profile = presetNamed(model, 'Local');
     const names = (/** @type {unknown} */ list) => /** @type {string[]} */ (list).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
     assert.deepEqual(names(profile?.overrides.presets), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
-    assert.deepEqual([profile?.overrides['connection/api'], profile?.overrides['connection/model'], profile?.overrides['connection/mode']], ['koboldcpp', 'm.gguf', 'tc']);
+    assert.deepEqual(
+        [profile?.overrides.main_api, profile?.overrides['textgenerationwebui_settings.type'], profile?.overrides['textgenerationwebui_settings.custom_model']],
+        ['textgenerationwebui', 'koboldcpp', undefined],
+    );
+    assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'KoboldCpp has no model setting');
     assert.ok(model.warnings.some(w => w.includes('"other.gguf"')));
     const user = /** @type {string[]} */ (model.user.overrides.presets);
     assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user selects directly');
@@ -255,9 +259,33 @@ test('a connection profile is a preset selecting what it names and the templates
     assert.equal(at(assemble(JSON.parse(JSON.stringify(model))).settings, 'power_user.model_templates_mappings'), undefined);
 });
 
+test('states a connection profile\'s connection and options as the settings they set', () => {
+    const settings = structuredClone(SHIPPED);
+    settings.proxies = [{ name: 'None', url: '', password: '' }, { name: 'Mine', url: 'http://proxy', password: 'pw' }];
+    settings.extension_settings.connectionManager = { profiles: [
+        {
+            id: 'cc', mode: 'cc', name: 'Router', api: 'openrouter', model: 'meta/llama', proxy: 'Mine', 'secret-id': 's1', 'prompt-post-processing': 'none',
+            'stop-strings': '["END"]', 'start-reply-with': '', 'regex-preset': 'rp1',
+        },
+        { id: 'tc', mode: 'tc', name: 'Llama', api: 'llamacpp', 'api-url': 'http://127.0.0.1:8080', tokenizer: 'llama3', 'instruct-state': 'false', 'sysprompt-state': 'true' },
+    ] };
+    const model = imported(settings);
+    const overrides = (/** @type {string} */ name) => Object.fromEntries(Object.entries(presetNamed(model, name)?.overrides ?? {}).filter(([id]) => id !== 'presets'));
+    assert.deepEqual(overrides('Router'), {
+        main_api: 'openai', 'oai_settings.chat_completion_source': 'openrouter', 'oai_settings.openrouter_model': 'meta/llama',
+        'oai_settings.reverse_proxy': 'http://proxy', 'oai_settings.proxy_password': 'pw', 'oai_settings.secret_id': 's1',
+        'oai_settings.custom_prompt_post_processing': '', 'power_user.custom_stopping_strings': '["END"]', 'power_user.user_prompt_bias': '',
+        'connection/regex-preset': 'rp1',
+    });
+    assert.deepEqual(overrides('Llama'), {
+        main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'llamacpp', 'textgenerationwebui_settings.server_urls.llamacpp': 'http://127.0.0.1:8080',
+        'power_user.tokenizer': 12, 'power_user.instruct.enabled': false, 'power_user.sysprompt.enabled': true,
+    });
+});
+
 test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'preset.openai/temperature', path: 'oai_settings.temp_openai' });
-    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'connection', path: 'oai_settings.claude_model' });
+    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'oai_settings.claude_model', path: 'oai_settings.claude_model' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'selection', group: 'preset.openai', path: 'oai_settings.preset_settings_openai' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'preset.textgenerationwebui/temp', path: 'textgenerationwebui_settings.temp' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'textgenerationwebui_settings.streaming', path: 'textgenerationwebui_settings.streaming' });

@@ -412,7 +412,7 @@ router.post('/props', async function (request, response) {
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
  * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
- * @returns {Promise<{ params: object, prompt: string, backend: {type: string, serverUrl: string, model: string|undefined}, stream: boolean, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, tokenizerIdentity: string|null, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
+ * @returns {Promise<{ params: object, prompt: string, backend: {type: string, serverUrl: string, model: string|undefined, secretId: string|undefined}, stream: boolean, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, tokenizerIdentity: string|null, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionTextCompletionRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
@@ -542,7 +542,7 @@ export async function textgenRawRequest(directories, { request, settingsContext,
         prompt, type: 'quiet', name1: String(macroContext.name1 ?? ''), name2: String(macroContext.name2 ?? ''), isGroup: Boolean(macroContext.isGroup),
         groupMemberNames: macroContext.groupMembers ?? [], macroContext, encodeTokens: tokenizer.encodeTokens,
     });
-    return { body: { ...generate_data, prompt, stream: false, api_type: backend.type, api_server: backend.serverUrl }, tokenCountRows: tokenizer.pending };
+    return { body: { ...generate_data, prompt, stream: false, api_type: backend.type, api_server: backend.serverUrl, secret_id: backend.secretId }, tokenCountRows: tokenizer.pending };
 }
 
 /**
@@ -631,7 +631,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                 pendingAssistantPersist = unstoredReply(await readReasoningFormat(request.user.directories, { avatar: characterAvatar, groupId }));
             }
 
-            request.body = { ...built.params, stream: built.stream, api_type: built.backend.type, api_server: built.backend.serverUrl };
+            request.body = { ...built.params, stream: built.stream, api_type: built.backend.type, api_server: built.backend.serverUrl, secret_id: built.backend.secretId };
         }
 
         if (!request.body.api_type) {

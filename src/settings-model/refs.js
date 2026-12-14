@@ -14,7 +14,6 @@ export const NO_PLACEHOLDER = Object.freeze(new Set([TYPE.character, TYPE.group]
 
 export const REF_VALUES = Object.freeze({
     [TYPE.user]: Object.freeze({
-        's:textGeneration': TYPE.connection, 's:remembered.openai': TYPE.connection, 's:remembered.textgenerationwebui': TYPE.connection,
         ...Object.fromEntries(CAPABILITY_SLOTS.map(slot => [`s:capability.${slot}`, TYPE.connection])),
         's:proxy': TYPE.proxy, 's:regexPreset': TYPE.regexPreset,
     }),

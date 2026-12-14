@@ -218,7 +218,6 @@ export const default_settings = {
     request_image_resolution: '',
     seed: -1,
     n: 1,
-    bind_preset_to_connection: true,
     extensions: {},
 };
 /**

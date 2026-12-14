@@ -1450,15 +1450,9 @@ export function applyChatCompletionPreset(presetName) {
         savePreset: saveOpenAIPreset,
         presetNameBefore: presetNameBefore,
     }).finally(async () => {
-        if (oai_settings.bind_preset_to_connection) {
-            $('.model_custom_select').empty();
-        }
+        $('.model_custom_select').empty();
 
-        for (const [key, [selector, setting, isCheckbox, isConnection]] of Object.entries(settingsToUpdate)) {
-            if (isConnection && !oai_settings.bind_preset_to_connection) {
-                continue;
-            }
-
+        for (const [key, [selector, setting, isCheckbox]] of Object.entries(settingsToUpdate)) {
             if (key === 'extensions') {
                 oai_settings.extensions = preset.extensions || {};
                 continue;
@@ -1476,12 +1470,10 @@ export function applyChatCompletionPreset(presetName) {
             }
         }
 
-        if (oai_settings.bind_preset_to_connection) {
-            $('#chat_completion_source').trigger('change');
-            $('#openrouter_providers_chat').trigger('change');
-            $('#openrouter_quantizations_chat').trigger('change');
-            $('#nanogpt_provider').trigger('change');
-        }
+        $('#chat_completion_source').trigger('change');
+        $('#openrouter_providers_chat').trigger('change');
+        $('#openrouter_quantizations_chat').trigger('change');
+        $('#nanogpt_provider').trigger('change');
 
         $('#openai_logit_bias_preset').trigger('change');
 

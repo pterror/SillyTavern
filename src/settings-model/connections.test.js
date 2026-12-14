@@ -1,58 +1,22 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 
 import { TYPE } from '../library-codes.js';
-import { CONNECTION_PRESET_KEYS, chatCompletionSettingsWithDefaults } from '../../public/scripts/chat-completion-defaults.js';
+import { CONNECTION_PRESET_KEYS, default_settings as ccDefaults } from '../../public/scripts/chat-completion-defaults.js';
 import { textgen_connection_defaults } from '../../public/scripts/textgen-connection-defaults.js';
-import { COVERED, chatConnectionsFromUpstream, chatConnectionsToUpstream, connectionsFromUpstream, connectionsToUpstream } from './connections.js';
+import { COVERED, modelSettingOf } from './connections.js';
+import { presetDraft, presetsIn, sectionFile, sectionStatements } from './presets.js';
+import { assemble, modelOf, unitOfPath } from './settings-compat.js';
 
-const SHIPPED = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../default/content/settings.json'), 'utf8'));
-
-function keys() {
-    let n = 0;
-    return () => `c${++n}`;
-}
+const newKey = (/** @type {string} */ hint) => hint;
 
 /**
  * @param {Record<string, any>} settings
+ * @param {import('./entity-draft.js').EntityDraft[]} [drafts]
  */
-function filled(settings) {
-    return {
-        main_api: settings.main_api,
-        oai_settings: chatCompletionSettingsWithDefaults(settings.oai_settings),
-        textgenerationwebui_settings: { ...structuredClone(textgen_connection_defaults), ...settings.textgenerationwebui_settings },
-        kai_settings: { api_server: '', ...settings.kai_settings },
-        nai_settings: settings.nai_settings,
-        horde_settings: settings.horde_settings,
-        extras: { apiUrl: 'http://localhost:5100', apiKey: '', autoConnect: false },
-    };
-}
-
-/**
- * @param {Record<string, any>} settings
- */
-function connectionKeys(settings) {
-    const pick = (object, list) => Object.fromEntries(list.filter(key => Object.hasOwn(object ?? {}, key)).map(key => [key, object[key]]));
-    return {
-        main_api: settings.main_api,
-        oai_settings: pick(settings.oai_settings, COVERED.chat),
-        textgenerationwebui_settings: pick(settings.textgenerationwebui_settings, [...COVERED.text, 'type']),
-        kai_settings: pick(settings.kai_settings, ['api_server']),
-        nai_settings: pick(settings.nai_settings, ['model_novel']),
-        horde_settings: settings.horde_settings ?? {},
-        extras: settings.extras,
-    };
-}
-
-/**
- * @param {import('./connections.js').UpstreamConnectionSettings} settings
- */
-function roundTrip(settings) {
-    const from = connectionsFromUpstream(structuredClone(settings), keys());
-    const stored = JSON.parse(JSON.stringify(from));
-    return { from, back: connectionsToUpstream(stored.connections, stored) };
+function model(settings, drafts = []) {
+    const made = modelOf(structuredClone(settings), { presets: presetsIn(drafts), newKey });
+    return { ...made, entities: [...drafts, ...made.entities] };
 }
 
 test('covers every connection key of chat and text completion', () => {
@@ -60,65 +24,59 @@ test('covers every connection key of chat and text completion', () => {
     assert.deepEqual([...COVERED.text].sort(), Object.keys(textgen_connection_defaults).sort());
 });
 
-test('round-trips the shipped settings connections', () => {
-    const settings = filled(SHIPPED);
-    const { from, back } = roundTrip(settings);
-    assert.deepEqual(connectionKeys(back), connectionKeys(settings));
-    assert.equal(from.connections.find(c => c.key === from.textGeneration)?.values.type, 'horde');
-    assert.deepEqual(from.connections.filter(c => String(c.values.type).startsWith('openai:')).map(c => c.values.type), ['openai:openai']);
-    assert.ok(from.connections.every(c => c.type === TYPE.connection));
-});
-
-test('creates a connection per source with its own value', () => {
-    const settings = filled({
-        main_api: 'openai',
-        oai_settings: { chat_completion_source: 'claude', claude_model: 'claude-x', openrouter_model: 'meta/llama', reverse_proxy: 'http://proxy', group_models: true },
-    });
-    const { from, back } = roundTrip(settings);
-    const byType = Object.fromEntries(from.connections.map(c => [c.values.type, c]));
-    assert.equal(from.textGeneration, byType['openai:claude'].key);
-    assert.equal(byType['openai:claude'].values.model, 'claude-x');
-    assert.equal(byType['openai:openrouter'].values.model, 'meta/llama');
-    assert.equal(byType['openai:openrouter'].values.reverse_proxy, 'http://proxy');
-    assert.equal(byType['openai:openai'], undefined);
-    assert.equal(from.preferences.group_models, true);
-    assert.deepEqual(connectionKeys(back), connectionKeys(settings));
-});
-
-test('remembers the selected connections of other families', () => {
-    const settings = filled({
+test('states each connection value as a setting of its own, each source its own model', () => {
+    const settings = {
         main_api: 'textgenerationwebui',
-        oai_settings: { chat_completion_source: 'openrouter' },
+        oai_settings: { chat_completion_source: 'claude', claude_model: 'claude-x', openrouter_model: 'meta/llama', reverse_proxy: 'http://proxy' },
         textgenerationwebui_settings: { type: 'llamacpp', server_urls: { llamacpp: 'http://127.0.0.1:8080', koboldcpp: 'http://127.0.0.1:5001' }, llamacpp_model: 'm.gguf' },
+        kai_settings: { api_server: 'http://kobold' },
+        horde_settings: { models: ['a'] },
+    };
+    const made = model(settings);
+    assert.equal(made.entities.some(e => e.type === TYPE.connection), false);
+    assert.deepEqual(Object.fromEntries(Object.entries(made.user.overrides).filter(([id]) => !id.startsWith('ext'))), {
+        main_api: 'textgenerationwebui',
+        'oai_settings.chat_completion_source': 'claude', 'oai_settings.claude_model': 'claude-x', 'oai_settings.openrouter_model': 'meta/llama',
+        'oai_settings.reverse_proxy': 'http://proxy',
+        'textgenerationwebui_settings.type': 'llamacpp', 'textgenerationwebui_settings.llamacpp_model': 'm.gguf',
+        'textgenerationwebui_settings.server_urls.llamacpp': 'http://127.0.0.1:8080', 'textgenerationwebui_settings.server_urls.koboldcpp': 'http://127.0.0.1:5001',
+        'kai_settings.api_server': 'http://kobold', 'horde_settings.models': ['a'],
     });
-    const { from, back } = roundTrip(settings);
-    const typeOf = key => from.connections.find(c => c.key === key)?.values.type;
-    assert.equal(typeOf(from.textGeneration), 'textgenerationwebui:llamacpp');
-    assert.equal(typeOf(from.remembered.openai), 'openai:openrouter');
-    assert.equal(from.remembered.textgenerationwebui, undefined);
-    assert.deepEqual(from.connections.filter(c => c.values.type === 'textgenerationwebui:koboldcpp').map(c => c.values.url), ['http://127.0.0.1:5001']);
-    assert.deepEqual(connectionKeys(back), connectionKeys(settings));
-    const switched = connectionsToUpstream(from.connections, { textGeneration: from.remembered.openai, remembered: { textgenerationwebui: from.textGeneration } });
-    assert.equal(switched.main_api, 'openai');
-    assert.equal(switched.oai_settings.chat_completion_source, 'openrouter');
-    assert.equal(switched.textgenerationwebui_settings.type, 'llamacpp');
+    const back = assemble(JSON.parse(JSON.stringify(made))).settings;
+    assert.equal(back.main_api, 'textgenerationwebui');
+    assert.equal(back.oai_settings.claude_model, 'claude-x');
+    assert.equal(back.oai_settings.openai_model, ccDefaults.openai_model, 'a source no one stated has its default');
+    assert.deepEqual(back.textgenerationwebui_settings.server_urls, settings.textgenerationwebui_settings.server_urls);
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'llamacpp']), { kind: 'field', field: 'textgenerationwebui_settings.server_urls.llamacpp', path: 'textgenerationwebui_settings.server_urls.llamacpp' });
+    assert.deepEqual(unitOfPath(['main_api']), { kind: 'field', field: 'main_api', path: 'main_api' });
 });
 
-test('stores the Extras key in secrets', () => {
-    const settings = filled({ main_api: 'kobold' });
-    settings.extras = { apiUrl: 'http://extras', apiKey: 'k', autoConnect: true };
-    const from = connectionsFromUpstream(settings, keys());
-    const extras = from.connections.find(c => c.values.type === 'extras');
-    assert.deepEqual(extras.values, { type: 'extras', url: 'http://extras', autoConnect: true });
-    assert.deepEqual(from.secrets, [{ connection: extras.key, value: 'k' }]);
-    assert.deepEqual(connectionsToUpstream(from.connections, { ...from, extrasApiKey: 'k' }).extras, settings.extras);
+test('keeps the Extras key in secrets and its address as settings', () => {
+    const made = model({ extension_settings: { apiUrl: 'http://extras', apiKey: 'k', autoConnect: true } });
+    assert.deepEqual(made.secrets, [{ value: 'k' }]);
+    assert.equal(made.user.overrides['extension_settings.apiUrl'], 'http://extras');
+    assert.equal(made.user.overrides['extension_settings.autoConnect'], true);
+    const back = assemble(JSON.parse(JSON.stringify(made)), { extrasApiKey: 'k' }).settings;
+    assert.deepEqual([back.extension_settings.apiUrl, back.extension_settings.apiKey, back.extension_settings.autoConnect], ['http://extras', 'k', true]);
 });
 
-test('maps chat completion preset keys to the source connection', () => {
-    const preset = chatCompletionSettingsWithDefaults({ chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
-    const flat = Object.fromEntries(CONNECTION_PRESET_KEYS.map(key => [key, preset[key]]));
-    const { connections, selected } = chatConnectionsFromUpstream(flat, keys());
-    const chosen = connections.find(c => c.key === selected);
-    assert.deepEqual([chosen.values.type, chosen.values.url, chosen.values.model], ['openai:custom', 'http://local/v1', 'qwen']);
-    assert.deepEqual(chatConnectionsToUpstream(connections, chosen, { group_models: flat.group_models, sort_models: flat.sort_models, show_external_models: flat.show_external_models }), flat);
+test('takes the connection a selected preset states, unless the user states another', () => {
+    const profile = presetDraft('p', 'Local', { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'koboldcpp' });
+    const same = model({ presets: ['p'], main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp' } }, [profile]);
+    assert.equal(same.user.overrides.main_api, undefined);
+    assert.equal(same.user.overrides['textgenerationwebui_settings.type'], undefined);
+    assert.equal(assemble(JSON.parse(JSON.stringify(same))).settings.textgenerationwebui_settings.type, 'koboldcpp');
+    const other = model({ presets: ['p'], main_api: 'openai' }, [profile]);
+    assert.equal(other.user.overrides.main_api, 'openai');
+    assert.equal(assemble(JSON.parse(JSON.stringify(other))).settings.main_api, 'openai');
+});
+
+test('reads a chat completion preset\'s connection as the connection settings', () => {
+    const statements = sectionStatements('preset.openai', { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
+    assert.deepEqual(statements, {
+        'preset.openai/temperature': 0.5, 'oai_settings.chat_completion_source': 'custom', 'oai_settings.custom_url': 'http://local/v1', 'oai_settings.custom_model': 'qwen',
+    });
+    assert.deepEqual(sectionFile('preset.openai', statements), { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
+    assert.equal(modelSettingOf('openai', 'claude'), 'oai_settings.claude_model');
+    assert.equal(modelSettingOf('textgenerationwebui', 'ooba'), 'textgenerationwebui_settings.custom_model');
 });

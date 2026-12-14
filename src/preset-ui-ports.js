@@ -68,19 +68,17 @@ function templateWrites(family, name, data) {
 
 /**
  * The writes that apply one generation preset.
- * @param {Record<string, any>} settings the settings it applies over, for whether the preset brings its connection
  * @param {string} family
  * @param {string} name
  * @param {Record<string, any> | undefined} preset
  * @returns {[string, unknown][]}
  */
-function presetWrites(settings, family, name, preset) {
+function presetWrites(family, name, preset) {
     const [object, key] = fields[family];
     /** @type {[string, unknown][]} */
     const writes = [];
     if (preset && family === 'openai') {
-        for (const [presetKey, [, settingsKey, , isConnection]] of Object.entries(settingsToUpdate)) {
-            if (isConnection && !settings[object]?.bind_preset_to_connection) continue;
+        for (const [presetKey, [, settingsKey]] of Object.entries(settingsToUpdate)) {
             if (Object.hasOwn(preset, presetKey)) writes.push([`${object}.${settingsKey}`, preset[presetKey]]);
         }
     } else if (preset) {
@@ -136,12 +134,6 @@ function documentOf(user) {
 
 /** @type {Omit<import('@st/presets/server').Ports, 'scopeOf'>} */
 export const presetPorts = {
-    async binding(scope) {
-        return Boolean((await settingsIn(scope)).oai_settings?.bind_preset_to_connection);
-    },
-    bind(scope, enabled) {
-        return documentOf(scope.user).writeAt(writeContextOf(scope), scope.range, 'oai_settings.bind_preset_to_connection', enabled);
-    },
     // The key hashes of the settings the page holds (`/api/settings/get`), which are the user's.
     async settingsHashes(scope) {
         const settings = /** @type {Record<string, any>} */ (pageSettings(documentOf(scope.user).settingsFor({})));
@@ -174,7 +166,7 @@ export const presetPorts = {
     },
     async select(scope, family, name) {
         const preset = (await presetPorts.list(scope, family)).presets.find(p => p.name === name)?.data;
-        const writes = isTemplate(family) ? templateWrites(family, name, preset) : presetWrites(await settingsIn(scope), family, name, preset);
+        const writes = isTemplate(family) ? templateWrites(family, name, preset) : presetWrites(family, name, preset);
         const context = writeContextOf(scope);
         const document = documentOf(scope.user);
         return document.writeAll(context, scope.range, await landed(document, context, scope.range, writes));

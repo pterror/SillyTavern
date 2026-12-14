@@ -1,11 +1,13 @@
 import { TYPE } from '../library-codes.js';
 import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
+import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
 /**
  * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a section's
- * settings are named `<section>/<key>`, but for the response and context lengths of the text presets.
+ * settings are named `<section>/<key>`, but for the response and context lengths of the text presets and the
+ * connection a chat completion preset holds, which are the settings of their own.
  */
 export const SECTIONS = Object.freeze([
     'preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold',
@@ -50,11 +52,16 @@ export function presetOf(stored) {
     return { key: stored.key, name: typeof stored.values.name === 'string' ? stored.values.name : stored.key, overrides };
 }
 
+const CC_CONNECTION = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
+    .filter(([, [, , , isConnection]]) => isConnection)
+    .map(([presetKey, [, settingKey]]) => [presetKey, `oai_settings.${settingKey}`])));
+
 /**
+ * The keys of a section's file that are settings of their own, and the settings.
  * @param {string} section
  */
 const lengthsOf = (section, /** @type {Record<string, unknown> | undefined} */ file) =>
-    section.startsWith('preset.') && section !== 'preset.openai' ? presetLengthKeys(section, file) : {};
+    section === 'preset.openai' ? CC_CONNECTION : section.startsWith('preset.') ? presetLengthKeys(section, file) : {};
 
 /**
  * A section's file as the settings it states; its name is the preset's.
@@ -88,7 +95,8 @@ export function sectionFile(section, overrides) {
 }
 
 /**
- * The settings of a section: those named under it, and the lengths of a text preset's.
+ * The settings of a section: those named under it, and the lengths of a text preset's or the connection of a chat
+ * completion preset's.
  * @param {string} section
  * @param {string} field
  */
@@ -98,7 +106,7 @@ export function inSection(section, field) {
 }
 
 /**
- * Whether a preset holds settings of a section; the lengths alone don't make a preset one of a section's.
+ * Whether a preset holds settings of a section; the settings of their own alone don't make a preset one of a section's.
  * @param {string} section
  * @param {Record<string, unknown>} overrides
  */

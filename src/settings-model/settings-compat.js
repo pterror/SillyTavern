@@ -9,9 +9,10 @@ import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { SECTIONS, holdsSection, presetDraft, presetList, presetOf, presetsIn, sectionFile } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
-import { CC_PREFERENCE_KEYS, COVERED, connectionsFromUpstream, connectionsToUpstream } from './connections.js';
+import { COVERED, SERVER_URLS, connectionDefaults, modelSettingOf } from './connections.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
-import { proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
+import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
+import { tokenizers } from '../tokenizer-ids.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
@@ -51,7 +52,7 @@ export const DEAD_PATHS = Object.freeze([
     'power_user.persona_show_notifications', 'power_user.persona_sort_order', 'power_user.persona_allow_multi_connections',
     'power_user.persona_auto_lock', 'power_user.model_templates_mappings', 'extension_settings.connectionManager',
     'power_user.instruct_derived', 'power_user.context_derived', 'power_user.instruct.activation_regex',
-    'power_user.instruct.bind_to_context',
+    'power_user.instruct.bind_to_context', 'oai_settings.bind_preset_to_connection',
 ]);
 
 export const DERIVED_PATHS = Object.freeze([
@@ -63,7 +64,7 @@ export const DERIVED_PATHS = Object.freeze([
 
 const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
 
-const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'persona', PRESETS]);
+const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'persona', 'main_api', PRESETS]);
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
@@ -74,7 +75,7 @@ const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_cha
  * @property {Record<string, unknown>} unknown
  * @property {Record<string, unknown>} elsewhere
  * @property {Record<string, any>} statements
- * @property {{ connection: string, value: string }[]} secrets
+ * @property {{ value: string }[]} secrets the Extras API key the settings give, kept in the secrets store
  * @property {string[]} warnings
  * @property {string[]} [kept]
  * @property {boolean} [choicesByName]
@@ -197,20 +198,88 @@ const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context:
 
 const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgenerationwebui' });
 
+const MAIN_API_OF = Object.freeze({ openai: 'openai', textgenerationwebui: 'textgenerationwebui', kobold: 'kobold', novel: 'novel', horde: 'koboldhorde' });
+
+/** The chat completion sources whose server a profile's `api-url` sets, and the setting holding it. */
+const CC_URL_SETTINGS = Object.freeze({
+    custom: 'custom_url', zai: 'zai_endpoint', siliconflow: 'siliconflow_endpoint', minimax: 'minimax_endpoint',
+    pollinations: 'pollinations_endpoint', vertexai: 'vertexai_region',
+});
+
+/**
+ * A connection profile's connection and options as the settings they set. Upstream's profile holds what its slash
+ * commands read (`api` a /api name, `tokenizer` a tokenizer's lowercased name, `instruct-state` and `sysprompt-state`
+ * 'true' or 'false', `prompt-post-processing` 'none' for none, `proxy` a proxy's name, `secret-id` a stored secret's
+ * id); `regex-preset` names a regex preset, which isn't a preset settings are read with, so it is kept as it came.
+ * @param {Record<string, any>} profile
+ * @param {Record<string, any>[]} proxies upstream's `proxies`
+ * @param {(warning: string) => void} warn
+ * @returns {{ overrides: Record<string, unknown>, family: string | undefined }} `family`: of the connection's API
+ */
+function profileSettings(profile, proxies, warn) {
+    /** @type {Record<string, unknown>} */
+    const overrides = {};
+    const type = typeof profile.api === 'string' ? connectionTypeOfApi(profile.api) : undefined;
+    if (typeof profile.api === 'string' && type === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`);
+    const at = type?.indexOf(':') ?? -1;
+    const family = type === undefined ? undefined : at === -1 ? type : type.slice(0, at);
+    const source = type !== undefined && at !== -1 ? type.slice(at + 1) : undefined;
+    if (family !== undefined) overrides.main_api = MAIN_API_OF[family];
+    if (family === 'openai') overrides['oai_settings.chat_completion_source'] = source;
+    if (family === 'textgenerationwebui') overrides['textgenerationwebui_settings.type'] = source;
+    const given = (/** @type {string} */ field) => typeof profile[field] === 'string' && (profile[field] !== '' || ['stop-strings', 'start-reply-with'].includes(field));
+    if (given('model')) {
+        const setting = (family === 'openai' || family === 'textgenerationwebui') && source !== undefined ? modelSettingOf(family, source)
+            : family === 'novel' ? 'nai_settings.model_novel' : undefined;
+        if (setting) overrides[setting] = profile.model;
+        else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`);
+    }
+    if (given('api-url')) {
+        const setting = family === 'textgenerationwebui' ? `${SERVER_URLS}.${source}`
+            : family === 'openai' && source !== undefined && Object.hasOwn(CC_URL_SETTINGS, source) ? `oai_settings.${CC_URL_SETTINGS[source]}`
+                : family === 'kobold' ? 'kai_settings.api_server' : undefined;
+        if (setting) overrides[setting] = profile['api-url'];
+        else warn(`its server URL ${JSON.stringify(profile['api-url'])} is for no API's server setting; left out`);
+    }
+    if (given('proxy')) {
+        const proxy = proxies.find(p => p && p.name === profile.proxy);
+        if (proxy) Object.assign(overrides, { 'oai_settings.reverse_proxy': proxy.url ?? '', 'oai_settings.proxy_password': proxy.password ?? '' });
+        else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`);
+    }
+    if (given('secret-id')) {
+        if (family === 'openai' || family === 'textgenerationwebui') overrides[`${FAMILIES[family].object}.secret_id`] = profile['secret-id'];
+        else warn('its secret is for an API that reads no chosen secret; left out');
+    }
+    for (const [field, setting] of [['instruct-state', 'power_user.instruct.enabled'], ['sysprompt-state', 'power_user.sysprompt.enabled']]) {
+        if (given(field)) overrides[setting] = profile[field] === 'true';
+    }
+    if (given('tokenizer')) {
+        const id = Object.entries(tokenizers).find(([name]) => name.toLowerCase() === profile.tokenizer)?.[1];
+        if (id !== undefined) overrides['power_user.tokenizer'] = id;
+        else warn(`its tokenizer ${JSON.stringify(profile.tokenizer)} is none this app knows; left out`);
+    }
+    if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
+    if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
+    if (given('prompt-post-processing')) overrides['oai_settings.custom_prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
+    if (given('regex-preset')) overrides['connection/regex-preset'] = profile['regex-preset'];
+    return { overrides, family };
+}
+
 const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context' });
 
 /**
  * Upstream's connection profiles as presets: each selects the presets it names, and the templates bound to its model
- * for the sections it names none of; the rest of it is stated as `connection/<field>`. A name a preset has is followed
- * by "(Connection Profile)", and by a number if that is taken too.
+ * for the sections it names none of, and states the connection and options it sets (`profileSettings`). A name a
+ * preset has is followed by "(Connection Profile)", and by a number if that is taken too.
  * @param {Record<string, any> | undefined} manager upstream's `extension_settings.connectionManager`
  * @param {Record<string, any> | undefined} bindings upstream's `power_user.model_templates_mappings`
  * @param {Presets} presets
  * @param {(hint: string) => string} newKey
+ * @param {Record<string, any>[]} proxies upstream's `proxies`
  * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[] }} `selected`: the key of the
  *   profile upstream had selected
  */
-function profilePresets(manager, bindings, presets, newKey) {
+function profilePresets(manager, bindings, presets, newKey, proxies) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
@@ -232,7 +301,8 @@ function profilePresets(manager, bindings, presets, newKey) {
             if (key === undefined) warnings.push(`${label} names ${JSON.stringify(name)}, which is no preset of its kind; left out`);
             else selected.push(key);
         };
-        const family = PROFILE_FAMILY[profile.mode];
+        const connection = profileSettings(profile, proxies, warning => warnings.push(`${label}: ${warning}`));
+        const family = connection.family !== undefined && connection.family !== 'horde' ? `preset.${connection.family}` : PROFILE_FAMILY[profile.mode];
         if (family) select(family, profile.preset);
         for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(section, profile[field]);
         const binding = typeof profile.model === 'string' ? bindings?.[profile.model] : undefined;
@@ -243,10 +313,7 @@ function profilePresets(manager, bindings, presets, newKey) {
             }
         }
         /** @type {Record<string, unknown>} */
-        const overrides = { [PRESETS]: selected };
-        for (const [field, value] of Object.entries(profile)) {
-            if (!['id', 'name', 'preset', ...Object.keys(PROFILE_SECTIONS)].includes(field)) overrides[`connection/${field}`] = value;
-        }
+        const overrides = { [PRESETS]: selected, ...connection.overrides };
         const named = typeof profile.name === 'string' && profile.name !== '' ? profile.name : `Connection profile ${index + 1}`;
         const taken = (/** @type {string} */ name) => used.has(name) || presets.has(name);
         const base = taken(named) ? `${named} (Connection Profile)` : named;
@@ -307,7 +374,7 @@ export function importUpstream(upstream, { presets, newKey }) {
         }
     }
 
-    const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey);
+    const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey, Array.isArray(settings.proxies) ? settings.proxies : []);
     entities.push(...profiles.drafts);
     warnings.push(...profiles.warnings);
     if (profiles.selected !== undefined) settings[PRESETS] = [profiles.selected];
@@ -403,32 +470,28 @@ export function modelOf(own, { presets, newKey }) {
         delete settings[setting];
     }
 
+    // A value the presets the user selects give is the user's statement only when the user's is another.
+    const presetIds = new Set(order.read.filter(place => place.level === PRESET_LEVEL).flatMap(place => Object.keys(place.overrides ?? {})));
+    const state = (/** @type {string} */ id, /** @type {unknown} */ value) => {
+        if (presetIds.has(id)) {
+            const given = resolveField(places, id, catalog);
+            if (given.level === PRESET_LEVEL && same(given.value, value)) return;
+        }
+        user.overrides[id] = value;
+    };
+
     const ext = settings.extension_settings ?? {};
-    const fromConnections = connectionsFromUpstream({
-        main_api: settings.main_api,
-        oai_settings: settings.oai_settings,
-        textgenerationwebui_settings: settings.textgenerationwebui_settings,
-        kai_settings: settings.kai_settings,
-        nai_settings: settings.nai_settings,
-        horde_settings: settings.horde_settings,
-        extras: { apiUrl: ext.apiUrl, apiKey: ext.apiKey, autoConnect: ext.autoConnect },
-    }, newKey);
-    entities.push(...fromConnections.connections);
-    statements.textGeneration = fromConnections.textGeneration;
-    statements.remembered = fromConnections.remembered;
-    for (const key of COVERED.chat.filter(k => !CC_PREFERENCE_KEYS.includes(k))) drop(settings, `oai_settings.${key}`);
-    for (const key of [...COVERED.text, 'type']) drop(settings, `textgenerationwebui_settings.${key}`);
-    drop(settings, 'kai_settings.api_server');
-    drop(settings, 'nai_settings.model_novel');
-    delete settings.horde_settings;
-    delete settings.main_api;
+    const urls = at(settings, SERVER_URLS);
+    if (urls && typeof urls === 'object') for (const [type, url] of Object.entries(urls)) state(`${SERVER_URLS}.${type}`, url);
+    drop(settings, SERVER_URLS);
+    for (const key of ['apiUrl', 'autoConnect']) if (Object.hasOwn(ext, key)) state(`extension_settings.${key}`, ext[key]);
+    statements.secrets = typeof ext.apiKey === 'string' && ext.apiKey !== '' ? [{ value: ext.apiKey }] : [];
     for (const key of ['apiUrl', 'apiKey', 'autoConnect']) delete ext[key];
     const fromCapabilities = capabilitiesFromUpstream(ext, entities, newKey);
     entities.push(...fromCapabilities.connections);
     statements.capabilities = fromCapabilities.capabilities;
-    statements.sources = [...fromConnections.sources, ...fromCapabilities.connections.map(c => c.key)];
+    statements.sources = fromCapabilities.connections.map(c => c.key);
     Object.assign(ext, fromCapabilities.settings);
-    statements.secrets = fromConnections.secrets;
 
     const proxies = proxiesFromUpstream(settings.proxies, settings.selected_proxy);
     entities.push(...proxies.proxies);
@@ -507,14 +570,14 @@ export function modelOf(own, { presets, newKey }) {
     const unknown = {};
     for (const [key, value] of Object.entries(settings)) {
         if (TOP_PREFERENCES.includes(key)) {
-            user.overrides[key] = value;
+            state(key, value);
         } else if (value && typeof value === 'object' && !Array.isArray(value) && PREFERENCE_CONTAINERS.includes(key)) {
             for (const [inner, innerValue] of Object.entries(value)) {
                 if (key === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, inner) && innerValue && typeof innerValue === 'object') {
-                    for (const [k, v] of Object.entries(innerValue)) user.overrides[`power_user.${inner}.${k}`] = v;
+                    for (const [k, v] of Object.entries(innerValue)) state(`power_user.${inner}.${k}`, v);
                     continue;
                 }
-                user.overrides[`${key}.${inner}`] = innerValue;
+                state(`${key}.${inner}`, innerValue);
             }
         } else {
             unknown[key] = value;
@@ -573,10 +636,10 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     const byType = (/** @type {number} */ type) => entities.filter(e => e.type === type);
 
     const connections = userConnections(model);
-    const flat = connectionsToUpstream(connections, { textGeneration: statements.textGeneration, remembered: statements.remembered, extrasApiKey });
-    settings.main_api = flat.main_api;
-    for (const object of ['oai_settings', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'horde_settings']) settings[object] = flat[object];
-    settings.extension_settings = { ...flat.extras };
+    for (const object of ['oai_settings', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'horde_settings']) settings[object] = {};
+    for (const [path, value] of connectionDefaults()) put(settings, path, structuredClone(value));
+    settings.textgenerationwebui_settings.server_urls = {};
+    settings.extension_settings = extrasApiKey === undefined ? {} : { apiKey: extrasApiKey };
 
     const { fields, selections } = bundleLayout({});
     const catalog = catalogOf(presetsIn(entities).statements);
@@ -617,7 +680,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
         if (value !== undefined && !isAppDefault(value)) settings[setting] = value;
     }
 
-    for (const path of new Set(stating.flatMap(place => Object.keys(place.overrides ?? {})))) {
+    for (const path of new Set(order.read.flatMap(place => Object.keys(place.overrides ?? {})))) {
         // Stores may still hold `ext:variables`, the retired global variables' other settings.
         if (path.includes('/') || path.startsWith('ext:') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
         const value = resolved(path, path);
@@ -659,7 +722,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     return { settings, warnings, sources };
 }
 
-const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'world_info_settings', 'background', 'personas']);
+const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'horde_settings', 'world_info_settings', 'background', 'personas']);
 
 const CATALOG_PATHS = Object.freeze([
     'proxies', 'selected_proxy', 'power_user.servers', 'power_user.personas',
@@ -676,7 +739,8 @@ const CATALOG_PATHS = Object.freeze([
 export function unitOfPath(keys) {
     const dotted = keys.join('.');
     if ((keys.length === 1 && [...PREFERENCE_CONTAINERS, 'extension_settings'].includes(keys[0]))
-        || (keys.length === 2 && keys[0] === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, keys[1]))) {
+        || (keys.length === 2 && keys[0] === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, keys[1]))
+        || dotted === SERVER_URLS) {
         return { kind: 'container' };
     }
     const under = (/** @type {string} */ path) => dotted === path || dotted.startsWith(`${path}.`);
@@ -686,14 +750,15 @@ export function unitOfPath(keys) {
     for (const [group, path] of selections) if (dotted === path) return { kind: 'selection', group, path };
     const [top, second, third] = keys;
     if (Object.values(TEXT_PRESET_LENGTH_KEYS).includes(top) && keys.length === 1) return { kind: 'field', field: top, path: top };
-    if (top === 'main_api' || top === 'horde_settings') return { kind: 'connection', path: top };
+    if (dotted.startsWith(`${SERVER_URLS}.`) && keys.length === 3) return { kind: 'field', field: dotted, path: dotted };
     if (top === 'oai_settings' && second !== undefined) {
-        if (COVERED.chat.includes(second) && !CC_PREFERENCE_KEYS.includes(second)) return { kind: 'connection', path: `oai_settings.${second}` };
         const presetKey = Object.keys(CC_PRESET_KEYS).find(key => CC_PRESET_KEYS[key] === second);
         if (presetKey) return { kind: 'field', field: `preset.openai/${presetKey}`, path: `oai_settings.${second}` };
     }
-    if (top === 'textgenerationwebui_settings' && (COVERED.text.includes(second) || second === 'type')) return { kind: 'connection', path: `${top}.${second}` };
-    if ((top === 'kai_settings' && second === 'api_server') || (top === 'nai_settings' && second === 'model_novel')) return { kind: 'connection', path: `${top}.${second}` };
+    if ((top === 'textgenerationwebui_settings' && (COVERED.text.includes(second) || second === 'type'))
+        || (top === 'kai_settings' && second === 'api_server') || (top === 'nai_settings' && second === 'model_novel')) {
+        return { kind: 'field', field: `${top}.${second}`, path: `${top}.${second}` };
+    }
     const family = Object.keys(FAMILIES).find(f => f !== 'openai' && FAMILIES[f].object === top);
     if (family && second !== undefined && !PRESET_EXCLUDED_KEYS.includes(second)) return { kind: 'field', field: `preset.${family}/${second}`, path: `${top}.${second}` };
     if (top === 'power_user' && second !== undefined) {
@@ -705,7 +770,8 @@ export function unitOfPath(keys) {
         if (THEME_FIELDS.includes(second)) return { kind: 'field', field: `theme/${second}`, path: `power_user.${second}` };
     }
     if (top === 'extension_settings' && second !== undefined) {
-        if (['apiUrl', 'apiKey', 'autoConnect'].includes(second)) return { kind: 'connection', path: `extension_settings.${second}` };
+        if (['apiUrl', 'autoConnect'].includes(second)) return { kind: 'field', field: `extension_settings.${second}`, path: `extension_settings.${second}` };
+        if (second === 'apiKey') return { kind: 'connection', path: 'extension_settings.apiKey' };
         return { kind: 'ext', key: second };
     }
     if (PREFERENCE_CONTAINERS.includes(top) && second !== undefined) return { kind: 'field', field: `${top}.${second}`, path: `${top}.${second}` };

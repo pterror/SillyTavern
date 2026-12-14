@@ -19,7 +19,6 @@ function world() {
         ]),
     ) as unknown as PresetsView;
     let fail = false;
-    let bound = false;
     let range = { from: 'default', to: 'user' };
     const selections: string[] = [];
     const scopes: Scope[] = [];
@@ -29,11 +28,6 @@ function world() {
             owner: context.chat ? { avatar: 'Cara.png' } : null,
             range,
         }),
-        binding: async () => bound,
-        bind: async (_scope, enabled) => {
-            bound = enabled;
-            return null;
-        },
         settingsHashes: async () => ({}),
         list: async (_user, family) => structuredClone(catalogs[family]),
         select: async (scope, family, name) => {
@@ -85,7 +79,6 @@ function world() {
         scopes,
         area,
         context,
-        binding: () => bound,
         act,
         fail: () => {
             fail = true;
@@ -100,15 +93,6 @@ test('rejects selecting a missing preset', async () => {
     const w = world();
     expect(await w.act('presets.select', { name: 'gone' })).toHaveProperty('rejected');
     expect(w.selections).toEqual([]);
-});
-
-test('binds a connection without selecting a preset', async () => {
-    const w = world();
-    await w.act('presets.bindConnection', { enabled: true });
-    expect(w.binding()).toBe(true);
-    expect(w.selections).toEqual([]);
-    await w.act('presets.bindConnection', { enabled: false });
-    expect(w.binding()).toBe(false);
 });
 
 test('saves current server settings and keeps the preset on a failed write', async () => {

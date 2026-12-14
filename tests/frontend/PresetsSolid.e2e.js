@@ -151,29 +151,4 @@ test.describe('Solid preset controls', () => {
         expect((await stored(page)).oai_settings).toMatchObject({ preset_settings_openai: name, extensions: { probe: 'extension hook finished' } });
     });
 
-    test('syncs the connection binding preference across tabs', async ({ page, context }) => {
-        await page.evaluate(() => { window['$']('#main_api').val('openai').trigger('change'); });
-        await page.locator('#leftNavDrawerIcon').click();
-        const checkbox = page.getByRole('checkbox', { name: 'Bind presets to API connections', exact: true });
-        await expect(checkbox).toBeVisible();
-        const second = await context.newPage();
-        await testSetup.awaitST({ page: second });
-        await checkbox.setChecked(true);
-        await expect.poll(async () => (await stored(page)).oai_settings.bind_preset_to_connection).toBe(true);
-        await expect(second.locator('#bind_preset_to_connection')).toBeChecked();
-        await checkbox.setChecked(false);
-        await expect.poll(async () => (await stored(page)).oai_settings.bind_preset_to_connection).toBe(false);
-        await expect(second.locator('#bind_preset_to_connection')).not.toBeChecked();
-        await second.close();
-        await page.route('**/api/ui/action', async route => {
-            if (route.request().postDataJSON().type === 'presets.bindConnection')
-                await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Binding refused', views: [] }) });
-            else await route.continue();
-        });
-        await checkbox.click();
-        await expect(page.locator('#openai_api-presets [role="alert"]')).toContainText('Binding refused');
-        await expect(checkbox).not.toBeChecked();
-        expect((await stored(page)).oai_settings.bind_preset_to_connection).toBe(false);
-    });
-
 });

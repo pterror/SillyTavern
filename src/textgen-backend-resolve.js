@@ -58,7 +58,8 @@ function resolveServerUrl(settings) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} [context]
- * @returns {{ type: string, serverUrl: string, model: string|undefined }}
+ * @returns {{ type: string, serverUrl: string, model: string|undefined, secretId: string|undefined }} `secretId`: the
+ *   stored secret the settings choose, else the active one is used
  */
 export function resolveTextGenBackend(directories, context = {}) {
     const { 'textgenerationwebui_settings': settings } = readSettingsFor(directories, context, ['textgenerationwebui_settings']);
@@ -70,5 +71,6 @@ export function resolveTextGenBackend(directories, context = {}) {
         type,
         serverUrl: resolveServerUrl(settings),
         model: resolveModel(settings),
+        secretId: typeof settings.secret_id === 'string' && settings.secret_id !== '' ? settings.secret_id : undefined,
     };
 }

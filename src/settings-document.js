@@ -101,7 +101,7 @@ function withinRange(levels, { from, to }) {
 /**
  * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
  * that holds it. A place or a preset holds a field or a section's selection. The user's level holds every setting,
- * among them what only the user's model holds (connections, extension settings and the like). The defaults hold none.
+ * among them what only the user's model holds (catalogs, extension settings and the like). The defaults hold none.
  * Nothing holding it, the answer is why the top level doesn't.
  * @param {string} path
  * @param {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} levels
@@ -214,10 +214,7 @@ async function open(directories, handle) {
         const files = presetsFromFiles(folderFiles(directories, warnings), newKey);
         const made = importUpstream(upstream, { presets: files.presets, newKey });
         made.entities.unshift(...files.drafts);
-        for (const { connection, value } of made.secrets) {
-            const entity = made.entities.find(e => e.key === connection);
-            if (entity) entity.values.secret = writeSecret(directories, SECRET_KEYS.EXTRAS, value);
-        }
+        for (const { value } of made.secrets) writeSecret(directories, SECRET_KEYS.EXTRAS, value);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         await takeUpstreamLastOpened(lib, handle, upstream);
@@ -652,13 +649,7 @@ async function open(directories, handle) {
                 const nextModel = (upstream ? importUpstream : modelOf)(structuredClone(nextSettings), { presets, newKey });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
-                for (const { connection, value } of nextModel.secrets) {
-                    const entity = nextModel.entities.find(e => e.key === connection);
-                    if (!entity) continue;
-                    entity.values.secret = value === extrasKey()
-                        ? current.entities.find(e => e.key === connection)?.values.secret ?? writeSecret(directories, SECRET_KEYS.EXTRAS, value)
-                        : writeSecret(directories, SECRET_KEYS.EXTRAS, value);
-                }
+                for (const { value } of nextModel.secrets) if (value !== extrasKey()) writeSecret(directories, SECRET_KEYS.EXTRAS, value);
                 await commit({ ...nextModel, elsewhere: {} });
                 if (mine === latest) document.settings = assembleUser();
             });

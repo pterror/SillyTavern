@@ -778,8 +778,7 @@ export function presetUi() {
     /** @type {import('/ui/entry.js').StartOptions['presets']['old']} */
     const old = {
         async sync(view, reload) {
-            oai_settings.bind_preset_to_connection = view.bindConnection;
-            const taken = ['power_user.preset_order', 'oai_settings.bind_preset_to_connection'];
+            const taken = ['power_user.preset_order'];
             if (first || promptEnabled !== view.sysprompt.enabled) {
                 settingsHashesStored(view.settingsHashes, ['power_user.sysprompt.enabled']);
                 syncSystemPromptEnabled(view.sysprompt.enabled);
@@ -817,7 +816,7 @@ export function presetUi() {
                     taken.push(`${config.object}.${config.selection}`);
                 }
             }
-            settingsHashesStored(view.settingsHashes, ['power_user.preset_order', 'oai_settings.bind_preset_to_connection']);
+            settingsHashesStored(view.settingsHashes, ['power_user.preset_order']);
             settingsTaken(taken);
             first = false;
         },
