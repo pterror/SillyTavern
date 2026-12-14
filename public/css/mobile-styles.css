@@ -81,7 +81,7 @@
         font-size: 15px;
     }
 
-    #Backgrounds .bg_example .BGSampleTitle {
+    .backgrounds-page .bg_example .BGSampleTitle {
         opacity: 1;
         bottom: 0px;
     }
@@ -122,29 +122,24 @@
         height: 30px;
     }
 
-    #background_fitting {
+    .backgrounds-page .background_fitting {
         max-width: 6em;
     }
 
-    #Backgrounds.drawer-content.openDrawer.bg-drawer-layout {
-        width: 100dvw;
-        max-width: 100dvw;
-    }
-
-    #bg_tabs .tab-title {
+    .backgrounds-page .bg_tabs .tab-title {
         min-width: 6em;
     }
 
-    #add_background_button_top>span,
-    #auto_background>span,
-    #bg_add_folder_button>span,
-    #bg_selection_mode_button>span:not(#bg_group_select_count),
-    #bg_group_add_to_folder_button>span,
-    #bg_folder_remove_selected_button>span {
+    .backgrounds-page .add_background_button_top>span,
+    .backgrounds-page .auto_background>span,
+    .backgrounds-page .bg_add_folder_button>span,
+    .backgrounds-page .bg_selection_mode_button>span:not(.bg_group_select_count),
+    .backgrounds-page .bg_group_add_to_folder_button>span,
+    .backgrounds-page .bg_folder_remove_selected_button>span {
         display: none;
     }
 
-    #bg_group_select_count:not(:empty) {
+    .backgrounds-page .bg_group_select_count:not(:empty) {
         display: inline !important;
     }
 
@@ -156,7 +151,7 @@
         min-width: 0;
     }
 
-    #bg_current_folder_name {
+    .backgrounds-page .bg_current_folder_name {
         min-width: 0;
         flex: 1 1 auto;
     }

@@ -8915,11 +8915,19 @@ function doDrawerOpenClick() {
 }
 
 /**
- * Event handler to open or close a navbar drawer when a navbar icon is clicked.
+ * Event handler to open or close a navbar drawer when a navbar icon is clicked, or to open the page tab its
+ * `data-page` names.
  * Handles click events on .drawer-toggle elements.
  * @returns {Promise<void>}
  */
 export async function doNavbarIconClick() {
+    const page = $(this).attr('data-page');
+    if (page) {
+        const rejected = await newUi().tabs.openPage(page);
+        if (rejected !== null) toastr.error(rejected);
+        else bringChatForward();
+        return;
+    }
     if ($(this).parent().is('#chat-button')) {
         bringChatForward();
         return;

@@ -1,10 +1,11 @@
 import { For, Show } from 'solid-js';
 import { LEVELS, VIEW } from '../protocol.ts';
 import type { Level, SettingsView } from '../protocol.ts';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 
 export function LevelSlider() {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
     const index = (level: Level) => LEVELS.indexOf(level);
     const from = () => index(view()?.range.from ?? 'default');
@@ -19,11 +20,11 @@ export function LevelSlider() {
         });
     };
     return (
-        <div id="settings_level_range" class="settings_level_range">
+        <div class="settings_level_range">
             <div class="settings_level_track">
                 <input
                     type="range"
-                    id="settings_level_from"
+                    class="settings_level_from"
                     min={0}
                     max={LEVELS.length - 1}
                     step={1}
@@ -32,7 +33,7 @@ export function LevelSlider() {
                 />
                 <input
                     type="range"
-                    id="settings_level_to"
+                    class="settings_level_to"
                     min={0}
                     max={LEVELS.length - 1}
                     step={1}

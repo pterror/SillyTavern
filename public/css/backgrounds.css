@@ -9,7 +9,7 @@
     z-index: -1;
 }
 
-#background_fitting {
+.backgrounds-page .background_fitting {
     max-width: 8em;
 }
 
@@ -34,16 +34,22 @@
     background-repeat: no-repeat;
 }
 
-.drawer-content.openDrawer.bg-drawer-layout {
+.backgrounds-page {
     display: flex;
-}
-
-.bg-drawer-layout {
     flex-direction: column;
-    padding: 0;
+    flex-grow: 1;
+    min-height: 0;
+    position: relative;
 }
 
-#bg-header-fixed {
+.backgrounds-page .bg_tabs {
+    flex-grow: 1;
+    min-height: 0;
+    overflow-y: auto;
+    align-content: flex-start;
+}
+
+.backgrounds-page .bg-header-fixed {
     flex-shrink: 0;
     padding: 5px;
     background-color: var(--SmartThemeBlurTintColor);
@@ -59,25 +65,25 @@
     align-items: baseline;
 }
 
-#bg_tabs .heading-controls {
+.backgrounds-page .bg_tabs .heading-controls {
     display: flex;
     gap: 5px;
     margin-left: auto;
 }
 
-#bg_menu_content,
-#bg_custom_content {
+.backgrounds-page .bg_menu_content,
+.backgrounds-page .bg_custom_content {
     display: grid;
     gap: 5px;
     width: 100%;
     grid-template-columns: repeat(auto-fill, minmax(min(var(--bg-tile-size, 120px), 100%), 1fr));
 }
 
-#bg-filter {
+.backgrounds-page .bg-filter {
     font-size: calc(var(--mainFontSize) * 0.95);
 }
 
-#bg-sort {
+.backgrounds-page .bg-sort {
     width: auto;
     max-width: 6em;
     flex-shrink: 0;
@@ -111,14 +117,8 @@
     outline-color: var(--interactable-outline-color);
 }
 
-.bg_example.locked-background {
-    outline: 2px solid var(--golden);
-    outline-offset: 0;
-}
-
-.bg_example.locked-background::after,
 .bg_example.selected-background::before,
-#Backgrounds.bg-selection-mode #bg_menu_content .bg_example.folder-group-selected::before {
+.backgrounds-page.bg-selection-mode .bg_menu_content .bg_example.folder-group-selected::before {
     font-family: 'Font Awesome 6 Free';
     font-weight: 900;
     position: absolute;
@@ -128,25 +128,11 @@
 }
 
 .bg_example.selected-background::before,
-#Backgrounds.bg-selection-mode #bg_menu_content .bg_example.folder-group-selected::before {
+.backgrounds-page.bg-selection-mode .bg_menu_content .bg_example.folder-group-selected::before {
     content: '\f00c';
     top: 5px;
     color: var(--white100);
     font-size: calc(var(--mainFontSize) * 0.9);
-}
-
-.bg_example.locked-background::after {
-    content: '\f023';
-    bottom: 5px;
-    right: 5px;
-    color: var(--golden);
-    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
-    font-size: calc(var(--mainFontSize) * 0.8);
-}
-
-.bg_example:not(.locked-background) .jg-unlock,
-.bg_example.locked-background .jg-lock {
-    display: none;
 }
 
 .bg_example.selected-background {
@@ -158,24 +144,24 @@
     left: 5px;
 }
 
-#bg_selection_mode_button.active {
+.backgrounds-page .bg_selection_mode_button.active {
     color: var(--golden);
 }
 
-#bg_group_select_count {
+.backgrounds-page .bg_group_select_count {
     font-weight: 700;
 }
 
-#Backgrounds.bg-selection-mode #bg_menu_content .bg_example .jg-menu {
+.backgrounds-page.bg-selection-mode .bg_menu_content .bg_example .jg-menu {
     display: none;
 }
 
-#Backgrounds.bg-selection-mode #bg_menu_content .bg_example.folder-group-selected {
+.backgrounds-page.bg-selection-mode .bg_menu_content .bg_example.folder-group-selected {
     outline: 2px solid var(--interactable-outline-color);
     outline-offset: 0;
 }
 
-#Backgrounds.bg-selection-mode #bg_menu_content .bg_example.folder-group-selected::before {
+.backgrounds-page.bg-selection-mode .bg_menu_content .bg_example.folder-group-selected::before {
     right: 5px;
 }
 
@@ -223,7 +209,7 @@
     background-color: rgba(255, 255, 255, 0.2);
 }
 
-#bg-scroll-top {
+.backgrounds-page .bg-scroll-top {
     position: absolute;
     bottom: 20px;
     right: 20px;
@@ -244,17 +230,17 @@
     pointer-events: none;
 }
 
-#bg-scroll-top.visible {
+.backgrounds-page .bg-scroll-top.visible {
     opacity: 1;
     pointer-events: auto;
 }
 
-#bg-scroll-top:hover {
+.backgrounds-page .bg-scroll-top:hover {
     filter: brightness(150%);
     outline: 1px solid var(--interactable-outline-color);
 }
 
-#bg-scroll-top .fa-solid {
+.backgrounds-page .bg-scroll-top .fa-solid {
     margin: 0;
     padding: 0;
     line-height: 1;
@@ -302,11 +288,11 @@
     opacity: 1;
 }
 
-#bg_tabs .tab-title {
+.backgrounds-page .bg_tabs .tab-title {
     min-width: 8em;
 }
 
-#bg_tabs .bg_tab_panel {
+.backgrounds-page .bg_tabs .bg_tab_panel {
     padding: 10px;
 }
 
@@ -449,7 +435,7 @@
     margin-bottom: 5px;
 }
 
-.bg_current_folder_name {
+.backgrounds-page .bg_current_folder_name {
     font-weight: 600;
     font-size: 1em;
     color: var(--SmartThemeBodyColor);
@@ -458,11 +444,11 @@
     text-overflow: ellipsis;
 }
 
-#Backgrounds:not(.in-folder-view) .jg-set-cover {
+.backgrounds-page:not(.in-folder-view) .jg-set-cover {
     display: none !important;
 }
 
-#Backgrounds.in-folder-view .jg-set-cover {
+.backgrounds-page.in-folder-view .jg-set-cover {
     display: flex !important;
 }
 
@@ -484,7 +470,7 @@
     display: block;
 }
 
-#Backgrounds .bg_notice {
+.backgrounds-page .bg_notice {
     position: absolute;
     left: 10px;
     right: 10px;

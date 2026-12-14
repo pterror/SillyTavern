@@ -9,7 +9,7 @@ export function displayedThumbnail(thumbnail, still) {
     if (!still) return thumbnail;
     let animated = true;
     try {
-        animated = newUi().backgrounds.background_settings.animatedThumbnails !== false;
+        animated = newUi().backgrounds.animatedThumbnails();
     } catch {
         animated = true;
     }

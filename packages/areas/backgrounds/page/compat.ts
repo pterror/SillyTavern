@@ -1,66 +1,12 @@
-import type { Accessor } from 'solid-js';
-import { VIEW, CHAT_VIEW } from '../protocol.ts';
-import type { BackgroundsView, ChatBackgroundsView, Fitting, SortOrder } from '../protocol.ts';
+import { SHOWN_VIEW } from '../protocol.ts';
+import type { ShownView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
-import type { BackgroundsTab } from './Backgrounds.tsx';
 
-export type BackgroundSettings = {
-    name: string;
-    url: string;
-    fitting: Fitting;
-    animatedThumbnails: boolean;
-    sortOrder: SortOrder;
-};
-
-export function backgroundsCompat(client: Client, tab: Accessor<BackgroundsTab>) {
-    const view = client.view<BackgroundsView>(VIEW);
-    const chatView = client.view<ChatBackgroundsView>(CHAT_VIEW);
-    const options = () => view()?.options;
-    const settings = {} as BackgroundSettings;
-    Object.defineProperties(settings, {
-        name: {
-            enumerable: true,
-            get: () => view()?.selected.file ?? '__transparent.png',
-            set: (file: string) => void client.send('backgrounds.select', { file, chat: false, forUser: true }),
-        },
-        url: {
-            enumerable: true,
-            get: () => `url("backgrounds/${encodeURIComponent(view()?.selected.file ?? '__transparent.png')}")`,
-        },
-        fitting: {
-            enumerable: true,
-            get: () => options()?.fitting ?? 'classic',
-            set: (fitting: Fitting) => void client.send('backgrounds.options', { fitting }),
-        },
-        animatedThumbnails: {
-            enumerable: true,
-            get: () => options()?.animatedThumbnails ?? true,
-            set: (animatedThumbnails: boolean) => void client.send('backgrounds.options', { animatedThumbnails }),
-        },
-        sortOrder: {
-            enumerable: true,
-            get: () => options()?.sortOrder ?? 'az',
-            set: (sortOrder: SortOrder) => void client.send('backgrounds.options', { sortOrder }),
-        },
-    });
-
+// What old code reads of the backgrounds settings, as the tab `client` acts for resolves them.
+export function backgroundsCompat(client: Client) {
+    const shown = client.view<ShownView>(SHOWN_VIEW);
     return {
-        background_settings: settings,
-        getBackgrounds: () => client.reread(VIEW),
-        initBackgrounds: () => {},
-        loadBackgroundSettings: (_settings: unknown) => {},
-        getBackgroundPath: (fileUrl: string) => `backgrounds/${encodeURIComponent(fileUrl)}`,
-        isCustomBackgroundUrl: (fileUrl: string) =>
-            (chatView()?.chat?.backgrounds ?? []).some((b) => b.file === fileUrl || `url("${b.url}")` === fileUrl),
-        getActiveBackgroundTab: () => (tab() === 'chat' ? 1 : 0),
-        listBackgroundFiles: () => [
-            ...(view()?.system ?? []).map((b) => ({ file: b.file, chat: false })),
-            ...(chatView()?.chat?.backgrounds ?? []).map((b) => ({ file: b.file, chat: true })),
-        ],
-        selectBackground: async (file: string, chat: boolean) => {
-            const result = await client.send('backgrounds.select', { file, chat, forUser: false });
-            return result.ok ? null : result.error;
-        },
+        animatedThumbnails: () => shown()?.animatedThumbnails ?? true,
     };
 }
 

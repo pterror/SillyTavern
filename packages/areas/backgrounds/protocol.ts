@@ -1,15 +1,17 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 
-// Acts on the chat of the tab it is bound to: its backgrounds, and the background the tab shows.
+// Acts on the chat of the tab it is bound to: its images, and the background settings as that tab resolves them.
 export const PAGE: PageSpec = { id: 'backgrounds', actsOnChat: true };
 
+// The backgrounds settings as they resolve within the tab's level range.
 export const VIEW = 'backgrounds';
-export const CHAT_VIEW = 'backgrounds.chat';
+// The background a tab shows: what it resolves across every level.
+export const SHOWN_VIEW = 'backgrounds.shown';
 
 export const FITTINGS = ['classic', 'cover', 'contain', 'stretch', 'center'] as const;
 export const SORT_ORDERS = ['az', 'za', 'newest', 'oldest'] as const;
-// The least width a thumbnail is laid out at, in CSS pixels; the drawer fits as many as its width holds.
+// The least width a thumbnail is laid out at, in CSS pixels; the page fits as many as its width holds.
 export const TILE_SIZE = { min: 60, max: 480 } as const;
 
 export type Fitting = (typeof FITTINGS)[number];
@@ -28,32 +30,29 @@ export type Background = {
 
 export type Folder = { id: string; name: string; cover: string | null };
 
-export type Ref = { file: string; chat: boolean };
+export type Options = { fitting: Fitting; animatedThumbnails: boolean; sortOrder: SortOrder; tileSize: number | null };
 
 export type BackgroundsView = {
     system: Background[];
     folders: Folder[];
-    selected: Ref;
-    options: { fitting: Fitting; animatedThumbnails: boolean; sortOrder: SortOrder; tileSize: number | null };
+    // The images the chat keeps; null with no chat open.
+    chat: Background[] | null;
+    // What the background setting names: a file of the backgrounds folder, or an image by its path.
+    selected: string;
+    options: Options;
 };
 
-export type ChatBackgroundsView = {
-    chat: { backgrounds: Background[]; locked: Ref | null } | null;
-    background: { url: string };
-};
+export type ShownView = { url: string; fitting: Fitting; animatedThumbnails: boolean };
 
-const ref = v.object({ file: v.pipe(v.string(), v.minLength(1)), chat: v.boolean() });
+const file = v.pipe(v.string(), v.minLength(1));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));
 
 export const actions = {
-    'backgrounds.select': v.object({ ...ref.entries, forUser: v.boolean() }),
-    'backgrounds.lock': v.object({ background: v.nullable(ref) }),
-    'backgrounds.unlock': v.object({}),
+    'backgrounds.select': v.object({ file }),
     'backgrounds.upload': v.object({ chat: v.boolean() }),
-    'backgrounds.rename': v.object({ file: v.pipe(v.string(), v.minLength(1)), name }),
-    'backgrounds.delete': v.object({ ...ref.entries, deleteFile: v.boolean() }),
-    'backgrounds.copyToSystem': v.object({ file: v.pipe(v.string(), v.minLength(1)), name }),
-    'backgrounds.addToChat': v.object({ file: v.pipe(v.string(), v.minLength(1)) }),
+    'backgrounds.rename': v.object({ file, name }),
+    'backgrounds.delete': v.object({ file, chat: v.boolean(), deleteFile: v.boolean() }),
+    'backgrounds.copyToSystem': v.object({ file, name }),
     'backgrounds.pickByTitle': v.object({ reply: v.string() }),
     'backgrounds.options': v.partial(
         v.object({

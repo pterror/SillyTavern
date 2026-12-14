@@ -1,15 +1,18 @@
-import type { BackgroundsView, ChatBackgroundsView } from './protocol.ts';
+import type { BackgroundsView, ShownView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { backgroundsArea, bestTitle } from './server.ts';
-import type { ImageThumbnails, Ports, StoredOptions, SystemFile } from './server.ts';
+import type { ImageThumbnails, Ports, Range, StoredOptions, SystemFile } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
+const LEVELS = ['default', 'preset', 'user', 'group', 'character'];
+
+// Options stated at levels, resolved like the settings cascade: the narrowest level in range that states a field.
 function world(
     files: Partial<SystemFile>[],
     options: StoredOptions = {},
-    chat: { list: string[]; locked: string | null } | null = { list: [], locked: null },
+    chat: string[] | null = [],
     images: Record<string, ImageThumbnails> = {},
 ) {
     const state = {
@@ -24,9 +27,15 @@ function world(
             ...f,
         })),
         folders: [] as { id: string; name: string; cover: string | null }[],
-        options: { ...options },
+        levels: { user: { ...options } } as Record<string, StoredOptions>,
+        range: { from: 'default', to: 'user' } as Range,
         chat,
         deletedImages: [] as string[],
+    };
+    const resolve = (range: Range | null): StoredOptions => {
+        const { from, to } = range ?? { from: 'default', to: 'character' };
+        const levels = LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1);
+        return Object.assign({}, ...levels.map((level) => state.levels[level] ?? {})) as StoredOptions;
     };
     const ports: Ports = {
         files: {
@@ -61,36 +70,26 @@ function world(
             setFolders: async () => {},
         },
         chat: {
-            read: async () => state.chat,
-            write: async (_c, { list }) => {
+            list: async () => state.chat,
+            write: async (_c, list) => {
                 if (!state.chat) throw new Error('no chat');
-                state.chat = { ...state.chat, list };
+                state.chat = list;
             },
             saveImage: async (_c, upload) => `user/images/Cara/${upload.name}`,
             deleteImage: async (_c, path) => void state.deletedImages.push(path),
             images: async (_c, paths) => Object.fromEntries(paths.flatMap((p) => (images[p] ? [[p, images[p]]] : []))),
         },
-        // A cascade of the chat's statement of the name over the user's statements.
         options: {
-            read: async (_c, at) => {
-                const locked = state.chat?.locked ?? null;
-                return at === 'beneathChat' || locked === null
-                    ? { ...state.options }
-                    : { ...state.options, name: locked };
-            },
-            write: async (_c, change, at) => {
+            read: async (_c, range) => resolve(range),
+            write: async (_c, range, change) => {
+                const level = (state.levels[range.to] ??= {}) as Record<string, unknown>;
                 for (const [field, value] of Object.entries(change)) {
-                    const atChat =
-                        at === 'chat' ||
-                        (at === undefined && field === 'name' && (state.chat?.locked ?? null) !== null);
-                    if (atChat) {
-                        if (!state.chat) throw new Error('no chat');
-                        state.chat = { ...state.chat, locked: typeof value === 'string' ? value : null };
-                    } else if (value === undefined) delete (state.options as Record<string, unknown>)[field];
-                    else state.options = { ...state.options, [field]: value };
+                    if (value === undefined) delete level[field];
+                    else level[field] = value;
                 }
             },
         },
+        range: async () => state.range,
     };
     const area = backgroundsArea(ports);
     const context: ActionContext = {
@@ -101,55 +100,50 @@ function world(
         chat: { tree: '1' },
         upload: null,
     };
-    const read = () => area.views['backgrounds']!(context) as Promise<BackgroundsView>;
-    const readChat = () => area.views['backgrounds.chat']!(context) as Promise<ChatBackgroundsView>;
-    const view = async () => ({ ...(await read()), ...(await readChat()) });
+    const view = () => area.views['backgrounds']!(context) as Promise<BackgroundsView>;
+    const shown = () => area.views['backgrounds.shown']!(context) as Promise<ShownView>;
     const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
         area.actions[type]!({ ...context, upload }, payload);
-    return { state, view, act };
+    return { state, view, shown, act };
 }
 
-test("sets a picked system background as the user's", async () => {
+test('states a pick at the top of the range, and shows it', async () => {
     const w = world([{ file: 'a.png' }, { file: 'b.png' }]);
-    expect(await w.act('backgrounds.select', { file: 'b.png', chat: false, forUser: false })).toEqual({
-        changed: ['backgrounds', 'backgrounds.chat'],
+    expect(await w.act('backgrounds.select', { file: 'b.png' })).toEqual({
+        changed: ['backgrounds', 'backgrounds.shown'],
     });
-    const view = await w.view();
-    expect(view.selected).toEqual({ file: 'b.png', chat: false });
-    expect(view.background.url).toBe('backgrounds/b.png');
-    expect(w.state.options).toEqual({ name: 'b.png' });
+    expect((await w.view()).selected).toBe('b.png');
+    expect((await w.shown()).url).toBe('backgrounds/b.png');
+    expect(w.state.levels['user']).toEqual({ name: 'b.png' });
 });
 
-test('picks where the value comes from, and beneath the lock with forUser', async () => {
-    const w = world([{ file: 'a.png' }, { file: 'b.png' }], { name: 'a.png' }, { list: [], locked: 'a.png' });
-    await w.act('backgrounds.select', { file: 'b.png', chat: false, forUser: false });
-    expect(w.state.chat?.locked).toBe('b.png');
-    expect(w.state.options.name).toBe('a.png');
-    await w.act('backgrounds.select', { file: 'a.png', chat: false, forUser: true });
-    expect((await w.view()).background.url).toBe('backgrounds/b.png');
-    expect((await w.view()).selected.file).toBe('a.png');
+test('reads within the range, and shows what every level resolves', async () => {
+    const w = world([{ file: 'a.png' }, { file: 'b.png' }], { name: 'a.png' });
+    w.state.range = { from: 'default', to: 'character' };
+    await w.act('backgrounds.select', { file: 'b.png' });
+    expect(w.state.levels['character']).toEqual({ name: 'b.png' });
+    w.state.range = { from: 'default', to: 'user' };
+    expect((await w.view()).selected).toBe('a.png');
+    expect((await w.shown()).url).toBe('backgrounds/b.png');
 });
 
-test("locks a chat's own background over the user's", async () => {
-    const w = world([{ file: 'a.png' }], { name: 'a.png' }, { list: ['user/images/Cara/x y.png'], locked: null });
-    await w.act('backgrounds.select', { file: 'user/images/Cara/x y.png', chat: true, forUser: true });
-    const view = await w.view();
-    expect(view.chat?.locked).toEqual({ file: 'user/images/Cara/x y.png', chat: true });
-    expect(view.background.url).toBe('user/images/Cara/x%20y.png');
-    expect(view.selected.file).toBe('a.png');
-    await w.act('backgrounds.unlock', {});
-    expect((await w.view()).background.url).toBe('backgrounds/a.png');
+test('rejects a pick when the range ends at the defaults', async () => {
+    const w = world([{ file: 'a.png' }]);
+    w.state.range = { from: 'default', to: 'default' };
+    expect(await w.act('backgrounds.select', { file: 'a.png' })).toMatchObject({ rejected: expect.any(String) });
+    expect(await w.act('backgrounds.options', { fitting: 'cover' })).toMatchObject({ rejected: expect.any(String) });
 });
 
-test("locks the user's background when none is named", async () => {
-    const w = world([{ file: 'a.png' }], { name: 'a.png' });
-    await w.act('backgrounds.lock', { background: null });
-    expect((await w.view()).chat?.locked).toEqual({ file: 'a.png', chat: false });
+test("picks and shows a chat's image by its path", async () => {
+    const path = 'user/images/Cara/x y.png';
+    const w = world([{ file: 'a.png' }], { name: 'a.png' }, [path]);
+    await w.act('backgrounds.select', { file: path });
+    expect((await w.view()).selected).toBe(path);
+    expect((await w.shown()).url).toBe('user/images/Cara/x%20y.png');
 });
 
-test('rejects chat actions and omits the chat part with no chat open', async () => {
+test('rejects chat actions and lists no chat images with no chat open', async () => {
     const w = world([{ file: 'a.png' }], {}, null);
-    expect(await w.act('backgrounds.lock', { background: null })).toMatchObject({ rejected: expect.any(String) });
     expect(
         await w.act(
             'backgrounds.upload',
@@ -160,44 +154,41 @@ test('rejects chat actions and omits the chat part with no chat open', async () 
     expect((await w.view()).chat).toBeNull();
 });
 
-test('adds an upload as a system background or a chat background', async () => {
+test('adds an upload as a system background or a chat image', async () => {
     const w = world([{ file: 'a.png' }]);
     const upload = { path: '/tmp/x', name: 'new.png', type: 'image/png', size: 1 };
     await w.act('backgrounds.upload', { chat: false }, upload);
-    expect((await w.view()).selected.file).toBe('new.png');
+    expect((await w.view()).selected).toBe('new.png');
     await w.act('backgrounds.upload', { chat: true }, upload);
-    expect(w.state.chat?.list).toEqual(['user/images/Cara/new.png']);
+    expect(w.state.chat).toEqual(['user/images/Cara/new.png']);
 });
 
-test("selects the next background after deleting the user's", async () => {
+test('picks the next background after deleting the one picked', async () => {
     const w = world([{ file: 'a.png' }, { file: 'b.png' }, { file: 'c.png' }], { name: 'b.png' });
     await w.act('backgrounds.delete', { file: 'b.png', chat: false, deleteFile: false });
-    expect(w.state.options.name).toBe('c.png');
+    expect(w.state.levels['user']?.name).toBe('c.png');
     await w.act('backgrounds.delete', { file: 'c.png', chat: false, deleteFile: false });
-    expect(w.state.options.name).toBe('a.png');
+    expect(w.state.levels['user']?.name).toBe('a.png');
+    await w.act('backgrounds.delete', { file: 'a.png', chat: false, deleteFile: false });
+    expect(w.state.levels['user']?.name).toBe('__transparent.png');
 });
 
-test('removes and unlocks a deleted chat background', async () => {
+test('removes a deleted chat image, its file, and the pick of it', async () => {
     const path = 'user/images/Cara/x.png';
-    const w = world([{ file: 'a.png' }], {}, { list: [path], locked: path });
+    const w = world([{ file: 'a.png' }], { name: path }, [path]);
     await w.act('backgrounds.delete', { file: path, chat: true, deleteFile: true });
-    expect(w.state.chat).toEqual({ list: [], locked: null });
+    expect(w.state.chat).toEqual([]);
     expect(w.state.deletedImages).toEqual([path]);
+    expect(w.state.levels['user']?.name).toBe('__transparent.png');
 });
 
-test('keeps the extension on rename and rejects a taken name', async () => {
+test('keeps the extension on rename, follows the pick, and rejects a taken name', async () => {
     const w = world([{ file: 'a.png' }, { file: 'b.png' }], { name: 'a.png' });
     await w.act('backgrounds.rename', { file: 'a.png', name: 'forest' });
-    expect(w.state.options.name).toBe('forest.png');
+    expect(w.state.levels['user']?.name).toBe('forest.png');
     expect(await w.act('backgrounds.rename', { file: 'forest.png', name: 'b' })).toMatchObject({
         rejected: expect.any(String),
     });
-});
-
-test('adds and locks a generated image in the chat', async () => {
-    const w = world([{ file: 'a.png' }]);
-    await w.act('backgrounds.addToChat', { file: 'user/images/Cara/gen.png' });
-    expect(w.state.chat).toEqual({ list: ['user/images/Cara/gen.png'], locked: 'user/images/Cara/gen.png' });
 });
 
 test('sorts by title or age in either direction', async () => {
@@ -208,12 +199,12 @@ test('sorts by title or age in either direction', async () => {
             { file: 'c.png', added: 2 },
         ],
         {},
-        { list: ['user/images/x/2.png', 'user/images/x/1.png'], locked: null },
+        ['user/images/x/2.png', 'user/images/x/1.png'],
     );
     const order = async (sortOrder: string) => {
         await w.act('backgrounds.options', { sortOrder });
         const view = await w.view();
-        return [view.system.map((b) => b.title).join(','), view.chat?.backgrounds.map((b) => b.title).join(',')];
+        return [view.system.map((b) => b.title).join(','), view.chat?.map((b) => b.title).join(',')];
     };
     expect(await order('az')).toEqual(['A,b,c', '1,2']);
     expect(await order('za')).toEqual(['c,b,A', '2,1']);
@@ -229,6 +220,7 @@ test('normalizes stored options', async () => {
         sortOrder: 'az',
         tileSize: 480,
     });
+    expect((await w.shown()).fitting).toBe('classic');
     expect((await world([{ file: 'a.png' }]).view()).options.tileSize).toBeNull();
 });
 
@@ -244,26 +236,22 @@ test('animates thumbnails unless animated thumbnails are off', async () => {
     expect((await w.view()).system[0]?.thumbnail).toBe('/thumbnail/a1.f200.full.webp');
     await w.act('backgrounds.options', { animatedThumbnails: false });
     expect((await w.view()).system[0]?.thumbnail).toBe('/thumbnail/s1.f200.full.webp');
+    expect((await w.shown()).animatedThumbnails).toBe(false);
 });
 
-test('uses server thumbnails for chat backgrounds', async () => {
+test('uses server thumbnails for chat images', async () => {
     const path = 'user/images/Cara/loop.gif';
-    const w = world(
-        [{ file: 'a.png' }],
-        {},
-        { list: [path], locked: null },
-        {
-            [path]: {
-                thumbnail: '/thumbnail/a2.f200.full.webp',
-                thumbnail_still: '/thumbnail/s2.f200.full.webp',
-                animated: true,
-            },
+    const w = world([{ file: 'a.png' }], {}, [path], {
+        [path]: {
+            thumbnail: '/thumbnail/a2.f200.full.webp',
+            thumbnail_still: '/thumbnail/s2.f200.full.webp',
+            animated: true,
         },
-    );
-    const tile = (await w.view()).chat?.backgrounds[0];
+    });
+    const tile = (await w.view()).chat?.[0];
     expect(tile).toMatchObject({ thumbnail: '/thumbnail/a2.f200.full.webp', animated: true, url: path });
     await w.act('backgrounds.options', { animatedThumbnails: false });
-    expect((await w.view()).chat?.backgrounds[0]?.thumbnail).toBe('/thumbnail/s2.f200.full.webp');
+    expect((await w.view()).chat?.[0]?.thumbnail).toBe('/thumbnail/s2.f200.full.webp');
 });
 
 test("uses the cover file's thumbnail for a folder, else its first member's", async () => {
@@ -287,31 +275,12 @@ test('picks the longest title an LLM reply names', () => {
     expect(bestTitle(files, 'space station')).toBeNull();
 });
 
-test('fetches only the chat view on a chat change', async () => {
-    const w = world([{ file: 'a.png' }]);
-    const listed = { count: 0 };
-    const area = backgroundsArea({
-        files: {
-            ...({} as Ports['files']),
-            list: async () => {
-                listed.count++;
-                return [];
-            },
-            folders: async () => [],
-        },
-        chat: {
-            read: async () => ({ list: [], locked: null }),
-            write: async () => {},
-            saveImage: async () => '',
-            deleteImage: async () => {},
-            images: async () => ({}),
-        },
-        options: { read: async () => ({}), write: async () => {} },
-    });
-    await area.views['backgrounds.chat']!({ user, session: 's', actsFor: 's', device: null, chat: { tree: '1' } });
-    expect(listed.count).toBe(0);
-    expect(area.followChat).toEqual(['backgrounds.chat']);
-    void w;
+test('states a model-picked background at the top of the range', async () => {
+    const w = world([{ file: 'forest.png' }, { file: 'tavern.png' }], { name: 'tavern.png' });
+    w.state.range = { from: 'default', to: 'character' };
+    await w.act('backgrounds.pickByTitle', { reply: 'the forest' });
+    expect(w.state.levels['character']?.name).toBe('forest.png');
+    expect(w.state.levels['user']?.name).toBe('tavern.png');
 });
 
 test('rejects a non-image upload', async () => {
@@ -323,15 +292,4 @@ test('rejects a non-image upload', async () => {
             { path: '/tmp/x', name: 'x.html', type: 'text/html', size: 1 },
         ),
     ).toMatchObject({ rejected: expect.any(String) });
-});
-
-test('locks a model-picked background when the chat is locked', async () => {
-    const w = world(
-        [{ file: 'forest.png' }, { file: 'tavern.png' }],
-        { name: 'tavern.png' },
-        { list: [], locked: 'tavern.png' },
-    );
-    await w.act('backgrounds.pickByTitle', { reply: 'the forest' });
-    expect(w.state.chat?.locked).toBe('forest.png');
-    expect(w.state.options.name).toBe('tavern.png');
 });

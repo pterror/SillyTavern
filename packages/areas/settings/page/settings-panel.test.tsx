@@ -6,7 +6,7 @@ import { expect, test, vi } from 'vite-plus/test';
 import { FIELDS } from '../protocol.ts';
 import type { SettingsView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import { LevelSlider } from './LevelSlider.tsx';
 import { CcOptions, CcSamplers, CcUtility } from './cc.tsx';
@@ -69,7 +69,9 @@ function mount(
         render(
             () => (
                 <UiProvider value={{ client: stood.client, ...testCommands(), t: (text) => text }}>
-                    {surface()}
+                    <TabProvider value={{ id: 'old', session: () => 's', client: stood.client, active: () => true }}>
+                        {surface()}
+                    </TabProvider>
                 </UiProvider>
             ),
             host,
@@ -175,7 +177,7 @@ test('sets the default from the restore button', () => {
 test('sends the range from the slider', () => {
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
-    const to = host.querySelector<HTMLInputElement>('#settings_level_to');
+    const to = host.querySelector<HTMLInputElement>('.settings_level_to');
     if (!to) throw new Error('no slider');
     to.value = '4';
     to.dispatchEvent(new Event('change', { bubbles: true }));

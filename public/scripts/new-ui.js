@@ -87,7 +87,6 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         },
         recentHistory: recentHistoryOldPage,
         containers: {
-            backgrounds: element('Backgrounds'),
             backgroundLayer: element('bg1'),
             backgroundAnimation: element('background_animation_option'),
             settingsLevels: element('settings_levels'),

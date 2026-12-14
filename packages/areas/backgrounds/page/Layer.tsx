@@ -1,20 +1,21 @@
-import { createEffect } from 'solid-js';
-import { VIEW, CHAT_VIEW, FITTINGS } from '../protocol.ts';
-import type { BackgroundsView, ChatBackgroundsView } from '../protocol.ts';
+import { createEffect, createMemo } from 'solid-js';
+import type { Accessor } from 'solid-js';
+import { VIEW, SHOWN_VIEW, FITTINGS } from '../protocol.ts';
+import type { BackgroundsView, ShownView } from '../protocol.ts';
+import type { Client } from '@st/page/client';
 import { useUi } from '@st/page/context';
 
-export function BackgroundLayer(props: { element: HTMLElement }) {
-    const { client } = useUi();
-    const view = client.view<BackgroundsView>(VIEW);
-    const chatView = client.view<ChatBackgroundsView>(CHAT_VIEW);
+// Draws on `element` the background the tab `client` acts for shows; until a tab's is read, the one drawn stays.
+export function BackgroundLayer(props: { element: HTMLElement; client: Accessor<Client> }) {
+    const shown = createMemo(() => props.client().view<ShownView>(SHOWN_VIEW)());
     createEffect(
-        () => chatView()?.background.url,
+        () => shown()?.url,
         (url) => {
             if (url !== undefined) props.element.style.backgroundImage = `url("${url}")`;
         },
     );
     createEffect(
-        () => view()?.options.fitting,
+        () => shown()?.fitting,
         (fitting) => {
             if (fitting !== undefined)
                 for (const each of FITTINGS) props.element.classList.toggle(each, each === fitting);

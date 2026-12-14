@@ -1,12 +1,13 @@
-import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import { VIEW, CHAT_VIEW, TILE_SIZE, FITTINGS, SORT_ORDERS } from '../protocol.ts';
+import type { JSX } from '@solidjs/web';
+import { VIEW, TILE_SIZE, FITTINGS, SORT_ORDERS } from '../protocol.ts';
 import type { actions } from '../protocol.ts';
-import type { Background, BackgroundsView, ChatBackgroundsView, Folder, Ref } from '../protocol.ts';
+import type { Background, BackgroundsView, Folder } from '../protocol.ts';
 import type { Payload } from '@st/protocol';
 import type { Client } from '@st/page/client';
 import { classes } from '@st/page/classes';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 
 type Actions = typeof actions;
@@ -58,21 +59,15 @@ const layoutOf = (grid: HTMLElement): GridLayout => {
 
 type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<ArrayBuffer | Uint8Array>;
 
-export type BackgroundsTab = 'system' | 'chat';
+type Shelf = 'system' | 'chat';
 
-export function Backgrounds(props: {
-    options: BackgroundsOptions;
-    container: HTMLElement;
-    tab: BackgroundsTab;
-    onTab: (tab: BackgroundsTab) => void;
-}) {
-    const { client, t } = useUi();
+// The backgrounds page: the background settings as the tab's level range resolves them, picked and set at its top.
+// `levels`: the level slider that states the range.
+export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.Element }) {
+    const { t } = useUi();
+    const { id, client } = useTab();
     const view = client.view<BackgroundsView>(VIEW);
-    const chatView = client.view<ChatBackgroundsView>(CHAT_VIEW);
-    const tab = () => props.tab;
-    const setTab = (next: BackgroundsTab) => {
-        props.onTab(next);
-    };
+    const [shelf, setShelf] = createSignal<Shelf>('system');
     const [search, setSearch] = createSignal('');
     const [folder, setFolder] = createSignal<string | null>(null);
     const [ticking, setTicking] = createSignal(false);
@@ -94,18 +89,11 @@ export function Backgrounds(props: {
         const open = activeFolder();
         return (view()?.system ?? []).filter((b) => (open === null || b.folders.includes(open)) && matches(b));
     });
-    const chatBackgrounds = createMemo(() => (chatView()?.chat?.backgrounds ?? []).filter(matches));
+    const chatBackgrounds = createMemo(() => (view()?.chat ?? []).filter(matches));
     const folders = createMemo(() =>
         (view()?.folders ?? []).filter((f) => f.name.toLowerCase().includes(search().trim().toLowerCase())),
     );
-    const isSelected = (ref: Ref) => {
-        const selected = view()?.selected;
-        return !ref.chat && selected?.file === ref.file;
-    };
-    const isLocked = (ref: Ref) => {
-        const locked = chatView()?.chat?.locked;
-        return !!locked && locked.file === ref.file && locked.chat === ref.chat;
-    };
+    const isSelected = (background: Background) => view()?.selected === background.file;
 
     const setTick = (file: string, on: boolean) => {
         const next = new Set(ticked());
@@ -118,12 +106,12 @@ export function Backgrounds(props: {
         setTicked(new Set<string>());
     };
 
-    const pick = (background: Background, chat: boolean, event: MouseEvent) => {
+    const pick = (background: Background, chat: boolean) => {
         if (ticking() && !chat) {
             setTick(background.file, !ticked().has(background.file));
             return;
         }
-        void act('backgrounds.select', { file: background.file, chat, forUser: event.shiftKey });
+        void act('backgrounds.select', { file: background.file });
     };
 
     const rename = async (background: Background) => {
@@ -207,7 +195,7 @@ export function Backgrounds(props: {
         input.value = '';
         for (const chosen of files) {
             const file = chosen.type.startsWith('video/') ? await videoAsImage(chosen) : chosen;
-            if (file) await act('backgrounds.upload', { chat: tab() === 'chat' }, file);
+            if (file) await act('backgrounds.upload', { chat: shelf() === 'chat' }, file);
         }
     };
 
@@ -248,7 +236,7 @@ export function Backgrounds(props: {
     let chatList: HTMLDivElement | undefined;
     const [laidOut, setLaidOut] = createSignal<GridLayout | null>(null);
     const measureLayout = () => {
-        const list = tab() === 'chat' ? chatList : systemList;
+        const list = shelf() === 'chat' ? chatList : systemList;
         setLaidOut(list && list.getClientRects().length > 0 ? layoutOf(list) : null);
     };
     onSettled(() => {
@@ -257,7 +245,7 @@ export function Backgrounds(props: {
         return () => resized.disconnect();
     });
 
-    // The tile size that lays out `step` more columns than the drawer shows now.
+    // The tile size that lays out `step` more columns than the page shows now.
     const steppedSize = (step: number) => {
         const layout = laidOut();
         if (layout === null) return null;
@@ -271,35 +259,25 @@ export function Backgrounds(props: {
         if (tileSize !== null) void act('backgrounds.options', { tileSize });
     };
 
-    createEffect(
-        () => ({
-            container: props.container,
-            ticking: ticking(),
-            folder: activeFolder(),
-            tileSize: view()?.options.tileSize ?? null,
-        }),
-        ({ container, ticking, folder, tileSize }) => {
-            container.classList.toggle('bg-selection-mode', ticking);
-            container.classList.toggle('in-folder-view', folder !== null);
-            if (tileSize === null) container.style.removeProperty('--bg-tile-size');
-            else container.style.setProperty('--bg-tile-size', `${tileSize}px`);
-        },
-    );
-
+    const tileSize = () => view()?.options.tileSize ?? null;
     const [scrolled, setScrolled] = createSignal(false);
     let panels: HTMLDivElement | undefined;
+    // Each page's radios are a group of their own.
+    const shelfGroup = `bg_shelf_${id}`;
 
     return (
-        <>
-            <div id="bg-header-fixed">
+        <div
+            class={classes('backgrounds-page', { 'bg-selection-mode': ticking(), 'in-folder-view': folder() !== null })}
+            style={tileSize() === null ? {} : { '--bg-tile-size': `${tileSize()}px` }}
+        >
+            <div class="bg-header-fixed">
                 <div class="bg-header-row-1">
                     <h3 class="margin0">
                         <span>{t('Backgrounds')}</span>
                     </h3>
                     <span class="expander" />
                     <select
-                        id="background_fitting"
-                        class="text_pole"
+                        class="background_fitting text_pole"
                         title={t('Fit')}
                         value={view()?.options.fitting ?? 'classic'}
                         onChange={(event) => {
@@ -314,9 +292,8 @@ export function Backgrounds(props: {
                         </For>
                     </select>
                     <button
-                        id="auto_background"
                         type="button"
-                        class="menu_button menu_button_icon"
+                        class="auto_background menu_button menu_button_icon"
                         title={t('Pick a background that matches the chat')}
                         disabled={busy() !== null}
                         onClick={() => void autoSelect()}
@@ -325,37 +302,38 @@ export function Backgrounds(props: {
                         <span>{t('Auto-select')}</span>
                     </button>
                     <button
-                        id="bg_add_folder_button"
                         type="button"
-                        class="menu_button menu_button_icon"
+                        class="bg_add_folder_button menu_button menu_button_icon"
                         title={t('New Folder')}
                         onClick={() => void createFolder()}
                     >
                         <i class="fa-solid fa-folder-plus" />
                         <span>{t('New Folder')}</span>
                     </button>
-                    <label
-                        for="add_bg_button"
-                        id="add_background_button_top"
-                        class="menu_button menu_button_icon"
-                        title={t('Add background')}
-                    >
+                    <label class="add_background_button_top menu_button menu_button_icon" title={t('Add background')}>
                         <i class="fa-solid fa-upload" />
                         <span>{t('Add Background')}</span>
+                        <input
+                            type="file"
+                            class="add_bg_button"
+                            accept="image/*,video/*"
+                            multiple
+                            hidden
+                            onChange={(event) => void upload(event.currentTarget)}
+                        />
                     </label>
                 </div>
+                {props.levels}
                 <div class="bg-header-row-2">
                     <input
-                        id="bg-filter"
-                        class="text_pole"
+                        class="bg-filter text_pole"
                         type="search"
                         placeholder={t('Search…')}
                         value={search()}
                         onInput={(event) => setSearch(event.currentTarget.value)}
                     />
                     <select
-                        id="bg-sort"
-                        class="text_pole margin0"
+                        class="bg-sort text_pole margin0"
                         title={t('Sort')}
                         value={view()?.options.sortOrder ?? 'az'}
                         onChange={(event) => {
@@ -379,8 +357,7 @@ export function Backgrounds(props: {
                 </Show>
             </div>
             <div
-                id="bg_tabs"
-                class="tab-container"
+                class="bg_tabs tab-container"
                 ref={(element: HTMLDivElement) => (panels = element)}
                 onScroll={() => setScrolled((panels?.scrollTop ?? 0) > 200)}
             >
@@ -388,21 +365,20 @@ export function Backgrounds(props: {
                     <input
                         type="radio"
                         class="invisible-radio"
-                        name="bg_tabs_tab"
-                        value="0"
-                        checked={tab() === 'system'}
-                        onChange={() => setTab('system')}
+                        name={shelfGroup}
+                        value="system"
+                        checked={shelf() === 'system'}
+                        onChange={() => setShelf('system')}
                     />
                     <span>{t('Global')}</span>
                 </label>
-                <div id="bg_global_tab" class="bg_tab_panel tab-contents">
+                <div class="bg_global_tab bg_tab_panel tab-contents">
                     <Show when={openFolder()}>
                         {(open) => (
-                            <div id="bg_folder_breadcrumb" class="bg_folder_breadcrumb">
+                            <div class="bg_folder_breadcrumb">
                                 <button
-                                    id="bg_back_to_folders"
                                     type="button"
-                                    class="menu_button menu_button_icon"
+                                    class="bg_back_to_folders menu_button menu_button_icon"
                                     onClick={() => {
                                         stopTicking();
                                         setFolder(null);
@@ -411,16 +387,13 @@ export function Backgrounds(props: {
                                     <i class="fa-solid fa-arrow-left" />
                                     <span>{t('Back')}</span>
                                 </button>
-                                <span id="bg_current_folder_name" class="bg_current_folder_name">
-                                    {open().name}
-                                </span>
+                                <span class="bg_current_folder_name">{open().name}</span>
                                 <span class="expander" />
                                 <Show when={ticking() && ticked().size > 0}>
                                     {
                                         <button
-                                            id="bg_folder_remove_selected_button"
                                             type="button"
-                                            class="menu_button menu_button_icon"
+                                            class="bg_folder_remove_selected_button menu_button menu_button_icon"
                                             title={t('Remove from folder')}
                                             onClick={() => void removeTickedFromFolder()}
                                         >
@@ -434,7 +407,7 @@ export function Backgrounds(props: {
                     </Show>
                     <Show when={activeFolder() === null}>
                         {
-                            <div id="bg_folder_grid" class="bg_list bg_folder_grid">
+                            <div class="bg_list bg_folder_grid">
                                 <For each={folders()}>
                                     {(target) => (
                                         <FolderTile
@@ -452,24 +425,18 @@ export function Backgrounds(props: {
                             </div>
                         }
                     </Show>
-                    <div id="bg_menu_content" class="bg_list" ref={(element: HTMLDivElement) => (systemList = element)}>
+                    <div class="bg_menu_content bg_list" ref={(element: HTMLDivElement) => (systemList = element)}>
                         <For each={system()}>
                             {(background) => (
                                 <Thumbnail
                                     background={background}
                                     chat={false}
-                                    selected={isSelected({ file: background.file, chat: false })}
-                                    locked={isLocked({ file: background.file, chat: false })}
+                                    selected={isSelected(background)}
                                     ticked={ticked().has(background.file)}
                                     t={t}
-                                    onPick={(event) => pick(background, false, event)}
+                                    onPick={() => pick(background, false)}
                                     onAction={(action) => {
-                                        if (action === 'lock')
-                                            void act('backgrounds.lock', {
-                                                background: { file: background.file, chat: false },
-                                            });
-                                        else if (action === 'unlock') void act('backgrounds.unlock', {});
-                                        else if (action === 'edit') void rename(background);
+                                        if (action === 'edit') void rename(background);
                                         else if (action === 'delete') void remove(background, false);
                                         else if (action === 'folder') void assignFolders(background);
                                         else if (action === 'set-cover') {
@@ -490,56 +457,49 @@ export function Backgrounds(props: {
                     <input
                         type="radio"
                         class="invisible-radio"
-                        name="bg_tabs_tab"
-                        value="1"
-                        checked={tab() === 'chat'}
+                        name={shelfGroup}
+                        value="chat"
+                        checked={shelf() === 'chat'}
                         onChange={() => {
                             stopTicking();
-                            setTab('chat');
+                            setShelf('chat');
                         }}
                     />
                     <span>{t('Chat')}</span>
                 </label>
-                <div id="bg_chat_tab" class="bg_tab_panel tab-contents">
-                    <div id="bg_custom_content" class="bg_list" ref={(element: HTMLDivElement) => (chatList = element)}>
+                <div class="bg_chat_tab bg_tab_panel tab-contents">
+                    <div class="bg_custom_content bg_list" ref={(element: HTMLDivElement) => (chatList = element)}>
                         <For each={chatBackgrounds()}>
                             {(background) => (
                                 <Thumbnail
                                     background={background}
                                     chat={true}
-                                    selected={false}
-                                    locked={isLocked({ file: background.file, chat: true })}
+                                    selected={isSelected(background)}
                                     ticked={false}
                                     t={t}
-                                    onPick={(event) => pick(background, true, event)}
+                                    onPick={() => pick(background, true)}
                                     onAction={(action) => {
-                                        if (action === 'lock')
-                                            void act('backgrounds.lock', {
-                                                background: { file: background.file, chat: true },
-                                            });
-                                        else if (action === 'unlock') void act('backgrounds.unlock', {});
-                                        else if (action === 'copy') void copyToSystem(background);
+                                        if (action === 'copy') void copyToSystem(background);
                                         else if (action === 'delete') void remove(background, true);
                                     }}
                                 />
                             )}
                         </For>
                     </div>
-                    <Show when={view() !== undefined && chatView()?.chat === null}>
+                    <Show when={view() !== undefined && view()?.chat === null}>
                         {
-                            <div id="bg_chat_hint" class="wide100p textAlignCenter">
+                            <div class="bg_chat_hint wide100p textAlignCenter">
                                 <span>{t('Open a chat to add a background to it.')}</span>
                             </div>
                         }
                     </Show>
                 </div>
                 <div class="heading-controls">
-                    <Show when={tab() === 'system' && ticking() && ticked().size > 0}>
+                    <Show when={shelf() === 'system' && ticking() && ticked().size > 0}>
                         {
                             <button
-                                id="bg_group_add_to_folder_button"
                                 type="button"
-                                class="menu_button menu_button_icon"
+                                class="bg_group_add_to_folder_button menu_button menu_button_icon"
                                 title={t('Add to folder')}
                                 onClick={() => void addTickedToFolders()}
                             >
@@ -548,26 +508,26 @@ export function Backgrounds(props: {
                             </button>
                         }
                     </Show>
-                    <Show when={tab() === 'system'}>
+                    <Show when={shelf() === 'system'}>
                         {
                             <button
-                                id="bg_selection_mode_button"
                                 type="button"
-                                class={classes('menu_button menu_button_icon', { active: ticking() })}
+                                class={classes('bg_selection_mode_button menu_button menu_button_icon', {
+                                    active: ticking(),
+                                })}
                                 title={t('Select backgrounds')}
                                 onClick={() => (ticking() ? stopTicking() : setTicking(true))}
                             >
                                 <i class="fa-solid fa-edit" />
                                 <Show when={ticked().size > 0}>
-                                    {<span id="bg_group_select_count">{` (${ticked().size})`}</span>}
+                                    {<span class="bg_group_select_count">{` (${ticked().size})`}</span>}
                                 </Show>
                             </button>
                         }
                     </Show>
                     <button
-                        id="bg_thumb_zoom_out"
                         type="button"
-                        class="menu_button menu_button_icon"
+                        class="bg_thumb_zoom_out menu_button menu_button_icon"
                         title={t('Smaller thumbnails')}
                         disabled={steppedSize(1) === null}
                         onClick={() => stepColumns(1)}
@@ -575,9 +535,8 @@ export function Backgrounds(props: {
                         <i class="fa-solid fa-minus" />
                     </button>
                     <button
-                        id="bg_thumb_zoom_in"
                         type="button"
-                        class="menu_button menu_button_icon"
+                        class="bg_thumb_zoom_in menu_button menu_button_icon"
                         title={t('Larger thumbnails')}
                         disabled={steppedSize(-1) === null}
                         onClick={() => stepColumns(-1)}
@@ -586,32 +545,21 @@ export function Backgrounds(props: {
                     </button>
                 </div>
             </div>
-            <input
-                type="file"
-                id="add_bg_button"
-                accept="image/*,video/*"
-                multiple
-                hidden
-                onChange={(event) => void upload(event.currentTarget)}
-            />
             <button
-                id="bg-scroll-top"
                 type="button"
-                class={classes('menu_button menu_button_icon', { visible: scrolled() })}
+                class={classes('bg-scroll-top menu_button menu_button_icon', { visible: scrolled() })}
                 title={t('Back to top')}
                 onClick={() => panels?.scrollTo({ top: 0, behavior: 'smooth' })}
             >
                 <i class="fa-solid fa-chevron-up" aria-hidden="true" />
             </button>
-        </>
+        </div>
     );
 }
 
-type ThumbnailAction = 'lock' | 'unlock' | 'copy' | 'edit' | 'delete' | 'folder' | 'set-cover';
+type ThumbnailAction = 'copy' | 'edit' | 'delete' | 'folder' | 'set-cover';
 
 const THUMBNAIL_BUTTONS: { action: ThumbnailAction; icon: string; title: string }[] = [
-    { action: 'lock', icon: 'jg-lock fa-lock', title: 'Lock' },
-    { action: 'unlock', icon: 'jg-unlock fa-lock-open', title: 'Unlock' },
     { action: 'copy', icon: 'jg-copy fa-file-arrow-up', title: 'Copy to global' },
     { action: 'edit', icon: 'jg-edit fa-pen-to-square', title: 'Rename' },
     { action: 'delete', icon: 'jg-delete danger-button fa-trash-can', title: 'Delete' },
@@ -625,7 +573,6 @@ function Thumbnail(props: {
     background: Background;
     chat: boolean;
     selected: boolean;
-    locked: boolean;
     ticked: boolean;
     t: (text: string) => string;
     onPick: (event: MouseEvent) => void;
@@ -637,7 +584,6 @@ function Thumbnail(props: {
         <div
             class={classes('bg_example flex-container', {
                 'selected-background': props.selected,
-                'locked-background': props.locked,
                 'folder-group-selected': props.ticked,
                 'mobile-menu-open': menuOpen(),
             })}

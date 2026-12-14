@@ -21,7 +21,7 @@ import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { tabsArea } from '@st/tabs/server';
-import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
+import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
@@ -195,16 +195,14 @@ const backgroundPorts = {
         },
     },
     chat: {
-        async read(context) {
+        async list(context) {
             const chat = await openChat(context);
             if (!chat) return null;
-            const there = await chat.store.chats.stateAt({ tree: chat.tree, at: chat.at, session: context.session });
+            const there = await chat.store.chats.stateAt({ tree: chat.tree, at: chat.at, session: chat.actor.session });
             const state = there && 'state' in there ? there.state : {};
-            const list = Array.isArray(state[LIST_KEY]) ? state[LIST_KEY].filter(x => typeof x === 'string') : [];
-            const stated = (await backgroundPlaces(context))?.places.find(place => place.level === 'chat')?.overrides?.[backgroundSetting('name')];
-            return { list, locked: typeof stated === 'string' && stated !== '' ? stated : null };
+            return Array.isArray(state[LIST_KEY]) ? state[LIST_KEY].filter(x => typeof x === 'string') : [];
         },
-        async write(context, { list }) {
+        async write(context, list) {
             const chat = await openChat(context);
             if (!chat) throw new Error('No chat is open');
             const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at: chat.at, set: { [LIST_KEY]: list }, unset: [], actor: chat.actor });
@@ -249,63 +247,21 @@ const backgroundPorts = {
         },
     },
     options: {
-        async read(context, at) {
-            const tab = await backgroundPlaces(context);
-            if (!tab) return storedBackground(context.user);
-            const places = at === 'beneathChat' ? tab.places.filter(place => place.level !== 'chat') : tab.places;
-            const resolved = tab.document.resolve(places, OPTION_FIELDS.map(backgroundSetting));
-            return Object.fromEntries(OPTION_FIELDS.flatMap(field => {
-                const value = resolved[backgroundSetting(field)]?.value;
-                return value === undefined ? [] : [[field, value]];
-            }));
+        async read(context, range) {
+            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+            const { settings: resolved } = await settingsPorts.view(context, owner, range ?? EVERY_LEVEL);
+            const background = resolved.background ?? {};
+            return Object.fromEntries(OPTION_FIELDS.flatMap(field => (background[field] === undefined ? [] : [[field, background[field]]])));
         },
-        async write(context, change, at) {
-            const tab = await backgroundPlaces(context);
-            if (!tab) throw new Error(`The settings of ${context.user.handle} aren't open`);
-            if (at === 'chat' && !tab.line) throw new Error('No chat is open');
-            const places = at === 'beneathChat' ? tab.places.filter(place => place.level !== 'chat') : tab.places;
-            const where = {
-                ...(at === 'chat' ? { level: 'chat' } : {}),
-                line: at === 'beneathChat' ? null : tab.line,
-                session: context.actsFor,
-                device: context.device,
-                avatar: tab.avatar,
-                groupId: tab.groupId,
-                actor: { user: context.user.handle, session: context.actsFor },
-            };
-            for (const [field, value] of Object.entries(change)) await tab.document.state(places, backgroundSetting(field), value, where);
+        async write(context, range, change) {
+            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+            await settingsPorts.write(context, owner, range, Object.entries(change).map(([field, value]) => [`background.${field}`, value]));
         },
     },
+    range: context => settings.tabRange(context),
 };
 
-/** @param {string} field */
-const backgroundSetting = field => `background.${field}`;
-
-/**
- * The settings document of the tab's user and the places the tab reads settings from: its own, its chat's at the
- * message it is at, the chat's character or group, the chat's world, its device. Null while the settings aren't open.
- * @param {ViewContext} context
- */
-async function backgroundPlaces(context) {
-    const document = settingsDocumentOf(context.user.directories);
-    if (!document) return null;
-    const chat = await openChat(context);
-    const owner = chat ? (await chat.store.lib.store.libraryKeys([chat.tree]))[0] : null;
-    const avatar = owner && owner.type !== TYPE.group ? owner.key : null;
-    const groupId = owner && owner.type === TYPE.group ? owner.key : null;
-    const places = await document.placesOf({ session: context.actsFor, device: context.device, avatar, groupId, ...(chat ? { tree: String(chat.tree), nodeId: chat.at } : {}) });
-    return { document, places, avatar, groupId, line: chat ? { tree: chat.tree, at: chat.at } : null };
-}
-
-/**
- * The backgrounds' settings of an account whose settings aren't open as a document, as it saved them.
- * @param {import('@st/server-ui').User} user
- * @returns {Record<string, unknown>}
- */
-function storedBackground(user) {
-    const background = readAllSettings(directoriesOf(user))?.background;
-    return background && typeof background === 'object' ? { ...background } : {};
-}
+const EVERY_LEVEL = { from: 'default', to: 'character' };
 
 export const SETTINGS_VIEWS = ['settings', 'presets'];
 
@@ -817,7 +773,7 @@ const worldbuildingPorts = {
     },
 };
 
-const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW] });
+const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW] });
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({

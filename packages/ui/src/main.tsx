@@ -88,7 +88,7 @@ import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
 import { TabProvider, UiProvider } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
-import type { BackgroundsTab } from '@st/backgrounds/page';
+import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
 import {
     CcContext,
     CcOptions,
@@ -188,7 +188,6 @@ export type StartOptions = {
     };
     worldbuilding: WorldbuildingOldPage;
     containers: {
-        backgrounds: HTMLElement;
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
         settingsLevels: HTMLElement;
@@ -402,13 +401,21 @@ export function start(options: StartOptions) {
     for (const host of options.presets.hosts)
         mount(host.element, () => <Presets family={host.family as PresetFamily} id={host.id} old={presets} />);
 
-    const [tab, setTab] = createSignal<BackgroundsTab>('system');
     const backgroundsOptions = { quietPrompt: options.quietPrompt };
-    const { backgrounds, backgroundLayer, backgroundAnimation } = options.containers;
-    mount(backgrounds, () => (
-        <Backgrounds options={backgroundsOptions} container={backgrounds} tab={tab()} onTab={(next) => setTab(next)} />
-    ));
-    mount(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} />);
+    const { backgroundLayer, backgroundAnimation } = options.containers;
+    pages[BACKGROUNDS_PAGE.id] = {
+        label: options.t('Backgrounds'),
+        icon: 'fa-panorama',
+        body: () => <Backgrounds options={backgroundsOptions} levels={<LevelSlider />} />,
+    };
+    // The window's background is the one its active tab shows. The chat tab's client is the old page's, which follows
+    // the chat tab's session.
+    const activeClient = () => {
+        const active = tabs.active();
+        if (!active) return pageWindow.home;
+        return active.kind === 'chat' ? client : pageWindow.client(active.session);
+    };
+    mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, homeTab);
     mount(backgroundAnimation, () => <AnimationOption />);
 
     const { settingsLevels, ccContext, ccSamplers, ccUtility, ccOptions, tgTop, tgSamplers, tgCfg, commonLengths } =
@@ -554,6 +561,11 @@ export function start(options: StartOptions) {
         oldSessionMoved: () => client.sessionMoved(options.currentChat()),
         tabs: {
             open: tabs.open,
+            // Opens the page from the active tab; why it couldn't, or null.
+            openPage: async (page: string): Promise<string | null> => {
+                const opened = await tabs.openPage(page);
+                return 'error' in opened ? opened.error : null;
+            },
             // The window's chat tab's session, once its tabs are read; null while it has none.
             chatSession: (): string | null | undefined =>
                 tabs.view() === undefined ? undefined : (tabs.chatTab()?.session ?? null),
@@ -580,7 +592,7 @@ export function start(options: StartOptions) {
             overrides: commands.overrides,
             attachActions: focusActions.attach,
         },
-        backgrounds: backgroundsCompat(client, tab),
+        backgrounds: backgroundsCompat(client),
         presets,
         characterBrowser: {
             ...characterBrowser,
