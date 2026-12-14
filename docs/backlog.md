@@ -37,8 +37,10 @@
   read are missing; there is no blob store with content hashes, pins and per-account charges.
 - Request timing built into the architecture, so every endpoint and action reports it without per-endpoint code: the
   time of each step (store reads, queue waits, engine calls, each part of an answer) and the size of the answer and of
-  its large parts, as Server-Timing. Sizes come from the one serialization the answer needs anyway, never an extra
-  pass, and the total covers the whole request. Commit 5d07efc1c (reverted) did this by hand for two chat endpoints.
+  its large parts. Sizes come from the one serialization the answer needs anyway, never an extra pass, and the total
+  covers the whole request. It is always measured but sent (as Server-Timing) only when the request asks for it, since
+  a few hundred bytes is a large share of a typical answer. Commit 5d07efc1c (reverted) did this by hand for two chat
+  endpoints.
 - Fold in the SillyTavern-CharacterLibrary extension, without its custom protocol: first an
   inventory of everything it does, from its code, as input to the architecture, then built from its libraries.
 
