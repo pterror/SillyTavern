@@ -120,7 +120,7 @@ test("folds a group's other places and pages them when expanded", async () => {
     expect('rejected' in (await act('recentHistory.moreLeaves', { id: 'group:1' }))).toBe(true);
 });
 
-test('fetches nothing without an open chat and hides a closed history', async () => {
+test('fetches nothing of this chat without an open chat', async () => {
     const { act, last } = stand(4);
     await act('recentHistory.open', { of: 'chat' }, false);
     expect(await last(false)).toEqual({
@@ -131,9 +131,21 @@ test('fetches nothing without an open chat and hides a closed history', async ()
         more: false,
         chatOpen: false,
     });
-    await act('recentHistory.close', {});
-    expect(await last()).toEqual({ of: null, pinned: [], entries: [], leaves: {}, more: false, chatOpen: true });
-    expect('rejected' in (await act('recentHistory.more', {}))).toBe(true);
+});
+
+test("shows the chat's history until another is chosen, or every chat's without a chat", async () => {
+    const { act, last, historyQueries } = stand(PAGE + 1);
+    expect((await last(false)).of).toBe('all');
+    const ofChat = await last();
+    expect([ofChat.of, ofChat.entries.length, ofChat.more]).toEqual(['chat', PAGE, true]);
+    await act('recentHistory.more', {});
+    expect((await last()).entries).toHaveLength(PAGE + 1);
+    await act('recentHistory.open', { of: 'chat' });
+    expect((await last()).entries).toHaveLength(PAGE);
+    await act('recentHistory.open', { of: 'all' });
+    historyQueries.length = 0;
+    expect((await last()).of).toBe('all');
+    expect(historyQueries).toEqual([{ of: 'all', before: null }]);
 });
 
 const rejection = (result: ActionResult) => ('rejected' in result ? result.rejected : null);

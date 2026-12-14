@@ -1971,8 +1971,9 @@ input[type="range"].macro-colors-hue {
     display: block;
 }
 
-.helpLayer .editorLayerBody {
+.page-tab[data-page="help"] {
     overflow: hidden;
+    padding: 10px;
 }
 
 .helpPanel {
@@ -3722,6 +3723,10 @@ grammarly-extension {
     flex-direction: column;
     overflow-y: hidden;
     overflow-x: hidden;
+}
+
+.usage-stats {
+    padding: 10px;
 }
 
 .rm_stat_block {

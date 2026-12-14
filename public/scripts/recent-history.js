@@ -1,6 +1,5 @@
 import { openChatOwner, reloadCurrentChat, showTabChat } from '../script.js';
 import { t } from './i18n.js';
-import { fixToastrForDialogs } from './popup.js';
 import { timestampToMoment } from './utils.js';
 
 /** @param {{ avatar: string } | { group: string }} owner */
@@ -16,5 +15,4 @@ export const recentHistoryOldPage = {
     },
     date: value => timestampToMoment(value).format('lll'),
     failed: message => toastr.warning(message),
-    dialogsChanged: fixToastrForDialogs,
 };

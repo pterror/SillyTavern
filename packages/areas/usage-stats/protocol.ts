@@ -18,8 +18,8 @@ export type Counts = {
     swipes: number;
 };
 
-// `all`: every chat of the user's. `oldStatsFile`: the stats file kept from before the stats were counted from
-// the stored messages, by its name in the user's folder.
+// `of` null: the tab's session names no stats to show. `all`: every chat of the user's. `oldStatsFile`: the stats file
+// kept from before the stats were counted from the stored messages, by its name in the user's folder.
 export type StatsView =
     | { of: null }
     | { of: 'all'; counts: Counts; oldStatsFile: string | null }
@@ -32,7 +32,6 @@ const of = v.variant('of', [
 
 export const actions = {
     'usageStats.open': of,
-    'usageStats.close': v.object({}),
 } satisfies ActionSchemas;
 
 export type StatsOf = v.InferOutput<typeof of>;

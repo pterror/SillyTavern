@@ -93,7 +93,6 @@ try {
         const rexNow = () => shown?.view(VIEW).entries.find((/** @type {any} */ e) => e.split === null && e.chat.owner.avatar === 'rex.png').message.text;
         await go('r4');
         while (rexNow() !== 'r4') await shown?.pushed();
-        assert.equal((await act('recentHistory.close', {})).of, null);
     }
 
     const before = await store.chats.recentHistory({ tree: null, limit: 100 });

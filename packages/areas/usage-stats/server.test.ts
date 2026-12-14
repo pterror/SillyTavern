@@ -77,15 +77,13 @@ test("reads only a character's stats by its avatar", async () => {
     expect(statsQueries).toEqual(['rex.png']);
 });
 
-test('keeps visible stats per tab and clears them on close', async () => {
+test('keeps the stats each tab shows until the tab is gone', async () => {
     const { area, act, read } = stand();
     expect(await read()).toEqual({ of: null });
-    await act('usageStats.open', { of: 'all' }, 'a');
+    expect(await act('usageStats.open', { of: 'all' }, 'a')).toEqual({ changed: [VIEW], opensViews: [VIEW] });
     await act('usageStats.open', { of: 'character', avatar: 'cara.png' }, 'b');
     expect((await read('a')).of).toBe('all');
     expect((await read('b')).of).toBe('character');
-    expect(await act('usageStats.close', {}, 'a')).toEqual({ changed: [VIEW] });
-    expect(await read('a')).toEqual({ of: null });
     area.sessionClosed('b');
     expect(await read('b')).toEqual({ of: null });
 });

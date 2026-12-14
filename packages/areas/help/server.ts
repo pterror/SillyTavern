@@ -17,34 +17,22 @@ export function topicNamed(name: string): Topic {
 }
 
 export function helpArea() {
-    /** By session, until its tab is gone. */
-    const open = new Map<string, { topic: Topic }>();
-
-    const show = (session: string, topic: Topic) => void open.set(session, { topic });
-
-    const notOpen = { rejected: 'Help is not open.', changed: [PANEL_VIEW] };
+    /** By session, until its tab is gone; a tab with none shows the overview. */
+    const topics = new Map<string, Topic>();
 
     return defineArea({
         schemas: actions,
         views: {
-            [PANEL_VIEW]: async (context): Promise<PanelView> => {
-                const panel = open.get(context.session);
-                return panel ? { open: true, ...panel } : { open: false };
-            },
+            [PANEL_VIEW]: async (context): Promise<PanelView> => ({ topic: topics.get(context.session) ?? 'overview' }),
         },
-        sessionClosed: (session) => void open.delete(session),
+        sessionClosed: (session) => void topics.delete(session),
         actions: {
             'help.open': async (context, { name }) => {
-                show(context.session, topicNamed(name));
-                return { changed: [], opensViews: [PANEL_VIEW] };
+                topics.set(context.session, topicNamed(name));
+                return { changed: [PANEL_VIEW], opensViews: [PANEL_VIEW] };
             },
             'help.setTopic': async (context, { topic }) => {
-                if (!open.has(context.session)) return notOpen;
-                show(context.session, topic);
-                return { changed: [PANEL_VIEW] };
-            },
-            'help.close': async (context) => {
-                open.delete(context.session);
+                topics.set(context.session, topic);
                 return { changed: [PANEL_VIEW] };
             },
         },

@@ -1,46 +1,20 @@
 import { elementSetup } from '@st/page/element';
-import { Portal } from '@solidjs/web';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { displayedBindings } from '@st/page/commands';
 import type { Command } from '@st/page/commands';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { PANEL_VIEW, TOPICS } from '../protocol.ts';
 import type { PanelView, Topic } from '../protocol.ts';
 import { Formatting, Overview, TITLES, said, overviewLines, formattingLines, matchingLines } from './content.tsx';
 import type { T } from './content.tsx';
 
-export type OldPage = {
-    /** Attaches the already rendered layer to the old page's drawer stack. */
-    layer(content: HTMLElement): { raise(): void; close(): void };
-};
-
-type Open = Extract<PanelView, { open: true }>;
-
-type Handlers = { old: OldPage; onRaise: (raise: (() => void) | null) => void; onClose: () => void };
-
-/** `shown`: from the answer that opened help until the user closes it, whatever the server answers to the close. */
-export function Help(props: Handlers & { visible: boolean }) {
-    return (
-        <Show when={props.visible}>
-            <Reader old={props.old} onRaise={props.onRaise} onClose={props.onClose} />
-        </Show>
-    );
-}
-
-function Reader(props: Handlers) {
-    const { client } = useUi();
+// The help, drawn in its page tab: the topic shown is its tab's session's.
+export function Help() {
+    const { client } = useTab();
     const panel = client.view<PanelView>(PANEL_VIEW);
-    const open = () => {
-        const view = panel();
-        return view?.open === true ? view : null;
-    };
-    return (
-        <Show when={open() !== null}>
-            <Panel view={() => open() as Open} old={props.old} onRaise={props.onRaise} onClose={props.onClose} />
-        </Show>
-    );
+    return <Show when={panel()}>{(view) => <Panel view={view} />}</Show>;
 }
 
 type HotkeyGroup = { category: string; hotkeys: { label: string; bindings: readonly (readonly string[])[] }[] };
@@ -117,8 +91,9 @@ type Listed = { topic: Topic; count?: number };
 
 const EVERY_TOPIC: Listed[] = TOPICS.map((topic) => ({ topic }));
 
-function Panel(props: Handlers & { view: Accessor<Open> }) {
-    const { client, commands, focusActions, t } = useUi();
+function Panel(props: { view: Accessor<PanelView> }) {
+    const { commands, focusActions, t } = useUi();
+    const { client, active } = useTab();
     const [navOpen, setNavOpen] = createSignal(false);
     // The page's own: a search filters what the panel holds, asking the server nothing.
     const [typed, setTyped] = createSignal('');
@@ -180,7 +155,21 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
         </li>
     );
 
-    const panel = (
+    onCleanup(
+        commands.register([
+            {
+                id: 'help.search',
+                label: t('Search help'),
+                category: t('Help'),
+                keys: ['ctrl+f'],
+                typing: true,
+                when: active,
+                run: () => searchField?.focus(),
+            },
+        ]),
+    );
+
+    return (
         <div class={['helpPanel', { helpNavOpen: navOpen() }]}>
             <div class="helpHeader">
                 <div
@@ -231,50 +220,6 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
                 </div>
             </div>
         </div>
-    ) as HTMLElement;
-
-    return (
-        <Portal mount={document.getElementById('movingDivs') ?? document.body}>
-            <div
-                class="editorLayer helpLayer"
-                ref={elementSetup<HTMLElement>((element) => {
-                    const layer = props.old.layer(element);
-                    const stop = focusActions.attach(element, { cancel: props.onClose });
-                    const stopSearch = commands.register(
-                        [
-                            {
-                                id: 'help.search',
-                                label: t('Search help'),
-                                category: t('Help'),
-                                keys: ['ctrl+f'],
-                                typing: true,
-                                when: () => element.isConnected,
-                                run: () => searchField?.focus(),
-                            },
-                        ],
-                        { everywhere: true },
-                    );
-                    props.onRaise(() => layer.raise());
-                    return () => {
-                        stop();
-                        stopSearch();
-                        props.onRaise(null);
-                        layer.close();
-                    };
-                })}
-            >
-                <div class="editorLayerBar">
-                    <button
-                        type="button"
-                        class="editorLayerClose menu_button fa-solid fa-xmark"
-                        title={t('Close help')}
-                        aria-label={t('Close help')}
-                        onClick={props.onClose}
-                    />
-                </div>
-                <div class="editorLayerBody">{panel}</div>
-            </div>
-        </Portal>
     );
 }
 

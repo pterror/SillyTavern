@@ -1,14 +1,15 @@
-dialog.recent-history {
-    width: var(--sheldWidth);
-    max-width: calc(100dvw - 32px);
+/* The list scrolls within the tab, so that reading further can watch its end. */
+.page-tab[data-page="recentHistory"] {
+    overflow: hidden;
 }
 
-dialog.recent-history .popup-body {
+.recent-history {
     display: flex;
     flex-direction: column;
+    flex: 1;
     gap: 6px;
-    max-height: calc(90dvh - 2em);
-    text-align: left;
+    min-height: 0;
+    padding: 10px;
 }
 
 .recent-history-header {

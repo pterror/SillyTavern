@@ -92,8 +92,6 @@ async function run() {
                 { name: 'User', is_user: true, mes: 'One more thing', send_date: T0 + 8000, extra: {} },
             ]);
             while (window.view(VIEW).counts.userMessages !== 3) await window.pushed();
-            await window.act('usageStats.close', {});
-            assert.deepEqual(window.view(VIEW), { of: null });
         }
 
         {

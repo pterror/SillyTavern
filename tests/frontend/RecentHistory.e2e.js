@@ -34,8 +34,14 @@ async function chatWithALineLeft(page) {
     await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
 }
 
-const dialog = page => page.locator('dialog.recent-history');
-const rows = page => dialog(page).locator('.recent-history-entry');
+/** @param {import('@playwright/test').Page} page */
+const tabs = page => page.locator('#tab_strip [role=tab]');
+/** @param {import('@playwright/test').Page} page */
+const historyTabs = page => tabs(page).filter({ hasText: 'Recent history' });
+/** @param {import('@playwright/test').Page} page */
+const history = page => page.locator('.page-tab[data-page="recentHistory"]:not([hidden])');
+/** @param {import('@playwright/test').Page} page */
+const rows = page => history(page).locator('.recent-history-entry');
 
 test.describe('recent history', () => {
     test('opens from the options menu and palette and jumps to an entry', async ({ page }) => {
@@ -43,15 +49,15 @@ test.describe('recent history', () => {
 
         await page.locator('#options_button').click();
         await page.locator('#option_recent_history').click();
-        await expect(dialog(page)).toBeVisible();
-        await expect(dialog(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
+        await expect(history(page)).toBeVisible();
+        await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
         await expect(rows(page)).toHaveCount(2);
         await expect(rows(page).nth(0)).toContainText('other one');
         await expect(rows(page).nth(0)).toContainText('Now');
         await expect(rows(page).nth(1)).toContainText('reply two');
-        await dialog(page).locator('.popup-button-close').click();
-        await expect(dialog(page)).toHaveCount(0);
 
+        await tabs(page).filter({ hasText: /^Seraphina$/ }).click();
+        await expect(history(page)).toHaveCount(0);
         await chatBox(page).click();
         await page.keyboard.press(`${MOD}+k`);
         const palette = page.locator('.commandPalette');
@@ -59,14 +65,34 @@ test.describe('recent history', () => {
         await page.keyboard.type('recent history');
         await expect(palette.locator('[role=option]').first()).toContainText('Recent history');
         await page.keyboard.press('Enter');
-        await expect(dialog(page)).toBeVisible();
+        await expect(history(page)).toBeVisible();
+        await expect(historyTabs(page)).toHaveCount(1);
 
-        await dialog(page).getByRole('tab', { name: 'All chats' }).click();
-        await expect(dialog(page).locator('[role=tab][aria-selected=true]')).toHaveText('All chats');
+        await history(page).getByRole('tab', { name: 'All chats' }).click();
+        await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('All chats');
         await expect(rows(page).first()).toContainText('other one');
 
         await rows(page).filter({ hasText: 'reply two' }).locator('.select_chat_block_wrapper').click();
-        await expect(dialog(page)).toHaveCount(0);
+        await expect(history(page)).toHaveCount(0);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('reply two');
+    });
+
+    test('opened from a chat tab is bound to it, and from Home to none', async ({ page }) => {
+        await chatWithALineLeft(page);
+        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await expect(historyTabs(page)).toHaveText('Recent history · Seraphina');
+        await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
+
+        await tabs(page).first().click();
+        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await expect(historyTabs(page)).toHaveCount(2);
+        const unbound = historyTabs(page).filter({ hasText: /^Recent history$/ });
+        await expect(unbound).toHaveAttribute('aria-selected', 'true');
+        await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('All chats');
+
+        await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('.tab-strip-close').click();
+        await expect(historyTabs(page)).toHaveCount(1);
+        await expect(historyTabs(page)).toHaveText('Recent history');
     });
 });

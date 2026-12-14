@@ -10,7 +10,7 @@ export const VIEW = 'recentHistory.list';
 // The characters or groups whose name matches what the "new chat with…" picker is asked.
 export const FOUND_VIEW = 'recentHistory.found';
 
-// `chat`: the tips of the character's or group's tree the tab shows; `all`: every tree's, merged by time.
+// `chat`: the tips of the tree the tab it acts for is in; `all`: every tree's, merged by time.
 export const OF = ['chat', 'all'] as const;
 export type Of = (typeof OF)[number];
 
@@ -44,10 +44,11 @@ export type Leaves = { messages: Message[]; more: boolean };
 // A pinned message, shown above every entry; `label` as an entry's.
 export type Pinned = { chat: Chat; message: Message; label: string | null };
 
-// `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries leave them out. `leaves`:
-// by entry id, the places of each group expanded.
+// `of`: the tab's choice; until it makes one, `chat` when the tab it acts for shows a chat, else `all`. `pinned`: with
+// `all`, the account's pinned messages, the latest pinned first; the entries leave them out. `leaves`: by entry id, the
+// places of each group expanded. `chatOpen`: whether the tab it acts for shows a chat.
 export type ListView = {
-    of: Of | null;
+    of: Of;
     pinned: Pinned[];
     entries: Entry[];
     leaves: Record<string, Leaves>;
@@ -69,7 +70,6 @@ export const actions = {
     'recentHistory.more': v.object({}),
     'recentHistory.expand': v.object({ id: entryId, open: v.boolean() }),
     'recentHistory.moreLeaves': v.object({ id: entryId }),
-    'recentHistory.close': v.object({}),
     'recentHistory.pin': v.object({ ...place, pinned: v.boolean() }),
     // Names the line ending at the message: renames the bookmark there, or bookmarks it.
     'recentHistory.rename': v.object({ ...place, name: v.pipe(v.string(), v.trim(), v.minLength(1)) }),

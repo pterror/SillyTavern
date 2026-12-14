@@ -47,46 +47,34 @@ test('maps every topic name to its topic, else the overview', () => {
     for (const [name, topic] of Object.entries(cases)) expect(topicNamed(name), name).toBe(topic);
 });
 
-test('opens help only in the tab that opened it', async () => {
+test("shows the named topic in the help's tab alone", async () => {
     const { run, read } = stand();
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
+    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'overview' });
     const opened = await run('help.open', tab('a'), { name: 'hotkey' });
-    expect(opened).toEqual({ changed: [], opensViews: [PANEL_VIEW] });
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: true, topic: 'hotkeys' });
-    expect(await read(PANEL_VIEW, tab('b'))).toEqual({ open: false });
+    expect(opened).toEqual({ changed: [PANEL_VIEW], opensViews: [PANEL_VIEW] });
+    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'hotkeys' });
+    expect(await read(PANEL_VIEW, tab('b'))).toEqual({ topic: 'overview' });
 });
 
-test('shows the requested topic on show or reopen', async () => {
+test('shows the topic picked or named again', async () => {
     const { run, read } = stand();
     await run('help.open', tab('a'), { name: 'format' });
     expect(await run('help.setTopic', tab('a'), { topic: 'hotkeys' })).toEqual({ changed: [PANEL_VIEW] });
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: true, topic: 'hotkeys' });
+    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'hotkeys' });
     await run('help.open', tab('a'), { name: '' });
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: true, topic: 'overview' });
+    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'overview' });
 });
 
-test('ignores topics while closed', async () => {
-    const { run, read } = stand();
-    expect(await run('help.setTopic', tab('a'), { topic: 'hotkeys' })).toEqual({
-        rejected: 'Help is not open.',
-        changed: [PANEL_VIEW],
-    });
-    await run('help.open', tab('a'), { name: 'hotkeys' });
-    expect(await run('help.close', tab('a'), {})).toEqual({ changed: [PANEL_VIEW] });
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
-});
-
-test("keeps each tab's panel until it closes or the tab goes away", async () => {
+test("keeps each tab's topic until the tab goes away", async () => {
     const { run, read } = stand();
     const sessions = Array.from({ length: 100 }, (_, i) => `t${i}`);
     for (const session of sessions) await run('help.open', tab(session), { name: 'hotkeys' });
-    for (const session of sessions)
-        expect(await read(PANEL_VIEW, tab(session))).toEqual({ open: true, topic: 'hotkeys' });
+    for (const session of sessions) expect(await read(PANEL_VIEW, tab(session))).toEqual({ topic: 'hotkeys' });
 });
 
-test('drops the panel of a closed tab', async () => {
+test('drops the topic of a closed tab', async () => {
     const { area, run, read } = stand();
     await run('help.open', tab('a'), { name: 'hotkeys' });
     area.sessionClosed('a');
-    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
+    expect(await read(PANEL_VIEW, tab('a'))).toEqual({ topic: 'overview' });
 });

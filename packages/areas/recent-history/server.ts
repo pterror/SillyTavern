@@ -55,15 +55,29 @@ const previewed = <T extends { message: Message }>(each: T): T => ({
     message: { ...each.message, text: previewOf(each.message.text) },
 });
 
-type OpenHistory = {
-    of: Of;
+// `of` null: the tab has chosen none (`ListView`).
+type History = {
+    of: Of | null;
     pages: number;
     // By entry id, the pages of its places read.
     expanded: Map<string, number>;
 };
 
+const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: new Map() });
+
+const ofIn = (history: History, context: ViewContext): Of => history.of ?? (context.chat !== null ? 'chat' : 'all');
+
 export function recentHistoryArea(ports: Ports) {
-    const openHistories = new Map<string, OpenHistory>();
+    // By session, until its tab is gone.
+    const histories = new Map<string, History>();
+    const historyOf = ({ session }: ViewContext): History => {
+        let history = histories.get(session);
+        if (!history) {
+            history = fresh(null);
+            histories.set(session, history);
+        }
+        return history;
+    };
     const finding = new Map<string, { kind: Kind; query: string }>();
 
     // An entry and a pin are entities: the window holds each once, and a change sends only what changed.
@@ -82,10 +96,9 @@ export function recentHistoryArea(ports: Ports) {
     };
 
     const readList = async (context: ViewContext): Promise<ListView> => {
-        const openHistory = openHistories.get(context.session);
+        const history = histories.get(context.session) ?? fresh(null);
         const chatOpen = context.chat !== null;
-        if (!openHistory) return { of: null, pinned: [], entries: [], leaves: {}, more: false, chatOpen };
-        const { of } = openHistory;
+        const of = ofIn(history, context);
         const pinned = (of === 'all' ? await ports.pinned(context) : []).map((each) =>
             entity(`recentHistory.pinned:${each.message.nodeId}`, previewed(each)),
         );
@@ -93,7 +106,7 @@ export function recentHistoryArea(ports: Ports) {
         const entries: Entry[] = [];
         const leaves: Record<string, Leaves> = {};
         let before: string | null = null;
-        for (let page = 0; page < openHistory.pages; page++) {
+        for (let page = 0; page < history.pages; page++) {
             const entryPage = await ports.entries(context, of, before, PAGE);
             if (entryPage === null) break;
             for (const listed of entryPage.entries) {
@@ -102,7 +115,7 @@ export function recentHistoryArea(ports: Ports) {
                 entries.push(
                     entity(`recentHistory.entry:${listed.id}`, previewed({ ...rest, others: Math.max(0, count - 1) })),
                 );
-                const pages = group === null ? undefined : openHistory.expanded.get(listed.id);
+                const pages = group === null ? undefined : history.expanded.get(listed.id);
                 if (pages !== undefined) leaves[listed.id] = await leavesOf(context, listed, pages);
             }
             before = entryPage.next;
@@ -125,42 +138,33 @@ export function recentHistoryArea(ports: Ports) {
         schemas: actions,
         views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
         sessionClosed: (session) => {
-            openHistories.delete(session);
+            histories.delete(session);
             finding.delete(session);
         },
         actions: {
-            'recentHistory.open': async ({ session }, { of }) => {
-                const before = openHistories.get(session);
-                openHistories.set(session, {
-                    of,
-                    pages: 1,
-                    expanded: before?.of === of ? before.expanded : new Map(),
-                });
+            'recentHistory.open': async (context, { of }) => {
+                const before = histories.get(context.session);
+                histories.set(
+                    context.session,
+                    before && ofIn(before, context) === of ? { ...before, of, pages: 1 } : fresh(of),
+                );
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
-            'recentHistory.more': async ({ session }) => {
-                const openHistory = openHistories.get(session);
-                if (!openHistory) return { rejected: 'Recent history is not open.', changed: [VIEW] };
-                openHistory.pages++;
+            'recentHistory.more': async (context) => {
+                historyOf(context).pages++;
                 return { changed: [VIEW] };
             },
-            'recentHistory.expand': async ({ session }, { id, open }) => {
-                const openHistory = openHistories.get(session);
-                if (!openHistory) return { rejected: 'Recent history is not open.', changed: [VIEW] };
-                if (open) openHistory.expanded.set(id, openHistory.expanded.get(id) ?? 1);
-                else openHistory.expanded.delete(id);
+            'recentHistory.expand': async (context, { id, open }) => {
+                const { expanded } = historyOf(context);
+                if (open) expanded.set(id, expanded.get(id) ?? 1);
+                else expanded.delete(id);
                 return { changed: [VIEW] };
             },
-            'recentHistory.moreLeaves': async ({ session }, { id }) => {
-                const openHistory = openHistories.get(session);
-                const pages = openHistory?.expanded.get(id);
-                if (!openHistory || pages === undefined)
-                    return { rejected: 'That group is not expanded.', changed: [VIEW] };
-                openHistory.expanded.set(id, pages + 1);
-                return { changed: [VIEW] };
-            },
-            'recentHistory.close': async ({ session }) => {
-                openHistories.delete(session);
+            'recentHistory.moreLeaves': async (context, { id }) => {
+                const { expanded } = historyOf(context);
+                const pages = expanded.get(id);
+                if (pages === undefined) return { rejected: 'That group is not expanded.', changed: [VIEW] };
+                expanded.set(id, pages + 1);
                 return { changed: [VIEW] };
             },
             'recentHistory.pin': async (context, { chat, nodeId, pinned }) => {

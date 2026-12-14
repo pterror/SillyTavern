@@ -11,9 +11,6 @@ export type OldPage = {
     lineDeleted(chat: Chat): void;
     date(value: string | number): string;
     failed(message: string): void;
-    // Called whenever the dialog opens, starts closing or has closed, so the old page can keep its toasts above the
-    // topmost open dialog.
-    dialogsChanged(): void;
 };
 
 // The pinned messages, then the entries, read further as the list is scrolled to its end. `actions`: what a row

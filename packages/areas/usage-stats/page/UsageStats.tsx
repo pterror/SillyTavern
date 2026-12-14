@@ -1,141 +1,56 @@
-import { Show, createEffect, createSignal } from 'solid-js';
+import { Show } from 'solid-js';
 import moment from 'moment';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { VIEW } from '../protocol.ts';
-import type { Counts, StatsOf, StatsView } from '../protocol.ts';
+import type { Counts, Stats, StatsOf, StatsView } from '../protocol.ts';
 
 export type OldPage = {
     // The avatar of the character the character panel shows.
     currentCharacter(): string | null;
     failed(message: string): void;
-    // Called whenever the stats dialog opens, starts closing or has closed, so the old page can keep its toasts above
-    // the topmost open dialog.
-    dialogsChanged(): void;
 };
 
 export type Buttons = { all: HTMLElement; character: HTMLElement };
 
-export function UsageStats(props: { buttons: Buttons; old: OldPage }) {
-    const { client, t } = useUi();
-    const [opened, setOpened] = createSignal(false);
-
-    const show = async (of: StatsOf) => {
-        const statsPanel = await client.send('usageStats.open', of);
-        if (!statsPanel.ok) {
-            props.old.failed(t('Couldn’t load stats. Reload the page.'));
-            return;
-        }
-        setOpened(true);
+// The old page's buttons show the user's stats and those of the character its panel shows. `show`: shows them in the
+// page's tab; why it couldn't, or null. Answers how to stop listening.
+export function listenToButtons(
+    buttons: Buttons,
+    old: OldPage,
+    show: (of: StatsOf) => Promise<string | null>,
+    t: (text: string) => string,
+): () => void {
+    const shown = (of: StatsOf) =>
+        void show(of).then((rejected) => {
+            if (rejected !== null) old.failed(t('Couldn’t load stats. Reload the page.'));
+        });
+    const showAll = () => {
+        shown({ of: 'all' });
     };
-    const showAll = () => void show({ of: 'all' });
     const showCharacter = () => {
-        const avatar = props.old.currentCharacter();
-        if (avatar !== null) void show({ of: 'character', avatar });
+        const avatar = old.currentCharacter();
+        if (avatar !== null) shown({ of: 'character', avatar });
     };
-    const listen = (button: HTMLElement, click: () => void) => {
-        button.addEventListener('click', click);
-        return () => {
-            button.removeEventListener('click', click);
-        };
+    buttons.all.addEventListener('click', showAll);
+    buttons.character.addEventListener('click', showCharacter);
+    return () => {
+        buttons.all.removeEventListener('click', showAll);
+        buttons.character.removeEventListener('click', showCharacter);
     };
-    createEffect(
-        () => props.buttons.all,
-        (button) => listen(button, showAll),
-    );
-    createEffect(
-        () => props.buttons.character,
-        (button) => listen(button, showCharacter),
-    );
-
-    return (
-        <Show when={opened()}>
-            <Panel old={props.old} onClosed={() => setOpened(false)} />
-        </Show>
-    );
 }
 
-// Mounted only after the first show's answer opened the view, so reading it sends no view.open. Closed by the user,
-// it closes at once and tells the server afterwards: what the server answers can't keep it open.
-function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => void }) {
-    const { client, t } = useUi();
+// The stats, drawn in their page tab: those its session names.
+export function UsageStats() {
+    const { client } = useTab();
     const view = client.view<StatsView>(VIEW);
-    const [renderedStats, setRenderedStats] = createSignal<Exclude<StatsView, { of: null }> | null>(null);
-    let dialog: HTMLDialogElement | undefined;
-    let closing = false;
-
-    const animated = (attribute: 'opening' | 'closing', then: () => void) => {
-        const element = dialog;
-        if (!element) return;
-        element.setAttribute(attribute, '');
-        const done = () => {
-            element.removeAttribute(attribute);
-            then();
-        };
-        if (typeof element.getAnimations !== 'function' || element.getAnimations().length === 0) done();
-        else element.addEventListener('animationend', done, { once: true });
+    const shown = (): Stats | null => {
+        const current = view();
+        return current === undefined || current.of === null ? null : current;
     };
-
-    // Whether it started closing the dialog.
-    const hide = (): boolean => {
-        if (closing || dialog?.open !== true) return false;
-        closing = true;
-        animated('closing', () => {
-            dialog?.close();
-            props.old.dialogsChanged();
-            props.onClosed();
-        });
-        props.old.dialogsChanged();
-        return true;
-    };
-
-    createEffect(view, (current) => {
-        if (current === undefined || closing) return;
-        if (current.of === null) {
-            hide();
-            return;
-        }
-        setRenderedStats(current);
-        if (dialog && !dialog.open) {
-            dialog.showModal();
-            props.old.dialogsChanged();
-            animated('opening', () => {});
-        }
-    });
-
-    const close = () => {
-        if (hide()) void client.send('usageStats.close', {});
-    };
-
     return (
-        <dialog
-            ref={(el: HTMLDialogElement) => (dialog = el)}
-            class="popup popup--animation-fast"
-            onCancel={(event) => {
-                event.preventDefault();
-                close();
-            }}
-        >
-            <div class="popup-body">
-                <div class="popup-content">
-                    <Show when={renderedStats()}>{(report) => <Report report={report()} />}</Show>
-                </div>
-                <div class="popup-controls">
-                    <button
-                        type="button"
-                        class="popup-button-ok menu_button menu_button_default"
-                        autofocus
-                        onClick={close}
-                    >
-                        {t('OK')}
-                    </button>
-                </div>
-            </div>
-            <div
-                class="popup-button-close right_menu_button fa-solid fa-circle-xmark"
-                title={t('Close')}
-                onClick={close}
-            />
-        </dialog>
+        <section class="usage-stats">
+            <Show when={shown()}>{(report) => <Report report={report()} />}</Show>
+        </section>
     );
 }
 
@@ -166,7 +81,7 @@ function Block(props: { name: string; value: string | number }) {
     );
 }
 
-function Report(props: { report: Exclude<StatsView, { of: null }> }) {
+function Report(props: { report: Stats }) {
     const { t } = useUi();
     const counts = (): Counts => props.report.counts;
     const isAll = () => props.report.of === 'all';

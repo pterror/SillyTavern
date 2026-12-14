@@ -28,19 +28,14 @@ async function openChat(page) {
     await expect(chatBox(page)).toBeVisible();
 }
 
-const panel = page => page.locator('.helpLayer');
-test('focuses search on Ctrl+F and closes on Escape', async ({ page }) => {
-    await testSetup.awaitST({ page });
-    await awaitAppReady(page);
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await openHelp(page, 'hotkeys');
-    await page.keyboard.press('Control+f');
-    await expect(panel(page).locator('.helpSearch')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(panel(page)).toHaveCount(0);
-});
+/** @param {import('@playwright/test').Page} page */
+const tabs = page => page.locator('#tab_strip [role=tab]');
+/** @param {import('@playwright/test').Page} page */
+const helpTab = page => tabs(page).filter({ hasText: 'Help' });
+/** @param {import('@playwright/test').Page} page */
+const panel = page => page.locator('.page-tab[data-page="help"]');
 
-test.describe('Help panel', () => {
+test.describe('Help', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -48,43 +43,63 @@ test.describe('Help panel', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('swaps with the chat in front when drawers are stacked', async ({ page }) => {
+    test('opens in a tab of its own, which closes with its close button', async ({ page }) => {
+        await openHelp(page, 'hotkeys');
+        await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
+        await expect(panel(page).locator('.hotkeyList')).toBeVisible();
+        await helpTab(page).locator('.tab-strip-close').click();
+        await expect(helpTab(page)).toHaveCount(0);
+        await expect(panel(page)).toHaveCount(0);
+    });
+
+    test('focuses search on Ctrl+F only while its tab is active', async ({ page }) => {
+        await openChat(page);
+        await openHelp(page);
+        await page.keyboard.press('Control+f');
+        await expect(panel(page).locator('.helpSearch')).toBeFocused();
+
+        await tabs(page).filter({ hasText: 'Seraphina' }).click();
+        await chatBox(page).click();
+        await page.keyboard.press('Control+f');
+        await expect(panel(page).locator('.helpSearch')).not.toBeFocused();
+        await expect(panel(page)).toBeHidden();
+    });
+
+    test('keeps one tab, showing the topic last asked for', async ({ page }) => {
+        await openChat(page);
+        await openHelp(page, 'hotkeys');
+        await tabs(page).filter({ hasText: 'Seraphina' }).click();
+        await openHelp(page, 'format');
+        await expect(helpTab(page)).toHaveCount(1);
+        await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
+        await expect(panel(page).locator('.helpTopic.active')).toHaveAttribute('data-topic', 'format');
+    });
+
+    test('leaves the chat usable beside it when drawers are stacked', async ({ page }) => {
         await openChat(page);
         await setStackedDrawers(page, true);
         await openHelp(page);
-        await page.locator('#chatDrawerIcon').click();
+        await tabs(page).filter({ hasText: 'Seraphina' }).click();
         await chatBox(page).click();
         await page.keyboard.type('still usable');
         await expect(chatBox(page)).toHaveText('still usable');
-        await expect(panel(page)).toBeAttached();
+        await expect(helpTab(page)).toHaveCount(1);
     });
 
     test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {
         await page.setViewportSize({ width: 800, height: 900 });
         await openHelp(page);
-        const nav = page.locator('.helpLayer .helpNav');
-        const button = page.locator('.helpLayer .helpMenuButton');
+        const nav = panel(page).locator('.helpNav');
+        const button = panel(page).locator('.helpMenuButton');
         await expect(nav).toBeHidden();
         await expect(button).toBeVisible();
         await button.click();
         await expect(nav).toBeVisible();
-        await expect(page.locator('.helpLayer .helpSearch')).toBeVisible();
-        await page.locator('.helpLayer .helpTopic[data-topic="hotkeys"]').click();
+        await expect(panel(page).locator('.helpSearch')).toBeVisible();
+        await panel(page).locator('.helpTopic[data-topic="hotkeys"]').click();
         await expect(nav).toBeHidden();
-        await expect(page.locator('.helpLayer .hotkeyList')).toBeVisible();
+        await expect(panel(page).locator('.hotkeyList')).toBeVisible();
     });
-
-    test('closes on X and Escape', async ({ page }) => {
-        await openHelp(page);
-        await page.locator('.helpLayer .editorLayerClose').click();
-        await expect(panel(page)).toHaveCount(0);
-
-        await openHelp(page);
-        await page.locator('.helpLayer .helpSearch').focus();
-        await page.keyboard.press('Escape');
-        await expect(panel(page)).toHaveCount(0);
-    });
-
 });
 
 test.describe('Hotkeys', () => {

@@ -66,10 +66,6 @@ export function usageStatsArea(ports: Ports) {
                 openStats.set(session, { of });
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
-            'usageStats.close': async ({ session }) => {
-                openStats.delete(session);
-                return { changed: [VIEW] };
-            },
         },
     });
 

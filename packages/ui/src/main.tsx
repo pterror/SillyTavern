@@ -107,18 +107,20 @@ import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { Activations, activationsCompat } from '@st/activations/page';
 import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
-import { UsageStats } from '@st/usage-stats/page';
+import { UsageStats, listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/page';
 import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/page';
-import { Help, helpCompat } from '@st/help/page';
-import { Home, RecentHistory, recentHistoryCompat } from '@st/recent-history/page';
+import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
+import { Help } from '@st/help/page';
+import { PAGE as HELP_PAGE } from '@st/help/protocol';
+import { Home, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
+import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PageTabs, TabStrip, tabsCompat } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
-import type { OldPage as HelpOldPage } from '@st/help/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
 import { render, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
@@ -175,7 +177,6 @@ export type StartOptions = {
     swipes: OldPage;
     activations: ActivationsOldPage;
     usageStats: UsageStatsOldPage;
-    help: HelpOldPage;
     recentHistory: Omit<RecentHistoryOldPage, 'go'> & {
         // Draws the chat where the chat tab is; why it couldn't, or null.
         show(chat: ChatOwner): Promise<string | null>;
@@ -246,6 +247,14 @@ export function start(options: StartOptions) {
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
     // The pages a tab can show, by the id their area gives them; complete before the tabs are drawn, at the end.
     const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
+    // Opens the page's tab from the active one and sends its session the action that says what to show; why it
+    // couldn't, or null.
+    const showInPage = async (page: string, type: string, payload: unknown): Promise<string | null> => {
+        const opened = await tabs.openPage(page);
+        if ('error' in opened) return opened.error;
+        const shown = await opened.client.send(type, payload);
+        return shown.ok ? null : shown.error;
+    };
 
     const presets = presetsCompat(client, options.presets.old);
     const characterBrowser = createBrowser();
@@ -432,9 +441,17 @@ export function start(options: StartOptions) {
         <Activations openedPanel={openedPanel()} old={options.activations} onClose={() => activations.close()} />
     ));
 
-    const usageStatsHost = document.createElement('div');
-    document.body.append(usageStatsHost);
-    mount(usageStatsHost, () => <UsageStats buttons={options.containers.usageStats} old={options.usageStats} />);
+    pages[USAGE_STATS_PAGE.id] = {
+        label: options.t('Usage stats'),
+        icon: 'fa-ranking-star',
+        body: () => <UsageStats />,
+    };
+    listenToUsageStatsButtons(
+        options.containers.usageStats,
+        options.usageStats,
+        (of) => showInPage(USAGE_STATS_PAGE.id, 'usageStats.open', of),
+        options.t,
+    );
 
     const worldbuilding = worldbuildingCompat(client, options.worldbuilding);
     mount(options.containers.worldbuilding, () => (
@@ -457,17 +474,7 @@ export function start(options: StartOptions) {
     document.body.append(nameStyleHost);
     mount(nameStyleHost, () => <NameStyleScreen />);
 
-    const help = helpCompat(client);
-    const helpHost = document.createElement('div');
-    document.body.append(helpHost);
-    mount(helpHost, () => (
-        <Help
-            visible={help.visible()}
-            old={options.help}
-            onRaise={(raise) => help.onRaise(raise)}
-            onClose={() => help.close()}
-        />
-    ));
+    pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };
 
     const recentHistoryOld: RecentHistoryOldPage = {
         ...options.recentHistory,
@@ -477,14 +484,15 @@ export function start(options: StartOptions) {
         },
     };
 
-    const recentHistory = recentHistoryCompat(client);
-    const showRecentHistory = (of: 'chat' | 'all') => {
-        void recentHistory.open(of).then((rejected) => {
-            if (rejected !== null) options.recentHistory.failed(rejected);
-        });
+    pages[RECENT_HISTORY_PAGE.id] = {
+        label: options.t('Recent history'),
+        icon: 'fa-clock-rotate-left',
+        body: () => <RecentHistory old={recentHistoryOld} />,
     };
     const openRecentHistory = () => {
-        showRecentHistory(options.currentChat() ? 'chat' : 'all');
+        void tabs.openPage(RECENT_HISTORY_PAGE.id).then((opened) => {
+            if ('error' in opened) options.recentHistory.failed(opened.error);
+        });
     };
     commands.register([
         {
@@ -494,16 +502,6 @@ export function start(options: StartOptions) {
             run: openRecentHistory,
         },
     ]);
-    const recentHistoryHost = document.createElement('div');
-    document.body.append(recentHistoryHost);
-    mount(recentHistoryHost, () => (
-        <RecentHistory
-            openHistory={recentHistory.openHistory()}
-            old={recentHistoryOld}
-            onShow={showRecentHistory}
-            onClose={() => recentHistory.close()}
-        />
-    ));
 
     const { main, tabStrip, home, pageTabs } = options.containers;
     mountIn(tabStrip, () => <TabStrip old={options.tabs} pages={pages} />, homeTab);
@@ -944,7 +942,8 @@ export function start(options: StartOptions) {
         activations,
         worldbuilding,
         help: {
-            open: (name: string) => help.open(name),
+            // Shows the topic `name` names in the help's tab; why it couldn't, or null.
+            open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
         },
         recentHistory: { open: openRecentHistory },
         names: {

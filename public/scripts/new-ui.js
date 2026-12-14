@@ -3,8 +3,6 @@ import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { getRequestHeaders } from './request-headers.js';
 import { attachNewPage, followChatTab, sessionHeaderValue, tabSession } from './tab-session.js';
 import { translate } from './i18n.js';
-import { fixToastrForDialogs } from './popup.js';
-import { addLayer, drawerStackChanged, raiseDrawer } from './drawer-stack.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { clearOpenChat, mayLeaveChat, openChatOwner } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -52,16 +50,6 @@ function takeOldPins(started) {
     });
 }
 
-/** @type {import('/ui/entry.js').StartOptions['help']} */
-const helpOldPage = {
-    layer(content) {
-        addLayer(content, document.getElementById('movingDivs') ?? document.body);
-        const raise = () => { raiseDrawer(content); drawerStackChanged(); };
-        raise();
-        return { raise, close: () => { content.remove(); drawerStackChanged(); } };
-    },
-};
-
 /**
  * @param {{ characterBrowser: import('/ui/entry.js').StartOptions['characterBrowser'], presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
  */
@@ -96,9 +84,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         usageStats: {
             currentCharacter,
             failed: message => toastr.error(message),
-            dialogsChanged: fixToastrForDialogs,
         },
-        help: helpOldPage,
         recentHistory: recentHistoryOldPage,
         containers: {
             backgrounds: element('Backgrounds'),
