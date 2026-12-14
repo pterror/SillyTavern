@@ -83,6 +83,8 @@ test.describe('missing lorebook link', () => {
         await expect.poll(() => globeColor(page)).toBe('warning');
         await expect(page.locator('#toast-container .toast', { hasText: missingName })).toHaveCount(0);
 
+        // The Worlds tab opens in the main area, beneath the character drawer.
+        await page.locator('#rightNavDrawerIcon').click();
         await makeWorld(page, missingName);
         await closeWorlds(page);
         await expect(globe).toHaveClass(/\bworld_set\b/);
