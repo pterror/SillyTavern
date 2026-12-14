@@ -876,12 +876,12 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {string} p.user
      * @param {string} p.header The request's session header: a session, or 'none'.
-     * @returns {Promise<{ session: string | null, identifier: string, deleted?: true }>}
+     * @returns {Promise<{ session: string | null, identifier: string }>}
      */
     async resolveSession({ tree, user, header }) {
         if (header === 'none') return { session: null, identifier: defaultSessionKey(user, tree) };
         const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [header] });
-        if (state === 'deleted') return { session: null, identifier: defaultSessionKey(user, tree), deleted: true };
+        if (state === 'deleted') return { session: null, identifier: defaultSessionKey(user, tree) };
         return { session: header, identifier: header };
     }
 
@@ -3254,39 +3254,6 @@ export class ChatEngine {
         const out = [];
         for (const message of ids) out.push((await this.store.chatQuery('bookmarksAt', { message }))[0] ?? null);
         return out;
-    }
-
-    /**
-     * Rows (`listRows`) for messages of a tree, each as where tabs are, named by a bookmark at it if any.
-     * @param {bigint} tree
-     * @param {string[]} nodeIds
-     * @param {boolean} [withMetadata]
-     */
-    async messageRows(tree, nodeIds, withMetadata = false) {
-        const ids = /** @type {bigint[]} */ ((await this.messageIds(nodeIds)).filter(id => id !== null));
-        const owned = [...(await this.stored(ids)).values()].filter(m => m.owner === tree).map(m => m.id);
-        const marks = await this.bookmarkAt(owned);
-        return this.listRows(tree, owned.map((message, i) => ({ kind: /** @type {const} */ ('at'), message, split: null, leaves: 0, bookmark: marks[i], key: /** @type {[bigint, bigint, bigint]} */ ([0n, 0n, 0n]) })), withMetadata);
-    }
-
-    /**
-     * Every tree's tips (`recentHistory`) as rows (`listRows`), the latest activity first, each with its tree.
-     * @param {object} p
-     * @param {string | null} [p.before] the `next` of the page before
-     * @param {number} p.limit
-     * @param {boolean} [p.withMetadata]
-     * @returns {Promise<{ rows: ListRow[], next: string | null }>}
-     */
-    async recentRows({ before = null, limit, withMetadata = false }) {
-        const page = await this.store.chatQuery('recentHistory', { limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
-        const pageEntries = page.slice(0, limit);
-        const marks = await this.bookmarkAt(pageEntries.map((/** @type {any} */ e) => e.message));
-        const rows = [];
-        for (const [i, e] of pageEntries.entries()) {
-            const [row] = await this.listRows(e.tree, [{ kind: e.kind, message: e.message, split: e.split, leaves: e.leaves, bookmark: marks[i], key: [e.activity, 0n, e.message] }], withMetadata);
-            if (row) rows.push({ ...row, position: e.cursor.toString('base64url') });
-        }
-        return { rows, next: page.length > limit ? pageEntries[pageEntries.length - 1].cursor.toString('base64url') : null };
     }
 
     /**

@@ -285,7 +285,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.notEqual(made, newSessionKey());
         const [sessionId] = await store.chatQuery('ids', { space: 1, keys: [actor.session] });
         await store.commit([{ kind: 'positionDelete', id: sessionId }]);
-        assert.deepEqual(await chats.resolveSession({ tree: t, user: handle, header: actor.session }), { session: null, identifier: v5, deleted: true });
+        assert.deepEqual(await chats.resolveSession({ tree: t, user: handle, header: actor.session }), { session: null, identifier: v5 });
 
         await store.close();
     });
