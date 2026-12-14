@@ -255,7 +255,7 @@ const backgroundPorts = {
         },
         async write(context, range, change) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            await settingsPorts.write(context, owner, range, Object.entries(change).map(([field, value]) => [`background.${field}`, value]));
+            return settingsPorts.write(context, owner, range, Object.entries(change).map(([field, value]) => [`background.${field}`, value]));
         },
     },
     range: context => settings.tabRange(context),
@@ -303,7 +303,7 @@ const settingsPorts = {
     async write({ user }, owner, range, entries) {
         const document = settingsDocumentOf(user.directories);
         if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
-        await document.writeAll(contextOf(owner), range, entries);
+        return document.writeAll(contextOf(owner), range, entries);
     },
     async ownerOf(user, chat) {
         const store = await userStore(directoriesOf(user), user.handle);

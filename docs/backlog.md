@@ -69,8 +69,7 @@
   settings model replaces it.
 - The level slider (`packages/areas/settings/page/LevelSlider.tsx`) reads as "DefaultPreset93User9GroupCharacter":
   no spacing, no level colors. The code's levels are default, preset, user, group, character (no chat level; "User",
-  not "You"); every field but a bundled one is written at user level whatever the top handle says; only AI Response
-  Configuration has a slider; only group and character values get a stripe.
+  not "You"); only AI Response Configuration has a slider; only group and character values get a stripe.
 - Text completion context size is used only with "derive context size" on, from a backend that reports `n_ctx`, and
   is written into the preset's `max_length`. Context size is a fact of each model, read for the connected model, not a
   stored setting.

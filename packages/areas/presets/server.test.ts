@@ -30,8 +30,9 @@ function world() {
             range,
         }),
         binding: async () => bound,
-        bind: async (_user, enabled) => {
+        bind: async (_scope, enabled) => {
             bound = enabled;
+            return null;
         },
         settingsHashes: async () => ({}),
         list: async (_user, family) => structuredClone(catalogs[family]),
@@ -39,6 +40,7 @@ function world() {
             scopes.push(scope);
             catalogs[family].selected = name;
             selections.push(name);
+            return null;
         },
         current: async () => ({ temperature: 0.4 }),
         save: async (_user, family, preset) => {
@@ -63,6 +65,7 @@ function world() {
         order: async (_scope, family, names) => {
             const catalog: Catalog = catalogs[family];
             catalog.presets = names.map((name) => catalog.presets.find((preset) => preset.name === name)!);
+            return null;
         },
     };
     const area = presetsArea(ports);

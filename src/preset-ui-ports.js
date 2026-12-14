@@ -2,7 +2,6 @@ import sanitize from 'sanitize-filename';
 import { listBundles, writeBundle, renameBundle, deleteBundle } from './bundle-store.js';
 import { bundleFolder } from './bundle-files.js';
 import { settingsDocumentOf } from './settings-documents.js';
-import { routeOf } from './settings-document.js';
 import { getDefaultPresets, getDefaultPresetFile } from './endpoints/content-manager.js';
 import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../public/scripts/preset-file-keys.js';
@@ -94,19 +93,21 @@ function presetWrites(settings, family, name, preset) {
 }
 
 /**
- * The writes of a selection as they land in `range`. Choosing or reloading a preset discards the overrides of its
- * values at the level it is chosen at: at the user level its values are written over them, at a character or group
- * level they are removed there. A value that would go to a preset's own file is not written, as it is the file's.
+ * The writes of a selection as they land in `range`. Choosing or reloading a preset discards the overrides of the
+ * values a bundle holds at the level it is chosen at: at the user level its values are written over them, at a
+ * character or group level they are removed there. A value that would go to a preset's own file is not written, as it
+ * is the file's. The other values it sets are written at the level like any setting.
+ * @param {import('./settings-documents.js').OpenSettingsDocument} document
  * @param {{ avatar: string | null, groupId: string | null }} context
  * @param {{ from: string, to: string }} range
  * @param {[string, unknown][]} writes
  * @returns {[string, unknown][]}
  */
-function landed(context, range, writes) {
+function landed(document, context, range, writes) {
     return writes.flatMap(([path, value]) => {
-        const route = routeOf(context, range, path);
+        const route = document.route(context, range, path);
         if (route.to === 'preset') return [];
-        if (route.to === 'level' && route.unit.kind !== 'selection') return [[path, undefined]];
+        if (route.to === 'level' && route.unit.kind === 'field' && route.group !== null) return [[path, undefined]];
         return [[path, value]];
     });
 }
@@ -123,12 +124,6 @@ const contextOf = ({ owner }) => ({
  */
 const settingsIn = async scope => documentOf(scope.user).view(await settingsContextOf(/** @type {any} */ (scope.user.directories), { ...contextOf(scope), tab: scope }), scope.range).settings;
 
-/**
- * The settings as they resolve for the scope's tab, over every level.
- * @param {import('@st/presets/server').Scope} scope
- */
-const resolvedIn = async scope => documentOf(scope.user).settingsFor(await settingsContextOf(/** @type {any} */ (scope.user.directories), { ...contextOf(scope), tab: scope }));
-
 /** @param {import('@st/server-ui').User} user */
 function documentOf(user) {
     const document = settingsDocumentOf(user.directories);
@@ -139,10 +134,10 @@ function documentOf(user) {
 /** @type {Omit<import('@st/presets/server').Ports, 'scopeOf'>} */
 export const presetPorts = {
     async binding(scope) {
-        return Boolean((await resolvedIn(scope)).oai_settings?.bind_preset_to_connection);
+        return Boolean((await settingsIn(scope)).oai_settings?.bind_preset_to_connection);
     },
-    async bind(user, enabled) {
-        await documentOf(user).writeAt({}, { from: 'default', to: 'user' }, 'oai_settings.bind_preset_to_connection', enabled);
+    bind(scope, enabled) {
+        return documentOf(scope.user).writeAt(contextOf(scope), scope.range, 'oai_settings.bind_preset_to_connection', enabled);
     },
     // The key hashes of the settings the page holds (`/api/settings/get`), which are the user's.
     async settingsHashes(scope) {
@@ -189,7 +184,8 @@ export const presetPorts = {
             writes = presetWrites(settings, family, name, preset);
         }
         const context = contextOf(scope);
-        await documentOf(scope.user).writeAll(context, scope.range, landed(context, scope.range, writes));
+        const document = documentOf(scope.user);
+        return document.writeAll(context, scope.range, landed(document, context, scope.range, writes));
     },
     async current(scope, family) {
         const settings = await settingsIn(scope);
@@ -232,8 +228,7 @@ export const presetPorts = {
         return preset ? getDefaultPresetFile(preset.filename) ?? null : null;
     },
     async order(scope, family, names) {
-        const document = documentOf(scope.user);
-        const order = (await resolvedIn(scope)).power_user?.preset_order ?? {};
-        await document.writeAt({}, { from: 'default', to: 'user' }, 'power_user.preset_order', { ...order, [family]: names });
+        const order = (await settingsIn(scope)).power_user?.preset_order ?? {};
+        return documentOf(scope.user).writeAt(contextOf(scope), scope.range, 'power_user.preset_order', { ...order, [family]: names });
     },
 };

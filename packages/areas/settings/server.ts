@@ -18,6 +18,7 @@ import { MINUS_ONE_BACKENDS, limitsOfSettings } from './model-limits.ts';
 import type { ModelLists, ModelRecord } from './model-limits.ts';
 
 const FULL: LevelRange = { from: 'default', to: 'character' };
+const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 
 export type Ports = {
     // `context`: the tab the settings are read for, whose places (tab, device, line) the cascade reads besides the owner's.
@@ -26,12 +27,13 @@ export type Ports = {
         owner: ChatOwner | null,
         range: LevelRange,
     ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string> }>;
+    // Writes each entry at the range's top level, or none when one has no place there; answers why, or null.
     write(
         context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
         entries: [path: string, value: unknown][],
-    ): Promise<void>;
+    ): Promise<string | null>;
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
@@ -199,6 +201,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
     };
 
     const changed: ActionResult = { changed: [VIEW] };
+    const written = (refused: string | null): ActionResult => (refused === null ? changed : { rejected: refused });
 
     const area = defineArea({
         schemas: actions,
@@ -226,15 +229,13 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[path, value]];
                 if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
-                await ports.write(context, owner, range, entries);
-                return changed;
+                return written(await ports.write(context, owner, range, entries));
             },
             'settings.unset': async (context, { path }) => {
                 if (!fieldAt(path)) return { rejected: `Unknown setting: ${path}` };
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be removed.' };
-                await ports.write(context, await ownerOf(context), range, [[path, undefined]]);
-                return changed;
+                return written(await ports.write(context, await ownerOf(context), range, [[path, undefined]]));
             },
             'settings.reset': async (context, { path }) => {
                 const field = fieldAt(path);
@@ -242,8 +243,11 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const owner = await ownerOf(context);
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Already at the default.' };
-                await ports.write(context, owner, range, [[path, structuredClone(valueAt(ports.defaults(), path))]]);
-                return changed;
+                return written(
+                    await ports.write(context, owner, range, [
+                        [path, structuredClone(valueAt(ports.defaults(), path))],
+                    ]),
+                );
             },
             'settings.fitContext': async (context, { size }) => {
                 const owner = await ownerOf(context);
@@ -253,8 +257,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
                 const entries: [string, unknown][] = [['max_context', size]];
                 if (size > LIMITS.context.locked.max) entries.push(['power_user.max_context_unlocked', true]);
-                await ports.write(context, owner, range, entries);
-                return changed;
+                return written(await ports.write(context, owner, range, entries));
             },
             'settings.neutralize': async (context) => {
                 const owner = await ownerOf(context);
@@ -266,27 +269,29 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     `textgenerationwebui_settings.${key}`,
                     value,
                 ]);
-                await ports.write(context, owner, range, entries);
-                return changed;
+                return written(await ports.write(context, owner, range, entries));
             },
             'settings.samplers': async (context, change) => {
-                const own = await ports.view(context, null, DEFAULT_RANGE);
+                const owner = await ownerOf(context);
+                const range = await tabRange(context);
+                const own = await ports.view(context, owner, range);
                 const backend = change.backend ?? textAt(own.settings, 'textgenerationwebui_settings.type');
                 const selects = samplerSelectsOf(own.settings);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
-                await ports.write(context, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
-                return changed;
+                return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
             },
             'settings.samplers.reset': async (context, { backend }) => {
-                const own = await ports.view(context, null, DEFAULT_RANGE);
+                const owner = await ownerOf(context);
+                const range = await tabRange(context);
+                const own = await ports.view(context, owner, range);
                 const selects = samplerSelectsOf(own.settings);
                 delete selects[backend ?? textAt(own.settings, 'textgenerationwebui_settings.type')];
-                await ports.write(context, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
-                return changed;
+                return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
             },
+            // The selections the page kept in its own storage, which were the user's.
             'settings.samplers.import': async (context, byBackend) => {
-                const own = await ports.view(context, null, DEFAULT_RANGE);
+                const own = await ports.view(context, null, USER_RANGE);
                 const selects = samplerSelectsOf(own.settings);
                 let taken = false;
                 for (const [backend, select] of Object.entries(byBackend)) {
@@ -297,8 +302,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     };
                     taken = true;
                 }
-                if (taken) await ports.write(context, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
-                return changed;
+                return taken
+                    ? written(await ports.write(context, null, USER_RANGE, [[SAMPLER_SELECT, selects]]))
+                    : changed;
             },
             'settings.range': async (context, range) => {
                 if (LEVELS.indexOf(range.from) > LEVELS.indexOf(range.to))

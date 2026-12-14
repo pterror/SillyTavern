@@ -11,17 +11,18 @@ export type Scope = ViewContext & { owner: ChatOwner | null; range: { from: stri
 export type Ports = {
     scopeOf(context: ViewContext): Promise<Scope>;
     binding(scope: Scope): Promise<boolean>;
-    bind(user: User, enabled: boolean): Promise<void>;
+    // `bind`, `select` and `order` answer why nothing was written, or null.
+    bind(scope: Scope, enabled: boolean): Promise<string | null>;
     settingsHashes(scope: Scope): Promise<Record<string, number>>;
     list(scope: Scope, family: Family): Promise<Catalog>;
-    select(scope: Scope, family: Family, name: string): Promise<void>;
+    select(scope: Scope, family: Family, name: string): Promise<string | null>;
     current(scope: Scope, family: Family): Promise<Record<string, unknown>>;
     /** `warnings`: what of the preset couldn't be imported. */
     save(user: User, family: Family, preset: Preset): Promise<{ name: string; warnings: string[] } | null>;
     rename(user: User, family: Family, name: string, to: string): Promise<string | null>;
     remove(user: User, family: Family, name: string): Promise<boolean>;
     defaults(user: User, family: Family, name: string): Promise<Record<string, unknown> | null>;
-    order(scope: Scope, family: Family, names: string[]): Promise<void>;
+    order(scope: Scope, family: Family, names: string[]): Promise<string | null>;
 };
 
 export function presetsArea(ports: Ports) {
@@ -31,8 +32,8 @@ export function presetsArea(ports: Ports) {
     const atDefaults = { rejected: 'Defaults can’t be changed.' };
     const select = async (scope: Scope, family: Family, name: string) => {
         if (scope.range.to === 'default') return atDefaults;
-        await ports.select(scope, family, name);
-        return changed;
+        const refused = await ports.select(scope, family, name);
+        return refused === null ? changed : { rejected: refused };
     };
     const save = async (scope: Scope, family: Family, name: string, data: Record<string, unknown>, activate = true) => {
         if (family === 'kobold' && name === 'gui') return { rejected: 'GUI settings are not a saved preset.' };
@@ -60,9 +61,9 @@ export function presetsArea(ports: Ports) {
         },
         followChat: [VIEW],
         actions: {
-            'presets.bindConnection': async ({ user }, { enabled }) => {
-                await ports.bind(user, enabled);
-                return changed;
+            'presets.bindConnection': async (context, { enabled }) => {
+                const refused = await ports.bind(await ports.scopeOf(context), enabled);
+                return refused === null ? changed : { rejected: refused };
             },
             'presets.select': async (context, { family, name }) => {
                 const scope = await ports.scopeOf(context);
@@ -125,8 +126,8 @@ export function presetsArea(ports: Ports) {
                     names.some((name) => !available.has(name))
                 )
                     return { rejected: 'The preset list changed. Open the order editor again.' };
-                await ports.order(scope, family, names);
-                return changed;
+                const refused = await ports.order(scope, family, names);
+                return refused === null ? changed : { rejected: refused };
             },
         },
     });

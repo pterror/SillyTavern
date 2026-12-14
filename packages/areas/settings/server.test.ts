@@ -55,6 +55,7 @@ function world() {
                 if (value === undefined) delete levels[range.to][path];
                 else levels[range.to][path] = value;
             }
+            return null;
         },
         ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
         models: (_user, source) => models[source] ?? [],
@@ -255,6 +256,39 @@ test('keeps the sampler select per user and backend', async () => {
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
 });
 
+test("keeps the sampler select at the range's top level, and imports the page's at the user's", async () => {
+    const w = world();
+    w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
+    await w.act('settings.range', { from: 'default', to: 'character' });
+    await w.act('settings.samplers', { manual: true, visible: ['temp'] });
+    expect(w.writes.at(-1)).toMatchObject({ owner: { avatar: 'cara.png' }, range: { to: 'character' } });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['temp'] });
+    await w.act('settings.samplers.import', { tabby: { manual: true, visible: ['min_p'] } });
+    expect(w.writes.at(-1)).toMatchObject({ owner: null, range: { to: 'user' } });
+    await w.act('settings.range', { from: 'default', to: 'user' });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
+});
+
+test('answers a write that has no place at the top level with why', async () => {
+    const refusing = settingsArea({
+        view: async () => ({ settings: {}, sources: {} }),
+        write: async () => 'No place.',
+        ownerOf: async () => null,
+        models: () => [],
+        defaults: () => ({}),
+        ...viewStatePorts(),
+    });
+    const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
+    for (const [type, payload] of [
+        ['settings.set', { path: 'oai_settings.temp_openai', value: 0.5 }],
+        ['settings.unset', { path: 'oai_settings.temp_openai' }],
+        ['settings.reset', { path: 'oai_settings.temp_openai' }],
+        ['settings.samplers', { manual: true }],
+    ] as const) {
+        expect(await refusing.actions[type]!(context, payload)).toEqual({ rejected: 'No place.' });
+    }
+});
+
 test('fits the context to a model in one write', async () => {
     const w = world();
     expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({ changed: ['settings'] });
@@ -307,7 +341,7 @@ test("resends dependent views when a tab's range changes", async () => {
     const area = settingsArea(
         {
             view: async () => ({ settings: {}, sources: {} }),
-            write: async () => {},
+            write: async () => null,
             ownerOf: async () => null,
             models: () => [],
             defaults: () => ({}),

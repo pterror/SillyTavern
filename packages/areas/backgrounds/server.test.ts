@@ -87,6 +87,7 @@ function world(
                     if (value === undefined) delete level[field];
                     else level[field] = value;
                 }
+                return null;
             },
         },
         range: async () => state.range,

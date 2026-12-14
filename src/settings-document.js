@@ -69,22 +69,41 @@ function levelsIn(range) {
 }
 
 /**
- * Where a write of `path` in `range` goes: a bundle's selection or field to the narrowest level of the range that the
- * context has, a field to the selected bundle's file when the range ends at the preset level, everything else to the
- * user level.
+ * Where a write goes. `level`: stated at a character's or group's place; `group` is the bundle group holding the
+ * field, if any. `preset`: into the file of the bundle of `group` the user selects. `none`: nowhere, for the reason
+ * given.
+ * @typedef {{ to: 'level', owner: string, unit: any, group: string | null }
+ *   | { to: 'preset', group: string, field: string }
+ *   | { to: 'user' }
+ *   | { to: 'none', why: string }} Route
+ */
+
+/**
+ * Where a write of `path` in `range` goes: to the range's top level. A field or a bundle's selection is stated at the
+ * character's or the chat's group's place, or at the user's; at the preset level a field goes into the selected
+ * bundle of the group holding it, and a selection is the user's. What the user's model alone holds (connections,
+ * extension settings and the like) is read at every range, and is written at the user's place at every level but
+ * the defaults. A level the context has no place at takes nothing.
  * @param {{ avatar?: string | null, groupId?: string | null }} context
  * @param {{ from: string, to: string }} range
  * @param {string} path
- * @returns {{ to: 'level', owner: string, unit: any } | { to: 'preset', group: string, field: string } | { to: 'user' }}
+ * @param {(field: string) => string | null} groupOf the bundle group holding a field
+ * @returns {Route}
  */
-export function routeOf(context, range, path) {
+function routeOf(context, range, path, groupOf) {
     const unit = unitOfPath(path.split('.'));
     const top = levelsIn(range).at(-1);
-    const owner = top === 'character' && context.avatar ? `character:${context.avatar}` : top === 'group' && context.groupId ? `group:${context.groupId}` : null;
-    const bundled = unit.kind === 'selection' || (unit.kind === 'field' && unit.field.includes('/'));
-    if (bundled && owner) return { to: 'level', owner, unit };
-    if (bundled && top === 'preset' && unit.kind === 'field') {
-        return { to: 'preset', group: unit.field.slice(0, unit.field.indexOf('/')), field: unit.field.slice(unit.field.indexOf('/') + 1) };
+    if (top === 'default') return { to: 'none', why: 'Defaults can’t be changed.' };
+    if (unit.kind !== 'field' && unit.kind !== 'selection') return { to: 'user' };
+    const group = unit.kind === 'field' ? groupOf(unit.field) : unit.group;
+    if (top === 'character') {
+        return context.avatar ? { to: 'level', owner: `character:${context.avatar}`, unit, group } : { to: 'none', why: 'The character level needs a character’s chat open.' };
+    }
+    if (top === 'group') {
+        return context.groupId ? { to: 'level', owner: `group:${context.groupId}`, unit, group } : { to: 'none', why: 'The group level needs a group chat open.' };
+    }
+    if (top === 'preset' && unit.kind === 'field') {
+        return group === null ? { to: 'none', why: `No preset holds ${path}.` } : { to: 'preset', group, field: unit.field };
     }
     return { to: 'user' };
 }
@@ -281,42 +300,54 @@ async function open(directories, handle) {
             }
         };
         walk(viewedSettings, saved, []);
-        const user = structuredClone(document.settings);
-        let userChanged = false;
-        for (const [path] of units) {
-            const value = getAtPath(saved, path);
-            if (routeOf(context, range, path).to === 'user') {
-                setAtPath(user, path, structuredClone(value));
-                userChanged = true;
-            } else {
-                await writeAt(context, range, path, value);
-            }
-        }
+        const refused = await writeAll(context, range, [...units.keys()].map(path => [path, getAtPath(saved, path)]));
+        if (refused !== null) throw new Error(refused);
         for (const [path, unit] of units) {
-            const route = routeOf(context, range, path);
-            if (unit.kind !== 'selection' || route.to !== 'level') continue;
+            const found = route(context, range, path);
+            if (unit.kind !== 'selection' || found.to !== 'level') continue;
             const name = getAtPath(saved, path);
             const file = typeof name === 'string' ? await bundleFileFromStore(lib, unit.group, name, userConnections(current)) : undefined;
             const ownedFields = file ? ownedFieldsOf(unit.group, file) : [];
-            if (ownedFields.length) await document.writeLevel(route.owner, { delete: ownedFields.map(({ field }) => field) });
+            if (ownedFields.length) await document.writeLevel(found.owner, { delete: ownedFields.map(({ field }) => field) });
         }
-        if (userChanged) await document.replace(user);
     };
 
     /**
      * @param {{ avatar?: string | null, groupId?: string | null }} context
      * @param {{ from: string, to: string }} range
-     * @param {[string, unknown][]} entries
+     * @param {string} path
+     * @returns {Route}
+     */
+    const route = (context, range, path) => {
+        const found = routeOf(context, range, path, catalogOf(document.settings.main_api, allBundles).groupOf);
+        if (found.to === 'preset' && current.user.bundles[found.group] === undefined) return { to: 'none', why: `No ${found.group} preset is selected to hold ${path}.` };
+        return found;
+    };
+
+    /**
+     * Writes every entry where `route` sends it, or none of them when one has no place to go.
+     * @param {{ avatar?: string | null, groupId?: string | null }} context
+     * @param {{ from: string, to: string }} range
+     * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole
+     * @returns {Promise<string | null>} why nothing was written, or null
      */
     const writeAll = async (context, range, entries) => {
+        const routed = entries.map(([path, value]) => ({ path, value, route: route(context, range, path) }));
+        const refused = routed.find(({ route }) => route.to === 'none');
+        if (refused?.route.to === 'none') return refused.route.why;
         /** @type {Map<string, { set: Record<string, unknown>, delete: string[], bundles: Record<string, string | null> }>} */
         const levels = new Map();
-        /** @type {Map<string, { name: string, fields: Record<string, unknown> }>} */
+        /** @type {Map<string, { name: string, fields: Map<string, unknown> }>} */
         const presets = new Map();
         /** @type {[string, unknown][]} */
         const user = [];
-        for (const [path, value] of entries) {
-            const route = routeOf(context, range, path);
+        for (const { path, value, route } of routed) {
+            if (route.to === 'user') {
+                user.push([path, value]);
+                continue;
+            }
+            const whole = unitOfPath(path.split('.'));
+            if (!('path' in whole) || whole.path !== path) throw new Error(`${path} isn't a setting written whole`);
             if (route.to === 'level') {
                 const change = levels.get(route.owner) ?? { set: {}, delete: [], bundles: {} };
                 const { unit } = route;
@@ -326,31 +357,35 @@ async function open(directories, handle) {
                 levels.set(route.owner, change);
             } else if (route.to === 'preset') {
                 const ref = current.user.bundles[route.group];
-                if (ref === undefined) continue;
-                const bundle = presets.get(route.group) ?? { name: route.group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1), fields: {} };
-                bundle.fields[route.field] = value;
+                const bundle = presets.get(route.group) ?? { name: route.group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1), fields: new Map() };
+                bundle.fields.set(route.field, value);
                 presets.set(route.group, bundle);
-            } else {
-                user.push([path, value]);
             }
         }
         for (const [owner, change] of levels) await document.writeLevel(owner, change);
         for (const [group, { name, fields }] of presets) {
-            const file = (await bundleFileFromStore(lib, group, name, userConnections(current))) ?? {};
-            await writeBundle(directories, group, name, { ...file, ...fields });
+            const file = { ...(await bundleFileFromStore(lib, group, name, userConnections(current))) };
+            const lengths = presetLengthKeys(group, file);
+            for (const [field, value] of fields) {
+                const key = field.includes('/') ? field.slice(field.indexOf('/') + 1) : Object.keys(lengths).find(key => lengths[key] === field);
+                if (key === undefined) throw new Error(`no key of ${group} holds ${field}`);
+                if (value === undefined) delete file[key];
+                else file[key] = value;
+            }
+            await writeBundle(directories, group, name, file);
         }
         if (presets.size > 0) {
             userBundles = await statedBundleFiles(lib, current);
             userSourcesMemo = null;
             contexts.clear();
         }
-        if (user.length === 0) return;
+        if (user.length === 0) return null;
         // Copied with no wait before replace() takes it, so a write made while the levels were written isn't lost.
         const next = structuredClone(document.settings);
         for (const [path, value] of user) setAtPath(next, path, structuredClone(value));
         await document.replace(next);
+        return null;
     };
-    const writeAt = (/** @type {{ avatar?: string | null, groupId?: string | null }} */ context, /** @type {{ from: string, to: string }} */ range, /** @type {string} */ path, /** @type {unknown} */ value) => writeAll(context, range, [[path, value]]);
 
     /**
      * The places a view reads besides the user's: those the context was read with, else its character and group.
@@ -430,8 +465,9 @@ async function open(directories, handle) {
         saveIn(context, range, saved) {
             return saveInContext(context, range, saved);
         },
+        route,
         writeAt(context, range, path, value) {
-            return writeAt(context, range, path, value);
+            return writeAll(context, range, [[path, value]]);
         },
         writeAll(context, range, entries) {
             return writeAll(context, range, entries);

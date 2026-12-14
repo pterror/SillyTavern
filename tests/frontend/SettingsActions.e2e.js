@@ -30,12 +30,15 @@ const shownSettings = page => page.evaluate(() => {
 test.describe('settings actions', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('redirects edits for this tab when a range reaches past the user', async ({ page }) => {
+    test('refuses an edit at a top level the tab has no chat for', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'character' })).ok).toBe(true);
         await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'character' });
-        expect((await act(page, 'settings.set', { path: 'oai_settings.top_p_openai', value: 0.9 })).ok).toBe(true);
-        await expect.poll(async () => (await shownSettings(page))?.sources['oai_settings.top_p_openai']).toBe('user');
+        const before = (await shownSettings(page)).values['oai_settings.top_p_openai'];
+        expect(await act(page, 'settings.set', { path: 'oai_settings.top_p_openai', value: before === 0.9 ? 0.8 : 0.9 })).toMatchObject({ ok: false });
+        expect((await act(page, 'settings.range', { from: 'default', to: 'user' })).ok).toBe(true);
+        await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'user' });
+        expect((await shownSettings(page)).values['oai_settings.top_p_openai']).toBe(before);
     });
 
     test('takes model limits from the source model list', async ({ page }) => {

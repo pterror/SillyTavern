@@ -55,7 +55,8 @@ export type Ports = {
         // As the tab resolves them within `range`; with none, across every level.
         read(context: ViewContext, range: Range | null): Promise<StoredOptions>;
         // States each field where the settings panels write a setting in `range`; an undefined field is taken back.
-        write(context: ViewContext, range: Range, change: OptionsChange): Promise<void>;
+        // Answers why nothing was written, or null.
+        write(context: ViewContext, range: Range, change: OptionsChange): Promise<string | null>;
     };
     // The tab's range of settings levels, which its level slider states.
     range(context: ViewContext): Promise<Range>;
@@ -195,8 +196,8 @@ export function backgroundsArea(ports: Ports) {
     const state = async (context: ActionContext, change: OptionsChange): Promise<ActionResult> => {
         const range = await ports.range(context);
         if (range.to === 'default') return atDefaults;
-        await ports.options.write(context, range, change);
-        return changed;
+        const refused = await ports.options.write(context, range, change);
+        return refused === null ? changed : { rejected: refused };
     };
     const pick = (context: ActionContext, file: string) => state(context, { name: file });
 

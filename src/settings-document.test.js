@@ -150,6 +150,29 @@ test('writes a preset chosen at the character level there, discarding its overri
     assert.equal((await presetPorts.list(userScope(user), 'openai')).selected, userBefore.preset_settings_openai);
 });
 
+test('states what a template chosen at the character level sets besides its values there, and its order', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const handle = 'preset-ui-character-sets';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const user = { handle, directories };
+    const document = settingsDocumentOf(directories);
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.enabled': false });
+    await presetPorts.save(user, 'instruct', { name: 'Own', data: { input_sequence: 'Own:' } });
+    const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
+
+    assert.equal(await presetPorts.select(cara, 'instruct', 'Own'), null);
+    const level = document.model().statements.levels['character:Cara.png'];
+    assert.deepEqual(level.bundles, { 'template.instruct': 'instruct:Own' });
+    assert.equal(level.overrides['power_user.instruct.enabled'], true);
+    assert.equal(document.settings.power_user.instruct.enabled, false);
+
+    const names = (await presetPorts.list(cara, 'instruct')).presets.map(preset => preset.name).reverse();
+    assert.equal(await presetPorts.order(cara, 'instruct', names), null);
+    assert.deepEqual(document.view({ avatar: 'Cara.png' }).settings.power_user.preset_order.instruct, names);
+    assert.equal(document.settings.power_user.preset_order?.instruct, undefined);
+});
+
 test('applies linked context and instruct templates together', async () => {
     const handle = 'preset-ui-linked';
     const directories = seedUser(handle);
@@ -400,10 +423,13 @@ test('saves to the top level of the context range', async () => {
         s.oai_settings.temp_openai = 1.3;
         s.power_user.auto_swipe = true;
     });
+    for (const path of ['oai_settings.temp_openai', 'power_user.auto_swipe']) assert.equal(document.view(cara).sources[path], 'character');
     assert.equal(document.view(cara).settings.oai_settings.temp_openai, 1.3);
-    assert.equal(document.view(cara).sources['oai_settings.temp_openai'], 'character');
+    assert.equal(document.view(cara).settings.power_user.auto_swipe, true);
     assert.notEqual(document.settings.oai_settings.temp_openai, 1.3);
-    assert.equal(document.settings.power_user.auto_swipe, true);
+    assert.notEqual(document.settings.power_user.auto_swipe, true);
+    assert.equal(await document.writeAt(cara, all, 'power_user.auto_swipe', undefined), null);
+    assert.notEqual(document.view(cara).settings.power_user.auto_swipe, true);
 
     await edit({ from: 'default', to: 'user' }, s => { s.oai_settings.temp_openai = 0.4; });
     assert.equal(document.settings.oai_settings.temp_openai, 0.4);
@@ -415,6 +441,37 @@ test('saves to the top level of the context range', async () => {
 
     await edit({ from: 'default', to: 'preset' }, s => { s.oai_settings.top_p_openai = 0.77; });
     assert.equal((await readBundle(directories, 'preset.openai', document.settings.oai_settings.preset_settings_openai))?.top_p, 0.77);
+});
+
+test('writes nothing where the top level has no place for a setting', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const directories = seedUser('no-place');
+    await openSettingsDocument(directories, 'no-place');
+    const document = settingsDocumentOf(directories);
+    const before = structuredClone(document.settings);
+    const refusals = [
+        [{}, 'character', [['oai_settings.temp_openai', 0.2]]],
+        [{ avatar: 'Cara.png' }, 'group', [['oai_settings.temp_openai', 0.2]]],
+        [{}, 'default', [['oai_settings.temp_openai', 0.2]]],
+        [{}, 'preset', [['oai_settings.temp_openai', 0.2], ['power_user.auto_swipe', true]]],
+    ];
+    for (const [context, to, entries] of refusals) {
+        assert.equal(typeof await document.writeAll(context, { from: 'default', to }, entries), 'string', `${to}: ${JSON.stringify(entries)}`);
+    }
+    assert.deepEqual(document.settings, before);
+    assert.equal(await document.writeAt({ groupId: 'g1' }, { from: 'default', to: 'group' }, 'power_user.auto_swipe', true), null);
+    assert.equal(document.view({ groupId: 'g1' }).settings.power_user.auto_swipe, true);
+    assert.equal(document.view({ groupId: 'g1' }).sources['power_user.auto_swipe'], 'group');
+});
+
+test('writes a text preset length into the selected preset at the preset level', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const directories = seedUser('preset-length');
+    await openSettingsDocument(directories, 'preset-length');
+    const document = settingsDocumentOf(directories);
+    await settingsStore.writeSettingsKeys(directories, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'ooba', 'textgenerationwebui_settings.server_urls': { ooba: 'http://127.0.0.1:5000' }, 'textgenerationwebui_settings.preset': 'Default' });
+    assert.equal(await document.writeAt({}, { from: 'default', to: 'preset' }, 'amount_gen', 321), null);
+    assert.equal((await readBundle(directories, 'preset.textgenerationwebui', 'Default'))?.genamt, 321);
 });
 
 test('clamps a value to the model limit on read', async () => {

@@ -86,6 +86,21 @@ async function stateBackground(page, level, file) {
     }, { level, file });
 }
 
+/**
+ * Moves the page's top level handle to a level.
+ * @param {import('@playwright/test').Page} page
+ * @param {'default' | 'preset' | 'user' | 'group' | 'character'} level
+ */
+async function topHandleAt(page, level) {
+    const position = ['default', 'preset', 'user', 'group', 'character'].indexOf(level);
+    await backgroundsPage(page).locator('.settings_level_to').evaluate((input, value) => {
+        /** @type {HTMLInputElement} */ (input).value = String(value);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, position);
+    await expect(backgroundsPage(page).locator('.settings_level_to')).toHaveValue(String(position));
+    await expect(backgroundsPage(page).locator(`.settings_level_label[data-level="${level}"]`)).toHaveClass(/settings_level_in_range/);
+}
+
 test.describe('backgrounds', () => {
     test.beforeEach(testSetup.awaitST);
 
@@ -151,6 +166,40 @@ test.describe('backgrounds', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
         // The page reads within its range, which reaches the chat's statement only at the character level.
         await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+    });
+
+    test('a pick lands at the level the top handle is on', async ({ page }) => {
+        await openPage(page);
+        const own = await anotherBackground(page);
+        await systemThumb(page, own).click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
+
+        await openNewChat(page, 'Stage');
+        const chatTab = tabs(page).filter({ hasText: 'Stage' }).first();
+        await chatTab.click();
+        await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+        await openPage(page);
+        await topHandleAt(page, 'character');
+        const characters = await anotherBackground(page, [own]);
+        await systemThumb(page, characters).click();
+        await expect(systemThumb(page, characters)).toHaveClass(/selected-background/);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
+
+        await tabs(page).first().click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
+
+        await chatTab.click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
+        await openPage(page);
+        await topHandleAt(page, 'user');
+        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        const users = await anotherBackground(page, [own, characters]);
+        await systemThumb(page, users).click();
+        await expect(systemThumb(page, users)).toHaveClass(/selected-background/);
+        await chatTab.click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
+        await tabs(page).first().click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
     });
 
     test('keeps its level range as its own, and picks nothing at the defaults', async ({ page }) => {
