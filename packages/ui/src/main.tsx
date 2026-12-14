@@ -186,8 +186,6 @@ export type StartOptions = {
     tabs: TabsOldPage & {
         // The window's chat tab's session changed: null, it has none.
         chatTabChanged(session: string | null): void;
-        // A page was opened, and its tab is the active one: what covers the main area gives way to it.
-        pageShown(): void;
     };
     worldbuilding: WorldbuildingOldPage;
     containers: {
@@ -226,8 +224,11 @@ export function start(options: StartOptions) {
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
-    const openPage = pageOpener(pageWindow, () => options.tabs.pageShown());
-    const tabs = tabsCompat(pageWindow, openPage);
+    const shown = () => {
+        options.tabs.shown();
+    };
+    const openPage = pageOpener(pageWindow, shown);
+    const tabs = tabsCompat(pageWindow, openPage, shown);
     const homeTab: Tab = {
         id: HOME,
         session: options.home,

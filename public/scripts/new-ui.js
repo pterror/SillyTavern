@@ -17,7 +17,7 @@ let oldSession = null;
 const tabsOldPage = {
     mayClose: () => mayLeaveChat(),
     failed: message => toastr.warning(message),
-    pageShown: showMainArea,
+    shown: showMainArea,
     chatTabChanged(session) {
         const now = sessionHeaderValue();
         if (now === oldSession) return;

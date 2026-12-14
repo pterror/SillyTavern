@@ -6219,9 +6219,10 @@ function closeUnpinnedDrawers() {
 }
 
 /**
- * Shows the main area, where a page was just opened: what was over it gives way, as a click outside it would, or
- * Escape, and as the command palette closes once it runs a command. The modal dialogs and the light-dismissed popovers
- * close, and the unpinned drawers close.
+ * Shows the main area, where a tab was just shown: what was over it gives way, as a click outside it would, or Escape,
+ * and as the command palette closes once it runs a command. The modal dialogs and the light-dismissed popovers close,
+ * the unpinned drawers close, and so does a pinned one that lies over the main area (a side panel shown fullscreen):
+ * a shown tab is visible.
  */
 export function showMainArea() {
     for (const dialog of [...document.querySelectorAll('dialog:modal')].reverse()) {
@@ -6230,7 +6231,18 @@ export function showMainArea() {
     for (const popover of document.querySelectorAll('[popover="auto"]:popover-open')) {
         /** @type {HTMLElement} */ (popover).hidePopover();
     }
-    closeUnpinnedDrawers();
+    const main = document.getElementById('sheld')?.getBoundingClientRect();
+    const overMain = (/** @type {Element} */ el) => {
+        if (!main) return false;
+        const box = el.getBoundingClientRect();
+        return Math.min(box.right, main.right) > Math.max(box.left, main.left)
+            && Math.min(box.bottom, main.bottom) > Math.max(box.top, main.top);
+    };
+    for (const content of document.querySelectorAll('.openDrawer')) {
+        if (content.classList.contains('pinnedOpen') && !overMain(content)) continue;
+        getDrawerIcon(content)?.classList.replace('openIcon', 'closedIcon');
+        closeDrawerContent(content);
+    }
 }
 
 /**

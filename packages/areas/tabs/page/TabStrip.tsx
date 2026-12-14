@@ -7,6 +7,8 @@ export type OldPage = {
     // Whether the tab can close now: the old page says why not itself.
     mayClose(tab: Tab): boolean;
     failed(message: string): void;
+    // A tab is shown: what covers the main area gives way to it.
+    shown(): void;
 };
 
 // How a page's tab is drawn: its name, and its icon's Font Awesome class.
@@ -37,10 +39,14 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
         if (tab.kind === 'chat') return 'fa-comments';
         return props.pages[tab.page ?? '']?.icon ?? 'fa-file';
     };
+    // The strip's input shows a tab as it is handled, as a click outside what covers the main area would.
     const close = (tab: Tab) => {
-        if (props.old.mayClose(tab)) void act('tabs.close', { id: tab.id });
+        if (!props.old.mayClose(tab)) return;
+        if (view()?.active === tab.id) props.old.shown();
+        void act('tabs.close', { id: tab.id });
     };
     const activate = (list: ListView, tab: Tab) => {
+        props.old.shown();
         if (tab.id !== list.active || list.listOpen) void act('tabs.activate', { id: tab.id });
     };
     const closeButton = (tab: Tab) => (
@@ -89,7 +95,7 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
                                     onKeyDown={(event) => {
                                         if (event.key === 'Enter' || event.key === ' ') {
                                             event.preventDefault();
-                                            void act('tabs.activate', { id: tab.id });
+                                            activate(list(), tab);
                                         }
                                     }}
                                     onDragStart={(event) => {

@@ -124,6 +124,39 @@ test.describe('tabs', () => {
         await expect(page.locator('#send_form')).toBeHidden();
     });
 
+    /**
+     * Opens the character list, fullscreen as it starts, and picks Seraphina in it.
+     * @param {import('@playwright/test').Page} page
+     * @param {(panel: import('@playwright/test').Locator) => Promise<void>} before what is done to the open list first
+     * @returns {Promise<import('@playwright/test').Locator>} the list's panel
+     */
+    async function pickFromFullscreenList(page, before) {
+        await testSetup.awaitST({ page });
+        const panel = page.locator('#right-nav-panel');
+        await page.locator('#rightNavDrawerIcon').click();
+        await expect(panel).toHaveClass(/openDrawer/);
+        await expect(panel).toHaveClass(/galleryFullscreen/);
+        await before(panel);
+        await panel.locator(`.character_select[data-avatar="${SERAPHINA}"]`).click();
+        await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+        return panel;
+    }
+
+    test('picking a character from the fullscreen list shows its chat', async ({ page }) => {
+        const panel = await pickFromFullscreenList(page, async () => {});
+        await expect(panel).not.toHaveClass(/openDrawer/);
+        await expect(page.locator('#chat .mes').first()).toBeVisible();
+    });
+
+    test('picking a character from the pinned fullscreen list shows its chat', async ({ page }) => {
+        const panel = await pickFromFullscreenList(page, async (panel) => {
+            await page.locator('label[for="rm_button_panel_pin"]').click();
+            await expect(panel).toHaveClass(/pinnedOpen/);
+        });
+        await expect(panel).not.toHaveClass(/openDrawer/);
+        await expect(page.locator('#chat .mes').first()).toBeVisible();
+    });
+
     test('opening an entry from Home shows it in the chat tab', async ({ page }) => {
         await homeWithAChat(page);
         await homeRows(page).filter({ hasText: 'hello' }).locator('.select_chat_block_wrapper').click();

@@ -29,8 +29,10 @@ once, each generating on its own.
   in, then the area's own action (what to show) in the page's session. A surface's tab is its `TabContext`'s; the old
   page's surfaces (its drawers, menus and dialogs) are the chat tab's, whose session they act for; what is no tab's (the
   top bar, the palette) opens from the tab the window shows as the input is handled.
-- Opening a page shows it: what covers the main area gives way, as a command palette closes once it runs a command.
-  Modal dialogs and light-dismissed popovers close, and unpinned drawers close.
+- Showing a tab, the chat tab included, makes it visible: what covers the main area gives way, as a command palette
+  closes once it runs a command. Modal dialogs and light-dismissed popovers close, unpinned drawers close, and so does
+  a pinned side panel lying over the main area (shown fullscreen). A tab is shown by the strip's input, as it is
+  handled; by opening a chat (`tabs.open`) or a page, once its tab is the active one.
 - Home is a permanent first tab with no close button: recent lines across all trees with pin, rename and delete, and
   "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
   fallback.

@@ -6,8 +6,7 @@ import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 // Opens a page from the tab `from` (`tabs.openPage`): the client of its tab's session, or why it couldn't.
 export type PageOpener = (page: string, from: string) => Promise<{ client: Client } | { error: string }>;
 
-// The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn, so that what covers
-// the main area gives way to it.
+// The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn.
 export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
     return async (page, from) => {
         const opened = await window.home.send('tabs.openPage', { page, from });
@@ -18,7 +17,8 @@ export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
 }
 
 // What old code asks of the window's tabs: its requests act for the chat tab's session (docs/design/tabs.md, stage 1).
-export function tabsCompat(window: PageWindow, openPage: PageOpener) {
+// `shown` runs once a tab it shows is the active one, drawn.
+export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () => void) {
     const view = window.home.view<ListView>(VIEW);
     const chatTab = (): Tab | null => view()?.tabs.find((tab) => tab.kind === 'chat') ?? null;
     const active = (): Tab | null => {
@@ -32,7 +32,9 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener) {
         // Shows the chat in the chat tab, making one if there is none; why it couldn't, or null.
         open: async (chat: ChatOwner, go?: Go): Promise<string | null> => {
             const opened = await window.home.send('tabs.open', go === undefined ? { chat } : { chat, go });
-            return opened.ok ? null : opened.error;
+            if (!opened.ok) return opened.error;
+            shown();
+            return null;
         },
         // Opens the page from the tab the old page is drawn for: the chat tab, or Home while there is none, whose
         // session old code acts for.
