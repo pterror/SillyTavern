@@ -205,6 +205,8 @@ function lengthFamily(mainApi) {
 }
 
 /**
+ * Upstream's settings as this app's model: upstream's older shapes converted, then read as the app's own settings
+ * (`modelOf`). Only upstream's data goes through here.
  * @param {Record<string, any>} upstream
  * @param {{ bundles: BundleFiles, newKey: (hint: string) => string }} options
  * @returns {UserModel}
@@ -213,12 +215,8 @@ export function importUpstream(upstream, { bundles, newKey }) {
     const settings = structuredClone(upstream);
     /** @type {string[]} */
     const warnings = [];
-    /** @type {UserModel['user']} */
-    const user = { level: 'user', bundles: {}, overrides: {} };
     /** @type {EntityDraft[]} */
     const entities = [];
-    /** @type {Record<string, any>} */
-    const statements = {};
 
     const context = at(settings, 'power_user.context');
     if (context && typeof context === 'object') {
@@ -253,6 +251,33 @@ export function importUpstream(upstream, { bundles, newKey }) {
             bundles = (group, found) => group === 'template.reasoning' && found === name ? file : originalBundles(group, found);
         }
     }
+
+    // Upstream's default persona, else its current one, is the user's statement of `persona`.
+    const { inUse } = personasFromUpstream({ default_persona: at(settings, 'power_user.default_persona'), user_avatar: settings.user_avatar });
+    drop(settings, 'power_user.default_persona');
+    delete settings.user_avatar;
+    if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
+
+    const model = modelOf(settings, { bundles, newKey });
+    return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
+}
+
+/**
+ * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here.
+ * @param {Record<string, any>} own
+ * @param {{ bundles: BundleFiles, newKey: (hint: string) => string }} options
+ * @returns {UserModel}
+ */
+export function modelOf(own, { bundles, newKey }) {
+    const settings = structuredClone(own);
+    /** @type {string[]} */
+    const warnings = [];
+    /** @type {UserModel['user']} */
+    const user = { level: 'user', bundles: {}, overrides: {} };
+    /** @type {EntityDraft[]} */
+    const entities = [];
+    /** @type {Record<string, any>} */
+    const statements = {};
 
     for (const path of DEAD_PATHS) {
         if (at(settings, path) !== undefined && drop(settings, path)) warnings.push(`${path} is no longer read; dropped`);
@@ -361,8 +386,7 @@ export function importUpstream(upstream, { bundles, newKey }) {
         personas: at(settings, 'power_user.personas'),
         persona_descriptions: at(settings, 'power_user.persona_descriptions'),
         persona_data: at(settings, 'power_user.persona_data'),
-        default_persona: at(settings, 'power_user.default_persona'),
-        user_avatar: settings.user_avatar,
+        user_avatar: typeof settings.persona === 'string' ? settings.persona : undefined,
         username: settings.username,
     });
     entities.push(...personas.personas);
@@ -372,9 +396,7 @@ export function importUpstream(upstream, { bundles, newKey }) {
     }
     if (personas.username !== undefined) statements.username = personas.username;
     warnings.push(...personas.warnings);
-    for (const path of ['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data', 'power_user.default_persona', 'user_avatar', 'username']) drop(settings, path);
-    // Settings that state `persona` already, as those the app assembles do, keep their statement.
-    if (personas.inUse !== undefined && settings.persona === undefined) settings.persona = personas.inUse;
+    for (const path of ['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data', 'username']) drop(settings, path);
 
     if (Array.isArray(ext.regex)) {
         const scripts = regexScriptsFromUpstream(ext.regex, { newKey });

@@ -7,7 +7,7 @@ import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFilesOf, bundleFolder, listBundleFiles } from './bundle-files.js';
-import { assemble, bundleRef, catalogOf, importUpstream, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
+import { assemble, bundleRef, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
 import { editField, resolveField } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { writeBundle } from './bundle-store.js';
@@ -616,7 +616,7 @@ async function open(directories, handle) {
             writing = run.catch(() => {});
             return run;
         },
-        replace(next) {
+        replace(next, { upstream = false } = {}) {
             const before = document.settings;
             const nextSettings = structuredClone(next);
             document.settings = nextSettings;
@@ -635,7 +635,7 @@ async function open(directories, handle) {
                 const needsUnlock = (lengthsSet.has('amount_gen') && Number(nextSettings.amount_gen) > LIMITS.response.locked.max)
                     || (lengthsSet.has('max_context') && Number(nextSettings.max_context) > LIMITS.context.locked.max);
                 if (needsUnlock) setAtPath(nextSettings, 'power_user.max_context_unlocked', true);
-                const nextModel = importUpstream(structuredClone(nextSettings), { bundles, newKey });
+                const nextModel = (upstream ? importUpstream : modelOf)(structuredClone(nextSettings), { bundles, newKey });
                 nextModel.statements.levels = current.statements.levels;
                 for (const { connection, value } of nextModel.secrets) {
                     const entity = nextModel.entities.find(e => e.key === connection);
@@ -685,7 +685,7 @@ async function open(directories, handle) {
         },
         model: () => current,
         async reset() {
-            await document.replace(JSON.parse(fs.readFileSync(path.join(serverDirectory, 'default/content/settings.json'), 'utf8')));
+            await document.replace(JSON.parse(fs.readFileSync(path.join(serverDirectory, 'default/content/settings.json'), 'utf8')), { upstream: true });
         },
     };
     setSettingsDocument(directories, document);

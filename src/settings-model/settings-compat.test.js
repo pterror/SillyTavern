@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DEAD_PATHS, assemble, importUpstream, lostLeaves, unitOfPath } from './settings-compat.js';
+import { DEAD_PATHS, assemble, importUpstream, lostLeaves, modelOf, unitOfPath } from './settings-compat.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -38,6 +38,18 @@ test('converts unnamed custom reasoning settings to a template', () => {
     assert.deepEqual(migrated?.values, {
         name: '[Migrated] Custom (1)', prefix: '<custom>', suffix: '</custom>', separator: 'custom separator',
     });
+});
+
+test('only upstream settings are converted: the app’s own keep what they state', () => {
+    const upstream = { user_avatar: 'a.png', power_user: { reasoning: { prefix: '<custom>', suffix: '</custom>', separator: '' } } };
+    const imported = importUpstream(upstream, { bundles: shippedBundles, newKey: keys() });
+    assert.equal(imported.user.overrides.persona, 'a.png');
+    assert.ok(imported.entities.some(entity => entity.key.startsWith('reasoning:[Migrated]')));
+    const own = modelOf({ ...upstream, persona: 'b.png' }, { bundles: shippedBundles, newKey: keys() });
+    assert.equal(own.user.overrides.persona, 'b.png');
+    assert.equal(own.unknown.user_avatar, 'a.png');
+    assert.ok(!own.entities.some(entity => entity.key.startsWith('reasoning:')));
+    assert.equal(own.user.bundles['template.reasoning'], undefined);
 });
 
 test('selects the shipped template for default reasoning settings', () => {

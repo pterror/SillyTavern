@@ -3,8 +3,9 @@ import path from 'node:path';
 /**
  * @typedef {object} OpenSettingsDocument
  * @property {Record<string, any>} settings
- * @property {(next: Record<string, any>) => Promise<void>} replace
- * @property {() => Promise<void>} reset
+ * @property {(next: Record<string, any>, options?: { upstream?: boolean }) => Promise<void>} replace
+ *   `upstream`: the settings are upstream's, read through its importer; else they are the app's own
+ * @property {() => Promise<void>} reset to the shipped settings, which are upstream's
  * @property {() => import('./settings-model/settings-compat.js').UserModel} model
  * @property {(context: import('./settings-document.js').SettingsView) => Record<string, any>} settingsFor
  * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string> }} view
