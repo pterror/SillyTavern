@@ -225,21 +225,3 @@ export function unconvertedWarnings(where, unconverted) {
         ? `${where}: ${part} rendered nothing in a story string; left out`
         : `${where}: the story string's ${part} couldn't be converted into the prompt list; left out`));
 }
-
-const STORY_STRING_FIELD = 'template.context/story_string';
-
-/**
- * One place's statements with the story string it states, if any, stated as the list it converts into.
- * @param {Record<string, unknown>} overrides
- * @param {string} where
- * @param {string[]} warnings
- * @returns {Record<string, unknown> | null} null when it states no story string
- */
-export function overridesWithStoryPrompts(overrides, where, warnings) {
-    if (!overrides || !Object.hasOwn(overrides, STORY_STRING_FIELD)) return null;
-    const { [STORY_STRING_FIELD]: value, ...rest } = overrides;
-    if (typeof value !== 'string') return { ...rest, 'template.context/prompts': value, 'template.context/prompt_order': value };
-    const { prompts, unconverted } = storyStringToPrompts(value);
-    warnings.push(...unconvertedWarnings(where, unconverted));
-    return { ...rest, 'template.context/prompts': prompts, 'template.context/prompt_order': storyPromptOrderOf(prompts) };
-}

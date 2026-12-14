@@ -15,13 +15,12 @@ use super::chat::{self, APPEND_FLAGS, APPEND_OWNER, FLAG_EXTRA, FLAG_IS_USER, FL
 use super::chat_query::Js;
 use super::derive::{Deriver, Layer, Loc, Out, View};
 use super::kinds::{self, Owner, bytes, field, id, key, parse_loc, varints};
-use super::{books, order, state};
+use super::{books, state};
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::{FieldRef, Record, Value};
 
 pub const BY_IDENTITY: u64 = 440;
 pub(super) const ENTRY: u64 = 441;
-pub(super) const BUILD_CURSOR: u64 = 442;
 
 const PERSONA: u64 = 15;
 const SPEAKER: u64 = 18;
@@ -340,32 +339,5 @@ impl Deriver for Indexed {
 
     fn repoint(&self, rec: &Record, from: u64, to: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         self.0.repoint(rec, from, to, view, out)
-    }
-}
-
-/// Builds the index of a store from before it, `batch` messages a step; true while there are more. The cursor it
-/// keeps makes the build resumable, and it runs at open, before the store serves.
-pub fn build_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, StoreError> {
-    let cursor_key = key::of(BUILD_CURSOR);
-    let messages = key::of(key::MESSAGE);
-    let start = match view.get(&cursor_key)? {
-        Some(c) if c == [0] => return Ok(false),
-        Some(c) => c,
-        None => messages.clone(),
-    };
-    let page = view.scan(&start, &key::prefix_end(&messages), batch)?;
-    for (k, _) in &page {
-        let m = get_u64(k, &mut messages.len()).ok_or_else(|| StoreError::Entry("a message key doesn't decode".into()))?;
-        let listed = order::contains(view, chat::list_of(view, m)?, m)?;
-        set_entry(view, out, m, if listed { entry_of(view, m)? } else { None })?;
-    }
-    if page.len() == batch {
-        let mut next = page.last().expect("a full page").0.clone();
-        next.push(0);
-        out.put(cursor_key, next);
-        Ok(true)
-    } else {
-        out.put(cursor_key, vec![0]);
-        Ok(false)
     }
 }

@@ -1,4 +1,4 @@
-//! Exact greeting/opening lookups. Built once at store open, maintained by writes thereafter.
+//! Exact greeting/opening lookups, maintained by writes.
 use super::derive::{Out, View};
 use super::kinds::{self, Owner, bytes, id, key, parse_loc};
 use super::{StoreError, chat, library};
@@ -8,7 +8,6 @@ use crate::log::format::FieldRef;
 const GREETING_TEXT: u64 = 400;
 const FIRST_MESSAGE_TEXT: u64 = 401;
 const FIRST_MESSAGE_KEY: u64 = 402;
-const BUILD_CURSOR: u64 = 403;
 const DIRTY_IDENTITY: u64 = 404;
 
 pub fn identity_changed(out: &mut Out, card: u64, present: bool) {
@@ -209,49 +208,6 @@ pub fn matching_first_messages(
     Ok(found)
 }
 
-// Persisted cursor makes upgrades resumable. This runs at open, never in the edit request.
-pub fn build_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, StoreError> {
-    let cursor_key = key::of(BUILD_CURSOR);
-    let cursor = view.get(&cursor_key)?.unwrap_or_else(|| key::of(key::HEAD));
-    if cursor == [0] {
-        return Ok(false);
-    }
-    let mut at = 0;
-    let phase = get_u64(&cursor, &mut at).unwrap_or(key::HEAD);
-    let page = view.scan(&cursor, &key::prefix_end(&key::of(phase)), batch)?;
-    for (k, _) in &page {
-        let mut at = key::of(phase).len();
-        let entity =
-            get_u64(k, &mut at).ok_or_else(|| StoreError::Entry("greeting index cursor".into()))?;
-        if phase == key::HEAD {
-            let f = library::field_after(k, key::HEAD)?;
-            if greeting_field(&f) {
-                greeting_changed(
-                    view,
-                    out,
-                    entity,
-                    &f,
-                    kinds::text_value(view, entity, &f)?.as_deref(),
-                )?;
-            }
-        } else {
-            refresh_first_message(view, out, entity, None, None, None)?;
-        }
-    }
-    if page.len() == batch {
-        let mut next = page.last().unwrap().0.clone();
-        next.push(0);
-        out.put(cursor_key, next);
-        Ok(true)
-    } else if phase == key::HEAD {
-        out.put(cursor_key, key::of(key::MESSAGE));
-        Ok(true)
-    } else {
-        out.put(cursor_key, vec![0]);
-        Ok(false)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_indexes_build_resumably() {
+    fn writes_keep_the_indexes() {
         static N: AtomicU64 = AtomicU64::new(0);
         let dir = st_test_run_root::run_root().join(format!(
             "greeting-index-{}-{}",
@@ -315,46 +271,6 @@ mod tests {
                 ),
             ])
             .unwrap();
-        // Simulate a store created by the engine before these derived indexes existed.
-        store
-            .derive_now(|view, out| {
-                for space in [GREETING_TEXT, FIRST_MESSAGE_TEXT, FIRST_MESSAGE_KEY] {
-                    let prefix = key::of(space);
-                    for (k, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-                        out.del(k);
-                    }
-                }
-                Ok(())
-            })
-            .unwrap();
-        store
-            .derived(|v| {
-                assert!(matching_first_messages(v, 1, b"Hello")?.is_empty());
-                Ok(())
-            })
-            .unwrap();
-        // Interrupt the backfill between phases, then resume from the persisted cursor.
-        store
-            .derive_now(|v, out| {
-                build_step(v, out, 1)?;
-                Ok(())
-            })
-            .unwrap();
-        drop(store);
-        let store = Store::open(&dir, StoreConfig::default()).unwrap();
-        loop {
-            let more = std::sync::Arc::new(std::sync::Mutex::new(false));
-            let result = more.clone();
-            store
-                .derive_now(move |v, out| {
-                    *result.lock().unwrap() = build_step(v, out, 1)?;
-                    Ok(())
-                })
-                .unwrap();
-            if !*more.lock().unwrap() {
-                break;
-            }
-        }
         store
             .derived(|v| {
                 assert_eq!(matching_greetings(v, 1, b"Hello")?, vec![13]);

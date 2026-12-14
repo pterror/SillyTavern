@@ -1,10 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::chat_query::Js;
-use super::identity::{self, BUILD_CURSOR, BY_IDENTITY, ENTRY, Parts, Probe};
+use super::identity::{self, BY_IDENTITY, ENTRY, Parts, Probe};
 use super::kinds::key;
 use super::state::{LINK_MARK, PRODUCED, WORLD_INFO};
 use super::{Reads, Store, StoreConfig, books, chat};
@@ -334,7 +333,7 @@ fn an_edit_probe_adds_its_changes_after_the_stored_ones() {
 }
 
 #[test]
-fn a_store_from_before_the_index_builds_it_like_its_commits() {
+fn replay_derives_the_index_the_commits_did() {
     let dir = temp_dir("build");
     let s = open(&dir);
     let mut setup = vec![user()];
@@ -359,33 +358,6 @@ fn a_store_from_before_the_index_builds_it_like_its_commits() {
     .unwrap();
     let built = index(&s);
     assert!(!built.is_empty());
-
-    s.derive_now(|v, out| {
-        for space in [BY_IDENTITY, ENTRY, BUILD_CURSOR] {
-            let p = key::of(space);
-            for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-                out.del(k);
-            }
-        }
-        Ok(())
-    })
-    .unwrap();
-    assert!(index(&s).is_empty());
-    let step = |s: &Store| {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        s.derive_now(move |v, out| {
-            found.store(identity::build_step(v, out, 2)?, Ordering::Relaxed);
-            Ok(())
-        })
-        .unwrap();
-        more.load(Ordering::Relaxed)
-    };
-    assert!(step(&s));
-    drop(s);
-    let s = open(&dir);
-    while step(&s) {}
-    assert_eq!(index(&s), built);
     drop(s);
 
     let s = open(&dir);

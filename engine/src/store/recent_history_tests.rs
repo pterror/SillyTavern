@@ -542,56 +542,6 @@ fn a_message_the_user_wrote_is_a_tip() {
     c.close();
 }
 
-fn build(s: &Store, batch: usize) -> usize {
-    let mut steps = 0;
-    loop {
-        let (tx, rx) = std::sync::mpsc::channel();
-        s.recent_history_build_step(batch, Box::new(move |r| drop(tx.send(r))));
-        steps += 1;
-        if !rx.recv().unwrap().unwrap() {
-            return steps;
-        }
-    }
-}
-
-#[test]
-fn build_rebuilds_from_moves() {
-    let mut c = Chats::open("conversion");
-    let g = c.send(1, 1, None);
-    let u = c.send(1, 1, Some(g));
-    let a = c.chain(1, Some(u), 3);
-    let b = c.chain(1, Some(u), 2);
-    let _ = c.send(1, 1, Some(b));
-    c.go(1, a);
-    c.go(1, g);
-    let h = c.send(2, 2, None);
-    let x = c.chain(2, Some(h), 4);
-    c.go(2, x);
-    c.go(2, h);
-    let _ = c.send(2, 2, Some(h));
-    c.go(1, b);
-    let read = |s: &Store| {
-        s.derived(|v| {
-            let all = recent_history::entries(v, None, None, usize::MAX)?;
-            let mut groups = Vec::new();
-            for (_, e) in &all {
-                if let Entry::Group { tree, split, .. } = e {
-                    groups.push(recent_history::group_leaves(v, *tree, *split, None, usize::MAX)?);
-                }
-            }
-            Ok((all, groups))
-        })
-        .unwrap()
-    };
-    let built = read(&c.s);
-    assert!(built.0.len() >= 4);
-    assert!(build(&c.s, 3) > 1, "a store from before it is built in bounded steps");
-    assert_eq!(read(&c.s), built, "it builds what the writes kept");
-    assert_eq!(build(&c.s, 1000), 1, "a built store is not built again");
-    assert_eq!(read(&c.s), built);
-    c.close();
-}
-
 #[test]
 fn message_and_reply_in_one_commit_continue() {
     let mut c = Chats::open("one-commit");

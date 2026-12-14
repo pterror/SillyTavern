@@ -1057,7 +1057,7 @@ pub fn openings(
     from: u64,
     limit: usize,
 ) -> Result<Js, StoreError> {
-    super::openings::with_built(view, tree, cards, |view| openings_of(view, tree, cards, ids, greeting, from, limit))
+    openings_of(view, tree, cards, ids, greeting, from, limit)
 }
 
 fn openings_of(

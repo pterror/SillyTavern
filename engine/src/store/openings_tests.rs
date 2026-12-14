@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-use super::derive::{APPLIED, READS};
+use super::derive::READS;
 use super::kinds::{Owner, key};
-use super::openings::{self, Opening, Openings, group_of};
+use super::openings::{Opening, Openings, group_of};
 use super::order::{self, List};
 use super::*;
 use crate::log::format::{FieldRef, Value, kind_by_name};
@@ -222,7 +222,7 @@ fn as_naive(o: Opening) -> Naive {
 }
 
 fn check(s: &Store, t: u64, cards: Vec<u64>) -> (usize, usize) {
-    query(s, move |v| openings::with_built(v, t, &cards.clone(), |v| {
+    query(s, move |v| {
         let expected = naive(v, t, &cards)?;
         let held = expected.iter().filter(|n| matches!(n, Naive::Stored(_, Some(_)))).count();
         let slots = expected.iter().filter(|n| matches!(n, Naive::Greeting(..))).count();
@@ -249,17 +249,6 @@ fn check(s: &Store, t: u64, cards: Vec<u64>) -> (usize, usize) {
             assert_eq!(all.greeting_start(v, c, i)?.map(|(at, _)| at), Some(index), "where greeting {i} of {c} begins");
         }
         Ok((held, slots))
-    }))
-}
-
-fn kept_keys(s: &Store) -> Vec<Vec<u8>> {
-    query(s, |v| {
-        let mut keys = Vec::new();
-        for structure in [426u64, 427] {
-            let p = key::of(structure);
-            keys.extend(v.scan(&p, &key::prefix_end(&p), usize::MAX)?.into_iter().map(|(k, _)| k));
-        }
-        Ok(keys)
     })
 }
 
@@ -439,10 +428,6 @@ fn the_openings_are_todays_order_through_every_change() {
             }
         }
         assert!(held > 50 && slots > 50, "the runs meet openings that stand in ({held}) and greetings that show ({slots})");
-        let kept = kept_keys(&s);
-        wipe(&s);
-        build(&s, 5);
-        assert_eq!(kept_keys(&s), kept, "the writes keep what a build makes");
         drop(s);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -456,77 +441,6 @@ fn a_card_deleted_leaves_its_openings_to_no_greeting() {
         w.step(&s);
     }
     s.commit_wait(vec![rec("entityDelete", vec![Value::Id(2)])]).unwrap();
-    for (t, cards) in w.trees.clone() {
-        check(&s, t, cards);
-    }
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-fn wipe(s: &Store) {
-    s.derive_now(|v, out| {
-        for structure in [410u64, 411, 412, 413, 414, 420, 421, 422, 423, 424, 425, 426, 427, 428] {
-            let p = key::of(structure);
-            for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-                out.del(k);
-            }
-        }
-        Ok(())
-    })
-    .unwrap();
-}
-
-fn build(s: &Store, batch: usize) -> u64 {
-    let mut steps = 0;
-    loop {
-        steps += 1;
-        let more = Arc::new(Mutex::new(false));
-        let found = more.clone();
-        s.derive_now(move |v, out| {
-            *found.lock().unwrap() = openings::build_step(v, out, batch)?;
-            Ok(())
-        })
-        .unwrap();
-        if !*more.lock().unwrap() {
-            return steps;
-        }
-    }
-}
-
-#[test]
-fn a_store_from_before_the_index_fills_it_resumably() {
-    let (s, dir) = open("build");
-    let mut w = world(&s, 4242);
-    for _ in 0..800 {
-        w.step(&s);
-    }
-    wipe(&s);
-    assert!(build(&s, 1) > 4, "the build stops and resumes, a card or a tree at a time");
-    for (t, cards) in w.trees.clone() {
-        check(&s, t, cards);
-    }
-    for _ in 0..200 {
-        w.step(&s);
-    }
-    for (t, cards) in w.trees.clone() {
-        check(&s, t, cards);
-    }
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn a_store_partly_written_before_its_build_still_comes_out_right() {
-    let (s, dir) = open("build-late");
-    let mut w = world(&s, 31337);
-    for _ in 0..500 {
-        w.step(&s);
-    }
-    wipe(&s);
-    for _ in 0..200 {
-        w.step(&s);
-    }
-    build(&s, 7);
     for (t, cards) in w.trees.clone() {
         check(&s, t, cards);
     }
@@ -665,161 +579,6 @@ fn a_greeting_moved_or_edited_on_a_large_card_writes_little() {
 }
 
 /// `cards` characters of `greetings` greetings each, and each one's chat with an opening of every greeting, from card
-/// `first` and message `first * 1000` on.
-fn many(s: &Store, first: u64, cards: u64, greetings: u64) {
-    let mut records = vec![user()];
-    for c in first..first + cards {
-        records.push(entity(c, 0, &format!("{c}.png")));
-        records.push(text_value(c, FieldRef::Code(13), "the default"));
-        for i in 1..=greetings {
-            records.push(item_place(c, i, i << 20));
-            records.push(item_text(c, i, &format!("greeting {i}")));
-            let m = c * 1000 + i;
-            records.push(append(m, c, &format!("greeting {i}")));
-            records.push(link(m, Some(i)));
-            records.push(place(m, None, group_of(c, c, i)));
-        }
-    }
-    s.commit_wait(records).unwrap();
-}
-
-/// Fills the indexes a step at a time: how many steps, and the reads and layered entries the steps did.
-fn fill(s: &Store, batch: usize) -> (u64, u64) {
-    let (mut steps, mut work) = (0, 0);
-    loop {
-        steps += 1;
-        let step = Arc::new(Mutex::new((false, 0)));
-        let found = step.clone();
-        s.derive_now(move |v, out| {
-            let before = READS.with(|n| n.get()) + APPLIED.with(|n| n.get());
-            let more = openings::build_step(v, out, batch)?;
-            *found.lock().unwrap() = (more, READS.with(|n| n.get()) + APPLIED.with(|n| n.get()) - before);
-            Ok(())
-        })
-        .unwrap();
-        let (more, did) = *step.lock().unwrap();
-        work += did;
-        if !more {
-            return (steps, work);
-        }
-    }
-}
-
-#[test]
-fn a_fill_costs_the_same_for_each_card_and_chat_whatever_its_batch() {
-    let work = |cards: u64, batch: usize| -> u64 {
-        let (s, dir) = open("fill-work");
-        many(&s, 10, cards, 20);
-        wipe(&s);
-        let (steps, work) = fill(&s, batch);
-        assert!(steps > 2 || cards * 20 < batch as u64, "{steps} steps");
-        for c in [10, 10 + cards / 2, 10 + cards - 1] {
-            check(&s, c, vec![c]);
-        }
-        drop(s);
-        fs::remove_dir_all(dir).unwrap();
-        println!("{cards} cards and chats, batch {batch}: {work} reads and entries");
-        work
-    };
-    let (small, large) = (work(40, 500), work(80, 500));
-    assert!(large * 10 < small * 22, "twice the cards and chats cost {large} against {small}");
-    let fine = work(80, 20);
-    let whole = work(80, 100_000);
-    assert!(whole * 10 < fine * 13 && fine * 10 < whole * 13, "one step cost {whole}, steps of 20 {fine}");
-}
-
-#[test]
-fn a_write_and_a_read_go_through_between_the_fill_steps_and_both_come_out_right() {
-    let (s, dir) = open("fill-interleaved");
-    let cards = 30;
-    many(&s, 10, cards, 8);
-    wipe(&s);
-    let events = Arc::new(Mutex::new(Vec::<&str>::new()));
-    let mut next = 50_000;
-    loop {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let seen = events.clone();
-        s.opening_index_step(10, Box::new(move |r| {
-            seen.lock().unwrap().push(if *r.as_ref().unwrap() { "step, more to do" } else { "step, done" });
-            let _ = tx.send(r);
-        }));
-        let card = 10 + (next % cards);
-        let records = vec![append(next, card, "greeting 3"), link(next, Some(3)), place(next, None, group_of(card, card, 3))];
-        s.commit_wait(records).unwrap();
-        events.lock().unwrap().push("write");
-        next += 1;
-        check(&s, card, vec![card]);
-        if !rx.recv().unwrap().unwrap() {
-            break;
-        }
-    }
-    let events = events.lock().unwrap().clone();
-    let writes_before_done = events.iter().take_while(|e| **e != "step, done").filter(|e| **e == "write").count();
-    assert!(writes_before_done > 3, "writes went through while the fill had more to do: {events:?}");
-    for c in 10..10 + cards {
-        check(&s, c, vec![c]);
-    }
-    let kept = index_entries(&s);
-    wipe(&s);
-    fill(&s, 7);
-    assert_eq!(index_entries(&s), kept, "the writes during the fill keep what a fill makes");
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-/// Everything the indexes hold but the fill's cursors, with values.
-fn index_entries(s: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
-    query(s, |v| {
-        let mut entries = Vec::new();
-        for structure in [410u64, 411, 412, 413, 420, 421, 422, 423, 424, 425, 426, 427] {
-            let p = key::of(structure);
-            entries.extend(v.scan(&p, &key::prefix_end(&p), usize::MAX)?);
-        }
-        Ok(entries)
-    })
-}
-
-/// Puts a fill's cursor where a fill that stopped after the `n`th key under `prefix` left it.
-fn stopped_after(s: &Store, cursor: u64, prefix: Vec<u8>, n: usize) {
-    s.derive_now(move |v, out| {
-        let found = v.scan(&prefix, &key::prefix_end(&prefix), n)?;
-        let mut at = found.last().unwrap().0.clone();
-        at.push(0);
-        out.put(key::of(cursor), at);
-        Ok(())
-    })
-    .unwrap();
-}
-
-#[test]
-fn a_fill_stopped_within_a_card_or_a_tree_redoes_it_whole() {
-    let (s, dir) = open("fill-old-cursor");
-    many(&s, 10, 6, 5);
-    wipe(&s);
-    fill(&s, 3);
-    stopped_after(&s, 414, key::of(key::ITEM), 8);
-    let mut groups = key::of(order::LIST_GROUPS);
-    crate::keyspace::val::put_u64(&mut groups, order::ROOTS);
-    stopped_after(&s, 428, groups, 3);
-    s.commit_wait(vec![item_text(11, 2, "greeting 2, edited"), item_delete(11, 4)]).unwrap();
-    s.commit_wait(vec![append(90_000, 10, "greeting 1"), link(90_000, Some(1)), place(90_000, None, group_of(10, 10, 1))])
-        .unwrap();
-    s.commit_wait(vec![rec("messageDelete", vec![Value::Id(10_002), Value::Absent, Value::Absent, Value::Time(0)])]).unwrap();
-    for c in 10..16 {
-        check(&s, c, vec![c]);
-    }
-    fill(&s, 3);
-    for c in 10..16 {
-        check(&s, c, vec![c]);
-    }
-    let kept = index_entries(&s);
-    wipe(&s);
-    fill(&s, 1000);
-    assert_eq!(index_entries(&s), kept, "the fill redid the card and the tree it had stopped within");
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
 fn made_from(m: u64, origin: u64) -> Record {
     rec(
         "messagePlace",
@@ -832,12 +591,6 @@ fn last_in(m: u64, group: u64) -> Record {
         "messagePlace",
         vec![Value::Id(m), Value::Absent, Value::Bit(false), Value::UInt(group), Value::Absent, Value::Absent, Value::Absent],
     )
-}
-
-fn made_at(m: u64, tree: u64, t: &str, time: i64) -> Record {
-    let mut r = append(m, tree, t);
-    r.values[5] = Value::Time(time);
-    r
 }
 
 fn listed(s: &Store, list: List) -> Vec<u64> {
@@ -904,52 +657,6 @@ fn a_greetings_versions_go_oldest_first_before_the_opening_that_holds_it() {
     check(&s, 1, vec![1]);
     let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 7)?));
     assert_eq!(shown, Some(Opening::Greeting { card: 1, id: 0 }), "the card's new text is the current version, after the old one");
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn greeting_groups_ordered_newest_first_are_converted_to_oldest_first_holder_last() {
-    let (s, dir) = open("order-conversion");
-    greeting_card(&s);
-    let g = group_of(1, 1, 0).unwrap();
-    let group = List::roots(1, g);
-    let first_in = |m: u64| place(m, None, Some(g));
-    s.commit_wait(vec![
-        made_at(10, 1, "hello", 100),
-        link(10, Some(0)),
-        made_at(11, 1, "edit 1", 200),
-        link(11, Some(0)),
-        made_at(12, 1, "edit 2", 300),
-        link(12, Some(0)),
-        made_at(13, 1, "edit 3", 300),
-        link(13, Some(0)),
-        made_at(20, 1, "no greeting's", 50),
-    ])
-    .unwrap();
-    s.commit_wait(vec![first_in(11), first_in(12), first_in(13), first_in(10)]).unwrap();
-    s.commit_wait(vec![place(11, Some(13), None)]).unwrap();
-    s.derive_now(move |_, out| {
-        out.del(key::of(429));
-        out.del(key::ids(426, 1, g));
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(listed(&s, group), vec![10, 13, 11, 12], "the old order: the holder first, then newest first");
-    let more = Arc::new(Mutex::new(true));
-    while *more.lock().unwrap() {
-        let found = more.clone();
-        s.derive_now(move |v, out| {
-            *found.lock().unwrap() = openings::order_step(v, out, 1)?;
-            Ok(())
-        })
-        .unwrap();
-    }
-    assert_eq!(listed(&s, group), vec![11, 12, 13, 10]);
-    assert_eq!(listed(&s, List::roots(1, 0)), vec![20]);
-    check(&s, 1, vec![1]);
-    s.commit_wait(vec![made_at(14, 1, "edit 4", 400), link(14, Some(0)), last_in(14, g)]).unwrap();
-    assert_eq!(listed(&s, group), vec![11, 12, 13, 14, 10]);
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }

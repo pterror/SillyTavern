@@ -1581,56 +1581,6 @@ impl Store {
         Ok(promise)
     }
 
-    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
-    pub fn greeting_index_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.greeting_index_step(batch.max(1) as usize, Box::new(move |r| match r {
-            Ok(more) => deferred.resolve(move |_| Ok(more)),
-            Err(e) => deferred.reject(store_error(e)),
-        }));
-        Ok(promise)
-    }
-
-    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
-    pub fn identity_index_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.identity_index_step(batch.max(1) as usize, Box::new(move |r| match r {
-            Ok(more) => deferred.resolve(move |_| Ok(more)),
-            Err(e) => deferred.reject(store_error(e)),
-        }));
-        Ok(promise)
-    }
-
-    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
-    pub fn opening_index_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.opening_index_step(batch.max(1) as usize, Box::new(move |r| match r {
-            Ok(more) => deferred.resolve(move |_| Ok(more)),
-            Err(e) => deferred.reject(store_error(e)),
-        }));
-        Ok(promise)
-    }
-
-    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
-    pub fn opening_order_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.opening_order_step(batch.max(1) as usize, Box::new(move |r| match r {
-            Ok(more) => deferred.resolve(move |_| Ok(more)),
-            Err(e) => deferred.reject(store_error(e)),
-        }));
-        Ok(promise)
-    }
-
-    #[napi(ts_args_type = "batch: number", ts_return_type = "Promise<boolean>")]
-    pub fn recent_history_build_step<'env>(&self, env: &'env Env, batch: u32) -> Result<Object<'env>> {
-        let (deferred, promise) = env.create_deferred()?;
-        self.store.recent_history_build_step(batch.max(1) as usize, Box::new(move |r| match r {
-            Ok(more) => deferred.resolve(move |_| Ok(more)),
-            Err(e) => deferred.reject(store_error(e)),
-        }));
-        Ok(promise)
-    }
-
     #[napi(
         ts_args_type = "limit: number",
         ts_return_type = "Promise<{ book: bigint, entry: bigint, changedSources: bigint[], more: boolean } | null>"
@@ -2737,7 +2687,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             Box::new(move |s| {
                 s.chat_query(|v| {
                     use crate::store::openings;
-                    let held = openings::with_built(v, tree, &[], |v| openings::standin(v, tree, group))?;
+                    let held = openings::standin(v, tree, group)?;
                     Ok(held.map_or(cr::Js::Null, cr::Js::Big))
                 })
                     .map(JsTree)

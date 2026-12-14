@@ -667,19 +667,6 @@ pub fn top_level_from_rank(
         .collect()
 }
 
-/// Every entry of a tree gone at once, whatever it holds: its edges and counts.
-pub fn remove_all(writes: &mut LayeredWrites, tree: &Tree) -> Result<(), StoreError> {
-    let mut prefixes = vec![key::of(tree.kind.edge), tree.kind.count.prefix()];
-    prefixes.extend(tree.kind.slot_counts.map(AddMapKind::prefix));
-    for mut prefix in prefixes {
-        prefix.extend_from_slice(&tree.space);
-        for (stored_key, _) in writes.read_under(&prefix)? {
-            writes.del(stored_key);
-        }
-    }
-    Ok(())
-}
-
 /// One tree read by a descent shared with others (`merged_select`): only its entries under `fixed`, counted in
 /// `scope`.
 pub struct Part<'a> {

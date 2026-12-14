@@ -17,9 +17,6 @@ const DEVICES_PAGE = 500;
 /** Followed by a character's avatar: the greeting a tab's character info shows for it, `{ id, order }`. */
 export const SHOWN_GREETING = 'view/greeting/';
 
-/** On a tab's view, followed by an avatar: where the shown greeting was kept before it was a statement. */
-export const SHOWN_GREETING_FIELD = 'greeting selected:';
-
 const WORLD_INFO = 'world_info';
 const GROUP_PLACE = 'group:';
 const LINK = '\u0001';
@@ -61,21 +58,6 @@ function statementsOf(json) {
  */
 function jsonOf(entity, field) {
     return entity?.values.find(v => v.field === field)?.json;
-}
-
-/**
- * A tab's statements: those made at its view, with the shown greetings kept before they were statements.
- * @param {import('./entity-values.js').StoredEntity | null} entity
- */
-function tabStatements(entity) {
-    const statements = statementsOf(jsonOf(entity, PLACE_FIELD));
-    const overrides = { ...statements.overrides };
-    for (const v of entity?.values ?? []) {
-        if (typeof v.field !== 'string' || !v.field.startsWith(SHOWN_GREETING_FIELD) || v.json === undefined) continue;
-        const name = `${SHOWN_GREETING}${v.field.slice(SHOWN_GREETING_FIELD.length)}`;
-        if (!Object.hasOwn(overrides, name)) overrides[name] = JSON.parse(v.json);
-    }
-    return { ...statements, ...(Object.keys(overrides).length ? { overrides } : {}) };
 }
 
 /**
@@ -122,7 +104,7 @@ export async function readPlaces({ lib, chats }, model, context) {
     ]);
     /** @type {Place[]} */
     const places = [];
-    if (tab) places.push({ level: 'tab', id: session ?? undefined, ...tabStatements(tab) });
+    if (tab) places.push({ level: 'tab', id: session ?? undefined, ...statementsOf(jsonOf(tab, PLACE_FIELD)) });
     if (line) places.push({ level: 'chat', id: String(line.tree), ...chatStatements(state) });
     if (line && marks) places.push(...await pinnedAbove(chats, line, marks));
     const levels = model.statements.levels ?? {};
@@ -265,11 +247,9 @@ export function deviceRecordOf(userAgent) {
  * @param {(records: object[], id: bigint) => void} [options.created] adds what a new entity holds besides the statements
  * @param {(entity: import('./entity-values.js').StoredEntity | null) => { bundles?: Record<string, string>, overrides?: Record<string, unknown> }} [options.read]
  *   the place's statements as its level reads them, for `change.unless`; throws when the place takes no statements
- * @param {(entity: import('./entity-values.js').StoredEntity, writes: ReturnType<typeof historyWrites>) => object[]} [options.besides]
- *   what else a change of a stored entity writes
  * @returns {Promise<boolean>} whether the change was made (false when `change.unless` held)
  */
-async function writeEntityPlace(lib, type, key, field, change, actor, { created, read = entity => statementsOf(jsonOf(entity, field)), besides } = {}) {
+async function writeEntityPlace(lib, type, key, field, change, actor, { created, read = entity => statementsOf(jsonOf(entity, field)) } = {}) {
     return lib.serialized(type, key, async () => {
         const entity = await lib.entity(type, key);
         const statements = read(entity);
@@ -288,7 +268,6 @@ async function writeEntityPlace(lib, type, key, field, change, actor, { created,
             created?.(records, id);
         }
         const changes = json === undefined ? writes.delete(id, field) : writes.json(id, field, json, was);
-        if (entity && besides) changes.push(...besides(entity, writes));
         records.push(...basedOn(entity, changes));
         await lib.store.commit(records);
         return true;
@@ -306,17 +285,7 @@ async function writeEntityPlace(lib, type, key, field, change, actor, { created,
  */
 export async function writePlace({ lib, chats }, place, change, { actor, line = null, userAgent = '' }) {
     const id = place.id ?? '';
-    if (place.level === 'tab') {
-        // A shown greeting kept before it was a statement goes with the first change of that statement.
-        const greetings = [...Object.keys(change.set ?? {}), ...change.delete ?? []].filter(name => name.startsWith(SHOWN_GREETING));
-        return writeEntityPlace(lib, TYPE.tabView, id, PLACE_FIELD, change, actor, {
-            read: tabStatements,
-            besides: (entity, writes) => greetings
-                .map(name => `${SHOWN_GREETING_FIELD}${name.slice(SHOWN_GREETING.length)}`)
-                .filter(old => jsonOf(entity, old) !== undefined)
-                .flatMap(old => writes.delete(entity.id, old)),
-        });
-    }
+    if (place.level === 'tab') return writeEntityPlace(lib, TYPE.tabView, id, PLACE_FIELD, change, actor);
     if (place.level === 'device') {
         const record = deviceRecordOf(userAgent);
         return writeEntityPlace(lib, TYPE.device, id, PLACE_FIELD, change, actor, {
@@ -375,7 +344,7 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
  * @returns {Promise<boolean>} whether `to` took them: false when it states something already, or `from` states nothing
  */
 export async function copyTabStatements(stores, from, to, actor) {
-    const { overrides = {}, bundles = {} } = tabStatements(await stores.lib.entity(TYPE.tabView, from));
+    const { overrides = {}, bundles = {} } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
     if (!Object.keys(overrides).length && !Object.keys(bundles).length) return false;
     let took = false;
     await writePlace(stores, { level: 'tab', id: to }, {

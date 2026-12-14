@@ -409,7 +409,6 @@ impl Store {
         } else {
             Log::open_parts(dir, cfg.log, start)?
         };
-        let fresh = !ks.has_runs() && first_file.is_none();
         if !ks.has_runs() && first_file.is_some_and(|f| f != 0) {
             return Err(StoreError::Ks(KsError::Corrupt {
                 file: dir.join("runs").display().to_string(),
@@ -495,11 +494,6 @@ impl Store {
         });
         if !read_only {
             ks.start(Box::new(StoreHooks(Arc::downgrade(&inner))))?;
-            if fresh {
-                let mut out = Out::default();
-                openings::mark_built(&mut out);
-                ks.insert(out.entries, None);
-            }
             inner.prepare_act.kick();
         }
         Ok(Store {
@@ -672,66 +666,6 @@ impl Store {
         self.inner.submit(Job::Derive(
             Box::new(move |view, out| {
                 found.store(crate::search::pairs::step(view, out)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
-    pub fn greeting_index_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(greeting_index::build_step(view, out, batch)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
-    pub fn identity_index_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(identity::build_step(view, out, batch)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
-    pub fn opening_index_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(openings::build_step(view, out, batch)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
-    pub fn opening_order_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(openings::order_step(view, out, batch)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),
-        ));
-    }
-
-    pub fn recent_history_build_step(&self, batch: usize, done: Box<dyn FnOnce(StoreResult<bool>) + Send>) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(recent_history::build_step(view, out, batch)?, Ordering::Relaxed);
                 Ok(())
             }),
             Box::new(move |r| done(r.map(|()| more.load(Ordering::Relaxed)))),

@@ -73,10 +73,6 @@ from no greeting; then those from deleted greetings and former members.
   An edit of its text otherwise keeps its node and place; the opening that stops holding its greeting stays where it
   is, and the greeting is offered after it. A change of the card's greeting moves nothing either: the old copy is then
   the newest of the stored versions, before the card's new text.
-- Stores whose groups were ordered by the earlier rule (the holder first, then newest first) are converted once at
-  open, before requests (`openingOrderStep`, marked done by `ORDER_CURSOR`): each group's openings by when they were
-  made, oldest first, the one holding the greeting last. What a version was made from wasn't stored then, so a copy of
-  a copy isn't kept beside its origin, and drags within a greeting group aren't kept. Reply lists keep their order.
 - An opening's number, the opening at a number, and the count are read from two counted radix trees per tree
   (`engine/src/store/openings.rs`) and the card's counted item index (below): the openings of its card's items by
   `(card, item position, message)`, those holding their greeting marked; and every opening of a greeting group by
@@ -86,17 +82,13 @@ from no greeting; then those from deleted greetings and former members.
 - A card change reaches the trees with openings of that greeting (`GREETING_TREES (card, greeting, tree)`): an edit
   rereads each one's holder, O(1) per tree; a move, removal, or change of default moves or unmarks each of that
   greeting's openings, O(log n) per opening.
-- Stores from before these structures fill them while they serve (`openingIndexStep`, run from open without holding
-  it up): a step is one job of the commit pipeline, so writes and reads go between steps, and rebuilds whole trees from
-  their lists by the same rule, in O(n log n) for the n it reads. Writes keep only the trees the fill has passed; a read
-  of a tree, or of a member card's items, it hasn't reached builds them for itself, at the cost of building them.
 
 ## Item lists
 
 Each entity's item lists (`ITEM (entity, list, position)`) have a counted index beside them
 (`engine/src/store/item_order.rs`), a counted radix tree by `(position, item)` with the items whose value is a non-empty
 text marked: an item's rank, the item at a rank, and a list's count, in O(log n). Item places, item deletes and item
-value writes keep it current; stores from before it fill it while they serve, one entity at a time, by the same steps.
+value writes keep it current.
 
 ## World relations
 

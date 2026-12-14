@@ -80,7 +80,7 @@ a new message that is one already there is that one, and a moved or edited messa
 as below. The store keeps an index of each parent's messages by identity, written in the commit of every write that
 changes it (a message written, edited, moved or deleted, a book forwarded or deleted), so a placement looks up the
 messages with the identity it places and compares only those: what it costs depends on the message, not on how many
-alternatives are beside it. A store from before the index builds it when it opens.
+alternatives are beside it.
 
 The server decides, in the request that saves the edit, and the edit is all or none. When the edit makes it the same
 message as another swipe, a finished edit merges the edited message into that swipe, so no duplicate is ever stored:
