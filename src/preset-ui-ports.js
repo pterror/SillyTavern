@@ -10,7 +10,8 @@ import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { pageSettings } from './settings-hash.js';
 import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
-import { SECTIONS, inSection } from './settings-model/presets.js';
+import { CONNECTION, SECTIONS, holdsSection, inSection } from './settings-model/presets.js';
+import { CONNECTION_PROFILE, pagePathsOf } from './settings-model/settings-compat.js';
 
 const fields = {
     kobold: ['kai_settings', 'preset_settings'],
@@ -214,5 +215,24 @@ export const presetPorts = {
     async order(scope, family, names) {
         const order = (await settingsIn(scope)).power_user?.preset_order ?? {};
         return documentOf(scope.user).writeAt(writeContextOf(scope), scope.range, 'power_user.preset_order', { ...order, [family]: names });
+    },
+    async profiles(scope) {
+        const names = documentOf(scope.user).presets().filter(p => holdsSection(CONNECTION, p.overrides)).map(p => p.name);
+        const selected = (await settingsIn(scope))[CONNECTION_PROFILE];
+        return { selected: typeof selected === 'string' ? selected : '', names: names.sort((a, b) => a.localeCompare(b)) };
+    },
+    // As a section's preset is picked: with what the profile states, written at the user level, taken back elsewhere.
+    async selectProfile(scope, name) {
+        const document = documentOf(scope.user);
+        const profile = document.presets().find(p => p.name === name && holdsSection(CONNECTION, p.overrides));
+        if (name !== '' && !profile) return 'The profile no longer exists.';
+        /** @type {[string, unknown][]} */
+        const states = Object.entries(profile?.overrides ?? {}).flatMap(([id, value]) => pagePathsOf(id).map(path => /** @type {[string, unknown]} */ ([path, value])));
+        const context = writeContextOf(scope);
+        const routes = await Promise.all(states.map(([path]) => document.route(context, scope.range, path)));
+        return document.writeAll(context, scope.range, [
+            [CONNECTION_PROFILE, name],
+            ...states.map(([path, value], index) => /** @type {[string, unknown]} */ ([path, routes[index].to === 'user' ? value : undefined])),
+        ]);
     },
 };

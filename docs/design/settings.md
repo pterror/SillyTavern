@@ -66,7 +66,9 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
 - A section is the settings of one of upstream's preset kinds. Its picker lists the presets holding any of its
   settings. Picking one replaces, at the range's top level, that level's selection of a preset holding the section, in
   its place, taking back with `minus` one selected farther, and takes back that level's own statements of the
-  section's settings so the preset's show. Saving writes the section's values into the preset with the name, which
+  section's settings so the preset's show. The connection profiles have a picker of their own, a section's: it lists the
+  presets holding connection settings and no section's, and picking one writes what it states at the user level, or
+  takes that level's statements of it back elsewhere. Saving writes the section's values into the preset with the name, which
   then holds them if it didn't, and leaves its other settings. The response and context lengths are settings like any
   other: whichever preset read first states them gives them.
 

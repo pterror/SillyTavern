@@ -2,7 +2,7 @@ import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 import { actions, FAMILIES, VIEW } from './protocol.ts';
-import type { Catalog, Family, Preset, PresetsView } from './protocol.ts';
+import type { Catalog, Family, Preset, PresetsView, Profiles } from './protocol.ts';
 
 // Where a tab reads and writes its selections: the tab, the owner of its chat and its range of settings levels, as the
 // settings area resolves them, so a selection is shown and written at the level the tab's settings are.
@@ -21,6 +21,9 @@ export type Ports = {
     remove(user: User, family: Family, name: string): Promise<boolean>;
     defaults(user: User, family: Family, name: string): Promise<Record<string, unknown> | null>;
     order(scope: Scope, family: Family, names: string[]): Promise<string | null>;
+    profiles(scope: Scope): Promise<Profiles>;
+    /** Like `select`: the profile replaces the one the range's top level selects. */
+    selectProfile(scope: Scope, name: string): Promise<string | null>;
 };
 
 export function presetsArea(ports: Ports) {
@@ -51,6 +54,7 @@ export function presetsArea(ports: Ports) {
                         await Promise.all(FAMILIES.map(async (family) => [family, await ports.list(scope, family)])),
                     ),
                     {
+                        profiles: await ports.profiles(scope),
                         settingsHashes: await ports.settingsHashes(scope),
                     },
                 ) as PresetsView;
@@ -108,6 +112,14 @@ export function presetsArea(ports: Ports) {
                     return { rejected: 'The shipped preset could not be read.' };
                 if (defaults) return save(scope, family, name, defaults);
                 return select(scope, family, name);
+            },
+            'presets.profile': async (context, { name }) => {
+                const scope = await ports.scopeOf(context);
+                if (scope.range.to === 'default') return atDefaults;
+                if (name !== '' && !(await ports.profiles(scope)).names.includes(name))
+                    return { rejected: 'The profile no longer exists.' };
+                const refused = await ports.selectProfile(scope, name);
+                return refused === null ? changed : { rejected: refused };
             },
             'presets.order': async (context, { family, names }) => {
                 const scope = await ports.scopeOf(context);

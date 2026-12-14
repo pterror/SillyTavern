@@ -6,7 +6,7 @@ import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { PRESETS, PRESET_LEVEL, orderIdOf, readAlong, resolveField } from '../settings-cascade.js';
 import { schemaOf } from '../settings-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { SECTIONS, holdsSection, presetDraft, presetList, presetOf, presetsIn, sectionFile } from './presets.js';
+import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetList, presetOf, presetsIn, sectionFile } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { SERVER_URLS, connectionDefaults, connectionIdOf, connectionPathsOf, modelPathOf } from './connections.js';
@@ -27,6 +27,9 @@ const FAMILIES = Object.freeze({
 const TEMPLATE_SELECTED = Object.freeze({ instruct: 'preset', context: 'preset', sysprompt: 'name', reasoning: 'name' });
 
 const KOBOLD_NO_PRESET = 'gui';
+
+/** The page's path of the connection profile in use, by name. */
+export const CONNECTION_PROFILE = 'connection_profile';
 
 const CC_PRESET_KEYS = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
     .filter(([, [, , , isConnection]]) => !isConnection)
@@ -158,6 +161,8 @@ function bundleLayout(settings) {
     }
     selections.push(['theme', 'power_user.theme', 'theme']);
     for (const key of THEME_FIELDS) fields.push(['theme', key, `power_user.${key}`]);
+    // Last: a profile picked with the page's other selections unchanged selects its presets over theirs.
+    selections.push([CONNECTION, CONNECTION_PROFILE, CONNECTION]);
     return { fields, selections };
 }
 
@@ -607,6 +612,16 @@ export function userConnections(model) {
  */
 export function catalogOf(presets) {
     return { schemaOf, preset: presets };
+}
+
+/**
+ * The page's paths of a setting no section has: a connection setting's, or the one its name is.
+ * @param {string} id
+ * @returns {string[]}
+ */
+export function pagePathsOf(id) {
+    if (id.startsWith('connection/')) return connectionPathsOf(id);
+    return id.includes('/') || id === PRESETS ? [] : [id];
 }
 
 /**

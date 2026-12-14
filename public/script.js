@@ -5276,6 +5276,11 @@ export async function settingsChangesConflicted(conflictingKeys) {
     await getSettings(null, null, { force: true });
 }
 
+/** Reads and applies the settings again, for a change made on the server the page has no other way to apply. */
+export async function reloadSettings() {
+    await getSettings(null, null, { force: true });
+}
+
 /**
  * @param {{ full: boolean }} save
  */

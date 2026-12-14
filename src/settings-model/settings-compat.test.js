@@ -259,7 +259,9 @@ test('a connection profile is a preset selecting what it names and the templates
     const user = /** @type {string[]} */ (model.user.overrides.presets);
     assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user selects directly');
     assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile selects isn\'t selected again');
-    assert.equal(at(assemble(JSON.parse(JSON.stringify(model))).settings, 'power_user.model_templates_mappings'), undefined);
+    const back = assemble(JSON.parse(JSON.stringify(model))).settings;
+    assert.equal(at(back, 'power_user.model_templates_mappings'), undefined);
+    assert.equal(back.connection_profile, 'Local', 'the profile in use, by name');
 });
 
 test('states a connection profile\'s connection and options as the settings they set', () => {

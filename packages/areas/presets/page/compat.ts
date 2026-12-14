@@ -10,6 +10,8 @@ export type OldPage = {
         data: Record<string, unknown>,
         name?: string,
     ): Record<string, unknown> | Promise<Record<string, unknown>>;
+    /** Reads the settings again: the connection a profile states isn't a preset the old page syncs. */
+    connectionPicked(): Promise<void>;
 };
 
 /** One explicit, plain-data boundary for the generation code which still uses mutable objects. */
@@ -77,6 +79,10 @@ export function presetsCompat(client: Client, old: OldPage) {
         rename: (family: Family, name: string, to: string) => send('presets.rename', { family, name, to }),
         remove: (family: Family, name: string) => send('presets.delete', { family, name }),
         order: (family: Family, names: string[]) => send('presets.order', { family, names }),
+        async pickProfile(name: string) {
+            await send('presets.profile', { name });
+            await old.connectionPicked();
+        },
     };
 }
 

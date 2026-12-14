@@ -127,6 +127,46 @@ test('writes only what a selected preset changes', async () => {
     }
 });
 
+test('picks a connection profile as a section\'s preset is picked: its connection shows, at the user level and at a character', async () => {
+    const { userStore } = await import('./user-stores.js');
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const handle = 'profile-picker';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const { lib } = await userStore(directories, handle);
+    const card = JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Cara', first_mes: 'Hi.', alternate_greetings: [], tags: [], extensions: {} } });
+    await lib.writeCard(directories, 'Cara.png', card);
+    const user = { handle, directories };
+    const document = settingsDocumentOf(directories);
+    await document.writePresets({ put: [
+        { key: 'profile-local', name: 'Local', overrides: { 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp', 'connection/text/koboldcpp/url': 'http://kobold' } },
+        { key: 'profile-claude', name: 'Claude', overrides: { 'connection/api': 'openai', 'connection/chat/source': 'claude', 'connection/chat/claude/model': 'claude-x' } },
+    ] });
+    assert.deepEqual(await presetPorts.profiles(userScope(user)), { selected: '', names: ['Claude', 'Local'] }, 'a chat completion preset holding a connection is no profile');
+
+    assert.equal(await presetPorts.selectProfile(userScope(user), 'Local'), null);
+    let settings = document.view({}).settings;
+    assert.deepEqual([settings.connection_profile, settings.main_api, settings.textgenerationwebui_settings.type, settings.textgenerationwebui_settings.server_urls.koboldcpp], ['Local', 'textgenerationwebui', 'koboldcpp', 'http://kobold']);
+    assert.equal(document.model().user.overrides['connection/api'], undefined, 'the profile gives it');
+
+    assert.equal(await presetPorts.selectProfile(userScope(user), 'Claude'), null);
+    settings = document.view({}).settings;
+    assert.deepEqual([settings.connection_profile, settings.main_api, settings.oai_settings.chat_completion_source, settings.oai_settings.claude_model], ['Claude', 'openai', 'claude', 'claude-x']);
+    const userPresets = /** @type {string[]} */ (document.model().user.overrides.presets);
+    assert.ok(userPresets.includes('profile-claude') && !userPresets.includes('profile-local'), 'the profile replaces the one selected');
+
+    const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
+    assert.equal(await presetPorts.selectProfile(cara, 'Local'), null);
+    assert.deepEqual(document.model().statements.levels['character:Cara.png'].overrides, { presets: { items: ['profile-local'], minus: ['profile-claude'] } });
+    assert.equal(document.view({ avatar: 'Cara.png' }).settings.main_api, 'textgenerationwebui');
+    assert.equal(document.view({}).settings.main_api, 'openai');
+
+    assert.equal(await presetPorts.selectProfile(userScope(user), ''), null);
+    settings = document.view({}).settings;
+    assert.equal(settings.connection_profile, undefined);
+    assert.equal(settings.main_api, 'openai', 'the user keeps what the profile gave');
+});
+
 test('writes a preset chosen at the character level there, discarding its overrides', async () => {
     const { userStore } = await import('./user-stores.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');

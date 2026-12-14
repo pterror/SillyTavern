@@ -7,6 +7,7 @@ import {
     nai_settings,
     novelai_setting_names,
     novelai_settings,
+    reloadSettings,
     saveSettings,
     saveSettingsDebounced,
     settingsHashesStored,
@@ -824,6 +825,7 @@ export function presetUi() {
             if (family === 'instruct') await checkForSystemPromptInInstructTemplate(data.name ?? name, data);
             return family === 'novel' ? convertNovelPreset(data) : data;
         },
+        connectionPicked: reloadSettings,
     };
-    return { hosts, old };
+    return { hosts, profiles: document.getElementById('connection_profile_block'), old };
 }

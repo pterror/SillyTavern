@@ -35,6 +35,7 @@ test('sends the legacy boundary independent snapshots in version order', async (
             view.openai.presets[0]!.data['temperature'] = 99;
         },
         prepareImport: (_family, data) => data,
+        connectionPicked: async () => {},
     });
     const value = Object.fromEntries(
         FAMILIES.map((family) => [
@@ -73,6 +74,7 @@ test('waits for views queued during an async backend apply', async () => {
             });
         },
         prepareImport: (_family, data) => data,
+        connectionPicked: async () => {},
     });
     const value = Object.fromEntries(
         FAMILIES.map((family) => [family, { selected: 'A', presets: [] }]),

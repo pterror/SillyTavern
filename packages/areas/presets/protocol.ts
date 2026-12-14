@@ -20,7 +20,10 @@ export type Catalog = {
     enabled?: boolean;
     current?: Record<string, unknown>;
 };
+/** The connection profiles: the presets holding connection settings and no section's, and the one in use, '' for none. */
+export type Profiles = { selected: string; names: string[] };
 export type PresetsView = Record<Family, Catalog> & {
+    profiles: Profiles;
     /** Lets the remaining settings writers acknowledge precisely the settings this view changed. */
     settingsHashes: Record<string, number>;
 };
@@ -41,6 +44,8 @@ export const actions = {
         activate: v.optional(v.boolean(), true),
     }),
     'presets.order': v.object({ family, names: v.array(v.string()) }),
+    /** `name`: '' for no profile. */
+    'presets.profile': v.object({ name: v.string() }),
 } satisfies ActionSchemas;
 
 /** What of an imported preset couldn't be imported, from the answer to `presets.import`. */
