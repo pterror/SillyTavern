@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use super::StoreError;
+use super::visits::Visited;
 use crate::keyspace::cache::Cache;
 use crate::keyspace::run::{ReadCounts, Run, RunIter, Source};
 use crate::keyspace::val::{Val, fold};
@@ -140,6 +141,8 @@ pub struct View<'a> {
     pub(super) snap: Option<&'a Snapshot<'a>>,
     pub(super) log: &'a Log,
     pub(super) memo: Option<&'a Memo>,
+    /// Where a snapshot's reads note what they depend on (`super::visits`).
+    pub(super) visited: Option<&'a Visited>,
 }
 
 type RevPages = HashMap<(Vec<u8>, Vec<u8>), (usize, Vec<(Vec<u8>, Val)>)>;
@@ -182,6 +185,9 @@ impl View<'_> {
     }
 
     pub fn get_val(&self, key: &[u8]) -> Result<Option<Val>, StoreError> {
+        if let Some(v) = self.visited {
+            v.key(key);
+        }
         #[cfg(test)]
         READS.with(|n| n.set(n.get() + 1));
         let vals = self.unpublished(key)?;
@@ -243,6 +249,9 @@ impl View<'_> {
         hi: u32,
         published: bool,
     ) -> Result<Vec<(u32, u32)>, StoreError> {
+        if let Some(v) = self.visited {
+            v.key(key);
+        }
         let mut acc: Vec<(u32, u32)> = Vec::new();
         let mut adds: Vec<(u32, i64)> = Vec::new();
         let mut maxes: Vec<(u32, u32)> = Vec::new();
@@ -335,6 +344,7 @@ impl View<'_> {
             snap: self.snap,
             log: self.log,
             memo: self.memo,
+            visited: self.visited,
         }
     }
 
@@ -346,7 +356,17 @@ impl View<'_> {
         self.ks.inserted()
     }
 
+    /// Notes `key` among what a snapshot's reads depend on, for a value derived from it that is kept between reads.
+    pub fn depends_on(&self, key: &[u8]) {
+        if let Some(v) = self.visited {
+            v.key(key);
+        }
+    }
+
     pub fn get_published(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+        if let Some(v) = self.visited {
+            v.key(key);
+        }
         Ok(self.ks.get(key)?)
     }
 
@@ -505,10 +525,18 @@ impl View<'_> {
                 out.push((k, v));
             }
         }
+        if let Some(v) = self.visited {
+            v.scanned(start, end, rev, out.last().map(|(k, _)| k.as_slice()), out.len() >= limit);
+        }
         Ok(out)
     }
 
     pub fn get_many(&self, keys: &[Vec<u8>]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        if let Some(v) = self.visited {
+            for k in keys {
+                v.key(k);
+            }
+        }
         let mut vals: Vec<Vec<Val>> = Vec::with_capacity(keys.len());
         let mut published: Vec<usize> = Vec::new();
         for (i, k) in keys.iter().enumerate() {
@@ -546,6 +574,9 @@ impl View<'_> {
     }
 
     pub fn estimate(&self, start: &[u8], end: &[u8]) -> Result<f64, StoreError> {
+        if let Some(v) = self.visited {
+            v.range(start, end);
+        }
         let mut n = 0.0;
         for layer in &self.layers {
             n += layer

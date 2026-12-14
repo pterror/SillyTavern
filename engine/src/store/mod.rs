@@ -35,6 +35,7 @@ pub mod sessions;
 pub mod state;
 pub mod stats;
 pub mod tags;
+pub mod visits;
 pub mod recent_history;
 pub mod token_cache;
 pub mod world_bulk;
@@ -342,7 +343,15 @@ struct Inner {
     #[cfg(test)]
     folds_paused: AtomicBool,
     lock: Mutex<Option<Arc<lock::DirLock>>>,
+    /// Names this opening, so that what one store's reads visited is never matched with another's changes.
+    id: u64,
+    watchers: Mutex<Vec<Watcher>>,
 }
+
+/// Told of each publish of derived entries, on the thread that published them.
+pub type Watcher = Box<dyn Fn(Arc<visits::Changed>) + Send + Sync>;
+
+static OPENINGS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 struct CleanState {
@@ -490,6 +499,8 @@ impl Store {
                 #[cfg(test)]
                 folds_paused: AtomicBool::new(false),
                 lock: Mutex::new(Some(Arc::new(held))),
+                id: OPENINGS.fetch_add(1, Ordering::Relaxed),
+                watchers: Mutex::default(),
             }
         });
         if !read_only {
@@ -604,7 +615,25 @@ impl Store {
         Ok(Snapshot {
             snap: Some(self.inner.ks.snapshot_shared()),
             inner: self.inner.clone(),
+            visited: None,
         })
+    }
+
+    /// A snapshot whose reads note what they depend on in `visited`.
+    pub fn snapshot_visiting(&self, visited: Arc<visits::Visited>) -> StoreResult<Snapshot> {
+        let mut s = self.snapshot()?;
+        s.visited = Some(visited);
+        Ok(s)
+    }
+
+    /// What a snapshot of this store visits, to give `snapshot_visiting`.
+    pub fn visits(&self) -> visits::Visited {
+        visits::Visited::new(self.inner.id)
+    }
+
+    /// Has `watcher` told of every later publish of derived entries.
+    pub fn watch(&self, watcher: Watcher) {
+        self.inner.watchers.lock().unwrap().push(watcher);
     }
 
     /// Runs `f` over the store as it will be once `records` are committed, without committing them: what a commit's
@@ -1248,6 +1277,7 @@ impl Reads for Store {
 pub struct Snapshot {
     inner: Arc<Inner>,
     snap: Option<crate::keyspace::Snapshot<'static>>,
+    visited: Option<Arc<visits::Visited>>,
 }
 
 impl Reads for Snapshot {
@@ -1261,6 +1291,7 @@ impl Reads for Snapshot {
             snap: self.snap.as_ref(),
             log: &self.inner.log,
             memo: None,
+            visited: self.visited.as_deref(),
         };
         f(&view)
     }
@@ -1290,6 +1321,29 @@ impl Drop for Store {
 }
 
 impl Inner {
+    /// Inserts derived entries into the keyspace and tells the watchers which keys they wrote.
+    fn publish<I: IntoIterator<Item = (Vec<u8>, Val)>>(&self, entries: I, log: Option<(u64, u64)>) {
+        if self.watchers.lock().unwrap().is_empty() {
+            return self.ks.insert(entries, log);
+        }
+        let entries: Vec<(Vec<u8>, Val)> = entries.into_iter().collect();
+        let keys = entries.iter().map(|(k, _)| k.clone()).collect();
+        self.ks.insert(entries, log);
+        self.tell(visits::Changed::keys(self.id, keys));
+    }
+
+    /// Tells the watchers that any derived entry may have changed, as installing a bulk load's run does.
+    pub(crate) fn published_all(&self) {
+        self.tell(visits::Changed::all(self.id));
+    }
+
+    fn tell(&self, changed: visits::Changed) {
+        let changed = Arc::new(changed);
+        for w in self.watchers.lock().unwrap().iter() {
+            w(changed.clone());
+        }
+    }
+
     fn submit(&self, job: Job) {
         let mut j = self.jobs.lock().unwrap();
         if j.closed {
@@ -1349,6 +1403,7 @@ impl Inner {
             snap: None,
             log: &self.log,
             memo,
+            visited: None,
         }
     }
 
@@ -1685,7 +1740,7 @@ impl Inner {
             .store(records, Ordering::Relaxed);
         let bytes = self.log_bytes_between(from, end)?;
         self.counters.replay_bytes.store(bytes, Ordering::Relaxed);
-        self.ks.insert(entries, Some((end, bytes)));
+        self.publish(entries, Some((end, bytes)));
         self.counters
             .replay_micros
             .store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
@@ -1987,7 +2042,7 @@ impl Inner {
         let dones = std::mem::take(&mut group.dones);
         let Some(layout) = group.layout.as_mut() else {
             if !group.entries.is_empty() {
-                self.ks.insert(std::mem::take(&mut group.entries), None);
+                self.publish(std::mem::take(&mut group.entries), None);
             }
             drop(p);
             for d in dones {
@@ -2007,8 +2062,7 @@ impl Inner {
         match written {
             Ok(bytes) => {
                 self.log.set_durable(end);
-                self.ks
-                    .insert(group.entries, Some((position_of(end), bytes)));
+                self.publish(group.entries, Some((position_of(end), bytes)));
                 drop(p);
                 for d in dones {
                     d.succeed();
@@ -2077,7 +2131,7 @@ impl Inner {
         if batch.is_empty() {
             c.file = None;
             drop(c);
-            self.ks.insert(
+            self.publish(
                 [
                     (key::id(key::DEAD, file), Val::Del),
                     (key::id(key::CLEAN, file), Val::Del),
@@ -2145,7 +2199,7 @@ impl Inner {
                 self.counters
                     .removed_bytes
                     .fetch_add(size, Ordering::Relaxed);
-                self.ks.insert([(k, Val::Del)], None);
+                self.publish([(k, Val::Del)], None);
                 self.clean.lock().unwrap().removable_from.remove(&file);
             }
         }
@@ -2171,7 +2225,7 @@ impl Inner {
                 .unwrap_or(0);
             let size = std::fs::metadata(self.log.file_path(file))?.len();
             if (size as f64 - dead as f64) >= self.cfg.live_fraction * size as f64 {
-                self.ks.insert([(k, Val::Del)], None);
+                self.publish([(k, Val::Del)], None);
                 continue;
             }
             return Ok(Some(file));

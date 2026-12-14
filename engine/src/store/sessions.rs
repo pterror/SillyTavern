@@ -1596,6 +1596,7 @@ pub fn depth_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
             snap: view.snap,
             log: view.log,
             memo: view.memo,
+            visited: view.visited,
         };
         let mut o = Out::default();
         if message_loc(&lv, n)?.is_none() {

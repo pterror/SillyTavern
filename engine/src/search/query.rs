@@ -1613,6 +1613,7 @@ fn scope_stats(ctx: &mut Ctx, scope: Scope) -> StoreResult<Arc<Stats>> {
     if let Some((v, s)) = cache.0.lock().unwrap().get(&scope)
         && *v == version
     {
+        ctx.view.depends_on(&doc_count(scope));
         return Ok(s.clone());
     }
     let s = Arc::new(read_stats(ctx, scope)?);

@@ -8,7 +8,7 @@ import type { ActionAnswer, ActionSchemas, ChatOwner, EntityChange, QueryValueOr
 import { build, diffEntity, reachOf } from './held.ts';
 import type { Held } from './held.ts';
 
-export { entity } from './held.ts';
+export { contextKey, entity } from './held.ts';
 
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
@@ -96,9 +96,13 @@ export const patch = (value: unknown): unknown => new Patch(value);
 
 export const patchOf = (part: unknown): { value: unknown } | null => (part instanceof Patch ? part : null);
 
-// One read of a view as the host runs it: `run` runs the read's code within it, and `sources` names what the read has
-// read so far, as `sourcesChanged` names what a change changed.
-export type Reading = { run: <T>(read: () => T) => T; end: () => void; sources: () => string[] };
+// What a read depended on, as the host knows it: `meets` says whether a change the host reports (`storeChanged`) changed
+// any of it.
+export type Visited = { meets: (changes: unknown) => boolean };
+
+// One read of a view as the host runs it: `run` runs the read's code within it, and `visited` is what the read has
+// depended on, so far and as it reads on.
+export type Reading = { run: <T>(read: () => T) => T; end: () => void; visited: () => Visited };
 
 export type UiOptions = {
     userOf: (request: Request) => User | null;
@@ -120,8 +124,9 @@ export type Ui = {
     showChat(user: User, session: string, device: string | null, chat: ChatRef | null): void;
     // Marks `keys` changed in every tab of the user, for state the store doesn't hold.
     changed(user: User, keys: string[]): void;
-    // Marks changed, in every window of the user, the views whose last read read one of `sources`.
-    sourcesChanged(user: User, sources: string[]): void;
+    // Marks changed, in every window of the user, the views being read and those whose last read depended on what
+    // `changes` changed.
+    storeChanged(user: User, changes: unknown): void;
     // Forgets the user's tabs, as for a user whose account is closed: the next with their folder starts with none.
     closeUser(user: User): void;
 };
@@ -135,14 +140,14 @@ type Tab = {
     windows: Set<Window>;
 };
 
-// A view as a window shows it: `reach` the entities its last read reached, itself among them; `sources` what that read
-// read. A read is numbered when it starts; a part of one older than the newest part shown is dropped.
+// A view as a window shows it: `reach` the entities its last read reached, itself among them; `visited` what that read
+// depended on. A read is numbered when it starts; a part of one older than the newest part shown is dropped.
 type Shown = {
     tab: Tab;
     key: string;
     root: string;
     reach: Set<string>;
-    sources: Set<string>;
+    visited: Visited | null;
     reading: number;
     started: number;
     applied: number;
@@ -263,7 +268,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
     const show = (window: Window, shown: Shown, started: number, part: unknown, read: Reading | null): boolean => {
         if (window.closed || started < shown.applied || window.shown.get(shown.root) !== shown) return false;
         shown.applied = started;
-        if (read) shown.sources = new Set(read.sources());
+        if (read) shown.visited = read.visited();
         const merge = part instanceof Patch;
         const built = build(merge ? part.value : part);
         const entities: EntityChange[] = [];
@@ -394,7 +399,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
                 key,
                 root,
                 reach: new Set(),
-                sources: new Set(),
+                visited: null,
                 reading: 0,
                 started: 0,
                 applied: 0,
@@ -677,11 +682,10 @@ export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions):
         changed(user, keys) {
             markEverywhere(user, keys, null);
         },
-        sourcesChanged(user, sources) {
+        storeChanged(user, changes) {
             for (const window of windowsOf(user)) {
                 for (const shown of window.shown.values()) {
-                    if (shown.reading > 0 || sources.some((source) => shown.sources.has(source)))
-                        window.dirty.add(shown.root);
+                    if (shown.reading > 0 || shown.visited?.meets(changes) === true) window.dirty.add(shown.root);
                 }
                 schedule(window);
             }

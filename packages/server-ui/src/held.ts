@@ -23,6 +23,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
 
 const hash = (text: string): string => createHash('sha1').update(text).digest('base64url').slice(0, 16);
 
+// A short name for what an entity's fields depend on besides the thing it is (a scope, a setting), for its key: equal
+// contexts give equal names.
+export const contextKey = (context: unknown): string => hash((JSON.stringify(context) as string | undefined) ?? '');
+
 // A value as read (`v`, entities in it as refs; `refs`: whether it holds any), a record's fields, or a list of entities.
 type Leaf = { t: 'leaf'; h: string; v: unknown; refs: boolean };
 type Rec = { t: 'rec'; h: string; f: Map<string, Node> };

@@ -852,6 +852,7 @@ impl Loader {
                     snap: None,
                     log: &inner.log,
                     memo: None,
+                    visited: None,
                 };
                 use crate::search::{BLOCK_BITS, FIELD_BITS, LENGTH_BITS, posting_block};
                 const LIBRARY: crate::search::Scope = crate::search::Scope::LIBRARY;
@@ -1401,6 +1402,7 @@ impl Loader {
             inner
                 .ks
                 .install_run(run, log::position(end.file, end.offset))?;
+            inner.published_all();
             {
                 let mut p = inner.pipe.lock().unwrap();
                 p.cursor = end;
@@ -1579,6 +1581,7 @@ fn work(
                 snap: None,
                 log: &inner.log,
                 memo: None,
+                visited: None,
             };
             let mut o = Out::default();
             deriver(rec.kind)

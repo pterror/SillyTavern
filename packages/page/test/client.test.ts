@@ -114,7 +114,7 @@ test("shows each view's value, an entity two views reach being one object", asyn
     expect(list()!.items[0]).toBe(first()!.first);
     const row = list()!.items[1];
     stored.items = [{ id: 'c', text: 'C' }, { id: 'a', text: 'A2' }, stored.items[1]!];
-    ui.sourcesChanged(alice, []);
+    ui.storeChanged(alice, null);
     expect((await page.home.send('note.set', { note: 'n' })).ok).toBe(true);
     expect(list()).toEqual({
         items: [

@@ -1548,6 +1548,7 @@ pub fn fold_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
             snap: view.snap,
             log: view.log,
             memo: view.memo,
+            visited: view.visited,
         };
         let mut o = Out::default();
         let mut leaving = Out::default();

@@ -69,7 +69,7 @@ What a window is sent is what its open views need, minus what the window already
   differs, and list changes as keyed edits (ids kept, inserted, removed). A hash changes exactly when the content
   does, whatever the store does to its records, so nothing else needs a version. The client keeps one store of entity
   fields per window, shared by its tabs.
-- A view's read records the entities it read. A commit re-reads the views whose read set it touched and no others;
+- A view's read records the store keys it read. A commit re-reads the views whose read set it touched and no others;
   areas don't wire their own push triggers.
 - On connect the client reports the hashes it holds (none after a reload), and the subtraction sends what's missing.
 - The page asks for a range anchored at a message as the user scrolls; the scroll position itself stays in the page.
@@ -96,12 +96,21 @@ How it is built (`packages/server-ui`, `packages/page/src/client.ts`, the wire f
   on the stream; the user's other windows are pushed the same way.
 - A view read in parts sends each part's difference; a `patch()` part is merged into what the window holds. A part of
   a read older than one already shown is dropped.
-- Read sets are as fine as the store lets them be: a reading (`engine/reads.js`) knows which stores it read, not which
-  entities, so a commit re-reads every shown view whose last read read the store, and the diff keeps what is sent to
-  what changed. A finer read set needs the engine to report what a read visited. State outside the store marks its
-  views where it changes: an area's own session state by its action's `changed`, a write of the old routes, model
-  lists and a worldbuilding job's loops by `ui.changed` in the wiring, a job step (which writes the store outside a
-  commit) by `ui.sourcesChanged`.
+- Read sets are the derived keys a read depended on (`engine/src/store/visits.rs`): a point get its key, found or not;
+  a scan the part of its range it covered (all of it when it found fewer entries than its limit, else up to its last
+  entry); an estimate its range. A snapshot records them as it is read, and a reading (`engine/reads.js`) keeps those
+  of every snapshot it and the readings inside it took. Every publish of derived entries to the keyspace (a commit, a
+  job's step, background folds, prunes and cleaning; a bulk load's run as "anything") tells the store's watchers
+  (`store.watch`) the keys it wrote, and `ui.storeChanged` re-reads the shown views whose last read set holds one of
+  them, and any view being read. Keys are the finest the records allow: an entity's fields, a tree's messages and
+  places, an index's range as far as the read went. State outside the store marks its views where it changes: an
+  area's own session state by its action's `changed`, a write of the old routes (settings, presets), model lists and a
+  worldbuilding job's loops by `ui.changed` in the wiring. A view drawn from what another view read keeps no copy of
+  it: it reads it again (a swipe list's counts and matches read its rows).
+- An entity's key carries what its fields depend on besides the thing it is (`contextKey`): a swipe row is keyed by the
+  list's target and the tab's chat (its place, card, the open chat's openings and its macros' scope follow from them),
+  a worldbuilding card by its occurrence among the cells of one read (world, grouping, layout with its text length,
+  filter, and whether the shown view's rows show tokens). So lists of them go as keyed edits.
 - Not built yet: a range as a view parameter. Recent history's range (pages read, groups expanded) is its session's
   area state, set by actions; `chat.line` is the first view that needs a range anchored at a message.
 

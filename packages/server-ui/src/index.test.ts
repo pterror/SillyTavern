@@ -72,7 +72,7 @@ const ui = createUi([area], {
         return {
             run: (read) => read(),
             end: () => {},
-            sources: () => (storeReads > before || readingItems ? ['store'] : []),
+            visited: () => ({ meets: (changes) => changes === 'store' && (storeReads > before || readingItems) }),
         };
     },
 });
@@ -201,7 +201,7 @@ test('sends a list as keyed edits and each entity once, however many views reach
 
     window.pushes.length = 0;
     items = [{ id: 'c', text: 'C' }, ...items.map((item) => (item.id === 'b' ? { ...item, text: 'B2' } : item))];
-    ui.sourcesChanged(alice, ['store']);
+    ui.storeChanged(alice, 'store');
     await settled();
     const changes = changesOf(window.pushes);
     expect(changes.map((change) => change.k).sort()).toEqual(
@@ -222,7 +222,7 @@ test('drops an entity once no shown view reaches it', async () => {
     await send(window.home, 'view.close', { key: 'items' });
     expect(window.pushes.flatMap((push) => push.drop)).toEqual([rootKey(window.home, 'items')]);
     items = [];
-    ui.sourcesChanged(alice, ['store']);
+    ui.storeChanged(alice, 'store');
     readingItems = true;
     ui.changed(alice, ['first']);
     await settled();
@@ -238,10 +238,10 @@ test('reads again only the views whose last read read what changed', async () =>
     await send(window.home, 'view.open', { key: 'count' });
     window.pushes.length = 0;
     const reads = storeReads;
-    ui.sourcesChanged(alice, ['store']);
+    ui.storeChanged(alice, 'store');
     await settled();
     expect(storeReads).toBe(reads + 1);
-    ui.sourcesChanged(alice, ['files']);
+    ui.storeChanged(alice, 'files');
     await settled();
     expect(storeReads).toBe(reads + 1);
     expect(window.pushes).toEqual([]);
@@ -280,7 +280,7 @@ test('a reconnected page holding what is current is sent nothing again, and an e
     expect(pushes.flatMap((push) => push.drop)).toEqual(['item:gone']);
     expect(pushes[0]!.read).toHaveProperty(rootKey(window.home, 'items'));
     items = [{ id: 'a', text: 'A2' }];
-    ui.sourcesChanged(alice, ['store']);
+    ui.storeChanged(alice, 'store');
     await settled();
     expect(changesOf(pushes)).toEqual([
         { k: 'item:a', h: expect.any(String), b: hashes['item:a'], f: { text: { s: 'A2' } } },

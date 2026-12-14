@@ -129,6 +129,7 @@ impl<'v, 'a> Steps<'v, 'a> {
                 snap: self.view.snap,
                 log: self.view.log,
                 memo: self.view.memo,
+                visited: self.view.visited,
             };
             f(&lv, &mut o)?
         };

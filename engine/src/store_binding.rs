@@ -6,6 +6,8 @@ use napi::bindgen_prelude::{
     AsyncTask, BigInt, Buffer, FromNapiValue, Object, ToNapiValue, TypeName, Uint8Array, Unknown,
     Utf16String,
 };
+use napi::bindgen_prelude::Function;
+use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use napi::{Env, Error, Result, Status, Task, ValueType, sys};
 use napi_derive::napi;
 
@@ -17,6 +19,7 @@ use crate::search::Scope;
 use crate::search::query::{After, Clause, Filter, Found, Limits, Order, Query};
 use crate::store::kinds::key;
 use crate::store::basis::{Based, Basis};
+use crate::store::visits::{Changed, Visited};
 use crate::store::{
     Reads, Store as Inner, StoreConfig, StoreError, StoreResult, library, library_query, library_search,
     tags,
@@ -1764,17 +1767,61 @@ impl Store {
 
     #[napi]
     pub fn snapshot(&self) -> Snapshot {
+        let visited = Arc::new(self.store.visits());
         Snapshot {
             pin: Some(Arc::new(Pin {
                 store: self.store.clone(),
                 at: Mutex::new(None),
+                visited: visited.clone(),
             })),
+            visited,
         }
+    }
+
+    /// Calls `watcher` after each publish of derived entries (a commit, a job's step, a cleaning), with what it
+    /// changed. It doesn't keep the process alive.
+    #[napi(ts_args_type = "watcher: (changes: Changes) => void")]
+    pub fn watch(&self, watcher: Function<Changes, ()>) -> Result<()> {
+        let told = watcher
+            .build_threadsafe_function::<Changes>()
+            .weak::<true>()
+            .callee_handled::<false>()
+            .build()?;
+        self.store.watch(Box::new(move |changed| {
+            told.call(Changes(changed), ThreadsafeFunctionCallMode::NonBlocking);
+        }));
+        Ok(())
     }
 
     #[napi(ts_return_type = "Promise<void>")]
     pub fn close(&self) -> AsyncTask<CloseTask> {
         AsyncTask::new(CloseTask(self.store.clone()))
+    }
+}
+
+/// The key ranges a snapshot's reads depended on (`crate::store::visits`).
+#[napi]
+pub struct Visits(Arc<Visited>);
+
+#[napi]
+impl Visits {
+    /// Whether `changes` changed anything these reads depended on.
+    #[napi]
+    pub fn meets(&self, changes: &Changes) -> bool {
+        self.0.meets(&changes.0)
+    }
+}
+
+/// What one publish of derived entries changed.
+#[napi]
+pub struct Changes(Arc<Changed>);
+
+#[napi]
+impl Changes {
+    /// How many derived keys it wrote.
+    #[napi(getter)]
+    pub fn keys(&self) -> u32 {
+        self.0.len() as u32
     }
 }
 
@@ -1784,11 +1831,13 @@ impl Store {
 #[napi]
 pub struct Snapshot {
     pin: Option<Arc<Pin>>,
+    visited: Arc<Visited>,
 }
 
 struct Pin {
     store: Arc<Inner>,
     at: Mutex<Option<Arc<crate::store::Snapshot>>>,
+    visited: Arc<Visited>,
 }
 
 impl Pin {
@@ -1797,7 +1846,7 @@ impl Pin {
         if let Some(s) = &*at {
             return Ok(s.clone());
         }
-        let s = Arc::new(self.store.snapshot()?);
+        let s = Arc::new(self.store.snapshot_visiting(self.visited.clone())?);
         *at = Some(s.clone());
         Ok(s)
     }
@@ -1830,6 +1879,12 @@ impl Snapshot {
     #[napi]
     pub fn release(&mut self) {
         self.pin = None;
+    }
+
+    /// What this snapshot's reads have depended on so far, and will as it is read on.
+    #[napi]
+    pub fn visited(&self) -> Visits {
+        Visits(self.visited.clone())
     }
 
     #[napi(ts_args_type = "key: string", ts_return_type = "any")]

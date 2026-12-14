@@ -9,7 +9,7 @@ import type {
     Authorship,
     MacroValues,
 } from './protocol.ts';
-import { defineArea, patch } from '@st/server-ui';
+import { contextKey, defineArea, entity, patch } from '@st/server-ui';
 import type { ActionContext, ActionResult, ViewContext } from '@st/server-ui';
 
 export type Swipe = {
@@ -185,34 +185,48 @@ export function swipesArea(ports: Ports) {
         chatOpen: false,
     };
 
-    async function* readList(context: ViewContext): AsyncGenerator<ListView, void, undefined> {
-        const openList = openListOf(context);
-        if (!openList) {
-            yield empty;
-            return;
-        }
+    // Reads the open list's rows as the store holds them now, and keeps them as the list's. Each view of the list reads
+    // them itself, so that what changes them marks every view drawn from them.
+    const readRows = async (context: ViewContext, openList: OpenList) => {
         const listed = await ports.list(context, openList.target);
         if (!listed) {
             openList.items = [];
             openList.current = null;
             openList.cards = new Set();
             openList.addsTo = null;
-            yield { ...empty, target: openList.target };
-            return;
+            return null;
         }
         const hash = (text: string) => ports.hash(text);
-        const items = itemsOf(listed, hash);
+        // What a row shows besides its own message (its place, its card, the open chat's openings, the scope its macros
+        // are drawn in) follows from the list's target and the tab's chat.
+        const scope = contextKey([openList.target, context.chat?.tree ?? null]);
+        const items = itemsOf(listed, hash).map((item) => entity(`swipes.item:${scope}:${item.id}`, item));
         openList.items = items;
         openList.current = listed.current;
         openList.cards = new Set(listed.cards.map((card) => card.avatar));
         openList.addsTo = listed.addsTo;
+        return { listed, items, hash };
+    };
+
+    async function* readList(context: ViewContext): AsyncGenerator<ListView, void, undefined> {
+        const openList = openListOf(context);
+        if (!openList) {
+            yield empty;
+            return;
+        }
+        const rows = await readRows(context, openList);
+        if (!rows) {
+            yield { ...empty, target: openList.target };
+            return;
+        }
+        const { listed, items, hash } = rows;
         const view: ListView = {
             target: openList.target,
             items,
             total: items.length,
             complete: true,
             current: listed.current,
-            cards: listed.cards.map((card) => cardViewOf(card, hash)),
+            cards: listed.cards.map((card) => entity(`swipes.card:${card.avatar}`, cardViewOf(card, hash))),
             addsTo: listed.addsTo,
             chatOpen: listed.firstMessageSwipes !== null,
         };
@@ -252,6 +266,7 @@ export function swipesArea(ports: Ports) {
             yield { counts: {} };
             return;
         }
+        await readRows(context, openList);
         const unknown = [...new Set(openList.items.map((item) => item.text))].filter(
             (text) => !openList.tokenCounts.has(text) && !openList.textsBeingCounted.has(text),
         );
@@ -300,6 +315,7 @@ export function swipesArea(ports: Ports) {
             yield { query: openList?.query ?? '', matches: null, checked: 0, total: 0 };
             return;
         }
+        await readRows(context, openList);
         const { query, items } = openList;
         const step = (from: number) => {
             const part = items.slice(from, from + SEARCH_STEP);

@@ -305,9 +305,6 @@ export const SETTINGS_VIEWS = ['settings', 'presets'];
 
 export const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
-// The views that draw a world's entries, which a slash command's entry write changes.
-export const WORLD_ENTRY_VIEWS = ['worldbuilding.overview', 'worldbuilding.results', 'worldbuilding.entry', 'worldbuilding.backlinks', 'worldbuilding.card'];
-
 /**
  * @param {import('@st/protocol').ChatOwner | null} owner
  */
@@ -644,18 +641,12 @@ const regionLayout = layout => ({
 });
 const optionalId = (/** @type {string | null} */ id) => (id === null ? null : BigInt(id));
 
-// What the store holds, as a view's read set names it.
-const STORE_SOURCE = 'store';
-
-onUserStoreOpened(({ events, root, handle }) => {
+onUserStoreOpened(({ lib, events, root, handle }) => {
     /** @type {import('@st/server-ui').User} */
     const user = /** @type {any} */ ({ handle, directories: { root } });
-    // A job step writes the store outside a commit, and leaves the loops it found in memory.
-    events.on('worldbuildingJobStep', () => {
-        ui.sourcesChanged(user, [STORE_SOURCE]);
-        ui.changed(user, ['worldbuilding.loopsLeftByJobs']);
-    });
-    events.on('commit', () => ui.sourcesChanged(user, [STORE_SOURCE]));
+    lib.store.watch((/** @type {unknown} */ changes) => ui.storeChanged(user, changes));
+    // A job step leaves the loops it found in memory.
+    events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });
 
 const recentHistory = recentHistoryArea(recentHistoryPorts);
@@ -836,7 +827,7 @@ export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsA
     // Each read of a view is one reading (`engine/reads.js`); a view read in parts reads them all in it.
     reading() {
         const one = openReading();
-        return { run: one.run, end: one.end, sources: () => (one.stores().length > 0 ? [STORE_SOURCE] : []) };
+        return { run: one.run, end: one.end, visited: one.visited };
     },
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {

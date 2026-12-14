@@ -323,6 +323,7 @@ impl Deriver for Indexed {
             snap: view.snap,
             log: view.log,
             memo: view.memo,
+            visited: view.visited,
         };
         out.entries.extend(own.entries);
         for m in ms {

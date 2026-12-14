@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { reading } from './reads.js';
+import { openReading, reading } from './reads.js';
 import { countCommits } from '../src/store-revision.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { testEngines } from '../tests/util/test-engines.js';
@@ -37,6 +37,26 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         });
         assert.deepEqual(seen, { revision: seen.revision, first: false, unmoved: [false, seen.revision], inner: [true, true], moved: [true, true] });
         assert.equal(await store.fav(1n), true, 'a read outside any reading sees the newest state');
+        await store.close();
+    });
+
+    test(`${kind}: a reading's visits meet a change to what it read, and no other`, async () => {
+        const store = await engine.Store.open(path.join(tmp, `s${n++}`));
+        await store.commit([fav(1n, false), fav(2n, false)]);
+        /** @type {unknown[]} */
+        const told = [];
+        store.watch(changes => told.push(changes));
+        const r = openReading();
+        assert.equal(await r.run(() => store.fav(1n)), false);
+        r.end();
+        const toldOf = async (/** @type {object[]} */ records) => {
+            const before = told.length;
+            await store.commit(records);
+            while (told.length === before) await new Promise(resolve => setImmediate(resolve));
+            return told.slice(before);
+        };
+        assert.ok((await toldOf([fav(2n, true)])).every(changes => !r.visited().meets(changes)), 'another entity');
+        assert.ok((await toldOf([fav(1n, true)])).some(changes => r.visited().meets(changes)), 'the entity read');
         await store.close();
     });
 

@@ -17,7 +17,8 @@ how new code is shaped.
   marked by the reader with `entity()`, are held once per window whatever reaches them; a push sends the fields whose
   hash changed and a list's keyed edits. Nothing is sent twice.
 - **Showing something is an operation too**: opening a view pushes it. A view changed by something else (another
-  tab, a write made through old code, a commit to the store its last read read) is pushed to the windows showing it.
+  tab, a write made through old code, a commit that wrote a store key its last read depended on) is pushed to the
+  windows showing it.
 - **No event bus.** Being told about a change is a watch on the store.
 - **A caller that isn't a tab reads** (a script): the read answers from the user's data alone, opens no view, and the
   server holds nothing for it.

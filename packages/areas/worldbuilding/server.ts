@@ -90,7 +90,6 @@ import type {
     StepLanding,
     EntryAt,
     UnreachableLoop,
-    RegionCell,
     CardSettings,
     SavedView,
     ViewSort,
@@ -99,7 +98,7 @@ import type {
     Deleted,
     EntryVersion,
 } from './protocol.ts';
-import { defineArea, patch, patchOf } from '@st/server-ui';
+import { contextKey, defineArea, entity, patch, patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
 
@@ -659,15 +658,8 @@ const NOT_THE_WORLDS_VIEW = 'This view is your own; the world has no version to 
 const NEW_VIEW_NAME = 'New view';
 const RESULTS_PAGE_SIZE = 40;
 
-// Every entry cell of a read, regions included, for what rows add to them.
-const entryCellsOf = (cells: readonly RegionCell[]): EntryCell[] =>
-    cells.flatMap((cell) =>
-        cell.cell === 'entry'
-            ? [cell, ...entryCellsOf(cell.region)]
-            : cell.cell === 'deletedEntryPlaceholder'
-              ? entryCellsOf(cell.region)
-              : [],
-    );
+// A cell of a list of cards, as `asCards` takes it.
+type Occurring = { occurrence: string; entry?: string; cardSettings?: CardSettings; region?: readonly Occurring[] };
 
 export function worldbuildingArea(ports: Ports) {
     const bySession = new Map<string, SessionState>();
@@ -763,19 +755,36 @@ export function worldbuildingArea(ports: Ports) {
         return savedView?.drawing === 'rows' && savedView.fields.includes('tokens');
     };
 
-    const withCardSettings = async (
+    // Gives the entry cards among `cells` (and their regions') their settings, and marks every cell the entity of its
+    // occurrence among the cells read with `read`: what a cell shows besides its entry (its region, its text's length,
+    // what is open above it) follows from the read (world, grouping, layout, filter), and its settings from whether the
+    // shown view's rows show tokens.
+    const asCards = async (
         context: ViewContext,
         book: string,
-        cells: { entry: string; cardSettings?: CardSettings }[],
+        read: unknown,
+        cells: readonly Occurring[],
     ): Promise<void> => {
-        if (cells.length === 0) return;
+        const all: Occurring[] = [];
+        const walk = (list: readonly Occurring[]) => {
+            for (const cell of list) {
+                all.push(cell);
+                if (cell.region) walk(cell.region);
+            }
+        };
+        walk(cells);
+        const showTokens = await rowsShowTokens(context.user, context.session);
+        const scope = contextKey([read, showTokens]);
+        for (const cell of all) entity(`worldbuilding.cell:${scope}:${cell.occurrence}`, cell);
+        const cards = all.filter((cell): cell is Occurring & { entry: string } => typeof cell.entry === 'string');
+        if (cards.length === 0) return;
         const cardSettings = await ports.readCardSettings(
             context.user,
             book,
-            cells.map((cell) => cell.entry),
-            await rowsShowTokens(context.user, context.session),
+            cards.map((cell) => cell.entry),
+            showTokens,
         );
-        cells.forEach((cell, at) => {
+        cards.forEach((cell, at) => {
             const fact = cardSettings[at];
             if (fact) cell.cardSettings = fact;
         });
@@ -927,11 +936,8 @@ export function worldbuildingArea(ports: Ports) {
             loadedRanges: backlinks.ranges,
             maxCards: MAX_CARDS_PER_REQUEST,
         });
-        await withCardSettings(
-            context,
-            book,
-            (sections ?? []).flatMap((section) => entryCellsOf(section.entries)),
-        );
+        for (const section of sections ?? [])
+            await asCards(context, book, ['backlinks', book, entry, backlinks.layout, section.kind], section.entries);
         return { book, entry, sections: sections ?? [] };
     };
 
@@ -959,11 +965,8 @@ export function worldbuildingArea(ports: Ports) {
             };
         });
         const taggedCursor = tagged(filter.generation);
-        await withCardSettings(
-            context,
-            filter.book,
-            searchResults.pages.flatMap((page) => entryCellsOf(page.entries)),
-        );
+        const read = ['results', filter.book, overview.groupBy, overview.layout, filter.query, filter.chips];
+        for (const page of searchResults.pages) await asCards(context, filter.book, read, page.entries);
         const pages = searchResults.pages.map((page) => ({
             cursor: taggedCursor(page.cursor),
             entries: page.entries,
@@ -1068,12 +1071,17 @@ export function worldbuildingArea(ports: Ports) {
                 more: cell?.more ?? false,
             };
         });
-        const cardsOf = (cards: CellCard[]): CellCard[] => cards.flatMap((card) => [card, ...cardsOf(card.region)]);
-        await withCardSettings(
-            context,
+        const read = [
+            'axes',
             book,
-            rendered.flatMap((cell) => cardsOf(cell.entries)),
-        );
+            overview.groupBy,
+            overview.layout,
+            columns,
+            rows,
+            filtered?.query ?? '',
+            filtered?.chips ?? [],
+        ];
+        for (const cell of rendered) await asCards(context, book, [read, cell.column, cell.row], cell.entries);
         return {
             book,
             columns: headers.slice(0, columns.length),
@@ -1103,7 +1111,13 @@ export function worldbuildingArea(ports: Ports) {
                 endRank: Math.min(endRank, (at + 1) * pageSize),
                 layout: renderedLayout(overview),
             });
-            if (overviewRange) await withCardSettings(context, book, entryCellsOf(overviewRange.entries));
+            if (overviewRange)
+                await asCards(
+                    context,
+                    book,
+                    ['overview', book, groupBy, sort, renderedLayout(overview)],
+                    overviewRange.entries,
+                );
             return overviewRange;
         };
         const first = await page(0);
