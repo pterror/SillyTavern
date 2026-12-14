@@ -1,6 +1,27 @@
 import * as v from 'valibot';
-import { actions, DEFAULT_DEPTH, IN_USE_VIEW, KNOWN_VIEW, POSITIONS, ROLES, SORTS, VIEW } from './protocol.ts';
-import type { Backup, Crop, Fields, InUseView, KnownView, Persona, PersonasView, Sort } from './protocol.ts';
+import {
+    actions,
+    DEFAULT_DEPTH,
+    IN_USE_VIEW,
+    KNOWN_VIEW,
+    OPTION_FIELDS,
+    POSITIONS,
+    ROLES,
+    SORT_ORDERS,
+    TILE_SIZE,
+    VIEW,
+} from './protocol.ts';
+import type {
+    Backup,
+    Crop,
+    Fields,
+    InUseView,
+    KnownView,
+    Options,
+    Persona,
+    PersonasView,
+    SortOrder,
+} from './protocol.ts';
 import { defineArea, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
@@ -51,6 +72,14 @@ export type Ports = {
         // was written, or null.
         write(context: ViewContext, range: Range, avatar: string | undefined): Promise<string | null>;
     };
+    // The `personas.<field>` settings, held and resolved as every other setting is.
+    options: {
+        // As the tab resolves them within `range`.
+        read(context: ViewContext, range: Range): Promise<StoredOptions>;
+        // States each field where the settings panels write a setting in `range`; an undefined field is taken back.
+        // Answers why nothing was written, or null.
+        write(context: ViewContext, range: Range, change: StoredOptions): Promise<string | null>;
+    };
     // Each text with its name macros filled in as the tab reads them, `{{user}}` being its persona.
     filledNames(context: ViewContext, texts: { persona: string; text: string }[]): Promise<string[]>;
     // The user's name, for a persona in use that has none.
@@ -60,14 +89,27 @@ export type Ports = {
     nameStylesOf(context: ViewContext, view: string, things: string[]): Promise<NameStyles>;
 };
 
+export type StoredOptions = { sortOrder?: unknown; tileSize?: unknown };
+
+export { OPTION_FIELDS };
+OPTION_FIELDS satisfies readonly (keyof StoredOptions)[];
+
 const USER_RANGE: Range = { from: 'default', to: 'user' };
 
 // `open`: the persona the page shows, by its avatar; null: the one in use.
-const viewState = v.object({
-    sort: v.picklist(SORTS),
-    grid: v.boolean(),
-    open: v.optional(v.nullable(v.string()), null),
-});
+const viewState = v.object({ open: v.optional(v.nullable(v.string()), null) });
+
+function optionsOf(stored: StoredOptions): Options {
+    return {
+        sortOrder: (SORT_ORDERS as readonly unknown[]).includes(stored.sortOrder)
+            ? (stored.sortOrder as SortOrder)
+            : 'az',
+        tileSize:
+            typeof stored.tileSize === 'number' && Number.isFinite(stored.tileSize)
+                ? Math.min(TILE_SIZE.max, Math.max(TILE_SIZE.min, Math.round(stored.tileSize)))
+                : null,
+    };
+}
 
 // What `fields` states, over `record`.
 const withFields = <T extends object>(record: T, fields: object): T => ({
@@ -106,25 +148,27 @@ const backupRecord = (name: string, described: unknown): PersonaRecord => {
     });
 };
 
-const sorted = (personas: StoredPersona[], sort: Sort) =>
+const sorted = (personas: StoredPersona[], sortOrder: SortOrder) =>
     [...personas].sort((a, b) => {
         const order = a.record.name.localeCompare(b.record.name, undefined, { sensitivity: 'base' });
-        return sort === 'asc' ? order : -order;
+        return sortOrder === 'az' ? order : -order;
     });
 
 export function personasArea(ports: Ports) {
     const shown = sessionState('personas', viewState);
-    const stateOf = (session: string) => shown.get(session) ?? { sort: 'asc' as Sort, grid: false, open: null };
+    const stateOf = (session: string) => shown.get(session) ?? { open: null };
 
     const read = async (context: ViewContext): Promise<PersonasView> => {
         const range = await ports.range(context);
-        const [personas, images, inUse] = await Promise.all([
+        const [personas, images, inUse, stored] = await Promise.all([
             ports.personas(context.user),
             ports.images.list(context.user),
             ports.inUse.read(context, range),
+            ports.options.read(context, range),
         ]);
-        const { sort, grid, open } = stateOf(context.session);
-        const ordered = sorted(personas, sort);
+        const { open } = stateOf(context.session);
+        const options = optionsOf(stored);
+        const ordered = sorted(personas, options.sortOrder);
         const previews = await ports.filledNames(
             context,
             ordered.map(({ avatar, record }) => ({ persona: avatar, text: record.description })),
@@ -153,8 +197,7 @@ export function personasArea(ports: Ports) {
                 level: inUse.level,
                 atTop: inUse.level === range.to,
             },
-            sort,
-            grid,
+            options,
             chat: context.chat !== null,
             nameStyles: await ports.nameStylesOf(
                 context,
@@ -183,12 +226,19 @@ export function personasArea(ports: Ports) {
     const find = async (user: User, avatar: string) =>
         (await ports.personas(user)).find((p) => p.avatar === avatar) ?? null;
 
-    const state = async (context: ActionContext, avatar: string | undefined): Promise<ActionResult> => {
+    // Writes at the top of the tab's range, as a setting's edit is.
+    const atTop = async (
+        context: ActionContext,
+        write: (range: Range) => Promise<string | null>,
+        done: ActionResult,
+    ): Promise<ActionResult> => {
         const range = await ports.range(context);
         if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
-        const refused = await ports.inUse.write(context, range, avatar);
-        return refused === null ? changed : { rejected: refused };
+        const refused = await write(range);
+        return refused === null ? done : { rejected: refused };
     };
+    const state = (context: ActionContext, avatar: string | undefined) =>
+        atTop(context, (range) => ports.inUse.write(context, range, avatar), changed);
 
     const set = async (context: ActionContext, avatar: string, record: PersonaRecord) => {
         await ports.write(context, { set: [{ avatar, record }] });
@@ -247,9 +297,16 @@ export function personasArea(ports: Ports) {
             },
             'personas.crop': async (context, { avatar, crop }) =>
                 (await ports.images.crop(context.user, avatar, crop)) ? changed : missing,
-            'personas.view': async ({ session }, change) => {
-                shown.set(session, withFields(stateOf(session), change));
+            'personas.view': async ({ session }, { open }) => {
+                shown.set(session, { open });
                 return { changed: [VIEW] };
+            },
+            'personas.options': async (context, change) => {
+                const stated: StoredOptions = {
+                    ...(change.sortOrder === undefined ? {} : { sortOrder: change.sortOrder }),
+                    ...(change.tileSize === undefined ? {} : { tileSize: change.tileSize ?? undefined }),
+                };
+                return atTop(context, (range) => ports.options.write(context, range, stated), { changed: [VIEW] });
             },
             'personas.fromCharacter': async (context, { character, description }) => {
                 const name = await ports.characterName(context.user, character);

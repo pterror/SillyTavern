@@ -19,6 +19,7 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
             ]),
         ),
         levels: { ...levels },
+        options: {} as Record<string, Record<string, unknown>>,
         range: { from: 'default', to: 'user' } as Range,
         made: 0,
         characters: { 'Bob.png': 'Bob' } as Record<string, string>,
@@ -73,6 +74,23 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
             },
         },
         filledNames: async (_context, texts) => texts.map(({ persona, text }) => text.replaceAll('{{user}}', persona)),
+        options: {
+            read: async (_c, range) => {
+                const { from, to } = range;
+                const found: Record<string, unknown> = {};
+                for (const level of LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1))
+                    Object.assign(found, state.options[level]);
+                return found;
+            },
+            write: async (_c, range, change) => {
+                const at = (state.options[range.to] ??= {});
+                for (const [field, value] of Object.entries(change)) {
+                    if (value === undefined) delete at[field];
+                    else at[field] = value;
+                }
+                return null;
+            },
+        },
         username: async () => 'Me',
         range: async () => state.range,
         nameStylesOf: async () => ({ styles: {}, things: {} }),
@@ -104,8 +122,20 @@ test('lists the personas sorted, with the one the range resolves in use', async 
     expect(shown.personas.map((p) => p.name.text)).toEqual(['Ann', 'Bea']);
     expect(shown.inUse).toEqual({ avatar: 'a.png', missing: false, level: 'user', atTop: true });
     expect(await w.inUse()).toEqual({ avatar: 'b.png', name: 'Bea' });
-    await w.act('personas.view', { sort: 'desc' });
-    expect((await w.view()).personas.map((p) => p.name.text)).toEqual(['Bea', 'Ann']);
+});
+
+test('keeps the sort order and tile size as settings at the top of the range', async () => {
+    const w = world({ 'b.png': BEA, 'a.png': ANN });
+    expect((await w.view()).options).toEqual({ sortOrder: 'az', tileSize: null });
+    expect(await w.act('personas.options', { sortOrder: 'za', tileSize: 120 })).toEqual({ changed: ['personas'] });
+    expect(w.state.options['user']).toEqual({ sortOrder: 'za', tileSize: 120 });
+    const shown = await w.view();
+    expect(shown.personas.map((p) => p.name.text)).toEqual(['Bea', 'Ann']);
+    expect(shown.options).toEqual({ sortOrder: 'za', tileSize: 120 });
+    await w.act('personas.options', { tileSize: null });
+    expect(w.state.options['user']).toEqual({ sortOrder: 'za' });
+    w.state.range = { from: 'default', to: 'default' };
+    expect(await w.act('personas.options', { sortOrder: 'az' })).toMatchObject({ rejected: expect.any(String) });
 });
 
 test('shows the persona opened, else the one in use; a persona made is opened', async () => {

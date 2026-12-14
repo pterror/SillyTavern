@@ -16,9 +16,17 @@ export const KNOWN_VIEW = 'personas.known';
 export const POSITIONS = { inPrompt: 0, topOfNote: 2, bottomOfNote: 3, atDepth: 4, none: 9 } as const;
 export const ROLES = { system: 0, user: 1, assistant: 2 } as const;
 export const DEFAULT_DEPTH = 2;
-export const SORTS = ['asc', 'desc'] as const;
+export const SORT_ORDERS = ['az', 'za'] as const;
+// The least width a persona's tile is laid out at, in CSS pixels; the list fits as many as its width holds. With none
+// stated, the list is one column.
+export const TILE_SIZE = { min: 80, max: 480 } as const;
 
-export type Sort = (typeof SORTS)[number];
+export type SortOrder = (typeof SORT_ORDERS)[number];
+
+export type Options = { sortOrder: SortOrder; tileSize: number | null };
+
+// Each held as the setting `personas.<field>`.
+export const OPTION_FIELDS = ['sortOrder', 'tileSize'] as const;
 
 // `avatar`: the persona's key, its image's file name. `preview`: the description with its name macros filled in as
 // the tab reads them, `{{user}}` being this persona. `image`: the image's URL, `thumbnail` its thumbnail's.
@@ -49,8 +57,7 @@ export type PersonasView = {
     personas: Persona[];
     open: string | null;
     inUse: InUse;
-    sort: Sort;
-    grid: boolean;
+    options: Options;
     chat: boolean;
     nameStyles: NameStyles;
 };
@@ -97,7 +104,14 @@ export const actions = {
     'personas.delete': v.object({ avatar }),
     'personas.crop': v.object({ avatar, crop: v.nullable(crop) }),
     // `open`: the persona the page shows; null: the one in use.
-    'personas.view': v.partial(v.object({ sort: v.picklist(SORTS), grid: v.boolean(), open: v.nullable(avatar) })),
+    'personas.view': v.object({ open: v.nullable(avatar) }),
+    // States the options at the range's top level, as a setting's edit is; a null tile size takes its statement back.
+    'personas.options': v.partial(
+        v.object({
+            sortOrder: v.picklist(SORT_ORDERS),
+            tileSize: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(TILE_SIZE.min), v.maxValue(TILE_SIZE.max))),
+        }),
+    ),
     // A persona made from a character: its image and name, and `description`; one made from it before is overwritten.
     'personas.fromCharacter': v.object({ character: avatar, description: v.string() }),
     // Answers a `Backup`.

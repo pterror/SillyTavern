@@ -11,6 +11,7 @@
 
 .personas-header,
 .personas-page > .settings_level_range,
+.personas-page > .personas-in-use-level,
 .personas-page > .personas-notice {
     flex-shrink: 0;
 }
@@ -55,9 +56,11 @@
     overflow-y: auto;
 }
 
+/* Tiles at least `--persona-tile-size` wide, as many as fit; with no size, one column. */
 .personas-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--persona-tile-size, 100%), 100%), 1fr));
+    align-content: start;
     flex-grow: 1;
     gap: 5px;
     min-height: 0;
@@ -81,11 +84,6 @@
         flex: none;
         overflow-y: visible;
     }
-}
-
-.personas-grid .personas-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 }
 
 .persona-row {
@@ -127,6 +125,13 @@
     flex-direction: column;
     align-items: center;
     text-align: center;
+}
+
+/* In tiles the image fills the tile's width, so the tile size is the thumbnail's. */
+.personas-grid .persona-row .persona-image {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2 / 3;
 }
 
 .persona-image {

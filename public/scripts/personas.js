@@ -220,7 +220,7 @@ export async function convertCharacterToPersona(avatar = getCurrentCharacter()?.
         toastr.error(rejected);
         return false;
     }
-    toastr.success(t`You can now pick ${name} as a persona in the Persona Management menu.`, t`Persona Created`);
+    toastr.success(t`You can now pick ${name} as a persona on the Personas page.`, t`Persona Created`);
     return true;
 }
 

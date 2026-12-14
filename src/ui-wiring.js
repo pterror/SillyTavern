@@ -26,7 +26,7 @@ import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrou
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
-import { personasArea } from '@st/personas/server';
+import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasArea } from '@st/personas/server';
 import { personaPorts } from './persona-ports.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
@@ -811,6 +811,18 @@ const personas = personasArea(personaPorts({
         async write(context, range, avatar) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
             return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [['persona', avatar]]);
+        },
+    },
+    options: {
+        async read(context, range) {
+            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+            const { settings: resolved } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range));
+            const stated = resolved.personas ?? {};
+            return Object.fromEntries(PERSONA_OPTION_FIELDS.filter(field => stated[field] !== undefined).map(field => [field, stated[field]]));
+        },
+        async write(context, range, change) {
+            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), Object.entries(change).map(([field, value]) => [`personas.${field}`, value]));
         },
     },
     async filledNames(context, texts) {

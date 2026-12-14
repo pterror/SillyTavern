@@ -447,7 +447,7 @@ export function modelOf(own, { bundles, newKey }) {
     for (const [key, value] of Object.entries(settings)) {
         if (TOP_PREFERENCES.includes(key)) {
             user.overrides[key] = value;
-        } else if (value && typeof value === 'object' && !Array.isArray(value) && ['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'world_info_settings', 'background'].includes(key)) {
+        } else if (value && typeof value === 'object' && !Array.isArray(value) && PREFERENCE_CONTAINERS.includes(key)) {
             for (const [inner, innerValue] of Object.entries(value)) {
                 if (key === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, inner) && innerValue && typeof innerValue === 'object') {
                     for (const [k, v] of Object.entries(innerValue)) user.overrides[`power_user.${inner}.${k}`] = v;
@@ -612,7 +612,7 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     return { settings, warnings, sources };
 }
 
-const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'world_info_settings', 'background']);
+const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'world_info_settings', 'background', 'personas']);
 
 const CATALOG_PATHS = Object.freeze([
     'proxies', 'selected_proxy', 'power_user.servers', 'power_user.model_templates_mappings', 'power_user.personas',

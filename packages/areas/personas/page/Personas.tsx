@@ -1,7 +1,7 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { POSITIONS, ROLES, VIEW } from '../protocol.ts';
-import type { actions, Backup, Crop, Fields, Persona, PersonasView, Sort } from '../protocol.ts';
+import { POSITIONS, ROLES, SORT_ORDERS, TILE_SIZE, VIEW } from '../protocol.ts';
+import type { actions, Backup, Crop, Fields, Persona, PersonasView, SortOrder } from '../protocol.ts';
 import type { Payload } from '@st/protocol';
 import { classes } from '@st/page/classes';
 import { useTab, useUi } from '@st/page/context';
@@ -38,6 +38,28 @@ const ROLE_LABELS: [number, string][] = [
     [ROLES.user, 'User'],
     [ROLES.assistant, 'Assistant'],
 ];
+const SORT_LABELS: Record<SortOrder, string> = { az: 'A-Z', za: 'Z-A' };
+
+type GridLayout = { width: number; columns: number; gap: number };
+
+const layoutOf = (grid: HTMLElement): GridLayout => {
+    const style = getComputedStyle(grid);
+    return {
+        width: grid.clientWidth,
+        columns: style.gridTemplateColumns.split(' ').length,
+        gap: Number.parseFloat(style.columnGap),
+    };
+};
+
+// The tile size within `TILE_SIZE` at which `layout`'s width holds `columns` tiles: null for one column, the list's
+// own layout; undefined when no size does.
+function tileSizeFor(layout: GridLayout, columns: number): number | null | undefined {
+    if (columns < 1) return undefined;
+    if (columns === 1) return null;
+    const widest = Math.min(TILE_SIZE.max, Math.floor((layout.width - (columns - 1) * layout.gap) / columns));
+    const fits = Math.floor((layout.width + layout.gap) / (widest + layout.gap));
+    return widest >= TILE_SIZE.min && fits === columns ? widest : undefined;
+}
 
 function download({ fileName, json }: Backup) {
     const link = document.createElement('a');
@@ -158,6 +180,31 @@ export function Personas(props: {
         if (rejected !== null) setNotice(rejected);
     };
 
+    let list: HTMLDivElement | undefined;
+    const [laidOut, setLaidOut] = createSignal<GridLayout | null>(null);
+    const measure = () => setLaidOut(list && list.getClientRects().length > 0 ? layoutOf(list) : null);
+    onSettled(() => {
+        const resized = new ResizeObserver(measure);
+        if (list) resized.observe(list);
+        return () => resized.disconnect();
+    });
+    // A new tile size changes the columns, not the list's size.
+    createEffect(
+        () => view()?.options.tileSize,
+        () => void measure(),
+    );
+    // The tile size that lays out `step` more columns than the list shows now; undefined when none does.
+    const steppedSize = (step: number) => {
+        const layout = laidOut();
+        return layout === null ? undefined : tileSizeFor(layout, layout.columns + step);
+    };
+    const stepColumns = (step: number) => {
+        const tileSize = steppedSize(step);
+        if (tileSize !== undefined) void act('personas.options', { tileSize });
+    };
+    const tileSize = () => view()?.options.tileSize ?? null;
+    const tiled = () => (laidOut()?.columns ?? 1) > 1;
+
     const Row = (row: { persona: Persona }) => (
         <div
             class={classes('persona-row', {
@@ -216,7 +263,7 @@ export function Personas(props: {
                             <button
                                 type="button"
                                 class="menu_button menu_button_icon persona-use"
-                                title={t('Use this persona at the top level of the range')}
+                                title={t('Use this persona at the slider’s top level')}
                                 onClick={() => void act('personas.use', { avatar: persona().avatar })}
                             >
                                 <i class="fa-solid fa-user-check" />
@@ -230,16 +277,16 @@ export function Personas(props: {
                         <button
                             type="button"
                             class="menu_button fa-solid fa-pencil"
-                            title={t('Rename Persona')}
+                            title={t('Rename the persona')}
                             onClick={() => void rename(persona())}
                         />
                         <button
                             type="button"
                             class="menu_button fa-solid fa-heading"
-                            title={t('Persona Title (optional, display only)')}
+                            title={t('Set the persona’s title, shown beside its name')}
                             onClick={() => void retitle(persona())}
                         />
-                        <label class="menu_button fa-solid fa-image" title={t('Change Persona Image')}>
+                        <label class="menu_button fa-solid fa-image" title={t('Change the persona’s image')}>
                             <input
                                 type="file"
                                 accept="image/*"
@@ -250,27 +297,19 @@ export function Personas(props: {
                         <button
                             type="button"
                             class="menu_button fa-solid fa-crop-simple"
-                            title={t('Adjust crop')}
+                            title={t('Crop the persona’s image')}
                             onClick={() => void crop(persona())}
                         />
                         <button
                             type="button"
                             class="menu_button fa-solid fa-clone"
-                            title={t('Duplicate Persona')}
+                            title={t('Duplicate the persona')}
                             onClick={() => void duplicate(persona())}
                         />
-                        <Show when={view()?.chat}>
-                            <button
-                                type="button"
-                                class="menu_button fa-solid fa-sync"
-                                title={t('Click to set user name for all messages')}
-                                onClick={() => void props.old.attributeMessages()}
-                            />
-                        </Show>
                         <button
                             type="button"
                             class="menu_button fa-solid fa-skull danger-button"
-                            title={t('Delete Persona')}
+                            title={t('Delete the persona')}
                             onClick={() => void remove(persona())}
                         />
                     </div>
@@ -361,7 +400,7 @@ export function Personas(props: {
                         <button
                             type="button"
                             class="menu_button menu_button_icon"
-                            title={t('Open the world')}
+                            title={t('Open the persona’s world')}
                             onClick={() => props.openWorld(persona().lorebook)}
                         >
                             <i class="fa-solid fa-book-atlas" />
@@ -373,14 +412,19 @@ export function Personas(props: {
     };
 
     return (
-        <div class={classes('personas-page', { 'personas-grid': view()?.grid === true })}>
+        <div
+            class={classes('personas-page', { 'personas-grid': tiled() })}
+            style={tileSize() === null ? {} : { '--persona-tile-size': `${tileSize()}px` }}
+        >
             <div class="personas-header">
-                <h3 class="margin0">{t('Persona Management')}</h3>
+                <h3 class="margin0">
+                    <span>{t('Personas')}</span>
+                </h3>
                 <span class="expander" />
                 <button
                     type="button"
                     class="menu_button menu_button_icon"
-                    title={t('Click for stats!')}
+                    title={t('Open the usage stats of every chat')}
                     onClick={() => void usageStats()}
                 >
                     <i class="fa-solid fa-ranking-star" />
@@ -389,27 +433,78 @@ export function Personas(props: {
                 <button
                     type="button"
                     class="menu_button menu_button_icon"
-                    title={t('Backup your personas to a file')}
+                    title={t('Back up the personas to a file')}
                     onClick={() => void backup()}
                 >
                     <i class="fa-solid fa-file-export" />
                     <span>{t('Backup')}</span>
                 </button>
-                <label class="menu_button menu_button_icon" title={t('Restore your personas from a file')}>
+                <label class="menu_button menu_button_icon" title={t('Restore personas from a backup file')}>
                     <i class="fa-solid fa-file-import" />
                     <span>{t('Restore')}</span>
                     <input type="file" accept=".json" hidden onChange={(event) => void restore(event.currentTarget)} />
                 </label>
             </div>
             {props.levels}
-            <Show when={notice()}>{(text) => <div class="personas-notice">{text()}</div>}</Show>
+            <div class="personas-in-use-level">
+                <Show when={view()?.inUse.level} fallback={<span>{t('No persona is in use at these levels.')}</span>}>
+                    {(level) => (
+                        <span>
+                            <Show when={inUse()}>
+                                {(persona) => (
+                                    <button
+                                        type="button"
+                                        class="personas-in-use-name"
+                                        title={t('Open the persona in use')}
+                                        onClick={() => open(persona())}
+                                    >
+                                        <Name named={persona().name} />
+                                    </button>
+                                )}
+                            </Show>{' '}
+                            {t('Stated at')} <LevelName level={level()} />
+                        </span>
+                    )}
+                </Show>
+                <Show when={view()?.inUse.atTop}>
+                    <button
+                        type="button"
+                        class="menu_button menu_button_icon personas-unset"
+                        title={t('Take back the persona this level states')}
+                        onClick={() => void act('personas.unset', {})}
+                    >
+                        <i class="fa-solid fa-xmark" />
+                        <span>{t('Unset persona')}</span>
+                    </button>
+                </Show>
+                <Show when={view()?.chat === true && inUse() !== null}>
+                    <button
+                        type="button"
+                        class="menu_button fa-solid fa-sync"
+                        title={t('Attribute every user message of this chat to the persona in use')}
+                        onClick={() => void props.old.attributeMessages()}
+                    />
+                </Show>
+            </div>
+            <Show when={view()?.inUse.missing}>
+                <div class="personas-notice" role="status">
+                    {t('The persona these levels name is gone.')}
+                </div>
+            </Show>
+            <Show when={notice()}>
+                {(text) => (
+                    <div class="personas-notice" role="status">
+                        {text()}
+                    </div>
+                )}
+            </Show>
             <div class="personas-columns">
                 <div class="personas-list-column">
                     <div class="personas-tools">
                         <button
                             type="button"
                             class="menu_button menu_button_icon"
-                            title={t('Create a dummy persona')}
+                            title={t('Create a persona with the default image')}
                             onClick={() => void create()}
                         >
                             <i class="fa-solid fa-person-circle-question" />
@@ -427,70 +522,49 @@ export function Personas(props: {
                         <input
                             class="text_pole flex1 margin0"
                             type="search"
-                            placeholder={t('Search...')}
+                            placeholder={t('Search…')}
                             value={search()}
                             onInput={(event) => setSearch(event.currentTarget.value)}
                         />
                         <select
-                            class="margin0"
-                            value={view()?.sort ?? 'asc'}
-                            onChange={(event) => void act('personas.view', { sort: event.currentTarget.value as Sort })}
+                            class="personas-sort text_pole margin0"
+                            title={t('Sort')}
+                            value={view()?.options.sortOrder ?? 'az'}
+                            onChange={(event) => {
+                                const select = event.currentTarget;
+                                void act('personas.options', { sortOrder: select.value as SortOrder }).then(
+                                    (done) => done.ok || (select.value = view()?.options.sortOrder ?? 'az'),
+                                );
+                            }}
                         >
-                            <option value="asc">A-Z</option>
-                            <option value="desc">Z-A</option>
+                            <For each={SORT_ORDERS}>
+                                {(order) => <option value={order}>{t(SORT_LABELS[order])}</option>}
+                            </For>
                         </select>
                         <button
                             type="button"
-                            class="menu_button fa-solid fa-table-cells-large"
-                            title={t('Toggle grid view')}
-                            aria-pressed={view()?.grid === true ? 'true' : 'false'}
-                            onClick={() => void act('personas.view', { grid: view()?.grid !== true })}
-                        />
+                            class="menu_button menu_button_icon"
+                            title={t('Smaller thumbnails')}
+                            disabled={steppedSize(1) === undefined}
+                            onClick={() => stepColumns(1)}
+                        >
+                            <i class="fa-solid fa-minus" />
+                        </button>
+                        <button
+                            type="button"
+                            class="menu_button menu_button_icon"
+                            title={t('Larger thumbnails')}
+                            disabled={steppedSize(-1) === undefined}
+                            onClick={() => stepColumns(-1)}
+                        >
+                            <i class="fa-solid fa-plus" />
+                        </button>
                     </div>
-                    <div class="personas-list">
+                    <div class="personas-list" ref={(element: HTMLDivElement) => (list = element)}>
                         <For each={shown()}>{(persona) => <Row persona={persona} />}</For>
                     </div>
                 </div>
                 <div class="personas-open-column">
-                    <h4 class="standoutHeader">{t('Current Persona')}</h4>
-                    <div class="personas-in-use-level">
-                        <Show
-                            when={view()?.inUse.level}
-                            fallback={<span>{t('No persona is in use at these levels.')}</span>}
-                        >
-                            {(level) => (
-                                <span>
-                                    <Show when={inUse()}>
-                                        {(persona) => (
-                                            <button
-                                                type="button"
-                                                class="personas-in-use-name"
-                                                title={t('Open the persona in use')}
-                                                onClick={() => open(persona())}
-                                            >
-                                                <Name named={persona().name} />
-                                            </button>
-                                        )}
-                                    </Show>{' '}
-                                    {t('Stated at')} <LevelName level={level()} />
-                                </span>
-                            )}
-                        </Show>
-                        <Show when={view()?.inUse.atTop}>
-                            <button
-                                type="button"
-                                class="menu_button menu_button_icon personas-unset"
-                                title={t('Take back the persona this level states')}
-                                onClick={() => void act('personas.unset', {})}
-                            >
-                                <i class="fa-solid fa-xmark" />
-                                <span>{t('Unset persona')}</span>
-                            </button>
-                        </Show>
-                    </div>
-                    <Show when={view()?.inUse.missing}>
-                        <div class="personas-notice">{t('The persona these levels name is gone.')}</div>
-                    </Show>
                     <Show when={opened()}>{(persona) => <Editor persona={persona()} />}</Show>
                 </div>
             </div>

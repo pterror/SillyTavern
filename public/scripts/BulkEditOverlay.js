@@ -559,7 +559,7 @@ class BulkEditOverlay {
                 progress.close();
             }
             if (result.converted > 0) {
-                toastr.success(t`${result.converted} persona(s) created. You can pick them in the Persona Management menu.`, t`Convert to persona`);
+                toastr.success(t`${result.converted} persona(s) created. You can pick them on the Personas page.`, t`Convert to persona`);
             }
             if (result.failed.length > 0) {
                 toastr.error(t`These characters were not converted:` + `<br />${result.failed.map(escapeHtml).join('<br />')}`, t`Convert to persona`, { escapeHtml: false, timeOut: 0, extendedTimeOut: 0 });
