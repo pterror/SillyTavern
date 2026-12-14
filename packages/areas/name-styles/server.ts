@@ -559,10 +559,6 @@ export function nameStylesArea(ports: Ports) {
                 sessionOf(context.session).open = thing;
                 return { changed: [], opensViews: [NAME_STYLE_VIEW, RENDERED_VIEW], own: [NAME_STYLE_VIEW] };
             },
-            'nameStyles.close': async (context) => {
-                sessionOf(context.session).open = null;
-                return { changed: [NAME_STYLE_VIEW] };
-            },
             'nameStyles.setDeclarations': (context, { level, state, set, reset }) =>
                 editLayer(context, level, state, (layer, fonts, rejected) => {
                     for (const property of reset) layer.delete(property.trim().toLowerCase());

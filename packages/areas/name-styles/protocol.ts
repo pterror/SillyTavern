@@ -136,7 +136,6 @@ const markChange = {
 
 export const actions = {
     'nameStyles.open': v.object({ thing: thingId }),
-    'nameStyles.close': v.object({}),
     'nameStyles.setDeclarations': v.object({
         level,
         state,

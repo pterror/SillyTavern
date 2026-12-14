@@ -389,7 +389,6 @@ test('renders the theme trigger mark per state in every view', async () => {
     const entry = await entryOf(book, 0);
     await act('nameStyles.open', { thing: entry });
     assert.deepEqual((await nameStyles.area.views['nameStyles.nameStyle'](context)).mark, theme.mark);
-    await act('nameStyles.close', {});
 
     assert.equal((await act('nameStyles.setMark', { change: { rest: { color: 'red; position: fixed' } } })).rejected.startsWith('Highlight color'), true);
     await act('nameStyles.setMark', { change: { rest: { style: null }, messageHover: { color: null } } });
@@ -424,7 +423,6 @@ test('writes state CSS to the levels that set each declaration', async () => {
     const after = (await nameStyles.area.views['nameStyles.nameStyle'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
     assert.deepEqual(after, [['letter-spacing', '2px', 2]]);
     assert.equal((await act('nameStyles.writeCss', { thing: entry, state: 'rest', css: '', replaces: [], newAt: { thing: '1' } })).rejected, 'That look isn’t applied to this name.');
-    await act('nameStyles.close', {});
     await act('nameStyles.setDeclarations', { level: { thing: entry }, state: 'rest', set: [], reset: ['letter-spacing'] });
 });
 
@@ -459,7 +457,6 @@ test('stores tag and group styles by entity id', async () => {
         assert.deepEqual(view.own, { rest: teal });
         assert.ok((await renderedNameStyles([thing]))[thing].layers.rest.some(d => d.property === 'color' && d.value === 'teal'));
     }
-    await act('nameStyles.close', {});
 
     await lib.tags.edit('rogue', { name: 'Rogue II', folder_type: 'OPEN' });
     await lib.writeTag({ id: 'rogue', name: 'Rogue III' });

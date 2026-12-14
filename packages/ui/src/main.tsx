@@ -120,6 +120,7 @@ import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
+import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
 import { render, Portal } from '@solidjs/web';
@@ -472,9 +473,11 @@ export function start(options: StartOptions) {
     document.body.append(chatCardHost);
     mount(chatCardHost, () => <worldbuilding.ChatCard />);
 
-    const nameStyleHost = document.createElement('div');
-    document.body.append(nameStyleHost);
-    mount(nameStyleHost, () => <NameStyleScreen />);
+    pages[NAME_STYLES_PAGE.id] = {
+        label: options.t('Look'),
+        icon: 'fa-wand-magic-sparkles',
+        body: () => <NameStyleScreen />,
+    };
 
     pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };
 
@@ -956,7 +959,7 @@ export function start(options: StartOptions) {
             drop: nameStyleSheet.drop,
         },
         nameStyles: {
-            ...nameStylesCompat(client),
+            ...nameStylesCompat(tabs.openPage),
             setDeclarations: async (
                 level: { theme: true } | { thing: string },
                 state: NameStyleState,

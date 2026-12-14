@@ -2,7 +2,7 @@ import { flush as flushSync } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { NameStyleState } from '@st/protocol/name-styles';
 import type { NameStyleView, EffectiveDeclaration } from '../protocol.ts';
@@ -127,7 +127,17 @@ function stand(view: NameStyleView) {
     render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <NameStyleScreen />
+                <TabProvider
+                    value={{
+                        id: 'look',
+                        session: () => 'look',
+                        client,
+                        active: () => true,
+                        openPage: async () => ({ error: 'none' }),
+                    }}
+                >
+                    <NameStyleScreen />
+                </TabProvider>
             </UiProvider>
         ),
         host,
@@ -139,7 +149,7 @@ const byLabel = (host: HTMLElement, label: string) => host.querySelector(`[aria-
 
 test('names the thing, its uses and each state', () => {
     const { host } = stand(VIEW);
-    expect(host.querySelector('.name-style-back')?.textContent).toBe('Ilse Varro');
+    expect(host.querySelector('.name-style-title')?.textContent).toBe('Ilse Varro');
     expect(host.querySelector('.name-style-uchip')?.textContent).toContain('Lantern House regulars');
     expect(host.querySelector('.name-style-uchip .name-style-uat')?.textContent).toBe('This world');
     expect([...host.querySelectorAll('[role="radio"]')].map((r) => r.getAttribute('title'))).toEqual([

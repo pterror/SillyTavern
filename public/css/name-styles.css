@@ -1,4 +1,4 @@
-/* The Look screen: a full-width pane under the top bar, over whatever opened it, in the theme's colours and type. */
+/* The Look page: a page tab's body, in the theme's colors and type. */
 
 :root {
     --name-style-accent-14: color-mix(in srgb, var(--SmartThemeUnderlineColor) 14%, var(--SmartThemeBlurTintColor));
@@ -30,15 +30,8 @@
 .name-style-screen {
     --name-style-name: var(--SmartThemeUnderlineColor);
 
-    inset: var(--topBarBlockSize) 0 0 0;
-    width: auto;
-    height: auto;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    overflow: visible;
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     background: var(--name-style-tone-0);
@@ -103,17 +96,11 @@
     background: var(--name-style-tone-2);
 }
 
-.name-style-screen .name-style-back {
-    display: flex;
-    align-items: center;
-    gap: 4px;
+.name-style-screen .name-style-title {
+    margin: 0;
+    font-size: inherit;
     font-weight: 600;
     padding: 6px 8px;
-    border-radius: 8px;
-}
-
-.name-style-screen .name-style-back:hover {
-    background: var(--name-style-tone-8);
 }
 
 .name-style-hdt {

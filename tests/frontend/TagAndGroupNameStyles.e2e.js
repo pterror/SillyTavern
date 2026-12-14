@@ -92,18 +92,28 @@ test('renders a tag in its style', async ({ page }) => {
     await expect.poll(() => styleOf(rowName, 'background-color')).toBe('rgb(10, 20, 30)');
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
     await row.locator('.tag_view_name_style').click();
-    const screen = page.locator('.name-style-screen');
-    await expect(screen.locator('.name-style-back')).toHaveText('Rogue');
-
+    await page.keyboard.press('Escape');
+    await expect(row).toBeHidden();
+    const lookTabs = page.locator('.tab-strip-tab[title="Look"]');
+    await expect(lookTabs).toHaveCount(1);
+    await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
+    const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
+    await expect(screen).toBeVisible();
+    await page.locator('#rightNavDrawerIcon').click();
+    await expect(screen.locator('.name-style-title')).toHaveText('Rogue');
     await screen.locator('.name-style-sth-selected').click();
     await expect(screen.locator('.name-style-sth-selected')).toHaveAttribute('aria-checked', 'true');
-    await page.keyboard.press('Escape');
-    await expect(screen).toHaveCount(0);
-    await expect(row).toBeVisible();
-    await row.locator('.tag_view_name_style').click();
-    await screen.locator('.name-style-back').click();
-    await expect(screen).toHaveCount(0);
-    await expect(row).toBeVisible();
+    await screen.locator('.name-style-sth-rest').click();
+    await screen.locator('.name-style-tbar [aria-label="Outline"]').click();
+    await expect.poll(() => styleOf(chip, '-webkit-text-stroke-width')).toBe('1px');
+
+    const { tag: bard } = await api(page, '/api/tags/create', { tag: { id: 'bard', name: 'Bard' } });
+    expect(await page.evaluate(async (thing) => {
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        return newUi().nameStyles.open(thing);
+    }, String(bard.thing))).toBeNull();
+    await expect(screen.locator('.name-style-title')).toHaveText('Bard');
+    await expect(lookTabs).toHaveCount(1);
 
     expect(await setRest(page, String(tag.thing), [{ property: 'color', value: 'rgb(4, 5, 6)' }])).toBeNull();
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');

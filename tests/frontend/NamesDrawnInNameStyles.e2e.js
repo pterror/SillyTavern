@@ -72,3 +72,39 @@ test('shows an edited character style in its message name and list row', async (
     await expect.poll(() => colorOf(listed)).toBe(plain);
     await expect.poll(() => colorOf(nameLine)).not.toBe('rgb(1, 2, 3)');
 });
+
+test('a look edited in the Look tab is drawn in the chat', async ({ page }) => {
+    test.setTimeout(120_000);
+    await testSetup.awaitST({ page });
+    const name = 'Edited';
+    const avatar = await createCharacter(page, name);
+    await openCharacterManagementDrawer(page);
+    await page.evaluate(async (avatar) => {
+        // @ts-ignore
+        await stTest.context().getCharacters();
+        const { selectCharacterByAvatar } = await import('/script.js');
+        await selectCharacterByAvatar(avatar);
+    }, avatar);
+    const nameLine = page.locator('#chat .mes[mesid="0"] .name_text .named');
+    await expect(nameLine).toHaveText(name);
+    const chatTab = page.locator('.tab-strip-tab.active');
+    const chatTabId = await chatTab.getAttribute('data-tab');
+
+    await page.locator('#character_name_style_inline').click();
+    const lookTab = page.locator('.tab-strip-tab[title="Look"]');
+    await expect(lookTab).toHaveAttribute('aria-selected', 'true');
+    const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
+    await expect(screen.locator('.name-style-title')).toHaveText(name);
+    await screen.locator('.name-style-tbar [aria-label="Color"]').click();
+    await expect.poll(() => colorOf(nameLine)).toBe('rgb(246, 207, 134)');
+
+    await page.locator(`.tab-strip-tab[data-tab="${chatTabId}"]`).click();
+    await expect(nameLine).toBeVisible();
+    const thing = await nameLine.getAttribute('data-thing');
+    expect(await page.evaluate(async (thing) => {
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        return newUi().nameStyles.open(thing);
+    }, thing)).toBeNull();
+    await expect(lookTab).toHaveCount(1);
+    await expect(lookTab).toHaveAttribute('aria-selected', 'true');
+});

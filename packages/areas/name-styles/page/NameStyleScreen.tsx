@@ -2,11 +2,10 @@ import { elementSetup } from '@st/page/element';
 import { For, Match, Show, Switch, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { Portal } from '@solidjs/web';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { Name } from '@st/page/name';
-import { float, inTopLayer } from '@st/page/popover';
+import { float } from '@st/page/popover';
 import {
     NAME_STYLE_SCOPE_CLASS,
     NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS,
@@ -129,7 +128,7 @@ const loadedView = <T,>(read: () => T | undefined, version: () => number): Acces
     createMemo(() => (version() > 0 ? read() : undefined));
 
 export function NameStyleScreen() {
-    const { client } = useUi();
+    const { client } = useTab();
     const view = loadedView(
         () => client.view<NameStyleView>(NAME_STYLE_VIEW)(),
         () => client.version(NAME_STYLE_VIEW),
@@ -138,24 +137,12 @@ export function NameStyleScreen() {
         const nameStyleView = view();
         return nameStyleView !== undefined && nameStyleView.thing !== null ? nameStyleView : null;
     };
-    return (
-        <Show when={open()}>
-            {(openView) => {
-                const modal = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
-                return modal ? (
-                    <Portal mount={modal}>
-                        <Screen view={openView()} />
-                    </Portal>
-                ) : (
-                    <Screen view={openView()} />
-                );
-            }}
-        </Show>
-    );
+    return <Show when={open()}>{(openView) => <Screen view={openView()} />}</Show>;
 }
 
 function Screen(props: { view: Open }) {
-    const { client, commands, focusActions, t } = useUi();
+    const { focusActions, t } = useUi();
+    const { client } = useTab();
     const [state, setState] = createSignal<NameStyleState>('rest');
     const [panel, setPanel] = createSignal<Panel | null>(null);
     const [draft, setDraft] = createSignal<Declaration[] | null>(null);
@@ -165,7 +152,6 @@ function Screen(props: { view: Open }) {
     const layer = (): Layer => layerOf(stateDeclarations());
     const families = () => new Map(props.view.fonts.map((f) => [f.id, f.family]));
     const send = (type: string, payload: unknown, file?: File) => client.send(type, payload, file);
-    const close = () => void send('nameStyles.close', {});
 
     const writeEffect = async <K extends EffectId>(id: K, next: Controls[K]) => {
         const at = supplierOf(id, state(), stateDeclarations(), thingLevel());
@@ -187,57 +173,23 @@ function Screen(props: { view: Open }) {
         return `.name-style-draft .${nameStyleClass(props.view.thing)} { ${body} }`;
     };
 
-    let screen: HTMLDivElement | undefined;
-    const back = () => {
-        if (panel() !== null) setPanel(null);
-        else close();
-    };
-    // Escape with focus in the screen is its Cancel, after a menu's or a field's in it; with focus behind it, a
-    // command run before the old page's drawers close.
+    let screen: HTMLElement | undefined;
+    // Escape in the screen closes its open panel, after a menu or a field in it has had it.
     onSettled(() => {
         if (!screen) return;
-        const screenElement = screen;
-        const detach = focusActions.attach(screenElement, { cancel: back });
-        const unregister = commands.register(
-            [
-                {
-                    id: 'nameStyles.back',
-                    hidden: true,
-                    label: t('Back'),
-                    category: t('Look'),
-                    keys: ['Escape'],
-                    typing: true,
-                    when: () => !screenElement.contains(document.activeElement),
-                    run: back,
-                },
-            ],
-            { capture: true },
-        );
-        return () => {
-            unregister();
-            detach();
-        };
+        return focusActions.attach(screen, {
+            cancel: () => {
+                setPanel(null);
+            },
+            when: () => panel() !== null,
+        });
     });
 
-    const topLayer = inTopLayer();
     return (
-        <div
-            ref={(element) => {
-                screen = element;
-                topLayer(element);
-            }}
-            class="name-style-screen"
-            role="dialog"
-            aria-label={t('Look')}
-        >
+        <section ref={(element) => (screen = element)} class="name-style-screen" aria-label={t('Look')}>
             <style>{draftCss()}</style>
             <div class="name-style-hd">
-                <button type="button" class="name-style-back" onClick={close}>
-                    <svg class="name-style-ic" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M15 6l-6 6 6 6" />
-                    </svg>
-                    {name()}
-                </button>
+                <h2 class="name-style-title">{name()}</h2>
                 <div class="name-style-hdt">{t('Look')}</div>
             </div>
             <div class="name-style-body">
@@ -346,7 +298,7 @@ function Screen(props: { view: Open }) {
                     onMark={() => setPanel(panel() === 'mark' ? null : 'mark')}
                 />
             </div>
-        </div>
+        </section>
     );
 }
 
@@ -361,7 +313,8 @@ function smallPictureStyle(view: Open): string | undefined {
 const pictureUrl = (view: Open): string | null => view.picture.own ?? view.picture.image;
 
 function Stage(props: { view: Open; state: NameStyleState }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const [pop, setPop] = createSignal<'before' | 'after' | null>(null);
     const thing = () => ({ thing: props.view.thing });
     const placed = (side: 'before' | 'after') => props.view.placement[side]?.value === true;
@@ -450,7 +403,8 @@ function Stage(props: { view: Open; state: NameStyleState }) {
 }
 
 function NoteInput(props: { view: Open }) {
-    const { client, focusActions, t } = useUi();
+    const { focusActions, t } = useUi();
+    const { client } = useTab();
     const note = () => props.view.placement.note?.value ?? '';
     return (
         <input
@@ -479,7 +433,8 @@ function PicturePop(props: {
     onClose: () => void;
     onChoose: () => Promise<File | null>;
 }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const [moved, setMoved] = createSignal<PictureCrop | null>(null);
     let box: HTMLDivElement | undefined;
     let frame: HTMLSpanElement | undefined;
@@ -588,7 +543,8 @@ function PicturePop(props: {
 }
 
 function Uses(props: { view: Open }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const [adding, setAdding] = createSignal(false);
     let plus: HTMLButtonElement | undefined;
     const at = (world: string | null) => (world === null ? t('All worlds') : t('This world'));
@@ -785,7 +741,8 @@ function EffectPanel(props: {
     onPreview: <K extends EffectId>(id: K, next: Controls[K]) => void;
     onWrite: <K extends EffectId>(id: K, next: Controls[K]) => void;
 }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const thingName = () => props.view.named.text;
     const at = () =>
         supplierOf(props.id, props.state, props.view.effectiveDeclarations[props.state], props.view.levels.length - 1);
@@ -1152,7 +1109,8 @@ function EffectPanel(props: {
 }
 
 function Typefaces(props: { view: Open; current: Controls['typeface']; onPick: (next: Controls['typeface']) => void }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const app = () => props.view.fonts.filter((f) => !f.uploaded);
     const uploaded = () => props.view.fonts.filter((f) => f.uploaded);
     const button = (font: Open['fonts'][number]) => (
@@ -1207,7 +1165,8 @@ function Typefaces(props: { view: Open; current: Controls['typeface']; onPick: (
 }
 
 function CssPanel(props: { view: Open; state: NameStyleState }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const own = () => props.view.own[props.state] ?? [];
     const controlled = () => own().filter((d) => CONTROLLED.has(d.property));
     const rest = () => own().filter((d) => !CONTROLLED.has(d.property));
@@ -1244,7 +1203,8 @@ function CssPanel(props: { view: Open; state: NameStyleState }) {
 const markStateOf = (state: NameStyleState): MarkState => (state === 'selected' ? 'wordHover' : state);
 
 function MarkPanel(props: { view: Open; state: NameStyleState }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const markState = () => markStateOf(props.state);
     const markStyle = () => props.view.mark.effectiveMark[markState()];
     const set = (layer: Partial<{ style: MarkStyle | null; color: string | null; opacity: number | null }>) =>

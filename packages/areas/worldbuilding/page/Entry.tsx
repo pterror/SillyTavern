@@ -1,8 +1,10 @@
 import { elementSetup } from '@st/page/element';
 import { For, Match, Show, Switch, createEffect, createSignal, onSettled } from 'solid-js';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
+import type { Tab } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { Name } from '@st/page/name';
+import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { LOOP_CHECK_VISITS_PER_WRITE, MAX_CARDS_PER_REQUEST, MENTION_PAGES_AT_MOST } from '../protocol.ts';
 import type {
     Deleted,
@@ -17,6 +19,7 @@ import { Cell, Label, Picture } from './Cards.tsx';
 import { REGION_ATTRIBUTES } from './Drag.tsx';
 import type { CardActions } from './Cards.tsx';
 import { useWb } from './context.ts';
+import type { Wb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import { localDrafts } from './local-drafts.ts';
 import { Editable } from './Editable.tsx';
@@ -39,6 +42,17 @@ import { PHONE } from './layout.ts';
 const SWIPE_BACK = 80;
 const isPhone = () => window.matchMedia(PHONE).matches;
 
+// Shows the thing's look in the Look page, opened from the tab this is drawn in; a refusal is said on the page.
+async function showLook(tab: Tab, wb: Wb, thing: string): Promise<void> {
+    const opened = await tab.openPage(NAME_STYLES_PAGE.id);
+    if ('error' in opened) {
+        wb.say(opened.error);
+        return;
+    }
+    const shown = await opened.client.send('nameStyles.open', { thing });
+    if (!shown.ok) wb.say(shown.error);
+}
+
 export function EntryPage(props: {
     entry: OpenEntryView;
     backlinks: Extract<BacklinksView, { book: string }> | null;
@@ -50,6 +64,7 @@ export function EntryPage(props: {
 }) {
     const { t } = useUi();
     const wb = useWb();
+    const tab = useTab();
     const hover = hoverCards();
     const [placing, setPlacing] = createSignal(false);
     const [menu, setMenu] = createSignal(false);
@@ -147,7 +162,7 @@ export function EntryPage(props: {
                                 class="right_menu_button interactable wb-icon-button"
                                 aria-label={t('Look')}
                                 title={t('Look')}
-                                onClick={() => void wb.act('nameStyles.open', { thing: props.entry.entry })}
+                                onClick={() => void showLook(tab, wb, props.entry.entry)}
                             >
                                 <Icon name="pencil" />
                             </button>
@@ -437,6 +452,7 @@ function Mentions(props: { entry: OpenEntryView; watch: ReturnType<typeof hoverC
 function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | undefined; onClose: () => void }) {
     const { t } = useUi();
     const wb = useWb();
+    const tab = useTab();
     const [sending, setSending] = createSignal<'move' | 'copy' | null>(null);
     let box: HTMLDivElement | undefined;
     dismissOn(() => box, props.onClose, props.opener, { align: 'end' });
@@ -458,7 +474,7 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             class="list-group-item"
                             type="button"
                             role="menuitem"
-                            onClick={() => run(() => wb.act('nameStyles.open', { thing: props.entry.entry }))}
+                            onClick={() => run(() => showLook(tab, wb, props.entry.entry))}
                         >
                             {t('Look…')}
                         </button>
