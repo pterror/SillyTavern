@@ -62,7 +62,9 @@ once, each generating on its own.
 ### Persistence
 
 - The window's tab list, active tab and preview tab are server state, one library entity per window keyed by its home
-  session, written by every tab action. Reload restores them. Each tab's own state is an entity keyed by its session.
+  session, written by every tab action. Reload restores them. A window's changes run one after another, each in a
+  reading of its own (`engine/reads.js`), so each reads what the one before wrote, not what its request read earlier.
+  Each tab's own state is an entity keyed by its session.
 - A new window starts with Home and a fork of the last-used window's active chat tab. A duplicated browser tab forks
   every session in the list, so two windows never share a session; its page tabs get new sessions with their tab-level
   statements, and keep their bindings.

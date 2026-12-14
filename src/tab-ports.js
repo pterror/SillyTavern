@@ -6,6 +6,7 @@ import { startSource } from './tab-start.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
 import { ownerOfTree } from './tree-owner.js';
 import { copyTabStates, deleteTabStates } from './tab-states.js';
+import { openReading } from '../engine/reads.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 
@@ -74,4 +75,5 @@ export const tabPorts = {
         if (!owner) return null;
         return { owner, name: (await store.people.owners([BigInt(tree)])).get(BigInt(tree))?.name ?? '' };
     },
+    reading: () => openReading(),
 };

@@ -1,7 +1,7 @@
 import { actions, HOME, VIEW } from './protocol.ts';
 import type { Go, ListView, Tab, Title } from './protocol.ts';
 import { defineArea, entity } from '@st/server-ui';
-import type { ActionResult, Subject, User } from '@st/server-ui';
+import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
 import type { ChatOwner, PageSpec } from '@st/protocol';
 
 // `page` and `bound` as `Tab`'s.
@@ -36,6 +36,8 @@ export type Ports = {
     treeOf(user: User, session: string): Promise<string | null>;
     // The tree's character or group and its name; null when it is no one's.
     chatOf(user: User, tree: string): Promise<{ owner: ChatOwner; name: string } | null>;
+    // A reading of the user's store, which tells what it read (`@st/server-ui` `UiOptions.reading`).
+    reading(): Reading;
 };
 
 // A page a tab can show, with what its area names as what the page edits in a session.
@@ -60,10 +62,23 @@ const homeTab = (session: string): StoredTab => ({ id: HOME, kind: 'home', sessi
 export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     const pageSpecs = new Map(pages.map((spec) => [spec.id, spec]));
 
+    // Runs `read` as one reading of the store, giving what it read.
+    const within = async <T>(read: () => Promise<T>): Promise<{ value: T; visited: Visited }> => {
+        const one = ports.reading();
+        try {
+            return { value: await one.run(read), visited: one.visited() };
+        } finally {
+            one.end();
+        }
+    };
+
+    // Runs each change of a window after the one before, in a reading of its own: it reads the window as the change
+    // before left it, not as the caller's reading saw it before its turn.
     const queues = new Map<string, Promise<unknown>>();
     const serialized = <T>(user: User, home: string, run: () => Promise<T>): Promise<T> => {
         const key = `${user.directories.root}\0${home}`;
-        const result = (queues.get(key) ?? Promise.resolve()).then(run, run);
+        const turn = async () => (await within(run)).value;
+        const result = (queues.get(key) ?? Promise.resolve()).then(turn, turn);
         const settled = result.catch(() => {});
         queues.set(key, settled);
         void settled.then(() => {

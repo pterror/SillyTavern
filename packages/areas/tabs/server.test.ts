@@ -60,6 +60,7 @@ function stand() {
             const owner = owners[tree];
             return owner ? { owner, name: `name of ${tree}` } : null;
         },
+        reading: () => ({ run: (fn) => fn(), end: () => {}, visited: () => ({ meets: () => true }) }),
     };
     const tabs = tabsArea(ports, [
         { id: 'backgrounds', actsOnChat: true, subject: async (_user, session) => editing.get(session) ?? null },

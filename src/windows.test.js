@@ -13,6 +13,7 @@ import { tabPorts } from './tab-ports.js';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { readTabStates, writeTabState } from './tab-states.js';
 import { tabsArea } from '@st/tabs/server';
+import { openReading } from '../engine/reads.js';
 import { HOME, VIEW } from '@st/tabs/protocol';
 
 const stores = await import('./user-stores.js');
@@ -181,4 +182,17 @@ test('a page\'s state is kept with its session, copied with its window and delet
     assert.deepEqual(await readTabStates(store.lib, page.session), {});
     assert.equal(await store.lib.entity(TYPE.tabState, page.session), null);
     assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
+});
+
+test('a change of a window reads it as the change before left it, not as its caller\'s reading saw it', async () => {
+    const { user, tabs, act, list } = await newStore();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
+    const caller = openReading();
+    assert.equal((await caller.run(() => list(home))).tabs.length, 2);
+    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    const chat = (await list(home)).tabs.find(tab => tab.kind === 'chat');
+    await caller.run(() => act(home, 'tabs.close', { id: chat.id }));
+    caller.end();
+    assert.deepEqual((await list(home)).tabs.map(tab => tab.page), [null, 'help']);
 });
