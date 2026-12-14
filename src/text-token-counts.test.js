@@ -10,7 +10,7 @@ const user = await emptyUser('st-text-token-counts-test-');
 afterAll(() => user.close());
 
 const settings = (/** @type {Record<string, any>} */ extra = {}) => ({
-    main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } }, user_avatar: 'me.png',
+    main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } }, persona: 'me.png',
     power_user: {
         tokenizer: 1, theme: 'Dark',
         persona_data: { 'me.png': { description: 'A tall traveller.' }, 'you.png': { description: 'Not chosen.' } },

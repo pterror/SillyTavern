@@ -96,7 +96,7 @@ async function writeCharacter(avatar, overrides = {}) {
 function buildSettingsFixture() {
     return {
         username: 'Tester',
-        user_avatar: 'Tester.png',
+        persona: 'Tester.png',
         main_api: 'koboldhorde',
         power_user: {
             persona_data: {
@@ -322,7 +322,7 @@ async function run() {
     assert.equal(input.maxContext, 8192, 'maxContext resolves from oai_settings.openai_max_context');
     assert.equal(input.maxTokens, 512, 'maxTokens resolves from oai_settings.openai_max_tokens');
     assert.equal(input.squashSystemMessages, true);
-    assert.equal(input.personaDescription, 'A curious {{user}}.', 'personaDescription resolves from power_user.persona_data[user_avatar].description');
+    assert.equal(input.personaDescription, 'A curious {{user}}.', 'personaDescription resolves from power_user.persona_data[persona].description');
     assert.equal(input.personaDescriptionPosition, 1);
     assert.equal(input.wiFormat, '{0}');
     const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);

@@ -89,7 +89,7 @@ test('round-trips a user model through the store', async () => {
     assert.ok(isDeepStrictEqual(after, before), JSON.stringify(diff(before, after)).slice(0, 2000));
     const bob = await lib.entity(TYPE.character, 'Bob.png');
     const stated = JSON.parse(bob.values.find(v => v.field === `${STATEMENT_PREFIX}settings`).json);
-    assert.equal(stated.overrides.user_avatar, 'a.png');
+    assert.equal(stated.overrides.persona, 'a.png');
 });
 
 test('keeps a statement at a missing character with a warning', async () => {
@@ -99,7 +99,7 @@ test('keeps a statement at a missing character with a warning', async () => {
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.ok(warnings.some(w => w.includes('Bob.png')));
     const back = await readUserModel(lib, 'default-user');
-    assert.deepEqual(back?.statements.levels?.['character:Bob.png'], { overrides: { user_avatar: 'a.png' } });
+    assert.deepEqual(back?.statements.levels?.['character:Bob.png'], { overrides: { persona: 'a.png' } });
     const again = await writeUserModel(lib, 'default-user', /** @type {any} */ (back), { previous: back ?? undefined });
     assert.ok(!again.warnings.some(w => w.includes('Bob.png')));
 });

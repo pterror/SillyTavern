@@ -11,7 +11,7 @@ import { readSettingsFor, settingsContextOf } from './settings-reads.js';
  */
 export async function messageWriter(request, chat, origin = 'person') {
     const directories = request.user.directories;
-    const { user_avatar: avatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { avatar: chat.avatar, groupId: chat.groupId, chat }), ['user_avatar']));
+    const { persona: avatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { avatar: chat.avatar, groupId: chat.groupId, chat }), ['persona']));
     const persona = readPageMacroContext(pageContextOf(request)).persona ?? (typeof avatar === 'string' && avatar !== '' ? avatar : null);
     return { origin, persona };
 }

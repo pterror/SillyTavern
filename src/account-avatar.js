@@ -120,7 +120,7 @@ async function shownImage(handle) {
     const { openSettingsDocument } = await import('./settings-document.js');
     await openSettingsDocument(directories, handle);
     const settings = readAllSettings(directories);
-    const persona = settings?.power_user?.default_persona || settings?.user_avatar;
+    const persona = settings?.persona;
     if (typeof persona !== 'string' || !persona) return null;
     const entity = await lib.entity(TYPE.personaImage, sanitize(persona));
     return entity ? { directories, entity, crop: null, custom: false } : null;

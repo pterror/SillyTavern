@@ -55,7 +55,7 @@ function textsIn(value, into = []) {
  */
 export function settingsTexts(settings) {
     const read = (/** @type {string} */ path) => path.split('.').reduce((at, key) => at?.[key], settings);
-    const persona = settings.power_user?.persona_data?.[settings.user_avatar]?.description;
+    const persona = settings.power_user?.persona_data?.[settings.persona]?.description;
     const prompts = Array.isArray(settings.oai_settings?.prompts) ? settings.oai_settings.prompts.map((/** @type {any} */ prompt) => prompt?.content) : [];
     return [...SETTINGS_TEXT_ROOTS.flatMap(path => textsIn(read(path))), ...textsIn(prompts), ...(typeof persona === 'string' ? [persona] : [])];
 }
@@ -106,7 +106,7 @@ export async function textCounts(directories, settingsContext, texts) {
  * @returns {Promise<TextCounts|null>}
  */
 export async function shownTextCounts(directories, settingsContext, more = []) {
-    const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'user_avatar', 'power_user', 'oai_settings'])];
+    const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'persona', 'power_user', 'oai_settings'])];
     const settings = readSettingsFor(directories, settingsContext, roots);
     return textCounts(directories, settingsContext, [...settingsTexts(settings), ...more]);
 }

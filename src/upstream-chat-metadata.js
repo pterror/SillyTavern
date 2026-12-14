@@ -10,7 +10,7 @@ export const BACKGROUND_STATEMENT_KEY = `${CHAT_SETTING}background.name`;
 export const UPSTREAM_PERSONA_KEY = 'persona';
 
 /** The chat state key of a chat statement of the persona in use. */
-export const PERSONA_STATEMENT_KEY = `${CHAT_SETTING}user_avatar`;
+export const PERSONA_STATEMENT_KEY = `${CHAT_SETTING}persona`;
 
 /**
  * @param {string} text
@@ -39,7 +39,7 @@ export function backgroundOfCss(css) {
 
 /**
  * Upstream chat metadata as this app keeps it: the locked background as the chat's statement of `background.name`,
- * the locked persona as its statement of the persona in use (`user_avatar`).
+ * the locked persona as its statement of the persona in use (`persona`).
  * @param {Record<string, unknown>} metadata
  * @returns {Record<string, unknown>}
  */

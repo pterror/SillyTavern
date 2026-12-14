@@ -42,8 +42,8 @@ export async function chatWorlds(directories, store, tree, metadata) {
     const taking = await chatMembers(store, tree);
     if (!taking) return [];
     const { group, members } = taking;
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar: group === null ? members[0] : null, groupId: group, chat: { tree } }), ['power_user', 'world_info_settings', 'user_avatar']);
-    const persona = settings.power_user?.persona_data?.[settings.user_avatar]?.lorebook;
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar: group === null ? members[0] : null, groupId: group, chat: { tree } }), ['power_user', 'world_info_settings', 'persona']);
+    const persona = settings.power_user?.persona_data?.[settings.persona]?.lorebook;
     /** @type {Set<string>} */
     const names = new Set(settings.world_info_settings?.world_info?.globalSelect ?? []);
     const cards = members.length ? await store.lib.cardWorlds(members) : [];

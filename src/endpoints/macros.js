@@ -63,8 +63,8 @@ export async function previewNames(request, body = request.body ?? {}, { withCha
 export async function scopeNamesOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null }) {
     const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly: true });
     const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
-    const { power_user: powerUser = {}, username, user_avatar: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, [
-        'power_user', 'username', 'user_avatar',
+    const { power_user: powerUser = {}, username, persona: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, [
+        'power_user', 'username', 'persona',
     ]));
     const name1 = typeof username === 'string' && username !== '' ? username : 'User';
     const own = { name1, name2: speakers.name2, isGroup: groupId !== null, groupMembers: speakers.groupMembers };

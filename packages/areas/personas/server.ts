@@ -44,7 +44,7 @@ export type Ports = {
         crop(user: User, avatar: string, crop: Crop | null): Promise<boolean>;
     };
     characterName(user: User, character: string): Promise<string | null>;
-    // The setting `user_avatar` as the tab resolves it within `range`, else across every level, with the level stating it.
+    // The setting `persona` as the tab resolves it within `range`, else across every level, with the level stating it.
     inUse: {
         read(context: ViewContext, range: Range | null): Promise<{ avatar: string | null; level: string | null }>;
         // States it where the settings panels write a setting in `range`; undefined takes it back. Answers why nothing

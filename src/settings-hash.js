@@ -8,7 +8,7 @@ export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVE
 // personas with the one in use, which the personas area keeps.
 const SERVER_WRITTEN_PATHS = [
     'world_info_settings.world_info', 'power_user.persona_data', 'power_user.personas', 'power_user.persona_descriptions',
-    'user_avatar', 'username',
+    'persona', 'username',
 ];
 const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS];
 

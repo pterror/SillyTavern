@@ -803,12 +803,12 @@ const personas = personasArea(personaPorts({
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
             const { settings: resolved, sources } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
-            const avatar = typeof resolved.user_avatar === 'string' && resolved.user_avatar !== '' ? resolved.user_avatar : null;
-            return { avatar, level: avatar === null ? null : sources.user_avatar ?? null };
+            const avatar = typeof resolved.persona === 'string' && resolved.persona !== '' ? resolved.persona : null;
+            return { avatar, level: avatar === null ? null : sources.persona ?? null };
         },
         async write(context, range, avatar) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [['user_avatar', avatar]]);
+            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [['persona', avatar]]);
         },
     },
     range: context => settings.tabRange(context),

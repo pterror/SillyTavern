@@ -41,7 +41,7 @@ once, each generating on its own.
   slider, and its old markup and saves go as it lands. What the old page still owns and the page needs (the image
   cropper, the text box's reader, editor and count, the expanded editor, the chat's messages) it gets as ports until
   that part is a page's too.
-- Personas (`packages/areas/personas`): the persona in use is the setting `user_avatar`, stated along the cascade like any
+- Personas (`packages/areas/personas`): the persona in use is the setting `persona`, stated along the cascade like any
   other, so picking one states it at the slider's top and it can be taken back there; the lock buttons (default,
   character, chat) and auto-lock are the slider's levels, and a character or group states at most one persona. Upstream's
   default persona is read as the user's statement, a connected persona as its owner's (the first of several), a chat's

@@ -216,7 +216,7 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
     const { textCountKey } = await import('../../public/scripts/text-count-key.js');
     await writeCharacter('Noted.png', 'Noted', 'Hello.');
     writeAllSettings(directories, {
-        username: 'Tester', main_api: 'textgenerationwebui', user_avatar: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller.' } } },
+        username: 'Tester', main_api: 'textgenerationwebui', persona: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller.' } } },
         textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } },
         extension_settings: { note: { default: 'Keep it short.', chara: [{ name: 'Noted', prompt: 'Noted limps.' }] } },
     });

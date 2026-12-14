@@ -111,7 +111,7 @@ const DEFAULT_STORY_STRING_ROLE = extension_prompt_roles.SYSTEM;
  * @property {object} [nai_settings]
  * @property {ExtensionSettingsBundle} [extension_settings]
  * @property {string} [username]
- * @property {string} [user_avatar]
+ * @property {string} [persona]
  * @property {number} [amount_gen]
  * @property {number} [max_context]
  */
@@ -235,9 +235,9 @@ export async function resolveTextCompletionGenerationInput(directories, {
         world_info_settings: worldInfoSettings = {},
         extension_settings: extensionSettings = {},
         username,
-        user_avatar: userAvatar,
+        persona: userAvatar,
     } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, [
-        'power_user', 'world_info_settings', 'extension_settings', 'username', 'user_avatar',
+        'power_user', 'world_info_settings', 'extension_settings', 'username', 'persona',
     ]));
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
     const activePersona = powerUser.persona_data?.[userAvatar] ?? {};

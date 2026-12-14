@@ -221,9 +221,9 @@ export async function resolveChatCompletionGenerationInput(directories, {
         world_info_settings: worldInfoSettings = /** @type {WorldInfoSettingsShape} */ ({}),
         extension_settings: extensionSettings = {},
         username,
-        user_avatar: userAvatar,
-    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, world_info_settings?: WorldInfoSettingsShape, extension_settings?: Record<string, any>, username?: string, user_avatar?: string, }} */ (readSettingsFor(directories, settingsContext, [
-        'oai_settings', 'power_user', 'world_info_settings', 'extension_settings', 'username', 'user_avatar',
+        persona: userAvatar,
+    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, world_info_settings?: WorldInfoSettingsShape, extension_settings?: Record<string, any>, username?: string, persona?: string, }} */ (readSettingsFor(directories, settingsContext, [
+        'oai_settings', 'power_user', 'world_info_settings', 'extension_settings', 'username', 'persona',
     ]));
     const withDefaults = /** @type {OaiSettingsShape} */ (chatCompletionSettingsWithDefaults(savedOaiSettings));
     const oaiSettings = responseLength === undefined ? withDefaults : { ...withDefaults, openai_max_tokens: responseLength };

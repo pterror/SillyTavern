@@ -67,7 +67,7 @@ async function writeCharacter(avatar, overrides = {}) {
 function buildSettingsFixture() {
     return {
         username: 'Tester',
-        user_avatar: 'Tester.png',
+        persona: 'Tester.png',
         amount_gen: 250,
         max_context: 4096,
         main_api: 'koboldhorde',

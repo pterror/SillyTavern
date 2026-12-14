@@ -2,7 +2,7 @@ import { TYPE } from '../library-codes.js';
 import { draft, without } from './entity-draft.js';
 
 /**
- * The persona in use is the setting `user_avatar`, a persona's key, stated along the cascade like any other setting.
+ * The persona in use is the setting `persona`, a persona's key, stated along the cascade like any other setting.
  * Upstream's persona choices are read as its statements: the default persona (else the current one) as the user's,
  * each character's or group's connected persona as that owner's, the first of several.
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft

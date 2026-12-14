@@ -61,7 +61,7 @@ export const DERIVED_PATHS = Object.freeze([
 
 const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
 
-const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'user_avatar']);
+const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'persona']);
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
@@ -368,12 +368,13 @@ export function importUpstream(upstream, { bundles, newKey }) {
     entities.push(...personas.personas);
     for (const { owner, persona } of personas.connected) {
         const level = ((statements.levels ??= {})[`${owner.type}:${owner.id}`] ??= {});
-        (level.overrides ??= {}).user_avatar = persona;
+        (level.overrides ??= {}).persona = persona;
     }
     if (personas.username !== undefined) statements.username = personas.username;
     warnings.push(...personas.warnings);
     for (const path of ['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data', 'power_user.default_persona', 'user_avatar', 'username']) drop(settings, path);
-    if (personas.inUse !== undefined) settings.user_avatar = personas.inUse;
+    // Settings that state `persona` already, as those the app assembles do, keep their statement.
+    if (personas.inUse !== undefined && settings.persona === undefined) settings.persona = personas.inUse;
 
     if (Array.isArray(ext.regex)) {
         const scripts = regexScriptsFromUpstream(ext.regex, { newKey });
@@ -565,11 +566,11 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
         };
     }
     const connected = Object.entries(statements.levels ?? {}).flatMap(([owner, level]) => {
-        const persona = level.overrides?.user_avatar;
+        const persona = level.overrides?.persona;
         const colon = owner.indexOf(':');
         return typeof persona === 'string' ? [{ owner: { type: /** @type {'character' | 'group'} */ (owner.slice(0, colon)), id: owner.slice(colon + 1) }, persona }] : [];
     });
-    const persona = personasToUpstream(byType(TYPE.persona), { inUse: settings.user_avatar, connected, username: statements.username });
+    const persona = personasToUpstream(byType(TYPE.persona), { inUse: settings.persona, connected, username: statements.username });
     put(settings, 'power_user.persona_data', persona.persona_data);
     put(settings, 'power_user.personas', persona.personas);
     put(settings, 'power_user.persona_descriptions', persona.persona_descriptions);
@@ -654,7 +655,10 @@ function canonicalSame(a, b) {
 
 // Upstream settings read but not written back, with why.
 /** @type {Readonly<Record<string, string>>} */
-export const DOCUMENTED_LOSSES = Object.freeze({ 'power_user.default_persona': 'read as the user\'s statement of user_avatar' });
+export const DOCUMENTED_LOSSES = Object.freeze({
+    'power_user.default_persona': 'read as the user\'s statement of persona',
+    'user_avatar': 'read as the user\'s statement of persona',
+});
 
 /**
  * @param {Record<string, any>} settings
