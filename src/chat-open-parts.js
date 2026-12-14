@@ -46,13 +46,12 @@ const PARTS = {
  * @param {unknown} partRequests
  * @returns {Promise<Record<string, unknown>>}
  */
-export async function chatOpenParts(request, opened, partRequests, timing) { // TEMP-TIMING: timing param
+export async function chatOpenParts(request, opened, partRequests) {
     if (!partRequests || typeof partRequests !== 'object') return {};
     const names = Object.keys(partRequests).filter(name => Object.hasOwn(PARTS, name));
-    const tempStarts = []; // TEMP-TIMING
-    const parts = await Promise.all(names.map((name, i) => (tempStarts[i] = performance.now(), PARTS[name](request, opened, /** @type {any} */ (partRequests)[name])).catch((error) => { // TEMP-TIMING: start mark
+    const parts = await Promise.all(names.map(name => PARTS[name](request, opened, /** @type {any} */ (partRequests)[name]).catch((error) => {
         console.error(`Could not answer the opened chat's ${name}:`, error);
         return null;
-    }).finally(() => timing?.push({ name: `part_${name}`, dur: performance.now() - tempStarts[i] })))); // TEMP-TIMING
+    })));
     return Object.fromEntries(names.map((name, i) => [name, parts[i]]).filter(([, part]) => part !== null));
 }
