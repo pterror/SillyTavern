@@ -142,14 +142,15 @@ function firstStated(places, along, names, catalog) {
 }
 
 /**
+ * A stated order, every id it lists kept in place whether or not it is a level now, then the shipped levels it leaves
+ * out.
  * @param {unknown} stated
  * @param {readonly string[]} shipped
  * @returns {string[]}
  */
 function orderFrom(stated, shipped) {
-    const listed = Array.isArray(stated) ? stated.filter(id => typeof id === 'string') : [];
-    const levels = [...new Set(listed.filter(id => shipped.includes(id)))];
-    return [...levels, ...shipped.filter(level => !levels.includes(level))];
+    const listed = [...new Set(Array.isArray(stated) ? stated.filter(id => typeof id === 'string') : [])];
+    return [...listed, ...shipped.filter(level => !listed.includes(level))];
 }
 
 /**

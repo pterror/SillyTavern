@@ -90,7 +90,7 @@ test('order/ states the order for one setting or a prefix; the most specific nam
 
 test('an id that is no level stays in the order and does nothing; unlisted levels follow in the shipped order', () => {
     const o = orderOf(places({ user: { overrides: { 'order/': ['someday', 'device', 'chat'] } } }), 'temp', catalog);
-    assert.deepEqual(o.order, ['device', 'chat', 'tab', 'bookmarks', 'character', 'world', 'user']);
+    assert.deepEqual(o.order, ['someday', 'device', 'chat', 'tab', 'bookmarks', 'character', 'world', 'user']);
 });
 
 test('on/ switches a level off without moving it; switched on again it is where it was', () => {
