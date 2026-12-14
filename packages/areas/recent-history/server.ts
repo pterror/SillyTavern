@@ -65,7 +65,11 @@ type History = {
 
 const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: new Map() });
 
-const ofIn = (history: History, context: ViewContext): Of => history.of ?? (context.chat !== null ? 'chat' : 'all');
+// A page bound to a chat tab acts for that tab's session; Home and an unbound page act for their own and have no chat.
+const boundIn = (context: ViewContext): boolean => context.actsFor !== context.session;
+
+const ofIn = (history: History, context: ViewContext): Of =>
+    boundIn(context) ? (history.of ?? (context.chat !== null ? 'chat' : 'all')) : 'all';
 
 export function recentHistoryArea(ports: Ports) {
     // By session, until its tab is gone.
@@ -121,7 +125,7 @@ export function recentHistoryArea(ports: Ports) {
             before = entryPage.next;
             if (before === null) break;
         }
-        return { of, pinned, entries, leaves, more: before !== null, chatOpen };
+        return { of, pinned, entries, leaves, more: before !== null, bound: boundIn(context), chatOpen };
     };
 
     const readFound = async (context: ViewContext): Promise<FoundView> => {
@@ -143,6 +147,8 @@ export function recentHistoryArea(ports: Ports) {
         },
         actions: {
             'recentHistory.open': async (context, { of }) => {
+                if (of === 'chat' && !boundIn(context))
+                    return { rejected: 'This tab acts on no chat.', changed: [VIEW] };
                 const before = histories.get(context.session);
                 histories.set(
                     context.session,

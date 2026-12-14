@@ -44,15 +44,17 @@ export type Leaves = { messages: Message[]; more: boolean };
 // A pinned message, shown above every entry; `label` as an entry's.
 export type Pinned = { chat: Chat; message: Message; label: string | null };
 
-// `of`: the tab's choice; until it makes one, `chat` when the tab it acts for shows a chat, else `all`. `pinned`: with
-// `all`, the account's pinned messages, the latest pinned first; the entries leave them out. `leaves`: by entry id, the
-// places of each group expanded. `chatOpen`: whether the tab it acts for shows a chat.
+// `of`: the tab's choice; until it makes one, `chat` when the tab it acts for shows a chat, else `all`; always `all` in
+// a tab bound to no chat tab. `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries
+// leave them out. `leaves`: by entry id, the places of each group expanded. `bound`: whether the tab acts for a chat
+// tab, which `chat` is the history of. `chatOpen`: whether the tab it acts for shows a chat.
 export type ListView = {
     of: Of;
     pinned: Pinned[];
     entries: Entry[];
     leaves: Record<string, Leaves>;
     more: boolean;
+    bound: boolean;
     chatOpen: boolean;
 };
 

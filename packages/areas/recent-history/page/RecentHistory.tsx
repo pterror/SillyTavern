@@ -5,7 +5,8 @@ import type { Chat, ListView, Message, Of } from '../protocol.ts';
 import { Entries } from './List.tsx';
 import type { OldPage } from './List.tsx';
 
-// Recent history, drawn in its page tab: of the chat the tab acts for, or of every chat.
+// Recent history, drawn in its page tab: of the chat the tab acts for, or of every chat; a tab bound to no chat tab
+// shows every chat's.
 export function RecentHistory(props: { old: OldPage }) {
     const { t } = useUi();
     const { client } = useTab();
@@ -39,10 +40,12 @@ export function RecentHistory(props: { old: OldPage }) {
         <section class="recent-history" aria-label={t('Recent history')}>
             <header class="recent-history-header">
                 <h3>{t('Recent history')}</h3>
-                <div class="recent-history-of" role="tablist">
-                    {ofButton('chat', t('This chat'))}
-                    {ofButton('all', t('All chats'))}
-                </div>
+                <Show when={view()?.bound}>
+                    <div class="recent-history-of" role="tablist">
+                        {ofButton('chat', t('This chat'))}
+                        {ofButton('all', t('All chats'))}
+                    </div>
+                </Show>
             </header>
             <Show when={view()} fallback={<p class="recent-history-note">{t('Loading…')}</p>}>
                 {(history) => (

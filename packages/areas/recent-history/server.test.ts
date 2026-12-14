@@ -66,16 +66,18 @@ function stand(total: number, groupLeaves = 0) {
     };
     const { area } = recentHistoryArea(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
-    const context = (chat: boolean): ActionContext => ({
+    // `chat`: the chat tab the page is bound to shows a chat; null, it is bound to none.
+    const context = (chat: boolean | null): ActionContext => ({
         user,
         session: 's',
-        actsFor: 's',
+        actsFor: chat === null ? 's' : 'c',
         device: null,
-        chat: chat ? { tree: '7' } : null,
+        chat: chat === true ? { tree: '7' } : null,
         upload: null,
     });
-    const act = (type: string, payload: unknown, chat = true) => area.actions[type]!(context(chat), payload);
-    const last = async (chat = true) => area.views[VIEW]!(context(chat)) as Promise<ListView>;
+    const act = (type: string, payload: unknown, chat: boolean | null = true) =>
+        area.actions[type]!(context(chat), payload);
+    const last = async (chat: boolean | null = true) => area.views[VIEW]!(context(chat)) as Promise<ListView>;
     const found = async () => area.views[FOUND_VIEW]!(context(true)) as Promise<FoundView>;
     return { act, last, found, historyQueries, pins, done };
 }
@@ -129,8 +131,22 @@ test('fetches nothing of this chat without an open chat', async () => {
         entries: [],
         leaves: {},
         more: false,
+        bound: true,
         chatOpen: false,
     });
+});
+
+test('lists every chat in a tab bound to no chat tab, which has no chat to choose', async () => {
+    const { act, last, historyQueries } = stand(4);
+    expect((await last(null)).of).toBe('all');
+    expect((await last(null)).bound).toBe(false);
+    expect(await act('recentHistory.open', { of: 'chat' }, null)).toEqual({
+        rejected: 'This tab acts on no chat.',
+        changed: [VIEW],
+    });
+    historyQueries.length = 0;
+    expect((await last(null)).of).toBe('all');
+    expect(historyQueries).toEqual([{ of: 'all', before: null }]);
 });
 
 test("shows the chat's history until another is chosen, or every chat's without a chat", async () => {
