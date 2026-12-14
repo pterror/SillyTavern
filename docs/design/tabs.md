@@ -76,6 +76,35 @@ What a window is sent is what its open views need, minus what the window already
 - No chat view reads a card: it reads the name, the avatar, the shown greeting and how many others there are. The
   editor page reads the fields it edits.
 
+How it is built (`packages/server-ui`, `packages/page/src/client.ts`, the wire format in `packages/protocol`):
+
+- An entity is a record a reader marks with `entity(key, value)`. Its key fixes its fields: every read of one key gives
+  the same fields, whatever view or session reads it, so what differs by session (a group expanded, pages read) is a
+  field of the view, not of the entity. A view of a session is itself an entity, `rootKey(session, view)`, with one
+  field, `value`.
+- A field is a record (its fields diffed one by one, recursively), a list of entities (keyed edits: the longest run of
+  ids kept in order is kept, the rest dropped or inserted), or any other value (sent whole). Hashes are a Merkle tree
+  over that structure, so an unchanged subtree is skipped by its hash alone. The server holds hashes and list ids per
+  window, never values.
+- A window's held state lives with its stream's connection. The connection sends nothing until the page reports what
+  it holds and shows (`window.sync`: entity hashes, and per session its views and the old page's chat); after that
+  every push is computed against the held state and changes it, in the stream's order, so the page's copy is the held
+  state. An entity change names the hash it applies to; a page whose copy doesn't match (a push lost, an answer that
+  raced the stream) reports what it holds again. An entity no shown view reaches is dropped on both sides.
+- An action's answer carries no views: it names the push after which the window shows what the action did (its own
+  views are pushed first), and the client resolves once it has applied that push. The other views it changed follow
+  on the stream; the user's other windows are pushed the same way.
+- A view read in parts sends each part's difference; a `patch()` part is merged into what the window holds. A part of
+  a read older than one already shown is dropped.
+- Read sets are as fine as the store lets them be: a reading (`engine/reads.js`) knows which stores it read, not which
+  entities, so a commit re-reads every shown view whose last read read the store, and the diff keeps what is sent to
+  what changed. A finer read set needs the engine to report what a read visited. State outside the store marks its
+  views where it changes: an area's own session state by its action's `changed`, a write of the old routes, model
+  lists and a worldbuilding job's loops by `ui.changed` in the wiring, a job step (which writes the store outside a
+  commit) by `ui.sourcesChanged`.
+- Not built yet: a range as a view parameter. Recent history's range (pages read, groups expanded) is its session's
+  area state, set by actions; `chat.line` is the first view that needs a range anchored at a message.
+
 So selecting a message sends the new place and the messages newly in range; opening a chat sends the visible part of
 the line. Today select resends the whole line (18 KB) and the open answer for a large character carries the card about
 2.7 times over, every alternate greeting included (1.6 MB).

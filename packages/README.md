@@ -7,24 +7,25 @@ how new code is shaped.
 ## The shape
 
 - **The server owns state; the page draws it.** The page keeps no copy of anything it could compute or that the
-  server stores. It holds the latest view the server sent for each thing it shows, and nothing else.
+  server stores. It holds what the server sent for the views it shows, and nothing else.
 - **One HTTP endpoint per operation**, never a combined dispatch. Today `server-ui` serves every area's actions
   through `POST /api/ui/action` and its reads through `POST /api/ui/query`; both are to be replaced.
-- **The page sends what the user did**, never the state it leads to. The answer carries the new view of everything
-  the operation changed that this tab shows: first the views its result names its own (what shows the operation
-  done), then each other one as a later part of the same answer; the user's other tabs are pushed after that, a view
-  at a time. Nothing is sent twice.
-- **Showing something is an operation too**: its answer is the view. A view changed by something else (another tab, a
-  write made through old code) is pushed to the tabs showing it.
+- **The page sends what the user did**, never the state it leads to. Everything the operation changed that the
+  window shows is pushed on the window's stream, first the views its result names its own (what shows the operation
+  done); the answer names the push after which the window shows them. The user's other windows are pushed the same.
+- **A window is sent what its views need minus what it holds** (`docs/design/tabs.md`, "View model"): entities,
+  marked by the reader with `entity()`, are held once per window whatever reaches them; a push sends the fields whose
+  hash changed and a list's keyed edits. Nothing is sent twice.
+- **Showing something is an operation too**: opening a view pushes it. A view changed by something else (another
+  tab, a write made through old code, a commit to the store its last read read) is pushed to the windows showing it.
 - **No event bus.** Being told about a change is a watch on the store.
 - **A caller that isn't a tab reads** (a script): the read answers from the user's data alone, opens no view, and the
   server holds nothing for it.
-- **Every view has a version.** The page keeps a view only when it's newer than the one it has, so an answer and a
-  push can arrive in any order and the page still ends at the latest. A long view can be read in parts (its reader
-  an async iterable: what's needed first, then the rest): the answer streams them (NDJSON, a line each), each part
-  newer than the one before it and older than any read that starts after it.
-- **A copy kept across reloads is a view last seen**, by its version: shown until the server's answer is here, never
-  instead of it (the alternatives list keeps lists seen in IndexedDB).
+- **A long view can be read in parts** (its reader an async iterable: what's needed first, then the rest): each part
+  is pushed as it is read, a `patch()` part merged into what came before; a part of a read older than one already
+  shown is dropped.
+- **Every read of a view has a version**, its time: a copy kept across reloads is a view last seen, by its version,
+  shown until the server's is here, never instead of it (the alternatives list keeps lists seen in IndexedDB).
 - **What a tab shows is server state** (its session, its current chat), so a view can depend on it and the server
   can push it when it changes. Tabs are independent.
 - **An open chat's body loads whole**, never lazily: "never lazy what the actual fuck" (owner, 2026-09-27).
@@ -43,7 +44,7 @@ reaches the core and nothing else (`st/declared-imports` holds it to its package
 old code. What an area needs that the core doesn't give is a gap in the core, not a reason to reach across.
 
 - `protocol`: what an action and a view are, as schemas both sides use (the server validates every action with them).
-- `server-ui`: the server side: the area registry, the tabs and what each shows, pushes.
+- `server-ui`: the server side: the area registry, the tabs and what each shows, what each window holds, pushes.
 - `page`: the page's core (Solid): the client (the one module that talks to the server), the context, layers.
 - `areas/<name>`: an area: `protocol.ts` (its actions and views), `server.ts` (its area for `server-ui`, with the
   ports old code implements), `page/` (its surfaces and the stubs over them, exported from `page/index.ts`).
