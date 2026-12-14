@@ -191,3 +191,8 @@
     gap: 5px;
     align-items: center;
 }
+
+.settings_chat_target select {
+    width: auto;
+    max-width: 100%;
+}

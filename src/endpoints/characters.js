@@ -2399,7 +2399,7 @@ router.get('/changes/stream', async function (request, response) {
         clearInterval(presenceInterval);
         closed = true;
         unwatchWindow?.();
-        for (const detach of carried.values()) detach();
+        for (const { detach } of carried.values()) detach();
         connection?.close();
         tab?.release();
     });

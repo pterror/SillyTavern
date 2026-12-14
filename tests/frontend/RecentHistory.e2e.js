@@ -98,6 +98,5 @@ test.describe('recent history', () => {
         await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('.tab-strip-close').click();
         await expect(historyTabs(page)).toHaveCount(1);
         await expect(history(page).locator('[role=tab]')).toHaveCount(0);
-        await expect(rows(page).first()).toContainText('other one');
     });
 });

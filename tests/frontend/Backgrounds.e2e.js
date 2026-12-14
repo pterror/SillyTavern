@@ -128,23 +128,19 @@ test.describe('backgrounds', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${next}`);
     });
 
-    test('opening it from a chat tab binds it to the chat, named in its title', async ({ page }) => {
+    test('is one tab wherever it is opened from, acting on the chat tab the user was in last', async ({ page }) => {
         await openNewChat(page, 'Backdrop');
         await openPage(page);
-        await expect(tabs(page).filter({ hasText: 'Backgrounds · Backdrop' })).toHaveAttribute('aria-selected', 'true');
+        const pageTab = tabs(page).filter({ hasText: /^Backgrounds$/ });
+        await expect(pageTab).toHaveAttribute('aria-selected', 'true');
+        await expect(backgroundsPage(page).locator('.settings_chat_target select option:checked')).toContainText('Backdrop');
 
         await tabs(page).first().click();
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
-        await expect(tabs(page).filter({ hasText: /^Backgrounds$/ })).toHaveAttribute('aria-selected', 'true');
-        await expect(tabs(page).filter({ hasText: 'Backgrounds' })).toHaveCount(2);
-
-        const chatTab = tabs(page).filter({ hasText: 'Backdrop' }).first();
-        await chatTab.click();
-        await expect(chatTab).toHaveAttribute('aria-selected', 'true');
-        await openPage(page);
-        await expect(tabs(page).filter({ hasText: 'Backgrounds' })).toHaveCount(2);
-        await expect(tabs(page).filter({ hasText: 'Backgrounds · Backdrop' })).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs(page).filter({ hasText: 'Backgrounds' })).toHaveCount(1);
+        await expect(pageTab).toHaveAttribute('aria-selected', 'true');
+        await expect(backgroundsPage(page).locator('.settings_chat_target select option:checked')).toContainText('Backdrop');
     });
 
     test('the window background is the one the active tab resolves', async ({ page }) => {
