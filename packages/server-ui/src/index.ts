@@ -204,6 +204,8 @@ type Window = {
     tabs: Set<Tab>;
     chain: Promise<unknown>;
     scheduled: boolean;
+    // How many of its actions are running: what they mark is read in their answers' flush, their own views first.
+    acting: number;
 };
 
 type MulterFile = { path: string; originalname: string; mimetype: string; size: number };
@@ -476,7 +478,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         });
 
     const schedule = (window: Window) => {
-        if (window.scheduled || window.closed) return;
+        if (window.scheduled || window.closed || window.acting > 0) return;
         window.scheduled = true;
         setImmediate(() => {
             window.scheduled = false;
@@ -586,6 +588,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         const type = typeof body?.type === 'string' ? body.type : '';
         let mayHaveChanged: string[] = [];
         let tab: Tab | null = null;
+        let acting: Window | null = null;
         try {
             const user = userOf(request);
             const session = request.get(SESSION_HEADER);
@@ -658,6 +661,8 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
                 return;
             }
             mayHaveChanged = action.views;
+            acting = window;
+            if (acting) acting.acting++;
             await tab.ready;
             const result = await action.run({ ...contextOf(tab), upload }, parsed.output);
             await statesStored(user);
@@ -686,6 +691,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
             if (!response.headersSent) refuse('internal', 500);
             return;
         } finally {
+            if (acting && --acting.acting === 0 && acting.dirty.size > 0) schedule(acting);
             if (upload) await fs.rm(upload.path, { force: true });
         }
     };
@@ -750,6 +756,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
                 tabs: new Set(),
                 chain: Promise.resolve(),
                 scheduled: false,
+                acting: 0,
             };
             windows.add(window);
             return {

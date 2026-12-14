@@ -29,6 +29,7 @@ const area = defineArea({
         'count.fail': v.object({}),
         'own.both': v.object({}),
         'items.write': v.object({ text: v.string() }),
+        'items.writeThenCount': v.object({ text: v.string() }),
     },
     views: {
         count: async ({ user, chat }) => ({ count: counts.get(user.handle) ?? 0, chat: chat?.tree ?? null }),
@@ -60,6 +61,14 @@ const area = defineArea({
             items = [{ id: 'a', text }];
             ui.storeChanged(alice, 'store');
             return { changed: [], own: ['items'] };
+        },
+        // Writes the store, then goes on past the store's telling of it before counting.
+        'items.writeThenCount': async ({ user }, { text }) => {
+            items = [{ id: 'a', text }];
+            ui.storeChanged(alice, 'store');
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            counts.set(user.handle, (counts.get(user.handle) ?? 0) + 1);
+            return { changed: ['count'], own: ['count'] };
         },
     },
     querySchemas: { 'count.get': v.object({ plus: v.number() }) },
@@ -393,4 +402,17 @@ test('answers once an own view the action marked only through the store is pushe
     const itemsPush = window.pushes.find((push) => rootKey(window.home, 'items') in push.read)!;
     expect(answer.body.at?.seq).toBe(itemsPush.seq);
     expect(changesOf(window.pushes)).toMatchObject([{ k: 'item:a', f: { text: { s: 'A2' } } }]);
+});
+
+test("an action's own views are pushed first, though it wrote the store before it finished", async () => {
+    const window = await windowOf();
+    await send(window.home, 'view.open', { key: 'items' });
+    await send(window.home, 'view.open', { key: 'count' });
+    window.pushes.length = 0;
+    const answer = await send(window.home, 'items.writeThenCount', { text: 'late' });
+    const countPush = window.pushes.find((push) => rootKey(window.home, 'count') in push.read)!;
+    expect(answer.body.at?.seq).toBe(countPush.seq);
+    expect(window.pushes[0]).toBe(countPush);
+    await settled();
+    expect(window.pushes.some((push) => rootKey(window.home, 'items') in push.read)).toBe(true);
 });
