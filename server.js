@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import path from 'node:path';
 import { CommandLineParser } from './src/command-line.js';
 import { serverDirectory } from './src/server-directory.js';
 
@@ -15,7 +16,9 @@ process.report.excludeNetwork = true;
 
 // config.yaml will be set when parsing command line arguments
 const cliArgs = new CommandLineParser().parse(process.argv);
-globalThis.DATA_ROOT = cliArgs.dataRoot;
+// Absolute, as the chdir below would read a relative one: an account's `directories.root` is then the same string as
+// the root its store is opened and watched under (`user-stores.js`), which the UI's pushes match users by.
+globalThis.DATA_ROOT = path.resolve(serverDirectory, cliArgs.dataRoot);
 globalThis.COMMAND_LINE_ARGS = cliArgs;
 process.chdir(serverDirectory);
 

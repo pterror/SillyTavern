@@ -41,7 +41,8 @@ export async function startServer(dataRoot, { accounts = false, port: given } = 
     const server = spawn(process.execPath, [
         '--import', pathToFileURL(loopbackOnly).href,
         'server.js',
-        '--dataRoot', dataRoot,
+        // Relative, as the default config's `./data` is.
+        '--dataRoot', path.relative(repoRoot, dataRoot),
         '--configPath', path.join(dataRoot, 'config.yaml'),
         '--port', String(port),
         '--listen', 'false',
