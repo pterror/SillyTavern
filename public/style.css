@@ -4603,10 +4603,14 @@ input[type="range"]::-webkit-slider-thumb {
     gap: 2px;
 }
 
-/* The editor draws its text where the reader drew it: no box of its own around it, and none of CodeMirror's line
- * padding. */
+/* The editor draws its text where the reader drew it: no box of its own around it, and none of CodeMirror's content or
+ * line padding. */
 .chat-editor .cm-editor {
     background-color: transparent;
+}
+
+.chat-editor .cm-content {
+    padding-block: 0;
 }
 
 .chat-editor .cm-content .cm-line {

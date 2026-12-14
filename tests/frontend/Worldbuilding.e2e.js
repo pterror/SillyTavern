@@ -87,6 +87,31 @@ test.describe('worlds page', () => {
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro');
     });
 
+    test('opens the editor without moving or covering the text it opens on', async ({ page }) => {
+        await openCoast(page, 'In place');
+        await openEntry(page, 'The Tidegate');
+        const firstLetter = (/** @type {import('@playwright/test').Locator} */ text) => text.evaluate((element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: node => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+            const node = /** @type {Text} */ (walker.nextNode());
+            const range = document.createRange();
+            const at = node.data.search(/\S/);
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            const { left, top } = range.getBoundingClientRect();
+            return { left, top };
+        });
+        const reader = pane(page).getByRole('textbox', { name: 'Content' });
+        const read = await reader.boundingBox();
+        const before = await firstLetter(reader);
+        await reader.dblclick();
+        await expect(pane(page).locator('.cm-editor')).toBeVisible();
+        const after = await firstLetter(pane(page).locator('.cm-content'));
+        expect(Math.abs(after.left - before.left)).toBeLessThan(1);
+        expect(Math.abs(after.top - before.top)).toBeLessThan(1);
+        const bar = await pane(page).locator('.chat-editor-toolbar').boundingBox();
+        expect(read && bar && bar.y >= read.y + read.height - 1).toBe(true);
+    });
+
     test('draws an entry text in the editor every text field uses, in the same font as a character field', async ({ page }) => {
         const name = 'Macros';
         await makeWorld(page, name, { 0: entry(0, 'The Keeper', ['The Keeper'], 'The keeper greets {{user}} at the gate.') });

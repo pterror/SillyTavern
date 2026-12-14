@@ -500,8 +500,9 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     view = made.view;
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, authorship)) }));
 
+    // After the text, so opening the editor moves and covers nothing of what the person was pointing at.
     const bar = toolbarFor(view, visibleTools(byId));
-    holder.prepend(bar.element);
+    holder.append(bar.element);
     const stopKeys = commandKeys(view, byId);
 
     return {
