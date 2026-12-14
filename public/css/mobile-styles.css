@@ -243,6 +243,11 @@
         top: calc(var(--drawerBarTop) - var(--drawerContainerTop));
     }
 
+    #chat_tab {
+        width: auto;
+        margin-inline-start: 0;
+    }
+
     .wi-settings {
         flex-direction: column;
         gap: 5px !important;
@@ -532,10 +537,13 @@
             max-width: unset;
             min-height: unset;
             max-height: unset;
-            width: 100vw;
-            width: 100dvw;
             height: calc(100vh - 36px);
             height: calc(100dvh - 36px);
+        }
+
+        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #chat_tab {
+            width: auto;
+            margin-inline-start: 0;
         }
     }
 

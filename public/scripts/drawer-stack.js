@@ -4,9 +4,10 @@ import { viewStorage } from './view-state.js';
 const STACK_DRAWER_SELECTOR = '#top-settings-holder > .drawer > .drawer-content';
 const DRAWER_SELECTOR = '.drawer-content';
 const FLOATING_SELECTOR = '#movingDivs > *, body > .draggable';
-const CHAT_ID = 'sheld';
+const MAIN_ID = 'sheld';
+const CHAT_TAB_ID = 'chat_tab';
 const OPEN_SELECTOR = ':popover-open, dialog[open]';
-const ORDERED_SELECTOR = `#${CHAT_ID}, ${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
+const ORDERED_SELECTOR = `#${MAIN_ID}, ${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
 const HOLE_SOURCE = 'drawer-stack';
 const MAX_ORDER = 1000;
@@ -122,7 +123,7 @@ const wasEditing = new WeakSet();
 function compareOrder(a, b) {
     return Number(isEditing(a)) - Number(isEditing(b))
         || drawerOrder(a) - drawerOrder(b)
-        || Number(b.id === CHAT_ID) - Number(a.id === CHAT_ID)
+        || Number(b.id === MAIN_ID) - Number(a.id === MAIN_ID)
         || (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 }
 
@@ -227,25 +228,39 @@ function paintsItself(style) {
  * @param {boolean} whole
  * @param {number} [depth]
  * @param {Set<HTMLElement>} [painters] gets each element whose box is in the answer
+ * @param {boolean} [byVisibility] whether a child made invisible counts as not shown; else only its display does
  * @returns {Rect[]}
  */
-function paintedBoxes(el, box, whole, depth = 4, painters) {
+function paintedBoxes(el, box, whole, depth = 4, painters, byVisibility = true) {
     const style = getComputedStyle(el);
     const empty = box.width === 0 || box.height === 0;
     const own = !empty && (whole || depth === 0 || paintsItself(style));
     if (own) painters?.add(el);
     if (whole || depth === 0) return own ? [roundedBox(el, box, style)] : [];
     const children = [...el.children].flatMap((child) => {
-        if (!(child instanceof HTMLElement) || !child.checkVisibility({ visibilityProperty: true })) return [];
+        if (!(child instanceof HTMLElement) || !child.checkVisibility({ visibilityProperty: byVisibility })) return [];
         if (own && !['absolute', 'fixed'].includes(getComputedStyle(child).position)) return [];
-        return paintedBoxes(child, child.getBoundingClientRect(), false, depth - 1, painters);
+        return paintedBoxes(child, child.getBoundingClientRect(), false, depth - 1, painters, byVisibility);
     });
     return own ? [roundedBox(el, box, style), ...children] : children;
 }
 
 /**
- * The elements a surface paints with, whose size is watched: one can change size, appear or go inside a surface open
- * all along, without the surface's own box changing
+ * What a panel paints: its box, if it paints one; else what its children paint (the main area paints only its tab strip
+ * and the active tab's body), shown or not: a panel's visibility is the stack's (stackCovered)
+ * @param {HTMLElement} el
+ * @param {DOMRect} box
+ * @param {Set<HTMLElement>} [painters] gets each child whose box is in the answer
+ * @returns {Rect[]}
+ */
+function panelBoxes(el, box, painters) {
+    const style = getComputedStyle(el);
+    return paintsItself(style) ? [roundedBox(el, box, style)] : paintedBoxes(el, box, false, 4, painters, false);
+}
+
+/**
+ * The elements a surface, or a panel that paints no box of its own, paints with, whose size is watched: one can change
+ * size, appear or go inside it, without its own box changing
  * @type {Set<HTMLElement>}
  */
 let watchedParts = new Set();
@@ -319,6 +334,7 @@ function clearLayer(el) {
 }
 
 /**
+ * A top-bar drawer reaching past the chat's column on both sides
  * @param {HTMLElement} el
  * @param {DOMRect} box
  * @param {DOMRect | null} chatBox
@@ -329,18 +345,22 @@ function isFullscreenDrawer(el, box, chatBox) {
 }
 
 /**
+ * Cuts a panel where covers are. It is hidden whole when everything it paints is covered but slivers
+ * (`uncoveredPieces`).
  * @param {HTMLElement} el
  * @param {DOMRect} box
- * @param {Rect[]} covers
+ * @param {Rect[]} painted
+ * @param {Rect[][]} layersAbove what each layer above it paints
  * @param {DOMRect[] | null} hideIfSplit
  * @returns {boolean}
  */
-function cutLayer(el, box, covers, hideIfSplit) {
+function cutLayer(el, box, painted, layersAbove, hideIfSplit) {
+    const covers = layersAbove.flat();
     const rects = holesIn(box, covers);
     if (rects.length === 0) return clearLayer(el);
     setHoles(el, HOLE_SOURCE, rects);
-    const covered = unionArea(rects) >= box.width * box.height - 0.5
-        || (!!hideIfSplit && isSplitByOne(box, rects, holesIn(box, hideIfSplit)));
+    const covered = painted.every(part => uncoveredPieces(part.right - part.left, part.bottom - part.top, holesIn(part, covers)) === 0)
+        || (!!hideIfSplit && isSplitByOne(box, layersAbove.map(layer => holesIn(box, layer)), holesIn(box, hideIfSplit)));
     const before = el.classList.contains('stackCovered');
     el.classList.toggle('stackCovered', covered);
     el.dataset.stackCut = 'true';
@@ -372,12 +392,12 @@ function cutSurface(el, box, covers) {
 
 /**
  * @param {DOMRect} box
- * @param {Rect[]} rects
+ * @param {Rect[][]} layers the holes each layer above makes in it
  * @param {Rect[]} alsoHidden
- * @returns {boolean}
+ * @returns {boolean} whether some one layer leaves its visible part in more than one piece
  */
-function isSplitByOne(box, rects, alsoHidden) {
-    return rects.some(r => uncoveredPieces(box.width, box.height, [r, ...alsoHidden]) > 1);
+function isSplitByOne(box, layers, alsoHidden) {
+    return layers.some(holes => holes.length > 0 && uncoveredPieces(box.width, box.height, [...holes, ...alsoHidden]) > 1);
 }
 
 /**
@@ -385,7 +405,7 @@ function isSplitByOne(box, rects, alsoHidden) {
  */
 function raiseAppearedLayers(ordered) {
     for (const el of ordered) {
-        if (el.id === CHAT_ID) continue;
+        if (el.id === MAIN_ID) continue;
         const visible = isVisible(el);
         const frontedWhileHidden = hiddenOrder.has(el) && hiddenOrder.get(el) !== drawerOrder(el);
         if (visible && !wasVisible.has(el) && !frontedWhileHidden) raiseDrawer(el);
@@ -427,8 +447,8 @@ function updateDrawerStack() {
         for (const el of [...cut]) {
             if (!visibleLayers.has(el)) changed = clearLayer(el) || changed;
         }
-        const chat = document.getElementById(CHAT_ID);
-        const chatBox = chat && visibleLayers.has(chat) ? chat.getBoundingClientRect() : null;
+        const chat = document.getElementById(CHAT_TAB_ID);
+        const chatBox = chat && visibleLayers.has(document.getElementById(MAIN_ID)) && chat.checkVisibility() ? chat.getBoundingClientRect() : null;
         const bar = document.getElementById('top-settings-holder');
         const barBoxes = bar ? [bar.getBoundingClientRect()] : [];
         /** @type {{ el: HTMLElement, covers: Rect[] }[]} */
@@ -436,11 +456,12 @@ function updateDrawerStack() {
         for (let i = bottomUp.length - 1; i >= 0; i--) {
             const el = bottomUp[i];
             const box = el.getBoundingClientRect();
-            const covers = above.filter(a => !el.contains(a.el) || surfaceSet.has(a.el)).flatMap(a => a.covers);
+            const layersAbove = above.filter(a => !el.contains(a.el) || surfaceSet.has(a.el)).map(a => a.covers);
+            const painted = surfaceSet.has(el) ? paintedBoxes(el, box, false, 4, parts) : panelBoxes(el, box, parts);
             changed = (surfaceSet.has(el)
-                ? cutSurface(el, box, covers)
-                : cutLayer(el, box, covers, isFullscreenDrawer(el, box, chatBox) ? barBoxes : null)) || changed;
-            if (!el.classList.contains('stackCovered')) above.push({ el, covers: paintedBoxes(el, box, !surfaceSet.has(el), 4, surfaceSet.has(el) ? parts : undefined) });
+                ? cutSurface(el, box, layersAbove.flat())
+                : cutLayer(el, box, painted, layersAbove, isFullscreenDrawer(el, box, chatBox) ? barBoxes : null)) || changed;
+            if (!el.classList.contains('stackCovered')) above.push({ el, covers: painted });
         }
         watchParts(parts);
     }
@@ -455,9 +476,9 @@ function updateDrawerStack() {
  */
 function isLayerInFront(el, ordered = orderedLayers()) {
     if (!isVisible(el)) return false;
-    const box = el.getBoundingClientRect();
-    return !ordered.some(other => other !== el && !el.contains(other) && isVisible(other)
-        && compareOrder(el, other) < 0 && holesIn(box, [other.getBoundingClientRect()]).length > 0);
+    const painted = panelBoxes(el, el.getBoundingClientRect());
+    return !ordered.some(other => other !== el && !el.contains(other) && isVisible(other) && compareOrder(el, other) < 0
+        && painted.some(part => holesIn(part, panelBoxes(other, other.getBoundingClientRect())).length > 0));
 }
 
 /**
@@ -471,7 +492,7 @@ function updateFrontIcons(ordered) {
 }
 
 export function bringChatForward() {
-    const chat = document.getElementById(CHAT_ID);
+    const chat = document.getElementById(MAIN_ID);
     if (!chat || !stackOn() || isLayerInFront(chat)) return;
     raiseDrawer(chat);
     updateDrawerStack();

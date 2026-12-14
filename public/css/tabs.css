@@ -1,5 +1,37 @@
 /* The main area (#sheld): the tab strip, then the active tab's body. Home is drawn in #home_tab, the page tabs in
-   #page_tabs; the chat tab's body is the old chat, #chat and #form_sheld. */
+   #page_tabs; the chat tab's body is #chat_tab, the old chat (#chat and #form_sheld). The main area spans the space
+   between the side panels; the chat width setting (--sheldWidth) sizes only the chat's column, which stays centered
+   between the drawer bars, so a side panel opening beside it doesn't move it. */
+
+/* Its empty part, beside the chat's column, is the window's background. */
+#sheld {
+    pointer-events: none;
+}
+
+#sheld > * {
+    pointer-events: auto;
+}
+
+/* A side panel open at its side insets the main area; one shown fullscreen (toggle-dependent.css) covers it instead. */
+@media not screen and (max-width: 1000px) {
+    :root:has(.fillLeft.openDrawer) {
+        --mainAreaInsetLeft: calc(var(--sidePanelWidth) + 1px);
+    }
+
+    :root:has(.fillRight.openDrawer:not(body.charGalleryView #right-nav-panel.galleryFullscreen[data-active-menu="rm_characters_block"], #char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"])) {
+        --mainAreaInsetRight: calc(var(--sidePanelWidth) + 1px);
+    }
+}
+
+#chat_tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+    width: var(--sheldWidth);
+    margin-inline-start: calc((var(--besideDrawerBarWidth) - var(--sheldWidth)) / 2 - var(--mainAreaInsetLeft));
+}
 
 #tab_strip {
     flex-shrink: 0;
@@ -77,10 +109,8 @@
     flex-direction: column;
 }
 
-#sheld.tab-shows-home #chat,
-#sheld.tab-shows-home #form_sheld,
-#sheld.tab-shows-page #chat,
-#sheld.tab-shows-page #form_sheld {
+#sheld.tab-shows-home #chat_tab,
+#sheld.tab-shows-page #chat_tab {
     display: none;
 }
 

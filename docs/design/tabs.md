@@ -180,6 +180,15 @@ through the same sink, so none aborts on disconnect.
 - The ChatView and ChatBox are Solid components, one per chat tab, that render these views. Text drawing and editing
   come from `public/scripts/chat-text/*` as ports.
 
+## Layout
+
+The main area (`#sheld`) is the tab strip over the active tab's body, and spans the space between the drawer bars less
+the side panels open beside it (`--mainAreaInsetLeft`, `--mainAreaInsetRight`, `public/css/tabs.css`); a side panel
+shown fullscreen covers it instead. Home and page tabs fill it. The chat width setting (`--sheldWidth`) sizes only the
+chat tab's body (`#chat_tab`), a column centered between the drawer bars, so it stays put as side panels open: they
+fill the space beside it. The drawer stack keeps `#sheld` as one layer that covers what it paints, its strip and the
+active tab's body, so a floating window beside the chat's column isn't under the main area.
+
 ## Mobile
 
 At the 1000px breakpoint the tab strip becomes one header button (active title, count, status) that opens the tab

@@ -22,6 +22,19 @@ function rect(page, selector) {
     });
 }
 
+/**
+ * The chat's column, with a chat open in the active tab
+ * @param {import('@playwright/test').Page} page
+ */
+async function chatRect(page) {
+    await page.evaluate(async () => {
+        // @ts-ignore
+        await stTest.context().openCharacterChat('default_Seraphina.png');
+    });
+    await expect(page.locator('#chat_tab')).toBeVisible();
+    return rect(page, '#chat_tab');
+}
+
 async function openedRect(page, selector) {
     let last = null;
     await expect.poll(async () => {
@@ -68,8 +81,11 @@ test.describe('Drawer bar position', () => {
         await expectBarAtTop(page);
         const holder = await rect(page, '#top-settings-holder');
         const sheld = await rect(page, '#sheld');
-        expect(holder.left).toBeCloseTo(sheld.left, 1);
-        expect(holder.width).toBeCloseTo(sheld.width, 1);
+        const chat = await chatRect(page);
+        expect(holder.left).toBeCloseTo(chat.left, 1);
+        expect(holder.width).toBeCloseTo(chat.width, 1);
+        expect(sheld.left).toBeCloseTo(0, 1);
+        expect(sheld.width).toBeCloseTo(VIEWPORT.width, 1);
         expect(sheld.bottom).toBeCloseTo(VIEWPORT.height - 1, 1);
 
         await page.locator('#user-settings-button .drawer-icon').click();
@@ -83,13 +99,14 @@ test.describe('Drawer bar position', () => {
         const holder = await rect(page, '#top-settings-holder');
         const bar = await rect(page, '#top-bar');
         const sheld = await rect(page, '#sheld');
+        const chat = await chatRect(page);
 
         expect(holder.bottom).toBeCloseTo(VIEWPORT.height, 1);
         expect(holder.height).toBeCloseTo(size, 1);
         expect(bar.bottom).toBeCloseTo(VIEWPORT.height, 1);
         for (const r of [holder, bar]) {
-            expect(r.left).toBeCloseTo(sheld.left, 1);
-            expect(r.width).toBeCloseTo(sheld.width, 1);
+            expect(r.left).toBeCloseTo(chat.left, 1);
+            expect(r.width).toBeCloseTo(chat.width, 1);
         }
         expect(sheld.top).toBeCloseTo(0, 1);
         expect(sheld.bottom).toBeLessThanOrEqual(holder.top);
@@ -229,7 +246,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
 
         test(`spans the full screen height with icons centered`, async ({ page }) => {
             const size = await barSize(page);
-            const sheld = await rect(page, '#sheld');
+            const chat = await chatRect(page);
             for (const selector of ['#top-bar', '#top-settings-holder']) {
                 const bar = await rect(page, selector);
                 if (side === 'left') {
@@ -242,7 +259,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
                 expect(bar.height).toBeCloseTo(VIEWPORT.height, 1);
             }
 
-            expect(sheld.width).toBeLessThan(VIEWPORT.height);
+            expect(chat.width).toBeLessThan(VIEWPORT.height);
             const group = await page.locator('#top-settings-holder > .drawer').evaluateAll(all => {
                 const drawers = all.filter(d => d.getBoundingClientRect().height > 0);
                 return {
@@ -250,7 +267,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
                     bottom: drawers[drawers.length - 1].getBoundingClientRect().bottom,
                 };
             });
-            expect(group.bottom - group.top).toBeCloseTo(sheld.width, 0);
+            expect(group.bottom - group.top).toBeCloseTo(chat.width, 0);
             expect((group.top + group.bottom) / 2).toBeCloseTo(VIEWPORT.height / 2, 0);
 
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(VIEWPORT.width);
@@ -262,9 +279,10 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             const { chat_width: chatWidth, chat_width_max: chatWidthMax } = await page.evaluate(() => window['stTest'].context().powerUserSettings);
 
             const expectCentered = async (width) => {
+                const chat = await chatRect(page);
                 const sheld = await rect(page, '#sheld');
-                expect(sheld.width).toBeCloseTo(width, 0);
-                expect(sheld.left - space.left).toBeCloseTo(space.right - (sheld.left + sheld.width), 0);
+                expect(chat.width).toBeCloseTo(width, 0);
+                expect(chat.left - space.left).toBeCloseTo(space.right - (chat.left + chat.width), 0);
                 expect(sheld.top).toBeCloseTo(0, 1);
                 expect(sheld.bottom).toBeCloseTo(VIEWPORT.height - 1, 1);
             };
@@ -278,16 +296,25 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             await expectCentered(await chWidthInSheld(page, 40));
         });
 
-        test(`sizes both sidebars equally beside the chat`, async ({ page }) => {
+        test(`sizes both sidebars equally beside the chat, and the main area between them`, async ({ page }) => {
             const size = await barSize(page);
             const space = spaceBeside(side, size);
             const bar = await rect(page, '#top-bar');
-            const sheld = await rect(page, '#sheld');
+            const main = await rect(page, '#sheld');
+            expect(main.left).toBeCloseTo(space.left, 1);
+            expect(main.width).toBeCloseTo(space.width, 1);
 
             const left = await openByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
+            const besideLeft = await rect(page, '#sheld');
+            expect(besideLeft.left).toBeCloseTo(left.left + left.width + 1, 1);
+            expect(besideLeft.left + besideLeft.width).toBeCloseTo(space.right, 1);
             await closeByIcon(page, '#leftNavDrawerIcon', '#left-nav-panel');
             const right = await openByIcon(page, '#charInfoDrawerIcon', '#char-info-panel');
+            const besideRight = await rect(page, '#sheld');
+            expect(besideRight.left).toBeCloseTo(space.left, 1);
+            expect(besideRight.left + besideRight.width).toBeCloseTo(right.left - 1, 1);
             await closeByIcon(page, '#charInfoDrawerIcon', '#char-info-panel');
+            const chat = await chatRect(page);
 
             expect(left.left).toBeCloseTo(space.left, 1);
             expect(right.left + right.width).toBeCloseTo(space.right, 1);
@@ -297,17 +324,17 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
                 expect(right.left + right.width).toBeCloseTo(bar.left, 1);
             }
             expect(left.width).toBeCloseTo(right.width, 1);
-            expect(left.width).toBeCloseTo((space.width - sheld.width - 2) / 2, 1);
-            expect(left.left + left.width).toBeCloseTo(sheld.left - 1, 1);
-            expect(right.left).toBeCloseTo(sheld.left + sheld.width + 1, 1);
+            expect(left.width).toBeCloseTo((space.width - chat.width - 2) / 2, 1);
+            expect(left.left + left.width).toBeCloseTo(chat.left - 1, 1);
+            expect(right.left).toBeCloseTo(chat.left + chat.width + 1, 1);
         });
 
         test(`opens a drawer from the top edge in line with the chat`, async ({ page }) => {
-            const sheld = await rect(page, '#sheld');
+            const chat = await chatRect(page);
             const drawer = await openByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
             expect(drawer.top).toBeCloseTo(0, 1);
-            expect(drawer.left).toBeCloseTo(sheld.left, 1);
-            expect(drawer.width).toBeCloseTo(sheld.width, 1);
+            expect(drawer.left).toBeCloseTo(chat.left, 1);
+            expect(drawer.width).toBeCloseTo(chat.width, 1);
             await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
         });
 
@@ -478,9 +505,9 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
         await setDrawerBarMobilePosition(page, 'bottom');
         await expectBarAtTop(page);
         const holder = await rect(page, '#top-settings-holder');
-        const sheld = await rect(page, '#sheld');
-        expect(holder.left).toBeCloseTo(sheld.left, 1);
-        expect(holder.width).toBeCloseTo(sheld.width, 1);
+        const chat = await chatRect(page);
+        expect(holder.left).toBeCloseTo(chat.left, 1);
+        expect(holder.width).toBeCloseTo(chat.width, 1);
     });
 
     test('ignores the mobile bottom position with a left desktop bar', async ({ page }) => {

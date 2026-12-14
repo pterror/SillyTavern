@@ -385,7 +385,7 @@ test.describe('swipe list', () => {
         await expect(list(page).locator('.swipes-place')).toHaveText('12 greetings');
         expect(await list(page).locator('.swipes-list').evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
         const width = async (/** @type {string} */ selector) => (await page.locator(selector).boundingBox())?.width;
-        expect(await width('dialog.swipes')).toBeCloseTo(/** @type {number} */ (await width('#sheld')), 0);
+        expect(await width('dialog.swipes')).toBeCloseTo(/** @type {number} */ (await width('#chat_tab')), 0);
 
         const box = list(page).locator('.swipes-add textarea');
         const add = list(page).locator('.swipes-add').getByRole('button', { name: 'Add' });

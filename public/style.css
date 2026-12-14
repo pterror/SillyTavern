@@ -158,6 +158,11 @@
     --drawerBarLeft: 0px;
     --drawerBarRight: 0px;
     --besideDrawerBarWidth: calc(100dvw - var(--drawerBarLeft) - var(--drawerBarRight));
+    /* A side panel fills the space beside the chat's column, which is centered between the drawer bars. */
+    --sidePanelWidth: calc((var(--besideDrawerBarWidth) - var(--sheldWidth) - 2px) / 2);
+    /* How far the main area's sides are from the drawer bars: the side panels open beside it (tabs.css). */
+    --mainAreaInsetLeft: 0px;
+    --mainAreaInsetRight: 0px;
 
     /*styles for the color picker*/
     --tool-cool-color-picker-btn-bg: transparent;
@@ -842,18 +847,13 @@ hr {
     height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - 1px);
     max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - 1px);
     overflow-x: hidden;
-    /* max-width: 50vw; */
     position: absolute;
-    left: calc((100vw - var(--sheldWidth))/2);
-    left: calc((100dvw - var(--sheldWidth))/2);
     top: var(--drawerBarTop);
-    margin: 0 auto;
-    left: var(--drawerBarLeft);
-    right: var(--drawerBarRight);
+    left: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft));
+    right: calc(var(--drawerBarRight) + var(--mainAreaInsetRight));
     z-index: 30;
     min-height: 100px;
     min-width: 100px;
-    width: var(--sheldWidth);
 }
 
 .drag-grabber {
@@ -5831,7 +5831,7 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 
 .fillLeft,
 .fillRight {
-    width: calc((var(--besideDrawerBarWidth) - var(--sheldWidth) - 2px) /2);
+    width: var(--sidePanelWidth);
     max-height: 100vh;
     max-height: 100dvh;
     height: 0;
