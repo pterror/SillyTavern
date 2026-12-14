@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks the work tree before a commit. tsc gates only TS2304/2305/2306/2459/2614 (names and imports that don't
+# Checks the content being committed: the index, written out to a temporary tree, so that what else is in the work
+# tree neither blocks nor passes the commit. tsc gates only TS2304/2305/2306/2459/2614 (names and imports that don't
 # resolve), because the rest of the old code's type errors aren't worth gating on; the import-cycle count may not
 # rise above .oxlint-cycle-baseline.
 #
@@ -18,6 +19,51 @@ done
 
 run=$(mktemp -d)
 trap 'rm -rf "$run"' EXIT
+
+index=$(git rev-parse --path-format=absolute --git-path index) || exit 1
+gitdir=$(git rev-parse --absolute-git-dir) || exit 1
+clone=$PWD
+tree=$run/tree
+git checkout-index --all --prefix="$tree/" || exit 1
+
+# Gives the tree the clone's installed node_modules. Each entry links to the clone's copy, except a workspace link (a
+# symlink out of node_modules), which is copied as is so that it resolves to the tree's package, not the work tree's.
+mirror_modules() {
+    local src=$1 dst=$2 link entry parent i
+    local -a links=() resolved=() workspace=()
+    local -A mirrored=()
+    mapfile -t links < <(find "$src" -mindepth 1 -maxdepth 2 -type l)
+    if [ ${#links[@]} -gt 0 ]; then
+        mapfile -t resolved < <(realpath -m -- "${links[@]}")
+        for i in "${!links[@]}"; do
+            case ${resolved[$i]} in "$src"/*) ;; *) workspace+=("${links[$i]#"$src"/}") ;; esac
+        done
+    fi
+    for link in "${workspace[@]}"; do
+        parent=${link%/*}
+        if [ "$parent" != "$link" ]; then mirrored[$parent]=1; fi
+    done
+    mkdir -p "$dst"
+    for entry in "$src"/* "$src"/.[!.]*; do
+        if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+        entry=${entry##*/}
+        if [ -n "${mirrored[$entry]:-}" ]; then
+            mkdir "$dst/$entry"
+            find "$src/$entry" -mindepth 1 -maxdepth 1 -exec ln -s -t "$dst/$entry" {} +
+        else
+            ln -s "$src/$entry" "$dst/$entry"
+        fi
+    done
+    for link in "${workspace[@]}"; do
+        ln -sfn "$(readlink "$src/$link")" "$dst/$link"
+    done
+}
+while IFS= read -r manifest; do
+    dir=${manifest%package.json}
+    if [ -d "$clone/${dir}node_modules" ]; then mirror_modules "$clone/${dir}node_modules" "$tree/${dir}node_modules"; fi
+done < <(git ls-files -- package.json '*/package.json')
+
+cd "$tree" || exit 1
 
 # The tools are Node scripts, and some start `node` themselves: Bun runs as Node under that name, as `bun run` sets up.
 mkdir "$run/bin"
@@ -48,7 +94,8 @@ check_cycles() {
 }
 
 check_eslint() { "$bin/eslint" src engine; }
-check_exports() { bun scripts/public-exports.mjs; }
+# public-exports lists the files with `git ls-files`, which here must list the index.
+check_exports() { GIT_DIR=$gitdir GIT_WORK_TREE=$tree GIT_INDEX_FILE=$index GIT_OPTIONAL_LOCKS=0 bun scripts/public-exports.mjs; }
 check_routes() { bun scripts/server-routes.mjs; }
 check_packages() { "$bin/vp" check packages; }
 check_tests() { "$bin/vp" test run; }
