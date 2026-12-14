@@ -67,9 +67,9 @@
   interact's keybinds and list.
 - Settings have no owner: `applySettings` copies them into globals and the DOM, kept roughly in step by hand. The
   settings model replaces it.
-- The level slider (`packages/areas/settings/page/LevelSlider.tsx`) reads as "DefaultPreset93User9GroupCharacter":
-  no spacing, no level colors. The code's levels are default, preset, user, group, character (no chat level; "User",
-  not "You"); only AI Response Configuration has a slider; only group and character values get a stripe.
+- The level slider (`packages/areas/settings/page/LevelSlider.tsx`) reads as "DefaultPreset93UserCharacterChatThis tab":
+  no spacing, no level colors ("User", not "You"); only AI Response Configuration has a slider; every level past the
+  user's gets the same stripe.
 - Text completion context size is used only with "derive context size" on, from a backend that reports `n_ctx`, and
   is written into the preset's `max_length`. Context size is a fact of each model, read for the connected model, not a
   stored setting.

@@ -7,6 +7,7 @@ import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsArea } from '@st/backgrounds/server';
 import { settingsArea } from '@st/settings/server';
+import { FULL_RANGE } from '@st/settings/protocol';
 import { presetsArea } from '@st/presets/server';
 import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
@@ -46,7 +47,7 @@ import { countWithConnection } from './connection-counts.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
-import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { TYPE } from './library-engine.js';
@@ -250,7 +251,7 @@ const backgroundPorts = {
     options: {
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { settings: resolved } = await settingsPorts.view(context, owner, range ?? EVERY_LEVEL);
+            const { settings: resolved } = await settingsPorts.view(context, owner, range ?? FULL_RANGE);
             const background = resolved.background ?? {};
             return Object.fromEntries(OPTION_FIELDS.flatMap(field => (background[field] === undefined ? [] : [[field, background[field]]])));
         },
@@ -261,8 +262,6 @@ const backgroundPorts = {
     },
     range: context => settings.tabRange(context),
 };
-
-const EVERY_LEVEL = { from: 'default', to: 'character' };
 
 export const SETTINGS_VIEWS = ['settings', 'presets'];
 
@@ -301,10 +300,15 @@ const settingsPorts = {
         if (!document) return { settings: readAllSettings(directoriesOf(context.user)), sources: {} };
         return document.view(await settingsContextOf(directoriesOf(context.user), { ...contextOf(owner), tab: context }), range);
     },
-    async write({ user }, owner, range, entries) {
-        const document = settingsDocumentOf(user.directories);
-        if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
-        return document.writeAll(contextOf(owner), range, entries);
+    async levels(context, owner) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) return ['default', 'preset', 'user'].map(level => ({ level, name: null }));
+        return /** @type {any} */ (await document.levelsOf(settingsWriteContextOf(context, owner)));
+    },
+    async write(context, owner, range, entries) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
+        return document.writeAll(settingsWriteContextOf(context, owner), range, entries);
     },
     async ownerOf(user, chat) {
         const store = await userStore(directoriesOf(user), user.handle);

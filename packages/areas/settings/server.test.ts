@@ -1,6 +1,6 @@
 import type { ChatOwner } from '@st/protocol';
-import { LEVELS, LIMITS, samplerSelectOf } from './protocol.ts';
-import type { Level, LevelRange, SettingsView } from './protocol.ts';
+import { LEVELS, LIMITS, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
+import type { Level, LevelRange, PresentLevel, SettingsView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsArea } from './server.ts';
 import type { Ports } from './server.ts';
@@ -17,10 +17,10 @@ function world() {
             'oai_settings.temp_openai': 1,
             'power_user.max_context_unlocked': false,
         },
-        preset: {},
-        user: {},
-        group: {},
-        character: {},
+        ...(Object.fromEntries(LEVELS.filter((level) => level !== 'default').map((level) => [level, {}])) as Record<
+            Exclude<Level, 'default'>,
+            Record<string, unknown>
+        >),
     };
     const models: Record<string, ModelRecord[]> = {};
     const writes: { owner: ChatOwner | null; range: LevelRange; path: string; value: unknown }[] = [];
@@ -37,7 +37,7 @@ function world() {
     };
     const ports: Ports = {
         async view(_context, _owner, range) {
-            const inRange = LEVELS.slice(LEVELS.indexOf(range.from), LEVELS.indexOf(range.to) + 1);
+            const inRange = levelsIn(range, LEVELS);
             const flat: Record<string, unknown> = {};
             const sources: Record<string, string> = {};
             for (const level of inRange) {
@@ -57,6 +57,7 @@ function world() {
             }
             return null;
         },
+        levels: async (context, owner) => presentLevels(context.chat !== null, owner),
         ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
@@ -79,6 +80,13 @@ function world() {
     return { levels, writes, batches, models, view, act };
 }
 
+// A tab's levels: its own, and its chat's and the chat owner's with a chat open.
+function presentLevels(chat: boolean, owner: ChatOwner | null): PresentLevel[] {
+    const owners: Level[] = owner === null ? [] : 'avatar' in owner ? ['character'] : ['group'];
+    const levels: Level[] = ['default', 'preset', 'user', ...owners, ...(chat ? (['chat'] as const) : []), 'tab'];
+    return levels.map((level) => ({ level, name: null }));
+}
+
 function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
     const states = new Map<string, unknown>();
     return {
@@ -96,7 +104,7 @@ test("resolves each field's value, level and deciding API", async () => {
     expect(view.values['oai_settings.temp_openai']).toBe(1.4);
     expect(view.sources['oai_settings.temp_openai']).toBe('user');
     expect(view.range).toEqual({ from: 'default', to: 'user' });
-    expect(view.context).toEqual({ avatar: 'cara.png' });
+    expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset', 'user', 'character', 'chat', 'tab']);
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '' });
 });
 
@@ -273,6 +281,7 @@ test('answers a write that has no place at the top level with why', async () => 
     const refusing = settingsArea({
         view: async () => ({ settings: {}, sources: {} }),
         write: async () => 'No place.',
+        levels: async () => presentLevels(false, null),
         ownerOf: async () => null,
         models: () => [],
         defaults: () => ({}),
@@ -342,6 +351,7 @@ test("resends dependent views when a tab's range changes", async () => {
         {
             view: async () => ({ settings: {}, sources: {} }),
             write: async () => null,
+            levels: async () => presentLevels(false, null),
             ownerOf: async () => null,
             models: () => [],
             defaults: () => ({}),
@@ -351,9 +361,32 @@ test("resends dependent views when a tab's range changes", async () => {
     );
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
     expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'user' });
-    expect(await area.actions['settings.range']!(context, { from: 'default', to: 'character' })).toEqual({
+    expect(await area.actions['settings.range']!(context, { from: 'default', to: 'tab' })).toEqual({
         changed: ['settings', 'presets'],
     });
-    expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'character' });
+    expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'tab' });
     expect(await area.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
+});
+
+test('offers only the levels the tab has, and reads a range within them', async () => {
+    const w = world();
+    expect(await w.act('settings.range', { from: 'default', to: 'group' })).toMatchObject({
+        rejected: expect.any(String),
+    });
+    expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({ changed: ['settings'] });
+    w.levels.chat['oai_settings.temp_openai'] = 0.2;
+    const view = await w.view();
+    expect(view.range).toEqual({ from: 'user', to: 'chat' });
+    expect(view.values['oai_settings.temp_openai']).toBe(0.2);
+    expect(view.sources['oai_settings.temp_openai']).toBe('chat');
+    expect(view.counts.chat).toBe(1);
+    await w.act('settings.unset', { path: 'oai_settings.temp_openai' });
+    expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'chat' }, value: undefined });
+});
+
+test("moves a range's ends inward onto the levels a tab has", () => {
+    const solo: Level[] = ['default', 'preset', 'user', 'character', 'chat', 'tab'];
+    expect(rangeWithin({ from: 'default', to: 'group' }, solo)).toEqual({ from: 'default', to: 'character' });
+    expect(rangeWithin({ from: 'device', to: 'tab' }, solo)).toEqual({ from: 'character', to: 'tab' });
+    expect(rangeWithin({ from: 'bookmarks', to: 'bookmarks' }, solo)).toEqual({ from: 'character', to: 'character' });
 });

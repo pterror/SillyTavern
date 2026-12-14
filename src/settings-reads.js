@@ -73,6 +73,23 @@ export async function settingsContextOf(directories, { avatar = null, groupId = 
 }
 
 /**
+ * What a tab's settings writes are made for: the tab it acts for (whose line and places they are stated at), its
+ * device, its chat's owner, and who makes them.
+ * @param {{ user: { handle: string }, session: string, actsFor: string, device: string | null }} tab
+ * @param {import('@st/protocol').ChatOwner | null} owner
+ * @returns {import('./settings-document.js').WriteContext}
+ */
+export function settingsWriteContextOf(tab, owner) {
+    return {
+        avatar: owner && 'avatar' in owner ? owner.avatar : null,
+        groupId: owner && 'group' in owner ? owner.group : null,
+        session: tab.actsFor,
+        device: tab.device,
+        actor: { user: tab.user.handle, session: tab.session },
+    };
+}
+
+/**
  * States a setting for a request's tab, device and line: at the level (and place) given, else at the place supplying
  * its value, else where its schema says; undefined takes the statement back. Answers the setting as it now resolves.
  * Settings not yet held as a model have only the user's level, where the value is written.

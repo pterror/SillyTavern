@@ -87,12 +87,14 @@ async function stateBackground(page, level, file) {
 }
 
 /**
- * Moves the page's top level handle to a level.
+ * Moves the page's top level handle to a level its slider offers.
  * @param {import('@playwright/test').Page} page
- * @param {'default' | 'preset' | 'user' | 'group' | 'character'} level
+ * @param {string} level
  */
 async function topHandleAt(page, level) {
-    const position = ['default', 'preset', 'user', 'group', 'character'].indexOf(level);
+    const levels = await backgroundsPage(page).locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')));
+    const position = levels.indexOf(level);
+    expect(position, `${level} among ${levels}`).not.toBe(-1);
     await backgroundsPage(page).locator('.settings_level_to').evaluate((input, value) => {
         /** @type {HTMLInputElement} */ (input).value = String(value);
         input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -164,7 +166,7 @@ test.describe('backgrounds', () => {
         await expect(tabs(page).filter({ hasText: 'Scenery' })).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
-        // The page reads within its range, which reaches the chat's statement only at the character level.
+        // The page reads within its range, which reaches the chat's statement only at the chat level.
         await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
     });
 

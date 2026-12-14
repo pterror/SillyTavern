@@ -2,22 +2,24 @@ import {
     FIELDS,
     VIEW,
     DEFAULT_RANGE,
+    FULL_RANGE,
     LEVELS,
     LIMITS,
     SAMPLER_NAMES,
     actions,
     fieldAt,
     rangeOf,
+    rangeWithin,
     errorOf,
+    positionOf,
 } from './protocol.ts';
-import type { Level, LevelRange, Range, SamplerSelect, SettingsView } from './protocol.ts';
+import type { Level, LevelRange, PresentLevel, Range, SamplerSelect, SettingsView } from './protocol.ts';
 import type { ChatOwner } from '@st/protocol';
 import { defineArea } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
 import { MINUS_ONE_BACKENDS, limitsOfSettings } from './model-limits.ts';
 import type { ModelLists, ModelRecord } from './model-limits.ts';
 
-const FULL: LevelRange = { from: 'default', to: 'character' };
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 
 export type Ports = {
@@ -27,7 +29,10 @@ export type Ports = {
         owner: ChatOwner | null,
         range: LevelRange,
     ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string> }>;
-    // Writes each entry at the range's top level, or none when one has no place there; answers why, or null.
+    // The levels the tab has, broadest first.
+    levels(context: ViewContext, owner: ChatOwner | null): Promise<PresentLevel[]>;
+    // Writes each entry at the range's top level, else at the next level down in the range that holds it, or none
+    // when one has no such level; answers why, or null.
     write(
         context: ViewContext,
         owner: ChatOwner | null,
@@ -158,18 +163,27 @@ const isLevel = (value: string): value is Exclude<Level, 'default'> =>
 // `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes. The
 // range is the tab's view state.
 export function settingsArea(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
-    const tabRange = async (context: ViewContext): Promise<LevelRange> => {
-        const stated = await ports.viewState(context, RANGE_STATE);
-        return isRange(stated) ? stated : DEFAULT_RANGE;
-    };
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
+    const presentRange = async (context: ViewContext) => {
+        const [stated, levels] = await Promise.all([
+            ports.viewState(context, RANGE_STATE),
+            ownerOf(context).then((owner) => ports.levels(context, owner)),
+        ]);
+        const range = rangeWithin(
+            isRange(stated) ? stated : DEFAULT_RANGE,
+            levels.map(({ level }) => level),
+        );
+        return { range, levels };
+    };
+    // The tab's stated range, its ends on levels the tab has.
+    const tabRange = async (context: ViewContext): Promise<LevelRange> => (await presentRange(context)).range;
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
-        const range = await tabRange(context);
+        const { range, levels } = await presentRange(context);
         const [settingsView, whole] = await Promise.all([
             ports.view(context, owner, range),
-            ports.view(context, owner, FULL),
+            ports.view(context, owner, FULL_RANGE),
         ]);
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
@@ -185,7 +199,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             if (level !== undefined && isLevel(level)) counts[level] = (counts[level] ?? 0) + 1;
         }
         return {
-            context: owner,
+            levels,
             range,
             values,
             sources,
@@ -307,8 +321,11 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     : changed;
             },
             'settings.range': async (context, range) => {
-                if (LEVELS.indexOf(range.from) > LEVELS.indexOf(range.to))
+                if (positionOf(range.from) > positionOf(range.to))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
+                const present = await ports.levels(context, await ownerOf(context));
+                const missing = [range.from, range.to].find((end) => !present.some(({ level }) => level === end));
+                if (missing !== undefined) return { rejected: `This tab has no ${missing} level.` };
                 await ports.setViewState(context, RANGE_STATE, range);
                 return { changed: [VIEW, ...followRange] };
             },

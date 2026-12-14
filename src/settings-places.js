@@ -173,6 +173,81 @@ export async function placesFor(stores, model, context) {
 }
 
 /**
+ * A place a tab states settings at. `level` names it as the settings levels do, a group's place being at `group`;
+ * `name`: a device's, when it has a record.
+ * @typedef {{ level: string, id: string, name?: string }} StatingPlace
+ */
+
+/**
+ * The places a tab's statements are made at besides the user's, closest first: its tab; its line's chat and the
+ * nearest pinned bookmark at or above the line's message; its chat owner's (a character's or a group's); the world of
+ * `places`; its device, unless deleted. `line`: the tree and the message (its key) a chat statement is made at.
+ * Reads the tab's pointer, the line's path and the tree's bookmarks, and the device.
+ * @param {Stores} stores
+ * @param {{ session?: string | null, device?: string | null, avatar?: string | null, groupId?: string | null, places: Place[] }} context
+ *   `places`: those read for the tab
+ * @returns {Promise<{ places: StatingPlace[], line: { tree: bigint, at: string | null } | null }>}
+ */
+export async function statingPlaces({ lib, chats }, { session = null, device = null, avatar = null, groupId = null, places }) {
+    const tab = session && session !== 'none' ? session : null;
+    const [pointer, deviceEntity] = await Promise.all([
+        tab ? chats.pointer(tab) : null,
+        device ? lib.entity(TYPE.device, device) : null,
+    ]);
+    /** @type {StatingPlace[]} */
+    const stating = [];
+    if (tab) stating.push({ level: 'tab', id: tab });
+    const line = pointer ? { tree: pointer.tree, at: pointer.at ?? null } : null;
+    if (line) {
+        stating.push({ level: 'chat', id: String(line.tree) });
+        const [at] = line.at ? await chats.messageIds([line.at]) : [null];
+        const bookmark = await nearestPinned(chats, line.tree, at ?? null);
+        if (bookmark) stating.push({ level: 'bookmarks', id: `bookmark:${bookmark}` });
+    }
+    if (avatar) stating.push({ level: 'character', id: `character:${avatar}` });
+    else if (groupId) stating.push({ level: 'group', id: `${GROUP_PLACE}${groupId}` });
+    const world = places.find(place => place.level === 'world');
+    if (world?.id) stating.push({ level: 'world', id: world.id });
+    if (device && jsonOf(deviceEntity, DEVICE_FIELDS.deleted) === undefined) {
+        stating.push({ level: 'device', id: device, ...(deviceEntity ? { name: deviceRecord(deviceEntity).name } : {}) });
+    }
+    return { places: stating, line };
+}
+
+const BOOKMARKS_PAGE = 500;
+
+/**
+ * The id of the pinned bookmark of the tree nearest above `at` on its path (at it included), or at the tree's root.
+ * @param {import('./chat-engine.js').ChatEngine} chats
+ * @param {bigint} tree
+ * @param {bigint | null} at
+ * @returns {Promise<bigint | null>}
+ */
+async function nearestPinned(chats, tree, at) {
+    const path = at === null ? [] : await chats.store.chatQuery('path', { tree, at });
+    /** @type {Map<bigint, number>} */
+    const depth = new Map(path.map((/** @type {bigint} */ m, /** @type {number} */ i) => [m, i]));
+    /** @type {bigint | null} */
+    let nearest = null;
+    let nearestDepth = -2;
+    /** @type {bigint | undefined} */
+    let after;
+    for (;;) {
+        const page = await chats.store.chatQuery('treeBookmarks', { tree, limit: BOOKMARKS_PAGE, ...(after === undefined ? {} : { after }) });
+        for (const bookmark of page) {
+            if (bookmark.mode !== MODE.pinned) continue;
+            const at = bookmark.at === null ? -1 : depth.get(bookmark.at);
+            if (at !== undefined && at > nearestDepth) {
+                nearest = bookmark.id;
+                nearestDepth = at;
+            }
+        }
+        if (page.length < BOOKMARKS_PAGE) return nearest;
+        after = page[page.length - 1].id;
+    }
+}
+
+/**
  * The pinned bookmarks on the line's path that state settings, nearest first: the tree's bookmark settings list the
  * bookmarks that state any, and the bookmarks' own records say where each is now and whether it is pinned.
  * @param {import('./chat-engine.js').ChatEngine} chats

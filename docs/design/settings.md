@@ -79,10 +79,13 @@ store keeps an index of the bookmarks matching a declared filter, not one per me
 
 ## The level slider
 
-Each panel has one level range slider. The panel shows the settings resolved
-from the levels inside the range; the top handle is where edits go; each field carries a stripe in the color of the
-level its value comes from, as theme variables, and the slider's positions are labeled so color is never the only
-cue. The colors are Okabe–Ito: default (none), preset (green), you (blue), character (orange) and chat (purple).
+Each panel has one level range slider over the levels its tab has, broadest first: default, preset (the bundles the
+user selects), then the cascade's from user to tab. A chat's owner is a character or a group, one position; a level the
+tab lacks (character during a group chat, chat with no chat open) isn't offered. The panel shows the settings resolved
+from the levels inside the range; the top handle is where edits go, and an edit the top level can't hold (a
+connection, which only the user's level holds) goes to the next level down in the range that can, refused only when
+none can. Each field carries a stripe in the color of the level its value comes from, as theme variables, and the
+slider's positions are labeled so color is never the only cue. The colors are Okabe–Ito: default (none), preset (green), you (blue), character (orange) and chat (purple).
 
 ## What's wrong with today's settings
 
@@ -107,6 +110,5 @@ Lab Mode and Zen Sliders are dropped: sampler ranges stay at their normal limits
 
 ## Open questions
 
-- Whether "preset" is a level. The level slider's levels are default · preset · you · character · chat; the cascade's
-  default order has no preset level and has tab, bookmarks, world and device, which the slider doesn't. Which levels
-  the slider covers, and the colors of the levels the color scheme doesn't name, follow from that.
+- Whether "preset" is a level of the cascade: the slider has it, under the user's level; the cascade's default order
+  doesn't. The colors of the levels the color scheme doesn't name (tab, bookmarks, world, device, group).

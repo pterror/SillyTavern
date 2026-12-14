@@ -1686,14 +1686,49 @@ export const SAMPLER_NAMES: readonly string[] = [
 
 export const VIEW = 'settings';
 
-export const LEVELS = ['default', 'preset', 'user', 'group', 'character'] as const;
+// The levels settings are read and written at, broadest first: the defaults, the bundles the user selects, then the
+// cascade's levels from the user's to the tab's (docs/design/settings.md). A chat's owner is a character or a group,
+// which share one position: a tab has at most one of them.
+export const LEVELS = [
+    'default',
+    'preset',
+    'user',
+    'device',
+    'world',
+    'group',
+    'character',
+    'bookmarks',
+    'chat',
+    'tab',
+] as const;
 export type Level = (typeof LEVELS)[number];
+// `from` is the broader end.
 export type LevelRange = { from: Level; to: Level };
 
 export const DEFAULT_RANGE: LevelRange = { from: 'default', to: 'user' };
+export const FULL_RANGE: LevelRange = { from: 'default', to: 'tab' };
+
+export const positionOf = (level: Level): number => LEVELS.indexOf(level === 'character' ? 'group' : level);
+
+// The levels of `present` within `range`, in the order `present` gives them.
+export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] =>
+    present.filter((level) => positionOf(range.from) <= positionOf(level) && positionOf(level) <= positionOf(range.to));
+
+// `range` with each end moved inward onto a level of `present` (broadest first, holding `default`); with none between
+// its ends, both on the nearest present level below `to`.
+export function rangeWithin(range: LevelRange, present: readonly Level[]): LevelRange {
+    const to = present.findLast((level) => positionOf(level) <= positionOf(range.to)) ?? 'default';
+    const from = present.find((level) => positionOf(level) >= positionOf(range.from)) ?? to;
+    return positionOf(from) <= positionOf(to) ? { from, to } : { from: to, to };
+}
+
+// A level a tab has; `name`: the device's, for the device level when it has a record.
+export type PresentLevel = { level: Level; name: string | null };
 
 export type SettingsView = {
-    context: { avatar: string } | { group: string } | null;
+    // The levels the tab has, broadest first.
+    levels: PresentLevel[];
+    // Within `levels`.
     range: LevelRange;
     values: Record<string, unknown>;
     sources: Record<string, Exclude<Level, 'default'>>;

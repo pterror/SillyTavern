@@ -19,7 +19,15 @@ import { WorldInfoSettings } from './world-info.tsx';
 
 function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     return {
-        context: { avatar: 'cara.png' },
+        levels: [
+            { level: 'default', name: null },
+            { level: 'preset', name: null },
+            { level: 'user', name: null },
+            { level: 'device', name: 'Firefox on Linux' },
+            { level: 'character', name: null },
+            { level: 'chat', name: null },
+            { level: 'tab', name: null },
+        ],
         range: { from: 'default', to: 'user' },
         values: {
             'oai_settings.temp_openai': 1.2,
@@ -130,6 +138,17 @@ test("marks the chat's level and dims what the range leaves unset", () => {
 
     const above = mount(viewOf({ range: { from: 'user', to: 'character' }, sources: {} }), () => <CcSamplers />);
     expect(above.host.querySelector('[data-field="temp_openai"]')?.getAttribute('data-settings-level')).toBe('unset');
+
+    const chat = mount(
+        viewOf({ range: { from: 'default', to: 'chat' }, sources: { 'oai_settings.temp_openai': 'chat' } }),
+        () => <CcSamplers />,
+    );
+    chat.host.querySelector<HTMLButtonElement>('[data-field="temp_openai"] .settings_unset')?.click();
+    flushSync();
+    expect(chat.sent.at(-1)).toEqual({ type: 'settings.unset', payload: { path: 'oai_settings.temp_openai' } });
+
+    const user = mount(viewOf(), () => <CcSamplers />);
+    expect(user.host.querySelector('[data-field="temp_openai"] .settings_unset')).toBeNull();
 });
 
 test('sends an edit and reverts a rejected one with its reason', async () => {
@@ -182,8 +201,12 @@ test('sets the default from the restore button', () => {
     expect(sent.at(-1)).toEqual({ type: 'settings.reset', payload: { path: 'oai_settings.wi_format' } });
 });
 
-test('sends the range from the slider', () => {
+test('sends the range from the slider, which has a position for each level the tab has', () => {
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
+    expect(
+        [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level')),
+    ).toEqual(['default', 'preset', 'user', 'device', 'character', 'chat', 'tab']);
+    expect(host.querySelector('[data-level="device"]')?.textContent).toBe('This device (Firefox on Linux)');
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
     const to = host.querySelector<HTMLInputElement>('.settings_level_to');
     if (!to) throw new Error('no slider');

@@ -443,25 +443,37 @@ test('saves to the top level of the context range', async () => {
     assert.equal((await readBundle(directories, 'preset.openai', document.settings.oai_settings.preset_settings_openai))?.top_p, 0.77);
 });
 
-test('writes nothing where the top level has no place for a setting', async () => {
+test('writes nothing where no level of the range holds a setting', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('no-place');
     await openSettingsDocument(directories, 'no-place');
     const document = settingsDocumentOf(directories);
     const before = structuredClone(document.settings);
     const refusals = [
-        [{}, 'character', [['oai_settings.temp_openai', 0.2]]],
-        [{ avatar: 'Cara.png' }, 'group', [['oai_settings.temp_openai', 0.2]]],
-        [{}, 'default', [['oai_settings.temp_openai', 0.2]]],
-        [{}, 'preset', [['oai_settings.temp_openai', 0.2], ['power_user.auto_swipe', true]]],
+        [{}, { from: 'default', to: 'default' }, [['oai_settings.temp_openai', 0.2]]],
+        [{}, { from: 'default', to: 'preset' }, [['oai_settings.temp_openai', 0.2], ['power_user.auto_swipe', true]]],
+        [{ groupId: 'g1' }, { from: 'group', to: 'group' }, [['power_user.auto_swipe', true], ['oai_settings.chat_completion_source', 'claude']]],
+        [{}, { from: 'character', to: 'tab' }, [['power_user.auto_swipe', true]]],
     ];
-    for (const [context, to, entries] of refusals) {
-        assert.equal(typeof await document.writeAll(context, { from: 'default', to }, entries), 'string', `${to}: ${JSON.stringify(entries)}`);
+    for (const [context, range, entries] of refusals) {
+        assert.equal(typeof await document.writeAll(context, range, entries), 'string', `${JSON.stringify(range)}: ${JSON.stringify(entries)}`);
     }
     assert.deepEqual(document.settings, before);
-    assert.equal(await document.writeAt({ groupId: 'g1' }, { from: 'default', to: 'group' }, 'power_user.auto_swipe', true), null);
-    assert.equal(document.view({ groupId: 'g1' }).settings.power_user.auto_swipe, true);
+});
+
+test('writes what the top level can\'t hold at the next level down in the range that can', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const directories = seedUser('next-down');
+    await openSettingsDocument(directories, 'next-down');
+    const document = settingsDocumentOf(directories);
+    const swipe = document.view({}).settings.power_user.auto_swipe;
+    const source = document.settings.oai_settings.chat_completion_source === 'claude' ? 'openai' : 'claude';
+    assert.equal(await document.writeAll({ groupId: 'g1' }, { from: 'default', to: 'tab' }, [['power_user.auto_swipe', !swipe], ['oai_settings.chat_completion_source', source]]), null);
     assert.equal(document.view({ groupId: 'g1' }).sources['power_user.auto_swipe'], 'group');
+    assert.equal(document.view({}).settings.power_user.auto_swipe, swipe);
+    assert.equal(document.settings.oai_settings.chat_completion_source, source);
+    assert.equal(await document.writeAt({}, { from: 'default', to: 'character' }, 'power_user.auto_swipe', true), null);
+    assert.equal(document.view({}).sources['power_user.auto_swipe'], 'user');
 });
 
 test('writes a text preset length into the selected preset at the preset level', async () => {

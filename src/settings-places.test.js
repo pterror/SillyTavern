@@ -137,3 +137,31 @@ test('a deleted device states nothing and takes no statement until it is restore
     assert.equal(await hue(), 'device');
     assert.deepEqual((await listDevices(store.lib)).find(d => d.id === device)?.name, 'Laptop');
 });
+
+test('a tab states at its tab, its line’s chat and nearest pinned bookmark, its character, its world and its device', async () => {
+    const { statingPlaces } = await import('./settings-places.js');
+    const top = await append(null, 'stating top');
+    const mid = await append(top, 'stating mid');
+    const end = await append(mid, 'stating end');
+    const session = actor.session;
+    const pointer = await store.chats.pointer(session);
+    assert.deepEqual(pointer, { tree, at: end });
+    const above = await store.chats.createBookmark({ tree, node_id: top, name: 'stating above', mode: MODE.pinned, actor });
+    const nearer = await store.chats.createBookmark({ tree, node_id: mid, name: 'stating nearer', mode: MODE.pinned, actor });
+    const following = await store.chats.createBookmark({ tree, node_id: end, name: 'stating following', mode: MODE.following, actor });
+    assert.ok(above.ok && nearer.ok && following.ok);
+    const device = '0d0e0f00-1111-4222-8333-444455558888';
+    const world = { level: 'world', id: 'book:7' };
+    const { places, line } = await statingPlaces(store, { session, device, avatar, places: [world] });
+    assert.deepEqual(line, pointer);
+    assert.deepEqual(places, [
+        { level: 'tab', id: session },
+        { level: 'chat', id: String(tree) },
+        { level: 'bookmarks', id: `bookmark:${nearer.bookmark}` },
+        { level: 'character', id: `character:${avatar}` },
+        world,
+        { level: 'device', id: device },
+    ]);
+    const group = await statingPlaces(store, { groupId: 'chat-group', places: [] });
+    assert.deepEqual(group, { places: [{ level: 'group', id: 'group:chat-group' }], line: null });
+});

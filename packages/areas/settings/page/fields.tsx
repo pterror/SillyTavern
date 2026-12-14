@@ -1,7 +1,7 @@
 import { Select as PageSelect } from '@st/page/select';
 import { Show, createEffect, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { FIELDS, VIEW, samplerSelectOf } from '../protocol.ts';
+import { FIELDS, VIEW, positionOf, samplerSelectOf } from '../protocol.ts';
 import type { Field, Level, Range, SamplerSelect, SettingsView } from '../protocol.ts';
 import { useUi } from '@st/page/context';
 
@@ -59,11 +59,12 @@ export function useField(id: string) {
         },
         range,
         disabled: () => (view()?.range.to ?? 'default') === 'default',
+        // A statement at a place closer than the user's, at the range's top.
         unsettable: () => {
             const settingsView = view();
             return (
                 !!settingsView &&
-                ['group', 'character'].includes(settingsView.range.to) &&
+                positionOf(settingsView.range.to) > positionOf('user') &&
                 settingsView.sources[field.path] === settingsView.range.to
             );
         },

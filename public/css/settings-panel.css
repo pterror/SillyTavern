@@ -2,8 +2,13 @@
     display: contents;
 }
 
+[data-settings-level="device"],
+[data-settings-level="world"],
 [data-settings-level="group"],
-[data-settings-level="character"] {
+[data-settings-level="character"],
+[data-settings-level="bookmarks"],
+[data-settings-level="chat"],
+[data-settings-level="tab"] {
     box-shadow: inset 3px 0 0 var(--SmartThemeQuoteColor);
 }
 
@@ -68,10 +73,6 @@
 
 .settings_level_label.settings_level_in_range {
     opacity: 1;
-}
-
-.settings_level_label.settings_level_absent {
-    text-decoration: line-through;
 }
 
 .settings_level_count {

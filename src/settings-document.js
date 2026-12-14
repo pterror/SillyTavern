@@ -21,10 +21,10 @@ import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
 import { withinAllowed } from '@st/settings/model-limits';
 import { SERVER_OWNED_PATHS } from './settings-hash.js';
-import { LIMITS } from '@st/settings/protocol';
+import { FULL_RANGE, LEVELS, LIMITS, levelsIn, positionOf } from '@st/settings/protocol';
 import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
 import { modelListOf, modelListsVersion } from './model-lists.js';
-import { placesFor, writePlace } from './settings-places.js';
+import { placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { reading } from '../engine/reads.js';
 
 
@@ -52,60 +52,72 @@ function answerOf(r) {
  * @typedef {{ avatar?: string | null, groupId?: string | null, places?: import('./settings-cascade.js').Place[] }} SettingsView
  */
 
-export const LEVEL_POSITIONS = Object.freeze(['default', 'preset', 'user', 'group', 'character']);
-
-const FULL_RANGE = Object.freeze({ from: 'default', to: 'character' });
-
 const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings', 'power_user.persona_data']);
 
 /**
  * @param {{ from: string, to: string }} range
+ * @returns {Set<string>} every level within it
  */
-function levelsIn(range) {
-    const from = LEVEL_POSITIONS.indexOf(range.from);
-    const to = LEVEL_POSITIONS.indexOf(range.to);
-    if (from === -1 || to === -1 || from > to) throw new Error(`no level range ${range.from}..${range.to}`);
-    return LEVEL_POSITIONS.slice(from, to + 1);
+function levelsWithin(range) {
+    const { from, to } = /** @type {import('@st/settings/protocol').LevelRange} */ (range);
+    if (!LEVELS.includes(from) || !LEVELS.includes(to) || positionOf(from) > positionOf(to)) throw new Error(`no level range ${from}..${to}`);
+    return new Set(levelsIn({ from, to }, LEVELS));
 }
 
 /**
- * Where a write goes. `level`: stated at a character's or group's place; `group` is the bundle group holding the
- * field, if any. `preset`: into the file of the bundle of `group` the user selects. `none`: nowhere, for the reason
- * given.
- * @typedef {{ to: 'level', owner: string, unit: any, group: string | null }
+ * The settings level of a place the cascade reads: a group's place is at the group level.
+ * @param {import('./settings-cascade.js').Place} place
+ */
+const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : place.level);
+
+/**
+ * Where a write goes. `place`: stated at a place other than the user's; `group` is the bundle group holding the field,
+ * if any. `preset`: into the file of the bundle of `group` the user selects. `none`: nowhere, for the reason given.
+ * @typedef {{ to: 'place', place: import('./settings-places.js').StatingPlace, unit: any, group: string | null }
  *   | { to: 'preset', group: string, field: string }
  *   | { to: 'user' }
  *   | { to: 'none', why: string }} Route
  */
 
 /**
- * Where a write of `path` in `range` goes: to the range's top level. A field or a bundle's selection is stated at the
- * character's or the chat's group's place, or at the user's; at the preset level a field goes into the selected
- * bundle of the group holding it, and a selection is the user's. What the user's model alone holds (connections,
- * extension settings and the like) is read at every range, and is written at the user's place at every level but
- * the defaults. A level the context has no place at takes nothing.
- * @param {{ avatar?: string | null, groupId?: string | null }} context
- * @param {{ from: string, to: string }} range
+ * What a write is made for: the tab whose places it states at (`session`, whose line is its pointer's, and `device`),
+ * the chat's owner, and who makes it. Without a session or a device only the owner's, the user's, the preset and the
+ * default levels are there.
+ * @typedef {{ avatar?: string | null, groupId?: string | null, session?: string | null, device?: string | null, actor?: import('./world-info-engine.js').Actor | null }} WriteContext
+ */
+
+/**
+ * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
+ * that holds it. A place holds a field or a bundle's selection. The user's level holds every setting, among them what
+ * only the user's model holds (connections, extension settings and the like). The preset level holds the user's
+ * selections, and a field in the file of the bundle the user selects of the group holding it. The defaults hold none.
+ * Nothing holding it, the answer is why the top level doesn't.
  * @param {string} path
+ * @param {({ level: 'default' | 'preset' | 'user' } | import('./settings-places.js').StatingPlace)[]} levels
  * @param {(field: string) => string | null} groupOf the bundle group holding a field
+ * @param {Record<string, string>} selected the bundle of each group the user selects
  * @returns {Route}
  */
-function routeOf(context, range, path, groupOf) {
+function routeOf(path, levels, groupOf, selected) {
     const unit = unitOfPath(path.split('.'));
-    const top = levelsIn(range).at(-1);
-    if (top === 'default') return { to: 'none', why: 'Defaults can’t be changed.' };
-    if (unit.kind !== 'field' && unit.kind !== 'selection') return { to: 'user' };
-    const group = unit.kind === 'field' ? groupOf(unit.field) : unit.group;
-    if (top === 'character') {
-        return context.avatar ? { to: 'level', owner: `character:${context.avatar}`, unit, group } : { to: 'none', why: 'The character level needs a character’s chat open.' };
+    const group = unit.kind === 'field' ? groupOf(unit.field) : unit.kind === 'selection' ? unit.group : null;
+    /** @type {string | null} */
+    let refused = null;
+    for (const at of levels) {
+        if (at.level === 'user') return { to: 'user' };
+        if (at.level === 'preset') {
+            if (unit.kind === 'selection') return { to: 'user' };
+            if (unit.kind === 'field' && group !== null && selected[group] !== undefined) return { to: 'preset', group, field: unit.field };
+            refused ??= unit.kind === 'field' && group !== null ? `No ${group} preset is selected to hold ${path}.` : `No preset holds ${path}.`;
+        } else if (at.level === 'default') {
+            refused ??= 'Defaults can’t be changed.';
+        } else if (unit.kind === 'field' || unit.kind === 'selection') {
+            return { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit, group };
+        } else {
+            refused ??= `${path} is kept only at the user level.`;
+        }
     }
-    if (top === 'group') {
-        return context.groupId ? { to: 'level', owner: `group:${context.groupId}`, unit, group } : { to: 'none', why: 'The group level needs a group chat open.' };
-    }
-    if (top === 'preset' && unit.kind === 'field') {
-        return group === null ? { to: 'none', why: `No preset holds ${path}.` } : { to: 'preset', group, field: unit.field };
-    }
-    return { to: 'user' };
+    return { to: 'none', why: refused ?? `No level of the range is there to hold ${path}.` };
 }
 
 /**
@@ -275,7 +287,7 @@ async function open(directories, handle) {
     const userSources = () => (userSourcesMemo ??= assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).sources);
 
     /**
-     * @param {{ avatar?: string | null, groupId?: string | null }} context
+     * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {Record<string, any>} saved
      */
@@ -302,41 +314,64 @@ async function open(directories, handle) {
         walk(viewedSettings, saved, []);
         const refused = await writeAll(context, range, [...units.keys()].map(path => [path, getAtPath(saved, path)]));
         if (refused !== null) throw new Error(refused);
+        const { routes, line } = await routesOf(context, range, [...units.keys()]);
         for (const [path, unit] of units) {
-            const found = route(context, range, path);
-            if (unit.kind !== 'selection' || found.to !== 'level') continue;
+            const found = routes.get(path);
+            if (unit.kind !== 'selection' || found?.to !== 'place') continue;
             const name = getAtPath(saved, path);
             const file = typeof name === 'string' ? await bundleFileFromStore(lib, unit.group, name, userConnections(current)) : undefined;
             const ownedFields = file ? ownedFieldsOf(unit.group, file) : [];
-            if (ownedFields.length) await document.writeLevel(found.owner, { delete: ownedFields.map(({ field }) => field) });
+            if (ownedFields.length) await statePlaceOf(found.place, { delete: ownedFields.map(({ field }) => field) }, { actor: context.actor ?? null, line });
         }
     };
 
-    /**
-     * @param {{ avatar?: string | null, groupId?: string | null }} context
-     * @param {{ from: string, to: string }} range
-     * @param {string} path
-     * @returns {Route}
-     */
-    const route = (context, range, path) => {
-        const found = routeOf(context, range, path, catalogOf(document.settings.main_api, allBundles).groupOf);
-        if (found.to === 'preset' && current.user.bundles[found.group] === undefined) return { to: 'none', why: `No ${found.group} preset is selected to hold ${path}.` };
-        return found;
+    /** @param {WriteContext} context */
+    const statingOf = async (context) => {
+        const where = { session: context.session ?? null, device: context.device ?? null, avatar: context.avatar ?? null, groupId: context.groupId ?? null };
+        return statingPlaces(store, { ...where, places: await document.placesOf(where) });
     };
 
     /**
-     * Writes every entry where `route` sends it, or none of them when one has no place to go.
-     * @param {{ avatar?: string | null, groupId?: string | null }} context
+     * Where each write of `paths` goes (`routeOf`), and the line a chat statement is made at.
+     * @param {WriteContext} context
+     * @param {{ from: string, to: string }} range
+     * @param {string[]} paths
+     * @returns {Promise<{ routes: Map<string, Route>, line: { tree: bigint, at: string | null } | null }>}
+     */
+    const routesOf = async (context, range, paths) => {
+        const within = levelsWithin(range);
+        const { places, line } = await statingOf(context);
+        /** @type {({ level: 'default' | 'preset' | 'user' } | import('./settings-places.js').StatingPlace)[]} */
+        const levels = [...places, { level: 'user' }, { level: 'preset' }, { level: 'default' }];
+        const inRange = levels.filter(at => within.has(at.level));
+        const { groupOf } = catalogOf(document.settings.main_api, allBundles);
+        return { routes: new Map(paths.map(path => [path, routeOf(path, inRange, groupOf, current.user.bundles)])), line };
+    };
+
+    /**
+     * @param {import('./settings-places.js').StatingPlace} place
+     * @param {import('./settings-places.js').PlaceChange} change
+     * @param {{ actor: import('./world-info-engine.js').Actor | null, line: { tree: bigint, at: string | null } | null }} options
+     */
+    const statePlaceOf = async (place, change, options) => {
+        if (place.level === 'character' || place.level === 'group') await document.writeLevel(place.id, change);
+        else await writePlace(store, place, change, options);
+    };
+
+    /**
+     * Writes every entry where `routeOf` sends it, or none of them when one has no place to go.
+     * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole
      * @returns {Promise<string | null>} why nothing was written, or null
      */
     const writeAll = async (context, range, entries) => {
-        const routed = entries.map(([path, value]) => ({ path, value, route: route(context, range, path) }));
+        const { routes, line } = await routesOf(context, range, entries.map(([path]) => path));
+        const routed = entries.map(([path, value]) => ({ path, value, route: /** @type {Route} */ (routes.get(path)) }));
         const refused = routed.find(({ route }) => route.to === 'none');
         if (refused?.route.to === 'none') return refused.route.why;
-        /** @type {Map<string, { set: Record<string, unknown>, delete: string[], bundles: Record<string, string | null> }>} */
-        const levels = new Map();
+        /** @type {Map<string, { place: import('./settings-places.js').StatingPlace, set: Record<string, unknown>, delete: string[], bundles: Record<string, string | null> }>} */
+        const changes = new Map();
         /** @type {Map<string, { name: string, fields: Map<string, unknown> }>} */
         const presets = new Map();
         /** @type {[string, unknown][]} */
@@ -348,13 +383,14 @@ async function open(directories, handle) {
             }
             const whole = unitOfPath(path.split('.'));
             if (!('path' in whole) || whole.path !== path) throw new Error(`${path} isn't a setting written whole`);
-            if (route.to === 'level') {
-                const change = levels.get(route.owner) ?? { set: {}, delete: [], bundles: {} };
+            if (route.to === 'place') {
+                const key = `${route.place.level}\u0000${route.place.id}`;
+                const change = changes.get(key) ?? { place: route.place, set: {}, delete: [], bundles: {} };
                 const { unit } = route;
                 if (unit.kind === 'selection') change.bundles[unit.group] = typeof value === 'string' && value !== '' ? bundleRef(unit.group, value) : null;
                 else if (value === undefined) change.delete.push(unit.field);
                 else change.set[unit.field] = value;
-                levels.set(route.owner, change);
+                changes.set(key, change);
             } else if (route.to === 'preset') {
                 const ref = current.user.bundles[route.group];
                 const bundle = presets.get(route.group) ?? { name: route.group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1), fields: new Map() };
@@ -362,7 +398,7 @@ async function open(directories, handle) {
                 presets.set(route.group, bundle);
             }
         }
-        for (const [owner, change] of levels) await document.writeLevel(owner, change);
+        for (const { place, ...change } of changes.values()) await statePlaceOf(place, change, { actor: context.actor ?? null, line });
         for (const [group, { name, fields }] of presets) {
             const file = { ...(await bundleFileFromStore(lib, group, name, userConnections(current))) };
             const lengths = presetLengthKeys(group, file);
@@ -388,21 +424,17 @@ async function open(directories, handle) {
     };
 
     /**
-     * The places a view reads besides the user's: those the context was read with, else its character and group.
-     * The range keeps a character or group place when it reaches that slider level; the other levels have no slider
-     * position, and are kept when the range reaches the character level.
+     * The places a view reads besides the user's, of those the context was read with (else its character's and
+     * group's), the ones at the levels given.
      * @param {SettingsView} context
      * @param {Set<string>} levels
      * @returns {import('./settings-cascade.js').Place[]}
      */
     const placesIn = (context, levels) => {
-        const places = context.places ?? /** @type {const} */ ([[context.avatar ? `character:${context.avatar}` : '', 'character'], [context.groupId ? `group:${context.groupId}` : '', 'group']])
-            .filter(([id]) => id && current.statements.levels?.[id])
-            .map(([id]) => ({ level: 'character', id, ...current.statements.levels?.[id] }));
-        return places.filter(place => {
-            if (place.level !== 'character') return levels.has('character');
-            return levels.has(place.id?.startsWith('group:') ? 'group' : 'character');
-        });
+        const places = context.places ?? [context.avatar ? `character:${context.avatar}` : '', context.groupId ? `group:${context.groupId}` : '']
+            .filter(id => id && current.statements.levels?.[id])
+            .map(id => ({ level: 'character', id, ...current.statements.levels?.[id] }));
+        return places.filter(place => levels.has(levelOfPlace(place)));
     };
     const VIEWS_KEPT = 64;
     const userPlace = () => ({ level: 'user', bundles: current.user.bundles, overrides: current.user.overrides });
@@ -413,7 +445,7 @@ async function open(directories, handle) {
      * @returns {{ settings: Record<string, any>, sources: Record<string, string> }}
      */
     const assembledView = (context, range) => {
-        const levels = new Set(levelsIn(range));
+        const levels = levelsWithin(range);
         const closer = placesIn(context, levels);
         const whole = levels.has('preset') && levels.has('user');
         if (closer.length === 0 && whole) return { settings: document.settings, sources: userSources() };
@@ -465,7 +497,16 @@ async function open(directories, handle) {
         saveIn(context, range, saved) {
             return saveInContext(context, range, saved);
         },
-        route,
+        async route(context, range, path) {
+            return /** @type {Route} */ ((await routesOf(context, range, [path])).routes.get(path));
+        },
+        async levelsOf(context) {
+            const { places } = await statingOf(context);
+            return [
+                ...['default', 'preset', 'user'].map(level => ({ level, name: null })),
+                ...[...places].reverse().map(({ level, name }) => ({ level, name: name ?? null })),
+            ];
+        },
         writeAt(context, range, path, value) {
             return writeAll(context, range, [[path, value]]);
         },
