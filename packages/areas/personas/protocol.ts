@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 import type { NameStyles, Named } from '@st/protocol/name-styles';
 
-// Acts on the chat of the tab it is bound to: the persona in use is a setting, picked where the tab's level range says.
+// Acts on the chat of the chat tab it acts on (`@st/tabs`): the persona in use is a setting, picked where the tab's level range says.
 export const PAGE: PageSpec = { id: 'personas', actsOnChat: true };
 
 // The personas, and the one in use as the tab's level range resolves it.

@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 
-// Acts on the chat of the tab it is bound to: its images, and the background settings as that tab resolves them.
+// Acts on the chat of the chat tab it acts on (`@st/tabs`): its images, and the background settings as that tab resolves them.
 export const PAGE: PageSpec = { id: 'backgrounds', actsOnChat: true };
 
 // The backgrounds settings as they resolve within the tab's level range.

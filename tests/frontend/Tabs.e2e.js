@@ -125,7 +125,7 @@ test.describe('tabs', () => {
         for (const each of await titles.all()) await expect(each).toBeHidden();
         await expect(tabs(page).nth(1).locator('.tab-strip-avatar img')).toBeVisible();
         await expect(page.getByRole('tab', { name: 'Seraphina', exact: true })).toHaveAttribute('title', 'Seraphina');
-        await expect(page.getByRole('tab', { name: 'Recent history · Seraphina' })).toHaveCount(1);
+        await expect(page.getByRole('tab', { name: 'Recent history', exact: true })).toHaveCount(1);
         await expect(page.getByRole('tab', { name: 'Home' })).toHaveCount(1);
 
         await testSetup.awaitST({ page });

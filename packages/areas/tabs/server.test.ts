@@ -297,7 +297,7 @@ test('names the sessions a window shows for its stream', async () => {
     });
 });
 
-test('a page acting on a chat is bound to the chat tab it is opened from, one tab per page and binding', async () => {
+test('a page is one tab wherever it is opened from, and its title names no chat', async () => {
     const { tabs, act, list, statements } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
@@ -305,54 +305,82 @@ test('a page acting on a chat is bound to the chat tab it is opened from, one ta
     statements.set(chat.session, 'chat statements');
 
     const opened = await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    const bound = (await list(home)).tabs[2]!;
-    expect(opened).toMatchObject({ outcome: { session: bound.session } });
-    expect(bound).toMatchObject({ kind: 'page', page: 'backgrounds', bound: chat.id, title: chat.title });
-    expect((await list(home)).active).toBe(bound.id);
-    expect(statements.get(bound.session)).toBe('chat statements');
+    const page = (await list(home)).tabs[2]!;
+    expect(opened).toMatchObject({ outcome: { session: page.session } });
+    expect(page).toMatchObject({ kind: 'page', page: 'backgrounds', actsOn: chat.id, target: null, title: null });
+    expect((await list(home)).active).toBe(page.id);
+    expect(statements.get(page.session)).toBe('chat statements');
 
-    // Opened from the bound page, or again from its chat tab: the same tab.
     await act(home, 'tabs.activate', { id: HOME });
-    expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from: bound.id })).toMatchObject({
-        outcome: { session: bound.session },
-    });
-    expect((await list(home)).active).toBe(bound.id);
-    expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id })).toMatchObject({
-        outcome: { session: bound.session },
-    });
+    for (const from of [HOME, page.id, chat.id]) {
+        expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from })).toMatchObject({
+            outcome: { session: page.session },
+        });
+    }
+    expect((await list(home)).tabs).toHaveLength(3);
 
-    // From Home: unbound, a tab of its own.
-    await act(home, 'tabs.openPage', { page: 'backgrounds', from: HOME });
-    const unbound = (await list(home)).tabs[1]!;
-    expect(unbound).toMatchObject({ kind: 'page', page: 'backgrounds', bound: null, title: null });
-    expect((await list(home)).tabs).toHaveLength(4);
-
-    // A page acting on no chat is unbound wherever it is opened from.
+    // A page acting on no chat acts on none.
     await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
-    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
-    expect((await list(home)).tabs.filter((tab) => tab.page === 'help')).toMatchObject([{ bound: null }]);
+    expect((await list(home)).tabs.find((tab) => tab.page === 'help')).toMatchObject({ actsOn: null });
 
     expect(rejected(await act(home, 'tabs.openPage', { page: 'nope', from: HOME }))).not.toBeNull();
     expect(rejected(await act(home, 'tabs.openPage', { page: 'help', from: 'nope' }))).not.toBeNull();
 });
 
-test('closing a chat tab closes the pages bound to it and deletes their sessions', async () => {
+test('a page acts on the chat tab the user was in last, unless it targets another', async () => {
+    const { tabs, act, list, windows } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    windows.set(home, {
+        tabs: [
+            { id: HOME, kind: 'home', session: home },
+            { id: 'a', kind: 'chat', session: 'sa' },
+            { id: 'b', kind: 'chat', session: 'sb' },
+            { id: 'p', kind: 'page', session: 'sp', page: 'backgrounds' },
+            { id: 'h', kind: 'page', session: 'sh', page: 'help' },
+        ],
+        active: 'a',
+        listOpen: false,
+        lastChat: 'a',
+    });
+    const actsFor = async () => (await tabs.sessionsOf(user, home)).all.find((each) => each.session === 'sp')?.actsFor;
+    expect(await actsFor()).toBe('sa');
+    await act(home, 'tabs.activate', { id: 'b' });
+    await act(home, 'tabs.activate', { id: 'p' });
+    expect(await actsFor()).toBe('sb');
+    expect(await list(home)).toMatchObject({ lastChat: 'b' });
+
+    await act(home, 'tabs.target', { id: 'p', target: 'a' });
+    await act(home, 'tabs.activate', { id: 'b' });
+    expect(await actsFor()).toBe('sa');
+    expect((await list(home)).tabs.find((tab) => tab.id === 'p')).toMatchObject({ actsOn: 'a', target: 'a' });
+
+    // Its target closed, it acts on the chat tab the user was in last again.
+    await act(home, 'tabs.close', { id: 'a' });
+    expect((await list(home)).tabs.find((tab) => tab.id === 'p')).toMatchObject({ actsOn: 'b', target: null });
+    await act(home, 'tabs.target', { id: 'p', target: 'b' });
+    await act(home, 'tabs.target', { id: 'p', target: null });
+    expect((await list(home)).tabs.find((tab) => tab.id === 'p')).toMatchObject({ actsOn: 'b', target: null });
+
+    expect(rejected(await act(home, 'tabs.target', { id: 'h', target: 'b' }))).not.toBeNull();
+    expect(rejected(await act(home, 'tabs.target', { id: 'b', target: 'b' }))).not.toBeNull();
+    expect(rejected(await act(home, 'tabs.target', { id: 'p', target: 'h' }))).not.toBeNull();
+});
+
+test("closing a chat tab leaves the pages, which act on no chat once there's none", async () => {
     const { tabs, act, list, deleted } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
     const chat = (await list(home)).tabs[1]!;
-    await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    const before = await list(home);
-    const bound = before.tabs.find((tab) => tab.bound === chat.id)!;
-    const help = before.tabs.find((tab) => tab.page === 'help')!;
-    expect(before.active).toBe(bound.id);
+    const page = (await list(home)).tabs[2]!;
 
     await act(home, 'tabs.close', { id: chat.id });
     const after = await list(home);
-    expect(after.tabs.map((tab) => tab.id)).toEqual([HOME, help.id]);
-    expect(after.active).toBe(help.id);
-    expect(deleted).toEqual([chat.session, bound.session]);
+    expect(after.tabs.map((tab) => tab.id)).toEqual([HOME, page.id]);
+    expect(after.tabs[1]).toMatchObject({ actsOn: null });
+    expect(after.lastChat).toBeNull();
+    expect(deleted).toEqual([chat.session]);
+    expect((await tabs.sessionsOf(user, home)).all[1]).toEqual({ session: page.session, actsFor: null });
 });
 
 test('a duplicated window keeps its page tabs with sessions of their own', async () => {
@@ -361,9 +389,10 @@ test('a duplicated window keeps its page tabs with sessions of their own', async
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
     const chat = (await list(home)).tabs[1]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    await act(home, 'tabs.target', { id: (await list(home)).tabs[2]!.id, target: chat.id });
     const copy = await tabs.startWindow(user, { home: null, from: home });
     const [, copiedChat, copiedPage] = (await list(copy.home)).tabs;
-    expect(copiedPage).toMatchObject({ id: (await list(home)).tabs[2]!.id, bound: chat.id });
+    expect(copiedPage).toMatchObject({ id: (await list(home)).tabs[2]!.id, target: chat.id, actsOn: chat.id });
     expect(copiedPage!.session).not.toBe((await list(home)).tabs[2]!.session);
     expect((await tabs.sessionsOf(user, copy.home)).all[2]).toEqual({
         session: copiedPage!.session,
@@ -398,7 +427,7 @@ test("a page's tab names what its area says the page edits in the tab's session"
     expect(page.subject).toBeNull();
     editing.set(page.session, 'Dusk');
     const shown = await list(home);
-    expect(shown.tabs.find((tab) => tab.id === page.id)).toMatchObject({ subject: 'Dusk', title: chat.title });
+    expect(shown.tabs.find((tab) => tab.id === page.id)).toMatchObject({ subject: 'Dusk', title: null });
     expect(shown.tabs.filter((tab) => tab.subject !== null).map((tab) => tab.id)).toEqual([page.id]);
     editing.set(page.session, '');
     expect((await list(home)).tabs.find((tab) => tab.id === page.id)?.subject).toBeNull();

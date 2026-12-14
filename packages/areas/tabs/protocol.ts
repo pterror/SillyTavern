@@ -15,9 +15,9 @@ export type Status = 'idle';
 // The character or group of the tree a chat tab's session is in, with its image; null while it is in none.
 export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
 
-// `page`: a page tab's page, by the id its area gives it. `bound`: the chat tab a page acts on, whose title is then
-// `title`; null for a chat tab, Home, and a page bound to none. `subject`: the name of what a page edits; null for a tab
-// that isn't a page or a page that edits nothing.
+// `title`: a chat tab's. `page`: a page tab's page, by the id its area gives it. `subject`: the name of what a page
+// edits; null for a tab that isn't a page or a page that edits nothing. `actsOn`: the chat tab a page acting on a chat
+// acts on: `target`, the one the user picked for it, else the chat tab the user was in last; null for any other tab.
 export type Tab = {
     id: string;
     kind: Kind;
@@ -26,11 +26,13 @@ export type Tab = {
     subject: string | null;
     status: Status;
     page: string | null;
-    bound: string | null;
+    actsOn: string | null;
+    target: string | null;
 };
 
 // `listOpen`: whether the tab list that stands in for the strip at narrow widths is open; a tab made active closes it.
-export type ListView = { tabs: Tab[]; active: string; listOpen: boolean };
+// `lastChat`: the chat tab the user was in last.
+export type ListView = { tabs: Tab[]; active: string; listOpen: boolean; lastChat: string | null };
 
 // The outcome of `tabs.openPage`: the session of the page's tab, which the page's own actions act in.
 export type OpenedPage = { session: string };
@@ -44,10 +46,11 @@ export type Go = v.InferOutput<typeof go>;
 
 export const actions = {
     'tabs.open': v.object({ chat: chatOwner, go: v.optional(go) }),
-    // Opens the page in a tab of its own, or activates the one it has for the binding. `from`: the tab it is opened
-    // from: a page that acts on a chat is bound to that chat tab, or to the one a page tab it is opened from is bound to.
+    // Opens the page in a tab of its own right of `from`, the tab it is opened from, or activates the one it has.
     'tabs.openPage': v.object({ page: id, from: id }),
     'tabs.activate': v.object({ id }),
+    // The chat tab the page tab `id` acts on; null: the chat tab the user was in last.
+    'tabs.target': v.object({ id, target: v.nullable(id) }),
     'tabs.close': v.object({ id }),
     // `to`: the tab's index once moved; Home stays first.
     'tabs.move': v.object({ id, to: v.pipe(v.number(), v.integer(), v.minValue(1)) }),

@@ -185,3 +185,9 @@
 .wi-settings-label:has(.wi-settings-select) .wi-settings-name {
     grid-column: 1 / -1;
 }
+
+.settings_chat_target {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+}

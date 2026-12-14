@@ -2283,7 +2283,7 @@ router.get('/changes/stream', async function (request, response) {
 
     const send = (/** @type {object} */ frame) => response.write(`data: ${JSON.stringify(frame)}\n\n`);
     const tab = await tabStreamSession(request, store, send);
-    /** @type {Map<string, () => void>} the sessions whose views this stream carries, each with its detach */
+    /** @type {Map<string, { actsFor: string | null, detach: () => void }>} the sessions whose views this stream carries, each with the session it acts for and its detach */
     const carried = new Map();
     let closed = false;
     /** @type {(() => void) | null} */
@@ -2299,13 +2299,15 @@ router.get('/changes/stream', async function (request, response) {
         const sync = () => syncing = syncing.then(async () => {
             const { all, chat } = await tabs.sessionsOf(user, tab.home);
             if (closed) return;
-            for (const { session, actsFor } of all) {
-                if (!carried.has(session)) carried.set(session, windowConnection.attach(session, actsFor));
-            }
-            for (const [session, detach] of carried) {
+            for (const [session, { detach }] of carried) {
                 if (all.some(each => each.session === session)) continue;
                 detach();
                 carried.delete(session);
+            }
+            // Attaching again with the session a page now acts for shows its views for that one.
+            for (const { session, actsFor } of all) {
+                if (carried.get(session)?.actsFor === actsFor) continue;
+                carried.set(session, { actsFor, detach: windowConnection.attach(session, actsFor) });
             }
             tab.follow(chat ?? tab.home);
         }).catch(error => console.error('[characters/changes/stream] The window\'s sessions were not carried:', error));

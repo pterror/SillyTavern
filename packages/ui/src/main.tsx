@@ -115,7 +115,7 @@ import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Home, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
-import { PageTabs, TabStrip, pageOpener, tabsCompat } from '@st/tabs/page';
+import { ChatTarget, PageTabs, TabStrip, pageOpener, tabsCompat } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
@@ -418,7 +418,12 @@ export function start(options: StartOptions) {
     pages[BACKGROUNDS_PAGE.id] = {
         label: options.t('Backgrounds'),
         icon: 'fa-panorama',
-        body: () => <Backgrounds options={backgroundsOptions} levels={<LevelSlider />} />,
+        body: () => (
+            <Backgrounds
+                options={backgroundsOptions}
+                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+            />
+        ),
     };
     // The window's background is the one its active tab shows. The chat tab's client is the old page's, which follows
     // the chat tab's session.
@@ -501,7 +506,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Personas
                 old={options.personas}
-                levels={<LevelSlider />}
+                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
                 worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
                 openWorld={(world) => void worldbuilding.openWorld(world)}
                 openUsageStats={async (open) => {

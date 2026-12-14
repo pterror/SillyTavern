@@ -66,7 +66,7 @@ export type Thumbnail = { url: string; still: string | null };
 export type Avatar = { images: Thumbnail[]; collage: boolean };
 
 // A surface an area shows in a tab of its own (docs/design/tabs.md). `actsOnChat`: its views read the chat of the tab
-// they act for, so it is bound to the chat tab it is opened from.
+// they act for: the chat tab the user was in last, or the one the page targets.
 export type PageSpec = { id: string; actsOnChat: boolean };
 
 export const viewActions = {

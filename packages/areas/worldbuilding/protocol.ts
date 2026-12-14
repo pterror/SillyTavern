@@ -3,7 +3,7 @@ import type { ActionSchemas, PageSpec } from '@st/protocol';
 import type { NameStyles, Named } from '@st/protocol/name-styles';
 import { NAME_STYLE_FIXED_READS } from '@st/name-styles/protocol';
 
-// Acts on the chat of the tab it is bound to: whether its replies read a world, and the keys that brought entries in.
+// Acts on the chat of the chat tab it acts on (`@st/tabs`): whether its replies read a world, and the keys that brought entries in.
 export const PAGE: PageSpec = { id: 'worldbuilding', actsOnChat: true };
 
 export const OVERVIEW_VIEW = 'worldbuilding.overview';

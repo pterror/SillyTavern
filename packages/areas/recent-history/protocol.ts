@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
 import type { ActionSchemas, Avatar, ChatOwner, PageSpec } from '@st/protocol';
 
-// Acts on the chat of the tab it is bound to: that chat's history.
+// Acts on the chat of the chat tab it acts on (`@st/tabs`): that chat's history.
 export const PAGE: PageSpec = { id: 'recentHistory', actsOnChat: true };
 
 export const VIEW = 'recentHistory.list';
@@ -48,7 +48,7 @@ export type Leaves = { messages: Message[]; more: boolean };
 export type Pinned = { chat: Chat; message: Message; label: string | null };
 
 // `of`: the tab's choice; until it makes one, `chat` when the tab it acts for shows a chat, else `all`; always `all` in
-// a tab bound to no chat tab. `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries
+// a tab acting on no chat tab. `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries
 // leave them out. `leaves`: by entry id, the places of each group expanded. `bound`: whether the tab acts for a chat
 // tab, which `chat` is the history of. `chatOpen`: whether the tab it acts for shows a chat.
 export type ListView = {

@@ -79,10 +79,10 @@ test.describe('recent history', () => {
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('reply two');
     });
 
-    test('opened from a chat tab is bound to it, and from Home to none', async ({ page }) => {
+    test('acts on the chat tab the user was in last, one tab wherever it is opened from', async ({ page }) => {
         await chatWithALineLeft(page);
         await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
-        await expect(historyTabs(page)).toHaveText('Recent history · Seraphina');
+        await expect(historyTabs(page)).toHaveText('Recent history');
         await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
 
         await tabs(page).first().click();
@@ -90,14 +90,14 @@ test.describe('recent history', () => {
         await page.keyboard.press(`${MOD}+k`);
         await page.keyboard.type('recent history');
         await page.keyboard.press('Enter');
-        await expect(historyTabs(page)).toHaveCount(2);
-        const unbound = historyTabs(page).filter({ hasText: /^Recent history$/ });
-        await expect(unbound).toHaveAttribute('aria-selected', 'true');
-        await expect(rows(page).first()).toContainText('other one');
-        await expect(history(page).locator('[role=tab]')).toHaveCount(0);
+        await expect(historyTabs(page)).toHaveCount(1);
+        await expect(historyTabs(page)).toHaveAttribute('aria-selected', 'true');
+        await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
 
+        // With no chat tab left, it acts on no chat; closing the chat tab leaves it open.
         await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('.tab-strip-close').click();
         await expect(historyTabs(page)).toHaveCount(1);
-        await expect(historyTabs(page)).toHaveText('Recent history');
+        await expect(history(page).locator('[role=tab]')).toHaveCount(0);
+        await expect(rows(page).first()).toContainText('other one');
     });
 });

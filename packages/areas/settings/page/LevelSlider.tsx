@@ -1,10 +1,12 @@
 import { For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { DEFAULT_RANGE, VIEW } from '../protocol.ts';
 import type { Level, PresentLevel, SettingsView } from '../protocol.ts';
 import { useTab } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 
-export function LevelSlider() {
+// `chat`: on a page acting on a chat, what names the chat tab its chat's levels are, and picks another.
+export function LevelSlider(props: { chat?: JSX.Element }) {
     const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
     const levels = (): PresentLevel[] => view()?.levels ?? [];
@@ -23,6 +25,7 @@ export function LevelSlider() {
     };
     return (
         <div class="settings_level_range">
+            {props.chat}
             <div class="settings_level_track">
                 <input
                     type="range"

@@ -4,13 +4,14 @@ import { defineArea, entity } from '@st/server-ui';
 import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
 import type { ChatOwner, PageSpec } from '@st/protocol';
 
-// `page` and `bound` as `Tab`'s.
+// `page` and `target` as `Tab`'s; a page kept before targets has none.
 export type StoredTab =
     | { id: string; kind: 'home' | 'chat'; session: string }
-    | { id: string; kind: 'page'; session: string; page: string; bound: string | null };
+    | { id: string; kind: 'page'; session: string; page: string; target?: string | null };
 
-// A window as it is kept: Home first, its session the window's home session.
-export type Stored = { tabs: StoredTab[]; active: string; listOpen: boolean };
+// A window as it is kept: Home first, its session the window's home session. `lastChat`: the chat tab the user was in
+// last, which pages acting on a chat act on unless they target another; a window kept before it has none.
+export type Stored = { tabs: StoredTab[]; active: string; listOpen: boolean; lastChat?: string | null };
 
 export type Ports = {
     readWindow(user: User, home: string): Promise<Stored | null>;
@@ -54,6 +55,23 @@ const chatTabOf = (window: Stored): StoredTab | null => window.tabs.find((tab) =
 const activeChatOf = (window: Stored): StoredTab | null => {
     const active = window.tabs.find((tab) => tab.id === window.active);
     return active?.kind === 'chat' ? active : chatTabOf(window);
+};
+
+// The chat tab the user was in last, else the active or first chat tab.
+const lastChatOf = (window: Stored): StoredTab | null =>
+    window.tabs.find((tab) => tab.kind === 'chat' && tab.id === window.lastChat) ?? activeChatOf(window);
+
+// The chat tab a page acts on: none for a page that acts on no chat.
+const actsOnOf = (window: Stored, tab: StoredTab, spec: PageSpec | undefined): StoredTab | null => {
+    if (tab.kind !== 'page' || spec?.actsOnChat !== true) return null;
+    return window.tabs.find((each) => each.kind === 'chat' && each.id === tab.target) ?? lastChatOf(window);
+};
+
+// Makes the tab active; a chat tab is then the one the user was in last.
+const activate = (window: Stored, tab: StoredTab) => {
+    window.active = tab.id;
+    if (tab.kind === 'chat') window.lastChat = tab.id;
+    window.listOpen = false;
 };
 
 const homeTab = (session: string): StoredTab => ({ id: HOME, kind: 'home', session });
@@ -113,7 +131,8 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         const chat = chatFrom === null ? null : await forkTab(user, chatFrom);
         const tabs = [homeTab(home)];
         if (chat !== null) tabs.push({ id: newId(), kind: 'chat', session: chat });
-        const window = { tabs, active: tabs.at(-1)!.id, listOpen: false };
+        const window: Stored = { tabs, active: HOME, listOpen: false };
+        activate(window, tabs.at(-1)!);
         await write(user, home, window);
         return window;
     };
@@ -130,17 +149,20 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                 if (session === null) continue;
                 await ports.copyTabState(user, tab.session, session);
                 tabs.push({ ...tab, session });
-            } else if (tab.bound === null || tabs.some((each) => each.id === tab.bound)) {
+            } else {
                 const session = ports.newSession();
                 await ports.copyTabStatements(user, tab.session, session);
                 await ports.copyTabState(user, tab.session, session);
                 tabs.push({ ...tab, session });
             }
         }
+        const has = (id: string | null | undefined) => tabs.some((tab) => tab.id === id);
+        for (const tab of tabs) if (tab.kind === 'page' && !has(tab.target)) tab.target = null;
         const window = {
             tabs,
-            active: tabs.some((tab) => tab.id === from.active) ? from.active : HOME,
+            active: has(from.active) ? from.active : HOME,
             listOpen: from.listOpen,
+            lastChat: has(from.lastChat) ? (from.lastChat ?? null) : null,
         };
         await write(user, home, window);
         return { home, window };
@@ -198,25 +220,17 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
             return { changed: [], own: [VIEW] };
         });
 
-    // Closes the tab and the pages bound to it; the active one among them gives way to the first tab right of the
-    // closed one, else the last left of it.
+    // Closes the tab; if it is the active one, the first tab right of it is active, else the last left of it. Pages
+    // that targeted it act on the chat tab the user was in last.
     const close = async (user: User, window: Stored, id: string) => {
         const at = window.tabs.findIndex((tab) => tab.id === id);
-        const closing = window.tabs.filter((tab) => tab.id === id || (tab.kind === 'page' && tab.bound === id));
-        const kept = (tab: StoredTab) => !closing.includes(tab);
-        if (closing.some((tab) => tab.id === window.active))
-            window.active = (window.tabs.slice(at + 1).find(kept) ?? window.tabs.slice(0, at).findLast(kept))!.id;
-        window.tabs = window.tabs.filter(kept);
-        for (const tab of closing)
-            if (tab.kind !== 'home' && !(await ports.named(user, tab.session)))
-                await ports.deleteSession(user, tab.session);
-    };
-
-    // The chat tab a page opened from `from` acts on: none for a page that acts on no chat.
-    const bindingOf = (spec: PageSpec, from: StoredTab): string | null => {
-        if (!spec.actsOnChat) return null;
-        if (from.kind === 'chat') return from.id;
-        return from.kind === 'page' ? from.bound : null;
+        const tab = window.tabs[at]!;
+        window.tabs.splice(at, 1);
+        if (window.active === id) window.active = (window.tabs[at] ?? window.tabs[at - 1])!.id;
+        if (window.lastChat === id) window.lastChat = null;
+        for (const each of window.tabs) if (each.kind === 'page' && each.target === id) each.target = null;
+        if (tab.kind !== 'home' && !(await ports.named(user, tab.session)))
+            await ports.deleteSession(user, tab.session);
     };
 
     const subjectOf = (user: User, tab: StoredTab) => {
@@ -281,20 +295,20 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
             const subject = await subjectOf(user, tab);
             subjects.set(tab.id, subject === null || subject === 'gone' || subject.name === '' ? null : subject.name);
         }
-        const tabs: Tab[] = window.tabs.map((tab) => {
-            const page = tab.kind === 'page' ? { page: tab.page, bound: tab.bound } : { page: null, bound: null };
-            const title = (page.bound === null ? titles.get(tab.id) : titles.get(page.bound)) ?? null;
-            return entity(`tabs.tab:${tab.session}`, {
+        const tabs: Tab[] = window.tabs.map((tab) =>
+            entity(`tabs.tab:${tab.session}`, {
                 id: tab.id,
                 kind: tab.kind,
                 session: tab.session,
-                title,
+                title: titles.get(tab.id) ?? null,
                 subject: subjects.get(tab.id) ?? null,
                 status: 'idle' as const,
-                ...page,
-            });
-        });
-        return { tabs, active: window.active, listOpen: window.listOpen };
+                page: tab.kind === 'page' ? tab.page : null,
+                actsOn: actsOnOf(window, tab, tab.kind === 'page' ? pageSpecs.get(tab.page) : undefined)?.id ?? null,
+                target: tab.kind === 'page' ? (tab.target ?? null) : null,
+            }),
+        );
+        return { tabs, active: window.active, listOpen: window.listOpen, lastChat: lastChatOf(window)?.id ?? null };
     };
 
     const area = defineArea({
@@ -312,37 +326,41 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     }
                     const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
                     if (rejected !== null) return rejected;
-                    window.active = tab.id;
-                    window.listOpen = false;
+                    activate(window, tab);
                     return null;
                 }),
             'tabs.openPage': ({ user, session }, { page, from }) => {
                 let opened: string | null = null;
                 return change(user, session, async (window) => {
-                    const spec = pageSpecs.get(page);
-                    if (!spec) return 'There is no such page.';
+                    if (!pageSpecs.has(page)) return 'There is no such page.';
                     const opener = window.tabs.find((tab) => tab.id === from);
                     if (!opener) return 'There is no such tab.';
-                    const bound = bindingOf(spec, opener);
-                    let tab = window.tabs.find(
-                        (each) => each.kind === 'page' && each.page === page && each.bound === bound,
-                    );
+                    let tab = window.tabs.find((each) => each.kind === 'page' && each.page === page);
                     if (!tab) {
-                        tab = { id: newId(), kind: 'page', session: ports.newSession(), page, bound };
+                        tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
                         await ports.copyTabStatements(user, opener.session, tab.session);
                         window.tabs.splice(window.tabs.indexOf(opener) + 1, 0, tab);
                     }
-                    window.active = tab.id;
-                    window.listOpen = false;
+                    activate(window, tab);
                     opened = tab.session;
                     return null;
                 }).then((result) => (opened === null ? result : { ...result, outcome: { session: opened } }));
             },
             'tabs.activate': ({ user, session }, { id }) =>
                 change(user, session, async (window) => {
-                    if (!window.tabs.some((tab) => tab.id === id)) return 'There is no such tab.';
-                    window.active = id;
-                    window.listOpen = false;
+                    const tab = window.tabs.find((each) => each.id === id);
+                    if (!tab) return 'There is no such tab.';
+                    activate(window, tab);
+                    return null;
+                }),
+            'tabs.target': ({ user, session }, { id, target }) =>
+                change(user, session, async (window) => {
+                    const tab = window.tabs.find((each) => each.id === id);
+                    if (tab?.kind !== 'page') return 'There is no such page tab.';
+                    if (pageSpecs.get(tab.page)?.actsOnChat !== true) return 'This page acts on no chat.';
+                    if (target !== null && !window.tabs.some((each) => each.kind === 'chat' && each.id === target))
+                        return 'There is no such chat tab.';
+                    tab.target = target;
                     return null;
                 }),
             'tabs.close': ({ user, session }, { id }) =>
@@ -373,18 +391,19 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         area,
         startWindow,
         // The sessions the window's tabs show, Home's first, each with the session it acts for (`ViewContext.actsFor`):
-        // a bound page's chat tab's, else null; and its chat tab's.
+        // for a page acting on a chat, the session of the chat tab it acts on, else null; and its chat tab's.
         async sessionsOf(
             user: User,
             home: string,
         ): Promise<{ all: { session: string; actsFor: string | null }[]; chat: string | null }> {
             const window = await ports.readWindow(user, home);
             if (!window) return { all: [{ session: home, actsFor: null }], chat: null };
-            const sessionOf = (id: string | null) => window.tabs.find((tab) => tab.id === id)?.session ?? null;
             return {
                 all: window.tabs.map((tab) => ({
                     session: tab.session,
-                    actsFor: tab.kind === 'page' ? sessionOf(tab.bound) : null,
+                    actsFor:
+                        actsOnOf(window, tab, tab.kind === 'page' ? pageSpecs.get(tab.page) : undefined)?.session ??
+                        null,
                 })),
                 chat: chatTabOf(window)?.session ?? null,
             };

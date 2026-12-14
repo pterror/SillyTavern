@@ -20,7 +20,7 @@ export type User = { handle: string; directories: { root: string } & Record<stri
 export type ChatRef = { tree: string };
 
 // `session`: the tab the view is shown in, which an area keys its own state for the tab by. `actsFor`: the session whose
-// place in its chat and whose tab-level settings the view reads and writes: for a page bound to a chat tab, that tab's,
+// place in its chat and whose tab-level settings the view reads and writes: for a page acting on a chat tab, that tab's,
 // else `session`. `chat`: the chat `actsFor` shows. `device`: the browser the tab is in (`X-ST-Device`), as its latest
 // request named it; null until one does.
 export type ViewContext = {
@@ -141,7 +141,7 @@ export type UiOptions = {
 };
 
 // A window's stream: it carries the sessions attached to it, once the page has told it what it holds (`window.sync`).
-// `actsFor`: the session a page's tab is bound to (`ViewContext.actsFor`); null for a tab that acts for itself.
+// `actsFor`: the session of the chat tab a page's tab acts on (`ViewContext.actsFor`); null for a tab that acts for itself.
 export type Connection = {
     attach(session: string, actsFor?: string | null): () => void;
     close(): void;

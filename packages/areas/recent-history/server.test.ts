@@ -68,7 +68,7 @@ function stand(total: number, groupLeaves = 0) {
     };
     const { area } = recentHistoryArea(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
-    // `chat`: the chat tab the page is bound to shows a chat; null, it is bound to none.
+    // `chat`: the chat tab the page acts on shows a chat; null, it acts on none.
     const context = (chat: boolean | null): ActionContext => ({
         user,
         session: 's',
@@ -138,7 +138,7 @@ test('fetches nothing of this chat without an open chat', async () => {
     });
 });
 
-test('lists every chat in a tab bound to no chat tab, which has no chat to choose', async () => {
+test('lists every chat in a tab acting on no chat tab, which has no chat to choose', async () => {
     const { act, last, historyQueries } = stand(4);
     expect((await last(null)).of).toBe('all');
     expect((await last(null)).bound).toBe(false);

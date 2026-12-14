@@ -72,6 +72,5 @@ test('links entry names in messages and shows their card on hover', async ({ pag
     await link.click();
     await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
     await expect(worldsPane(page).locator('.wb-switch-name')).toHaveText(book);
-    // Opened from the chat's tab, the page is bound to it.
-    await expect(page.locator('#tab_strip .tab-strip-tab.active')).toHaveAttribute('title', `Worlds · ${book} · Teller`);
+    await expect(page.locator('#tab_strip .tab-strip-tab.active')).toHaveAttribute('title', `Worlds · ${book}`);
 });

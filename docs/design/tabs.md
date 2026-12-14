@@ -10,22 +10,22 @@ once, each generating on its own.
   place in each tree and its history, so a chat tab is a view of one tree at one place, with back and forward.
 - A chat tab's session points into a tree (`session_pointer`, `engine/src/store/sessions.rs`). Its title is the tree's
   name.
-- A page tab hosts an area's surface (Recent history, Backgrounds, settings, the character editor, ...). A page that
-  acts on a chat is bound to the chat tab it was opened from, shown in its title ("Backgrounds · Seraphina"), so what it
-  edits doesn't change when the user switches tabs. Pages opened from Home are unbound. One instance per page and
-  binding; opening it again focuses it. A page that edits a thing names it after its label, before the chat it is
-  bound to ("Look · Rogue", "Worlds · Eldoria · Seraphina"): its area's `subject`, read from the page's state as
-  stored, so the title follows it.
+- A page tab hosts an area's surface (Recent history, Backgrounds, settings, the character editor, ...). Page tabs
+  aren't bound to chat tabs, and their titles name no chat. A page that acts on a chat acts on the chat tab the user
+  was in last (the window's `lastChat`), unless it targets another: the level slider names the chat tab and offers a
+  picker of the window's chat tabs (`tabs.target`), the target kept until the user picks again or its tab closes. One
+  instance per page; opening it again, from anywhere, focuses it. A page that edits a thing names it after its label
+  ("Look · Rogue", "Worlds · Eldoria"): its area's `subject`, read from the page's state as stored, so the title
+  follows it.
 - A page tab has a session of its own, which its area keys the page's own state by (`ViewContext.session`). That state
   is the tab's (`sessionState`, `packages/server-ui`), server state like the rest: kept in the store with the session
   (`src/tab-states.js`), held while the tab is shown and written through on each change, deleted with the session and
   copied with a duplicated window, so a reload shows what the tab showed. What a read in progress holds (a hover card, a
-  picker's results, what the last read sent) stays in memory and goes with the tab's connection. A bound
-  page acts for its chat tab's session (`ViewContext.actsFor`, `chat`): the place in the chat, the tab-level settings
-  and chat edits are that tab's. The server knows the binding from the window's tabs (`sessionsOf`, given to the
-  stream's `attach`); a view following a chat follows it in the tabs acting for that chat tab too.
-- An area declares its page (`PAGE`, `PageSpec`) and whether it acts on a chat; a page that doesn't is never bound. A
-  page opened from a bound page is bound to the same chat tab. Opening sends `tabs.openPage` from the tab it was asked
+  picker's results, what the last read sent) stays in memory and goes with the tab's connection. A page acting on a
+  chat tab acts for its session (`ViewContext.actsFor`, `chat`): the place in the chat, the tab-level settings and chat
+  edits are that tab's. The server knows which from the window's tabs (`sessionsOf`, given to the stream's `attach`,
+  again whenever it changes); a view following a chat follows it in the tabs acting for that chat tab too.
+- An area declares its page (`PAGE`, `PageSpec`) and whether it acts on a chat. Opening sends `tabs.openPage` from the tab it was asked
   in, then the area's own action (what to show) in the page's session. A surface's tab is its `TabContext`'s; the old
   page's surfaces (its drawers, menus and dialogs) are the chat tab's, whose session they act for; what is no tab's (the
   top bar, the palette) opens from the tab the window shows as the input is handled.
@@ -64,8 +64,8 @@ once, each generating on its own.
 ### Closing and deleting
 
 - Closing a tab activates its right neighbor, else its left, ending at Home.
-- Closing a chat tab deletes its session unless the session is named; its places stay in Recent history. Closing a
-  chat tab closes the pages bound to it, and deletes their sessions.
+- Closing a chat tab deletes its session unless the session is named; its places stay in Recent history. The pages
+  stay open, and those that targeted it act on the chat tab the user was in last.
 - Closing a tab doesn't stop its generation: the reply belongs to the tree and is stored at its anchor.
 - Deleting a character's or group's tree closes every chat tab on it, in every window. A delete inside a tree moves
   sessions up to the parent (`SubtreeDelete`), so the tab stays.
@@ -82,7 +82,7 @@ once, each generating on its own.
   Each tab's own state is an entity keyed by its session.
 - A new window starts with Home and a fork of the last-used window's active chat tab. A duplicated browser tab forks
   every session in the list, so two windows never share a session; its page tabs get new sessions with their tab-level
-  statements, and keep their bindings.
+  statements, and keep their targets.
 - Windows not connected for 30 days are deleted with their unnamed sessions.
 
 ## Thin client
@@ -235,7 +235,7 @@ list. Only the active tab's body is visible. The breakpoint is the page's (CSS);
 ## Window background
 
 The window's background is what its active tab resolves (`backgrounds.shown`, read in each tab's session): Home's, a
-chat tab's, or for a bound page its chat tab's. A background is the `background.*` settings, held and resolved as
+chat tab's, or for a page acting on a chat tab that tab's. A background is the `background.*` settings, held and resolved as
 every other setting; the Backgrounds page draws the settings panels' level slider, its range the page tab's own view
 state, and writes a pick where the settings panels write in that range; a background the range's top level states can
 be taken back there. The images a chat keeps are listed beside the library's.
