@@ -17,6 +17,8 @@ const root = path.join(dataRoot, 'default-user');
 const directories = { root };
 const SESSION = '0190a1b2-0000-7000-8000-0000000000d1';
 const OTHER = '0190a1b2-0000-7000-8000-0000000000d2';
+// A Recent history page bound to the chat tab SESSION.
+const PAGE = '0190a1b2-0000-7000-8000-0000000000d3';
 const VIEW = 'recentHistory.list';
 
 const app = express();
@@ -33,13 +35,14 @@ let shown = null;
 /**
  * @param {string} type
  * @param {unknown} payload
- * @returns {Promise<any>} recent history as the window shows it once the action is answered
+ * @param {string} [session] the tab acting: the page, or its chat tab
+ * @returns {Promise<any>} recent history as the page shows it once the action is answered
  */
-async function act(type, payload) {
-    shown ??= await uiWindow(ui, app, { handle: 'default-user', directories }, SESSION);
-    const answer = await shown.act(type, payload);
+async function act(type, payload, session = PAGE) {
+    shown ??= await uiWindow(ui, app, { handle: 'default-user', directories }, SESSION, { [PAGE]: SESSION });
+    const answer = await shown.act(type, payload, session);
     assert.equal(answer.ok, true, answer.error);
-    return structuredClone(shown.view(VIEW));
+    return structuredClone(shown.view(VIEW, PAGE));
 }
 
 const card = (/** @type {string} */ name) => JSON.stringify({ name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, first_mes: '' } });
@@ -69,7 +72,7 @@ try {
     await send('u1', ['r5']);
     await send(null, ['a'], { user: 'default-user', session: OTHER }, amy);
 
-    await act('chat.open', { avatar: 'rex.png' });
+    await act('chat.open', { avatar: 'rex.png' }, SESSION);
     const entriesOf = (/** @type {any} */ view) => view.entries.map((/** @type {any} */ e) => [e.message.text, e.split, e.others]);
 
     const one = await act('recentHistory.open', { of: 'chat' });
@@ -90,7 +93,7 @@ try {
     ]);
 
     {
-        const rexNow = () => shown?.view(VIEW).entries.find((/** @type {any} */ e) => e.split === null && e.chat.owner.avatar === 'rex.png').message.text;
+        const rexNow = () => shown?.view(VIEW, PAGE).entries.find((/** @type {any} */ e) => e.split === null && e.chat.owner.avatar === 'rex.png').message.text;
         await go('r4');
         while (rexNow() !== 'r4') await shown?.pushed();
     }

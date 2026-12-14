@@ -65,8 +65,9 @@ export function windowCopy() {
  * @param {import('express').Express} app an app that serves `ui.router` at `/api/ui/action` for `user`
  * @param {{ handle: string, directories: { root: string } }} user
  * @param {string} home
+ * @param {Record<string, string>} [pages] the window's page tabs: by session, the session each acts for
  */
-export async function uiWindow(ui, app, user, home) {
+export async function uiWindow(ui, app, user, home, pages = {}) {
     const copy = windowCopy();
     /** @type {any[]} */
     const pushes = [];
@@ -84,17 +85,18 @@ export async function uiWindow(ui, app, user, home) {
         for (const done of waiting) done();
         waiting = [];
     });
-    const detach = connection.attach(home);
+    const detaches = [connection.attach(home), ...Object.entries(pages).map(([page, actsFor]) => connection.attach(page, actsFor))];
 
     /**
      * @param {string} type
      * @param {unknown} payload
+     * @param {string} [session] the tab acting
      * @returns {Promise<any>} the answer, once the window shows what the action did
      */
-    async function act(type, payload) {
+    async function act(type, payload, session = home) {
         const res = await fetch(`http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/ui/action`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': home },
+            headers: { 'Content-Type': 'application/json', 'X-ST-Session': session },
             body: JSON.stringify({ type, payload }),
         });
         const text = await res.text();
@@ -103,16 +105,16 @@ export async function uiWindow(ui, app, user, home) {
         return { ...answer, bytes: Buffer.byteLength(text) };
     }
 
-    await act('window.sync', { held: {}, sessions: { [home]: { views: [] } } });
+    const sessions = Object.fromEntries([home, ...Object.keys(pages)].map(session => [session, { views: [] }]));
+    await act('window.sync', { held: {}, sessions });
     return {
         act,
         pushes,
-        /** @param {string} key */
-        view: key => copy.entities.get(`${home} ${key}`)?.value,
+        view: (/** @type {string} */ key, session = home) => copy.entities.get(`${session} ${key}`)?.value,
         // Resolves at the next push.
         pushed: () => new Promise(done => waiting.push(/** @type {() => void} */ (done))),
         async close() {
-            detach();
+            for (const detach of detaches) detach();
             connection.close();
             server.closeAllConnections?.();
             await new Promise(done => server.close(done));
