@@ -58,10 +58,30 @@ and whether the mobile tab list is open are all server state, per session or per
 The client keeps a cache of the views it has open, kept current by pushes; that cache is the server's state, not the
 page's. Hidden tabs keep their views open, so switching tabs fetches nothing.
 
-A view carries what is shown, and after that only what changed: an answer or push is about the size of the text it
-adds. Selecting a message sends the change of place, not the line again; opening a chat sends the visible part of the
-line and the greeting shown with how many others there are, not the card. Today select resends the whole line (18 KB)
-and the open answer for a large character carries every alternate greeting (1.8 MB).
+### View model
+
+What a window is sent is what its open views need, minus what the window already holds.
+
+- A view is declared by a spec: which entities, which of their fields, and for a list, which range (the line around a
+  message, before or after it, with a limit). Its value is entity fields and lists of entity ids. Derived data (links,
+  macro values, token counts, avatar URLs) are fields of the entity they belong to, computed on the server.
+- The server keeps, per window, the hash of each (entity, field) value it sent. A push sends the fields whose hash
+  differs, and list changes as keyed edits (ids kept, inserted, removed). A hash changes exactly when the content
+  does, whatever the store does to its records, so nothing else needs a version. The client keeps one store of entity
+  fields per window, shared by its tabs.
+- A view's read records the entities it read. A commit re-reads the views whose read set it touched and no others;
+  areas don't wire their own push triggers.
+- On connect the client reports the hashes it holds (none after a reload), and the subtraction sends what's missing.
+- The page asks for a range anchored at a message as the user scrolls; the scroll position itself stays in the page.
+- No chat view reads a card: it reads the name, the avatar, the shown greeting and how many others there are. The
+  editor page reads the fields it edits.
+
+So selecting a message sends the new place and the messages newly in range; opening a chat sends the visible part of
+the line. Today select resends the whole line (18 KB) and the open answer for a large character carries the card about
+2.7 times over, every alternate greeting included (1.6 MB).
+
+The engine reads a range of the line from a message without walking the whole path; today `path` always returns it
+whole.
 
 A page holds only what can't be on the server:
 
@@ -99,7 +119,7 @@ through the same sink, so none aborts on disconnect.
 
 `packages/areas/chat`, all state per session unless noted:
 
-- Views: `chat.place`, `chat.line` (the whole line, tail first), `chat.openings`, `chat.state` (author's note, CFG,
+- Views: `chat.place`, `chat.line` (message ids in the requested range of the line), `chat.openings`, `chat.state` (author's note, CFG,
   chat lore, persona per chat), `chat.box` (draft, per tree), `chat.reply`, `chat.ui` (editing, selection, overlays,
   expansion, panels).
 - Actions: navigation (`chat.goTo`, `chat.step`), generation (`chat.send`, `chat.generate`, `chat.stop`,
@@ -128,7 +148,9 @@ old page (stage 4, gone in 6) and old code's requests following the active tab (
    screen, temporary chats, the assistant fallback and close-chat.
 2. Recent history, Backgrounds, Usage stats, Help, Name styles and Worldbuilding become page tabs. Mobile tab list.
    The window background follows the active tab.
-3. Per-chat settings and per-session UI state become `chat.state` and `chat.ui`. Persona per chat is resolved on the
+3. The view model in `packages/server-ui` and `packages/page` (specs, per-window hashes, keyed list edits, read
+   sets), with the existing views moved onto it, and range reads of the line in the engine. Then per-chat settings
+   and per-session UI state become `chat.state` and `chat.ui`. Persona per chat is resolved on the
    server.
 4. Generation as a server job pushed to `chat.reply`, with its orchestration; Kobold classic and NovelAI join the
    common path.
