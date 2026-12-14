@@ -108,16 +108,16 @@ function routeOf(path, levels, groupOf, selected) {
         if (at.level === 'preset') {
             if (unit.kind === 'selection') return { to: 'user' };
             if (unit.kind === 'field' && group !== null && selected[group] !== undefined) return { to: 'preset', group, field: unit.field };
-            refused ??= unit.kind === 'field' && group !== null ? `No ${group} preset is selected to hold ${path}.` : `No preset holds ${path}.`;
+            refused ??= unit.kind === 'field' && group !== null ? 'No preset is selected to hold this setting.' : 'No preset holds this setting.';
         } else if (at.level === 'default') {
             refused ??= 'Defaults can’t be changed.';
         } else if (unit.kind === 'field' || unit.kind === 'selection') {
             return { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit, group };
         } else {
-            refused ??= `${path} is kept only at the user level.`;
+            refused ??= 'Only the User level holds this setting.';
         }
     }
-    return { to: 'none', why: refused ?? `No level of the range is there to hold ${path}.` };
+    return { to: 'none', why: refused ?? 'No level of the range holds this setting.' };
 }
 
 /**

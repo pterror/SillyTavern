@@ -2,14 +2,72 @@
     display: contents;
 }
 
-[data-settings-level="device"],
-[data-settings-level="world"],
-[data-settings-level="group"],
-[data-settings-level="character"],
-[data-settings-level="bookmarks"],
-[data-settings-level="chat"],
-[data-settings-level="tab"] {
-    box-shadow: inset 3px 0 0 var(--SmartThemeQuoteColor);
+/* The settings levels' colors (docs/design/settings.md, The level slider): Okabe–Ito. The design names preset, user,
+   character and chat's; group shares the character's position and color; device, world, bookmarks and tab are
+   provisional. The default has none. */
+:root {
+    --settings-level-preset: #009e73;
+    --settings-level-user: #0072b2;
+    --settings-level-device: #56b4e9;
+    --settings-level-world: #f0e442;
+    --settings-level-character: #e69f00;
+    --settings-level-bookmarks: #999999;
+    --settings-level-chat: #cc79a7;
+    --settings-level-tab: #d55e00;
+}
+
+:is([data-level], [data-settings-level]) {
+    --settings-level-color: transparent;
+}
+
+:is([data-level="preset"], [data-settings-level="preset"]) {
+    --settings-level-color: var(--settings-level-preset);
+}
+
+:is([data-level="user"], [data-settings-level="user"]) {
+    --settings-level-color: var(--settings-level-user);
+}
+
+:is([data-level="device"], [data-settings-level="device"]) {
+    --settings-level-color: var(--settings-level-device);
+}
+
+:is([data-level="world"], [data-settings-level="world"]) {
+    --settings-level-color: var(--settings-level-world);
+}
+
+:is([data-level="group"], [data-settings-level="group"], [data-level="character"], [data-settings-level="character"]) {
+    --settings-level-color: var(--settings-level-character);
+}
+
+:is([data-level="bookmarks"], [data-settings-level="bookmarks"]) {
+    --settings-level-color: var(--settings-level-bookmarks);
+}
+
+:is([data-level="chat"], [data-settings-level="chat"]) {
+    --settings-level-color: var(--settings-level-chat);
+}
+
+:is([data-level="tab"], [data-settings-level="tab"]) {
+    --settings-level-color: var(--settings-level-tab);
+}
+
+[data-settings-level]:not([data-settings-level="unset"]) {
+    box-shadow: inset 3px 0 0 var(--settings-level-color);
+}
+
+.settings_level_name::before {
+    content: '';
+    display: inline-block;
+    width: 0.6em;
+    height: 0.6em;
+    margin-right: 0.3em;
+    border-radius: 50%;
+    background-color: var(--settings-level-color);
+}
+
+.settings_level_name[data-level="default"]::before {
+    display: none;
 }
 
 [data-settings-level="unset"] {

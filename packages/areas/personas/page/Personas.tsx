@@ -7,6 +7,7 @@ import { classes } from '@st/page/classes';
 import { useTab, useUi } from '@st/page/context';
 import type { Tab } from '@st/page/context';
 import { ask } from '@st/page/dialog';
+import { LevelName } from '@st/page/level';
 import { Name } from '@st/page/name';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
@@ -37,16 +38,6 @@ const ROLE_LABELS: [number, string][] = [
     [ROLES.user, 'User'],
     [ROLES.assistant, 'Assistant'],
 ];
-const LEVEL_LABELS: Record<string, string> = {
-    user: 'User',
-    device: 'This device',
-    world: 'World',
-    group: 'Group',
-    character: 'Character',
-    bookmarks: 'Bookmarks',
-    chat: 'Chat',
-    tab: 'This tab',
-};
 
 function download({ fileName, json }: Backup) {
     const link = document.createElement('a');
@@ -448,7 +439,7 @@ export function Personas(props: {
                         >
                             {(level) => (
                                 <span>
-                                    {t('Stated at')} {t(LEVEL_LABELS[level()] ?? level())}
+                                    {t('Stated at')} <LevelName level={level()} />
                                 </span>
                             )}
                         </Show>

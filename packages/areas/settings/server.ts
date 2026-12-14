@@ -224,7 +224,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         actions: {
             'settings.set': async (context, { path, value }) => {
                 const field = fieldAt(path);
-                if (!field) return { rejected: `Unknown setting: ${path}` };
+                if (!field) return { rejected: 'There is no such setting.' };
                 const owner = await ownerOf(context);
                 const range = await tabRange(context);
                 const settingsView = await ports.view(context, owner, range);
@@ -246,14 +246,14 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 return written(await ports.write(context, owner, range, entries));
             },
             'settings.unset': async (context, { path }) => {
-                if (!fieldAt(path)) return { rejected: `Unknown setting: ${path}` };
+                if (!fieldAt(path)) return { rejected: 'There is no such setting.' };
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be removed.' };
                 return written(await ports.write(context, await ownerOf(context), range, [[path, undefined]]));
             },
             'settings.reset': async (context, { path }) => {
                 const field = fieldAt(path);
-                if (!field) return { rejected: `Unknown setting: ${path}` };
+                if (!field) return { rejected: 'There is no such setting.' };
                 const owner = await ownerOf(context);
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Already at the default.' };
