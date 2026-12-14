@@ -68,6 +68,17 @@ export function openReading() {
 }
 
 /**
+ * Runs `fn` outside every reading, as work no caller's reading is waiting on: the readings it opens are no one's
+ * within, and its writes move none.
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function outsideReadings(fn) {
+    return current.exit(fn);
+}
+
+/**
  * Has each snapshot this module takes of `store` remember what `now()` was when it was taken.
  * @param {object} store
  * @param {unknown} key

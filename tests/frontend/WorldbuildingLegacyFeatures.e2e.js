@@ -46,7 +46,8 @@ test.describe('legacy lorebook features', () => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: `Remove from ${who}` }).click();
         await page.locator('dialog[open] .popup-button-ok').click();
-        await expect(pane(page).locator('h1.wb-landing-name')).not.toHaveText('Keeper book');
+        // The tab edited it, so it closes.
+        await expect(pane(page)).toHaveCount(0);
         await expect.poll(() => page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
             const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });

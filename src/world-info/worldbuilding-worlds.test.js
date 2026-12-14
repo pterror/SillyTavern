@@ -108,8 +108,8 @@ test('opens the requested, last opened or first world', async () => {
     const kiln = bookOf(await ports.createWorld(who, 'Kiln'));
     const listed = await ports.readWorlds(uiUser);
     assert.deepEqual(listed.slice(-2).map(w => w.id), [kiln, lantern.id]);
-    assert.deepEqual(await ports.deleteWorld(who, kiln), { next: lantern.id }, 'the next world is the one the list orders after');
-    assert.deepEqual(await ports.deleteWorld(who, lantern.id), { next: listed[listed.length - 3].id }, 'the last world\'s next is the one before it');
+    assert.equal(await ports.deleteWorld(who, kiln), 'ok');
+    assert.equal(await ports.deleteWorld(who, lantern.id), 'ok');
     assert.equal(await ports.readWorld(uiUser, lantern.id), null);
     assert.equal(await ports.openWorld(who, null), first.id);
     assert.equal(await ports.deleteWorld(who, lantern.id), 'missing');
@@ -134,7 +134,7 @@ test('stores the global selection by id', async () => {
     assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [three.name], 'a batch naming a missing world writes nothing');
     assert.equal(await ports.setGlobal(who, [{ book: three.id, isGlobal: false }, { book: two.id, isGlobal: true }]), 'ok');
     changes.length = 0;
-    assert.deepEqual(await ports.deleteWorld(who, two.id), { next: three.id });
+    assert.equal(await ports.deleteWorld(who, two.id), 'ok');
     assert.ok(changes[0].some(c => c.owner === owner && c.slot === CHOICE.selected), 'the delete names the user as a chooser');
     assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected) ?? [], []);
     assert.equal(await ports.setGlobal(who, [{ book: two.id, isGlobal: true }]), 'missing');

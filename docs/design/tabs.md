@@ -58,6 +58,10 @@ once, each generating on its own.
 - Closing a tab doesn't stop its generation: the reply belongs to the tree and is stored at its anchor.
 - Deleting a character's or group's tree closes every chat tab on it, in every window. A delete inside a tree moves
   sessions up to the parent (`SubtreeDelete`), so the tab stays.
+- Deleting what a page edits (its `subject`: Look's thing, Worlds' open world) closes its tab, in every window, shown
+  or not, with its session and state. A subject is read through the store, and says `gone` once its thing is deleted;
+  the tabs area reads every page tab's subject again when a store change meets what that read (`storeChanged`, as for
+  views), so no delete path names the tabs it closes.
 
 ### Persistence
 

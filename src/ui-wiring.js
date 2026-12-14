@@ -65,7 +65,7 @@ import { readTokenizerState } from './connection-state-header.js';
 import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js';
 import { textMatches } from './text-matches.js';
 import { getEngine } from '../engine/load.js';
-import { openReading } from '../engine/reads.js';
+import { openReading, outsideReadings } from '../engine/reads.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 import { scopeMacroValues } from './message-macros.js';
@@ -615,7 +615,10 @@ const optionalId = (/** @type {string | null} */ id) => (id === null ? null : Bi
 onUserStoreOpened(({ lib, events, root, handle }) => {
     /** @type {import('@st/server-ui').User} */
     const user = /** @type {any} */ ({ handle, directories: { root } });
-    lib.store.watch((/** @type {unknown} */ changes) => ui.storeChanged(user, changes));
+    lib.store.watch((/** @type {unknown} */ changes) => {
+        ui.storeChanged(user, changes);
+        outsideReadings(() => tabs.storeChanged(user, changes)).catch(error => console.error('[tabs] Pages whose subject is deleted were not closed:', error));
+    });
     // A job step leaves the loops it found in memory.
     events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });

@@ -470,3 +470,13 @@ test('stores tag and group styles by entity id', async () => {
     assert.deepEqual(await own(things.tag), { rest: [{ property: 'background-color', value: 'red' }, { property: 'color', value: 'navy' }] });
     assert.deepEqual((await lib.tags.byIds(['rogue'])).tags, [{ id: 'rogue', name: 'Rogue III', thing: things.tag }]);
 });
+
+test('a deleted world is no thing, so a Look open on it edits what is gone', async () => {
+    const book = await importWorld({ entries: {} }, 'Ashfall Gone');
+    const session = 'look-gone';
+    await nameStyles.area.actions['nameStyles.open']({ ...context, session, upload: null }, { thing: book });
+    assert.deepEqual(await nameStyles.area.subject?.(uiUser, session), { name: 'Ashfall Gone' });
+    assert.equal(await worlds.deleteWorld(who, book), 'ok');
+    assert.deepEqual(await nameStylesPorts({ libOf: async () => lib }).readThings(uiUser, [book]), [null]);
+    assert.equal(await nameStyles.area.subject?.(uiUser, session), 'gone');
+});

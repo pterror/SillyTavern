@@ -219,7 +219,7 @@ test('deletes the character book from the card in one commit', async () => {
         return commit(records);
     };
     try {
-        assert.deepEqual(await ports.deleteWorld(who, id), { next: plain });
+        assert.equal(await ports.deleteWorld(who, id), 'ok');
     } finally {
         lib.store.commit = commit;
     }

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, test } from 'vite-plus/test';
 import { HOME, VIEW } from './protocol.ts';
 import type { ListView } from './protocol.ts';
@@ -8,8 +9,13 @@ import type { ChatOwner } from '@st/protocol';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-// Sessions, each in a tree or none, the tab statements each makes, what each page edits, the areas' states for each,
-// and the windows kept.
+// The keys each reading read: a window's `window:<home>`, the windows' `windows`, a thing's `thing:<name>`. A change
+// is the keys it wrote.
+const readingNow = new AsyncLocalStorage<Set<string>>();
+const read = (key: string) => readingNow.getStore()?.add(key);
+
+// Sessions, each in a tree or none, the tab statements each makes, what each page edits and the things deleted, the
+// areas' states for each, and the windows kept.
 function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
@@ -17,15 +23,24 @@ function stand() {
     const statements = new Map<string, string>();
     const tabStates = new Map<string, string>();
     const editing = new Map<string, string>();
+    const gone = new Set<string>();
+    const windowReads: string[] = [];
     const named = new Set<string>();
     const deleted: string[] = [];
     const forked: string[] = [];
     const owners: Record<string, ChatOwner> = { t1: { avatar: 'ivy.png' }, t2: { group: 'g' } };
     let last: string | null = null;
     const ports: Ports = {
-        readWindow: async (_user, home) => structuredClone(windows.get(home) ?? null),
+        readWindow: async (_user, home) => {
+            read(`window:${home}`);
+            windowReads.push(home);
+            return structuredClone(windows.get(home) ?? null);
+        },
         writeWindow: async (_user, home, window) => void windows.set(home, structuredClone(window)),
-        windows: async () => [...windows.keys()],
+        windows: async () => {
+            read('windows');
+            return [...windows.keys()];
+        },
         lastUsed: async () => last,
         used: async (_user, home) => void (last = home),
         newSession: () => `s${++made}`,
@@ -60,10 +75,26 @@ function stand() {
             const owner = owners[tree];
             return owner ? { owner, name: `name of ${tree}` } : null;
         },
-        reading: () => ({ run: (fn) => fn(), end: () => {}, visited: () => ({ meets: () => true }) }),
+        reading: () => {
+            const keys = new Set<string>();
+            return {
+                run: (fn) => readingNow.run(keys, fn),
+                end: () => {},
+                visited: () => ({ meets: (changes) => (changes as string[]).some((key) => keys.has(key)) }),
+            };
+        },
     };
     const tabs = tabsArea(ports, [
-        { id: 'backgrounds', actsOnChat: true, subject: async (_user, session) => editing.get(session) ?? null },
+        {
+            id: 'backgrounds',
+            actsOnChat: true,
+            subject: async (_user, session) => {
+                const thing = editing.get(session);
+                if (thing === undefined) return null;
+                read(`thing:${thing}`);
+                return gone.has(thing) ? 'gone' : { name: thing };
+            },
+        },
         { id: 'help', actsOnChat: false },
     ]);
     const context = (session: string): ActionContext => ({
@@ -77,7 +108,21 @@ function stand() {
     const act = (home: string, type: string, payload: unknown): Promise<ActionResult> =>
         tabs.area.actions[type]!(context(home), payload);
     const list = async (home: string) => (await tabs.area.views[VIEW]!(context(home))) as ListView;
-    return { tabs, act, list, windows, trees, statements, tabStates, editing, named, deleted, forked };
+    return {
+        tabs,
+        act,
+        list,
+        windows,
+        trees,
+        statements,
+        tabStates,
+        editing,
+        gone,
+        windowReads,
+        named,
+        deleted,
+        forked,
+    };
 }
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -349,4 +394,65 @@ test("a page's tab names what its area says the page edits in the tab's session"
     const shown = await list(home);
     expect(shown.tabs.find((tab) => tab.id === page.id)).toMatchObject({ subject: 'Dusk', title: chat.title });
     expect(shown.tabs.filter((tab) => tab.subject !== null).map((tab) => tab.id)).toEqual([page.id]);
+    editing.set(page.session, '');
+    expect((await list(home)).tabs.find((tab) => tab.id === page.id)?.subject).toBeNull();
+});
+
+test('a page whose subject is deleted closes in every window, shown or not, with its session', async () => {
+    const { tabs, act, list, editing, gone, windowReads, deleted } = stand();
+    const one = await tabs.startWindow(user, { home: null, from: null });
+    await act(one.home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    const chat = (await list(one.home)).tabs[1]!;
+    await act(one.home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
+    await act(one.home, 'tabs.openPage', { page: 'help', from: HOME });
+    const two = await tabs.startWindow(user, { home: null, from: one.home });
+    await act(two.home, 'tabs.activate', { id: HOME });
+    const page = (await list(one.home)).tabs.find((tab) => tab.page === 'backgrounds')!;
+    const copied = (await list(two.home)).tabs.find((tab) => tab.page === 'backgrounds')!;
+    editing.set(page.session, 'Dusk');
+    editing.set(copied.session, 'Dusk');
+    const three = await tabs.startWindow(user, { home: null, from: null });
+    await act(three.home, 'tabs.openPage', { page: 'backgrounds', from: HOME });
+    const other = (await list(three.home)).tabs.find((tab) => tab.page === 'backgrounds')!;
+    editing.set(other.session, 'Dawn');
+
+    windowReads.length = 0;
+    await tabs.storeChanged(user, ['anything']);
+    expect(windowReads.sort()).toEqual([one.home, three.home, two.home].sort());
+    windowReads.length = 0;
+    await tabs.storeChanged(user, ['thing:Noon']);
+    expect(windowReads).toEqual([]);
+
+    gone.add('Dusk');
+    deleted.length = 0;
+    await tabs.storeChanged(user, ['thing:Dusk']);
+    expect((await list(one.home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', null]);
+    expect((await list(two.home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', null]);
+    expect((await list(two.home)).active).toBe(HOME);
+    expect((await list(three.home)).tabs.map((tab) => tab.page)).toEqual([null, 'backgrounds', null]);
+    expect(deleted.sort()).toEqual([page.session, copied.session].sort());
+});
+
+test('a page whose subject is deleted closes too in a window made after the last check', async () => {
+    const { tabs, act, list, editing, gone } = stand();
+    await tabs.startWindow(user, { home: null, from: null });
+    await tabs.storeChanged(user, ['anything']);
+    const later = await tabs.startWindow(user, { home: null, from: null });
+    await act(later.home, 'tabs.openPage', { page: 'backgrounds', from: HOME });
+    editing.set((await list(later.home)).tabs[1]!.session, 'Dusk');
+    gone.add('Dusk');
+    await tabs.storeChanged(user, ['windows', 'thing:Dusk']);
+    expect((await list(later.home)).tabs.map((tab) => tab.id)).toEqual([HOME]);
+});
+
+test("a user's closed account leaves nothing its checks read", async () => {
+    const { tabs, windowReads } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await tabs.storeChanged(user, ['anything']);
+    windowReads.length = 0;
+    await tabs.storeChanged(user, ['thing:Noon']);
+    expect(windowReads).toEqual([]);
+    tabs.closeUser(user);
+    await tabs.storeChanged(user, ['thing:Noon']);
+    expect(windowReads).toEqual([home]);
 });

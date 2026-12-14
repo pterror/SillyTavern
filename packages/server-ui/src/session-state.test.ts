@@ -36,7 +36,10 @@ function serve(store: SessionStore) {
             },
         },
         state: note,
-        subject: async (user, session) => (await note.stored(user, session))?.text ?? null,
+        subject: async (user, session) => {
+            const stored = await note.stored(user, session);
+            return stored === null ? null : { name: stored.text };
+        },
     });
     const ui = createUi([area], { userOf: () => alice, chatOf: async () => null, sessionStore: store });
     const app = express();
@@ -102,7 +105,7 @@ test("an area's subject reads the state as stored, from any session", async () =
     const { send, area } = serve(store);
     const session = newSession();
     await send(session, 'note.write', { text: 'Rogue' });
-    expect(await area.subject!(alice, session)).toBe('Rogue');
+    expect(await area.subject!(alice, session)).toEqual({ name: 'Rogue' });
     expect(await area.subject!(alice, newSession())).toBeNull();
 });
 

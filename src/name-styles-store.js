@@ -351,6 +351,10 @@ export function nameStylesPorts({ libOf }) {
             const lib = await libOf(user);
             const ids = things.map(t => (t.startsWith(BOOKMARK_THING) ? null : BigInt(t)));
             const entities = await lib.entities(ids, { fields: [NAME_STYLE_FIELD], lists: [] });
+            // A deleted world's entity stays, undefined, for what still names it.
+            const books = entities.flatMap(e => (e?.type === TYPE.book ? [e.id] : []));
+            const resolved = books.length > 0 ? await lib.store.worldQuery('resolved', { ids: books }) : [];
+            const worlds = new Set(books.filter((book, i) => resolved[i]?.id === book && resolved[i].defined));
             const bookmarks = things.flatMap(t => (t.startsWith(BOOKMARK_THING) ? [t.slice(BOOKMARK_THING.length)] : []));
             /** @type {Map<string, unknown>} */
             const bookmarkNameStyles = new Map();
@@ -368,7 +372,7 @@ export function nameStylesPorts({ libOf }) {
                 }
                 const e = entities[i];
                 const kind = e ? KINDS.get(e.type) : undefined;
-                if (!e || kind === undefined) return null;
+                if (!e || kind === undefined || (e.type === TYPE.book && !worlds.has(e.id))) return null;
                 const world = e.type === TYPE.entry ? e.key.slice(0, e.key.indexOf(':')) : e.type === TYPE.book ? thing : null;
                 return { kind: /** @type {import('@st/name-styles/protocol').ThingKind} */ (kind), world, nameStyle: jsonOf(e, NAME_STYLE_FIELD) };
             });

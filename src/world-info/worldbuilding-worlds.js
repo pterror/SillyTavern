@@ -367,22 +367,16 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
         },
         async deleteWorld({ user }, book) {
             const lib = await libOf(user);
-            const worlds = await worldsOf(lib);
             const [entity] = await lib.entities([BigInt(book)]);
             const owner = entity ? characterOfBook(entity) : null;
-            if (owner !== null) {
-                const removed = await lib.removeCharacterBook(owner);
-                return removed === 'ok' ? { next: worlds[0] === undefined ? null : String(worlds[0].id) } : 'missing';
-            }
+            if (owner !== null) return (await lib.removeCharacterBook(owner)) === 'ok' ? 'ok' : 'missing';
             const key = await worldKey(lib, BigInt(book));
             if (key === null) return 'missing';
-            const at = worlds.findIndex(w => w.key === key);
-            const next = worlds[at + 1] ?? worlds[at - 1] ?? null;
             const { deleted } = await booksChanged(user, async () => {
                 const gone = await lib.books.delete(key);
                 return { deleted: gone !== null, choosers: gone?.choosers ?? [] };
             });
-            return deleted ? { next: next === null ? null : String(next.id) } : 'missing';
+            return deleted ? 'ok' : 'missing';
         },
         async importWorld(who, file) {
             const imported = worldFromFile(await fs.promises.readFile(file.path));

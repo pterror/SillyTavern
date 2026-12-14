@@ -303,8 +303,7 @@ export type Ports = {
     createWorld(who: Who, name: string): Promise<NewWorld>;
     renameWorld(who: Who, book: string, name: string): Promise<'ok' | 'missing' | { rejected: string }>;
     duplicateWorld(who: Who, book: string): Promise<NewWorld | 'missing'>;
-    // `next`: the world the worlds list orders after it, else before it; null when it was the only one.
-    deleteWorld(who: Who, book: string): Promise<{ next: string | null } | 'missing' | { rejected: string }>;
+    deleteWorld(who: Who, book: string): Promise<'ok' | 'missing' | { rejected: string }>;
     importWorld(who: Who, file: Upload): Promise<NewWorld>;
     exportWorld(user: User, book: string): Promise<ExportedWorld | null | { rejected: string }>;
     // All of `changes` in one write, or none of them.
@@ -1443,16 +1442,16 @@ export function worldbuildingArea(ports: Ports) {
         const sessions = new Set([...tabStates.held().map(([session]) => session), ...transients.keys()]);
         for (const session of sessions) {
             const state = stateOf(session);
-            const openBook = state.world?.overview.book;
+            // Its tab closes: what it edits is gone (`subject`).
+            if (state.world?.overview.book === book) continue;
             const cardShows = state.card?.entries.some((at) => at.book === book) === true;
-            if (![openBook, state.kindsOfBook, state.finding?.book].includes(book) && !cardShows) continue;
+            const selected = state.selection?.book === book;
+            if (![state.kindsOfBook, state.finding?.book].includes(book) && !cardShows && !selected) continue;
             remember(session, {
                 card: cardShows ? null : state.card,
-                world: openBook === book ? null : state.world,
                 kindsOfBook: state.kindsOfBook === book ? null : state.kindsOfBook,
-                filter: openBook === book ? null : state.filter,
                 finding: state.finding?.book === book ? null : state.finding,
-                selection: state.selection?.book === book ? null : state.selection,
+                selection: selected ? null : state.selection,
             });
         }
     };
@@ -1609,7 +1608,9 @@ export function worldbuildingArea(ports: Ports) {
         state: tabStates,
         subject: async (user, session) => {
             const book = (await tabStates.stored(user, session))?.world?.overview.book;
-            return book === undefined ? null : ports.worldName(user, book);
+            if (book === undefined) return null;
+            const name = await ports.worldName(user, book);
+            return name === null ? 'gone' : { name };
         },
         sessionClosed: (session) => {
             transients.delete(session);
@@ -1906,26 +1907,10 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.duplicateWorld': async (context, { book, overview }) =>
                 showNewWorld(context, await ports.duplicateWorld(who(context), book), overview),
             'worldbuilding.deleteWorld': async (context, { book }) => {
-                const openOverview = overviewOf(context.session);
                 const done = await ports.deleteWorld(who(context), book);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
-                if ('rejected' in done) return { rejected: done.rejected };
+                if (done !== 'ok') return { rejected: done.rejected };
                 dropWorldState(book);
-                if (openOverview?.book === book) {
-                    const opened = await showWorld(context, done.next, {
-                        layout: openOverview.layout,
-                        ahead: openOverview.endRank,
-                        around: null,
-                    });
-                    const changed = [RESULTS_VIEW, FOUND_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, WORLDS_VIEW];
-                    return {
-                        changed: [...new Set([...changed, ...opened.changed])].filter(
-                            (view) => !opened.opensViews.includes(view),
-                        ),
-                        opensViews: opened.opensViews,
-                        own: [...new Set([...opened.own, WORLDS_VIEW])],
-                    };
-                }
                 return {
                     changed: [
                         OVERVIEW_VIEW,

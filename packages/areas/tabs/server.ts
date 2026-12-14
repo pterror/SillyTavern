@@ -219,6 +219,54 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         return from.kind === 'page' ? from.bound : null;
     };
 
+    const subjectOf = (user: User, tab: StoredTab) => {
+        const subject = tab.kind === 'page' ? pageSpecs.get(tab.page)?.subject : undefined;
+        return subject ? subject(user, tab.session) : Promise.resolve(null);
+    };
+
+    // Closes the window's page tabs whose subject is gone; what it read of the store decides when to check again.
+    const closeGone = (user: User, home: string) =>
+        serialized(user, home, async () => {
+            const { value, visited } = await within(async () => {
+                const window = await ports.readWindow(user, home);
+                const gone: string[] = [];
+                for (const tab of window?.tabs ?? []) if ((await subjectOf(user, tab)) === 'gone') gone.push(tab.id);
+                return { window, gone };
+            });
+            const { window, gone } = value;
+            if (window && gone.length > 0) {
+                for (const id of gone) if (window.tabs.some((tab) => tab.id === id)) await close(user, window, id);
+                await write(user, home, window);
+            }
+            return visited;
+        });
+
+    // By user: what the last listing of the windows read, what each window's last check read (null: not checked since
+    // it was listed or since a check failed), and the changes not checked against them yet.
+    type Checks = {
+        list: Visited | null;
+        windows: Map<string, Visited | null>;
+        changes: unknown[];
+        running: Promise<void> | null;
+    };
+    const checks = new Map<string, Checks>();
+
+    const check = async (user: User, checking: Checks, changes: unknown[]) => {
+        const met = (visited: Visited | null) => visited === null || changes.some((change) => visited.meets(change));
+        if (met(checking.list)) {
+            checking.list = null;
+            const { value: homes, visited } = await within(() => ports.windows(user));
+            for (const home of [...checking.windows.keys()]) if (!homes.includes(home)) checking.windows.delete(home);
+            for (const home of homes) if (!checking.windows.has(home)) checking.windows.set(home, null);
+            checking.list = visited;
+        }
+        for (const [home, visited] of [...checking.windows]) {
+            if (!met(visited)) continue;
+            checking.windows.set(home, null);
+            checking.windows.set(home, await closeGone(user, home));
+        }
+    };
+
     const readList = async ({ user, session }: { user: User; session: string }): Promise<ListView> => {
         const window = (await ports.readWindow(user, session)) ?? {
             tabs: [homeTab(session)],
@@ -230,8 +278,8 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         for (const tab of window.tabs) {
             const tree = tab.kind === 'chat' ? await ports.treeOf(user, tab.session) : null;
             titles.set(tab.id, tree === null ? null : await ports.chatOf(user, tree));
-            const subject = tab.kind === 'page' ? pageSpecs.get(tab.page)?.subject : undefined;
-            subjects.set(tab.id, subject ? await subject(user, tab.session) : null);
+            const subject = await subjectOf(user, tab);
+            subjects.set(tab.id, subject === null || subject === 'gone' || subject.name === '' ? null : subject.name);
         }
         const tabs: Tab[] = window.tabs.map((tab) => {
             const page = tab.kind === 'page' ? { page: tab.page, bound: tab.bound } : { page: null, bound: null };
@@ -354,6 +402,27 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                 listeners.delete(listener);
                 if (listeners.size === 0) watchers.delete(key);
             };
+        },
+        // Closes, in every window of the user's, the page tabs whose subject the store's change deleted: those whose
+        // check read what `changes` (as `storeChanged` gives it) changed are checked again. Resolves once no change is
+        // left unchecked.
+        storeChanged(user: User, changes: unknown): Promise<void> {
+            const key = user.directories.root;
+            const checking: Checks = checks.get(key) ?? { list: null, windows: new Map(), changes: [], running: null };
+            checks.set(key, checking);
+            checking.changes.push(changes);
+            checking.running ??= (async () => {
+                try {
+                    while (checking.changes.length > 0) await check(user, checking, checking.changes.splice(0));
+                } finally {
+                    checking.running = null;
+                }
+            })();
+            return checking.running;
+        },
+        // Forgets what the user's checks read, as for a user whose account is closed: what the store they read is gone.
+        closeUser(user: User): void {
+            checks.delete(user.directories.root);
         },
         // Closes every chat tab in the tree, in every window of the user's: its tree, or its character or group, is
         // deleted.

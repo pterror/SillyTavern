@@ -625,12 +625,7 @@ function world(
             const found = worlds.get(book);
             return found ? made(`${found.name} (1)`) : 'missing';
         },
-        deleteWorld: async (_w, book) => {
-            const listed = await ports.readWorlds(user);
-            const at = listed.findIndex((listedWorld) => listedWorld.id === book);
-            if (!worlds.delete(book)) return 'missing';
-            return { next: (listed[at + 1] ?? listed[at - 1])?.id ?? null };
-        },
+        deleteWorld: async (_w, book) => (worlds.delete(book) ? 'ok' : 'missing'),
         importWorld: async (_w, file) => {
             portCalls.imported.push(file);
             return file.name.endsWith('.txt') ? { rejected: "This file isn't a world." } : made(file.name.slice(0, -5));
@@ -943,6 +938,7 @@ function world(
         act,
         other,
         otherView,
+        subject: (session: string) => area.subject!(user, session),
         portCalls,
         reads,
         views: Object.keys(area.views),
@@ -1327,69 +1323,12 @@ test('duplicates or imports a world and opens it', async () => {
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '11' });
 });
 
-test('opens the neighbouring world after deleting the visible one', async () => {
-    const w = world(3, { worlds: ['1', '2', '3'] });
-    await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
-    await w.other('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
-    expect(await w.act('worldbuilding.deleteWorld', { book: '2' })).toEqual({
-        changed: [FOUND_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, WORLDS_VIEW],
-        opensViews: WORLD_VIEWS,
-        own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW, WORLDS_VIEW],
-    });
-    expect(w.portCalls.opened.at(-1)).toBe('3');
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '3' });
-    await w.view<OverviewView>(OVERVIEW_VIEW);
-    expect(w.portCalls.overview.at(-1)).toMatchObject({
-        book: '3',
-        groupBy: null,
-        firstRank: 0,
-        endRank: PAGE,
-    });
-    expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
-    expect(await w.otherView<WorldView>(WORLD_VIEW)).toEqual({ id: null });
-
-    await w.act('worldbuilding.deleteWorld', { book: '3' });
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '1' });
-    expect(await w.act('worldbuilding.deleteWorld', { book: '1' })).toEqual({
-        changed: [
-            RESULTS_VIEW,
-            FOUND_VIEW,
-            ENTRY_VIEW,
-            BACKLINKS_VIEW,
-            OVERVIEW_VIEW,
-            VIEWS_VIEW,
-            RELATION_KINDS_VIEW,
-            LAST_CHANGE_VIEW,
-            LOOPS_LEFT_BY_JOBS_VIEW,
-            SELECTION_VIEW,
-            BULK_JOBS_VIEW,
-        ],
-        opensViews: [WORLD_VIEW, WORLDS_VIEW],
-        own: [
-            OVERVIEW_VIEW,
-            VIEWS_VIEW,
-            RESULTS_VIEW,
-            RELATION_KINDS_VIEW,
-            LAST_CHANGE_VIEW,
-            LOOPS_LEFT_BY_JOBS_VIEW,
-            ENTRY_VIEW,
-            BACKLINKS_VIEW,
-            SELECTION_VIEW,
-            BULK_JOBS_VIEW,
-            WORLD_VIEW,
-            WORLDS_VIEW,
-        ],
-    });
-    expect(await w.view<WorldView>(WORLD_VIEW)).toEqual({ id: null });
-    expect(await listedNames(w)).toEqual([]);
-});
-
-test('leaves another tab with no world when its world is deleted', async () => {
+test('deleting a world leaves the tabs on it with their subject gone, and others with what they show', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
     await w.other('worldbuilding.navigate', overviewNavigation(open));
-    expect(await w.act('worldbuilding.deleteWorld', { book: '1' })).toEqual({
+    expect(await w.subject('s')).toEqual({ name: 'World 2' });
+    expect(await w.act('worldbuilding.deleteWorld', { book: '2' })).toEqual({
         changed: [
             OVERVIEW_VIEW,
             RESULTS_VIEW,
@@ -1405,12 +1344,11 @@ test('leaves another tab with no world when its world is deleted', async () => {
         opensViews: [WORLDS_VIEW],
         own: [WORLDS_VIEW],
     });
-    expect(await w.otherView<WorldView>(WORLD_VIEW)).toEqual({ id: null });
-    expect(await w.otherView<OverviewView>(OVERVIEW_VIEW)).toMatchObject({ book: null });
-    expect(await w.otherView<RelationKindsView>(RELATION_KINDS_VIEW)).toEqual({ book: null, kinds: [] });
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '2' });
-    expect(await listedNames(w)).toEqual(['World 2']);
-    expect(await w.act('worldbuilding.deleteWorld', { book: '1' })).toEqual({
+    expect(await w.subject('s')).toBe('gone');
+    expect(await w.subject('t')).toEqual({ name: 'World 1' });
+    expect(await w.otherView<WorldView>(WORLD_VIEW)).toMatchObject({ id: '1' });
+    expect(await listedNames(w)).toEqual(['World 1']);
+    expect(await w.act('worldbuilding.deleteWorld', { book: '2' })).toEqual({
         rejected: 'World not found.',
     });
 });
@@ -2380,12 +2318,6 @@ test('keeps results open through card changes and clears them in another world',
         opensViews: WORLD_VIEWS,
     });
     expect(await w.view<ResultsView>(RESULTS_VIEW)).toEqual({ book: null });
-    await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.setFilter', filter);
-    await w.act('worldbuilding.findEntries', { book: '1', query: 'na' });
-    await w.act('worldbuilding.deleteWorld', { book: '1' });
-    expect(await w.view<ResultsView>(RESULTS_VIEW)).toEqual({ book: null });
-    expect(await w.view<FoundView>(FOUND_VIEW)).toEqual({ book: null });
 });
 
 test("finds an entry's best matches with one request per query", async () => {

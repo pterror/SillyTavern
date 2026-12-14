@@ -92,7 +92,6 @@ test.describe('missing lorebook link', () => {
         await expect.poll(() => globeColor(page)).toBe('active');
 
         await deleteWorld(page, missingName);
-        await closeWorlds(page);
         await expect(globe).not.toHaveClass(/\bwarning\b/);
         await expect(globe).not.toHaveClass(/\bworld_set\b/);
         await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
@@ -217,7 +216,6 @@ test.describe('missing lorebook link', () => {
         await expect(globe).not.toHaveClass(/\bwarning\b/);
 
         await deleteWorld(page, bookName);
-        await closeWorlds(page);
         const linkAfterDelete = await page.evaluate(async () => {
             const { create_save } = await import('./script.js');
             return create_save.world;

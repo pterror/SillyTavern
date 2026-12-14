@@ -73,7 +73,7 @@ export async function useInEveryChat(page, name) {
 }
 
 /**
- * Deletes a world from the world switcher, and waits for the page to drop it.
+ * Deletes a world from the world switcher, and waits for the page to drop it and for its tab, which edited it, to close.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -85,6 +85,7 @@ export async function deleteWorld(page, name) {
     await pane.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await page.locator('dialog[open] .popup-button-ok').click();
     await expect.poll(async () => Object.hasOwn(await cachedWorlds(page), name)).toBe(false);
+    await expect(worldsPane(page)).toHaveCount(0);
 }
 
 /**
