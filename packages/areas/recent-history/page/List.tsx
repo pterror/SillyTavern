@@ -1,4 +1,4 @@
-import { For, Show, createEffect } from 'solid-js';
+import { For, Show, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import type { Client } from '@st/page/client';
@@ -28,25 +28,29 @@ export function Entries(props: {
 }) {
     const { t } = useUi();
     let scroller: HTMLOListElement | undefined;
+    let end: HTMLLIElement | undefined;
     let asking = false;
 
-    const more = () => {
-        if (asking || !props.history.more) return;
-        asking = true;
-        void props.client.send('recentHistory.more', {}).finally(() => {
-            asking = false;
-            fill();
-        });
-    };
-    const nearEnd = () =>
-        !!scroller && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - scroller.clientHeight;
-    const fill = () => {
-        if (nearEnd()) more();
-    };
-    createEffect(
-        () => props.history,
-        () => queueMicrotask(fill),
-    );
+    // A list that isn't shown never intersects, so a hidden tab reads nothing more. Observing again after each page
+    // reports whether the marker is still in view.
+    onSettled(() => {
+        if (!scroller || !end) return;
+        const marker = end;
+        const watch = new IntersectionObserver(
+            (seen) => {
+                if (asking || !props.history.more || !seen.some((one) => one.isIntersecting)) return;
+                asking = true;
+                void props.client.send('recentHistory.more', {}).finally(() => {
+                    asking = false;
+                    watch.unobserve(marker);
+                    watch.observe(marker);
+                });
+            },
+            { root: scroller, rootMargin: '100% 0px' },
+        );
+        watch.observe(marker);
+        return () => watch.disconnect();
+    });
 
     const expand = (entry: Entry, open: boolean) =>
         void props.client.send('recentHistory.expand', { id: entry.id, open });
@@ -68,7 +72,7 @@ export function Entries(props: {
     };
 
     return (
-        <ol class="recent-history-list" ref={(el: HTMLOListElement) => (scroller = el)} onScroll={fill}>
+        <ol class="recent-history-list" ref={(el: HTMLOListElement) => (scroller = el)}>
             <For each={props.history.pinned}>
                 {(pinned) => (
                     <li class="recent-history-entry recent-history-pinned">
@@ -156,6 +160,7 @@ export function Entries(props: {
                     </li>
                 )}
             </For>
+            <li class="recent-history-end" aria-hidden="true" ref={(el: HTMLLIElement) => (end = el)} />
         </ol>
     );
 }
