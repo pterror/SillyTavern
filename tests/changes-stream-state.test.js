@@ -22,6 +22,7 @@ beforeAll(async () => {
         next();
     });
     app.use('/api/characters', router);
+    app.use('/api/ui/action', express.json(), (await import('../src/ui-wiring.js')).ui.router);
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -111,17 +112,23 @@ test('pushes chat state changed by another session only', async () => {
     }
 });
 
-test('tags the views it pushes with the session it belongs to', async () => {
+test('carries the views of the sessions a window shows once the page has told it what it holds', async () => {
     const stream = await openStream('?token=viewstab0001&session=0190a1b2-0000-7000-8000-0000000000d1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
         const session = stream.frames.find(f => f?.type === 'session').session;
-        const { ui, uiUser } = await import('../src/ui-wiring.js');
         const { RENDERED_VIEW } = await import('@st/protocol/name-styles');
-        await ui.changedFor(uiUser(/** @type {any} */ ({ user: user.user })), session, [RENDERED_VIEW]);
+        const { rootKey } = await import('@st/protocol');
         const isViews = (/** @type {any} */ f) => f?.type === 'views';
+        expect(await frameArrives(stream.frames, isViews, 500)).toBe(false);
+        const synced = await fetch(`${baseUrl}/api/ui/action`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-ST-Session': session },
+            body: JSON.stringify({ type: 'window.sync', payload: { held: {}, sessions: { [session]: { views: [RENDERED_VIEW] } } } }),
+        });
+        expect((await synced.json()).ok).toBe(true);
         expect(await frameArrives(stream.frames, isViews)).toBe(true);
-        expect(stream.frames.find(isViews)).toMatchObject({ session, views: [{ key: RENDERED_VIEW }] });
+        expect(stream.frames.find(isViews).read).toHaveProperty([rootKey(session, RENDERED_VIEW)]);
     } finally {
         stream.close();
     }
