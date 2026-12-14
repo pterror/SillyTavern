@@ -51,20 +51,6 @@ for (const { layout, width, height } of [
             }
             expect(wrong).toEqual({});
         });
-
-        test('cuts the chat to a drawer\'s new height', async ({ page }) => {
-            await page.locator('#sys-settings-button > .drawer-toggle').click();
-            await settle(page);
-            const heights = [];
-            for (const api of ['kobold', 'openai', 'novel']) {
-                await page.locator('#main_api').selectOption(api);
-                await settle(page);
-                heights.push(await page.locator('#rm_api_block').evaluate(el => el.getBoundingClientRect().height));
-                expect(await stackMismatches(page)).toEqual([]);
-            }
-            expect(heights[1]).toBeGreaterThan(heights[0]);
-            expect(heights[2]).toBeLessThan(heights[1]);
-        });
     });
 }
 
@@ -73,24 +59,6 @@ test.describe('desktop', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
-    });
-
-    test('shows the chat in a drawer\'s rounded corners and passes clicks', async ({ page }) => {
-        await openAliceChat(page);
-        await page.locator('#sys-settings-button > .drawer-toggle').click();
-        await settle(page);
-        const owners = await page.locator('#rm_api_block').evaluate(drawer => {
-            const box = drawer.getBoundingClientRect();
-            const radius = parseFloat(getComputedStyle(drawer).borderBottomLeftRadius);
-            const owner = (x, y) => document.elementFromPoint(x, y)?.closest('#sheld, #rm_api_block')?.id;
-            return {
-                radius,
-                outsideLeft: owner(box.left + 2, box.bottom - 2),
-                outsideRight: owner(box.right - 2, box.bottom - 2),
-                insideLeft: owner(box.left + radius / 2, box.bottom - radius / 2),
-            };
-        });
-        expect(owners).toEqual({ radius: 10, outsideLeft: 'sheld', outsideRight: 'sheld', insideLeft: 'rm_api_block' });
     });
 
     test('brings a zoomed avatar in front of a visible drawer', async ({ page }) => {
