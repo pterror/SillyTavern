@@ -251,9 +251,13 @@ const backgroundPorts = {
     options: {
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { settings: resolved } = await settingsPorts.view(context, owner, range ?? FULL_RANGE);
+            const { settings: resolved, sources } = await settingsPorts.view(context, owner, range ?? FULL_RANGE);
             const background = resolved.background ?? {};
-            return Object.fromEntries(OPTION_FIELDS.flatMap(field => (background[field] === undefined ? [] : [[field, background[field]]])));
+            const stated = OPTION_FIELDS.filter(field => background[field] !== undefined);
+            return {
+                stored: Object.fromEntries(stated.map(field => [field, background[field]])),
+                levels: Object.fromEntries(stated.flatMap(field => (sources[`background.${field}`] === undefined ? [] : [[field, sources[`background.${field}`]]]))),
+            };
         },
         async write(context, range, change) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;

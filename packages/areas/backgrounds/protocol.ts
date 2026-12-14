@@ -39,10 +39,15 @@ export type BackgroundsView = {
     chat: Background[] | null;
     // What the background setting names: a file of the backgrounds folder, or an image by its path.
     selected: string;
+    // Whether the range's top level states it, so that it can be taken back there.
+    selectedAtTop: boolean;
     options: Options;
 };
 
 export type ShownView = { url: string; fitting: Fitting; animatedThumbnails: boolean };
+
+// Each held as the setting `background.<field>`.
+export const OPTION_FIELDS = ['name', 'fitting', 'animatedThumbnails', 'sortOrder', 'tileSize'] as const;
 
 const file = v.pipe(v.string(), v.minLength(1));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));
@@ -54,6 +59,8 @@ export const actions = {
     'backgrounds.delete': v.object({ file, chat: v.boolean(), deleteFile: v.boolean() }),
     'backgrounds.copyToSystem': v.object({ file, name }),
     'backgrounds.pickByTitle': v.object({ reply: v.string() }),
+    // Takes back the statement of the field at the range's top level.
+    'backgrounds.unset': v.object({ field: v.picklist(OPTION_FIELDS) }),
     'backgrounds.options': v.partial(
         v.object({
             fitting: v.picklist(FITTINGS),

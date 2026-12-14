@@ -6,7 +6,7 @@ import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-const LEVELS = ['default', 'preset', 'user', 'group', 'character'];
+const LEVELS = ['default', 'preset', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
 
 // Options stated at levels, resolved like the settings cascade: the narrowest level in range that states a field.
 function world(
@@ -32,10 +32,15 @@ function world(
         chat,
         deletedImages: [] as string[],
     };
-    const resolve = (range: Range | null): StoredOptions => {
-        const { from, to } = range ?? { from: 'default', to: 'character' };
-        const levels = LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1);
-        return Object.assign({}, ...levels.map((level) => state.levels[level] ?? {})) as StoredOptions;
+    const resolve = (range: Range | null) => {
+        const { from, to } = range ?? { from: 'default', to: 'tab' };
+        const stored: StoredOptions = {};
+        const levels: Record<string, string> = {};
+        for (const level of LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1)) {
+            Object.assign(stored, state.levels[level]);
+            for (const field of Object.keys(state.levels[level] ?? {})) levels[field] = level;
+        }
+        return { stored, levels };
     };
     const ports: Ports = {
         files: {
@@ -126,6 +131,19 @@ test('reads within the range, and shows what every level resolves', async () => 
     w.state.range = { from: 'default', to: 'user' };
     expect((await w.view()).selected).toBe('a.png');
     expect((await w.shown()).url).toBe('backgrounds/b.png');
+});
+
+test('takes back the background the top level states', async () => {
+    const w = world([{ file: 'a.png' }, { file: 'b.png' }], { name: 'a.png' });
+    w.state.levels['chat'] = { name: 'b.png' };
+    expect((await w.view()).selectedAtTop).toBe(true);
+    w.state.range = { from: 'default', to: 'chat' };
+    expect(await w.view()).toMatchObject({ selected: 'b.png', selectedAtTop: true });
+    expect(await w.act('backgrounds.unset', { field: 'name' })).toEqual({
+        changed: ['backgrounds', 'backgrounds.shown'],
+    });
+    expect(w.state.levels['chat']).toEqual({});
+    expect(await w.view()).toMatchObject({ selected: 'a.png', selectedAtTop: false });
 });
 
 test('rejects a pick when the range ends at the defaults', async () => {

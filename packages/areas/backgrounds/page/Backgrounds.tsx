@@ -324,6 +324,17 @@ export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.El
                     </label>
                 </div>
                 {props.levels}
+                <Show when={view()?.selectedAtTop}>
+                    <button
+                        type="button"
+                        class="bg_unset menu_button menu_button_icon"
+                        title={t('Take back the background this level states')}
+                        onClick={() => void act('backgrounds.unset', { field: 'name' })}
+                    >
+                        <i class="fa-solid fa-xmark" />
+                        <span>{t('Unset background')}</span>
+                    </button>
+                </Show>
                 <div class="bg-header-row-2">
                     <input
                         class="bg-filter text_pole"

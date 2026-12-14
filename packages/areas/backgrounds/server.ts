@@ -1,4 +1,4 @@
-import { actions, FITTINGS, SORT_ORDERS, TILE_SIZE, VIEW, SHOWN_VIEW } from './protocol.ts';
+import { actions, FITTINGS, OPTION_FIELDS, SORT_ORDERS, TILE_SIZE, VIEW, SHOWN_VIEW } from './protocol.ts';
 import type { Background, BackgroundsView, Fitting, Options, ShownView, SortOrder } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
@@ -52,8 +52,12 @@ export type Ports = {
     };
     // The `background.<field>` settings, held and resolved as every other setting is.
     options: {
-        // As the tab resolves them within `range`; with none, across every level.
-        read(context: ViewContext, range: Range | null): Promise<StoredOptions>;
+        // As the tab resolves them within `range`; with none, across every level. `levels`: the level each stated
+        // field comes from.
+        read(
+            context: ViewContext,
+            range: Range | null,
+        ): Promise<{ stored: StoredOptions; levels: { [K in keyof StoredOptions]?: string } }>;
         // States each field where the settings panels write a setting in `range`; an undefined field is taken back.
         // Answers why nothing was written, or null.
         write(context: ViewContext, range: Range, change: OptionsChange): Promise<string | null>;
@@ -62,14 +66,8 @@ export type Ports = {
     range(context: ViewContext): Promise<Range>;
 };
 
-// Each held as the setting `background.<field>`.
-export const OPTION_FIELDS = [
-    'name',
-    'fitting',
-    'animatedThumbnails',
-    'sortOrder',
-    'tileSize',
-] as const satisfies readonly (keyof StoredOptions)[];
+export { OPTION_FIELDS };
+OPTION_FIELDS satisfies readonly (keyof StoredOptions)[];
 
 export type OptionsChange = { [K in keyof StoredOptions]?: StoredOptions[K] | undefined };
 
@@ -122,7 +120,7 @@ function optionsOf(stored: StoredOptions): Options {
 export function backgroundsArea(ports: Ports) {
     const read = async (context: ViewContext): Promise<BackgroundsView> => {
         const range = await ports.range(context);
-        const [files, folders, stored, chat] = await Promise.all([
+        const [files, folders, { stored, levels }, chat] = await Promise.all([
             ports.files.list(context.user),
             ports.files.folders(context.user),
             ports.options.read(context, range),
@@ -178,12 +176,13 @@ export function backgroundsArea(ports: Ports) {
                   })
                 : null,
             selected: fileOrDefault(stored.name),
+            selectedAtTop: levels.name === range.to,
             options,
         };
     };
 
     const readShown = async (context: ViewContext): Promise<ShownView> => {
-        const stored = await ports.options.read(context, null);
+        const { stored } = await ports.options.read(context, null);
         const { fitting, animatedThumbnails } = optionsOf(stored);
         return { url: urlOf(fileOrDefault(stored.name)), fitting, animatedThumbnails };
     };
@@ -263,6 +262,7 @@ export function backgroundsArea(ports: Ports) {
                 );
                 return changed;
             },
+            'backgrounds.unset': async (context, { field }) => state(context, { [field]: undefined }),
             'backgrounds.pickByTitle': async (context, { reply }) => {
                 const files = await ports.files.list(context.user);
                 const match = bestTitle(

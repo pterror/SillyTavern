@@ -211,8 +211,8 @@ list. Only the active tab's body is visible. The breakpoint is the page's (CSS);
 The window's background is what its active tab resolves (`backgrounds.shown`, read in each tab's session): Home's, a
 chat tab's, or for a bound page its chat tab's. A background is the `background.*` settings, held and resolved as
 every other setting; the Backgrounds page draws the settings panels' level slider, its range the page tab's own view
-state, and writes a pick where the settings panels write in that range. The images a chat keeps are listed beside the
-library's.
+state, and writes a pick where the settings panels write in that range; a background the range's top level states can
+be taken back there. The images a chat keeps are listed beside the library's.
 
 A tab shows a spinner while its reply streams, a dot when a reply finished while it was hidden, and a red mark on
 failure.

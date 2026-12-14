@@ -170,6 +170,40 @@ test.describe('backgrounds', () => {
         await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
     });
 
+    test('a chat statement is shown and taken back at the chat level', async ({ page }) => {
+        await openPage(page);
+        const own = await anotherBackground(page);
+        await systemThumb(page, own).click();
+        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        const chats = await anotherBackground(page, [own]);
+
+        await openNewChat(page, 'Backstage');
+        await stateBackground(page, 'chat', chats);
+        const chatTab = tabs(page).filter({ hasText: 'Backstage' }).first();
+        await chatTab.click();
+        await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+        await openPage(page);
+        await expect(backgroundsPage(page).locator('.bg_unset')).toBeVisible();
+        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await topHandleAt(page, 'chat');
+        await expect(systemThumb(page, chats)).toHaveClass(/selected-background/);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
+
+        const picked = await anotherBackground(page, [own, chats]);
+        await systemThumb(page, picked).click();
+        await expect(systemThumb(page, picked)).toHaveClass(/selected-background/);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${picked}`);
+
+        await backgroundsPage(page).locator('.bg_unset').click();
+        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await expect(backgroundsPage(page).locator('.bg_unset')).toBeHidden();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await chatTab.click();
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
+    });
+
     test('a pick lands at the level the top handle is on', async ({ page }) => {
         await openPage(page);
         const own = await anotherBackground(page);
