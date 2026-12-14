@@ -38,6 +38,23 @@ export const PAGE = 50;
 export const LEAVES_PAGE = 50;
 export const FOUND = 20;
 
+// The characters of a message a row shows: more than its clamped lines hold across a wide layout.
+export const PREVIEW = 600;
+
+// `text` cut to PREVIEW characters at a word boundary, with an ellipsis where it was cut.
+export function previewOf(text: string): string {
+    if (text.length <= PREVIEW) return text;
+    const end = /[\uD800-\uDBFF]/.test(text.charAt(PREVIEW - 1)) ? PREVIEW - 1 : PREVIEW;
+    const head = text.slice(0, end);
+    const space = head.search(/\s\S*$/);
+    return `${(space > end / 2 ? head.slice(0, space) : head).trimEnd()}…`;
+}
+
+const previewed = <T extends { message: Message }>(each: T): T => ({
+    ...each,
+    message: { ...each.message, text: previewOf(each.message.text) },
+});
+
 type OpenHistory = {
     of: Of;
     pages: number;
@@ -56,7 +73,8 @@ export function recentHistoryArea(ports: Ports) {
         let before: string | null = null;
         for (let page = 0; page < pages; page++) {
             const leafPage = await ports.leaves(context, listed.group!, before, LEAVES_PAGE);
-            for (const leaf of leafPage.leaves) if (leaf.nodeId !== listed.message.nodeId) messages.push(leaf);
+            for (const leaf of leafPage.leaves)
+                if (leaf.nodeId !== listed.message.nodeId) messages.push({ ...leaf, text: previewOf(leaf.text) });
             before = leafPage.next;
             if (before === null) break;
         }
@@ -69,7 +87,7 @@ export function recentHistoryArea(ports: Ports) {
         if (!openHistory) return { of: null, pinned: [], entries: [], leaves: {}, more: false, chatOpen };
         const { of } = openHistory;
         const pinned = (of === 'all' ? await ports.pinned(context) : []).map((each) =>
-            entity(`recentHistory.pinned:${each.message.nodeId}`, each),
+            entity(`recentHistory.pinned:${each.message.nodeId}`, previewed(each)),
         );
         const pinnedIds = new Set(pinned.map((each) => each.message.nodeId));
         const entries: Entry[] = [];
@@ -81,7 +99,9 @@ export function recentHistoryArea(ports: Ports) {
             for (const listed of entryPage.entries) {
                 if (pinnedIds.has(listed.message.nodeId)) continue;
                 const { group, leaves: count, ...rest } = listed;
-                entries.push(entity(`recentHistory.entry:${listed.id}`, { ...rest, others: Math.max(0, count - 1) }));
+                entries.push(
+                    entity(`recentHistory.entry:${listed.id}`, previewed({ ...rest, others: Math.max(0, count - 1) })),
+                );
                 const pages = group === null ? undefined : openHistory.expanded.get(listed.id);
                 if (pages !== undefined) leaves[listed.id] = await leavesOf(context, listed, pages);
             }

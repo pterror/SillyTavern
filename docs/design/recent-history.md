@@ -33,6 +33,8 @@ on every write while a tab shows it. It opens from the options menu ("Recent his
 ## Choices made in building it, open to change
 
 - A dialog in the app's popup style, rows in the chat list's style; the current place marked "Now".
+- A row shows the start of its message, clamped to the chat list's three lines; the server sends 600 characters of it,
+  cut at a word with an ellipsis, more than those lines hold across a wide layout. The chat shows the whole text.
 - Two tabs, "This chat" and "All chats"; it opens on "This chat" when a chat is open. "This chat" lists the open
   character's or group's tree; "All chats" names each entry's character or group.
 - A group shows its latest tip with "+N other endings after message M", or "from the start" when it splits off at

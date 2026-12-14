@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { FOUND_VIEW, VIEW } from './protocol.ts';
 import type { FoundView, ListView, Message, Of } from './protocol.ts';
-import { PAGE, LEAVES_PAGE, recentHistoryArea } from './server.ts';
+import { PAGE, LEAVES_PAGE, PREVIEW, previewOf, recentHistoryArea } from './server.ts';
 import type { Listed, Ports } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
@@ -193,4 +193,15 @@ test('finds characters or groups for a new chat until the picker closes', async 
     expect(await found()).toEqual({ kind: 'group', query: 'gr', chats: [{ owner: { group: 'g' }, name: 'gr 20' }] });
     await act('recentHistory.find', { kind: null, query: '' });
     expect(await found()).toBeNull();
+});
+
+test('a row shows the start of a long message, cut at a word, and a short one whole', () => {
+    expect(previewOf('short text')).toBe('short text');
+    const words = 'word '.repeat(PREVIEW);
+    const cut = previewOf(words);
+    expect(cut.endsWith('word…')).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(PREVIEW + 1);
+    expect(cut.length).toBeGreaterThan(PREVIEW - 'word '.length);
+    const unbroken = 'x'.repeat(PREVIEW - 1) + '😀'.repeat(4);
+    expect(previewOf(unbroken)).toBe(`${'x'.repeat(PREVIEW - 1)}…`);
 });

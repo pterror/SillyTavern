@@ -11,6 +11,7 @@ export const FOUND_VIEW = 'recentHistory.found';
 export const OF = ['chat', 'all'] as const;
 export type Of = (typeof OF)[number];
 
+// `text`: the start of the message's text, as a row shows it (`server.ts`, `previewOf`).
 export type Message = {
     nodeId: string;
     text: string;
