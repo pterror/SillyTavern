@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, setStackedDrawers, chatBox } from './frontent-test-utils.js';
-import { makeWorld, useInEveryChat } from './worlds.js';
+import { closeWorlds, makeWorld, useInEveryChat } from './worlds.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -104,8 +104,7 @@ test.describe('stacked drawer surfaces', () => {
         const book = 'Cut';
         const entry = { uid: 0, key: ['Ilse Varro'], keysecondary: [], comment: 'Ilse Varro', content: 'Ilse keeps the Lantern House and its ledger.', extensions: { names: ['Ilse Varro'] } };
         await makeWorld(page, book, { 0: entry });
-        await page.locator('#WIDrawerIcon').click();
-        await expect(page.locator('#Worldbuilding')).not.toBeVisible();
+        await closeWorlds(page);
         const avatar = await characterReading(page, 'Teller', book);
         await page.evaluate(async (avatar) => {
             const { selectCharacterByAvatar } = await import('/script.js');

@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { worldsPane } from './worlds.js';
 import { testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -75,7 +76,7 @@ test.describe('link to a missing World file with an embedded lorebook', () => {
         await expect(page.locator('dialog[open] .character_world_info_selector')).toHaveCount(0);
 
         await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-        const front = page.locator('#Worldbuilding .wb-landing');
+        const front = worldsPane(page).locator('.wb-landing');
         await expect(front.locator('.wb-landing-meta')).toContainText('Lorebook of');
         await expect(front.locator('.wb-landing-meta')).toContainText('Link Keeper');
         await expect(front.locator('.wb-card').getByText('The lighthouse keeper is named Ida.')).toBeVisible();

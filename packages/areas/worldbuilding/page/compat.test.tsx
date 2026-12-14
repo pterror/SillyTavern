@@ -1,81 +1,133 @@
-import { flush as flushSync } from 'solid-js';
-import { createRoot } from 'solid-js';
+import { createRoot, createSignal, flush as flushSync } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
-import { UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
 import type { ActionResult, Client } from '@st/page/client';
 import { testCommands } from '@st/page/focus-actions';
 import { WORLD_VIEW, OVERVIEW_VIEW } from '../protocol.ts';
 import { Worldbuilding } from './Worldbuilding.tsx';
 import { worldbuildingCompat } from './compat.ts';
+import type { OpenPage } from './compat.ts';
 import { testTextPorts } from './text-ports.testing.ts';
 
-test.each([true, false])('loads embedded lore before revealing the drawer (success: %s)', async (ok) => {
-    const sent: string[] = [];
-    let request: unknown;
-    const client: Client = {
-        send: async (type, payload) => {
-            request = payload;
-            sent.push(type);
-            return ok ? { ok: true } : { ok: false, error: 'Character book not found.' };
-        },
-        view: () => () => undefined,
-        write: () => {},
-        flush: async () => true,
-        sessionMoved: async () => {},
-        reread: async () => {},
-        version: () => 0,
-    };
+const clientOf = (send: Client['send'], views: Record<string, unknown> = {}): Client => ({
+    send,
+    view: ((key: string) => () => views[key]) as Client['view'],
+    write: () => {},
+    flush: async () => true,
+    sessionMoved: async () => {},
+    reread: async () => {},
+    version: (key) => (views[key] !== undefined ? 1 : 0),
+});
+
+const oldClient = clientOf(async () => ({ ok: true }));
+
+// Draws the page in a tab of `tab`'s session, as the window's tabs do once the tab is in their list.
+function drawTab(compat: ReturnType<typeof worldbuildingCompat>, tab: Client, active: () => boolean = () => true) {
     const host = document.createElement('div');
     document.body.append(host);
-    let dispose = () => {};
-    let compat!: ReturnType<typeof worldbuildingCompat>;
-    const stop = createRoot((cleanup) => {
-        compat = worldbuildingCompat(client, {
-            showPane: () => compat.setPaneVisible(true),
-            notify: () => {},
-            text: testTextPorts,
-        });
-        dispose = render(
-            () => (
-                <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+    const dispose = render(
+        () => (
+            <UiProvider value={{ client: oldClient, ...testCommands(), t: (text) => text }}>
+                <TabProvider value={{ id: 'tab', session: () => 'page', client: tab, active }}>
                     <Worldbuilding
-                        visible={compat.visible()}
-                        started={compat.started()}
-                        target={compat.target()}
-                        onTargetOpened={compat.targetOpened}
+                        asked={compat.asked}
+                        took={compat.took}
                         notify={() => {}}
                         activationSettings={() => null}
                         text={testTextPorts}
                     />
-                </UiProvider>
-            ),
-            host,
-        );
-        return cleanup;
+                </TabProvider>
+            </UiProvider>
+        ),
+        host,
+    );
+    return {
+        host,
+        close() {
+            dispose();
+            host.remove();
+        },
+    };
+}
+
+test('a tab drawn before its open is answered shows what it was opened for, and only that', async () => {
+    const sent: { type: string; payload: unknown }[] = [];
+    const tab = clientOf(async (type, payload) => {
+        sent.push({ type, payload });
+        return { ok: true };
     });
-    compat.openCharacterBook('42');
-    flushSync();
+    let answer = (_opened: { client: Client }) => {};
+    const openPage: OpenPage = () =>
+        new Promise((resolve) => {
+            answer = resolve;
+        });
+    const shown = vi.fn();
+    const compat = createRoot(() =>
+        worldbuildingCompat(oldClient, openPage, { showTabs: shown, notify: () => {}, text: testTextPorts }),
+    );
+    const opening = compat.openCharacterBook('42');
+    const drawn = drawTab(compat, tab);
     try {
-        expect(sent).toEqual(['worldbuilding.navigate']);
-        expect(request).toMatchObject({ to: { kind: 'character', character: '42' } });
-        expect(compat.visible()).toBe(false);
-        await vi.waitFor(() => expect(compat.target()).toBeNull());
-        expect(compat.visible()).toBe(ok);
+        flushSync();
+        expect(sent).toEqual([]);
+        answer({ client: tab });
+        await opening;
+        flushSync();
+        expect(sent.map(({ type }) => type)).toEqual(['worldbuilding.navigate']);
+        expect(sent[0]?.payload).toMatchObject({ to: { kind: 'character', character: '42' } });
+        expect(shown).toHaveBeenCalledOnce();
+        expect(compat.asked(tab)).toBeNull();
     } finally {
-        dispose();
-        stop();
-        host.remove();
+        drawn.close();
     }
 });
 
-test('does not reopen the old world when a reopened drawer resizes', async () => {
+test('a tab nobody asked anything of shows the last world', () => {
+    const sent: { type: string; payload: unknown }[] = [];
+    const tab = clientOf(async (type, payload) => {
+        sent.push({ type, payload });
+        return { ok: true };
+    });
+    const compat = createRoot(() =>
+        worldbuildingCompat(oldClient, async () => ({ client: tab }), {
+            showTabs: () => {},
+            notify: () => {},
+            text: testTextPorts,
+        }),
+    );
+    const drawn = drawTab(compat, tab);
+    try {
+        flushSync();
+        expect(sent).toEqual([
+            {
+                type: 'worldbuilding.navigate',
+                payload: expect.objectContaining({ to: expect.objectContaining({ kind: 'world', book: null }) }),
+            },
+        ]);
+    } finally {
+        drawn.close();
+    }
+});
+
+test('an open the tabs refuse is told, and shows nothing', async () => {
+    const notify = vi.fn();
+    const showTabs = vi.fn();
+    const compat = createRoot(() =>
+        worldbuildingCompat(oldClient, async () => ({ error: 'No such page' }), {
+            showTabs,
+            notify,
+            text: testTextPorts,
+        }),
+    );
+    await compat.openWorld('Coast');
+    expect(notify).toHaveBeenCalledWith('No such page');
+    expect(showTabs).not.toHaveBeenCalled();
+});
+
+test('a hidden tab that resizes sends no viewport, and sends it once shown', async () => {
     const sent: string[] = [];
     const resizes: (() => void)[] = [];
-    let finishOpening = () => {};
-    const opened = new Promise<ActionResult>((resolve) => {
-        finishOpening = () => resolve({ ok: true });
-    });
     vi.stubGlobal(
         'ResizeObserver',
         class {
@@ -107,76 +159,41 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
             layout: { regionsByNestingLevel: [], cardTextCharacters: 0 },
         },
     };
-    const client: Client = {
-        send: (type) => {
-            sent.push(type);
-            return type === 'worldbuilding.navigate' ? opened : Promise.resolve({ ok: true });
-        },
-        view: ((key: string) => () => views[key]) as Client['view'],
-        write: () => {},
-        flush: async () => true,
-        sessionMoved: async () => {},
-        reread: async () => {},
-        version: (key) => (views[key] !== undefined ? 1 : 0),
-    };
-    const host = document.createElement('div');
-    document.body.append(host);
-    let dispose = () => {};
-    let compat!: ReturnType<typeof worldbuildingCompat>;
-    const stop = createRoot((cleanup) => {
-        compat = worldbuildingCompat(client, {
-            showPane: () => compat.setPaneVisible(true),
+    const tab = clientOf(async (type): Promise<ActionResult> => {
+        sent.push(type);
+        return { ok: true };
+    }, views);
+    const [active, setActive] = createSignal(true);
+    const compat = createRoot(() =>
+        worldbuildingCompat(oldClient, async () => ({ client: tab }), {
+            showTabs: () => {},
             notify: () => {},
             text: testTextPorts,
-        });
-        dispose = render(
-            () => (
-                <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                    <Worldbuilding
-                        visible={compat.visible()}
-                        started={compat.started()}
-                        target={compat.target()}
-                        onTargetOpened={compat.targetOpened}
-                        notify={() => {}}
-                        activationSettings={() => null}
-                        text={testTextPorts}
-                    />
-                </UiProvider>
-            ),
-            host,
-        );
-        return cleanup;
-    });
+        }),
+    );
+    const drawn = drawTab(compat, tab, active);
     try {
-        compat.setPaneVisible(true);
         flushSync();
-        const pane = host.querySelector('.wb-pane')!;
+        const pane = drawn.host.querySelector('.wb-pane')!;
         let paneWidth = 1000;
         Object.defineProperty(pane, 'clientWidth', { get: () => paneWidth });
         for (const resize of resizes) resize();
-        compat.setPaneVisible(false);
         flushSync();
+        sent.length = 0;
+        setActive(false);
         paneWidth = 0;
         for (const resize of resizes) resize();
-        sent.length = 0;
-        compat.openCharacterBook('42');
-        flushSync();
         paneWidth = 600;
         for (const resize of resizes) resize();
-        expect(resizes.length).toBeGreaterThan(0);
-        expect(sent).toEqual(['worldbuilding.navigate']);
-        expect(compat.visible()).toBe(false);
-        finishOpening();
-        await opened;
-        await vi.waitFor(() => expect(compat.visible()).toBe(true));
+        flushSync();
+        expect(sent).toEqual([]);
+        setActive(true);
         paneWidth = 1000;
         for (const resize of resizes) resize();
         flushSync();
-        expect(sent).toEqual(['worldbuilding.navigate', 'worldbuilding.setViewport']);
+        expect(sent).toEqual(['worldbuilding.setViewport']);
     } finally {
-        dispose();
-        stop();
-        host.remove();
+        drawn.close();
         vi.unstubAllGlobals();
     }
 });

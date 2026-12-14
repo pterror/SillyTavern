@@ -30,7 +30,7 @@ const editable = (target: EventTarget | null): boolean =>
 
 // Picks entries, rows or cards alike, in the order they are drawn (each drawn entry is a `[data-pick]` element in
 // `list`): each gesture is one action. While `active`, Ctrl/Cmd+A selects all the matching entries, and Escape with
-// focus in `page` (not in a field) clears: its Cancel, after a menu's or a field's in it and before the drawer's.
+// focus in `page` (not in a field) clears: its Cancel, after a menu's or a field's in it.
 export function picking(
     wb: Wb,
     book: () => string,

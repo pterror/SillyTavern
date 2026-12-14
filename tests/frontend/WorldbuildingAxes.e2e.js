@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld } from './worlds.js';
+import { makeWorld, worldsPane } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -38,7 +38,7 @@ const VIEWS = [
     { id: 'who', name: 'Who works where', groupBy: null, drawing: 'cards', columns: [at(1), at(4), at(6)] },
 ];
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 const tab = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ name) => pane(page).getByRole('tab', { name });
 const column = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
     pane(page).locator('.wb-bcol', { has: page.locator('.wb-bh', { hasText: title }) });

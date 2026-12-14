@@ -1,5 +1,5 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { FOUND_VIEW } from '../protocol.ts';
 import type { FoundEntry, FoundView } from '../protocol.ts';
 import { Label, Picture } from './Label.tsx';
@@ -22,7 +22,8 @@ export function TargetPicker(props: {
     class?: string;
     onPick: (entry: string) => void;
 }) {
-    const { client, focusActions, t } = useUi();
+    const { focusActions, t } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const found = loadedView<FoundView>(client, FOUND_VIEW);
     const [query, setQuery] = createSignal('');

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld, useInEveryChat } from './worlds.js';
+import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
 const PHONE = { width: 390, height: 844 };
 
@@ -16,7 +16,7 @@ test.describe('worlds page on a phone', () => {
         test.setTimeout(120_000);
         const book = 'Phone';
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         await useInEveryChat(page, book);
         await page.evaluate(async ({ name }) => {
             // @ts-ignore
@@ -52,14 +52,14 @@ test.describe('worlds page on a phone', () => {
             const box = await sheet.boundingBox();
             return Math.round((box?.y ?? 0) + (box?.height ?? 0));
         }).toBe(PHONE.height);
-        await expect(page.locator('#Worldbuilding')).toBeHidden();
+        await expect(worldsPane(page)).toBeHidden();
 
         await page.locator('.wb-chat-scrim').click({ position: { x: 20, y: 20 } });
         await expect(sheet).toBeHidden();
         await link.click();
         await sheet.getByRole('button', { name: 'Open' }).click();
         await expect(sheet).toBeHidden();
-        await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
+        await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
     });
 
     test('shows the world as one column and opens entries over it', async ({ page }) => {
@@ -67,7 +67,7 @@ test.describe('worlds page on a phone', () => {
         const book = 'Phone';
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });
         await page.setViewportSize(PHONE);
-        const pane = page.locator('#Worldbuilding');
+        const pane = worldsPane(page);
         const region = pane.locator('.wb-region', { hasText: 'The Lantern House' });
         await expect(region).toBeVisible();
         const card = region.locator('.wb-card', { hasText: 'Ilse Varro' });

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld, openWorld, storedEntry } from './worlds.js';
+import { makeWorld, openWorld, storedEntry, worldsPane } from './worlds.js';
 
 const SHOTS = process.env.WB_SHOTS ?? null;
 
@@ -12,7 +12,7 @@ const ENTRIES = {
     },
 };
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 
 /**
  * @param {import('@playwright/test').Page} page

@@ -1,11 +1,12 @@
 import { For, Show } from 'solid-js';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { WORLDS_VIEW } from '../protocol.ts';
 import type { WorldsView } from '../protocol.ts';
 import { openedView } from './views.ts';
 
 export function WorldChoice(props: { heading: string; from: string; onPick: (book: string, name: string) => void }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const worlds = openedView<WorldsView>(client, WORLDS_VIEW);
     const others = () => (worlds()?.worlds ?? []).filter((world) => world.id !== props.from);
     return (

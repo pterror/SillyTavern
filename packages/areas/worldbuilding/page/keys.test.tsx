@@ -2,7 +2,7 @@ import { flush as flushSync } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { OpenEntryView } from '../protocol.ts';
 import { WbProvider } from './context.ts';
@@ -73,10 +73,12 @@ function stand(entry: OpenEntryView) {
     render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <WbProvider value={wb}>
-                    <Names entry={entry} />
-                    <Triggers entry={entry} />
-                </WbProvider>
+                <TabProvider value={{ id: 'tab', session: () => 'page', client, active: () => true }}>
+                    <WbProvider value={wb}>
+                        <Names entry={entry} />
+                        <Triggers entry={entry} />
+                    </WbProvider>
+                </TabProvider>
             </UiProvider>
         ),
         host,

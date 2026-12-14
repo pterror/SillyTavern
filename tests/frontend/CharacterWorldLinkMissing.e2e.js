@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld } from './worlds.js';
+import { closeWorlds, deleteWorld, makeWorld } from './worlds.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -84,14 +84,14 @@ test.describe('missing lorebook link', () => {
         await expect(page.locator('#toast-container .toast', { hasText: missingName })).toHaveCount(0);
 
         await makeWorld(page, missingName);
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         await expect(globe).toHaveClass(/\bworld_set\b/);
         await expect(globe).not.toHaveClass(/\bwarning\b/);
         await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
         await expect.poll(() => globeColor(page)).toBe('active');
 
         await deleteWorld(page, missingName);
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         await expect(globe).not.toHaveClass(/\bwarning\b/);
         await expect(globe).not.toHaveClass(/\bworld_set\b/);
         await expect(globe).toHaveAttribute('title', /** @type {string} */ (ownTitle));
@@ -207,7 +207,7 @@ test.describe('missing lorebook link', () => {
         await expect(globe).not.toHaveClass(/\bworld_set\b/);
 
         await makeWorld(page, bookName);
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         await page.evaluate(async (bookName) => {
             const { charUpdatePrimaryWorld } = await import('./scripts/world-links.js');
             await charUpdatePrimaryWorld(bookName);
@@ -216,7 +216,7 @@ test.describe('missing lorebook link', () => {
         await expect(globe).not.toHaveClass(/\bwarning\b/);
 
         await deleteWorld(page, bookName);
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         const linkAfterDelete = await page.evaluate(async () => {
             const { create_save } = await import('./script.js');
             return create_save.world;

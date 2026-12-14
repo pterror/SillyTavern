@@ -1419,7 +1419,7 @@ async function firstLoadInit() {
         swipes: swipesOldPage,
         activations: activationsOldPage,
         worldbuilding: {
-            showPane: () => ensureDrawerOpen('WI-SP-button'),
+            showTabs: bringChatForward,
             notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
@@ -6182,7 +6182,6 @@ function onDrawersChanged() {
 function onDrawerVisibilityChanged() {
     onCharacterEditorMaybeVisible();
     onCharacterListMaybeVisible();
-    if (newUiStarted()) newUi().worldbuilding.setPaneVisible(Boolean(document.getElementById('Worldbuilding')?.classList.contains('openDrawer')));
 }
 
 function onCharacterListMaybeVisible() {

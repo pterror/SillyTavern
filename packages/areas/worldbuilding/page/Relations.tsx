@@ -1,6 +1,6 @@
 import { elementSetup } from '@st/page/element';
 import { For, Show, createEffect, createSignal, onSettled } from 'solid-js';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { FOUND_VIEW, LAST_CHANGE_VIEW, LOOP_CHECK_VISITS_PER_WRITE } from '../protocol.ts';
 import type { FoundView, LastChangeView, OpenEntryView, RelationKind } from '../protocol.ts';
 import { useWb } from './context.ts';
@@ -59,7 +59,8 @@ function NewRelation(props: {
     opener: () => HTMLElement | undefined;
     onClose: () => void;
 }) {
-    const { client, focusActions, t } = useUi();
+    const { focusActions, t } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const found = loadedView<FoundView>(client, FOUND_VIEW);
     const lastChange = loadedView<LastChangeView>(client, LAST_CHANGE_VIEW);

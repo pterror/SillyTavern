@@ -2,7 +2,7 @@ import http from 'node:http';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
-import { makeWorld, useInEveryChat } from './worlds.js';
+import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -59,8 +59,7 @@ const LANTERN = { uid: 0, key: ['lantern'], keysecondary: [], comment: 'The lant
  */
 async function createCharacterAndBook(page, name, book, entries = { 0: LANTERN }) {
     await makeWorld(page, book, entries);
-    await page.locator('#WIDrawerIcon').click();
-    await expect(page.locator('#Worldbuilding')).not.toBeVisible();
+    await closeWorlds(page);
     await useInEveryChat(page, book);
     return page.evaluate(async ({ name }) => {
         // @ts-ignore
@@ -122,8 +121,8 @@ test('marks a reply with its activated lorebook entries across reload', async ({
 
         await row.locator('.activation-open').click();
         await expect(panel).toBeHidden();
-        await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('The lantern', { timeout: 10000 });
-        await expect(page.locator('#Worldbuilding .wb-switch-name')).toHaveText(book);
+        await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('The lantern', { timeout: 10000 });
+        await expect(worldsPane(page).locator('.wb-switch-name')).toHaveText(book);
 
         await page.reload();
         await testSetup.awaitST({ page });
@@ -187,8 +186,8 @@ test('marks trigger words with a hover card that opens the entry', async ({ page
         });
         expect(opening.to.book).toBe(activated.book);
         expect(opening.to.entry).toBe(activated.entry);
-        await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('The lantern', { timeout: 10000 });
-        await expect(page.locator('#Worldbuilding .wb-switch-name')).toHaveText(book);
+        await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('The lantern', { timeout: 10000 });
+        await expect(worldsPane(page).locator('.wb-switch-name')).toHaveText(book);
         await expect(page.locator('.mes_editor')).toHaveCount(0);
     } finally {
         await mock.close();
@@ -260,11 +259,10 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await openCharacter(page, avatar);
         // The embedded-book command must work before worldbuilding has ever mounted.
         await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-        await expect(page.locator('#Worldbuilding')).toBeVisible();
-        await expect(page.locator('#Worldbuilding .wb-card-name')).toContainText('Embedded lantern');
-        // Leave a different book in the drawer before requesting embedded lore again.
+        await expect(worldsPane(page)).toBeVisible();
+        await expect(worldsPane(page).locator('.wb-card-name')).toContainText('Embedded lantern');
+        // Leave a different book in the page's tab before requesting embedded lore again.
         await makeWorld(page, 'Previous', { 0: { ...LANTERN, comment: 'Wrong lorebook entry' } });
-        await page.locator('#WIDrawerIcon').click();
         await openCharacter(page, avatar);
         let releaseOpening = () => {};
         const release = new Promise(resolve => { releaseOpening = () => resolve(undefined); });
@@ -283,14 +281,15 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
             await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
             await requested;
             // Even with a delayed response, the old book must stay out of view.
-            await expect(page.locator('#Worldbuilding')).toBeHidden();
+            await expect(worldsPane(page)).toBeAttached();
+            await expect(worldsPane(page).locator('.wb-card-name', { hasText: 'Wrong lorebook entry' })).toBeHidden();
             releaseOpening();
-            await expect(page.locator('#Worldbuilding .wb-card-name')).toHaveText('Embedded lantern');
+            await expect(worldsPane(page).locator('.wb-card-name')).toHaveText('Embedded lantern');
         } finally {
             releaseOpening();
             await page.unroute('**/api/ui/action', routeOpening);
         }
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         await connectLlamaCpp(page, mock.url);
         await chatBox(page).fill('Where is the glowstone?');
         await page.locator('#send_but').click();
@@ -304,13 +303,13 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await page.mouse.move(0, 0);
         await expect(preview).toBeHidden();
         await mark.click();
-        await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('Embedded lantern');
-        await page.locator('#WIDrawerIcon').click();
+        await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Embedded lantern');
+        await closeWorlds(page);
         await page.locator('#chat .mes[mesid="2"] .mes_lore').click();
         const panel = page.getByRole('region', { name: 'Worldbuilding entries used for this reply' });
         await panel.getByRole('button', { name: 'Embedded lantern', exact: true }).click();
         await expect(panel).toBeHidden();
-        await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('Embedded lantern');
+        await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Embedded lantern');
     } finally {
         await mock.close();
     }

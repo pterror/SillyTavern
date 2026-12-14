@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { WORLDS_VIEW } from '../protocol.ts';
 import type { ExportedWorld, WorldsView } from '../protocol.ts';
@@ -125,7 +125,8 @@ function WorldsMenu(props: {
     onSettings: () => void;
     onOpen: (book: string) => void;
 }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const worlds = openedView<WorldsView>(client, WORLDS_VIEW);
     let menu: HTMLDivElement | undefined;

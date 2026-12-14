@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { openWorld, storedEntry } from './worlds.js';
+import { openWorld, storedEntry, worldsPane } from './worlds.js';
 
 const NAME = 'Sorted World';
 const COUNT = 240;
@@ -27,7 +27,7 @@ const VIEW = { id: 'all', name: 'All', groupBy: null, drawing: 'cards', fields: 
 
 test.use({ freshAccount: true, upstreamFiles: { [`worlds/${NAME}.json`]: JSON.stringify({ entries, views: [VIEW] }) } });
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 const visibleTitles = async (/** @type {import('@playwright/test').Page} */ page, /** @type {number} */ first) =>
     (await pane(page).locator('.wb-top > .wb-top-cell').evaluateAll(
         (cells, first) => cells.slice(0, first).map(cell => cell.getAttribute('data-name') ?? ''), first));

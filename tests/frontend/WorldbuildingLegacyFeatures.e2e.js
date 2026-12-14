@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeCharacter, makeWorld, storedEntry } from './worlds.js';
+import { makeCharacter, makeWorld, storedEntry, worldsPane } from './worlds.js';
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 
 test.describe('legacy lorebook features', () => {
     test.beforeEach(testSetup.awaitST);

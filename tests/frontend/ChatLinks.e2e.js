@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld, useInEveryChat } from './worlds.js';
+import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -40,8 +40,7 @@ test('links entry names in messages and shows their card on hover', async ({ pag
     await testSetup.awaitST({ page });
     const entry = { uid: 0, key: ['Ilse Varro', 'ledger'], keysecondary: [], comment: 'Ilse Varro', content: 'Ilse keeps the Lantern House and its ledger.', extensions: { names: ['Ilse Varro'] } };
     await makeWorld(page, book, { 0: entry });
-    await page.locator('#WIDrawerIcon').click();
-    await expect(page.locator('#Worldbuilding')).not.toBeVisible();
+    await closeWorlds(page);
     const avatar = await characterReading(page, 'Teller', book);
     await openChatOf(page, avatar);
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
@@ -71,6 +70,8 @@ test('links entry names in messages and shows their card on hover', async ({ pag
     await expect(card).toBeHidden();
 
     await link.click();
-    await expect(page.locator('#Worldbuilding .wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
-    await expect(page.locator('#Worldbuilding .wb-switch-name')).toHaveText(book);
+    await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
+    await expect(worldsPane(page).locator('.wb-switch-name')).toHaveText(book);
+    // Opened from the chat's tab, the page is bound to it.
+    await expect(page.locator('#tab_strip .tab-strip-tab.active')).toHaveAttribute('title', 'Worlds · Teller');
 });

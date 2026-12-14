@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createRoot, createSignal } from 'solid-js';
-import type { ActionResult, Client } from '@st/page/client';
-import { WORLDS_VIEW } from '../protocol.ts';
+import type { Client } from '@st/page/client';
+import { PAGE, WORLDS_VIEW } from '../protocol.ts';
 import type { NavigationTarget, World, WorldsView } from '../protocol.ts';
 import { chatCards } from './ChatCard.tsx';
 import type { TextPorts } from './Text.tsx';
@@ -8,58 +8,60 @@ import type { TextPorts } from './Text.tsx';
 // What the old page asks the worldbuilding page to show. `character` is the character's entity id.
 export type Target = NavigationTarget | { import: File };
 
-// `notify`: the app's toast; with `action`, a button on it that runs `run`. `text`: the app's reader and editor.
+// What a page tab is asked to show: `target`; 'any', what it shows, or the last world when it shows none yet; 'wait',
+// nothing yet, while an open that may have made the tab is unanswered; null, nothing.
+export type Asked = { target: Target } | 'any' | 'wait' | null;
+
+// `notify`: the app's toast; with `action`, a button on it that runs `run`. `showTabs`: brings the main area, where the
+// tabs are, in front of the drawers. `text`: the app's reader and editor.
 export type OldPage = {
-    showPane(): void;
+    showTabs(): void;
     notify(notice: string, action?: { label: string; run: () => void }): void;
     text: TextPorts;
 };
 
-export function worldbuildingCompat(client: Client, old: OldPage) {
-    const [visible, setVisible] = createSignal(false);
-    const [started, setStarted] = createSignal(false);
-    const [target, setTarget] = createSignal<Target | null>(null);
+// Opens a page's tab from the active tab: the client of its session, or why it couldn't.
+export type OpenPage = (page: string) => Promise<{ client: Client } | { error: string }>;
+
+// `client`: the old page's, which the chat's cards and the world list old code reads are drawn from.
+export function worldbuildingCompat(client: Client, openPage: OpenPage, old: OldPage) {
+    const [opening, setOpening] = createSignal(0);
+    const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: Target } | 'any'>>(new Map());
+    const open = async (target: Target | null) => {
+        setOpening((count) => count + 1);
+        const opened = await openPage(PAGE.id);
+        if ('client' in opened) {
+            setAsked((now) => new Map(now).set(opened.client, target === null ? 'any' : { target }));
+        }
+        setOpening((count) => count - 1);
+        if ('error' in opened) old.notify(opened.error);
+        else old.showTabs();
+    };
     const worldsView = client.view<WorldsView>(WORLDS_VIEW);
     const worlds = (): World[] | null => worldsView()?.worlds ?? null;
-    const go = (next: Target) => {
-        setTarget(next);
-        setStarted(true);
-    };
-    const cards = chatCards(client, old.text, (at) => go({ kind: 'at', ...at }));
+    const cards = chatCards(client, old.text, (at) => void open({ kind: 'at', ...at }));
     return {
-        visible,
-        started,
-        target,
-        targetOpened: (next: Target, result: ActionResult) => {
-            if (target() !== next) return;
-            setTarget(null);
-            if (result.ok) old.showPane();
+        // What the page in the tab of `tab` (its session's client) is asked to show.
+        asked: (tab: Client): Asked => asked().get(tab) ?? (opening() > 0 ? 'wait' : null),
+        // The page in the tab of `tab` took what it was asked.
+        took: (tab: Client) => {
+            setAsked((now) => {
+                const next = new Map(now);
+                next.delete(tab);
+                return next;
+            });
         },
-        setPaneVisible(open: boolean) {
-            setVisible(open);
-            if (open) setStarted(true);
-        },
-        openWorld: (world: string) => {
-            go({ kind: 'named', world, uid: null });
-        },
-        openEntry: (world: string, uid: number) => {
-            go({ kind: 'named', world, uid });
-        },
+        open: () => open(null),
+        openWorld: (world: string) => open({ kind: 'named', world, uid: null }),
         // An entry by its world's and its own ids.
-        openEntryAt: (book: string, entry: string) => {
-            go({ kind: 'at', book, entry });
-        },
+        openEntryAt: (book: string, entry: string) => open({ kind: 'at', book, entry }),
+        openCharacterBook: (character: string) => open({ kind: 'character', character }),
+        importWorld: (file: File) => open({ import: file }),
         peek: cards.peek,
         // On a phone: the card comes up from the bottom, with Open.
         tap: cards.tap,
         unpeek: cards.unpeek,
         ChatCard: cards.Card,
-        openCharacterBook: (character: string) => {
-            go({ kind: 'character', character });
-        },
-        importWorld: (file: File) => {
-            go({ import: file });
-        },
         // Null until the server's first answer is here.
         worlds,
         // Runs `run` whenever a world is made, renamed, deleted or its use in every chat changes.

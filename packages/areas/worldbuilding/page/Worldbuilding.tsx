@@ -1,7 +1,7 @@
 import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { ActionResult } from '@st/page/client';
-import { useUi } from '@st/page/context';
+import type { Client } from '@st/page/client';
+import { useTab, useUi } from '@st/page/context';
 import {
     AXES_VIEW,
     ENTRY_VIEW,
@@ -33,7 +33,7 @@ import type {
 import { cardMoveCommands } from './Cards.tsx';
 import type { CardActions } from './Cards.tsx';
 import { editEntry, isConflict } from './conflict.tsx';
-import type { Target } from './compat.ts';
+import type { Asked } from './compat.ts';
 import { WbProvider } from './context.ts';
 import type { Wb } from './context.ts';
 import { DragLayer, dragControl } from './Drag.tsx';
@@ -55,36 +55,22 @@ import type { TextPorts } from './Text.tsx';
 
 const BACKLINKS_VISIBLE = 12;
 
-// `notify`: the app's toast, for what the server refused; with `action`, a button on it.
-// `activationSettings`: how lorebook entries are brought into replies, for every world; another area draws it.
-// `text`: the app's reader and editor, for every text field.
+// `asked`: what the page in the tab of a session's client is asked to show; `took`: it took that. `notify`: the app's
+// toast, for what the server refused; with `action`, a button on it. `activationSettings`: how lorebook entries are
+// brought into replies, for every world; another area draws it. `text`: the app's reader and editor, for every text
+// field.
 type Props = {
-    visible: boolean;
-    target: Target | null;
-    onTargetOpened: (target: Target, result: ActionResult) => void;
+    asked: (tab: Client) => Asked;
+    took: (tab: Client) => void;
     notify: (notice: string, action?: { label: string; run: () => void }) => void;
     activationSettings: () => JSX.Element;
     text: TextPorts;
 };
 
-// Mount on first use, including a destination requested while the drawer is still closed.
-export function Worldbuilding(props: Props & { started: boolean }) {
-    return (
-        <Show when={props.started}>
-            <Page
-                visible={props.visible}
-                target={props.target}
-                onTargetOpened={props.onTargetOpened}
-                notify={props.notify}
-                activationSettings={props.activationSettings}
-                text={props.text}
-            />
-        </Show>
-    );
-}
-
-function Page(props: Props) {
-    const { client, commands, t } = useUi();
+// The page, drawn in its tab.
+export function Worldbuilding(props: Props) {
+    const { commands, t } = useUi();
+    const { client, active } = useTab();
     onSettled(() => commands.register(cardMoveCommands(t)));
     const world = loadedView<WorldView>(client, WORLD_VIEW);
     const overview = loadedView<OverviewView>(client, OVERVIEW_VIEW);
@@ -180,7 +166,7 @@ function Page(props: Props) {
             : null;
     };
     // The world's entries are drawn as cards or rows, which can be selected.
-    const listed = () => props.visible && Boolean(currentWorld()) && !currentEntry() && !currentAxes();
+    const listed = () => active() && Boolean(currentWorld()) && !currentEntry() && !currentAxes();
     const [root, setRoot] = createSignal<HTMLDivElement>();
     const pick = picking(
         wb,
@@ -255,36 +241,44 @@ function Page(props: Props) {
             setHeight(element.clientHeight);
         });
         watch.observe(element);
-        const stopObserving = () => {
+        return () => {
             watch.disconnect();
         };
-        if (props.target) return stopObserving;
-        const openOverview = currentOverview();
-        void openWorld(openOverview?.book ?? null, openOverview ? openOverview.groupBy : undefined);
-        return stopObserving;
     });
+    // Until it is asked for something else, the page shows what its tab's session shows, or the reader's last world.
+    // While it goes to what it was asked, it shows nothing rather than what it showed before.
+    let shown = false;
+    const [going, setGoing] = createSignal(false);
     createEffect(
-        () => props.target,
-        (target) => {
-            void (async () => {
-                const element = pane();
-                if (!target || !element) return;
-                setWidth(element.clientWidth);
-                setHeight(element.clientHeight);
-                pane()?.scrollTo({ top: 0 });
-                const result =
-                    'import' in target
-                        ? await act('worldbuilding.importWorld', { overview: overviewWindow() }, target.import)
-                        : await navigate(target);
-                props.onTargetOpened(target, result);
-            })();
+        () => ({ asked: props.asked(client), element: pane() }),
+        ({ asked, element }) => {
+            if (asked === 'wait' || !element) return;
+            if (asked !== null) props.took(client);
+            if (asked === null || asked === 'any') {
+                if (shown) return;
+                shown = true;
+                const openOverview = currentOverview();
+                void openWorld(openOverview?.book ?? null, openOverview ? openOverview.groupBy : undefined);
+                return;
+            }
+            shown = true;
+            const { target } = asked;
+            setWidth(element.clientWidth);
+            setHeight(element.clientHeight);
+            element.scrollTo({ top: 0 });
+            setGoing(true);
+            void (
+                'import' in target
+                    ? act('worldbuilding.importWorld', { overview: overviewWindow() }, target.import)
+                    : navigate(target)
+            ).finally(() => setGoing(false));
         },
     );
     createEffect(
         layout,
         (_now, before) => {
             const openOverview = currentOverview();
-            if (!before || !openOverview || !props.visible) return;
+            if (!before || !openOverview || !active()) return;
             void act('worldbuilding.setViewport', overviewWindow());
         },
         { defer: true },
@@ -293,7 +287,7 @@ function Page(props: Props) {
     return (
         <WbProvider value={wb}>
             <TextPortsProvider value={props.text}>
-                <div class={['wb', { 'wb-entry-open': Boolean(currentEntry()) }]} ref={setRoot}>
+                <div class={['wb', { 'wb-entry-open': Boolean(currentEntry()), 'wb-going': going() }]} ref={setRoot}>
                     <div class="wb-head">
                         <Switcher
                             world={

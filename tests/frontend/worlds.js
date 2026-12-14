@@ -1,6 +1,32 @@
 import { expect } from '@playwright/test';
 
 /**
+ * The worldbuilding page in the active tab; none while another tab is active.
+ * @param {import('@playwright/test').Page} page
+ */
+export function worldsPane(page) {
+    return page.locator('#page_tabs > .page-tab[data-page="worldbuilding"]:not([hidden])');
+}
+
+/**
+ * Opens the worldbuilding page from the top bar's icon, from the active tab.
+ * @param {import('@playwright/test').Page} page
+ */
+export async function showWorlds(page) {
+    await page.locator('#WIDrawerIcon').click();
+    await expect(worldsPane(page)).toBeVisible();
+}
+
+/**
+ * Closes the worldbuilding page's tab, which is the active one.
+ * @param {import('@playwright/test').Page} page
+ */
+export async function closeWorlds(page) {
+    await page.locator('#tab_strip .tab-strip-tab.active', { hasText: 'Worlds' }).getByRole('button', { name: 'Close tab' }).click();
+    await expect(worldsPane(page)).toHaveCount(0);
+}
+
+/**
  * The worlds as the page holds them, by name: their ids and whether each is used in every chat.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Record<string, { id: string, isGlobal: boolean }>>}
@@ -20,8 +46,8 @@ export async function cachedWorlds(page) {
  * @param {Record<string, unknown>} [more] the world file's other fields
  */
 export async function makeWorld(page, name, entries = {}, more = {}) {
-    const pane = page.locator('#Worldbuilding');
-    if (!await pane.isVisible()) await page.locator('#WIDrawerIcon').click();
+    const pane = worldsPane(page);
+    if (!await pane.isVisible()) await showWorlds(page);
     await pane.getByRole('button', { name: 'Switch world' }).click();
     const chooser = page.waitForEvent('filechooser');
     await pane.getByRole('menuitem', { name: 'Import world…' }).click();
@@ -54,7 +80,7 @@ export async function useInEveryChat(page, name) {
 export async function deleteWorld(page, name) {
     if (!Object.hasOwn(await cachedWorlds(page), name)) return;
     await openWorld(page, name);
-    const pane = page.locator('#Worldbuilding');
+    const pane = worldsPane(page);
     await pane.getByRole('button', { name: 'Switch world' }).click();
     await pane.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await page.locator('dialog[open] .popup-button-ok').click();
@@ -73,7 +99,7 @@ export async function openWorld(page, name) {
         const { openWorld } = await import('/scripts/world-links.js');
         setTimeout(() => openWorld(name));
     }, name);
-    await expect(page.locator('#Worldbuilding h1.wb-landing-name')).toHaveText(name);
+    await expect(worldsPane(page).locator('h1.wb-landing-name')).toHaveText(name);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { inTopLayer } from '@st/page/popover';
 import { hoverIntent } from '@pterror/interact-list/hover-intent';
 import { CARD_VIEW } from '../protocol.ts';
@@ -135,7 +135,7 @@ function placed(pointed: Pointed): Omit<Hovered, 'pointed' | 'cardRequest'> {
 // Pointing shows no card on a phone, where a tap opens instead, nor while a card is dragged, where it would cover what
 // the drag points at; a card pointed at before either goes with the change.
 export function hoverCards() {
-    const { client } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const view = loadedView<CardView>(client, CARD_VIEW);
     const [hovered, setHovered] = createSignal<Hovered | null>(null);

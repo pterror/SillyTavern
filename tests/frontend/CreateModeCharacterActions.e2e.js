@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
-import { makeWorld } from './worlds.js';
+import { closeWorlds, makeWorld } from './worlds.js';
 
 /** @param {import('@playwright/test').Page} page */
 function enabledOptions(page) {
@@ -32,7 +32,7 @@ test.describe('character panel in create mode', () => {
     test('saves a lorebook linked before creation', async ({ page }) => {
         const book = 'CreateBook';
         await makeWorld(page, book);
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
         // @ts-ignore
         expect(await page.evaluate(() => stTest.context().characterId)).toBeUndefined();
 

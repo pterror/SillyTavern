@@ -16,7 +16,6 @@ const FIXED_BUT_NOT_FLOATING = {
     '.fillRight': 'drawers beside the chat',
     '.fillLeft': 'drawers beside the chat',
     '.drawer-content': 'drawers (mobile)',
-    '#Worldbuilding.drawer-content': 'a drawer',
     '#top-bar': 'the bar the drawers hang from (mobile)',
     '#top-settings-holder': 'the bar the drawers hang from (mobile)',
     'body.drawerBarBottom #top-settings-holder': 'the bar the drawers hang from, at the bottom',
@@ -195,7 +194,7 @@ test.describe('top-layer floating elements', () => {
         await sweep('the saved view picker');
         await page.keyboard.press('Escape');
 
-        const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer')]
+        const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]
             .filter(el => el.checkVisibility()).map(el => el.id));
         for (const id of drawers) {
             await page.locator(`#${id} > .drawer-toggle`).click();

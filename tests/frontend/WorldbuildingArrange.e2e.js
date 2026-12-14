@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld } from './worlds.js';
+import { makeWorld, worldsPane } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -27,7 +27,7 @@ const COAST = {
     6: entry(6, 'The Hymn of Low Water', 'The song the Choir sings.', 4),
 };
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 
 /**
  * @param {import('@playwright/test').Page} page

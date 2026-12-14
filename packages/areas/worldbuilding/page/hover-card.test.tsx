@@ -2,7 +2,7 @@ import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardRequest, CardView, HoverCard } from '../protocol.ts';
@@ -79,11 +79,13 @@ function hovered(label: HoverCard['label']) {
     const dispose = render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <WbProvider value={wb}>
-                    <TextPortsProvider value={testTextPorts}>
-                        <Probe />
-                    </TextPortsProvider>
-                </WbProvider>
+                <TabProvider value={{ id: 'tab', session: () => 'page', client, active: () => true }}>
+                    <WbProvider value={wb}>
+                        <TextPortsProvider value={testTextPorts}>
+                            <Probe />
+                        </TextPortsProvider>
+                    </WbProvider>
+                </TabProvider>
             </UiProvider>
         ),
         host,

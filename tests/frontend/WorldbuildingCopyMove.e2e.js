@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { openWorld } from './worlds.js';
+import { openWorld, worldsPane } from './worlds.js';
 
 const SHELF = 'Shelf';
 const LIBRARY = 'Library';
@@ -32,7 +32,7 @@ test.use({
     },
 });
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ name) =>
     pane(page).locator('.wb-card', { has: page.locator('.wb-card-name', { hasText: new RegExp(`^${name}$`) }) });
 

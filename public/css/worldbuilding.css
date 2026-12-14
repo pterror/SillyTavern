@@ -1,24 +1,17 @@
-/* The worldbuilding page: a full-width pane under the top bar, in the theme's colours and type. */
+/* The worldbuilding page, filling its tab, in the theme's colors and type. */
 
-#Worldbuilding.drawer-content {
-    position: fixed;
-    top: var(--topBarBlockSize);
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    min-width: 0;
-    max-height: none;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: var(--SmartThemeBlurTintColor);
+.page-tab[data-page="worldbuilding"] {
     overflow: hidden;
 }
 
-#Worldbuilding.drawer-content.openDrawer {
-    height: calc(100dvh - var(--topBarBlockSize));
+.page-tab > .wb {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* Hidden, not undrawn: the pane keeps the size the page asks its cards for. */
+.wb.wb-going {
+    visibility: hidden;
 }
 
 .wb {

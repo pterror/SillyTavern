@@ -1,5 +1,5 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
 import type { Named } from '@st/page/name';
 import { CHARACTERS_FOUND_VIEW } from '../protocol.ts';
@@ -129,7 +129,8 @@ function TagName(props: { named: Named | null; fallback: string }) {
 type Row = { item: FilterItem; key: string };
 
 function CharacterPicker(props: { leaveOut: string[]; onPick: (item: FilterItem) => void }) {
-    const { client, focusActions, t } = useUi();
+    const { focusActions, t } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const found = loadedView<CharactersFoundView>(client, CHARACTERS_FOUND_VIEW);
     const [query, setQuery] = createSignal('');

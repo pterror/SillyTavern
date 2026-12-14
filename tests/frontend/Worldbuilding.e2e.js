@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { openCharacterManagementDrawer, openInfoTab, testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeWorld, openWorld, storedEntry } from './worlds.js';
+import { closeWorlds, deleteWorld, makeWorld, openWorld, showWorlds, storedEntry, worldsPane } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -34,7 +34,7 @@ async function openCoast(page, name) {
     await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
 }
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -52,9 +52,8 @@ test.describe('worlds page', () => {
         const name = 'Regions';
         await makeWorld(page, 'Other');
         await openCoast(page, name);
-        await page.locator('#WIDrawerIcon').click();
-        await expect(pane(page)).not.toBeVisible();
-        await page.locator('#WIDrawerIcon').click();
+        await closeWorlds(page);
+        await showWorlds(page);
         const town = pane(page).locator('.wb-region', { has: page.locator('.wb-region-name', { hasText: 'Saltmarrow' }) }).first();
         await expect(town).toBeVisible();
         await expect(pane(page).locator('.wb-landing-meta')).toContainText('4 entries');

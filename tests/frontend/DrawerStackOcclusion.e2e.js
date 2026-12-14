@@ -39,7 +39,7 @@ for (const { layout, width, height } of [
 
         test('shows each top-bar drawer only where nothing covers it', async ({ page }) => {
             test.setTimeout(90000);
-            const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:not(#chat-button)')]
+            const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:not(#chat-button):has(> .drawer-toggle)')]
                 .filter(el => el.checkVisibility()).map(el => el.id));
             const wrong = {};
             for (const id of drawers) {

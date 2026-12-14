@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { openWorld } from './worlds.js';
+import { openWorld, worldsPane } from './worlds.js';
 
 const SHELF = 'Shelf';
 const LIBRARY = 'Library';
@@ -31,7 +31,7 @@ test.use({
     },
 });
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 
 test.describe('world tools', () => {
     test.beforeEach(async ({ page }) => {

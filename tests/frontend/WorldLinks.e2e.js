@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeCharacter, makeWorld } from './worlds.js';
+import { deleteWorld, makeCharacter, makeWorld, worldsPane } from './worlds.js';
 
 /**
  * Renames the shown world from its name on the world's page.
@@ -8,7 +8,7 @@ import { deleteWorld, makeCharacter, makeWorld } from './worlds.js';
  * @param {string} name
  */
 async function renameCurrentWorld(page, name) {
-    const pane = page.locator('#Worldbuilding');
+    const pane = worldsPane(page);
     await pane.getByRole('button', { name: 'World name' }).click();
     await page.keyboard.press('Control+A');
     await page.keyboard.type(name);
@@ -84,7 +84,7 @@ test.describe('world links', () => {
             await selectCharacterByAvatar(avatar);
         }, avatar);
         await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-        const pane = page.locator('#Worldbuilding');
+        const pane = worldsPane(page);
         await expect(pane.locator('h1.wb-landing-name')).toHaveText('Keeper book');
         await pane.locator('.wb-card-open', { hasText: 'The keeper is Ida.' }).click();
         await pane.getByRole('textbox', { name: 'Content' }).dblclick();

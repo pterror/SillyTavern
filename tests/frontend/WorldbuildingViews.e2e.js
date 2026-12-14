@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld } from './worlds.js';
+import { makeWorld, worldsPane } from './worlds.js';
 
 /**
  * @param {number} uid
@@ -35,7 +35,7 @@ const VIEWS = [
     { id: 'prompt', name: 'Prompt order', groupBy: null, drawing: 'rows', fields: ['relations', 'names', 'triggers', 'status', 'position', 'order', 'chance', 'tokens'] },
 ];
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 const tab = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ name) => pane(page).getByRole('tab', { name });
 const row = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
     pane(page).locator('.wb-tr[data-entry]', { has: page.getByRole('checkbox', { name: `Select ${title}`, exact: true }) });

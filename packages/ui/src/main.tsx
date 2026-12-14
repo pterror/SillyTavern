@@ -123,6 +123,7 @@ import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
+import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
@@ -199,6 +200,7 @@ export type StartOptions = {
         tgTop: HTMLElement;
         tgSamplers: HTMLElement;
         tgCfg: HTMLElement;
+        // The top bar's Worlds icon, which opens the worldbuilding page.
         worldbuilding: HTMLElement;
         usageStats: UsageStatsButtons;
         // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip, Home and the
@@ -463,18 +465,21 @@ export function start(options: StartOptions) {
         options.t,
     );
 
-    const worldbuilding = worldbuildingCompat(client, options.worldbuilding);
-    mount(options.containers.worldbuilding, () => (
-        <Worldbuilding
-            visible={worldbuilding.visible()}
-            started={worldbuilding.started()}
-            target={worldbuilding.target()}
-            onTargetOpened={worldbuilding.targetOpened}
-            notify={(words, action) => options.worldbuilding.notify(words, action)}
-            activationSettings={() => <WorldInfoSettings />}
-            text={options.worldbuilding.text}
-        />
-    ));
+    const worldbuilding = worldbuildingCompat(client, tabs.openPage, options.worldbuilding);
+    options.containers.worldbuilding.addEventListener('click', () => void worldbuilding.open());
+    pages[WORLDBUILDING_PAGE.id] = {
+        label: options.t('Worlds'),
+        icon: 'fa-book-atlas',
+        body: () => (
+            <Worldbuilding
+                asked={worldbuilding.asked}
+                took={worldbuilding.took}
+                notify={(words, action) => options.worldbuilding.notify(words, action)}
+                activationSettings={() => <WorldInfoSettings />}
+                text={options.worldbuilding.text}
+            />
+        ),
+    };
 
     const chatCardHost = document.createElement('div');
     document.body.append(chatCardHost);

@@ -98,7 +98,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             tgTop: element('tg_top_fields'),
             tgSamplers: element('tg_sampler_fields'),
             tgCfg: element('tg_cfg_fields'),
-            worldbuilding: element('Worldbuilding'),
+            worldbuilding: element('WIDrawerIcon'),
             usageStats: { all: one('.user_stats_button'), character: one('.rm_stats_button') },
             main: element('sheld'),
             tabStrip: element('tab_strip'),

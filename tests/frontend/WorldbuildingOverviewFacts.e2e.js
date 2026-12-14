@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { openWorld, storedEntry } from './worlds.js';
+import { openWorld, storedEntry, worldsPane } from './worlds.js';
 
 const NAME = 'Big World';
 const COUNT = 300;
@@ -27,7 +27,7 @@ const OFF = Object.values(entries).filter(entry => entry.disable).length;
 
 test.use({ freshAccount: true, upstreamFiles: { [`worlds/${NAME}.json`]: JSON.stringify({ entries }) } });
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {number} */ i) =>
     pane(page).locator('.wb-card', { has: page.locator('.wb-card-name', { hasText: new RegExp(`^Entry ${i}$`) }) });
 

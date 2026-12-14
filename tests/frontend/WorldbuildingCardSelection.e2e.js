@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { makeWorld } from './worlds.js';
+import { makeWorld, worldsPane } from './worlds.js';
 
 const SHOTS = process.env.WB_SHOTS ?? null;
 
@@ -11,7 +11,7 @@ const ENTRIES = Object.fromEntries(TITLES.map((title, uid) => [uid, {
     extensions: { names: [title] },
 }]));
 
-const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
+const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane(page);
 const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
     pane(page).locator('.wb-card', { has: page.locator('.wb-card-name', { hasText: new RegExp(`^${title}$`) }) });
 const box = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
@@ -80,6 +80,8 @@ test.describe('selecting cards', () => {
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching`);
         await box(page, 'Saltmarrow').click();
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching except 1`);
+        // Escape clears with focus in the page; a click on a checkbox doesn't move it there.
+        await box(page, 'Saltmarrow').focus();
         await page.keyboard.press('Escape');
         await expect(bar(page)).toHaveCount(0);
     });

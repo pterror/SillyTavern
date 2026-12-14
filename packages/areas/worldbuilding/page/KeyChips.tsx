@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
 import { KEY_ENTRIES_VIEW, KEY_SUGGESTIONS_VIEW } from '../protocol.ts';
 import type { EntryVersion, KeyEntriesView, KeySuggestionsView } from '../protocol.ts';
@@ -185,7 +185,8 @@ function KeyField(props: {
     menu?: () => JSX.Element;
     onDone: (value: string | null) => void;
 }) {
-    const { client, focusActions, t } = useUi();
+    const { focusActions, t } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const suggested = loadedView<KeySuggestionsView>(client, KEY_SUGGESTIONS_VIEW);
     const [value, setValue] = createSignal(props.initial);
@@ -314,7 +315,8 @@ function KeyMenu(props: {
     onRemove: () => void;
     onOpen: () => void;
 }) {
-    const { client, t } = useUi();
+    const { t } = useUi();
+    const { client } = useTab();
     const wb = useWb();
     const keyEntriesView = loadedView<KeyEntriesView>(client, KEY_ENTRIES_VIEW);
     const others = () => {
