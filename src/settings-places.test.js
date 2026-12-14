@@ -165,3 +165,62 @@ test('a tab states at its tab, its line’s chat and nearest pinned bookmark, it
     const group = await statingPlaces(store, { groupId: 'chat-group', places: [] });
     assert.deepEqual(group, { places: [{ level: 'group', id: 'group:chat-group' }], line: null });
 });
+
+/**
+ * How many store calls `read` makes.
+ * @param {() => Promise<unknown>} read
+ */
+async function storeCalls(read) {
+    const engines = [store.lib, store.chats];
+    const was = engines.map(engine => engine.store);
+    let calls = 0;
+    for (const [i, engine] of engines.entries()) {
+        engine.store = new Proxy(was[i], {
+            get(target, key) {
+                const value = Reflect.get(target, key);
+                return typeof value === 'function' ? (/** @type {unknown[]} */ ...args) => { calls++; return value.apply(target, args); } : value;
+            },
+        });
+    }
+    try {
+        await read();
+    } finally {
+        for (const [i, engine] of engines.entries()) engine.store = was[i];
+    }
+    return calls;
+}
+
+test('the bookmarks level is read in as many store calls however many bookmarks the tree has, and states nearest first', async () => {
+    const { statingPlaces } = await import('./settings-places.js');
+    const aside = await append(null, 'many aside');
+    const top = await append(null, 'many top');
+    const end = await append(top, 'many end');
+    const mark = async (/** @type {string} */ node, /** @type {string} */ name) => {
+        const made = await store.chats.createBookmark({ tree, node_id: node, name, mode: MODE.pinned, actor });
+        assert.ok(made.ok);
+        return made.bookmark;
+    };
+    const atTop = await mark(top, 'many at top');
+    const atEnd = await mark(end, 'many at end');
+    await writePlace(store, { level: 'bookmarks', id: `bookmark:${atTop}` }, { set: { tone: 'top', pace: 'top' } }, { actor, line: { tree, at: null } });
+    await writePlace(store, { level: 'bookmarks', id: `bookmark:${atEnd}` }, { set: { tone: 'end' } }, { actor, line: { tree, at: null } });
+    const line = await lineAt(end);
+    const read = async () => {
+        const places = await readPlaces(store, model, { session: actor.session, line });
+        const stating = await statingPlaces(store, { session: actor.session, places });
+        return { places, stating };
+    };
+    const { places, stating } = await read();
+    assert.deepEqual(places.filter(p => p.level === 'bookmarks'), [
+        { level: 'bookmarks', id: `bookmark:${atEnd}`, overrides: { tone: 'end' } },
+        { level: 'bookmarks', id: `bookmark:${atTop}`, overrides: { tone: 'top', pace: 'top' } },
+    ]);
+    assert.deepEqual(stating.places.find(p => p.level === 'bookmarks'), { level: 'bookmarks', id: `bookmark:${atEnd}` });
+    const few = await storeCalls(read);
+    for (let i = 0; i < 520; i++) {
+        const b = await mark(aside, `many aside ${i}`);
+        if (i % 50 === 0) await writePlace(store, { level: 'bookmarks', id: `bookmark:${b}` }, { set: { tone: 'aside' } }, { actor, line: { tree, at: null } });
+    }
+    assert.equal(await storeCalls(read), few);
+    assert.deepEqual(await read(), { places, stating });
+});

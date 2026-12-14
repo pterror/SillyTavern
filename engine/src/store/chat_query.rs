@@ -611,6 +611,15 @@ pub fn bookmarks(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     ))
 }
 
+pub fn pinned_above(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreError> {
+    Ok(Js::Arr(
+        chat::pinned_above(view, tree, at)?
+            .into_iter()
+            .map(Js::Big)
+            .collect(),
+    ))
+}
+
 pub fn bookmarks_at(view: &View, m: u64) -> Result<Js, StoreError> {
     Ok(Js::Arr(
         chat::bookmarks_at(view, m)?

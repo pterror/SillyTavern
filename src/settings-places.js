@@ -1,6 +1,5 @@
 import { CHAT_BUNDLE, CHAT_SETTING, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
 import { basedOn, historyWrites } from './entity-values.js';
-import { MODE } from './chat-engine.js';
 import { GROUP_LIST, groupObject } from './library-engine.js';
 
 /** On a tab's view, a device and a world's book: the statements made there, `{ bundles?, overrides? }`. */
@@ -87,8 +86,8 @@ function chatWorld(state) {
 
 /**
  * Every place but the user's, closest first within each level. A constant number of store reads: the tab's view, the
- * device, the line's chat state, its tree's bookmark settings and the bookmarks they name with the line's path, the
- * character's card, the groups that state settings, and the world's book.
+ * device, the line's chat state, the pinned bookmarks on the line's path and their statements, the character's card,
+ * the groups that state settings, and the world's book.
  * @param {Stores} stores
  * @param {{ statements: Record<string, any> }} model the user's settings model, holding the characters' and groups' statements
  * @param {PlaceContext} context
@@ -96,17 +95,17 @@ function chatWorld(state) {
  */
 export async function readPlaces({ lib, chats }, model, context) {
     const { session = null, device = null, line = null, avatar = null, groupId = null, world: subjectWorld = null } = context;
-    const [tab, deviceEntity, state, marks] = await Promise.all([
+    const [tab, deviceEntity, state, bookmarks] = await Promise.all([
         session && session !== 'none' ? lib.entity(TYPE.tabView, session) : null,
         device ? lib.entity(TYPE.device, device) : null,
         line ? chats.store.chatQuery('state', { tree: line.tree, ...(line.at === null ? {} : { at: line.at }) }) : [],
-        line ? lib.entity(TYPE.bookmarkSettings, String(line.tree)) : null,
+        line ? bookmarkPlaces({ lib, chats }, line) : [],
     ]);
     /** @type {Place[]} */
     const places = [];
     if (tab) places.push({ level: 'tab', id: session ?? undefined, ...statementsOf(jsonOf(tab, PLACE_FIELD)) });
     if (line) places.push({ level: 'chat', id: String(line.tree), ...chatStatements(state) });
-    if (line && marks) places.push(...await pinnedAbove(chats, line, marks));
+    places.push(...bookmarks);
     const levels = model.statements.levels ?? {};
     const [card] = avatar ? await lib.entities(await lib.ids(TYPE.character, [avatar]), { fields: [FIELD.name], lists: [] }) : [null];
     const characterId = avatar ? `character:${avatar}` : null;
@@ -182,7 +181,7 @@ export async function placesFor(stores, model, context) {
  * The places a tab's statements are made at besides the user's, closest first: its tab; its line's chat and the
  * nearest pinned bookmark at or above the line's message; its chat owner's (a character's or a group's); the world of
  * `places`; its device, unless deleted. `line`: the tree and the message (its key) a chat statement is made at.
- * Reads the tab's pointer, the line's path and the tree's bookmarks, and the device.
+ * Reads the tab's pointer, the pinned bookmarks on the line's path, and the device.
  * @param {Stores} stores
  * @param {{ session?: string | null, device?: string | null, avatar?: string | null, groupId?: string | null, places: Place[] }} context
  *   `places`: those read for the tab
@@ -201,8 +200,8 @@ export async function statingPlaces({ lib, chats }, { session = null, device = n
     if (line) {
         stating.push({ level: 'chat', id: String(line.tree) });
         const [at] = line.at ? await chats.messageIds([line.at]) : [null];
-        const bookmark = await nearestPinned(chats, line.tree, at ?? null);
-        if (bookmark) stating.push({ level: 'bookmarks', id: `bookmark:${bookmark}` });
+        const [bookmark] = await pinnedAbove(chats, { tree: line.tree, at: at ?? null });
+        if (bookmark !== undefined) stating.push({ level: 'bookmarks', id: `bookmark:${bookmark}` });
     }
     if (avatar) stating.push({ level: 'character', id: `character:${avatar}` });
     else if (groupId) stating.push({ level: 'group', id: `${GROUP_PLACE}${groupId}` });
@@ -214,63 +213,32 @@ export async function statingPlaces({ lib, chats }, { session = null, device = n
     return { places: stating, line };
 }
 
-const BOOKMARKS_PAGE = 500;
-
 /**
- * The id of the pinned bookmark of the tree nearest above `at` on its path (at it included), or at the tree's root.
+ * The pinned bookmarks on the line's path (its message included) and at its tree's root, nearest first.
  * @param {import('./chat-engine.js').ChatEngine} chats
- * @param {bigint} tree
- * @param {bigint | null} at
- * @returns {Promise<bigint | null>}
+ * @param {{ tree: bigint, at: bigint | null }} line
+ * @returns {Promise<bigint[]>}
  */
-async function nearestPinned(chats, tree, at) {
-    const path = at === null ? [] : await chats.store.chatQuery('path', { tree, at });
-    /** @type {Map<bigint, number>} */
-    const depth = new Map(path.map((/** @type {bigint} */ m, /** @type {number} */ i) => [m, i]));
-    /** @type {bigint | null} */
-    let nearest = null;
-    let nearestDepth = -2;
-    /** @type {bigint | undefined} */
-    let after;
-    for (;;) {
-        const page = await chats.store.chatQuery('treeBookmarks', { tree, limit: BOOKMARKS_PAGE, ...(after === undefined ? {} : { after }) });
-        for (const bookmark of page) {
-            if (bookmark.mode !== MODE.pinned) continue;
-            const at = bookmark.at === null ? -1 : depth.get(bookmark.at);
-            if (at !== undefined && at > nearestDepth) {
-                nearest = bookmark.id;
-                nearestDepth = at;
-            }
-        }
-        if (page.length < BOOKMARKS_PAGE) return nearest;
-        after = page[page.length - 1].id;
-    }
+function pinnedAbove(chats, line) {
+    return chats.store.chatQuery('pinnedAbove', { tree: line.tree, ...(line.at === null ? {} : { at: line.at }) });
 }
 
 /**
- * The pinned bookmarks on the line's path that state settings, nearest first: the tree's bookmark settings list the
- * bookmarks that state any, and the bookmarks' own records say where each is now and whether it is pinned.
- * @param {import('./chat-engine.js').ChatEngine} chats
+ * The pinned bookmarks above the line that state settings, nearest first: of the tree's bookmark settings, only those
+ * of the bookmarks above are read.
+ * @param {Stores} stores
  * @param {{ tree: bigint, at: bigint | null }} line
- * @param {import('./entity-values.js').StoredEntity} marks
  * @returns {Promise<Place[]>}
  */
-async function pinnedAbove(chats, line, marks) {
-    const stated = marks.values.filter(v => typeof v.field === 'string' && v.field.startsWith(BOOKMARK_FIELD) && v.json !== undefined);
-    if (stated.length === 0) return [];
-    const ids = stated.map(v => BigInt(/** @type {string} */ (v.field).slice(BOOKMARK_FIELD.length)));
-    const [bookmarks, path] = await Promise.all([
-        chats.store.chatQuery('bookmarks', { ids }),
-        line.at === null ? [] : chats.store.chatQuery('path', { tree: line.tree, at: line.at }),
-    ]);
-    /** @type {Map<bigint, number>} */
-    const depth = new Map(path.map((/** @type {bigint} */ m, /** @type {number} */ i) => [m, i]));
-    const depthOf = (/** @type {{ at: bigint | null }} */ bookmark) => (bookmark.at === null ? -1 : depth.get(bookmark.at));
-    return stated
-        .map((v, i) => ({ statements: statementsOf(v.json), bookmark: bookmarks[i] }))
-        .filter(({ bookmark }) => bookmark && bookmark.mode === MODE.pinned && depthOf(bookmark) !== undefined)
-        .sort((a, b) => /** @type {number} */ (depthOf(b.bookmark)) - /** @type {number} */ (depthOf(a.bookmark)))
-        .map(({ statements, bookmark }) => ({ level: 'bookmarks', id: `bookmark:${bookmark.id}`, ...statements }));
+async function bookmarkPlaces({ lib, chats }, line) {
+    const [pinned, [marks]] = await Promise.all([pinnedAbove(chats, line), lib.ids(TYPE.bookmarkSettings, [String(line.tree)])]);
+    if (marks === null || pinned.length === 0) return [];
+    const fields = pinned.map(bookmark => `${BOOKMARK_FIELD}${bookmark}`);
+    const [entity] = await lib.entities([marks], { fields, lists: [] });
+    return pinned.flatMap((bookmark, i) => {
+        const json = jsonOf(entity, fields[i]);
+        return json === undefined ? [] : [{ level: 'bookmarks', id: `bookmark:${bookmark}`, ...statementsOf(json) }];
+    });
 }
 
 /**

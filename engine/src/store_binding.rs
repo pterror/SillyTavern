@@ -2983,6 +2983,10 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
+        "pinnedAbove" => {
+            let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
+            Box::new(move |s| s.chat_query(|v| cr::pinned_above(v, tree, at)).map(JsTree))
+        }
         "bookmarksAt" => {
             let m = req_integer(a, "message")?;
             Box::new(move |s| s.chat_query(|v| cr::bookmarks_at(v, m)).map(JsTree))

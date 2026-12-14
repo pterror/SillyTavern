@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { afterAll, test } from 'bun:test';
 
+import { openReading } from './reads.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TESTS_WASM, testEngines } from '../tests/util/test-engines.js';
 
@@ -394,6 +395,50 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual(await store.chatQuery('itemization', { message: 1n }), { raw: true, data: Buffer.from([1, 2, 3]) });
         assert.deepEqual(await store.chatQuery('sent', { owner: 3n, keys: [Buffer.alloc(16, 1), Buffer.alloc(16, 2)] }), [1n, null]);
         assert.throws(() => store.chatQuery('nope', {}), /no chat read/);
+        await store.close();
+    });
+
+    test(`${name}: gives the pinned bookmarks above a message, nearest first, and its reads meet each change to them`, async () => {
+        const store = await engine.Store.open(path.join(tmp, `${name}-pinned-above`));
+        const say = (id, parent) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, time: 1_700_000_000_000 + Number(id), text: `m${id}`, flags: 0, user: 1n });
+        const mark = (id, at, mode = 2) => ({ kind: 'positionCreate', id, mode, session: 1n, user: 1n, pointer: at });
+        await store.commit([
+            { kind: 'keyMap', session: 1n, key: Buffer.from('0190a1b2-0000-7000-8000-00000000000b') },
+            { kind: 'keyMap', user: 1n, key: Buffer.from('default-user') },
+            say(0n, null), say(1n, 0n), say(2n, 1n), say(3n, 0n),
+            mark(10n, 0n), mark(11n, 1n), mark(12n, 1n, 1), mark(13n, 3n),
+            { kind: 'positionRoot', id: 14n, mode: 2, session: 1n, user: 1n, tree: 3n, time: 1_700_000_000_000 },
+        ]);
+        /** @type {unknown[]} */
+        const told = [];
+        store.watch(changes => told.push(changes));
+        const above = async () => {
+            const r = openReading();
+            const ids = await r.run(() => store.chatQuery('pinnedAbove', { tree: 3n, at: 2n }));
+            r.end();
+            return { ids, meets: async (/** @type {object[]} */ records) => {
+                const before = told.length;
+                await store.commit(records);
+                return told.slice(before).some(changes => r.visited().meets(changes));
+            } };
+        };
+        assert.deepEqual(await store.chatQuery('pinnedAbove', { tree: 3n }), [14n]);
+        const steps = [
+            [[], [11n, 10n, 14n]],
+            [[{ kind: 'messageParent', message: 2n, parent: 3n, user: 1n }], [13n, 10n, 14n]],
+            [[{ kind: 'positionMode', id: 13n, mode: 1 }], [10n, 14n]],
+            [[{ kind: 'positionMove', id: 11n, time: 1_700_000_000_100, at: 2n }], [11n, 10n, 14n]],
+            [[{ kind: 'positionDelete', id: 10n }], [11n, 14n]],
+            [[{ kind: 'positionMode', id: 14n, mode: 1 }], [11n]],
+        ];
+        let read = await above();
+        for (const [records, ids] of steps) {
+            if (records.length) assert.ok(await read.meets(records), JSON.stringify(records, (_, v) => (typeof v === 'bigint' ? String(v) : v)));
+            read = await above();
+            assert.deepEqual(read.ids, ids);
+        }
+        assert.equal(await read.meets([mark(15n, 1n)]), false, 'a bookmark off the path');
+        assert.deepEqual((await above()).ids, [11n]);
         await store.close();
     });
 }

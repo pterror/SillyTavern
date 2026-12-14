@@ -442,6 +442,25 @@ pub fn bookmarks_at(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
         .collect()
 }
 
+/// The pinned bookmarks on the path to `at` (at included), nearest first, then those at `tree`'s root; at one message,
+/// in id order. Its reads are the path's and each message's bookmarks', not the tree's other bookmarks.
+pub fn pinned_above(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
+    let mut out = Vec::new();
+    for m in path_to(view, at)?.into_iter().rev() {
+        for b in bookmarks_at(view, m)? {
+            if bookmark_mode(view, b)? == Some(PINNED) {
+                out.push(b);
+            }
+        }
+    }
+    for b in root_bookmarks(view, tree)? {
+        if bookmark_mode(view, b)? == Some(PINNED) {
+            out.push(b);
+        }
+    }
+    Ok(out)
+}
+
 pub struct MessageAppend;
 
 impl Deriver for MessageAppend {
