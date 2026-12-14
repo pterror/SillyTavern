@@ -370,7 +370,7 @@ export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.El
                         checked={shelf() === 'system'}
                         onChange={() => setShelf('system')}
                     />
-                    <span>{t('Global')}</span>
+                    <span>{t('Library')}</span>
                 </label>
                 <div class="bg_global_tab bg_tab_panel tab-contents">
                     <Show when={openFolder()}>
@@ -465,7 +465,7 @@ export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.El
                             setShelf('chat');
                         }}
                     />
-                    <span>{t('Chat')}</span>
+                    <span>{t('Chat images')}</span>
                 </label>
                 <div class="bg_chat_tab bg_tab_panel tab-contents">
                     <div class="bg_custom_content bg_list" ref={(element: HTMLDivElement) => (chatList = element)}>
