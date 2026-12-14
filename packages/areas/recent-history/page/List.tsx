@@ -1,16 +1,19 @@
 import { For, Show, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { AvatarImage } from '@st/page/avatar';
 import { useUi } from '@st/page/context';
 import type { Client } from '@st/page/client';
-import type { Chat, Entry, ListView, Message } from '../protocol.ts';
+import type { Chat, Entry, ListView, Message, Named } from '../protocol.ts';
 
 export type OldPage = {
     // Shows the chat at the message (null: at its opening) in the chat tab; why it couldn't, or null.
-    go(chat: Chat, nodeId: string | null): Promise<string | null>;
+    go(chat: Named, nodeId: string | null): Promise<string | null>;
     // A line of the chat was deleted from recent history: the chat tab draws the chat again if it shows it.
     lineDeleted(chat: Chat): void;
     date(value: string | number): string;
     failed(message: string): void;
+    // Whether animated thumbnails are shown, as the animated-thumbnails setting resolves.
+    animatedThumbnails(): boolean;
 };
 
 // The pinned messages, then the entries, read further as the list is scrolled to its end. `actions`: what a row
@@ -80,6 +83,7 @@ export function Entries(props: {
                             showChat={props.showChat}
                             current={false}
                             pinned
+                            animated={props.old.animatedThumbnails()}
                             date={(value) => props.old.date(value)}
                             onGo={() => props.onGo(pinned.chat, pinned.message)}
                             actions={props.actions?.(pinned.chat, pinned.message, pinned.label, true)}
@@ -96,6 +100,7 @@ export function Entries(props: {
                             label={entry.label}
                             showChat={props.showChat}
                             current={entry.split === null}
+                            animated={props.old.animatedThumbnails()}
                             date={(value) => props.old.date(value)}
                             onGo={() => props.onGo(entry.chat, entry.message)}
                             actions={props.actions?.(entry.chat, entry.message, entry.label, false)}
@@ -132,6 +137,8 @@ export function Entries(props: {
                                                     label={null}
                                                     showChat={false}
                                                     current={false}
+                                                    animated={props.old.animatedThumbnails()}
+                                                    leaf
                                                     date={(value) => props.old.date(value)}
                                                     onGo={() => props.onGo(entry.chat, message)}
                                                 />
@@ -169,6 +176,9 @@ export function Row(props: {
     showChat: boolean;
     current: boolean;
     pinned?: boolean;
+    // A place of an entry's group, drawn under it without the chat's image.
+    leaf?: boolean;
+    animated: boolean;
     date: (value: string | number) => string;
     onGo: () => void;
     actions?: JSX.Element | undefined;
@@ -188,35 +198,40 @@ export function Row(props: {
                     }
                 }}
             >
-                <div class={['select_chat_block wide100p', { now: props.current }]}>
-                    <div class="flex-container alignItemsCenter justifySpaceBetween wide100p">
-                        <small class="select_chat_block_filename">
-                            <Show when={props.pinned}>
-                                <i class="fa-solid fa-thumbtack recent-history-pin-mark" title={t('Pinned')} />
-                            </Show>
-                            <Show when={props.showChat}>{props.chat.name}</Show>
-                            <Show when={props.label}>
-                                {(label) => (
-                                    <span class="recent-history-label">
-                                        {props.showChat ? ` · ${label()}` : label()}
+                <div class={['select_chat_block recent-history-block wide100p', { now: props.current }]}>
+                    <Show when={props.leaf !== true}>
+                        <AvatarImage avatar={props.chat.avatar} animated={props.animated} title={props.chat.name} />
+                    </Show>
+                    <div class="recent-history-text">
+                        <div class="flex-container alignItemsCenter justifySpaceBetween wide100p">
+                            <small class="select_chat_block_filename">
+                                <Show when={props.pinned}>
+                                    <i class="fa-solid fa-thumbtack recent-history-pin-mark" title={t('Pinned')} />
+                                </Show>
+                                <Show when={props.showChat}>{props.chat.name}</Show>
+                                <Show when={props.label}>
+                                    {(label) => (
+                                        <span class="recent-history-label">
+                                            {props.showChat ? ` · ${label()}` : label()}
+                                        </span>
+                                    )}
+                                </Show>
+                                <Show when={props.current}>
+                                    <span class="recent-history-current">
+                                        {props.showChat || props.label !== null ? ` · ${t('Now')}` : t('Now')}
                                     </span>
-                                )}
+                                </Show>
+                            </small>
+                            <Show when={props.message.date !== null}>
+                                <small class="select_chat_block_filename_item">{props.date(props.message.date!)}</small>
                             </Show>
-                            <Show when={props.current}>
-                                <span class="recent-history-current">
-                                    {props.showChat || props.label !== null ? ` · ${t('Now')}` : t('Now')}
-                                </span>
+                        </div>
+                        <div class="select_chat_block_mes">
+                            <Show when={props.message.name !== ''}>
+                                <b>{props.message.name}: </b>
                             </Show>
-                        </small>
-                        <Show when={props.message.date !== null}>
-                            <small class="select_chat_block_filename_item">{props.date(props.message.date!)}</small>
-                        </Show>
-                    </div>
-                    <div class="select_chat_block_mes">
-                        <Show when={props.message.name !== ''}>
-                            <b>{props.message.name}: </b>
-                        </Show>
-                        {props.message.text}
+                            {props.message.text}
+                        </div>
                     </div>
                 </div>
             </div>

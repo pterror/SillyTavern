@@ -1,6 +1,7 @@
 import { userStore } from './user-stores.js';
 import { nameRow } from './chat-rows.js';
 import { ownerOfTree } from './tree-owner.js';
+import { avatarsOf } from './owner-avatars.js';
 import { pin, pins, unpin } from './pins.js';
 
 /**
@@ -76,6 +77,8 @@ export const recentHistoryPorts = {
             if (owner) owners.set(each, owner);
         }
         const labels = await labelsOf(store.chats, page.entries.map(e => e.message.node_id));
+        const shownTrees = trees.filter(t => owners.has(t));
+        const avatars = new Map((await avatarsOf(store.lib, shownTrees.map(t => /** @type {ChatOwner} */ (owners.get(t))))).map((a, i) => [shownTrees[i], a]));
         /** @type {import('@st/recent-history/server').Listed[]} */
         const entries = [];
         for (const e of page.entries) {
@@ -84,7 +87,7 @@ export const recentHistoryPorts = {
             entries.push({
                 id: e.group ?? `at:${e.message.node_id}`,
                 group: e.group,
-                chat: { owner, name: names.get(e.tree)?.name ?? '' },
+                chat: { owner, name: names.get(e.tree)?.name ?? '', avatar: /** @type {import('@st/protocol').Avatar} */ (avatars.get(e.tree)) },
                 message: historyMessageOf(e.message),
                 label: labels.get(e.message.node_id) ?? null,
                 split: e.split === null ? null : e.split.number === null ? { start: true } : { number: e.split.number },
@@ -113,7 +116,8 @@ export const recentHistoryPorts = {
             const tree = await treeOf(store, p.owner);
             if (!message || tree === null || stored.get(/** @type {bigint} */ (id))?.owner !== tree) continue;
             const name = (await store.people.owners([tree])).get(tree)?.name ?? '';
-            pinned.push({ chat: { owner: p.owner, name }, message: historyMessageOf(message), label: labels.get(p.nodeId) ?? null });
+            const [avatar] = await avatarsOf(store.lib, [p.owner]);
+            pinned.push({ chat: { owner: p.owner, name, avatar }, message: historyMessageOf(message), label: labels.get(p.nodeId) ?? null });
         }
         return pinned;
     },

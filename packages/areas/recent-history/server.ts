@@ -1,5 +1,5 @@
 import { actions, FOUND_VIEW, KINDS, OF, VIEW } from './protocol.ts';
-import type { Chat, Entry, FoundView, Kind, Leaves, ListView, Message, Of, Pinned } from './protocol.ts';
+import type { Entry, FoundView, Kind, Leaves, ListView, Message, Named, Of, Pinned } from './protocol.ts';
 import * as v from 'valibot';
 import { defineArea, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
@@ -32,7 +32,7 @@ export type Ports = {
     rename(context: ViewContext, chat: ChatOwner, nodeId: string, name: string): Promise<string | null>;
     deleteLine(context: ViewContext, chat: ChatOwner, nodeId: string): Promise<string | null>;
     // The characters or groups whose name matches `query`, the best match first.
-    find(user: User, kind: Kind, query: string, limit: number): Promise<Chat[]>;
+    find(user: User, kind: Kind, query: string, limit: number): Promise<Named[]>;
 };
 
 export const PAGE = 50;

@@ -5,7 +5,7 @@ import type { ListView } from './protocol.ts';
 import { tabsArea } from './server.ts';
 import type { Ports, Stored } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
-import type { ChatOwner } from '@st/protocol';
+import type { Avatar, ChatOwner } from '@st/protocol';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
@@ -73,7 +73,7 @@ function stand() {
         treeOf: async (_user, session) => trees.get(session) ?? null,
         chatOf: async (_user, tree) => {
             const owner = owners[tree];
-            return owner ? { owner, name: `name of ${tree}` } : null;
+            return owner ? { owner, name: `name of ${tree}`, avatar: avatarOf(tree) } : null;
         },
         reading: () => {
             const keys = new Set<string>();
@@ -125,6 +125,12 @@ function stand() {
     };
 }
 
+// The image of a tree's character or group: a group's is a collage.
+const avatarOf = (tree: string): Avatar => ({
+    images: [{ url: `/thumbnail/${tree}`, still: `/thumbnail/${tree}-still` }],
+    collage: tree === 't2',
+});
+
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
 
 test('a new window starts with Home and a fork of the last-used window active chat tab', async () => {
@@ -145,7 +151,7 @@ test('a new window starts with Home and a fork of the last-used window active ch
     expect(view.tabs.map((tab) => tab.kind)).toEqual(['home', 'chat']);
     expect(forked).toEqual([chat.session]);
     expect(second.chat).toBe(view.tabs[1]!.session);
-    expect(view.tabs[1]!.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1' });
+    expect(view.tabs[1]!.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1', avatar: avatarOf('t1') });
     expect(statements.get(second.home)).toBe('home statements');
     expect(statements.get(second.chat!)).toBe('chat statements');
 });
@@ -157,13 +163,13 @@ test('opens, activates, moves and closes tabs, Home staying first and open', asy
     const opened = await list(home);
     const chat = opened.tabs[1]!;
     expect(opened.active).toBe(chat.id);
-    expect(opened.tabs[1]!.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1' });
+    expect(opened.tabs[1]!.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1', avatar: avatarOf('t1') });
 
     expect(rejected(await act(home, 'tabs.open', { chat: { group: 'g' }, go: { opening: true } }))).toBeNull();
     const moved = await list(home);
     expect(moved.tabs).toHaveLength(2);
     expect(moved.tabs[1]!.session).toBe(chat.session);
-    expect(moved.tabs[1]!.title).toEqual({ owner: { group: 'g' }, name: 'name of t2' });
+    expect(moved.tabs[1]!.title).toEqual({ owner: { group: 'g' }, name: 'name of t2', avatar: avatarOf('t2') });
 
     expect(rejected(await act(home, 'tabs.open', { chat: { group: 'g' }, go: { message: 'gone' } }))).toBe(
         'unknown node',

@@ -77,6 +77,42 @@ test.describe('tabs', () => {
         await expect(page.locator('#chat')).toBeHidden();
     });
 
+    test('a chat tab shows its character\'s image in its icon\'s place, and the image\'s new crop', async ({ page }) => {
+        await homeWithAChat(page);
+        const chatTab = tabs(page).nth(1);
+        const image = chatTab.locator('.tab-strip-avatar img');
+        const row = homeRows(page).filter({ hasText: 'hello' }).locator('.avatar img');
+        const listed = await page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), SERAPHINA);
+        await expect(image).toHaveAttribute('src', listed);
+        await expect(row).toHaveAttribute('src', listed);
+        await expect(chatTab.locator('.fa-comments')).toHaveCount(0);
+        await expect(tabs(page).first().locator('.tab-strip-icon.fa-house')).toHaveCount(1);
+
+        const status = await page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const ctx = stTest.context();
+            const response = await fetch('/api/characters/crop', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, crop: { x: 0, y: 0, width: 100, height: 150 } }) });
+            return response.status;
+        }, SERAPHINA);
+        expect(status).toBe(200);
+        await expect(image).toHaveAttribute('src', /\.0-0-100-150\.webp$/, { timeout: 10000 });
+        await expect(row).toHaveAttribute('src', /\.0-0-100-150\.webp$/, { timeout: 10000 });
+    });
+
+    test('a group\'s chat tab shows its members\' collage', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await page.evaluate(async (members) => {
+            // @ts-ignore
+            const ctx = stTest.context();
+            const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: 'Collage group', members }) });
+            if (!response.ok) throw new Error(`group create failed: ${response.status}`);
+            const { openGroupById } = await import('/scripts/group-chats.js');
+            await openGroupById(String((await response.json()).id));
+        }, [SERAPHINA]);
+        await expect(tabs(page).nth(1)).toContainText('Collage group');
+        await expect(tabs(page).nth(1).locator('.tab-strip-avatar.avatar_collage.collage_1 img')).toHaveCount(1);
+    });
+
     test('a reload restores the tabs and the active tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openChat(page, SERAPHINA);

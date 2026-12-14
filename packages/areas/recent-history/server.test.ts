@@ -4,14 +4,16 @@ import type { FoundView, ListView, Message, Of } from './protocol.ts';
 import { PAGE, LEAVES_PAGE, PREVIEW, previewOf, recentHistoryArea } from './server.ts';
 import type { Listed, Ports } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
-import type { ChatOwner } from '@st/protocol';
+import type { Avatar, ChatOwner } from '@st/protocol';
 
 const message = (n: number): Message => ({ nodeId: `n${n}`, text: `m${n}`, name: 'Ivy', role: 'assistant', date: n });
+
+const avatar: Avatar = { images: [{ url: '/thumbnail/ivy', still: null }], collage: false };
 
 const listed = (n: number, leaves = 0): Listed => ({
     id: leaves === 0 ? `at:${n}` : `group:${n}`,
     group: leaves === 0 ? null : `g${n}`,
-    chat: { owner: { avatar: 'ivy.png' }, name: 'Ivy - 1' },
+    chat: { owner: { avatar: 'ivy.png' }, name: 'Ivy - 1', avatar },
     message: message(n),
     label: null,
     split: leaves === 0 ? null : { number: 3 },
@@ -43,7 +45,7 @@ function stand(total: number, groupLeaves = 0) {
         },
         pinned: async () =>
             [...pins].reverse().map(([nodeId, owner]) => ({
-                chat: { owner, name: 'Ivy - 1' },
+                chat: { owner, name: 'Ivy - 1', avatar },
                 message: message(Number(nodeId.slice(1))),
                 label: null,
             })),
@@ -176,6 +178,7 @@ test('lists pinned messages first, leaving them out of the entries, with all cha
     const view = await last();
     expect(view.pinned.map((p) => p.message.nodeId)).toEqual(['n0', 'n2']);
     expect(view.entries.map((e) => e.message.nodeId)).toEqual(['n1', 'n3']);
+    expect([view.pinned[0]!.chat.avatar, view.entries[0]!.chat.avatar]).toEqual([avatar, avatar]);
 
     await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n0', pinned: false });
     expect([...pins.keys()]).toEqual(['n2']);

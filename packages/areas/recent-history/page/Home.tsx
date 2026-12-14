@@ -2,7 +2,7 @@ import { For, Show, createEffect } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { FOUND_VIEW, VIEW } from '../protocol.ts';
-import type { Chat, FoundView, Kind, ListView, Message } from '../protocol.ts';
+import type { Chat, FoundView, Kind, ListView, Message, Named } from '../protocol.ts';
 import { Entries } from './List.tsx';
 import type { OldPage } from './List.tsx';
 
@@ -25,7 +25,7 @@ export function Home(props: { old: OldPage }) {
         if (!result.ok) props.old.failed(result.error);
         return result.ok;
     };
-    const go = async (chat: Chat, nodeId: string | null) => {
+    const go = async (chat: Named, nodeId: string | null) => {
         const rejected = await props.old.go(chat, nodeId);
         if (rejected !== null) props.old.failed(rejected);
     };
@@ -107,7 +107,7 @@ export function Home(props: { old: OldPage }) {
     );
 }
 
-function NewChat(props: { onGo: (chat: Chat) => void }) {
+function NewChat(props: { onGo: (chat: Named) => void }) {
     const { t } = useUi();
     const { client } = useTab();
     const found = client.view<FoundView>(FOUND_VIEW);

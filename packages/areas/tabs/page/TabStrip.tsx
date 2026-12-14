@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from 'solid-js';
+import { AvatarImage } from '@st/page/avatar';
 import { useTab, useUi } from '@st/page/context';
 import { HOME, VIEW } from '../protocol.ts';
 import type { ListView, Tab } from '../protocol.ts';
@@ -15,7 +16,8 @@ export type OldPage = {
 export type PageLabel = { label: string; icon: string };
 
 // The tabs, as a strip; at narrow widths (`tabs.css`) as one button naming the active tab that opens them as a list.
-export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel> }) {
+// `animated`: whether animated thumbnails are shown, as the animated-thumbnails setting resolves.
+export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>; animated: () => boolean }) {
     const { t } = useUi();
     const { client } = useTab();
     const view = client.view<ListView>(VIEW);
@@ -63,9 +65,22 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
             />
         </Show>
     );
+    // A chat tab in a chat shows its character's or group's image in place of its icon.
     const label = (tab: Tab) => (
         <>
-            <i class={['tab-strip-icon fa-solid', icon(tab)]} aria-hidden="true" />
+            <Show
+                when={tab.kind === 'chat' && tab.title}
+                fallback={<i class={['tab-strip-icon fa-solid', icon(tab)]} aria-hidden="true" />}
+            >
+                {(chat) => (
+                    <AvatarImage
+                        avatar={chat().avatar}
+                        animated={props.animated()}
+                        title=""
+                        class="tab-strip-icon tab-strip-avatar"
+                    />
+                )}
+            </Show>
             <span class="tab-strip-title">{title(tab)}</span>
         </>
     );

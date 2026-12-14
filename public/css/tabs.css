@@ -83,6 +83,35 @@
     text-overflow: ellipsis;
 }
 
+/* A chat tab's character or group image, square, in its icon's place. */
+.tab-strip-avatar.avatar,
+.tab-strip-avatar.missing-avatar {
+    --tab-avatar-size: 24px;
+    flex: 0 0 var(--tab-avatar-size);
+    width: var(--tab-avatar-size);
+    height: var(--tab-avatar-size);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.tab-strip-avatar.avatar img {
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+/* A collage's images are laid out by group-avatars.css. */
+.tab-strip-avatar.avatar:not(.avatar_collage) img {
+    width: var(--tab-avatar-size);
+    height: var(--tab-avatar-size);
+}
+
+.tab-strip-avatar.missing-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .tab-strip-close {
     padding: 2px;
     border: none;
@@ -265,6 +294,22 @@
 }
 
 .recent-history-row .select_chat_block_wrapper {
+    flex: 1;
+    min-width: 0;
+}
+
+.recent-history-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.recent-history-block > .avatar,
+.recent-history-block > .missing-avatar {
+    flex: 0 0 auto;
+}
+
+.recent-history-text {
     flex: 1;
     min-width: 0;
 }

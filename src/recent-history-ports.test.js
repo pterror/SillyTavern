@@ -70,3 +70,20 @@ test('finds characters by name for a new chat', async () => {
     assert.deepEqual(await recentHistoryPorts.find(user, 'character', '', 5), [{ owner: { avatar }, name: 'Aria' }]);
     assert.deepEqual(await recentHistoryPorts.find(user, 'group', '', 5), []);
 });
+
+test('entries and pins carry their character\'s thumbnail, its still and its crop', async () => {
+    const { user, context, send, entries } = await newStore();
+    await send(TAB, ['hi']);
+    const [entry] = await entries();
+    assert.deepEqual(entry.chat.avatar, { images: [{ url: 'img/ai4.png', still: null }], collage: false });
+
+    const { lib } = await stores.userStore(/** @type {any} */ (user.directories), handle);
+    const cropped = JSON.parse(card);
+    cropped.data.extensions.avatar_crop = { x: 0, y: 0, width: 10, height: 10 };
+    await lib.writeCard(user.directories, avatar, JSON.stringify(cropped), { avatarIdentityHash: 'a'.repeat(64), animatedHash: 'b'.repeat(64) });
+    const crop = '0-0-10-10';
+    const shown = { images: [{ url: `/thumbnail/a${'b'.repeat(64)}.c120x180.${crop}.webp`, still: `/thumbnail/s${'a'.repeat(64)}.c120x180.${crop}.webp` }], collage: false };
+    assert.deepEqual((await entries())[0].chat.avatar, shown);
+    await recentHistoryPorts.pin(context(HOME), { avatar }, entry.message.nodeId, true);
+    assert.deepEqual((await recentHistoryPorts.pinned(context(HOME)))[0].chat.avatar, shown);
+});

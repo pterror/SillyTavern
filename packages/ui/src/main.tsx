@@ -182,7 +182,7 @@ export type StartOptions = {
     swipes: OldPage;
     activations: ActivationsOldPage;
     usageStats: UsageStatsOldPage;
-    recentHistory: Omit<RecentHistoryOldPage, 'go'> & {
+    recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
         // Draws the chat where the chat tab is; why it couldn't, or null.
         show(chat: ChatOwner): Promise<string | null>;
     };
@@ -224,6 +224,8 @@ export function start(options: StartOptions) {
     const client = pageWindow.follow(options.oldSession, options.currentChat);
     // Brings the trigger mark's rules, which every chat draws.
     client.view(RENDERED_VIEW);
+    // As the character list does, images follow the animated-thumbnails setting as old code's tab resolves it.
+    const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
@@ -522,6 +524,7 @@ export function start(options: StartOptions) {
 
     const recentHistoryOld: RecentHistoryOldPage = {
         ...options.recentHistory,
+        animatedThumbnails: backgrounds.animatedThumbnails,
         async go(chat, nodeId) {
             const rejected = await tabs.open(chat.owner, nodeId === null ? { opening: true } : { message: nodeId });
             return rejected ?? (await options.recentHistory.show(chat.owner));
@@ -550,7 +553,11 @@ export function start(options: StartOptions) {
     ]);
 
     const { main, tabStrip, home, pageTabs } = options.containers;
-    mountIn(tabStrip, () => <TabStrip old={options.tabs} pages={pages} />, homeTab);
+    mountIn(
+        tabStrip,
+        () => <TabStrip old={options.tabs} pages={pages} animated={backgrounds.animatedThumbnails} />,
+        homeTab,
+    );
     mountIn(
         pageTabs,
         () => (
@@ -627,7 +634,7 @@ export function start(options: StartOptions) {
             overrides: commands.overrides,
             attachActions: focusActions.attach,
         },
-        backgrounds: backgroundsCompat(client),
+        backgrounds,
         personas: personasCompat(client),
         presets,
         characterBrowser: {

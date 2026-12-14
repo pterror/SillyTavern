@@ -4,6 +4,7 @@
     "type": "module",
     "exports": {
         "./autocomplete": "./src/autocomplete.tsx",
+        "./avatar": "./src/avatar.tsx",
         "./classes": "./src/classes.ts",
         "./client": "./src/client.ts",
         "./command-surfaces": "./src/command-surfaces.ts",

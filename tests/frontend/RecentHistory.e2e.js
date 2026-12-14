@@ -55,6 +55,8 @@ test.describe('recent history', () => {
         await expect(rows(page).nth(0)).toContainText('other one');
         await expect(rows(page).nth(0)).toContainText('Now');
         await expect(rows(page).nth(1)).toContainText('reply two');
+        const listed = await page.evaluate(async () => (await import('/script.js')).characterThumbnail('default_Seraphina.png'));
+        await expect(rows(page).nth(0).locator('.avatar img')).toHaveAttribute('src', listed);
 
         await tabs(page).filter({ hasText: /^Seraphina$/ }).click();
         await expect(history(page)).toHaveCount(0);

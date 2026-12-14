@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
-import type { ActionSchemas, ChatOwner, PageSpec } from '@st/protocol';
+import type { ActionSchemas, Avatar, ChatOwner, PageSpec } from '@st/protocol';
 
 // Acts on the chat of the tab it is bound to: that chat's history.
 export const PAGE: PageSpec = { id: 'recentHistory', actsOnChat: true };
@@ -23,8 +23,11 @@ export type Message = {
     date: string | number | null;
 };
 
-// `name`: the character's or group's name.
-export type Chat = { owner: ChatOwner; name: string };
+// A character or group by its name.
+export type Named = { owner: ChatOwner; name: string };
+
+// The character or group whose chat an entry is in, with its image.
+export type Chat = Named & { avatar: Avatar };
 
 // A message tabs are at now (`split` null), or a group of the places where lines ended that split off at one message,
 // shown as the latest of them; `split` names that message by its number in the chat, or the chat's start. `others`:
@@ -61,7 +64,7 @@ export type ListView = {
 export const KINDS = ['character', 'group'] as const;
 export type Kind = (typeof KINDS)[number];
 
-export type FoundView = { kind: Kind; query: string; chats: Chat[] } | null;
+export type FoundView = { kind: Kind; query: string; chats: Named[] } | null;
 
 const entryId = v.pipe(v.string(), v.minLength(1));
 const nodeId = v.pipe(v.string(), v.minLength(1));

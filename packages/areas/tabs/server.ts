@@ -34,8 +34,8 @@ export type Ports = {
     named(user: User, session: string): Promise<boolean>;
     // The tree the session is in, or null.
     treeOf(user: User, session: string): Promise<string | null>;
-    // The tree's character or group and its name; null when it is no one's.
-    chatOf(user: User, tree: string): Promise<{ owner: ChatOwner; name: string } | null>;
+    // The tree's character or group, its name and image; null when it is no one's.
+    chatOf(user: User, tree: string): Promise<Title>;
     // A reading of the user's store, which tells what it read (`@st/server-ui` `UiOptions.reading`).
     reading(): Reading;
 };

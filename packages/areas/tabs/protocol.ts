@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
-import type { ActionSchemas, ChatOwner } from '@st/protocol';
+import type { ActionSchemas, Avatar, ChatOwner } from '@st/protocol';
 
 export const VIEW = 'tabs.list';
 
@@ -12,8 +12,8 @@ export type Kind = 'home' | 'chat' | 'page';
 // TODO: a reply streaming, one finished while the tab was hidden, a failure (docs/design/tabs.md, stage 7).
 export type Status = 'idle';
 
-// The character or group of the tree a chat tab's session is in; null while it is in none.
-export type Title = { owner: ChatOwner; name: string } | null;
+// The character or group of the tree a chat tab's session is in, with its image; null while it is in none.
+export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
 
 // `page`: a page tab's page, by the id its area gives it. `bound`: the chat tab a page acts on, whose title is then
 // `title`; null for a chat tab, Home, and a page bound to none. `subject`: the name of what a page edits; null for a tab

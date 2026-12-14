@@ -5,6 +5,7 @@ import { useTab } from './tab-use.js';
 import { startSource } from './tab-start.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
 import { ownerOfTree } from './tree-owner.js';
+import { avatarsOf } from './owner-avatars.js';
 import { copyTabStates, deleteTabStates } from './tab-states.js';
 import { openReading } from '../engine/reads.js';
 
@@ -73,7 +74,8 @@ export const tabPorts = {
         const store = await storeOf(user);
         const owner = await ownerOfTree(store, BigInt(tree));
         if (!owner) return null;
-        return { owner, name: (await store.people.owners([BigInt(tree)])).get(BigInt(tree))?.name ?? '' };
+        const [names, [avatar]] = await Promise.all([store.people.owners([BigInt(tree)]), avatarsOf(store.lib, [owner])]);
+        return { owner, name: names.get(BigInt(tree))?.name ?? '', avatar };
     },
     reading: () => openReading(),
 };
