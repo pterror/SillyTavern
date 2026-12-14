@@ -29,19 +29,24 @@ export function isLlamaCppProps(data) {
 /**
  * @param {string} url
  * @param {Record<string, string>} headers
- * @returns {Promise<boolean>}
+ * @returns {Promise<boolean|undefined>} undefined when the server gave no answer about itself: unreachable, or a 5xx
+ *   (llama.cpp answers 503 while it loads a model)
  */
 export async function probeLlamaCpp(url, headers) {
+    let reply;
     try {
-        const reply = await fetchOutgoing(`${trimV1(url)}/props`, { method: 'GET', headers });
-        if (!reply.ok) {
-            return false;
-        }
-        return isLlamaCppProps(await reply.json());
+        reply = await fetchOutgoing(`${trimV1(url)}/props`, { method: 'GET', headers });
     } catch (error) {
         console.debug(`llama.cpp detection at ${url} failed: ${error}`);
+        return undefined;
+    }
+    if (reply.status >= 500) {
+        return undefined;
+    }
+    if (!reply.ok) {
         return false;
     }
+    return isLlamaCppProps(await reply.json().catch(() => null));
 }
 
 /**
@@ -70,12 +75,17 @@ export function clearLlamaCppDetectionMemory() {
 }
 
 /**
+ * Only the server's own answer is remembered, so a URL probed while its server was down is probed again next time.
  * @param {string} url
  * @param {Record<string, string>} headers
  * @returns {Promise<boolean>}
  */
 export async function refreshLlamaCppDetection(url, headers) {
     const isLlamaCpp = await probeLlamaCpp(url, headers);
+    if (isLlamaCpp === undefined) {
+        detected.delete(trimV1(url));
+        return false;
+    }
     rememberLlamaCppDetection(url, isLlamaCpp);
     return isLlamaCpp;
 }

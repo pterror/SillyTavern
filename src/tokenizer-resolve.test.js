@@ -1305,7 +1305,7 @@ const llamaCppProps = { default_generation_settings: { n_ctx: 4096 }, total_slot
  */
 async function startFakeLlamaCpp({ props = llamaCppProps, propsStatus = 200, models = [] } = {}) {
     const requests = [];
-    const fake = { requests, failTokenize: false };
+    const fake = { requests, failTokenize: false, propsStatus };
     const server = http.createServer((req, res) => {
         let raw = '';
         req.on('data', chunk => { raw += chunk; });
@@ -1314,7 +1314,7 @@ async function startFakeLlamaCpp({ props = llamaCppProps, propsStatus = 200, mod
             requests.push({ method: req.method, path: req.url, headers: req.headers, body });
             res.setHeader('Content-Type', 'application/json');
             if (req.url === '/props') {
-                res.statusCode = propsStatus;
+                res.statusCode = fake.propsStatus;
                 return res.end(JSON.stringify(props));
             }
             if (req.url === '/v1/models') {
@@ -1405,10 +1405,30 @@ await check('chat completion, custom URL that is not llama.cpp -> the map (a 404
     }
 });
 
+await check('chat completion, custom URL: a server down or loading (refused, 503) is no answer, so the next resolution probes again and finds it once up', async () => {
+    customLlamaCpp.clearLlamaCppDetectionMemory?.();
+    saveCustomHeaders('');
+    const refused = await resolveTokenizer(customState('http://127.0.0.1:1'), { directories });
+    assert.equal(refused.kind, 'local');
+    assert.equal(customLlamaCpp.recallLlamaCppDetection('http://127.0.0.1:1'), undefined, 'a refused connection is not remembered');
+
+    const fake = await startFakeLlamaCpp({ propsStatus: 503 });
+    try {
+        const loading = await resolveTokenizer(customState(fake.url), { directories });
+        assert.equal(loading.kind, 'local');
+        fake.propsStatus = 200;
+        const up = await resolveTokenizer(customState(fake.url), { directories });
+        assert.equal(up.kind, 'remote');
+        assert.equal(fake.requests.filter(r => r.path === '/props').length, 2, 'probed while loading and again once up');
+    } finally {
+        fake.server.close();
+    }
+});
+
 await check('chat completion, custom URL: the answer is remembered per URL; /status probes it again', async () => {
     customLlamaCpp.clearLlamaCppDetectionMemory?.();
     saveCustomHeaders('');
-    const fake = await startFakeLlamaCpp({ propsStatus: 503 });
+    const fake = await startFakeLlamaCpp({ propsStatus: 404 });
     const { router } = await import('./endpoints/backends/chat-completions.js');
     const app = express();
     app.use(express.json());
