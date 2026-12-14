@@ -134,14 +134,33 @@ function roundTrip(settings, list) {
  * @param {Record<string, any>} back
  */
 function lost(settings, back) {
-    return lostLeaves(settings, back).map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`);
+    return lostLeaves(settings, back)
+        .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`)
+        .filter(l => !RENAMED.includes(l));
 }
+
+// The selections of shipped files whose names files of other kinds have too: their presets' names are told apart.
+const RENAMED = [
+    'textgenerationwebui_settings.preset: "Default" → "Default (Text Completion)"',
+    'power_user.instruct.preset: "Alpaca" → "Alpaca (Instruct)"',
+    'power_user.context.preset: "Default" → "Default (Context)"',
+    'oai_settings.preset_settings_openai: "Default" → "Default (Chat Completion)"',
+];
+
+test('tells apart the presets of files of several kinds with a name, and keeps the files they were', () => {
+    const { back } = roundTrip(SHIPPED);
+    assert.deepEqual(lostLeaves(SHIPPED, back).map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)} → ${JSON.stringify(l.after)}`), RENAMED);
+    const model = imported(structuredClone(SHIPPED));
+    const names = model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e).name);
+    assert.equal(new Set(names).size, names.length);
+    assert.ok(names.includes('Azure'));
+});
 
 test('round-trips the shipped settings except dead or derived keys', () => {
     const { model, back, warnings } = roundTrip(SHIPPED);
     assert.deepEqual(lost(SHIPPED, back), []);
     assert.deepEqual(warnings, []);
-    assert.equal(selected(model)['preset.openai'], 'Default');
+    assert.equal(selected(model)['preset.openai'], 'Default (Chat Completion)');
     assert.equal(selected(model).theme, 'Dark Lite');
     for (const path of DEAD_PATHS) assert.equal(at(back, path), undefined, path);
     assert.equal(back.power_user.default_persona, undefined);
@@ -227,9 +246,12 @@ test('a connection profile is a preset selecting what it names and the templates
     const model = imported(settings);
     const profile = presetNamed(model, 'Local');
     const names = (/** @type {unknown} */ list) => /** @type {string[]} */ (list).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
-    assert.deepEqual(names(profile?.overrides.presets), ['Universal-Creative', 'ChatML', 'ChatML']);
+    assert.deepEqual(names(profile?.overrides.presets), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
     assert.deepEqual([profile?.overrides['connection/api'], profile?.overrides['connection/model'], profile?.overrides['connection/mode']], ['koboldcpp', 'm.gguf', 'tc']);
     assert.ok(model.warnings.some(w => w.includes('"other.gguf"')));
+    const user = /** @type {string[]} */ (model.user.overrides.presets);
+    assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user selects directly');
+    assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile selects isn\'t selected again');
     assert.equal(at(assemble(JSON.parse(JSON.stringify(model))).settings, 'power_user.model_templates_mappings'), undefined);
 });
 
@@ -296,11 +318,11 @@ test('reads every setting at the closer places before the user’s', () => {
     const userTemp = assemble(model).settings.oai_settings.temp_openai;
     const keyOf = (/** @type {string} */ name) => presetNamed(model, name)?.key;
     const character = { level: 'character', overrides: { presets: [keyOf('Azure')], 'preset.openai/temperature': 1.25 } };
-    const group = { level: 'character', overrides: { presets: [keyOf('Default')], 'preset.openai/temperature': 0.1, 'preset.openai/top_p': 0.5 } };
+    const group = { level: 'character', overrides: { presets: [keyOf('Default (Chat Completion)')], 'preset.openai/temperature': 0.1, 'preset.openai/top_p': 0.5 } };
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);
-    assert.equal(settings.oai_settings.preset_settings_openai, 'Default');
+    assert.equal(settings.oai_settings.preset_settings_openai, 'Default (Chat Completion)');
     assert.equal(settings.power_user.theme, 'Azure');
     assert.equal(sources['power_user.theme'], 'character');
     assert.notEqual(userTemp, 1.25);

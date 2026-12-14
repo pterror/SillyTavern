@@ -12,6 +12,13 @@ export const SECTIONS = Object.freeze([
     'template.instruct', 'template.context', 'template.sysprompt', 'template.reasoning', 'theme',
 ]);
 
+/** Told apart by these when files of several sections have a name; upstream's names of its preset kinds. */
+export const SECTION_LABELS = Object.freeze({
+    'preset.openai': 'Chat Completion', 'preset.textgenerationwebui': 'Text Completion', 'preset.novel': 'NovelAI',
+    'preset.kobold': 'KoboldAI', 'template.instruct': 'Instruct', 'template.context': 'Context',
+    'template.sysprompt': 'System Prompt', 'template.reasoning': 'Reasoning', theme: 'Theme',
+});
+
 const OVERRIDE = 'o:';
 
 /**
@@ -101,12 +108,12 @@ export function holdsSection(section, overrides) {
 
 
 /**
- * The presets settings are read with, and how settings name them. A name names one preset of each section: of the
- * presets holding a section's settings, no two have the same name.
+ * The presets settings are read with, and how settings name them. No two presets have the same name.
  * @typedef {object} Presets
  * @property {(key: string) => Record<string, unknown> | undefined} statements
- * @property {(section: string, name: string) => string | undefined} named the key of the preset a section's selection
- *   names: for the app's own settings a preset's name, for upstream's a file's
+ * @property {(section: string, name: string) => string | undefined} named the key of the preset holding a section's
+ *   settings a section's selection names: for the app's own settings a preset's name, for upstream's a file's
+ * @property {(name: string) => boolean} has whether a preset has the name
  */
 
 /**
@@ -119,32 +126,51 @@ export function presetsIn(entities) {
     return {
         statements: key => byKey.get(key)?.overrides,
         named: (section, name) => all.find(p => p.name === name && holdsSection(section, p.overrides))?.key,
+        has: name => all.some(p => p.name === name),
     };
 }
 
 /**
- * Upstream's preset files as presets, one each, named as its file.
+ * Upstream's preset files as presets, one each, named as its file; a name files of several sections have, or a preset
+ * has, is followed by the section's label, and by a number if that is taken too.
  * @param {(section: string) => { name: string, file: Record<string, any> }[]} list each section's files
  * @param {(hint: string) => string} newKey
+ * @param {Set<string>} [taken] the names of the presets there are
  * @returns {{ drafts: EntityDraft[], presets: Presets, warnings: string[] }}
  */
-export function presetsFromFiles(list, newKey) {
+export function presetsFromFiles(list, newKey, taken = new Set()) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
     const warnings = [];
-    for (const section of SECTIONS) {
-        for (const { name, file } of list(section)) {
-            let read = file;
-            if (section === 'template.context') {
-                const { context, unconverted } = contextWithStoryPrompts(file);
-                warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
-                read = context;
-            }
-            drafts.push(presetDraft(newKey(`preset:${section}:${name}`), name, sectionStatements(section, read)));
+    const files = SECTIONS.flatMap(section => list(section).map(({ name, file }) => ({ section, name, file })));
+    /** @type {Map<string, number>} */
+    const count = new Map([...taken].map(name => [name, 1]));
+    for (const { name } of files) count.set(name, (count.get(name) ?? 0) + 1);
+    const used = new Set(taken);
+    /** @type {Map<string, string>} */
+    const byFile = new Map();
+    for (const { section, name, file } of files) {
+        let read = file;
+        if (section === 'template.context') {
+            const { context, unconverted } = contextWithStoryPrompts(file);
+            warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
+            read = context;
         }
+        const base = /** @type {number} */ (count.get(name)) > 1 ? `${name} (${SECTION_LABELS[section]})` : name;
+        let unique = base;
+        for (let n = 2; used.has(unique); n++) unique = `${base} ${n}`;
+        used.add(unique);
+        const key = newKey(`preset:${section}:${name}`);
+        byFile.set(`${section}/${name}`, key);
+        drafts.push(presetDraft(key, unique, sectionStatements(section, read)));
     }
-    return { drafts, presets: presetsIn(drafts), warnings };
+    const presets = presetsIn(drafts);
+    return {
+        drafts,
+        presets: { ...presets, named: (section, name) => byFile.get(`${section}/${name}`) ?? presets.named(section, name) },
+        warnings,
+    };
 }
 
 /**
@@ -164,7 +190,8 @@ export function presetList(stated) {
 
 /**
  * A place's statement of `presets` with the selection of a section's preset replaced: the presets holding the
- * section's settings it selects give way to `key`, and those selected farther are taken back.
+ * section's settings it selects give way to `key`, in the first one's place, else last, and those selected farther are
+ * taken back.
  * @param {unknown} stated the place's statement
  * @param {string} section
  * @param {string | undefined} key undefined: no preset of the section
@@ -175,7 +202,10 @@ export function presetList(stated) {
 export function selectingIn(stated, section, key, read, statements) {
     const list = presetList(stated);
     const holds = (/** @type {string} */ k) => holdsSection(section, statements(k) ?? {});
-    const items = [...list.items.filter(k => !holds(k)), ...(key === undefined ? [] : [key])];
+    const at = list.items.findIndex(holds);
+    const kept = list.items.filter(k => !holds(k));
+    const position = at === -1 ? kept.length : list.items.slice(0, at).filter(k => !holds(k)).length;
+    const items = key === undefined ? kept : [...kept.slice(0, position), key, ...kept.slice(position)];
     const minus = [...new Set([...(list.minus ?? []), ...read.filter(k => holds(k) && !items.includes(k) && !list.items.includes(k))])].filter(k => k !== key);
     return minus.length ? { items, minus } : items;
 }

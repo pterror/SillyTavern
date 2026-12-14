@@ -54,8 +54,8 @@ export async function readBundle(directories, group, name) {
 }
 
 /**
- * Writes a section's settings into the preset of the section with the name, else into a new preset; the preset's
- * other settings stay.
+ * Writes a section's settings into the preset with the name, which then holds them if it didn't, else into a new
+ * preset; the preset's other settings stay.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} group
  * @param {unknown} name
@@ -74,7 +74,7 @@ export async function writeBundle(directories, group, name, content, warnings = 
         warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(safe)}`, unconverted));
         file = context;
     }
-    const preset = presetOfSection(document, group, safe);
+    const preset = document.presets().find(p => p.name === safe);
     const kept = Object.fromEntries(Object.entries(preset?.overrides ?? {}).filter(([field]) => !inSection(group, field)));
     await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name: safe, overrides: { ...kept, ...sectionStatements(group, file) } }] });
     return safe;
@@ -99,7 +99,7 @@ export async function deleteBundle(directories, group, name) {
 }
 
 /**
- * Renames the preset of the section with the name; a name is taken when a preset holding any of its sections has it.
+ * Renames the preset of the section with the name; no two presets have a name.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} group
  * @param {unknown} name
@@ -113,8 +113,7 @@ export async function renameBundle(directories, group, name, newName) {
     if (!from || !to || !SECTIONS.includes(group)) return 'invalid';
     const preset = presetOfSection(document, group, from);
     if (!preset) return 'missing';
-    const sections = SECTIONS.filter(section => holdsSection(section, preset.overrides));
-    if (document.presets().some(p => p.key !== preset.key && p.name === to && sections.some(section => holdsSection(section, p.overrides)))) return 'taken';
+    if (document.presets().some(p => p.key !== preset.key && p.name === to)) return 'taken';
     await document.writePresets({ put: [{ ...preset, name: to }] });
     return 'renamed';
 }

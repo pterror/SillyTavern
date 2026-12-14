@@ -172,29 +172,8 @@ function withDrafts(presets, drafts) {
     return {
         statements: key => made.statements(key) ?? presets.statements(key),
         named: (section, name) => presets.named(section, name) ?? made.named(section, name),
+        has: name => presets.has(name) || made.has(name),
     };
-}
-
-/**
- * @param {unknown} mainApi
- */
-function lengthFamily(mainApi) {
-    if (mainApi === 'koboldhorde') return 'kobold';
-    return mainApi === 'textgenerationwebui' || mainApi === 'novel' || mainApi === 'kobold' ? mainApi : undefined;
-}
-
-const TEXT_SECTIONS = Object.freeze(['preset.textgenerationwebui', 'preset.novel', 'preset.kobold']);
-
-/**
- * The places the response and context lengths are read at: every text preset family's presets state them, and only
- * those of the connection's family are read.
- * @param {unknown} mainApi
- * @returns {(place: import('../settings-cascade.js').Place) => boolean}
- */
-export function lengthsReadAt(mainApi) {
-    const family = lengthFamily(mainApi);
-    const others = TEXT_SECTIONS.filter(section => section !== `preset.${family}`);
-    return place => place.level !== PRESET_LEVEL || !others.some(section => holdsSection(section, place.overrides ?? {}));
 }
 
 /**
@@ -222,12 +201,14 @@ const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: '
 
 /**
  * Upstream's connection profiles as presets: each selects the presets it names, and the templates bound to its model
- * for the sections it names none of; the rest of it is stated as `connection/<field>`.
+ * for the sections it names none of; the rest of it is stated as `connection/<field>`. A name a preset has is followed
+ * by "(Connection Profile)", and by a number if that is taken too.
  * @param {Record<string, any> | undefined} manager upstream's `extension_settings.connectionManager`
  * @param {Record<string, any> | undefined} bindings upstream's `power_user.model_templates_mappings`
  * @param {Presets} presets
  * @param {(hint: string) => string} newKey
- * @returns {{ drafts: EntityDraft[], warnings: string[] }}
+ * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[] }} `selected`: the key of the
+ *   profile upstream had selected
  */
 function profilePresets(manager, bindings, presets, newKey) {
     /** @type {EntityDraft[]} */
@@ -236,6 +217,10 @@ function profilePresets(manager, bindings, presets, newKey) {
     const warnings = [];
     /** @type {Set<string>} */
     const bound = new Set();
+    /** @type {Set<string>} */
+    const used = new Set();
+    /** @type {string | undefined} */
+    let chosen;
     const profiles = Array.isArray(manager?.profiles) ? manager.profiles.filter(p => p && typeof p === 'object') : [];
     for (const [index, profile] of profiles.entries()) {
         const label = `connection profile ${JSON.stringify(profile.name ?? profile.id ?? index + 1)}`;
@@ -262,13 +247,20 @@ function profilePresets(manager, bindings, presets, newKey) {
         for (const [field, value] of Object.entries(profile)) {
             if (!['id', 'name', 'preset', ...Object.keys(PROFILE_SECTIONS)].includes(field)) overrides[`connection/${field}`] = value;
         }
-        const name = typeof profile.name === 'string' && profile.name !== '' ? profile.name : `Connection profile ${index + 1}`;
-        drafts.push(presetDraft(newKey(`preset:profile:${profile.id ?? index}`), name, overrides));
+        const named = typeof profile.name === 'string' && profile.name !== '' ? profile.name : `Connection profile ${index + 1}`;
+        const taken = (/** @type {string} */ name) => used.has(name) || presets.has(name);
+        const base = taken(named) ? `${named} (Connection Profile)` : named;
+        let name = base;
+        for (let n = 2; taken(name); n++) name = `${base} ${n}`;
+        used.add(name);
+        const key = newKey(`preset:profile:${profile.id ?? index}`);
+        if (profile.id !== undefined && profile.id === manager?.selectedProfile) chosen = key;
+        drafts.push(presetDraft(key, name, overrides));
     }
     for (const model of Object.keys(bindings ?? {})) {
         if (!bound.has(model)) warnings.push(`the templates bound to the model ${JSON.stringify(model)} are no connection profile's; left out`);
     }
-    return { drafts, warnings };
+    return { drafts, selected: chosen, warnings };
 }
 
 /**
@@ -307,7 +299,7 @@ export function importUpstream(upstream, { presets, newKey }) {
         } else {
             let name = '[Migrated] Custom';
             let suffix = 1;
-            while (presets.named(section, name) !== undefined) name = `[Migrated] Custom (${suffix++})`;
+            while (presets.has(name)) name = `[Migrated] Custom (${suffix++})`;
             entities.push(presetDraft(newKey(`preset:${section}:${name}`), name, {
                 [`${section}/prefix`]: values.prefix, [`${section}/suffix`]: values.suffix, [`${section}/separator`]: values.separator,
             }));
@@ -318,6 +310,7 @@ export function importUpstream(upstream, { presets, newKey }) {
     const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey);
     entities.push(...profiles.drafts);
     warnings.push(...profiles.warnings);
+    if (profiles.selected !== undefined) settings[PRESETS] = [profiles.selected];
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
@@ -333,8 +326,9 @@ export function importUpstream(upstream, { presets, newKey }) {
 
 /**
  * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A section's
- * selection replaces the user's selection of a preset holding the section's settings; a value is stated at the user's
- * place when it isn't the one the presets selected give.
+ * selection, unless a preset the user selects already selects it, replaces the user's selection of a preset holding the
+ * section's settings and goes first, before the presets that select others; a value is stated at the user's place when
+ * it isn't the one the presets selected give.
  * @param {Record<string, any>} own
  * @param {{ presets: Presets, newKey: (hint: string) => string }} options
  * @returns {UserModel}
@@ -375,7 +369,7 @@ export function modelOf(own, { presets, newKey }) {
         }
         if (key !== undefined && sectionPreset(selecting(), section, catalog)?.key === key) continue;
         selection.items = selection.items.filter(item => !holdsSection(section, presets.statements(item) ?? {}));
-        if (key !== undefined) selection.items.push(key);
+        if (key !== undefined) selection.items.unshift(key);
     }
     if (selection.items.length || selection.minus?.length) user.overrides[PRESETS] = selection.minus?.length ? selection : selection.items;
     const places = selecting();
@@ -399,9 +393,8 @@ export function modelOf(own, { presets, newKey }) {
             user.overrides[id] = APP_DEFAULT;
         }
     }
-    const lengthsAt = lengthsReadAt(settings.main_api);
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
-        const given = resolveField(places, setting, catalog, { within: lengthsAt });
+        const given = resolveField(places, setting, catalog);
         if (!Object.hasOwn(settings, setting)) {
             if (given.level === PRESET_LEVEL) user.overrides[setting] = APP_DEFAULT;
             continue;
@@ -581,7 +574,6 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
 
     const connections = userConnections(model);
     const flat = connectionsToUpstream(connections, { textGeneration: statements.textGeneration, remembered: statements.remembered, extrasApiKey });
-    const mainApi = flat.main_api;
     settings.main_api = flat.main_api;
     for (const object of ['oai_settings', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'horde_settings']) settings[object] = flat[object];
     settings.extension_settings = { ...flat.extras };
@@ -593,14 +585,12 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     /** @type {Record<string, string>} */
     const sources = {};
     const sourceOf = (/** @type {import('../settings-cascade.js').Place} */ place) => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
-    const lengthsAt = lengthsReadAt(mainApi);
     /**
      * @param {string} id
      * @param {string} [path]
      */
     const resolved = (id, path) => {
-        const lengths = Object.values(TEXT_PRESET_LENGTH_KEYS).includes(id);
-        const r = resolveField(stating, id, catalog, { within: lengths ? place => within(place) && lengthsAt(place) : within });
+        const r = resolveField(stating, id, catalog, { within });
         if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r.order.read[r.index]);
         return r.value;
     };

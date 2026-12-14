@@ -137,11 +137,11 @@ test('writes a preset chosen at the character level there, discarding its overri
     const card = JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Cara', first_mes: 'Hi.', alternate_greetings: [], tags: [], extensions: {} } });
     await lib.writeCard(directories, 'Cara.png', card);
     const user = { handle, directories };
-    const preset = await readBundle(directories, 'preset.openai', 'Default');
+    const preset = await readBundle(directories, 'preset.openai', 'Default (Chat Completion)');
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9 });
     await writeBundle(directories, 'preset.openai', 'Cold', { ...preset, temperature: 0.1 });
     const document = settingsDocumentOf(directories);
-    const [hot, cold, user0] = ['Hot', 'Cold', 'Default'].map(name => presetKey(document, 'preset.openai', name));
+    const [hot, cold, user0] = ['Hot', 'Cold', 'Default (Chat Completion)'].map(name => presetKey(document, 'preset.openai', name));
     await document.writeLevel('character:Cara.png', { set: { presets: [hot], 'preset.openai/temperature': 1.2 } });
     const userBefore = structuredClone(document.view({}).settings.oai_settings);
     const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
@@ -189,7 +189,7 @@ test('selects one template, of its kind, and applies it', async () => {
     await presetPorts.save(user, 'context', { name: 'Paired', data: {
         story_string: 'Paired story', story_string_position: 1, always_force_name2: false, single_line: true,
     } });
-    await presetPorts.save(user, 'instruct', { name: 'Paired', data: {
+    await presetPorts.save(user, 'instruct', { name: 'Paired instruct', data: {
         input_sequence: 'User:', separator_sequence: 'Legacy suffix', names: false, names_force_groups: true,
         enabled: false, bind_to_context: false, system_same_as_user: true,
     } });
@@ -199,21 +199,42 @@ test('selects one template, of its kind, and applies it', async () => {
     assert.equal(savedSettings.power_user.context.preset, 'Paired');
     assert.deepEqual(savedSettings.power_user.context.prompts.map((/** @type {any} */ prompt) => prompt.content), ['Paired story']);
     assert.equal(savedSettings.power_user.context.story_string, undefined);
-    assert.notEqual(savedSettings.power_user.instruct.preset, 'Paired');
+    assert.notEqual(savedSettings.power_user.instruct.preset, 'Paired instruct');
     assert.equal(savedSettings.power_user.instruct.enabled, false);
     assert.equal(savedSettings.power_user.always_force_name2, false);
     assert.equal(savedSettings.power_user.single_line, true);
     await presetPorts.save(user, 'context', { name: 'Other', data: { story_string: 'Other story', story_string_position: 0 } });
-    await presetPorts.save(user, 'instruct', { name: 'Other', data: { input_sequence: 'Other user:' } });
-    await presetPorts.select(userScope(user), 'instruct', 'Other');
+    await presetPorts.save(user, 'instruct', { name: 'Other instruct', data: { input_sequence: 'Other user:' } });
+    await presetPorts.select(userScope(user), 'instruct', 'Other instruct');
     savedSettings = settingsStore.readAllSettings(directories);
-    assert.equal(savedSettings.power_user.instruct.preset, 'Other');
+    assert.equal(savedSettings.power_user.instruct.preset, 'Other instruct');
     assert.equal(savedSettings.power_user.instruct.enabled, true);
     assert.equal(savedSettings.power_user.context.preset, 'Paired');
-    await presetPorts.select(userScope(user), 'instruct', 'Paired');
+    await presetPorts.select(userScope(user), 'instruct', 'Paired instruct');
     savedSettings = settingsStore.readAllSettings(directories);
     assert.equal(savedSettings.power_user.instruct.output_suffix, 'Legacy suffix');
     assert.equal(savedSettings.power_user.instruct.names_behavior, 'force');
+});
+
+test('saves a template under a preset\'s name into that preset, which then holds both', async () => {
+    const handle = 'preset-ui-same-name';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const document = settingsDocumentOf(directories);
+    const user = { handle, directories };
+    await presetPorts.save(user, 'context', { name: 'Paired', data: { story_string: 'Paired story' } });
+    await presetPorts.save(user, 'instruct', { name: 'Paired', data: { input_sequence: 'User:' } });
+    const paired = document.presets().filter(p => p.name === 'Paired');
+    assert.equal(paired.length, 1);
+    assert.equal(paired[0].overrides['template.instruct/input_sequence'], 'User:');
+    assert.ok(paired[0].overrides['template.context/prompts']);
+    await presetPorts.select(userScope(user), 'context', 'Paired');
+    assert.notEqual(settingsStore.readAllSettings(directories).power_user.instruct.input_sequence, 'User:', 'the instruct template chosen is closer');
+    await presetPorts.select(userScope(user), 'instruct', 'Paired');
+    const settings = settingsStore.readAllSettings(directories);
+    assert.equal(settings.power_user.instruct.input_sequence, 'User:');
+    assert.equal(settings.power_user.context.preset, 'Paired');
 });
 
 test('carries overrides in template views until reload', async () => {
@@ -290,7 +311,7 @@ test('converts, moves aside and reads the files on open', async () => {
     assert.ok(fs.existsSync(path.join(directories.root, settingsStore.FILES_ASIDE, 'settings', 'power_user.json')));
     assert.deepEqual(fs.readdirSync(directories.openAI_Settings), []);
     const settings = settingsStore.readAllSettings(directories);
-    assert.equal(settings.oai_settings.preset_settings_openai, SHIPPED.oai_settings.preset_settings_openai);
+    assert.equal(settings.oai_settings.preset_settings_openai, 'Default (Chat Completion)');
     assert.equal(settings.power_user.theme, SHIPPED.power_user.theme);
     assert.equal(settingsStore.readSettingsAtPaths(directories, ['power_user.theme'])['power_user.theme'], SHIPPED.power_user.theme);
     setSettingsDocument(directories, undefined);
@@ -341,18 +362,18 @@ test('warns once about statements at a missing character', async () => {
 test('lists, saves, renames and deletes bundles in the store', async () => {
     const directories = seedUser('bundles');
     await openSettingsDocument(directories, 'bundles');
-    assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default']);
-    const preset = await readBundle(directories, 'preset.openai', 'Default');
+    assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default (Chat Completion)']);
+    const preset = await readBundle(directories, 'preset.openai', 'Default (Chat Completion)');
     assert.ok(preset);
     assert.equal(await writeBundle(directories, 'preset.openai', 'Mine/2', { ...preset, temperature: 0.9 }), 'Mine2');
     assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.temperature, 0.9);
-    assert.equal(await renameBundle(directories, 'preset.openai', 'Mine2', 'Default'), 'taken');
+    assert.equal(await renameBundle(directories, 'preset.openai', 'Mine2', 'Default (Text Completion)'), 'taken');
     assert.equal(await renameBundle(directories, 'preset.openai', 'Mine2', 'Ours'), 'renamed');
     assert.equal(await readBundle(directories, 'preset.openai', 'Mine2'), null);
     assert.deepEqual((await readBundle(directories, 'preset.openai', 'Ours'))?.prompts, preset.prompts);
     assert.equal(await deleteBundle(directories, 'preset.openai', 'Ours'), true);
     assert.equal(await deleteBundle(directories, 'preset.openai', 'Ours'), false);
-    assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default']);
+    assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default (Chat Completion)']);
     await writeBundle(directories, 'preset.openai', 'Warm', { ...preset, temperature: 1.7 });
     const settings = settingsStore.readAllSettings(directories);
     await settingsStore.writeNamedSettings(directories, { oai_settings: { ...settings.oai_settings, preset_settings_openai: 'Warm', temp_openai: 1.7 } });
@@ -383,7 +404,7 @@ test('keeps a character preset and override in its own context', async () => {
     const { lib } = await userStore(directories, 'levels');
     const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hi.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hi.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });
     await lib.writeCard({}, 'Cara.png', card('Cara'));
-    const preset = await readBundle(directories, 'preset.openai', 'Default');
+    const preset = await readBundle(directories, 'preset.openai', 'Default (Chat Completion)');
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9, top_p: 0.3 });
     const document = settingsDocumentOf(directories);
     await document.writeLevel('character:Cara.png', { set: { presets: [presetKey(document, 'preset.openai', 'Hot')], 'preset.openai/top_p': 0.6 } });
@@ -481,9 +502,9 @@ test('writes a text preset length into the selected preset at the preset level',
     const directories = seedUser('preset-length');
     await openSettingsDocument(directories, 'preset-length');
     const document = settingsDocumentOf(directories);
-    await settingsStore.writeSettingsKeys(directories, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'ooba', 'textgenerationwebui_settings.server_urls': { ooba: 'http://127.0.0.1:5000' }, 'textgenerationwebui_settings.preset': 'Default' });
-    assert.equal(await document.writeAt({}, { from: 'default', to: `preset:${presetKey(document, 'preset.textgenerationwebui', 'Default')}` }, 'amount_gen', 321), null);
-    assert.equal((await readBundle(directories, 'preset.textgenerationwebui', 'Default'))?.genamt, 321);
+    await settingsStore.writeSettingsKeys(directories, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'ooba', 'textgenerationwebui_settings.server_urls': { ooba: 'http://127.0.0.1:5000' }, 'textgenerationwebui_settings.preset': 'Default (Text Completion)' });
+    assert.equal(await document.writeAt({}, { from: 'default', to: `preset:${presetKey(document, 'preset.textgenerationwebui', 'Default (Text Completion)')}` }, 'amount_gen', 321), null);
+    assert.equal((await readBundle(directories, 'preset.textgenerationwebui', 'Default (Text Completion)'))?.genamt, 321);
 });
 
 test('clamps a value to the model limit on read', async () => {

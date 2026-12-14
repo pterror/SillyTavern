@@ -10,7 +10,7 @@ import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js
 import { assemble, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
 import { PRESETS, PRESET_LEVEL, editField, orderIdOf, presetId, readAlong, resolveField } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, selectingIn } from './settings-model/presets.js';
+import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, selectingIn } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
@@ -224,12 +224,15 @@ async function open(directories, handle) {
         model = await readUserModel(lib, handle);
         if (!model) throw new Error(`the settings of ${handle} weren't there after their conversion`);
     }
-    // Files put in a section's folder since are presets too, unless a preset of the section has the name.
+    // Files put in a section's folder since are presets too, unless a preset of the section has the name, as it is or
+    // told apart by the section's label.
     /** @type {string[]} */
     const arrivedWarnings = [];
     const had = presetsIn(model.entities);
     const list = folderFiles(directories, arrivedWarnings);
-    const arrived = presetsFromFiles(section => list(section).filter(({ name }) => had.named(section, name) === undefined), newKey);
+    const isNew = (/** @type {string} */ section, /** @type {string} */ name) => had.named(section, name) === undefined && had.named(section, `${name} (${SECTION_LABELS[section]})`) === undefined;
+    const names = new Set(model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e).name));
+    const arrived = presetsFromFiles(section => list(section).filter(({ name }) => isNew(section, name)), newKey, names);
     for (const warning of [...arrivedWarnings, ...arrived.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
     if (arrived.drafts.length) {
         await writeDrafts(lib, arrived.drafts);
