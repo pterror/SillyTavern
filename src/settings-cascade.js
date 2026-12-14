@@ -3,10 +3,24 @@ export const LEVELS = Object.freeze(['tab', 'chat', 'bookmarks', 'character', 'w
 
 export const ORDER_PREFIX = 'order/';
 export const ON_PREFIX = 'on/';
+/**
+ * The setting that selects presets: at each place, a list of preset keys or `{ items, minus }`, combined as a union
+ * along the order, so a closer place's `minus` takes back a farther place's selection.
+ */
+export const PRESETS = 'presets';
+/** The level of a preset's place; its id is the preset's key. */
+export const PRESET_LEVEL = 'preset';
+
+/**
+ * A preset's id in an order: `preset:<key>`.
+ * @param {string} key
+ */
+export const presetId = key => `${PRESET_LEVEL}:${key}`;
 
 /**
  * One place's statements. A level can have several places, given closest first: the bookmarks above a position,
- * nearest first; in a group, the speaking character, then its groups.
+ * nearest first; in a group, the speaking character, then its groups. A preset is a place at the level `preset`
+ * whose id is its key.
  * @typedef {object} Place
  * @property {string} level
  * @property {string} [id] which place of its level, as the answer names it
@@ -38,18 +52,23 @@ export const ON_PREFIX = 'on/';
  * @property {(ref: string, group: string) => Record<string, unknown> | undefined} bundle
  * @property {(ref: string) => Record<string, string> | undefined} profile
  * @property {(field: string) => Schema | undefined} [schemaOf]
+ * @property {(key: string) => Record<string, unknown> | undefined} [preset] a preset's statements; undefined when
+ *   there is no such preset, whose selection then does nothing
  */
 
 /**
  * @typedef {object} OrderStep
- * @property {string[]} order the levels, closest first
- * @property {Record<string, boolean>} on a level mapped to false is off
+ * @property {string[]} order the levels and presets, closest first
+ * @property {Record<string, boolean>} on a level or preset mapped to false is off
+ * @property {string[]} presets the keys of the presets selected, in the order they were found
  */
 
 /**
  * @typedef {object} Order
  * @property {string[]} order
  * @property {Record<string, boolean>} on
+ * @property {string[]} presets
+ * @property {Place[]} read the places read: the places given, then the presets selected that are there
  * @property {OrderStep[]} steps each order read, from the shipped one
  * @property {OrderStep[] | null} cycle the orders that repeat, when the last step is a repeat and not a fixed point
  */
@@ -57,7 +76,8 @@ export const ON_PREFIX = 'on/';
 /**
  * @typedef {object} Resolution
  * @property {unknown} value
- * @property {number} index the supplying place's index in the places given; -1 for the default or none
+ * @property {number} index the supplying place's index in the places read (`order.read`): the places given, then the
+ *   presets; -1 for the default or none
  * @property {string} level the supplying level, `default`, or `none`
  * @property {string} [place] the supplying place's id
  * @property {'override' | 'bundle' | 'default' | 'none'} from
@@ -112,16 +132,22 @@ function namesOf(prefix, field) {
 }
 
 /**
+ * A place's id in an order: its level's, or a preset's own.
+ * @param {Place} place
+ */
+const orderIdOf = place => (place.level === PRESET_LEVEL && place.id !== undefined ? presetId(place.id) : place.level);
+
+/**
  * @param {Place[]} places
- * @param {OrderStep} step
+ * @param {Pick<OrderStep, 'order' | 'on'>} step
  * @returns {number[]} the places' indexes in the step's order, skipping places at levels that are off
  */
 function placesIn(places, step) {
-    const rank = (/** @type {string} */ level) => step.order.indexOf(level);
+    const rank = (/** @type {Place} */ place) => step.order.indexOf(orderIdOf(place));
     return places
         .map((place, index) => ({ place, index }))
-        .filter(({ place }) => rank(place.level) !== -1 && step.on[place.level] !== false)
-        .sort((a, b) => rank(a.place.level) - rank(b.place.level) || a.index - b.index)
+        .filter(({ place }) => rank(place) !== -1 && step.on[orderIdOf(place)] !== false)
+        .sort((a, b) => rank(a.place) - rank(b.place) || a.index - b.index)
         .map(({ index }) => index);
 }
 
@@ -163,9 +189,67 @@ function switchesFrom(stated) {
 }
 
 /**
- * The order a setting is read in: `order/<name>` and `on/<name>` (or a prefix of the name), read along the shipped
- * order, then along the order that gives, until it stops changing. An order that comes back without being a fixed
- * point ends the reading at its first repeat.
+ * @param {unknown} stated
+ * @returns {ListStatement}
+ */
+const listOf = stated => (Array.isArray(stated) ? { items: stated } : stated && typeof stated === 'object' ? /** @type {ListStatement} */ (stated) : {});
+
+/**
+ * The presets selected along the places, as the union of their `presets` statements, each with the closest place
+ * that lists it, the selections of a closer place first.
+ * @param {Place[]} places
+ * @param {number[]} along
+ * @param {Catalog} catalog
+ * @returns {{ key: string, by: string }[]}
+ */
+function presetsSelected(places, along, catalog) {
+    const stated = along.flatMap(index => {
+        const found = statedAt(places[index], PRESETS, catalog);
+        return found ? [{ by: orderIdOf(places[index]), list: listOf(found.value) }] : [];
+    });
+    const selected = new Set(combineList(stated.map(s => s.list)));
+    /** @type {{ key: string, by: string }[]} */
+    const out = [];
+    for (const { by, list } of stated) {
+        for (const key of list.items ?? []) {
+            if (typeof key !== 'string' || !selected.delete(key)) continue;
+            out.push({ key, by });
+        }
+    }
+    return out;
+}
+
+/**
+ * `order` with each selected preset it doesn't list put right after the place selecting it, after the presets that
+ * place selected before it and theirs.
+ * @param {string[]} order
+ * @param {{ key: string, by: string }[]} selected
+ */
+function withPresets(order, selected) {
+    const out = [...order];
+    /** @type {Map<string, string>} the last id put after each id */
+    const last = new Map();
+    const lastUnder = (/** @type {string} */ id) => {
+        let at = id;
+        while (last.has(at)) at = /** @type {string} */ (last.get(at));
+        return at;
+    };
+    for (const { key, by } of selected) {
+        const id = presetId(key);
+        if (out.includes(id)) continue;
+        const after = out.indexOf(lastUnder(by));
+        if (after === -1) out.push(id);
+        else out.splice(after + 1, 0, id);
+        last.set(by, id);
+    }
+    return out;
+}
+
+/**
+ * The order a setting is read in: `order/<name>` and `on/<name>` (or a prefix of the name), and the presets `presets`
+ * selects, read along the shipped order, then along the order that gives with the presets read too, until it stops
+ * changing. A preset the order doesn't list goes right after the place selecting it. An order that comes back without
+ * being a fixed point ends the reading at its first repeat.
  * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
@@ -175,23 +259,36 @@ export function orderOf(places, field, catalog) {
     const shipped = catalog.schemaOf?.(field)?.order ?? LEVELS;
     const orderNames = namesOf(ORDER_PREFIX, field);
     const onNames = namesOf(ON_PREFIX, field);
+    /** @type {Map<string, Place | null>} */
+    const presets = new Map();
+    const presetPlace = (/** @type {string} */ key) => {
+        if (!presets.has(key)) {
+            const overrides = catalog.preset?.(key);
+            presets.set(key, overrides ? { level: PRESET_LEVEL, id: key, overrides } : null);
+        }
+        return presets.get(key) ?? null;
+    };
+    const readOf = (/** @type {OrderStep} */ s) => [...places, ...s.presets.flatMap(key => presetPlace(key) ?? [])];
     /** @type {OrderStep} */
-    let step = { order: [...shipped], on: {} };
+    let step = { order: [...shipped], on: {}, presets: [] };
     const steps = [step];
-    const keyOf = (/** @type {OrderStep} */ s) => JSON.stringify([s.order, Object.entries(s.on).sort()]);
+    const keyOf = (/** @type {OrderStep} */ s) => JSON.stringify([s.order, Object.entries(s.on).sort(), s.presets]);
     const seen = [keyOf(step)];
     for (;;) {
-        const along = placesIn(places, step);
+        const read = readOf(step);
+        const along = placesIn(read, step);
+        const selected = presetsSelected(read, along, catalog);
         /** @type {OrderStep} */
         const next = {
-            order: orderFrom(firstStated(places, along, orderNames, catalog), shipped),
-            on: switchesFrom(firstStated(places, along, onNames, catalog)),
+            order: withPresets(orderFrom(firstStated(read, along, orderNames, catalog), shipped), selected),
+            on: switchesFrom(firstStated(read, along, onNames, catalog)),
+            presets: selected.map(({ key }) => key),
         };
         const key = keyOf(next);
-        if (key === seen[seen.length - 1]) return { ...step, steps, cycle: null };
+        if (key === seen[seen.length - 1]) return { ...step, read, steps, cycle: null };
         steps.push(next);
         const repeat = seen.indexOf(key);
-        if (repeat !== -1) return { ...next, steps, cycle: steps.slice(repeat, -1) };
+        if (repeat !== -1) return { ...next, read: readOf(next), steps, cycle: steps.slice(repeat, -1) };
         seen.push(key);
         step = next;
     }
@@ -218,10 +315,11 @@ function merged(values) {
 export function resolveField(places, field, catalog) {
     const schema = catalog.schemaOf?.(field);
     const order = orderOf(places, field, catalog);
-    const along = placesIn(places, order);
-    const where = (/** @type {number} */ index) => ({ index, level: places[index].level, ...(places[index].id === undefined ? {} : { place: places[index].id }) });
+    const { read } = order;
+    const along = placesIn(read, order);
+    const where = (/** @type {number} */ index) => ({ index, level: read[index].level, ...(read[index].id === undefined ? {} : { place: read[index].id }) });
     const all = along.flatMap(index => {
-        const stated = statedAt(places[index], field, catalog);
+        const stated = statedAt(read[index], field, catalog);
         return stated ? [{ ...stated, ...where(index) }] : [];
     });
     const combine = schema?.combine ?? 'first';
@@ -245,17 +343,30 @@ export function resolveField(places, field, catalog) {
  * @param {Place[]} places
  * @param {string} group
  * @param {Catalog} catalog
- * @returns {{ ref: string, index: number } | null}
+ * @returns {{ ref: string, index: number } | null} `index`: in the places read (`Order.read`)
  */
 export function statedBundleAlong(places, group, catalog) {
-    for (const index of placesIn(places, orderOf(places, group, catalog))) {
-        const ref = statedBundle(places[index], group, catalog);
+    const order = orderOf(places, group, catalog);
+    for (const index of placesIn(order.read, order)) {
+        const ref = statedBundle(order.read[index], group, catalog);
         if (ref !== undefined) return { ref, index };
     }
     return null;
 }
 
 /**
+ * @param {Record<string, unknown> | undefined} overrides
+ * @param {string} field
+ */
+function withoutField(overrides, field) {
+    if (!overrides || !Object.hasOwn(overrides, field)) return overrides;
+    const out = { ...overrides };
+    delete out[field];
+    return out;
+}
+
+/**
+ * The setting resolved as it would be if the place read at `index` (`Order.read`) didn't state it.
  * @param {Place[]} places
  * @param {number} index
  * @param {string} field
@@ -263,13 +374,14 @@ export function statedBundleAlong(places, group, catalog) {
  * @returns {Resolution}
  */
 export function resolveWithout(places, index, field, catalog) {
-    const without = places.map((place, i) => {
-        if (i !== index || !place.overrides || !Object.hasOwn(place.overrides, field)) return place;
-        const overrides = { ...place.overrides };
-        delete overrides[field];
-        return { ...place, overrides };
-    });
-    return resolveField(without, field, catalog);
+    if (index < places.length) {
+        const without = places.map((place, i) => (i === index ? { ...place, overrides: withoutField(place.overrides, field) } : place));
+        return resolveField(without, field, catalog);
+    }
+    const key = orderOf(places, field, catalog).read[index]?.id;
+    const preset = catalog.preset;
+    if (key === undefined || !preset) return resolveField(places, field, catalog);
+    return resolveField(places, field, { ...catalog, preset: k => (k === key ? withoutField(preset(k), field) : preset(k)) });
 }
 
 /** @typedef {{ op: 'set', index: number, field: string, value: unknown } | { op: 'delete', index: number, field: string }} OverrideChange */
@@ -277,6 +389,7 @@ export function resolveWithout(places, index, field, catalog) {
 /**
  * The change an edit makes: at the place given, else at the place supplying the value, else where the setting's
  * schema says an edit of an unstated value goes. A value equal to what the place would inherit deletes its statement.
+ * Indexes are in the places read (`Order.read`): the places given, then the presets selected.
  * @param {Place[]} places
  * @param {string} field
  * @param {unknown} value
@@ -285,13 +398,11 @@ export function resolveWithout(places, index, field, catalog) {
  * @returns {OverrideChange | null}
  */
 export function editField(places, field, value, catalog, at) {
-    let index = at;
-    if (index === undefined) {
-        const resolved = resolveField(places, field, catalog);
-        index = resolved.index !== -1 ? resolved.index : unstatedEditPlace(places, field, catalog, resolved.order);
-    }
-    if (index < 0 || index >= places.length) throw new Error(`no place to state ${field} at`);
-    const place = places[index];
+    const resolved = resolveField(places, field, catalog);
+    const { read } = resolved.order;
+    const index = at ?? (resolved.index !== -1 ? resolved.index : unstatedEditPlace(read, field, catalog, resolved.order));
+    if (index < 0 || index >= read.length) throw new Error(`no place to state ${field} at`);
+    const place = read[index];
     const has = Boolean(place.overrides && Object.hasOwn(place.overrides, field));
     const otherwise = resolveWithout(places, index, field, catalog);
     if (sameValue(otherwise.value, value)) return has ? { op: 'delete', index, field } : null;
@@ -300,14 +411,14 @@ export function editField(places, field, value, catalog, at) {
 }
 
 /**
- * @param {Place[]} places
+ * @param {Place[]} read
  * @param {string} field
  * @param {Catalog} catalog
  * @param {Order} order
  */
-function unstatedEditPlace(places, field, catalog, order) {
-    if (catalog.schemaOf?.(field)?.editsAt !== 'first') return places.findIndex(place => place.level === 'user');
-    return placesIn(places, order)[0] ?? -1;
+function unstatedEditPlace(read, field, catalog, order) {
+    if (catalog.schemaOf?.(field)?.editsAt !== 'first') return read.findIndex(place => place.level === 'user');
+    return placesIn(read, order)[0] ?? -1;
 }
 
 /**

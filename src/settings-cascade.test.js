@@ -172,3 +172,75 @@ test('an edit to what the place would inherit removes its statement', () => {
     assert.equal(editField(ps, 'top_p', 0.9, catalog, at(ps, 'chat')), null);
     assert.equal(editField(ps, 'temp', 0.3, catalog), null);
 });
+
+/** @type {Record<string, Record<string, unknown>>} */
+const PRESETS = {
+    Warm: { temp: 1.5, top_p: 0.95 },
+    Cool: { temp: 0.3 },
+    Base: { rep_pen: 1.2, top_p: 0.8 },
+    Stack: { presets: ['Base'], temp: 0.7 },
+    Loop: { presets: ['Stack', 'Loop'] },
+    Sorted: { 'order/': ['user', 'preset:Sorted', 'chat'] },
+};
+/** @type {import('./settings-cascade.js').Catalog} */
+const withPresets = { ...catalog, preset: key => PRESETS[key] };
+
+test('a preset is a place right after the one selecting it: its own statements win over it, it wins over farther ones', () => {
+    const ps = places({ chat: { overrides: { presets: ['Cool'] } }, user: { overrides: { presets: ['Warm'], top_p: 0.5 } } });
+    const order = orderOf(ps, 'temp', withPresets);
+    assert.deepEqual(order.order, ['tab', 'chat', 'preset:Cool', 'bookmarks', 'character', 'world', 'device', 'user', 'preset:Warm']);
+    const r = resolveField(ps, 'temp', withPresets);
+    assert.deepEqual([r.value, r.level, r.place], [0.3, 'preset', 'Cool']);
+    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.5);
+    const chatStates = places({ chat: { overrides: { presets: ['Cool'], temp: 0.9 } } });
+    assert.equal(resolveField(chatStates, 'temp', withPresets).value, 0.9);
+});
+
+test('presets a preset selects follow it; several follow in the order listed; a closer minus takes one back', () => {
+    const ps = places({ user: { overrides: { presets: ['Stack', 'Warm'] } } });
+    assert.deepEqual(orderOf(ps, 'temp', withPresets).order.slice(-4), ['user', 'preset:Stack', 'preset:Base', 'preset:Warm']);
+    assert.equal(resolveField(ps, 'rep_pen', withPresets).value, 1.2);
+    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.8);
+    const minus = places({ chat: { overrides: { presets: { minus: ['Warm'] } } }, user: { overrides: { presets: ['Warm'] } } });
+    assert.equal(resolveField(minus, 'temp', withPresets).value, undefined);
+    assert.deepEqual(orderOf(minus, 'temp', withPresets).presets, []);
+});
+
+test('a stated order places a preset; one it lists that isn’t selected does nothing; on/ switches one off', () => {
+    const placed = places({ user: { overrides: { 'order/': ['preset:Warm', 'chat', 'preset:Gone'], presets: ['Warm'], temp: 0.1 } } });
+    const order = orderOf(placed, 'temp', withPresets);
+    assert.deepEqual(order.order.slice(0, 3), ['preset:Warm', 'chat', 'preset:Gone']);
+    assert.equal(resolveField(placed, 'temp', withPresets).value, 1.5);
+    const off = places({ user: { overrides: { 'on/': { 'preset:Warm': false }, presets: ['Warm'], temp: 0.1 } }, device: { overrides: { temp: 0.2 } } });
+    assert.equal(resolveField(off, 'temp', withPresets).value, 0.2);
+    assert.deepEqual(orderOf(off, 'temp', withPresets).order.at(-1), 'preset:Warm');
+});
+
+test('a preset’s own order is read in the same fixed point; a preset selecting itself or its selector stops at the repeat', () => {
+    const sorted = places({ chat: { overrides: { temp: 0.4 } }, user: { overrides: { presets: ['Sorted'], temp: 0.6 } } });
+    const order = orderOf(sorted, 'temp', withPresets);
+    assert.deepEqual(order.order.slice(0, 3), ['user', 'preset:Sorted', 'chat']);
+    assert.equal(order.cycle, null);
+    assert.equal(resolveField(sorted, 'temp', withPresets).value, 0.6);
+    const loop = places({ user: { overrides: { presets: ['Loop'] } } });
+    assert.deepEqual(orderOf(loop, 'temp', withPresets).presets, ['Loop', 'Stack', 'Base']);
+    assert.equal(resolveField(loop, 'temp', withPresets).value, 0.7);
+});
+
+test('a selected preset that isn’t there does nothing', () => {
+    const ps = places({ user: { overrides: { presets: ['Missing'], temp: 0.2 } } });
+    const order = orderOf(ps, 'temp', withPresets);
+    assert.equal(order.order.at(-1), 'preset:Missing');
+    assert.equal(order.read.length, ps.length);
+    assert.equal(resolveField(ps, 'temp', withPresets).value, 0.2);
+});
+
+test('an edit goes to the preset supplying the value, its index past the places given', () => {
+    const ps = places({ user: { overrides: { presets: ['Warm'] } } });
+    const change = editField(ps, 'temp', 1.1, withPresets);
+    assert.deepEqual(change, { op: 'set', index: ps.length, field: 'temp', value: 1.1 });
+    assert.equal(orderOf(ps, 'temp', withPresets).read[ps.length].id, 'Warm');
+    const userOver = places({ user: { overrides: { presets: ['Warm'], temp: 0.9 } } });
+    assert.deepEqual(editField(userOver, 'temp', 1.5, withPresets), { op: 'delete', index: at(userOver, 'user'), field: 'temp' });
+    assert.equal(editField(ps, 'temp', 1.5, withPresets, ps.length), null);
+});

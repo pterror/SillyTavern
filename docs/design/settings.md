@@ -22,8 +22,27 @@ Default order, closest first:
 6. **device**: one browser on one machine, for one user.
 7. **user**
 
-Then the default: the value when no level states one; it can't be moved or switched off. There is no level for guests
-or drafts.
+Then the default: the value when no level states one; it can't be moved or switched off, and nothing is written to it.
+There is no level for guests or drafts.
+
+### Presets
+
+A preset is a level of its own: a named set of setting values, like any place's. Presets aren't of a kind: any preset
+can hold any setting. A preset is in use because a setting names it: `presets`, a list of preset keys (or
+`{ items, minus }`), statable at any level, a preset included, and combined as a union along the order, so a closer
+`minus` takes back a farther selection. Each preset in use is in the order as `preset:<key>`:
+
+- By default it goes right after the place selecting it: that place's own statements win over the preset, the preset
+  wins over every farther place. Presets one place selects follow it in the order listed, each followed by the
+  presets it selects in turn; a preset selected at several places is at the closest one.
+- A stated order can place it elsewhere: `order/` may list `preset:<key>`, which does nothing while that preset isn't
+  selected. `on/` switches a preset off as it does a level.
+- Selection resolves in the same fixed point as `order/` and `on/`: each reading of the order also reads `presets`,
+  and the presets selected are read in the next one (their own `presets`, `order/` and `on/` included). A preset that
+  selects itself or its selector adds nothing; one that isn't there does nothing.
+- Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
+  set; upstream's choice of each (per API, per template, the theme) becomes the user's `presets`. What reads settings
+  for generation and prompt building reads them resolved, presets included, and never a preset's file.
 
 - **No level is barred from any setting.** A theme can be stated per chat and per character, presets per device. A schema's order is only that setting's default order.
 - **Every level keeps history the same way.** Statements at every level are changes in the version store, a tab's and
@@ -79,8 +98,9 @@ store keeps an index of the bookmarks matching a declared filter, not one per me
 
 ## The level slider
 
-Each panel has one level range slider over the levels its tab has, broadest first: default, preset (the bundles the
-user selects), then the cascade's from user to tab. A chat's owner is a character or a group, one position; a level the
+Each panel has one level range slider over the levels its tab has, broadest first: default, then the cascade's order
+as `order/` resolves it, from user to tab, each preset in use at its place in that order (by default just broader than
+the level selecting it) and named by the preset's name, in the preset color. There is no single preset position. A chat's owner is a character or a group, one position; a level the
 tab lacks (character during a group chat, chat with no chat open) isn't offered. The panel shows the settings resolved
 from the levels inside the range; the top handle is where edits go, and an edit the top level can't hold (a
 connection, which only the user's level holds) goes to the next level down in the range that can, refused only when
@@ -110,5 +130,4 @@ Lab Mode and Zen Sliders are dropped: sampler ranges stay at their normal limits
 
 ## Open questions
 
-- Whether "preset" is a level of the cascade: the slider has it, under the user's level; the cascade's default order
-  doesn't. The colors of the levels the color scheme doesn't name (tab, bookmarks, world, device, group).
+- The colors of the levels the color scheme doesn't name (tab, bookmarks, world, device, group).
