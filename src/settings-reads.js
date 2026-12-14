@@ -40,7 +40,7 @@ export function resolveSettingsFor(directories, context, names) {
     const stored = readSettingsAtPaths(directories, names);
     const user = { level: 'user', overrides: Object.fromEntries(names.filter(name => stored[name] !== undefined).map(name => [name, stored[name]])) };
     const places = [...context.places ?? [], user];
-    const catalog = catalogOf(undefined, () => undefined);
+    const catalog = catalogOf(() => undefined);
     return Object.fromEntries(names.map(name => {
         const r = resolveField(places, name, catalog);
         return [name, { value: r.value, level: r.level, from: r.from, ...(r.place === undefined ? {} : { place: r.place }) }];

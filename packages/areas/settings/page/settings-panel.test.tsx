@@ -21,7 +21,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     return {
         levels: [
             { level: 'default', name: null },
-            { level: 'preset', name: null },
+            { level: 'preset:p1', name: 'Warm' },
             { level: 'user', name: null },
             { level: 'device', name: 'Firefox on Linux' },
             { level: 'character', name: null },
@@ -205,7 +205,7 @@ test('sends the range from the slider, which has a position for each level the t
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
     expect(
         [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level')),
-    ).toEqual(['default', 'preset', 'user', 'device', 'character', 'chat', 'tab']);
+    ).toEqual(['default', 'preset:p1', 'user', 'device', 'character', 'chat', 'tab']);
     expect(host.querySelector('[data-level="device"]')?.textContent).toBe('This device (Firefox on Linux)');
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
     const to = host.querySelector<HTMLInputElement>('.settings_level_to');

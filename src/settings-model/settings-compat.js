@@ -1,17 +1,17 @@
 import { TYPE } from '../library-codes.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
+import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
-import { resolveField, statedBundleAlong } from '../settings-cascade.js';
+import { PRESETS, PRESET_LEVEL, orderIdOf, readAlong, resolveField } from '../settings-cascade.js';
 import { schemaOf } from '../settings-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { bindingFromUpstream, bindingToUpstream, templateFromUpstream, templateKey } from './templates.js';
+import { SECTIONS, holdsSection, presetDraft, presetList, presetOf, presetsIn, sectionFile } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CC_PREFERENCE_KEYS, COVERED, connectionsFromUpstream, connectionsToUpstream } from './connections.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
-import { profileToUpstream, profilesFromUpstream, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
+import { proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexPresetsToUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
@@ -49,7 +49,7 @@ export const DEAD_PATHS = Object.freeze([
     'oai_settings.personality_format', 'oai_settings.scenario_format',
     'power_user.movingUI', 'power_user.movingUIState', 'power_user.movingUIPreset', 'power_user.bogus_folders',
     'power_user.persona_show_notifications', 'power_user.persona_sort_order', 'power_user.persona_allow_multi_connections',
-    'power_user.persona_auto_lock',
+    'power_user.persona_auto_lock', 'power_user.model_templates_mappings', 'extension_settings.connectionManager',
 ]);
 
 export const DERIVED_PATHS = Object.freeze([
@@ -61,13 +61,12 @@ export const DERIVED_PATHS = Object.freeze([
 
 const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
 
-const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'persona']);
+const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'persona', PRESETS]);
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
- * @typedef {(group: string, name: string) => Record<string, any> | undefined} BundleFiles
  * @typedef {object} UserModel
- * @property {{ level: 'user', bundles: Record<string, string>, overrides: Record<string, unknown> }} user
+ * @property {{ level: 'user', overrides: Record<string, unknown> }} user
  * @property {EntityDraft[]} entities
  * @property {Record<string, unknown>} ext
  * @property {Record<string, unknown>} unknown
@@ -159,41 +158,19 @@ function bundleLayout(settings) {
     return { fields, selections };
 }
 
-/**
- * @param {string} group
- * @param {string} name
- */
-export function bundleRef(group, name) {
-    if (group.startsWith('preset.')) return `${group.slice('preset.'.length)}:${name}`;
-    if (group.startsWith('template.')) return templateKey(group.slice('template.'.length), name);
-    return name;
-}
+/** @typedef {import('./presets.js').Presets} Presets */
 
 /**
- * @param {string} group
- * @param {string} ref
+ * @param {Presets} presets
+ * @param {EntityDraft[]} drafts presets made since
+ * @returns {Presets}
  */
-function bundleName(group, ref) {
-    return group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1);
-}
-
-/**
- * @param {BundleFiles} files
- * @param {string} group
- * @param {string} ref
- * @returns {Record<string, unknown> | undefined}
- */
-function bundleFields(files, group, ref) {
-    const file = files(group, bundleName(group, ref));
-    if (!file) return undefined;
-    /** @type {Record<string, unknown>} */
-    const fields = {};
-    const lengths = presetLengthKeys(group, file);
-    for (const [key, value] of Object.entries(file)) {
-        const length = group.startsWith('preset.') && group !== 'preset.openai' ? lengths[key] : undefined;
-        fields[length ?? `${group}/${key}`] = value;
-    }
-    return fields;
+function withDrafts(presets, drafts) {
+    const made = presetsIn(drafts);
+    return {
+        statements: key => made.statements(key) ?? presets.statements(key),
+        named: (section, name) => presets.named(section, name) ?? made.named(section, name),
+    };
 }
 
 /**
@@ -204,14 +181,103 @@ function lengthFamily(mainApi) {
     return mainApi === 'textgenerationwebui' || mainApi === 'novel' || mainApi === 'kobold' ? mainApi : undefined;
 }
 
+const TEXT_SECTIONS = Object.freeze(['preset.textgenerationwebui', 'preset.novel', 'preset.kobold']);
+
 /**
- * Upstream's settings as this app's model: upstream's older shapes converted, then read as the app's own settings
- * (`modelOf`). Only upstream's data goes through here.
+ * The places the response and context lengths are read at: every text preset family's presets state them, and only
+ * those of the connection's family are read.
+ * @param {unknown} mainApi
+ * @returns {(place: import('../settings-cascade.js').Place) => boolean}
+ */
+export function lengthsReadAt(mainApi) {
+    const family = lengthFamily(mainApi);
+    const others = TEXT_SECTIONS.filter(section => section !== `preset.${family}`);
+    return place => place.level !== PRESET_LEVEL || !others.some(section => holdsSection(section, place.overrides ?? {}));
+}
+
+/**
+ * The closest preset read that holds a section's settings.
+ * @param {import('../settings-cascade.js').Place[]} places
+ * @param {string} section
+ * @param {import('../settings-cascade.js').Catalog} catalog
+ * @param {(place: import('../settings-cascade.js').Place) => boolean} [within]
+ * @returns {{ key: string, index: number, place: import('../settings-cascade.js').Place } | null} `index`: in the places read
+ */
+export function sectionPreset(places, section, catalog, within = () => true) {
+    const { order, along } = readAlong(places, PRESETS, catalog);
+    for (const index of along) {
+        const place = order.read[index];
+        if (place.level === PRESET_LEVEL && place.id !== undefined && within(place) && holdsSection(section, place.overrides ?? {})) return { key: place.id, index, place };
+    }
+    return null;
+}
+
+const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', 'reasoning-template': 'template.reasoning' });
+
+const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgenerationwebui' });
+
+const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context' });
+
+/**
+ * Upstream's connection profiles as presets: each selects the presets it names, and the templates bound to its model
+ * for the sections it names none of; the rest of it is stated as `connection/<field>`.
+ * @param {Record<string, any> | undefined} manager upstream's `extension_settings.connectionManager`
+ * @param {Record<string, any> | undefined} bindings upstream's `power_user.model_templates_mappings`
+ * @param {Presets} presets
+ * @param {(hint: string) => string} newKey
+ * @returns {{ drafts: EntityDraft[], warnings: string[] }}
+ */
+function profilePresets(manager, bindings, presets, newKey) {
+    /** @type {EntityDraft[]} */
+    const drafts = [];
+    /** @type {string[]} */
+    const warnings = [];
+    /** @type {Set<string>} */
+    const bound = new Set();
+    const profiles = Array.isArray(manager?.profiles) ? manager.profiles.filter(p => p && typeof p === 'object') : [];
+    for (const [index, profile] of profiles.entries()) {
+        const label = `connection profile ${JSON.stringify(profile.name ?? profile.id ?? index + 1)}`;
+        /** @type {string[]} */
+        const selected = [];
+        const select = (/** @type {string} */ section, /** @type {unknown} */ name) => {
+            if (typeof name !== 'string' || name === '') return;
+            const key = presets.named(section, name);
+            if (key === undefined) warnings.push(`${label} names ${JSON.stringify(name)}, which is no preset of its kind; left out`);
+            else selected.push(key);
+        };
+        const family = PROFILE_FAMILY[profile.mode];
+        if (family) select(family, profile.preset);
+        for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(section, profile[field]);
+        const binding = typeof profile.model === 'string' ? bindings?.[profile.model] : undefined;
+        if (binding && typeof binding === 'object') {
+            bound.add(profile.model);
+            for (const [kind, section] of Object.entries(BOUND_SECTIONS)) {
+                if (!selected.some(key => holdsSection(section, presets.statements(key) ?? {}))) select(section, binding[kind]);
+            }
+        }
+        /** @type {Record<string, unknown>} */
+        const overrides = { [PRESETS]: selected };
+        for (const [field, value] of Object.entries(profile)) {
+            if (!['id', 'name', 'preset', ...Object.keys(PROFILE_SECTIONS)].includes(field)) overrides[`connection/${field}`] = value;
+        }
+        const name = typeof profile.name === 'string' && profile.name !== '' ? profile.name : `Connection profile ${index + 1}`;
+        drafts.push(presetDraft(newKey(`preset:profile:${profile.id ?? index}`), name, overrides));
+    }
+    for (const model of Object.keys(bindings ?? {})) {
+        if (!bound.has(model)) warnings.push(`the templates bound to the model ${JSON.stringify(model)} are no connection profile's; left out`);
+    }
+    return { drafts, warnings };
+}
+
+/**
+ * Upstream's settings as this app's model: upstream's older shapes converted, its connection profiles made presets,
+ * then read as the app's own settings (`modelOf`). Only upstream's data goes through here.
  * @param {Record<string, any>} upstream
- * @param {{ bundles: BundleFiles, newKey: (hint: string) => string }} options
+ * @param {{ presets: Presets, newKey: (hint: string) => string }} options `presets`: those made from upstream's
+ *   files, named by the files' names
  * @returns {UserModel}
  */
-export function importUpstream(upstream, { bundles, newKey }) {
+export function importUpstream(upstream, { presets, newKey }) {
     const settings = structuredClone(upstream);
     /** @type {string[]} */
     const warnings = [];
@@ -224,19 +290,14 @@ export function importUpstream(upstream, { bundles, newKey }) {
         settings.power_user.context = converted.context;
         warnings.push(...unconvertedWarnings('power_user.context', converted.unconverted));
     }
-    // Template files read from the user's folder still hold story strings: their fields are compared as converted.
-    const files = bundles;
-    bundles = (group, name) => {
-        const file = files(group, name);
-        return group === 'template.context' && file ? contextWithStoryPrompts(file).context : file;
-    };
 
     // Older settings stored custom delimiters without choosing a template. Convert them with the settings,
     // before a page opens, rather than manufacturing a file from a browser's startup handler.
     const reasoning = at(settings, 'power_user.reasoning');
     if (reasoning && reasoning.name === undefined) {
-        const originalBundles = bundles;
-        const shipped = bundles('template.reasoning', DEFAULT_REASONING_SETTINGS.name);
+        const section = 'template.reasoning';
+        const shippedKey = presets.named(section, DEFAULT_REASONING_SETTINGS.name);
+        const shipped = shippedKey === undefined ? undefined : sectionFile(section, presets.statements(shippedKey) ?? {});
         const values = { ...DEFAULT_REASONING_SETTINGS, ...reasoning };
         if (!shipped) reasoning.name = '';
         else if (['prefix', 'suffix', 'separator'].every(key => values[key] === shipped[key])) {
@@ -244,13 +305,19 @@ export function importUpstream(upstream, { bundles, newKey }) {
         } else {
             let name = '[Migrated] Custom';
             let suffix = 1;
-            while (originalBundles('template.reasoning', name)) name = `[Migrated] Custom (${suffix++})`;
-            const file = { name, prefix: values.prefix, suffix: values.suffix, separator: values.separator };
-            entities.push(templateFromUpstream('reasoning', name, file, warnings));
+            while (presets.named(section, name) !== undefined) name = `[Migrated] Custom (${suffix++})`;
+            entities.push(presetDraft(newKey(`preset:${section}:${name}`), name, {
+                [`${section}/prefix`]: values.prefix, [`${section}/suffix`]: values.suffix, [`${section}/separator`]: values.separator,
+            }));
             reasoning.name = name;
-            bundles = (group, found) => group === 'template.reasoning' && found === name ? file : originalBundles(group, found);
         }
     }
+
+    const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey);
+    entities.push(...profiles.drafts);
+    warnings.push(...profiles.warnings);
+    if (settings.extension_settings) delete settings.extension_settings.connectionManager;
+    drop(settings, 'power_user.model_templates_mappings');
 
     // Upstream's default persona, else its current one, is the user's statement of `persona`.
     const { inUse } = personasFromUpstream({ default_persona: at(settings, 'power_user.default_persona'), user_avatar: settings.user_avatar });
@@ -258,22 +325,24 @@ export function importUpstream(upstream, { bundles, newKey }) {
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    const model = modelOf(settings, { bundles, newKey });
+    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
 /**
- * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here.
+ * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A section's
+ * selection replaces the user's selection of a preset holding the section's settings; a value is stated at the user's
+ * place when it isn't the one the presets selected give.
  * @param {Record<string, any>} own
- * @param {{ bundles: BundleFiles, newKey: (hint: string) => string }} options
+ * @param {{ presets: Presets, newKey: (hint: string) => string }} options
  * @returns {UserModel}
  */
-export function modelOf(own, { bundles, newKey }) {
+export function modelOf(own, { presets, newKey }) {
     const settings = structuredClone(own);
     /** @type {string[]} */
     const warnings = [];
     /** @type {UserModel['user']} */
-    const user = { level: 'user', bundles: {}, overrides: {} };
+    const user = { level: 'user', overrides: {} };
     /** @type {EntityDraft[]} */
     const entities = [];
     /** @type {Record<string, any>} */
@@ -284,45 +353,58 @@ export function modelOf(own, { bundles, newKey }) {
     }
     for (const path of DERIVED_PATHS) drop(settings, path);
 
+    const catalog = catalogOf(presets.statements);
+    const selection = presetList(settings[PRESETS]);
+    delete settings[PRESETS];
+    const selecting = () => [{ level: 'user', overrides: { [PRESETS]: { ...selection, items: [...selection.items] } } }];
     const { fields, selections } = bundleLayout(settings);
-    for (const [group, path] of selections) {
+    for (const [section, path] of selections) {
         const name = at(settings, path);
         drop(settings, path);
-        if (group === 'preset.kobold' && name === KOBOLD_NO_PRESET) {
+        if (section === 'preset.kobold' && name === KOBOLD_NO_PRESET) {
             user.overrides[path] = name;
             continue;
         }
         if (typeof name !== 'string') continue;
-        user.bundles[group] = bundleRef(group, name);
-        if (!bundles(group, name)) warnings.push(`${path} names ${JSON.stringify(name)}, which isn't there; kept by name`);
+        const key = name === '' ? undefined : presets.named(section, name);
+        if (key === undefined && name !== '') {
+            warnings.push(`${path} names ${JSON.stringify(name)}, which is no preset of its kind; dropped`);
+            continue;
+        }
+        if (key !== undefined && sectionPreset(selecting(), section, catalog)?.key === key) continue;
+        selection.items = selection.items.filter(item => !holdsSection(section, presets.statements(item) ?? {}));
+        if (key !== undefined) selection.items.push(key);
     }
+    if (selection.items.length || selection.minus?.length) user.overrides[PRESETS] = selection.minus?.length ? selection : selection.items;
+    const places = selecting();
     /** @type {Set<string>} */
     const seen = new Set();
-    for (const [group, field, path] of fields) {
+    for (const [section, field, path] of fields) {
         const value = at(settings, path);
         if (value === undefined) continue;
-        seen.add(`${group}/${field}`);
+        const id = `${section}/${field}`;
+        seen.add(id);
         drop(settings, path);
-        const ref = user.bundles[group];
-        const refBundleFields = ref !== undefined ? bundleFields(bundles, group, ref) : undefined;
-        if (!refBundleFields || !same(refBundleFields[`${group}/${field}`], value)) user.overrides[`${group}/${field}`] = value;
+        const given = resolveField(places, id, catalog);
+        if (given.level !== PRESET_LEVEL || !same(given.value, value)) user.overrides[id] = value;
     }
-    for (const [group, ref] of Object.entries(user.bundles)) {
-        for (const id of Object.keys(bundleFields(bundles, group, ref) ?? {})) {
-            if (!id.includes('/') || id === `${group}/name` || seen.has(id)) continue;
-            if (group === 'theme' && !THEME_FIELDS.includes(id.slice('theme/'.length))) continue;
+    const { order, along } = readAlong(places, PRESETS, catalog);
+    for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
+        for (const id of Object.keys(place.overrides ?? {})) {
+            const section = SECTIONS.find(s => id.startsWith(`${s}/`));
+            if (section === undefined || seen.has(id) || id === `${section}/name`) continue;
+            if (section === 'theme' && !THEME_FIELDS.includes(id.slice('theme/'.length))) continue;
             user.overrides[id] = APP_DEFAULT;
         }
     }
-    const family = lengthFamily(settings.main_api);
-    const ref = family ? user.bundles[`preset.${family}`] : undefined;
-    const presetBundle = ref !== undefined ? bundles(`preset.${family}`, bundleName(`preset.${family}`, ref)) : undefined;
-    for (const [key, setting] of Object.entries(presetLengthKeys(`preset.${family}`, presetBundle))) {
+    const lengthsAt = lengthsReadAt(settings.main_api);
+    for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
+        const given = resolveField(places, setting, catalog, { within: lengthsAt });
         if (!Object.hasOwn(settings, setting)) {
-            if (presetBundle && Object.hasOwn(presetBundle, key)) user.overrides[setting] = APP_DEFAULT;
+            if (given.level === PRESET_LEVEL) user.overrides[setting] = APP_DEFAULT;
             continue;
         }
-        if (!presetBundle || !same(presetBundle[key], settings[setting])) user.overrides[setting] = settings[setting];
+        if (given.level !== PRESET_LEVEL || !same(given.value, settings[setting])) user.overrides[setting] = settings[setting];
         delete settings[setting];
     }
 
@@ -365,22 +447,6 @@ export function modelOf(own, { bundles, newKey }) {
     statements.order = { serverHistory: servers.servers.map(e => e.key) };
     warnings.push(...servers.warnings);
     drop(settings, 'power_user.servers');
-
-    const bindings = at(settings, 'power_user.model_templates_mappings');
-    if (bindings && typeof bindings === 'object') {
-        entities.push(...Object.entries(bindings).map(([model, binding]) => bindingFromUpstream(model, binding)));
-        drop(settings, 'power_user.model_templates_mappings');
-    }
-
-    if (ext.connectionManager) {
-        const connectionOf = (/** @type {string} */ type) => entities.find(e => e.values.type === type)?.key;
-        const profiles = profilesFromUpstream(ext.connectionManager, connectionOf);
-        entities.push(...profiles.profiles);
-        statements.order.connectionProfile = profiles.profiles.map(e => e.key);
-        statements.profile = profiles.selected;
-        warnings.push(...profiles.warnings);
-        delete ext.connectionManager;
-    }
 
     const personas = personasFromUpstream({
         personas: at(settings, 'power_user.personas'),
@@ -472,29 +538,38 @@ export function userConnections(model) {
 }
 
 /**
- * What the cascade reads settings with: the bundle a setting's value can come from, the bundles' fields and the
- * settings' schemas.
- * @param {unknown} mainApi the connection's API, whose preset family holds the response and context lengths
- * @param {BundleFiles} bundles
+ * What the cascade reads settings with: the presets' statements and the settings' schemas.
+ * @param {(key: string) => Record<string, unknown> | undefined} presets
  * @returns {import('../settings-cascade.js').Catalog}
  */
-export function catalogOf(mainApi, bundles) {
-    const family = lengthFamily(mainApi);
-    return {
-        groupOf: field => (field.includes('/') ? field.slice(0, field.indexOf('/')) : Object.values(TEXT_PRESET_LENGTH_KEYS).includes(field) && family ? `preset.${family}` : null),
-        bundle: (ref, group) => bundleFields(bundles, group, ref),
-        profile: () => undefined,
-        schemaOf,
-    };
+export function catalogOf(presets) {
+    return { schemaOf, preset: presets };
+}
+
+/**
+ * The section a setting named `<section>/<key>` belongs to, and where upstream's settings hold it.
+ * @param {string} id
+ * @returns {string | undefined}
+ */
+function upstreamPathOf(id) {
+    const section = SECTIONS.find(s => id.startsWith(`${s}/`));
+    if (section === undefined) return undefined;
+    const field = id.slice(section.length + 1);
+    if (field === 'name') return undefined;
+    const family = section.startsWith('preset.') ? FAMILIES[section.slice('preset.'.length)] : undefined;
+    if (family && section !== 'preset.openai') return `${family.object}.${field}`;
+    if (section.startsWith('template.')) return `power_user.${section.slice('template.'.length)}.${field}`;
+    return undefined;
 }
 
 /**
  * @param {UserModel} model
- * @param {{ bundles: BundleFiles, extrasApiKey?: string, places?: import('../settings-cascade.js').Place[] }} options
- *   places: every place but the user's, at the levels of the cascade
+ * @param {{ extrasApiKey?: string, places?: import('../settings-cascade.js').Place[], within?: (place: import('../settings-cascade.js').Place) => boolean }} [options]
+ *   places: every place but the user's and the presets', at the levels of the cascade; within: the places whose
+ *   statements of values are read, all when absent
  * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string> }}
  */
-export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) {
+export function assemble(model, { extrasApiKey, places: closer = [], within = () => true } = {}) {
     /** @type {string[]} */
     const warnings = [];
     /** @type {Record<string, any>} */
@@ -510,52 +585,40 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     settings.extension_settings = { ...flat.extras };
 
     const { fields, selections } = bundleLayout({});
-    const catalog = catalogOf(mainApi, bundles);
-    const userPlace = { level: 'user', bundles: user.bundles, overrides: user.overrides };
-    const stating = [...closer, userPlace];
+    const catalog = catalogOf(presetsIn(entities).statements);
+    const names = new Map(byType(TYPE.preset).map(e => [e.key, presetOf(e).name]));
+    const stating = [...closer, { level: 'user', overrides: user.overrides }];
     /** @type {Record<string, string>} */
     const sources = {};
-    /** @param {{ index: number, from: string }} r */
-    const sourceOf = (r) => {
-        const place = stating[r.index];
-        if (place === userPlace) return r.from === 'bundle' ? 'preset' : 'user';
-        return place.level === 'character' && place.id?.startsWith('group:') ? 'group' : place.level;
-    };
+    const sourceOf = (/** @type {import('../settings-cascade.js').Place} */ place) => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
+    const lengthsAt = lengthsReadAt(mainApi);
     /**
      * @param {string} id
      * @param {string} [path]
      */
     const resolved = (id, path) => {
-        const r = resolveField(stating, id, catalog);
-        if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r);
+        const lengths = Object.values(TEXT_PRESET_LENGTH_KEYS).includes(id);
+        const r = resolveField(stating, id, catalog, { within: lengths ? place => within(place) && lengthsAt(place) : within });
+        if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r.order.read[r.index]);
         return r.value;
     };
+    const { order, along } = readAlong(stating, PRESETS, catalog);
     const layoutPaths = new Map(fields.map(([group, field, path]) => [`${group}/${field}`, path]));
-    for (const [group, ref] of stating.flatMap(l => Object.entries(l.bundles ?? {}))) {
-        for (const id of Object.keys(bundleFields(bundles, group, ref) ?? {})) {
-            if (layoutPaths.has(id) || !id.includes('/')) continue;
-            const field = id.slice(id.indexOf('/') + 1);
-            if (field === 'name') continue;
-            const family = group.slice('preset.'.length);
-            if (group.startsWith('preset.') && family !== 'openai') layoutPaths.set(id, `${FAMILIES[family].object}.${field}`);
-            else if (group.startsWith('template.')) layoutPaths.set(id, `power_user.${group.slice('template.'.length)}.${field}`);
-        }
-    }
-    for (const id of stating.flatMap(l => Object.keys(l.overrides ?? {}))) {
-        if (!id.includes('/') || layoutPaths.has(id)) continue;
-        const [group, field] = [id.slice(0, id.indexOf('/')), id.slice(id.indexOf('/') + 1)];
-        if (group.startsWith('preset.') && FAMILIES[group.slice('preset.'.length)]) layoutPaths.set(id, `${FAMILIES[group.slice('preset.'.length)].object}.${field}`);
-        else if (group.startsWith('template.')) layoutPaths.set(id, `power_user.${group.slice('template.'.length)}.${field}`);
+    for (const id of order.read.flatMap(place => Object.keys(place.overrides ?? {}))) {
+        if (layoutPaths.has(id)) continue;
+        const path = upstreamPathOf(id);
+        if (path !== undefined) layoutPaths.set(id, path);
     }
     for (const [id, path] of layoutPaths) {
         const value = resolved(id, path);
         if (value !== undefined && !isAppDefault(value)) put(settings, path, structuredClone(value));
     }
-    for (const [group, path] of selections) {
-        const chosen = statedBundleAlong(stating, group, catalog);
+    for (const [section, path] of selections) {
+        const chosen = sectionPreset(stating, section, catalog, within);
         if (chosen === null) continue;
-        put(settings, path, bundleName(group, chosen.ref));
-        sources[path] = sourceOf({ index: chosen.index, from: 'override' });
+        put(settings, path, names.get(chosen.key) ?? chosen.key);
+        const selector = along.map(index => order.read[index]).find(place => presetList(place.overrides?.[PRESETS]).items.includes(chosen.key));
+        if (selector) sources[path] = sourceOf(selector);
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
         const value = resolved(setting, setting);
@@ -579,14 +642,6 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
     };
     const servers = ordered(TYPE.serverHistory, statements.order?.serverHistory);
     if (servers.length) put(settings, 'power_user.servers', serverHistoryToUpstream(servers));
-    put(settings, 'power_user.model_templates_mappings', Object.fromEntries(byType(TYPE.modelTemplateBinding).map(b => [b.key, bindingToUpstream(b)])));
-    const profileEntities = ordered(TYPE.connectionProfile, statements.order?.connectionProfile);
-    if (profileEntities.length || statements.profile !== undefined) {
-        settings.extension_settings.connectionManager = {
-            profiles: profileEntities.map(p => profileToUpstream(p, key => entities.find(e => e.key === key))),
-            selectedProfile: statements.profile ?? null,
-        };
-    }
     const connected = Object.entries(statements.levels ?? {}).flatMap(([owner, level]) => {
         const persona = level.overrides?.persona;
         const colon = owner.indexOf(':');
@@ -615,9 +670,9 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
 const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'world_info_settings', 'background', 'personas']);
 
 const CATALOG_PATHS = Object.freeze([
-    'proxies', 'selected_proxy', 'power_user.servers', 'power_user.model_templates_mappings', 'power_user.personas',
+    'proxies', 'selected_proxy', 'power_user.servers', 'power_user.personas',
     'power_user.persona_descriptions', 'power_user.persona_data', 'username',
-    'oai_settings.bias_presets', 'extension_settings.connectionManager', 'extension_settings.regex',
+    'oai_settings.bias_presets', 'extension_settings.regex',
     'extension_settings.regex_presets', 'extension_settings.attachments',
     'extension_settings.character_attachments', 'extension_settings.disabled_attachments',
 ]);
@@ -680,6 +735,8 @@ function canonicalSame(a, b) {
 export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.default_persona': 'read as the user\'s statement of persona',
     'user_avatar': 'read as the user\'s statement of persona',
+    'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
+    'extension_settings.connectionManager': 'read as presets',
 });
 
 /**

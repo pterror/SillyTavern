@@ -1,8 +1,8 @@
-import { CHAT_BUNDLE, CHAT_SETTING, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
+import { CHAT_SETTING, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
 import { basedOn, historyWrites } from './entity-values.js';
 import { GROUP_LIST, groupObject } from './library-engine.js';
 
-/** On a tab's view, a device and a world's book: the statements made there, `{ bundles?, overrides? }`. */
+/** On a tab's view, a device and a world's book: the statements made there, `{ overrides? }`. */
 export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
 
 /** On a tree's bookmark settings (keyed by the tree's id), followed by a bookmark's id: the bookmark's statements. */
@@ -40,13 +40,12 @@ const LINK = '\u0001';
 
 /**
  * @param {string | undefined} json
- * @returns {{ bundles?: Record<string, string>, overrides?: Record<string, unknown> }}
+ * @returns {{ overrides?: Record<string, unknown> }}
  */
 function statementsOf(json) {
     const parsed = json === undefined ? null : JSON.parse(json);
     if (!parsed || typeof parsed !== 'object') return {};
     return {
-        ...(parsed.bundles && typeof parsed.bundles === 'object' ? { bundles: parsed.bundles } : {}),
         ...(parsed.overrides && typeof parsed.overrides === 'object' ? { overrides: parsed.overrides } : {}),
     };
 }
@@ -65,13 +64,10 @@ function jsonOf(entity, field) {
 function chatStatements(state) {
     /** @type {Record<string, unknown>} */
     const overrides = {};
-    /** @type {Record<string, string>} */
-    const bundles = {};
     for (const e of state) {
         if (e.field.startsWith(CHAT_SETTING)) overrides[e.field.slice(CHAT_SETTING.length)] = JSON.parse(e.json);
-        else if (e.field.startsWith(CHAT_BUNDLE)) bundles[e.field.slice(CHAT_BUNDLE.length)] = JSON.parse(e.json);
     }
-    return { overrides, bundles };
+    return { overrides };
 }
 
 /**
@@ -245,28 +241,19 @@ async function bookmarkPlaces({ lib, chats }, line) {
  * @typedef {object} PlaceChange
  * @property {Record<string, unknown>} [set]
  * @property {string[]} [delete]
- * @property {Record<string, string | null>} [bundles] a group's bundle, or null to state none
- * @property {(statements: { bundles?: Record<string, string>, overrides?: Record<string, unknown> }) => boolean} [unless]
+ * @property {(statements: { overrides?: Record<string, unknown> }) => boolean} [unless]
  *   the change isn't made when this holds of the place's statements as they are when it would be
  */
 
 /**
- * @param {{ bundles?: Record<string, string>, overrides?: Record<string, unknown> }} was
+ * @param {{ overrides?: Record<string, unknown> }} was
  * @param {PlaceChange} change
  */
 function changed(was, change) {
-    const bundles = { ...was.bundles };
     const overrides = { ...was.overrides };
-    for (const [group, ref] of Object.entries(change.bundles ?? {})) {
-        if (ref === null) delete bundles[group];
-        else bundles[group] = ref;
-    }
     for (const [field, value] of Object.entries(change.set ?? {})) overrides[field] = value;
     for (const field of change.delete ?? []) delete overrides[field];
-    return {
-        ...(Object.keys(bundles).length ? { bundles } : {}),
-        ...(Object.keys(overrides).length ? { overrides } : {}),
-    };
+    return Object.keys(overrides).length ? { overrides } : {};
 }
 
 /**
@@ -288,7 +275,7 @@ export function deviceRecordOf(userAgent) {
  * @param {import('./world-info-engine.js').Actor | null} actor
  * @param {object} [options]
  * @param {(records: object[], id: bigint) => void} [options.created] adds what a new entity holds besides the statements
- * @param {(entity: import('./entity-values.js').StoredEntity | null) => { bundles?: Record<string, string>, overrides?: Record<string, unknown> }} [options.read]
+ * @param {(entity: import('./entity-values.js').StoredEntity | null) => { overrides?: Record<string, unknown> }} [options.read]
  *   the place's statements as its level reads them, for `change.unless`; throws when the place takes no statements
  * @returns {Promise<boolean>} whether the change was made (false when `change.unless` held)
  */
@@ -363,10 +350,6 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
         const taken = [];
         for (const [field, value] of Object.entries(change.set ?? {})) set[`${CHAT_SETTING}${field}`] = value;
         for (const field of change.delete ?? []) taken.push(`${CHAT_SETTING}${field}`);
-        for (const [group, ref] of Object.entries(change.bundles ?? {})) {
-            if (ref === null) taken.push(`${CHAT_BUNDLE}${group}`);
-            else set[`${CHAT_BUNDLE}${group}`] = ref;
-        }
         const by = actor ?? { user: '', session: null };
         const done = await chats.mergeMetadata({ tree: line.tree, at: line.at, set, unset: line.at === null ? taken : [], actor: by });
         if (!done.ok) throw new Error(`the chat statement wasn't made: ${done.reason}`);
@@ -387,14 +370,13 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
  * @returns {Promise<boolean>} whether `to` took them: false when it states something already, or `from` states nothing
  */
 export async function copyTabStatements(stores, from, to, actor) {
-    const { overrides = {}, bundles = {} } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
-    if (!Object.keys(overrides).length && !Object.keys(bundles).length) return false;
+    const { overrides = {} } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
+    if (!Object.keys(overrides).length) return false;
     let took = false;
     await writePlace(stores, { level: 'tab', id: to }, {
         set: overrides,
-        bundles,
         unless: (statements) => {
-            took = !statements.overrides && !statements.bundles;
+            took = !statements.overrides;
             return !took;
         },
     }, { actor });

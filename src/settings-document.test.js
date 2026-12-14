@@ -64,6 +64,14 @@ async function reopen(directories, handle) {
     await openSettingsDocument(directories, handle);
 }
 
+/**
+ * The key of the preset of a section with the name.
+ * @param {import('./settings-documents.js').OpenSettingsDocument} document
+ * @param {string} section
+ * @param {string} name
+ */
+const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && Object.keys(p.overrides).some(field => field.startsWith(`${section}/`)))?.key);
+
 test('captures canonical values in Solid preset ports', async () => {
     const handle = 'preset-ui';
     const directories = seedUser(handle);
@@ -133,7 +141,8 @@ test('writes a preset chosen at the character level there, discarding its overri
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9 });
     await writeBundle(directories, 'preset.openai', 'Cold', { ...preset, temperature: 0.1 });
     const document = settingsDocumentOf(directories);
-    await document.writeLevel('character:Cara.png', { bundles: { 'preset.openai': 'openai:Hot' }, set: { 'preset.openai/temperature': 1.2 } });
+    const [hot, cold, user0] = ['Hot', 'Cold', 'Default'].map(name => presetKey(document, 'preset.openai', name));
+    await document.writeLevel('character:Cara.png', { set: { presets: [hot], 'preset.openai/temperature': 1.2 } });
     const userBefore = structuredClone(document.view({}).settings.oai_settings);
     const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
 
@@ -143,8 +152,7 @@ test('writes a preset chosen at the character level there, discarding its overri
     assert.equal(savedSettings.sources['oai_settings.preset_settings_openai'], 'character');
     assert.equal(savedSettings.settings.oai_settings.temp_openai, 0.1);
     const level = document.model().statements.levels['character:Cara.png'];
-    assert.deepEqual(level.bundles, { 'preset.openai': 'openai:Cold' });
-    assert.deepEqual(level.overrides ?? {}, {});
+    assert.deepEqual(level.overrides, { presets: { items: [cold], minus: [user0] } });
     assert.deepEqual(document.view({}).settings.oai_settings, userBefore);
     assert.equal((await presetPorts.list(cara, 'openai')).selected, 'Cold');
     assert.equal((await presetPorts.list(userScope(user), 'openai')).selected, userBefore.preset_settings_openai);
@@ -163,7 +171,7 @@ test('states what a template chosen at the character level sets besides its valu
 
     assert.equal(await presetPorts.select(cara, 'instruct', 'Own'), null);
     const level = document.model().statements.levels['character:Cara.png'];
-    assert.deepEqual(level.bundles, { 'template.instruct': 'instruct:Own' });
+    assert.deepEqual(level.overrides.presets, [presetKey(document, 'template.instruct', 'Own')]);
     assert.equal(level.overrides['power_user.instruct.enabled'], true);
     assert.equal(document.settings.power_user.instruct.enabled, false);
 
@@ -173,7 +181,7 @@ test('states what a template chosen at the character level sets besides its valu
     assert.equal(document.settings.power_user.preset_order?.instruct, undefined);
 });
 
-test('applies linked context and instruct templates together', async () => {
+test('selects one template, of its kind, and applies it', async () => {
     const handle = 'preset-ui-linked';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -191,30 +199,21 @@ test('applies linked context and instruct templates together', async () => {
     assert.equal(savedSettings.power_user.context.preset, 'Paired');
     assert.deepEqual(savedSettings.power_user.context.prompts.map((/** @type {any} */ prompt) => prompt.content), ['Paired story']);
     assert.equal(savedSettings.power_user.context.story_string, undefined);
-    assert.equal(savedSettings.power_user.instruct.preset, 'Paired');
-    assert.equal(savedSettings.power_user.instruct.enabled, true);
-    assert.equal(savedSettings.power_user.instruct.bind_to_context, true);
-    assert.equal(savedSettings.power_user.instruct.output_suffix, 'Legacy suffix');
-    assert.equal(savedSettings.power_user.instruct.names_behavior, 'force');
+    assert.notEqual(savedSettings.power_user.instruct.preset, 'Paired');
+    assert.equal(savedSettings.power_user.instruct.enabled, false);
     assert.equal(savedSettings.power_user.always_force_name2, false);
     assert.equal(savedSettings.power_user.single_line, true);
     await presetPorts.save(user, 'context', { name: 'Other', data: { story_string: 'Other story', story_string_position: 0 } });
     await presetPorts.save(user, 'instruct', { name: 'Other', data: { input_sequence: 'Other user:' } });
     await presetPorts.select(userScope(user), 'instruct', 'Other');
     savedSettings = settingsStore.readAllSettings(directories);
-    assert.equal(savedSettings.power_user.context.preset, 'Other');
-    assert.deepEqual(savedSettings.power_user.context.prompts.map((/** @type {any} */ prompt) => prompt.content), ['Other story']);
-    assert.equal(savedSettings.power_user.always_force_name2, true);
-    assert.equal(savedSettings.power_user.single_line, false);
-    assert.equal(savedSettings.power_user.context.story_string_depth, 1);
-    assert.equal(savedSettings.power_user.instruct.system_same_as_user, false);
-    await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': false });
-    await presetPorts.select(userScope(user), 'context', 'Paired');
-    assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
-    await presetPorts.save(user, 'context', { name: 'Unmatched', data: { story_string: 'Unmatched', story_string_position: 0 } });
-    await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': true });
-    await presetPorts.select(userScope(user), 'context', 'Unmatched');
-    assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
+    assert.equal(savedSettings.power_user.instruct.preset, 'Other');
+    assert.equal(savedSettings.power_user.instruct.enabled, true);
+    assert.equal(savedSettings.power_user.context.preset, 'Paired');
+    await presetPorts.select(userScope(user), 'instruct', 'Paired');
+    savedSettings = settingsStore.readAllSettings(directories);
+    assert.equal(savedSettings.power_user.instruct.output_suffix, 'Legacy suffix');
+    assert.equal(savedSettings.power_user.instruct.names_behavior, 'force');
 });
 
 test('carries overrides in template views until reload', async () => {
@@ -387,7 +386,7 @@ test('keeps a character preset and override in its own context', async () => {
     const preset = await readBundle(directories, 'preset.openai', 'Default');
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9, top_p: 0.3 });
     const document = settingsDocumentOf(directories);
-    await document.writeLevel('character:Cara.png', { bundles: { 'preset.openai': 'openai:Hot' }, set: { 'preset.openai/top_p': 0.6 } });
+    await document.writeLevel('character:Cara.png', { set: { presets: [presetKey(document, 'preset.openai', 'Hot')], 'preset.openai/top_p': 0.6 } });
 
     const read = context => readSettingsFor(directories, context, ['oai_settings.temp_openai', 'oai_settings.top_p_openai', 'oai_settings.preset_settings_openai']);
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6, 'Hot']);
@@ -398,7 +397,7 @@ test('keeps a character preset and override in its own context', async () => {
     assert.equal(read({ avatar: 'Cara.png' })['oai_settings.temp_openai'], 1.9);
     await reopen(directories, 'levels');
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6, 'Hot']);
-    await settingsDocumentOf(directories).writeLevel('character:Cara.png', { bundles: { 'preset.openai': null }, delete: ['preset.openai/top_p'] });
+    await settingsDocumentOf(directories).writeLevel('character:Cara.png', { delete: ['presets', 'preset.openai/top_p'] });
     assert.deepEqual(read({ avatar: 'Cara.png' }), read({}));
 });
 
@@ -439,8 +438,9 @@ test('saves to the top level of the context range', async () => {
     const caraOnly = document.view(cara, { from: 'character', to: 'character' });
     assert.deepEqual(Object.values(caraOnly.sources), ['character']);
 
-    await edit({ from: 'default', to: 'preset' }, s => { s.oai_settings.top_p_openai = 0.77; });
-    assert.equal((await readBundle(directories, 'preset.openai', document.settings.oai_settings.preset_settings_openai))?.top_p, 0.77);
+    const selected = document.settings.oai_settings.preset_settings_openai;
+    await edit({ from: 'default', to: `preset:${presetKey(document, 'preset.openai', selected)}` }, s => { s.oai_settings.top_p_openai = 0.77; });
+    assert.equal((await readBundle(directories, 'preset.openai', selected))?.top_p, 0.77);
 });
 
 test('writes nothing where no level of the range holds a setting', async () => {
@@ -451,7 +451,7 @@ test('writes nothing where no level of the range holds a setting', async () => {
     const before = structuredClone(document.settings);
     const refusals = [
         [{}, { from: 'default', to: 'default' }, [['oai_settings.temp_openai', 0.2]]],
-        [{}, { from: 'default', to: 'preset' }, [['oai_settings.temp_openai', 0.2], ['power_user.auto_swipe', true]]],
+        [{}, { from: 'default', to: `preset:${presetKey(document, 'preset.openai', document.settings.oai_settings.preset_settings_openai)}` }, [['oai_settings.temp_openai', 0.2], ['oai_settings.chat_completion_source', 'claude']]],
         [{ groupId: 'g1' }, { from: 'group', to: 'group' }, [['power_user.auto_swipe', true], ['oai_settings.chat_completion_source', 'claude']]],
         [{}, { from: 'character', to: 'tab' }, [['power_user.auto_swipe', true]]],
     ];
@@ -482,7 +482,7 @@ test('writes a text preset length into the selected preset at the preset level',
     await openSettingsDocument(directories, 'preset-length');
     const document = settingsDocumentOf(directories);
     await settingsStore.writeSettingsKeys(directories, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'ooba', 'textgenerationwebui_settings.server_urls': { ooba: 'http://127.0.0.1:5000' }, 'textgenerationwebui_settings.preset': 'Default' });
-    assert.equal(await document.writeAt({}, { from: 'default', to: 'preset' }, 'amount_gen', 321), null);
+    assert.equal(await document.writeAt({}, { from: 'default', to: `preset:${presetKey(document, 'preset.textgenerationwebui', 'Default')}` }, 'amount_gen', 321), null);
     assert.equal((await readBundle(directories, 'preset.textgenerationwebui', 'Default'))?.genamt, 321);
 });
 

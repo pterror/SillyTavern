@@ -6,22 +6,20 @@ import { FILES_ASIDE, legacySettingsPath, readAllSettings, settingsDirPath } fro
 import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
-import { BUNDLE_FOLDERS, bundleFilesOf, bundleFolder, listBundleFiles } from './bundle-files.js';
-import { assemble, bundleRef, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
-import { editField, resolveField } from './settings-cascade.js';
+import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
+import { assemble, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
+import { PRESETS, PRESET_LEVEL, editField, orderIdOf, presetId, readAlong, resolveField } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { writeBundle } from './bundle-store.js';
-import { bundleDraftOf, bundleDraftsFromFiles, bundleEntityOf, bundleFileFromStore, statedBundleFiles } from './settings-model/bundle-import.js';
-import { readDraft, writeDrafts } from './settings-model/model-store.js';
+import { presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, selectingIn } from './settings-model/presets.js';
+import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
 import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
-import { userConnections } from './settings-model/settings-compat.js';
 import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
 import { withinAllowed } from '@st/settings/model-limits';
 import { SERVER_OWNED_PATHS } from './settings-hash.js';
-import { FULL_RANGE, LEVELS, LIMITS, levelsIn, positionOf } from '@st/settings/protocol';
+import { FULL_RANGE, LIMITS } from '@st/settings/protocol';
 import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { placesFor, statingPlaces, writePlace } from './settings-places.js';
@@ -42,7 +40,6 @@ function answerOf(r) {
         level: r.level,
         from: r.from,
         ...(r.place === undefined ? {} : { place: r.place }),
-        ...(r.bundle === undefined ? {} : { bundle: r.bundle }),
         ...(r.order.cycle ? { cycle: r.order.cycle.map(step => step.order) } : {}),
     };
 }
@@ -55,71 +52,77 @@ function answerOf(r) {
 const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings', 'power_user.persona_data']);
 
 /**
- * @param {{ from: string, to: string }} range
- * @returns {Set<string>} every level within it
+ * The settings level of a place the cascade reads: a group's place is at the group level, a preset's is its own.
+ * @param {import('./settings-cascade.js').Place} place
  */
-function levelsWithin(range) {
-    const { from, to } = /** @type {import('@st/settings/protocol').LevelRange} */ (range);
-    if (!LEVELS.includes(from) || !LEVELS.includes(to) || positionOf(from) > positionOf(to)) throw new Error(`no level range ${from}..${to}`);
-    return new Set(levelsIn({ from, to }, LEVELS));
+const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
+
+/**
+ * The levels of the places given and the user's, broadest first, as the slider shows them: the defaults, then the
+ * order the cascade reads settings in, reversed, each preset read in its place, a group's level below its character's.
+ * @param {import('./settings-cascade.js').Place[]} stating closest first, the user's last
+ * @param {import('./settings-cascade.js').Catalog} catalog
+ * @returns {string[]}
+ */
+function levelsRead(stating, catalog) {
+    const ids = readAlong(stating, PRESETS, catalog).order.order;
+    return ['default', ...ids.flatMap(id => (id === 'character' ? ['character', 'group'] : [id])).reverse()];
 }
 
 /**
- * The settings level of a place the cascade reads: a group's place is at the group level.
- * @param {import('./settings-cascade.js').Place} place
+ * Whether a place is within a range of the levels given.
+ * @param {string[]} levels broadest first
+ * @param {{ from: string, to: string }} range
+ * @returns {(place: import('./settings-cascade.js').Place) => boolean}
  */
-const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : place.level);
+function withinRange(levels, { from, to }) {
+    const [low, high] = [levels.indexOf(from), levels.indexOf(to)];
+    if (low === -1 || high === -1 || low > high) throw new Error(`no level range ${from}..${to}`);
+    const inside = new Set(levels.slice(low, high + 1));
+    return place => inside.has(levelOfPlace(place));
+}
 
 /**
- * Where a write goes. `place`: stated at a place other than the user's; `group` is the bundle group holding the field,
- * if any. `preset`: into the file of the bundle of `group` the user selects. `none`: nowhere, for the reason given.
- * @typedef {{ to: 'place', place: import('./settings-places.js').StatingPlace, unit: any, group: string | null }
- *   | { to: 'preset', group: string, field: string }
+ * Where a write goes. `place`: stated at a place other than the user's. `preset`: stated in a preset. `none`: nowhere,
+ * for the reason given.
+ * @typedef {{ to: 'place', place: import('./settings-places.js').StatingPlace, unit: any }
+ *   | { to: 'preset', key: string, unit: any }
  *   | { to: 'user' }
  *   | { to: 'none', why: string }} Route
  */
 
 /**
  * What a write is made for: the tab whose places it states at (`session`, whose line is its pointer's, and `device`),
- * the chat's owner, and who makes it. Without a session or a device only the owner's, the user's, the preset and the
+ * the chat's owner, and who makes it. Without a session or a device only the owner's, the user's, the presets' and the
  * default levels are there.
  * @typedef {{ avatar?: string | null, groupId?: string | null, session?: string | null, device?: string | null, actor?: import('./world-info-engine.js').Actor | null }} WriteContext
  */
 
 /**
  * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
- * that holds it. A place holds a field or a bundle's selection. The user's level holds every setting, among them what
- * only the user's model holds (connections, extension settings and the like). The preset level holds the user's
- * selections, and a field in the file of the bundle the user selects of the group holding it. The defaults hold none.
+ * that holds it. A place or a preset holds a field or a section's selection. The user's level holds every setting,
+ * among them what only the user's model holds (connections, extension settings and the like). The defaults hold none.
  * Nothing holding it, the answer is why the top level doesn't.
  * @param {string} path
- * @param {({ level: 'default' | 'preset' | 'user' } | import('./settings-places.js').StatingPlace)[]} levels
- * @param {(field: string) => string | null} groupOf the bundle group holding a field
- * @param {Record<string, string>} selected the bundle of each group the user selects
+ * @param {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} levels
  * @returns {Route}
  */
-function routeOf(path, levels, groupOf, selected) {
+function routeOf(path, levels) {
     const unit = unitOfPath(path.split('.'));
-    const group = unit.kind === 'field' ? groupOf(unit.field) : unit.kind === 'selection' ? unit.group : null;
     /** @type {string | null} */
     let refused = null;
     for (const at of levels) {
         if (at.level === 'user') return { to: 'user' };
-        if (at.level === 'preset') {
-            if (unit.kind === 'selection') return { to: 'user' };
-            if (unit.kind === 'field' && group !== null && selected[group] !== undefined) return { to: 'preset', group, field: unit.field };
-            refused ??= unit.kind === 'field' && group !== null ? 'No preset is selected to hold this setting.' : 'No preset holds this setting.';
-        } else if (at.level === 'default') {
+        if (at.level === 'default') {
             refused ??= 'Defaults can’t be changed.';
         } else if (unit.kind === 'field' || unit.kind === 'selection') {
-            return { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit, group };
+            return at.level === PRESET_LEVEL ? { to: 'preset', key: /** @type {string} */ (at.id), unit } : { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit };
         } else {
             refused ??= 'Only the User level holds this setting.';
         }
     }
     return { to: 'none', why: refused ?? 'No level of the range holds this setting.' };
 }
-
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  */
@@ -151,12 +154,6 @@ export function openSettingsDocument(directories, handle) {
 }
 
 /**
- * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {Record<string, any>} settings
- * @param {import('./settings-model/entity-draft.js').EntityDraft[]} connections
- * @returns {Promise<import('./settings-model/settings-compat.js').BundleFiles>}
- */
-/**
  * @param {string} group
  * @param {Record<string, unknown>} file
  */
@@ -175,13 +172,18 @@ function ownedFieldsOf(group, file) {
 
 const PRESET_OBJECTS = Object.freeze({ 'preset.kobold': 'kai_settings', 'preset.novel': 'nai_settings' });
 
-async function bundlesOf(lib, settings, connections) {
-    /** @type {Map<string, Record<string, unknown> | undefined>} */
-    const files = new Map();
-    for (const { group, name } of selectedBundles(settings)) {
-        files.set(`${group}\u0000${name}`, await bundleFileFromStore(lib, group, name, connections));
-    }
-    return (group, name) => files.get(`${group}\u0000${name}`);
+/**
+ * The files of each section's folder.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {string[]} warnings
+ * @returns {(section: string) => { name: string, file: Record<string, any> }[]}
+ */
+function folderFiles(directories, warnings) {
+    const skipped = (/** @type {string} */ file) => warnings.push(`${file} isn't valid JSON; left as it is, not imported`);
+    return section => {
+        const folder = bundleFolder(directories, section);
+        return folder && fs.existsSync(folder) ? listBundleFiles(directories, section, { order: 'locale', skipped }) : [];
+    };
 }
 
 /**
@@ -207,30 +209,32 @@ async function open(directories, handle) {
             await saveUpstreamCharLore(lib, upstream);
         }
         await lib.tags.importSettingsTags(directories);
-        const made = importUpstream(upstream, { bundles: bundleFilesOf(directories), newKey });
-        const imported = bundleDraftsFromFiles(directories, made.entities.filter(e => e.type === TYPE.connection), newKey);
-        made.entities.push(...imported.connections);
+        /** @type {string[]} */
+        const warnings = [];
+        const files = presetsFromFiles(folderFiles(directories, warnings), newKey);
+        const made = importUpstream(upstream, { presets: files.presets, newKey });
+        made.entities.unshift(...files.drafts);
         for (const { connection, value } of made.secrets) {
             const entity = made.entities.find(e => e.key === connection);
             if (entity) entity.values.secret = writeSecret(directories, SECRET_KEYS.EXTRAS, value);
         }
-        const written = await writeUserModel(lib, handle, made, { bundles: imported.bundles });
-        for (const warning of [...made.warnings, ...imported.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
+        const written = await writeUserModel(lib, handle, made);
+        for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         await takeUpstreamLastOpened(lib, handle, upstream);
         model = await readUserModel(lib, handle);
         if (!model) throw new Error(`the settings of ${handle} weren't there after their conversion`);
     }
-    /** @type {import('./settings-model/entity-draft.js').EntityDraft[]} */
-    const arrived = [];
-    for (const group of Object.keys(BUNDLE_FOLDERS)) {
-        for (const { name, file } of listBundleFiles(directories, group, { skipped: () => {} })) {
-            const entity = bundleEntityOf(group, name);
-            if (!entity || await readDraft(lib, entity.type, entity.key)) continue;
-            const made = bundleDraftOf(group, name, file, [...userConnections(model), ...arrived.filter(d => d.type === TYPE.connection)], newKey);
-            if (made) arrived.push(...made.drafts);
-        }
+    // Files put in a section's folder since are presets too, unless a preset of the section has the name.
+    /** @type {string[]} */
+    const arrivedWarnings = [];
+    const had = presetsIn(model.entities);
+    const list = folderFiles(directories, arrivedWarnings);
+    const arrived = presetsFromFiles(section => list(section).filter(({ name }) => had.named(section, name) === undefined), newKey);
+    for (const warning of [...arrivedWarnings, ...arrived.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
+    if (arrived.drafts.length) {
+        await writeDrafts(lib, arrived.drafts);
+        model = /** @type {import('./settings-model/settings-compat.js').UserModel} */ (await readUserModel(lib, handle));
     }
-    if (arrived.length) await writeDrafts(lib, arrived);
     for (const [group, key] of Object.entries(BUNDLE_FOLDERS)) {
         const folder = bundleFolder(directories, group);
         if (!folder || !fs.existsSync(folder)) continue;
@@ -252,39 +256,19 @@ async function open(directories, handle) {
     let current = model;
     const extrasKey = () => readSecret(directories, SECRET_KEYS.EXTRAS) ?? undefined;
 
-    /** @type {Map<string, Record<string, unknown> | undefined>} */
-    let levelBundles = new Map();
-    /**
-     * @param {Map<string, Record<string, unknown> | undefined>} into
-     * @param {Iterable<{ bundles?: Record<string, string> }>} places
-     */
-    const loadBundlesOf = async (into, places) => {
-        for (const place of places) {
-            for (const [group, ref] of Object.entries(place.bundles ?? {})) {
-                const name = group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1);
-                const key = `${group}\u0000${name}`;
-                if (!into.has(key)) into.set(key, await bundleFileFromStore(lib, group, name, userConnections(current)));
-            }
-        }
+    /** @type {{ model: object, catalog: import('./settings-cascade.js').Catalog } | null} */
+    let catalogMemo = null;
+    const catalog = () => {
+        if (catalogMemo?.model !== current) catalogMemo = { model: current, catalog: catalogOf(presetsIn(current.entities).statements) };
+        return catalogMemo.catalog;
     };
-    const loadLevelBundles = async () => {
-        /** @type {Map<string, Record<string, unknown> | undefined>} */
-        const loaded = new Map();
-        await loadBundlesOf(loaded, Object.values(current.statements.levels ?? {}));
-        levelBundles = loaded;
-        contexts.clear();
-    };
-    /** @type {Map<string, Record<string, any>>} */
+    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string> }>} */
     const contexts = new Map();
-    /** @type {import('./settings-model/settings-compat.js').BundleFiles} */
-    let userBundles = await statedBundleFiles(lib, current);
-    /** @type {import('./settings-model/settings-compat.js').BundleFiles} */
-    const allBundles = (group, name) => userBundles(group, name) ?? levelBundles.get(`${group}\u0000${name}`);
-    await loadLevelBundles();
-
     /** @type {Record<string, string> | null} */
     let userSourcesMemo = null;
-    const userSources = () => (userSourcesMemo ??= assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).sources);
+    const userSources = () => (userSourcesMemo ??= assemble(current, { extrasApiKey: extrasKey() }).sources);
+    const assembleUser = () => assemble(current, { extrasApiKey: extrasKey() }).settings;
+    const userPlace = () => ({ level: 'user', overrides: current.user.overrides });
 
     /**
      * @param {WriteContext} context
@@ -319,7 +303,8 @@ async function open(directories, handle) {
             const found = routes.get(path);
             if (unit.kind !== 'selection' || found?.to !== 'place') continue;
             const name = getAtPath(saved, path);
-            const file = typeof name === 'string' ? await bundleFileFromStore(lib, unit.group, name, userConnections(current)) : undefined;
+            const key = typeof name === 'string' ? presetsIn(current.entities).named(unit.group, name) : undefined;
+            const file = key === undefined ? undefined : sectionFile(unit.group, catalog().preset?.(key) ?? {});
             const ownedFields = file ? ownedFieldsOf(unit.group, file) : [];
             if (ownedFields.length) await statePlaceOf(found.place, { delete: ownedFields.map(({ field }) => field) }, { actor: context.actor ?? null, line });
         }
@@ -328,7 +313,24 @@ async function open(directories, handle) {
     /** @param {WriteContext} context */
     const statingOf = async (context) => {
         const where = { session: context.session ?? null, device: context.device ?? null, avatar: context.avatar ?? null, groupId: context.groupId ?? null };
-        return statingPlaces(store, { ...where, places: await document.placesOf(where) });
+        const places = await document.placesOf(where);
+        return { ...(await statingPlaces(store, { ...where, places })), read: places };
+    };
+
+    /**
+     * The levels of a context's places, broadest first, each with the place a write there states at.
+     * @param {WriteContext} context
+     */
+    const levelsAt = async (context) => {
+        const { places, line, read } = await statingOf(context);
+        const levels = levelsRead([...read, userPlace()], catalog());
+        /** @type {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} */
+        const at = levels.flatMap(level => {
+            if (level === 'default' || level === 'user') return [{ level }];
+            if (level.startsWith(`${PRESET_LEVEL}:`)) return [{ level: PRESET_LEVEL, id: level.slice(PRESET_LEVEL.length + 1) }];
+            return places.filter(place => place.level === level);
+        });
+        return { levels, at, line, read };
     };
 
     /**
@@ -336,16 +338,15 @@ async function open(directories, handle) {
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {string[]} paths
-     * @returns {Promise<{ routes: Map<string, Route>, line: { tree: bigint, at: string | null } | null }>}
+     * @returns {Promise<{ routes: Map<string, Route>, line: { tree: bigint, at: string | null } | null, read: import('./settings-cascade.js').Place[] }>}
      */
     const routesOf = async (context, range, paths) => {
-        const within = levelsWithin(range);
-        const { places, line } = await statingOf(context);
-        /** @type {({ level: 'default' | 'preset' | 'user' } | import('./settings-places.js').StatingPlace)[]} */
-        const levels = [...places, { level: 'user' }, { level: 'preset' }, { level: 'default' }];
-        const inRange = levels.filter(at => within.has(at.level));
-        const { groupOf } = catalogOf(document.settings.main_api, allBundles);
-        return { routes: new Map(paths.map(path => [path, routeOf(path, inRange, groupOf, current.user.bundles)])), line };
+        const { levels, at, line, read } = await levelsAt(context);
+        const [low, high] = [levels.indexOf(range.from), levels.indexOf(range.to)];
+        if (low === -1 || high === -1 || low > high) throw new Error(`no level range ${range.from}..${range.to}`);
+        const inside = new Set(levels.slice(low, high + 1));
+        const inRange = at.filter(level => inside.has(level.level === PRESET_LEVEL ? presetId(/** @type {string} */ (level.id)) : level.level)).reverse();
+        return { routes: new Map(paths.map(path => [path, routeOf(path, inRange)])), line, read };
     };
 
     /**
@@ -359,21 +360,24 @@ async function open(directories, handle) {
     };
 
     /**
-     * Writes every entry where `routeOf` sends it, or none of them when one has no place to go.
+     * Writes every entry where `routeOf` sends it, or none of them when one has no place to go. A section's selection
+     * written at a place or a preset replaces its statement of `presets` there (`selectingIn`).
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole
      * @returns {Promise<string | null>} why nothing was written, or null
      */
     const writeAll = async (context, range, entries) => {
-        const { routes, line } = await routesOf(context, range, entries.map(([path]) => path));
+        const { routes, line, read } = await routesOf(context, range, entries.map(([path]) => path));
         const routed = entries.map(([path, value]) => ({ path, value, route: /** @type {Route} */ (routes.get(path)) }));
         const refused = routed.find(({ route }) => route.to === 'none');
         if (refused?.route.to === 'none') return refused.route.why;
-        /** @type {Map<string, { place: import('./settings-places.js').StatingPlace, set: Record<string, unknown>, delete: string[], bundles: Record<string, string | null> }>} */
+        const presets = presetsIn(current.entities);
+        const selected = readAlong([...read, userPlace()], PRESETS, catalog()).order.presets;
+        /** @type {Map<string, { place: import('./settings-places.js').StatingPlace, set: Record<string, unknown>, delete: string[] }>} */
         const changes = new Map();
-        /** @type {Map<string, { name: string, fields: Map<string, unknown> }>} */
-        const presets = new Map();
+        /** @type {Map<string, { set: Record<string, unknown>, delete: string[] }>} */
+        const presetChanges = new Map();
         /** @type {[string, unknown][]} */
         const user = [];
         for (const { path, value, route } of routed) {
@@ -381,39 +385,37 @@ async function open(directories, handle) {
                 user.push([path, value]);
                 continue;
             }
+            if (route.to === 'none') continue;
             const whole = unitOfPath(path.split('.'));
             if (!('path' in whole) || whole.path !== path) throw new Error(`${path} isn't a setting written whole`);
-            if (route.to === 'place') {
-                const key = `${route.place.level}\u0000${route.place.id}`;
-                const change = changes.get(key) ?? { place: route.place, set: {}, delete: [], bundles: {} };
-                const { unit } = route;
-                if (unit.kind === 'selection') change.bundles[unit.group] = typeof value === 'string' && value !== '' ? bundleRef(unit.group, value) : null;
-                else if (value === undefined) change.delete.push(unit.field);
-                else change.set[unit.field] = value;
-                changes.set(key, change);
-            } else if (route.to === 'preset') {
-                const ref = current.user.bundles[route.group];
-                const bundle = presets.get(route.group) ?? { name: route.group === 'theme' ? ref : ref.slice(ref.indexOf(':') + 1), fields: new Map() };
-                bundle.fields.set(route.field, value);
-                presets.set(route.group, bundle);
-            }
+            const id = route.to === 'place' ? `${route.place.level}\u0000${route.place.id}` : route.key;
+            const change = route.to === 'place'
+                ? changes.get(id) ?? { place: route.place, set: {}, delete: [] }
+                : presetChanges.get(id) ?? { set: {}, delete: [] };
+            const { unit } = route;
+            if (unit.kind === 'selection') {
+                const stated = Object.hasOwn(change.set, PRESETS) ? change.set[PRESETS]
+                    : route.to === 'place' ? read.find(p => levelOfPlace(p) === route.place.level && p.id === route.place.id)?.overrides?.[PRESETS]
+                        : catalog().preset?.(route.key)?.[PRESETS];
+                const key = typeof value === 'string' && value !== '' ? presets.named(unit.group, value) : undefined;
+                if (key === undefined && typeof value === 'string' && value !== '') return `No preset of its kind is named “${value}”.`;
+                change.set[PRESETS] = selectingIn(stated, unit.group, key, selected, catalog().preset ?? (() => undefined));
+            } else if (value === undefined) change.delete.push(unit.field);
+            else change.set[unit.field] = value;
+            if (route.to === 'place') changes.set(id, /** @type {any} */ (change));
+            else presetChanges.set(id, change);
         }
         for (const { place, ...change } of changes.values()) await statePlaceOf(place, change, { actor: context.actor ?? null, line });
-        for (const [group, { name, fields }] of presets) {
-            const file = { ...(await bundleFileFromStore(lib, group, name, userConnections(current))) };
-            const lengths = presetLengthKeys(group, file);
-            for (const [field, value] of fields) {
-                const key = field.includes('/') ? field.slice(field.indexOf('/') + 1) : Object.keys(lengths).find(key => lengths[key] === field);
-                if (key === undefined) throw new Error(`no key of ${group} holds ${field}`);
-                if (value === undefined) delete file[key];
-                else file[key] = value;
-            }
-            await writeBundle(directories, group, name, file);
-        }
-        if (presets.size > 0) {
-            userBundles = await statedBundleFiles(lib, current);
-            userSourcesMemo = null;
-            contexts.clear();
+        if (presetChanges.size) {
+            const put = [...presetChanges].flatMap(([key, change]) => {
+                const preset = current.entities.find(e => e.type === TYPE.preset && e.key === key);
+                if (!preset) return [];
+                const { name, overrides } = presetOf(preset);
+                const next = { ...overrides, ...change.set };
+                for (const field of change.delete) delete next[field];
+                return [{ key, name, overrides: next }];
+            });
+            await document.writePresets({ put });
         }
         if (user.length === 0) return null;
         // Copied with no wait before replace() takes it, so a write made while the levels were written isn't lost.
@@ -424,20 +426,14 @@ async function open(directories, handle) {
     };
 
     /**
-     * The places a view reads besides the user's, of those the context was read with (else its character's and
-     * group's), the ones at the levels given.
+     * The places a view reads besides the user's: those the context was read with, else its character's and group's.
      * @param {SettingsView} context
-     * @param {Set<string>} levels
      * @returns {import('./settings-cascade.js').Place[]}
      */
-    const placesIn = (context, levels) => {
-        const places = context.places ?? [context.avatar ? `character:${context.avatar}` : '', context.groupId ? `group:${context.groupId}` : '']
-            .filter(id => id && current.statements.levels?.[id])
-            .map(id => ({ level: 'character', id, ...current.statements.levels?.[id] }));
-        return places.filter(place => levels.has(levelOfPlace(place)));
-    };
+    const placesIn = (context) => context.places ?? [context.avatar ? `character:${context.avatar}` : '', context.groupId ? `group:${context.groupId}` : '']
+        .filter(id => id && current.statements.levels?.[id])
+        .map(id => ({ level: 'character', id, ...current.statements.levels?.[id] }));
     const VIEWS_KEPT = 64;
-    const userPlace = () => ({ level: 'user', bundles: current.user.bundles, overrides: current.user.overrides });
 
     /**
      * @param {SettingsView} context
@@ -445,19 +441,17 @@ async function open(directories, handle) {
      * @returns {{ settings: Record<string, any>, sources: Record<string, string> }}
      */
     const assembledView = (context, range) => {
-        const levels = levelsWithin(range);
-        const closer = placesIn(context, levels);
-        const whole = levels.has('preset') && levels.has('user');
-        if (closer.length === 0 && whole) return { settings: document.settings, sources: userSources() };
+        const closer = placesIn(context);
+        const levels = levelsRead([...closer, userPlace()], catalog());
+        const within = withinRange(levels, range);
+        const top = levels.indexOf(range.to);
+        if (closer.length === 0 && range.from === 'default' && top >= levels.indexOf('user') && levels.slice(top + 1).every(level => !level.startsWith(`${PRESET_LEVEL}:`))) {
+            return { settings: document.settings, sources: userSources() };
+        }
         const key = JSON.stringify([range.from, range.to, closer]);
         let found = contexts.get(key);
         if (!found) {
-            const user = {
-                level: /** @type {'user'} */ ('user'),
-                bundles: levels.has('preset') ? current.user.bundles : {},
-                overrides: levels.has('user') ? current.user.overrides : {},
-            };
-            const assembled = assemble({ ...current, user }, { bundles: allBundles, extrasApiKey: extrasKey(), places: closer });
+            const assembled = assemble(current, { extrasApiKey: extrasKey(), places: closer, within });
             found = { settings: assembled.settings, sources: assembled.sources };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
@@ -478,9 +472,21 @@ async function open(directories, handle) {
     const queued = write => writing.then(() => reading(write));
     let latest = 0;
     let settled = 0;
+    /**
+     * Stores the model given as the user's, from what the current one is.
+     * @param {import('./settings-model/settings-compat.js').UserModel} nextModel
+     * @param {import('./world-info-engine.js').Actor | null} [actor]
+     */
+    const commit = async (nextModel, actor = null) => {
+        const written = await writeUserModel(lib, handle, nextModel, { previous: current, actor });
+        for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
+        current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
+        userSourcesMemo = null;
+        contexts.clear();
+    };
     /** @type {import('./settings-documents.js').OpenSettingsDocument} */
     const document = {
-        settings: assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).settings,
+        settings: assembleUser(),
         settingsFor(context) {
             return document.view(context).settings;
         },
@@ -501,11 +507,14 @@ async function open(directories, handle) {
             return /** @type {Route} */ ((await routesOf(context, range, [path])).routes.get(path));
         },
         async levelsOf(context) {
-            const { places } = await statingOf(context);
-            return [
-                ...['default', 'preset', 'user'].map(level => ({ level, name: null })),
-                ...[...places].reverse().map(({ level, name }) => ({ level, name: name ?? null })),
-            ];
+            const { levels, at } = await levelsAt(context);
+            const presets = new Map(current.entities.filter(e => e.type === TYPE.preset).map(e => [e.key, presetOf(e).name]));
+            return levels.flatMap(level => {
+                if (level === 'default' || level === 'user') return [{ level, name: null }];
+                if (level.startsWith(`${PRESET_LEVEL}:`)) return [{ level, name: presets.get(level.slice(PRESET_LEVEL.length + 1)) ?? null }];
+                const place = /** @type {import('./settings-places.js').StatingPlace | undefined} */ (at.find(p => p.level === level));
+                return place ? [{ level, name: place.name ?? null }] : [];
+            });
         },
         writeAt(context, range, path, value) {
             return writeAll(context, range, [[path, value]]);
@@ -517,21 +526,27 @@ async function open(directories, handle) {
             const run = queued(async () => {
                 const levels = structuredClone(current.statements.levels ?? {});
                 const level = levels[owner] ?? {};
-                for (const [group, ref] of Object.entries(change.bundles ?? {})) {
-                    level.bundles ??= {};
-                    if (ref === null) delete level.bundles[group];
-                    else level.bundles[group] = ref;
-                }
                 for (const [field, value] of Object.entries(change.set ?? {})) (level.overrides ??= {})[field] = value;
                 for (const field of change.delete ?? []) delete level.overrides?.[field];
-                if (Object.keys(level.bundles ?? {}).length || Object.keys(level.overrides ?? {}).length) levels[owner] = level;
+                if (Object.keys(level.overrides ?? {}).length) levels[owner] = level;
                 else delete levels[owner];
-                const nextModel = { ...current, statements: { ...current.statements, levels } };
-                const written = await writeUserModel(lib, handle, nextModel, { previous: current });
-                for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
-                current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
-                userSourcesMemo = null;
-                await loadLevelBundles();
+                await commit({ ...current, statements: { ...current.statements, levels } });
+            });
+            writing = run.catch(() => {});
+            return run;
+        },
+        presets() {
+            return current.entities.filter(e => e.type === TYPE.preset).map(presetOf);
+        },
+        writePresets(change) {
+            const run = queued(async () => {
+                const gone = new Set([...(change.delete ?? []), ...(change.put ?? []).map(p => p.key)]);
+                const entities = [
+                    ...current.entities.filter(e => e.type !== TYPE.preset || !gone.has(e.key)),
+                    ...(change.put ?? []).map(p => presetDraft(p.key, p.name, p.overrides)),
+                ];
+                await commit({ ...current, entities });
+                if (settled === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {});
             return run;
@@ -543,30 +558,24 @@ async function open(directories, handle) {
                     ...current.entities.filter(e => e.type !== TYPE.persona || !gone.has(e.key)),
                     ...(change.set ?? []).map(({ avatar, record }) => ({ type: TYPE.persona, key: avatar, values: { ...record } })),
                 ];
-                const nextModel = { ...current, entities };
-                const written = await writeUserModel(lib, handle, nextModel, { previous: current, actor });
-                for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
-                current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
-                userSourcesMemo = null;
-                contexts.clear();
-                if (settled === latest) document.settings = assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).settings;
+                await commit({ ...current, entities }, actor);
+                if (settled === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {});
             return run;
         },
-        async placesOf(context) {
-            const places = await placesFor(store, current, context);
-            await loadBundlesOf(levelBundles, places);
-            return places;
+        placesOf(context) {
+            return placesFor(store, current, context);
         },
         resolve(places, names, prefixes = []) {
             const stating = [...places, userPlace()];
-            const catalog = catalogOf(document.settings.main_api, allBundles);
             const all = new Set(names);
-            for (const prefix of prefixes) {
-                for (const place of stating) for (const name of Object.keys(place.overrides ?? {})) if (name.startsWith(prefix)) all.add(name);
+            if (prefixes.length) {
+                for (const place of readAlong(stating, PRESETS, catalog()).order.read) {
+                    for (const name of Object.keys(place.overrides ?? {})) if (prefixes.some(prefix => name.startsWith(prefix))) all.add(name);
+                }
             }
-            return Object.fromEntries([...all].map(name => [name, answerOf(resolveField(stating, name, catalog))]));
+            return Object.fromEntries([...all].map(name => [name, answerOf(resolveField(stating, name, catalog()))]));
         },
         async state(places, name, value, { level, place, actor, line, userAgent, session, device, avatar, groupId }) {
             const stating = [...places];
@@ -575,43 +584,41 @@ async function open(directories, handle) {
             if (line && !has('chat')) stating.push({ level: 'chat', id: String(line.tree) });
             for (const id of [avatar ? `character:${avatar}` : null, groupId ? `group:${groupId}` : null]) if (id && !has('character', id)) stating.push({ level: 'character', id });
             if (device && !has('device')) stating.push({ level: 'device', id: device });
-            if (level && level !== 'user' && place !== undefined && !has(level, place)) stating.push({ level, id: place });
+            if (level && level !== 'user' && level !== PRESET_LEVEL && place !== undefined && !has(level, place)) stating.push({ level, id: place });
             stating.push(userPlace());
-            const catalog = catalogOf(document.settings.main_api, allBundles);
-            const at = level === undefined ? undefined : stating.findIndex(p => p.level === level && (place === undefined || p.id === place));
+            const { read } = readAlong(stating, name, catalog()).order;
+            const at = level === undefined ? undefined : read.findIndex(p => p.level === level && (place === undefined || p.id === place));
             if (at === -1) throw new Error(`no ${level} place ${place ?? ''} to state ${name} at`);
             /** @type {import('./settings-cascade.js').OverrideChange | null} */
             let change;
-            if (value !== undefined) change = editField(stating, name, value, catalog, at);
+            if (value !== undefined) change = editField(stating, name, value, catalog(), at);
             else {
-                const from = at ?? resolveField(stating, name, catalog).index;
-                change = from !== -1 && Object.hasOwn(stating[from].overrides ?? {}, name) ? { op: 'delete', index: from, field: name } : null;
+                const from = at ?? resolveField(stating, name, catalog()).index;
+                change = from !== -1 && Object.hasOwn(read[from].overrides ?? {}, name) ? { op: 'delete', index: from, field: name } : null;
             }
             if (change) {
-                await document.statePlace(stating[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });
+                await document.statePlace(read[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });
             }
             const after = await document.placesOf({ session, device, avatar, groupId, ...(line ? { tree: String(line.tree), nodeId: line.at } : {}) });
             return document.resolve(after, [name])[name];
         },
         async statePlace(place, change, options) {
             if (place.level === 'character') return document.writeLevel(/** @type {string} */ (place.id), change);
+            if (place.level === PRESET_LEVEL) {
+                const preset = current.entities.find(e => e.type === TYPE.preset && e.key === place.id);
+                if (!preset) throw new Error(`no preset ${place.id}`);
+                const { key, name, overrides } = presetOf(preset);
+                const next = { ...overrides, ...change.set };
+                for (const field of change.delete ?? []) delete next[field];
+                return document.writePresets({ put: [{ key, name, overrides: next }] });
+            }
             if (place.level !== 'user') return writePlace(store, place, change, options);
             const run = queued(async () => {
-                const user = { ...current.user, bundles: { ...current.user.bundles }, overrides: { ...current.user.overrides } };
-                for (const [group, ref] of Object.entries(change.bundles ?? {})) {
-                    if (ref === null) delete user.bundles[group];
-                    else user.bundles[group] = ref;
-                }
+                const user = { ...current.user, overrides: { ...current.user.overrides } };
                 for (const [field, value] of Object.entries(change.set ?? {})) user.overrides[field] = value;
                 for (const field of change.delete ?? []) delete user.overrides[field];
-                const nextModel = { ...current, user };
-                const written = await writeUserModel(lib, handle, nextModel, { previous: current });
-                for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
-                current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
-                userBundles = await statedBundleFiles(lib, current);
-                userSourcesMemo = null;
-                contexts.clear();
-                if (settled === latest) document.settings = assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).settings;
+                await commit({ ...current, user });
+                if (settled === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {});
             return run;
@@ -622,11 +629,15 @@ async function open(directories, handle) {
             document.settings = nextSettings;
             const mine = ++latest;
             const run = queued(async () => {
-                const bundles = await bundlesOf(lib, nextSettings, userConnections(current));
+                const presets = presetsIn(current.entities);
+                const fileOf = (/** @type {string} */ section, /** @type {string} */ name) => {
+                    const key = presets.named(section, name);
+                    return key === undefined ? undefined : sectionFile(section, presets.statements(key) ?? {});
+                };
                 const was = new Map(selectedBundles(before).map(({ group, name }) => [group, name]));
                 const lengthsSet = new Set();
                 for (const { group, name } of selectedBundles(nextSettings)) {
-                    const file = was.get(group) === name ? undefined : bundles(group, name);
+                    const file = was.get(group) === name ? undefined : fileOf(group, name);
                     for (const { path, key } of file ? ownedFieldsOf(group, file) : []) {
                         setAtPath(nextSettings, path, structuredClone(file?.[key]));
                         lengthsSet.add(path);
@@ -635,7 +646,8 @@ async function open(directories, handle) {
                 const needsUnlock = (lengthsSet.has('amount_gen') && Number(nextSettings.amount_gen) > LIMITS.response.locked.max)
                     || (lengthsSet.has('max_context') && Number(nextSettings.max_context) > LIMITS.context.locked.max);
                 if (needsUnlock) setAtPath(nextSettings, 'power_user.max_context_unlocked', true);
-                const nextModel = (upstream ? importUpstream : modelOf)(structuredClone(nextSettings), { bundles, newKey });
+                const nextModel = (upstream ? importUpstream : modelOf)(structuredClone(nextSettings), { presets, newKey });
+                nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 for (const { connection, value } of nextModel.secrets) {
                     const entity = nextModel.entities.find(e => e.key === connection);
@@ -644,13 +656,8 @@ async function open(directories, handle) {
                         ? current.entities.find(e => e.key === connection)?.values.secret ?? writeSecret(directories, SECRET_KEYS.EXTRAS, value)
                         : writeSecret(directories, SECRET_KEYS.EXTRAS, value);
                 }
-                const written = await writeUserModel(lib, handle, nextModel, { previous: current });
-                for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
-                current = withChosen({ ...nextModel, elsewhere: {}, kept: written.kept }, written.chosen);
-                userBundles = bundles;
-                userSourcesMemo = null;
-                contexts.clear();
-                if (mine === latest) document.settings = assemble(current, { bundles, extrasApiKey: extrasKey() }).settings;
+                await commit({ ...nextModel, elsewhere: {} });
+                if (mine === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {}).then(() => {
                 settled = mine;
@@ -671,7 +678,7 @@ async function open(directories, handle) {
                 userSourcesMemo = null;
                 contexts.clear();
                 const before = document.settings;
-                if (settled === latest) document.settings = assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).settings;
+                if (settled === latest) document.settings = assembleUser();
                 /** @type {Record<string, unknown>} */
                 const settings = {};
                 for (const path of BOOK_CHOICE_PATHS) {

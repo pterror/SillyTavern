@@ -9,7 +9,7 @@ import { LibraryEngine } from '../library-engine.js';
 import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { assemble, importUpstream } from './settings-compat.js';
 import { readUserModel, writeUserModel } from './user-store.js';
-import { bundleDraftsFromFiles, bundleFileFromStore, statedBundleFiles } from './bundle-import.js';
+import { presetOf, presetsFromFiles, sectionFile } from './presets.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'user-store-test-'));
@@ -20,10 +20,23 @@ const FOLDERS = {
     'template.instruct': 'presets/instruct', 'template.context': 'presets/context', 'template.sysprompt': 'presets/sysprompt', 'template.reasoning': 'presets/reasoning',
     'theme': 'themes',
 };
-/** @type {import('./settings-compat.js').BundleFiles} */
-function bundles(group, name) {
-    const file = path.join(CONTENT, FOLDERS[group], `${name}.json`);
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined;
+/**
+ * @param {string} section
+ * @returns {{ name: string, file: Record<string, any> }[]}
+ */
+function shippedFiles(section) {
+    const folder = path.join(CONTENT, FOLDERS[section]);
+    return fs.readdirSync(folder).filter(f => f.endsWith('.json')).map(f => ({ name: f.slice(0, -'.json'.length), file: JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')) }));
+}
+
+/**
+ * @param {Record<string, any>} settings
+ * @param {(hint: string) => string} [newKey]
+ */
+function imported(settings, newKey = keys()) {
+    const files = presetsFromFiles(shippedFiles, newKey);
+    const model = importUpstream(settings, { presets: files.presets, newKey });
+    return { ...model, entities: [...files.drafts, ...model.entities] };
 }
 /** @type {LibraryEngine[]} */
 const opened = [];
@@ -79,13 +92,13 @@ test('round-trips a user model through the store', async () => {
     await lib.writeCard({}, 'Bob.png', card('Bob'));
     for (const name of ['Ann lore', 'Shared lore']) await lib.books.write(name, { entries: {} });
     const settings = everything();
-    const model = importUpstream(settings, { bundles, newKey: keys() });
+    const model = imported(settings);
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.deepEqual(warnings, []);
     const back = await readUserModel(lib, 'default-user');
     assert.ok(back);
-    const before = assemble({ ...JSON.parse(JSON.stringify(model)), elsewhere: {} }, { bundles }).settings;
-    const after = assemble(/** @type {any} */ (back), { bundles }).settings;
+    const before = assemble({ ...JSON.parse(JSON.stringify(model)), elsewhere: {} }).settings;
+    const after = assemble(/** @type {any} */ (back)).settings;
     assert.ok(isDeepStrictEqual(after, before), JSON.stringify(diff(before, after)).slice(0, 2000));
     const bob = await lib.entity(TYPE.character, 'Bob.png');
     const stated = JSON.parse(bob.values.find(v => v.field === `${STATEMENT_PREFIX}settings`).json);
@@ -95,7 +108,7 @@ test('round-trips a user model through the store', async () => {
 test('keeps a statement at a missing character with a warning', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'missing'));
     opened.push(lib);
-    const model = importUpstream(everything(), { bundles, newKey: keys() });
+    const model = imported(everything());
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.ok(warnings.some(w => w.includes('Bob.png')));
     const back = await readUserModel(lib, 'default-user');
@@ -108,7 +121,7 @@ test('keeps chosen books by id', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'choices'));
     opened.push(lib);
     await lib.books.write('Shared lore', { entries: {} });
-    const model = importUpstream(everything(), { bundles, newKey: keys() });
+    const model = imported(everything());
     const { warnings, chosen } = await writeUserModel(lib, 'default-user', model);
     assert.deepEqual(warnings.filter(w => w.includes('lore')), [
         'world_info_settings.world_info.globalSelect names "Ann lore", which is no lorebook; left out',
@@ -142,7 +155,7 @@ test('carries over name-based book choices once', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'carried'));
     opened.push(lib);
     await lib.books.write('Kept lore', { entries: {} });
-    const model = importUpstream(everything(), { bundles, newKey: keys() });
+    const model = imported(everything());
     await writeUserModel(lib, 'default-user', model);
     const [user] = await lib.ids(TYPE.user, ['default-user']);
     const [persona, other] = await lib.ids(TYPE.persona, ['a.png', 'b.png']);
@@ -184,33 +197,18 @@ function diff(a, b, at = '') {
     return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => diff(a[k], b[k], `${at}.${k}`));
 }
 
-test('stores bundle files with the model', async () => {
-    const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'bundles'));
+test('stores the presets with the model', async () => {
+    const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'presets'));
     opened.push(lib);
-    await lib.writeCard({}, 'Bob.png', card('Bob'));
-    for (const name of ['Ann lore', 'Shared lore']) await lib.books.write(name, { entries: {} });
-    const directories = /** @type {any} */ ({
-        openAI_Settings: path.join(CONTENT, 'presets/openai'), textGen_Settings: path.join(CONTENT, 'presets/textgen'),
-        novelAI_Settings: path.join(CONTENT, 'presets/novel'), koboldAI_Settings: path.join(CONTENT, 'presets/kobold'),
-        instruct: path.join(CONTENT, 'presets/instruct'), context: path.join(CONTENT, 'presets/context'),
-        sysprompt: path.join(CONTENT, 'presets/sysprompt'), reasoning: path.join(CONTENT, 'presets/reasoning'),
-        themes: path.join(CONTENT, 'themes'),
-    });
-    const newKey = keys();
-    const model = importUpstream(everything(), { bundles, newKey });
-    const imported = bundleDraftsFromFiles(directories, model.entities.filter(e => e.type === TYPE.connection), newKey);
-    model.entities.push(...imported.connections);
-    await writeUserModel(lib, 'default-user', model, { bundles: imported.bundles });
+    const model = imported(everything());
+    await writeUserModel(lib, 'default-user', model);
     const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    const fromStore = await statedBundleFiles(lib, back);
-    const expected = assemble({ ...JSON.parse(JSON.stringify(model)), elsewhere: {} }, { bundles }).settings;
-    const actual = assemble(back, { bundles: fromStore }).settings;
-    assert.ok(isDeepStrictEqual(actual, expected), JSON.stringify(diff(expected, actual)).slice(0, 2000));
-    const textgen = await bundleFileFromStore(lib, 'preset.textgenerationwebui', 'Deterministic', []);
-    assert.ok(textgen);
-    assert.deepEqual(textgen, bundles('preset.textgenerationwebui', 'Deterministic'));
-    const azure = await bundleFileFromStore(lib, 'theme', 'Azure', []);
-    assert.ok(azure);
-    assert.deepEqual(azure, bundles('theme', 'Azure'));
-    assert.equal(await bundleFileFromStore(lib, 'theme', 'No such theme', []), undefined);
+    const presets = back.entities.filter((/** @type {any} */ e) => e.type === TYPE.preset).map(presetOf);
+    const deterministic = presets.find((/** @type {any} */ p) => p.name === 'Deterministic' && Object.hasOwn(p.overrides, 'preset.textgenerationwebui/temp'));
+    const file = shippedFiles('preset.textgenerationwebui').find(f => f.name === 'Deterministic')?.file;
+    assert.deepEqual(sectionFile('preset.textgenerationwebui', deterministic.overrides), file);
+    const azure = presets.find((/** @type {any} */ p) => p.name === 'Azure');
+    const { name, ...theme } = /** @type {Record<string, any>} */ (shippedFiles('theme').find(f => f.name === 'Azure')).file;
+    assert.equal(name, 'Azure');
+    assert.deepEqual(sectionFile('theme', azure.overrides), theme);
 });

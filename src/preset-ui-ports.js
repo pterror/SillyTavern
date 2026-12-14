@@ -10,6 +10,7 @@ import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { pageSettings } from './settings-hash.js';
 import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
+import { SECTIONS, inSection } from './settings-model/presets.js';
 
 const fields = {
     kobold: ['kai_settings', 'preset_settings'],
@@ -93,10 +94,9 @@ function presetWrites(settings, family, name, preset) {
 }
 
 /**
- * The writes of a selection as they land in `range`. Choosing or reloading a preset discards the overrides of the
- * values a bundle holds at the level it is chosen at: at the user level its values are written over them, at any
- * other place they are removed there. A value that would go to a preset's own file is not written, as it is the
- * file's. The other values it sets are written like any setting.
+ * The writes of a selection as they land in `range`. Choosing or reloading a preset discards the statements of its
+ * section's settings at the level it is chosen at, so its values show: at the user level its values are written over
+ * them, at a place or a preset they are taken back there. The other values it sets are written like any setting.
  * @param {import('./settings-documents.js').OpenSettingsDocument} document
  * @param {import('./settings-document.js').WriteContext} context
  * @param {{ from: string, to: string }} range
@@ -107,9 +107,8 @@ async function landed(document, context, range, writes) {
     const routes = await Promise.all(writes.map(([path]) => document.route(context, range, path)));
     return writes.flatMap(([path, value], index) => {
         const route = routes[index];
-        if (route.to === 'preset') return [];
-        if (route.to === 'place' && route.unit.kind === 'field' && route.group !== null) return [[path, undefined]];
-        return [[path, value]];
+        const ofSection = (route.to === 'place' || route.to === 'preset') && route.unit.kind === 'field' && SECTIONS.some(section => inSection(section, route.unit.field));
+        return [[path, ofSection ? undefined : value]];
     });
 }
 
@@ -174,19 +173,8 @@ export const presetPorts = {
         };
     },
     async select(scope, family, name) {
-        const named = async (/** @type {import('@st/presets/protocol').Family} */ of) => (await presetPorts.list(scope, of)).presets.find(preset => preset.name === name)?.data;
-        const preset = await named(family);
-        const partner = family === 'context' ? 'instruct' : family === 'instruct' ? 'context' : null;
-        const linked = preset && partner ? await named(partner) : undefined;
-        const settings = await settingsIn(scope);
-        /** @type {[string, unknown][]} */
-        let writes;
-        if (isTemplate(family)) {
-            writes = templateWrites(family, name, preset);
-            if (partner && linked && settings.power_user?.instruct?.bind_to_context) writes.push(...templateWrites(partner, name, linked));
-        } else {
-            writes = presetWrites(settings, family, name, preset);
-        }
+        const preset = (await presetPorts.list(scope, family)).presets.find(p => p.name === name)?.data;
+        const writes = isTemplate(family) ? templateWrites(family, name, preset) : presetWrites(await settingsIn(scope), family, name, preset);
         const context = writeContextOf(scope);
         const document = documentOf(scope.user);
         return document.writeAll(context, scope.range, await landed(document, context, scope.range, writes));

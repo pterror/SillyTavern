@@ -3,7 +3,7 @@ import {
     VIEW,
     DEFAULT_RANGE,
     FULL_RANGE,
-    LEVELS,
+    isLevel,
     LIMITS,
     SAMPLER_NAMES,
     actions,
@@ -53,8 +53,8 @@ const RANGE_STATE = 'view/settings/range';
 const isRange = (value: unknown): value is LevelRange =>
     typeof value === 'object' &&
     value !== null &&
-    (LEVELS as readonly unknown[]).includes((value as LevelRange).from) &&
-    (LEVELS as readonly unknown[]).includes((value as LevelRange).to);
+    isLevel((value as LevelRange).from) &&
+    isLevel((value as LevelRange).to);
 
 const valueAt = (settings: Record<string, unknown>, path: string): unknown =>
     path
@@ -158,8 +158,7 @@ function samplerSelectsOf(settings: Record<string, unknown>): Record<string, Sam
     return selects;
 }
 
-const isLevel = (value: string): value is Exclude<Level, 'default'> =>
-    (LEVELS as readonly string[]).includes(value) && value !== 'default';
+const isSource = (value: string): value is Exclude<Level, 'default'> => isLevel(value) && value !== 'default';
 
 // `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes. The
 // range is the tab's view state.
@@ -192,12 +191,12 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         for (const field of FIELDS) {
             values[field.path] = valueAt(settingsView.settings, field.path) ?? valueAt(defaults, field.path);
             const level = settingsView.sources[field.path];
-            if (level !== undefined && isLevel(level)) sources[field.path] = level;
+            if (level !== undefined && isSource(level)) sources[field.path] = level;
         }
         const counts: SettingsView['counts'] = {};
         for (const field of FIELDS) {
             const level = whole.sources[field.path];
-            if (level !== undefined && isLevel(level)) counts[level] = (counts[level] ?? 0) + 1;
+            if (level !== undefined && isSource(level)) counts[level] = (counts[level] ?? 0) + 1;
         }
         return {
             levels,
@@ -322,11 +321,12 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     : changed;
             },
             'settings.range': async (context, range) => {
-                if (positionOf(range.from) > positionOf(range.to))
-                    return { rejected: 'The range must go from a broader level to a narrower one.' };
                 const present = await ports.levels(context, await ownerOf(context));
                 const missing = [range.from, range.to].find((end) => !present.some(({ level }) => level === end));
                 if (missing !== undefined) return { rejected: `This tab has no “${levelName(missing)}” level.` };
+                const levels = present.map(({ level }) => level);
+                if (positionOf(range.from, levels) > positionOf(range.to, levels))
+                    return { rejected: 'The range must go from a broader level to a narrower one.' };
                 await ports.setViewState(context, RANGE_STATE, range);
                 return { changed: [VIEW, ...followRange] };
             },

@@ -7,11 +7,10 @@ import { loadEngine } from '../../engine/load.js';
 import { LibraryEngine, cardParts } from '../library-engine.js';
 import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { readCatalog, readDraft, writeDrafts } from './model-store.js';
-import { biasListFromUpstream, presetFromUpstream } from './sampler-presets.js';
-import { profilesFromUpstream } from './connection-catalogs.js';
+import { biasListFromUpstream } from './sampler-presets.js';
 import { regexPresetsFromUpstream } from './regex.js';
 import { draft } from './entity-draft.js';
-import { templateFromUpstream, templateToUpstream } from './templates.js';
+import { presetDraft, presetOf, sectionFile, sectionStatements } from './presets.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'model-store-test-'));
@@ -37,42 +36,40 @@ const json = value => JSON.parse(JSON.stringify(value));
 test('round-trips a chat completion preset with prompts and orders', async () => {
     const lib = await open('preset');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/openai/Default.json'), 'utf8'));
-    const { preset } = presetFromUpstream('openai', 'Default', file);
+    const preset = presetDraft('p1', 'Default', sectionStatements('preset.openai', file));
     await writeDrafts(lib, [preset]);
-    assert.deepEqual(await readDraft(lib, TYPE.samplerPreset, 'openai:Default'), json(preset));
-    const main = await readDraft(lib, TYPE.chatPrompt, 'openai:Default:main');
-    assert.ok(main && typeof main.values.content === 'string');
+    const read = await readDraft(lib, TYPE.preset, 'p1');
+    assert.deepEqual(read, json(preset));
+    assert.deepEqual(sectionFile('preset.openai', presetOf(/** @type {any} */ (read)).overrides), json(file));
 });
 
 test('keeps text and JSON values apart', async () => {
     const lib = await open('values');
-    const d = draft(TYPE.samplerPreset, 'textgenerationwebui:T', { a: 'text', b: '"quoted"', c: 1, d: true, e: null, f: { x: [1] } }, { 0: ['6', '0', '1'] });
+    const d = draft(TYPE.preset, 'T', { a: 'text', b: '"quoted"', c: 1, d: true, e: null, f: { x: [1] } }, { 0: ['6', '0', '1'] });
     await writeDrafts(lib, [d]);
-    assert.deepEqual(await readDraft(lib, TYPE.samplerPreset, 'textgenerationwebui:T'), d);
+    assert.deepEqual(await readDraft(lib, TYPE.preset, 'T'), d);
 });
 
 test('replaces only what changed on rewrite', async () => {
     const lib = await open('rewrite');
     const prompts = [{ identifier: 'a', content: 'A' }, { identifier: 'b', content: 'B' }, { identifier: 'c', content: 'C' }];
-    const first = presetFromUpstream('openai', 'P', { temperature: 1, prompts }).preset;
+    const first = presetDraft('P', 'P', { 'preset.openai/temperature': 1, 'preset.openai/prompts': prompts, 'preset.openai/top_p': 1 });
     await writeDrafts(lib, [first]);
-    const second = presetFromUpstream('openai', 'P', { temperature: 0.5, prompts: [prompts[2], { identifier: 'a', content: 'A2' }] }).preset;
+    const second = presetDraft('P', 'P', { 'preset.openai/temperature': 0.5, 'preset.openai/prompts': [prompts[2], { identifier: 'a', content: 'A2' }] });
     await writeDrafts(lib, [second]);
-    assert.deepEqual(await readDraft(lib, TYPE.samplerPreset, 'openai:P'), json(second));
-    assert.equal(await readDraft(lib, TYPE.chatPrompt, 'openai:P:b'), null);
+    assert.deepEqual(await readDraft(lib, TYPE.preset, 'P'), json(second));
 });
 
 test('stores refs as ids', async () => {
     const lib = await open('refs');
     const connection = draft(TYPE.connection, 'c1', { type: 'openai:claude', model: 'claude-x' });
-    const { profiles } = profilesFromUpstream({ profiles: [{ id: 'p1', mode: 'cc', name: 'Claude', api: 'claude', preset: 'Default', proxy: 'Mine', exclude: [] }] }, () => 'c1');
-    const ids = await writeDrafts(lib, [connection, ...profiles]);
-    const [stored] = await lib.entities([ids.get(`${TYPE.connectionProfile}:p1`)]);
-    const connectionValue = stored.values.find(v => v.field === 'connection');
+    const user = draft(TYPE.user, 'u', { 's:textGeneration': 'c1', 's:proxy': 'Mine' });
+    const ids = await writeDrafts(lib, [connection, user]);
+    const [stored] = await lib.entities([ids.get(`${TYPE.user}:u`)]);
+    const connectionValue = stored.values.find(v => v.field === 's:textGeneration');
     assert.equal(connectionValue.text, String(ids.get(`${TYPE.connection}:c1`)));
-    assert.notEqual((await lib.ids(TYPE.samplerPreset, ['openai:Default']))[0], null);
     assert.notEqual((await lib.ids(TYPE.proxy, ['Mine']))[0], null);
-    assert.deepEqual(await readDraft(lib, TYPE.connectionProfile, 'p1'), json(profiles[0]));
+    assert.deepEqual(await readDraft(lib, TYPE.user, 'u'), json(user));
 });
 
 test('round-trips ref lists and nested part lists', async () => {
@@ -104,9 +101,6 @@ test('pages a catalog in key order', async () => {
     const rest = await readCatalog(lib, TYPE.proxy, { after: 'c', limit: 3 });
     assert.deepEqual([rest.drafts.map(d => d.key), rest.more], [['d'], false]);
     assert.deepEqual(rest.drafts[0], json(proxies[3]));
-    await writeDrafts(lib, [presetFromUpstream('openai', 'P', { prompts: [{ identifier: 'x' }, { identifier: 'y' }] }).preset]);
-    await writeDrafts(lib, [presetFromUpstream('openai', 'P', { prompts: [{ identifier: 'y' }] }).preset]);
-    assert.deepEqual((await readCatalog(lib, TYPE.chatPrompt, { limit: 10 })).drafts.map(d => d.key), ['openai:P:y']);
 });
 
 test('keeps character statements through a card write', async () => {
@@ -127,8 +121,10 @@ test('keeps an instruct sequence not set apart from one set to empty', async () 
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/instruct/OpenAI Harmony (Thinking).json'), 'utf8'));
     assert.equal(file.last_output_sequence, null);
     assert.equal(file.first_output_sequence, '');
-    await writeDrafts(lib, [templateFromUpstream('instruct', 'Harmony', file)]);
-    const read = await readDraft(lib, TYPE.template, 'instruct:Harmony');
+    await writeDrafts(lib, [presetDraft('h', 'Harmony', sectionStatements('template.instruct', file))]);
+    const read = await readDraft(lib, TYPE.preset, 'h');
     assert.ok(read);
-    assert.deepEqual(templateToUpstream(read), file);
+    const { name, ...rest } = file;
+    assert.equal(name, 'OpenAI Harmony (Thinking)');
+    assert.deepEqual(sectionFile('template.instruct', presetOf(read).overrides), rest);
 });

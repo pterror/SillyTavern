@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-    BUNDLE_FOLDERS, bundleFilesOf, deleteBundleFile, groupOfApi, listBundleFiles, readBundleFile, renameBundleFile, writeBundleFile,
+    BUNDLE_FOLDERS, deleteBundleFile, groupOfApi, listBundleFiles, readBundleFile, renameBundleFile, writeBundleFile,
 } from './bundle-files.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
@@ -32,8 +32,6 @@ test('writes, reads, renames and deletes a bundle file by sanitized name', () =>
     const dirs = directories();
     assert.equal(writeBundleFile(dirs, 'preset.openai', 'My/Preset', { temperature: 1 }), 'MyPreset');
     assert.deepEqual(readBundleFile(dirs, 'preset.openai', 'MyPreset'), { temperature: 1 });
-    assert.deepEqual(bundleFilesOf(dirs)('preset.openai', 'MyPreset'), { temperature: 1 });
-    assert.equal(bundleFilesOf(dirs)('preset.openai', 'Nope'), undefined);
     writeBundleFile(dirs, 'preset.openai', 'Other', {});
     assert.equal(renameBundleFile(dirs, 'preset.openai', 'MyPreset', 'Other'), 'taken');
     assert.equal(renameBundleFile(dirs, 'preset.openai', 'Nope', 'Third'), 'missing');

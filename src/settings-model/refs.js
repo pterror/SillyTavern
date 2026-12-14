@@ -1,11 +1,7 @@
 import { TYPE } from '../library-codes.js';
-import { PRESET_PART_LISTS } from './sampler-presets.js';
 import { CAPABILITY_SLOTS } from './capabilities.js';
 
 export const PART_LISTS = Object.freeze({
-    [TYPE.samplerPreset]: Object.freeze({
-        [PRESET_PART_LISTS.bias]: TYPE.biasEntry, [PRESET_PART_LISTS.prompts]: TYPE.chatPrompt, [PRESET_PART_LISTS.orders]: TYPE.chatPromptOrder,
-    }),
     [TYPE.biasList]: Object.freeze({ 0: TYPE.biasEntry }),
 });
 
@@ -14,32 +10,19 @@ export const USER_LISTS = Object.freeze({
     regexScripts: 0, regexPresets: 1, proxies: 2, dataBank: 3, characters: 6, groups: 7,
 });
 
-export const BUNDLE_TYPES = Object.freeze({
-    'preset.openai': TYPE.samplerPreset, 'preset.textgenerationwebui': TYPE.samplerPreset, 'preset.novel': TYPE.samplerPreset,
-    'preset.kobold': TYPE.samplerPreset, 'template.instruct': TYPE.template, 'template.context': TYPE.template,
-    'template.sysprompt': TYPE.template, 'template.reasoning': TYPE.template, 'theme': TYPE.theme,
-});
-
 export const NO_PLACEHOLDER = Object.freeze(new Set([TYPE.character, TYPE.group]));
 
 export const REF_VALUES = Object.freeze({
     [TYPE.user]: Object.freeze({
-        ...Object.fromEntries(Object.entries(BUNDLE_TYPES).map(([group, type]) => [`b:${group}`, type])),
         's:textGeneration': TYPE.connection, 's:remembered.openai': TYPE.connection, 's:remembered.textgenerationwebui': TYPE.connection,
         ...Object.fromEntries(CAPABILITY_SLOTS.map(slot => [`s:capability.${slot}`, TYPE.connection])),
-        's:proxy': TYPE.proxy, 's:profile': TYPE.connectionProfile, 's:regexPreset': TYPE.regexPreset,
+        's:proxy': TYPE.proxy, 's:regexPreset': TYPE.regexPreset,
     }),
-    [TYPE.samplerPreset]: Object.freeze({ connection: TYPE.connection }),
-    [TYPE.connectionProfile]: Object.freeze({
-        connection: TYPE.connection, proxy: TYPE.proxy, 'regex-preset': TYPE.regexPreset, preset: TYPE.samplerPreset,
-        instruct: TYPE.template, context: TYPE.template, sysprompt: TYPE.template, 'reasoning-template': TYPE.template,
-    }),
-    [TYPE.modelTemplateBinding]: Object.freeze({ instruct: TYPE.template, context: TYPE.template }),
 });
 
 export const REF_ARRAYS = Object.freeze({
     [TYPE.user]: Object.freeze({
-        's:sources': TYPE.connection, 's:order.connectionProfile': TYPE.connectionProfile, 's:order.serverHistory': TYPE.serverHistory,
+        's:sources': TYPE.connection, 's:order.serverHistory': TYPE.serverHistory,
     }),
 });
 

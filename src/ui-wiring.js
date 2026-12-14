@@ -311,7 +311,7 @@ const settingsPorts = {
     },
     async levels(context, owner) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) return ['default', 'preset', 'user'].map(level => ({ level, name: null }));
+        if (!document) return ['default', 'user'].map(level => ({ level, name: null }));
         return /** @type {any} */ (await document.levelsOf(settingsWriteContextOf(context, owner)));
     },
     async write(context, owner, range, entries) {

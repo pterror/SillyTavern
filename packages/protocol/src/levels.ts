@@ -13,4 +13,6 @@ export const LEVEL_NAMES: Record<string, string> = {
     tab: 'This tab',
 };
 
-export const levelName = (level: string): string => LEVEL_NAMES[level] ?? level;
+// A preset's level is `preset:<key>`.
+export const levelName = (level: string): string =>
+    LEVEL_NAMES[level.startsWith('preset:') ? 'preset' : level] ?? level;

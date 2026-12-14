@@ -10,7 +10,8 @@ import type { ModelRecord } from './model-limits.ts';
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
 function world() {
-    const levels: Record<Level, Record<string, unknown>> = {
+    type Shipped = (typeof LEVELS)[number];
+    const levels: Record<Shipped, Record<string, unknown>> = {
         default: {
             main_api: 'openai',
             'oai_settings.chat_completion_source': 'openai',
@@ -18,7 +19,7 @@ function world() {
             'power_user.max_context_unlocked': false,
         },
         ...(Object.fromEntries(LEVELS.filter((level) => level !== 'default').map((level) => [level, {}])) as Record<
-            Exclude<Level, 'default'>,
+            Exclude<Shipped, 'default'>,
             Record<string, unknown>
         >),
     };
@@ -41,7 +42,7 @@ function world() {
             const flat: Record<string, unknown> = {};
             const sources: Record<string, string> = {};
             for (const level of inRange) {
-                for (const [path, value] of Object.entries(levels[level])) {
+                for (const [path, value] of Object.entries(levels[level as Shipped])) {
                     flat[path] = value;
                     if (level !== 'default') sources[path] = level;
                 }
@@ -52,8 +53,9 @@ function world() {
             batches.push(entries.length);
             for (const [path, value] of entries) {
                 writes.push({ owner, range, path, value });
-                if (value === undefined) delete levels[range.to][path];
-                else levels[range.to][path] = value;
+                const at = levels[range.to as Shipped];
+                if (value === undefined) delete at[path];
+                else at[path] = value;
             }
             return null;
         },
@@ -83,7 +85,7 @@ function world() {
 // A tab's levels: its own, and its chat's and the chat owner's with a chat open.
 function presentLevels(chat: boolean, owner: ChatOwner | null): PresentLevel[] {
     const owners: Level[] = owner === null ? [] : 'avatar' in owner ? ['character'] : ['group'];
-    const levels: Level[] = ['default', 'preset', 'user', ...owners, ...(chat ? (['chat'] as const) : []), 'tab'];
+    const levels: Level[] = ['default', 'preset:p1', 'user', ...owners, ...(chat ? (['chat'] as const) : []), 'tab'];
     return levels.map((level) => ({ level, name: null }));
 }
 
@@ -104,7 +106,7 @@ test("resolves each field's value, level and deciding API", async () => {
     expect(view.values['oai_settings.temp_openai']).toBe(1.4);
     expect(view.sources['oai_settings.temp_openai']).toBe('user');
     expect(view.range).toEqual({ from: 'default', to: 'user' });
-    expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset', 'user', 'character', 'chat', 'tab']);
+    expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset:p1', 'user', 'character', 'chat', 'tab']);
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '' });
 });
 
@@ -385,8 +387,16 @@ test('offers only the levels the tab has, and reads a range within them', async 
 });
 
 test("moves a range's ends inward onto the levels a tab has", () => {
-    const solo: Level[] = ['default', 'preset', 'user', 'character', 'chat', 'tab'];
+    const solo: Level[] = ['default', 'preset:p1', 'user', 'character', 'chat', 'tab'];
     expect(rangeWithin({ from: 'default', to: 'group' }, solo)).toEqual({ from: 'default', to: 'character' });
     expect(rangeWithin({ from: 'device', to: 'tab' }, solo)).toEqual({ from: 'character', to: 'tab' });
     expect(rangeWithin({ from: 'bookmarks', to: 'bookmarks' }, solo)).toEqual({ from: 'character', to: 'character' });
+});
+
+test('places each preset level below the level that has it above, and leaves a gone preset for the default end', () => {
+    const levels: Level[] = ['default', 'preset:a', 'user', 'preset:b', 'character', 'tab'];
+    expect(rangeWithin({ from: 'preset:b', to: 'tab' }, levels)).toEqual({ from: 'preset:b', to: 'tab' });
+    expect(rangeWithin({ from: 'device', to: 'group' }, levels)).toEqual({ from: 'character', to: 'character' });
+    expect(rangeWithin({ from: 'preset:gone', to: 'preset:gone' }, levels)).toEqual({ from: 'default', to: 'user' });
+    expect(rangeWithin({ from: 'default', to: 'preset:a' }, levels)).toEqual({ from: 'default', to: 'preset:a' });
 });

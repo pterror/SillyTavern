@@ -145,11 +145,3 @@ export function listBundleFiles(directories, group, { order = 'code', skipped } 
     }
     return listed;
 }
-
-/**
- * @param {import('./users.js').UserDirectoryList} directories
- * @returns {import('./settings-model/settings-compat.js').BundleFiles}
- */
-export function bundleFilesOf(directories) {
-    return (group, name) => readBundleFile(directories, group, name) ?? undefined;
-}

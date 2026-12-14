@@ -6,7 +6,7 @@ import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-const LEVELS = ['default', 'preset', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
+const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
 
 // Personas, and the persona in use stated at levels, resolved like the settings cascade: the narrowest level in range.
 function world(personas: Record<string, PersonaRecord>, levels: Record<string, string> = {}) {

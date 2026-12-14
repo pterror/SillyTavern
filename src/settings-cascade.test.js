@@ -3,16 +3,6 @@ import assert from 'node:assert/strict';
 
 import { LEVELS, editField, orderOf, resolveField } from './settings-cascade.js';
 
-/** @type {Record<string, Record<string, unknown>>} */
-const BUNDLES = {
-    'preset:P': { temp: 1.0, top_p: 0.9, rep_pen: 1.1 },
-    'preset:Q': { temp: 0.5, top_p: 0.5 },
-    'instruct:ChatML': { input_sequence: '<|im_start|>user' },
-};
-/** @type {Record<string, Record<string, string>>} */
-const PROFILES = { 'profile:Work': { preset: 'preset:Q', instruct: 'instruct:ChatML' } };
-const GROUPS = { temp: 'preset', top_p: 'preset', rep_pen: 'preset', input_sequence: 'instruct' };
-
 /** @type {Record<string, import('./settings-cascade.js').Schema>} */
 const SCHEMAS = {
     'view/tab': { editsAt: 'first', default: 'notes' },
@@ -23,12 +13,7 @@ const SCHEMAS = {
 };
 
 /** @type {import('./settings-cascade.js').Catalog} */
-const catalog = {
-    groupOf: field => GROUPS[field] ?? null,
-    bundle: ref => BUNDLES[ref],
-    profile: ref => PROFILES[ref],
-    schemaOf: field => SCHEMAS[field],
-};
+const catalog = { schemaOf: field => SCHEMAS[field] };
 
 /**
  * @param {Partial<Record<string, Omit<import('./settings-cascade.js').Place, 'level'>>>} stated
@@ -54,23 +39,14 @@ test('the answer names the level and place that supplied the value', () => {
         { level: 'bookmarks', id: 'b1' },
         { level: 'bookmarks', id: 'b2', overrides: { temp: 0.4 } },
         { level: 'character', id: 'character:a.png', overrides: { temp: 0.3 } },
-        { level: 'user', bundles: { preset: 'preset:P' } },
+        { level: 'user' },
     ];
     const r = resolveField(ps, 'temp', catalog);
     assert.deepEqual([r.value, r.level, r.place, r.from, r.index], [0.4, 'bookmarks', 'b2', 'override', 2]);
-    const fromBundle = resolveField(ps, 'rep_pen', catalog);
-    assert.deepEqual([fromBundle.value, fromBundle.level, fromBundle.from, fromBundle.bundle], [1.1, 'user', 'bundle', 'preset:P']);
     const none = resolveField(ps, 'nothing', catalog);
     assert.deepEqual([none.value, none.level, none.from, none.index], [undefined, 'none', 'none', -1]);
     const byDefault = resolveField(ps, 'view/tab', catalog);
     assert.deepEqual([byDefault.value, byDefault.level, byDefault.from], ['notes', 'default', 'default']);
-});
-
-test('a closer bundle beats a farther override; an override beats its own level’s bundle; a profile names bundles', () => {
-    assert.equal(resolveField(places({ character: { bundles: { preset: 'preset:Q' } }, user: { overrides: { temp: 0.7 } } }), 'temp', catalog).value, 0.5);
-    assert.equal(resolveField(places({ user: { bundles: { preset: 'preset:P' }, overrides: { temp: 0.8 } } }), 'temp', catalog).value, 0.8);
-    assert.equal(resolveField(places({ character: { bundles: { preset: 'preset:Q' } }, user: { bundles: { preset: 'preset:P' } } }), 'rep_pen', catalog).value, 1.1);
-    assert.equal(resolveField(places({ user: { profile: 'profile:Work' } }), 'input_sequence', catalog).value, '<|im_start|>user');
 });
 
 test('order/ states the order for one setting or a prefix; the most specific name at the closest place wins', () => {
@@ -167,7 +143,7 @@ test('an edit goes to the place given, the supplying place, or where the schema 
 });
 
 test('an edit to what the place would inherit removes its statement', () => {
-    const ps = places({ chat: { overrides: { temp: 0.3 } }, user: { bundles: { preset: 'preset:P' } } });
+    const ps = places({ chat: { overrides: { temp: 0.3 } }, user: { overrides: { temp: 1.0, top_p: 0.9 } } });
     assert.deepEqual(editField(ps, 'temp', 1.0, catalog), { op: 'delete', index: at(ps, 'chat'), field: 'temp' });
     assert.equal(editField(ps, 'top_p', 0.9, catalog, at(ps, 'chat')), null);
     assert.equal(editField(ps, 'temp', 0.3, catalog), null);
@@ -243,4 +219,12 @@ test('an edit goes to the preset supplying the value, its index past the places 
     const userOver = places({ user: { overrides: { presets: ['Warm'], temp: 0.9 } } });
     assert.deepEqual(editField(userOver, 'temp', 1.5, withPresets), { op: 'delete', index: at(userOver, 'user'), field: 'temp' });
     assert.equal(editField(ps, 'temp', 1.5, withPresets, ps.length), null);
+});
+
+test('a value read within some places only still has the order and presets every place selects', () => {
+    const ps = places({ chat: { overrides: { temp: 0.4 } }, user: { overrides: { presets: ['Warm'], temp: 0.1 } } });
+    const r = resolveField(ps, 'temp', withPresets, { within: place => place.level === 'preset' || place.level === 'chat' });
+    assert.equal(r.value, 0.4);
+    const presetOnly = resolveField(ps, 'temp', withPresets, { within: place => place.level === 'preset' });
+    assert.deepEqual([presetOnly.value, presetOnly.place], [1.5, 'Warm']);
 });

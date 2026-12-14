@@ -6,7 +6,7 @@ import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-const LEVELS = ['default', 'preset', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
+const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
 
 // Options stated at levels, resolved like the settings cascade: the narrowest level in range that states a field.
 function world(

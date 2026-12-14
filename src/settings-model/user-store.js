@@ -4,16 +4,19 @@ import { changing } from '../../engine/changes.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { bookKey } from '../world-info-keys.js';
 import { draft, without } from './entity-draft.js';
-import { BUNDLE_TYPES, USER_LISTS } from './refs.js';
+import { USER_LISTS } from './refs.js';
 import { FOLLOWS_TEXT_GENERATION } from './capabilities.js';
 import { keysOf, readCatalog, readDraft, writeDrafts } from './model-store.js';
 import { CHOICE, SELECTION_FIELD, chooseRecord, readChoices, selectionOf } from './book-choices.js';
 
 
 const CATALOG_TYPES = Object.freeze([
-    TYPE.connection, TYPE.connectionProfile, TYPE.proxy, TYPE.persona, TYPE.serverHistory, TYPE.modelTemplateBinding,
-    TYPE.regexScript, TYPE.regexPreset, TYPE.dataBankFile, TYPE.biasList,
+    TYPE.connection, TYPE.proxy, TYPE.persona, TYPE.serverHistory, TYPE.regexScript, TYPE.regexPreset, TYPE.dataBankFile,
+    TYPE.biasList, TYPE.preset,
 ]);
+
+/** The types of the entities a user's settings are, deleted with them. */
+const MODEL_TYPES = Object.freeze([...Array.from({ length: TYPE.device - TYPE.user + 1 }, (_, i) => TYPE.user + i), TYPE.preset]);
 
 const PAGE = 500;
 
@@ -25,7 +28,7 @@ const STATEMENTS = Object.freeze({
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
  * @typedef {import('./settings-compat.js').UserModel} UserModel
- * @typedef {{ bundles?: Record<string, string>, overrides?: Record<string, unknown> }} LevelSettings
+ * @typedef {{ overrides?: Record<string, unknown> }} LevelSettings
  * @typedef {{ dataBank?: string[], settings?: LevelSettings }} OwnerStatements
  * @typedef {import('./book-choices.js').Chosen} Chosen
  */
@@ -118,7 +121,6 @@ export function userDraftOf(handle, model, owners) {
         if (!selection) values[`o:${field}`] = value;
         else if (Object.keys(selection.rest).length) values[`o:${field}`] = selection.rest;
     }
-    for (const [group, ref] of Object.entries(user.bundles)) values[`b:${group}`] = ref;
     const slot = (/** @type {string} */ name, /** @type {unknown} */ value) => {
         if (value !== undefined) values[`s:${name}`] = value;
     };
@@ -126,7 +128,6 @@ export function userDraftOf(handle, model, owners) {
     for (const [family, key] of Object.entries(statements.remembered ?? {})) slot(`remembered.${family}`, key);
     for (const [name, statement] of Object.entries(statements.capabilities ?? {})) slot(`capability.${name}`, capabilityValue(statement));
     slot('proxy', statements.proxy);
-    slot('profile', statements.profile);
     slot('regexPreset', statements.regexPreset);
     slot('username', statements.username);
     slot('disabledElsewhere', statements.dataBank?.disabledElsewhere);
@@ -152,10 +153,10 @@ export function userDraftOf(handle, model, owners) {
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {string} handle
  * @param {UserModel} model
- * @param {{ actor?: import('../world-info-engine.js').Actor | null, bundles?: EntityDraft[], previous?: UserModel }} [options]
+ * @param {{ actor?: import('../world-info-engine.js').Actor | null, previous?: UserModel }} [options]
  * @returns {Promise<{ warnings: string[], kept: string[], chosen: Chosen }>}
  */
-export async function writeUserModel(lib, handle, model, { actor = null, bundles = [], previous } = {}) {
+export async function writeUserModel(lib, handle, model, { actor = null, previous } = {}) {
     /** @type {string[]} */
     const warnings = [];
     const owners = ownersOf(model.statements);
@@ -173,7 +174,6 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
     for (const { type, key, says } of owners.values()) {
         refs.push([type, key]);
         for (const url of says.dataBank ?? []) refs.push([TYPE.dataBankFile, url]);
-        for (const [group, ref] of Object.entries(says.settings?.bundles ?? {})) refs.push([BUNDLE_TYPES[group], ref]);
     }
     const user = userDraftOf(handle, model, owners);
     if (orphans.length) user.values['s:orphans'] = orphans;
@@ -189,7 +189,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
     /** @type {{ id: bigint, avatar: string | null, lorebookNames: string[] }[]} */
     const chose = [];
     const stored = (/** @type {EntityDraft} */ d) => (d.type === TYPE.persona && Object.hasOwn(d.values, 'lorebook') ? { ...d, values: without(d.values, ['lorebook']) } : d);
-    await writeDrafts(lib, [...bundles, ...changed.map(stored), user], {
+    await writeDrafts(lib, [...changed.map(stored), user], {
         actor, warnings, refs,
         extra: async (ids, stamp) => {
             chose.length = 0;
@@ -218,13 +218,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
                 /** @type {[string, unknown][]} */
                 const next = [
                     [STATEMENTS.dataBank, says.dataBank && ref(TYPE.dataBankFile, says.dataBank)],
-                    [STATEMENTS.settings, says.settings && {
-                        bundles: Object.fromEntries(Object.entries(says.settings.bundles ?? {})
-                            .map(([group, key]) => [group, idOf(BUNDLE_TYPES[group], key)])
-                            .filter(([, id]) => id !== undefined)
-                            .map(([group, id]) => [group, String(id)])),
-                        overrides: says.settings.overrides ?? {},
-                    }],
+                    [STATEMENTS.settings, says.settings && { overrides: says.settings.overrides ?? {} }],
                 ];
                 for (const [field, value] of next) {
                     const was = stored?.values.find(v => v.field === field)?.json;
@@ -279,7 +273,7 @@ export async function readUserModel(lib, handle) {
     entities.sort((a, b) => (a.type === TYPE.proxy && b.type === TYPE.proxy ? proxyOrder.indexOf(a.key) - proxyOrder.indexOf(b.key) : 0));
 
     /** @type {UserModel['user']} */
-    const level = { level: 'user', bundles: {}, overrides: {} };
+    const level = { level: 'user', overrides: {} };
     /** @type {Record<string, any>} */
     const statements = { remembered: {}, capabilities: {} };
     /** @type {unknown} */
@@ -293,7 +287,6 @@ export async function readUserModel(lib, handle) {
     for (const [field, value] of Object.entries(user.values)) {
         const name = field.slice(field.indexOf(':') + 1);
         if (field.startsWith('o:')) level.overrides[name] = value;
-        else if (field.startsWith('b:')) level.bundles[name] = /** @type {string} */ (value);
         else if (field.startsWith('ext:')) ext[name] = value;
         else if (field.startsWith('key:')) unknown[name] = value;
         else if (name.startsWith('remembered.')) statements.remembered[name.slice('remembered.'.length)] = value;
@@ -323,14 +316,11 @@ export async function readUserModel(lib, handle) {
         };
         const files = json(STATEMENTS.dataBank);
         const settings = json(STATEMENTS.settings);
-        const keys = await keysOf(lib, [...(files ?? []), ...Object.values(settings?.bundles ?? {})].map(id => BigInt(/** @type {string} */ (id))));
+        const keys = await keysOf(lib, (files ?? []).map(id => BigInt(/** @type {string} */ (id))));
         const named = (/** @type {string[]} */ ids) => ids.map(id => keys.get(id)).filter(k => k !== undefined);
         if (files) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: owner.key, files: named(files) });
         if (settings) {
-            (statements.levels ??= {})[`${owner.kind}:${owner.key}`] = {
-                bundles: Object.fromEntries(Object.entries(settings.bundles ?? {}).map(([group, id]) => [group, keys.get(String(id))]).filter(([, key]) => key !== undefined)),
-                overrides: settings.overrides ?? {},
-            };
+            (statements.levels ??= {})[`${owner.kind}:${owner.key}`] = { overrides: settings.overrides ?? {} };
         }
     }
     for (const { type, key, says } of orphans) {
@@ -400,7 +390,7 @@ async function deleteUserModelOnce(lib, handle) {
     const user = await readDraft(lib, TYPE.user, handle);
     /** @type {bigint[]} */
     const ids = [];
-    for (let type = TYPE.user; type <= TYPE.device; type++) {
+    for (const type of MODEL_TYPES) {
         let after = null;
         for (;;) {
             const { entities, more } = await lib.store.libraryOfType(type, after, PAGE);

@@ -20,13 +20,17 @@ import path from 'node:path';
  * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }) => Promise<void>} statePlace
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, saved: Record<string, any>) => Promise<void>} saveIn
  * @property {(context: import('./settings-document.js').WriteContext) => Promise<{ level: string, name: string | null }[]>} levelsOf
- *   the settings levels the context has, broadest first; `name`: the device's, when it has a record
+ *   the settings levels the context has, broadest first: each preset read is one, `preset:<key>`, named as the preset;
+ *   `name`: else the device's, when it has a record
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string) => Promise<import('./settings-document.js').Route>} route
  *   where a write of the setting goes: to the range's top level the context has, else the next one down that holds it
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string, value: unknown) => Promise<string | null>} writeAt
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry where `route` sends it, or none when one has no place to go; answers why, or null
- * @property {(holder: string, change: { bundles?: Record<string, string | null>, set?: Record<string, unknown>, delete?: string[] }) => Promise<void>} writeLevel
+ * @property {(holder: string, change: { set?: Record<string, unknown>, delete?: string[] }) => Promise<void>} writeLevel
+ * @property {() => import('./settings-model/presets.js').Preset[]} presets
+ * @property {(change: { put?: import('./settings-model/presets.js').Preset[], delete?: string[] }) => Promise<void>} writePresets
+ *   stores each preset given whole, by its key, and deletes the presets named
  * @property {(change: { set?: { avatar: string, record: Record<string, unknown> }[], delete?: string[] }, actor: import('./world-info-engine.js').Actor | null) => Promise<void>} writePersonas
  *   sets each persona's record given, by its avatar, and deletes the personas named
  * @property {<T extends { choosers: BookChooser[] }>(change: () => Promise<T>) => Promise<T & { settings: Record<string, unknown> }>} booksChanged
@@ -41,8 +45,7 @@ import path from 'node:path';
  * @property {unknown} value
  * @property {string} level the level that supplied it, `default`, or `none`
  * @property {string} [place] which place of the level
- * @property {'override' | 'bundle' | 'default' | 'none'} from
- * @property {string} [bundle] the bundle a `bundle` value is read from
+ * @property {'override' | 'default' | 'none'} from
  * @property {string[][]} [cycle] the orders that repeat, when the setting's order is not a fixed point
  */
 

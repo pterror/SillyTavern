@@ -41,8 +41,17 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
   and the presets selected are read in the next one (their own `presets`, `order/` and `on/` included). A preset that
   selects itself or its selector adds nothing; one that isn't there does nothing.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
-  set; upstream's choice of each (per API, per template, the theme) becomes the user's `presets`. What reads settings
-  for generation and prompt building reads them resolved, presets included, and never a preset's file.
+  set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`), named as its file; upstream's
+  choice of each (per API, per template, the theme) becomes the user's `presets`. A connection profile becomes a
+  preset selecting the presets it names, and the templates bound to its model for the kinds it names none of; the
+  rest of it is stated as `connection/<field>`. Bindings to a model no profile has are left out with a warning. What
+  reads settings for generation and prompt building reads them resolved, presets included, and never a preset's file.
+- A section is the settings of one of upstream's preset kinds. Its picker lists the presets holding any of its
+  settings, by name: of those, no two share a name. Picking one replaces, at the range's top level, that level's
+  selection of a preset holding the section, taking back with `minus` one selected farther, and takes back that
+  level's own statements of the section's settings so the preset's show. Saving writes the section's values into the
+  preset and leaves its other settings. The response and context lengths are read only from the presets of the
+  connection's family, among the text presets.
 
 - **No level is barred from any setting.** A theme can be stated per chat and per character, presets per device. A schema's order is only that setting's default order.
 - **Every level keeps history the same way.** Statements at every level are changes in the version store, a tab's and

@@ -4,11 +4,12 @@ import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVER_FAMILIES.includes(field.family)).map(field => field.path)];
 
-// Settings only the server's own actions change, never a save from the page: the worlds used in every chat, and the
-// personas with the one in use and the personas page's options, which the personas area keeps.
+// Settings only the server's own actions change, never a save from the page: the worlds used in every chat, the
+// personas with the one in use and the personas page's options, which the personas area keeps, and the presets
+// selected, which a page's choice of a section's preset changes through the server.
 const SERVER_WRITTEN_PATHS = [
     'world_info_settings.world_info', 'power_user.persona_data', 'power_user.personas', 'power_user.persona_descriptions',
-    'persona', 'username', 'personas',
+    'persona', 'username', 'personas', 'presets',
 ];
 const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS];
 

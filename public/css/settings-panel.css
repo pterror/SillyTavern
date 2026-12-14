@@ -20,7 +20,7 @@
     --settings-level-color: transparent;
 }
 
-:is([data-level="preset"], [data-settings-level="preset"]) {
+:is([data-level^="preset:"], [data-settings-level^="preset:"]) {
     --settings-level-color: var(--settings-level-preset);
 }
 

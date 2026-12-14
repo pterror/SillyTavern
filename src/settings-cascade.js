@@ -25,8 +25,6 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  * @property {string} level
  * @property {string} [id] which place of its level, as the answer names it
  * @property {Record<string, unknown>} [overrides]
- * @property {Record<string, string>} [bundles]
- * @property {string} [profile]
  */
 
 /**
@@ -48,9 +46,6 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
 
 /**
  * @typedef {object} Catalog
- * @property {(field: string) => string | null} groupOf
- * @property {(ref: string, group: string) => Record<string, unknown> | undefined} bundle
- * @property {(ref: string) => Record<string, string> | undefined} profile
  * @property {(field: string) => Schema | undefined} [schemaOf]
  * @property {(key: string) => Record<string, unknown> | undefined} [preset] a preset's statements; undefined when
  *   there is no such preset, whose selection then does nothing
@@ -80,42 +75,21 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  *   presets; -1 for the default or none
  * @property {string} level the supplying level, `default`, or `none`
  * @property {string} [place] the supplying place's id
- * @property {'override' | 'bundle' | 'default' | 'none'} from
- * @property {string} [bundle]
- * @property {{ value: unknown, index: number, level: string, place?: string, from: 'override' | 'bundle', bundle?: string }[]} [all]
+ * @property {'override' | 'default' | 'none'} from
+ * @property {{ value: unknown, index: number, level: string, place?: string, from: 'override' }[]} [all]
  * @property {Order} order
  */
 
 /**
  * @param {Place} place
- * @param {string} group
- * @param {Catalog} catalog
- * @returns {string | undefined}
- */
-export function statedBundle(place, group, catalog) {
-    const direct = place.bundles?.[group];
-    if (direct !== undefined) return direct;
-    return place.profile !== undefined ? catalog.profile(place.profile)?.[group] : undefined;
-}
-
-/**
- * @param {Place} place
  * @param {string} field
  * @param {Catalog} catalog
- * @returns {{ value: unknown, from: 'override' | 'bundle', bundle?: string } | null}
+ * @returns {{ value: unknown } | null}
  */
 function statedAt(place, field, catalog) {
+    if (!place.overrides || !Object.hasOwn(place.overrides, field)) return null;
     const reads = catalog.schemaOf?.(field)?.reads ?? (value => value);
-    if (place.overrides && Object.hasOwn(place.overrides, field)) {
-        return { value: reads(place.overrides[field]), from: 'override' };
-    }
-    const group = catalog.groupOf(field);
-    if (group === null) return null;
-    const ref = statedBundle(place, group, catalog);
-    if (ref === undefined) return null;
-    const fields = catalog.bundle(ref, group);
-    if (!fields || !Object.hasOwn(fields, field)) return null;
-    return { value: reads(fields[field]), from: 'bundle', bundle: ref };
+    return { value: reads(place.overrides[field]) };
 }
 
 /**
@@ -130,12 +104,6 @@ function namesOf(prefix, field) {
     names.push(prefix);
     return names;
 }
-
-/**
- * A place's id in an order: its level's, or a preset's own.
- * @param {Place} place
- */
-const orderIdOf = place => (place.level === PRESET_LEVEL && place.id !== undefined ? presetId(place.id) : place.level);
 
 /**
  * @param {Place[]} places
@@ -295,6 +263,18 @@ export function orderOf(places, field, catalog) {
 }
 
 /**
+ * The places a setting is read at, closest first.
+ * @param {Place[]} places
+ * @param {string} field
+ * @param {Catalog} catalog
+ * @returns {{ order: Order, along: number[] }} `along`: indexes into `order.read`
+ */
+export function readAlong(places, field, catalog) {
+    const order = orderOf(places, field, catalog);
+    return { order, along: placesIn(order.read, order) };
+}
+
+/**
  * @param {Record<string, unknown>[]} values closest first
  */
 function merged(values) {
@@ -307,20 +287,28 @@ function merged(values) {
 }
 
 /**
+ * A place's id in an order: its level's, or a preset's own.
+ * @param {Place} place
+ */
+export const orderIdOf = place => (place.level === PRESET_LEVEL && place.id !== undefined ? presetId(place.id) : place.level);
+
+/**
  * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
+ * @param {{ within?: (place: Place) => boolean }} [options] `within`: the places whose statements of the value are
+ *   read; the order and the presets selected are read at every place
  * @returns {Resolution}
  */
-export function resolveField(places, field, catalog) {
+export function resolveField(places, field, catalog, { within } = {}) {
     const schema = catalog.schemaOf?.(field);
     const order = orderOf(places, field, catalog);
     const { read } = order;
-    const along = placesIn(read, order);
+    const along = placesIn(read, order).filter(index => !within || within(read[index]));
     const where = (/** @type {number} */ index) => ({ index, level: read[index].level, ...(read[index].id === undefined ? {} : { place: read[index].id }) });
     const all = along.flatMap(index => {
         const stated = statedAt(read[index], field, catalog);
-        return stated ? [{ ...stated, ...where(index) }] : [];
+        return stated ? [{ ...stated, from: /** @type {const} */ ('override'), ...where(index) }] : [];
     });
     const combine = schema?.combine ?? 'first';
     const fallback = Object.hasOwn(schema ?? {}, 'default')
@@ -328,7 +316,7 @@ export function resolveField(places, field, catalog) {
         : { value: undefined, index: -1, level: 'none', from: /** @type {const} */ ('none') };
     if (all.length === 0) return { ...fallback, order, ...(combine === 'all' ? { all: [] } : {}) };
     const [closest] = all;
-    const top = { index: closest.index, level: closest.level, ...(closest.place === undefined ? {} : { place: closest.place }), from: closest.from, ...(closest.bundle === undefined ? {} : { bundle: closest.bundle }), order };
+    const top = { index: closest.index, level: closest.level, ...(closest.place === undefined ? {} : { place: closest.place }), from: closest.from, order };
     const values = all.map(s => s.value);
     const withDefault = fallback.from === 'default' ? [...values, fallback.value] : values;
     if (combine === 'first') return { ...top, value: closest.value };
@@ -336,22 +324,6 @@ export function resolveField(places, field, catalog) {
     if (combine === 'merge') return { ...top, value: merged(/** @type {Record<string, unknown>[]} */ (withDefault)) };
     if (combine === 'union') return { ...top, value: combineList(withDefault.map(v => (Array.isArray(v) ? { items: v } : /** @type {ListStatement} */ (v)))) };
     return { ...top, value: combine(withDefault) };
-}
-
-/**
- * The bundle of a group the closest place states, along the order of the setting named as the group.
- * @param {Place[]} places
- * @param {string} group
- * @param {Catalog} catalog
- * @returns {{ ref: string, index: number } | null} `index`: in the places read (`Order.read`)
- */
-export function statedBundleAlong(places, group, catalog) {
-    const order = orderOf(places, group, catalog);
-    for (const index of placesIn(order.read, order)) {
-        const ref = statedBundle(order.read[index], group, catalog);
-        if (ref !== undefined) return { ref, index };
-    }
-    return null;
 }
 
 /**

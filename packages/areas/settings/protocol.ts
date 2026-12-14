@@ -1686,40 +1686,56 @@ export const SAMPLER_NAMES: readonly string[] = [
 
 export const VIEW = 'settings';
 
-// The levels settings are read and written at, broadest first: the defaults, the bundles the user selects, then the
-// cascade's levels from the user's to the tab's (docs/design/settings.md). A chat's owner is a character or a group,
-// which share one position: a tab has at most one of them.
-export const LEVELS = [
-    'default',
-    'preset',
-    'user',
-    'device',
-    'world',
-    'group',
-    'character',
-    'bookmarks',
-    'chat',
-    'tab',
-] as const;
-export type Level = (typeof LEVELS)[number];
+// The levels settings are read and written at, broadest first: the defaults, then the cascade's levels from the user's
+// to the tab's (docs/design/settings.md). A chat's owner is a character or a group, which share one position: a tab
+// has at most one of them. Each preset read is a level of its own between them, `preset:<key>`, where the cascade
+// reads it: by default right below the level selecting it.
+export const LEVELS = ['default', 'user', 'device', 'world', 'group', 'character', 'bookmarks', 'chat', 'tab'] as const;
+export type PresetLevel = `preset:${string}`;
+export type Level = (typeof LEVELS)[number] | PresetLevel;
 // `from` is the broader end.
 export type LevelRange = { from: Level; to: Level };
 
 export const DEFAULT_RANGE: LevelRange = { from: 'default', to: 'user' };
 export const FULL_RANGE: LevelRange = { from: 'default', to: 'tab' };
 
-export const positionOf = (level: Level): number => LEVELS.indexOf(level === 'character' ? 'group' : level);
+export const isPresetLevel = (level: string): level is PresetLevel => level.startsWith('preset:');
+export const isLevel = (level: unknown): level is Level =>
+    typeof level === 'string' && ((LEVELS as readonly string[]).includes(level) || isPresetLevel(level));
+
+// Every level in its place, broadest first: the shipped levels, and each preset of `present` (broadest first) right
+// below the level `present` has above it.
+function placed(present: readonly Level[]): Level[] {
+    const out: Level[] = [...LEVELS];
+    let after: Level = 'default';
+    for (const level of present) {
+        if (isPresetLevel(level)) out.splice(out.indexOf(after) + 1, 0, level);
+        after = level;
+    }
+    return out;
+}
+
+// A level's position among `present`'s, a character's and a group's the same; -1 for a preset `present` hasn't.
+export const positionOf = (level: Level, present: readonly Level[] = []): number =>
+    placed(present).indexOf(level === 'character' ? 'group' : level);
 
 // The levels of `present` within `range`, in the order `present` gives them.
-export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] =>
-    present.filter((level) => positionOf(range.from) <= positionOf(level) && positionOf(level) <= positionOf(range.to));
+export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] => {
+    const at = (level: Level) => positionOf(level, present);
+    return present.filter((level) => at(range.from) <= at(level) && at(level) <= at(range.to));
+};
 
 // `range` with each end moved inward onto a level of `present` (broadest first, holding `default`); with none between
-// its ends, both on the nearest present level below `to`.
+// its ends, both on the nearest present level below `to`. An end on a preset `present` hasn't is the default's.
 export function rangeWithin(range: LevelRange, present: readonly Level[]): LevelRange {
-    const to = [...present].reverse().find((level) => positionOf(level) <= positionOf(range.to)) ?? 'default';
-    const from = present.find((level) => positionOf(level) >= positionOf(range.from)) ?? to;
-    return positionOf(from) <= positionOf(to) ? { from, to } : { from: to, to };
+    const at = (level: Level) => positionOf(level, present);
+    const ends = {
+        from: at(range.from) === -1 ? DEFAULT_RANGE.from : range.from,
+        to: at(range.to) === -1 ? DEFAULT_RANGE.to : range.to,
+    };
+    const to = [...present].reverse().find((level) => at(level) <= at(ends.to)) ?? 'default';
+    const from = present.find((level) => at(level) >= at(ends.from)) ?? to;
+    return at(from) <= at(to) ? { from, to } : { from: to, to };
 }
 
 // A level a tab has; `name`: the device's, for the device level when it has a record.
@@ -1749,7 +1765,7 @@ export const actions = {
     'settings.set': v.object({ path: v.string(), value: v.unknown() }),
     'settings.unset': v.object({ path: v.string() }),
     'settings.reset': v.object({ path: v.string() }),
-    'settings.range': v.object({ from: v.picklist(LEVELS), to: v.picklist(LEVELS) }),
+    'settings.range': v.object({ from: v.custom<Level>(isLevel), to: v.custom<Level>(isLevel) }),
     'settings.fitContext': v.object({ size: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
     'settings.neutralize': v.object({}),
     'settings.samplers': v.object({
