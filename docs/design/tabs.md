@@ -61,7 +61,7 @@ page's. Hidden tabs keep their views open, so switching tabs fetches nothing.
 A view carries what is shown, and after that only what changed: an answer or push is about the size of the text it
 adds. Selecting a message sends the change of place, not the line again; opening a chat sends the visible part of the
 line and the greeting shown with how many others there are, not the card. Today select resends the whole line (18 KB)
-and opening a large character sends the whole card with every alternate greeting (1.8 MB).
+and the open answer for a large character carries every alternate greeting (1.8 MB).
 
 A page holds only what can't be on the server:
 
