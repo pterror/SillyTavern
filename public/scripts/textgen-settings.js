@@ -201,6 +201,16 @@ export let textgenerationwebui_preset_names = [];
 
 export { textgen_types };
 
+/**
+ * Shows the backend and server addresses the page was given.
+ * @param {boolean} typeChanged
+ */
+export function showTextGenConnection(typeChanged) {
+    for (const [type, selector] of Object.entries(SERVER_INPUTS)) $(selector).val(textgenerationwebui_settings.server_urls[type] ?? '');
+    $('#textgen_type').val(textgenerationwebui_settings.type);
+    if (typeChanged) $('#textgen_type').trigger('change');
+}
+
 
 function validateTextGenUrl() {
     const selector = SERVER_INPUTS[textgenerationwebui_settings.type];

@@ -22,6 +22,7 @@ export type Ports = {
     defaults(user: User, family: Family, name: string): Promise<Record<string, unknown> | null>;
     order(scope: Scope, family: Family, names: string[]): Promise<string | null>;
     profiles(scope: Scope): Promise<Profiles>;
+    connection(scope: Scope): Promise<Record<string, unknown>>;
     /** Like `select`: the profile replaces the one the range's top level selects. */
     selectProfile(scope: Scope, name: string): Promise<string | null>;
 };
@@ -55,6 +56,7 @@ export function presetsArea(ports: Ports) {
                     ),
                     {
                         profiles: await ports.profiles(scope),
+                        connection: await ports.connection(scope),
                         settingsHashes: await ports.settingsHashes(scope),
                     },
                 ) as PresetsView;

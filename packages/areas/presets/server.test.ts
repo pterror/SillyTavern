@@ -63,6 +63,7 @@ function world() {
             return null;
         },
         profiles: async () => structuredClone(profiles),
+        connection: async () => ({ main_api: 'openai' }),
         selectProfile: async (_scope, name) => {
             profiles.selected = name;
             return null;

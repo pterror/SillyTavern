@@ -12,6 +12,7 @@ import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { CONNECTION, SECTIONS, holdsSection, inSection } from './settings-model/presets.js';
 import { CONNECTION_PROFILE, pagePathsOf } from './settings-model/settings-compat.js';
+import { connectionIdOf } from './settings-model/connections.js';
 
 const fields = {
     kobold: ['kai_settings', 'preset_settings'],
@@ -111,6 +112,24 @@ async function landed(document, context, range, writes) {
     });
 }
 
+/**
+ * The connection settings among settings, by their paths.
+ * @param {Record<string, any>} settings
+ * @returns {Record<string, unknown>}
+ */
+function connectionIn(settings) {
+    /** @type {Record<string, unknown>} */
+    const found = {};
+    const visit = (/** @type {unknown} */ value, /** @type {string} */ path, /** @type {number} */ depth) => {
+        if (path !== '' && connectionIdOf(path) !== undefined) found[path] = value;
+        else if (depth < 3 && value && typeof value === 'object' && !Array.isArray(value)) {
+            for (const [key, inner] of Object.entries(value)) visit(inner, path === '' ? key : `${path}.${key}`, depth + 1);
+        }
+    };
+    visit(settings, '', 0);
+    return found;
+}
+
 /** @param {import('@st/presets/server').Scope} scope */
 const contextOf = ({ owner }) => ({
     avatar: owner && 'avatar' in owner ? owner.avatar : null,
@@ -143,8 +162,11 @@ export const presetPorts = {
         for (const [object] of Object.values(fields)) seedKeyHashes(hashes, getAtPath(settings, object), object);
         for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, settings.power_user?.[key], `power_user.${key}`);
         seedKeyHashes(hashes, settings.power_user?.preset_order, 'power_user.preset_order');
+        // As the range resolves them: a save's conflicts are found against the settings of its range.
+        for (const [path, value] of Object.entries(connectionIn(await settingsIn(scope)))) seedKeyHashes(hashes, value, path);
         return hashes;
     },
+    connection: async scope => structuredClone(connectionIn(await settingsIn(scope))),
     async list(scope, family) {
         const [object, key] = fields[family];
         const { user } = scope;

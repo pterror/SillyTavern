@@ -24,6 +24,8 @@ export type Catalog = {
 export type Profiles = { selected: string; names: string[] };
 export type PresetsView = Record<Family, Catalog> & {
     profiles: Profiles;
+    /** The connection settings as resolved for the range, by their paths in the page's settings. */
+    connection: Record<string, unknown>;
     /** Lets the remaining settings writers acknowledge precisely the settings this view changed. */
     settingsHashes: Record<string, number>;
 };

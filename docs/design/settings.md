@@ -56,7 +56,8 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
   completion backend (`connection/text/source`) and each one's model, options and server
   (`connection/text/<type>/url`), Kobold's server, NovelAI's model, Horde's settings (`connection/horde/<key>`), the
   proxy's address and password (`connection/proxy/url`, `/password`), Extras' address. The page and upstream hold them
-  at upstream's paths, which only the import and the page's settings map. The secret a request uses is
+  at upstream's paths, which only the import and the page's settings map; the page is given them as its range
+  resolves them, and keeps only a change of its own it hasn't sent. The secret a request uses is
   `connection/secret`, a stored secret's id; with none, or one that isn't the key's, the active one is used, and
   secrets' values stay in the secrets store. A value the user's selected presets give is the user's
   statement only when the user's is another.

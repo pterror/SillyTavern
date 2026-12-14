@@ -160,6 +160,11 @@ test('picks a connection profile as a section\'s preset is picked: its connectio
     assert.deepEqual(document.model().statements.levels['character:Cara.png'].overrides, { presets: { items: ['profile-local'], minus: ['profile-claude'] } });
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.main_api, 'textgenerationwebui');
     assert.equal(document.view({}).settings.main_api, 'openai');
+    const shown = await presetPorts.connection(cara);
+    assert.deepEqual([shown.main_api, shown['textgenerationwebui_settings.server_urls.koboldcpp']], ['textgenerationwebui', 'http://kobold'], 'the page is given the connection its range resolves');
+    assert.notEqual(shown['oai_settings.claude_model'], 'claude-x', 'the profile the character takes back gives nothing there');
+    assert.equal((await presetPorts.connection(userScope(user))).main_api, 'openai');
+    assert.equal(typeof (await presetPorts.settingsHashes(cara))['textgenerationwebui_settings.type'], 'number');
 
     assert.equal(await presetPorts.selectProfile(userScope(user), ''), null);
     settings = document.view({}).settings;

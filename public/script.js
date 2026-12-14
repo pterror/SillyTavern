@@ -25,6 +25,7 @@ import {
     textgen_types,
     initTextGenSettings,
     bindTextGenSettings,
+    showTextGenConnection,
 } from './scripts/textgen-settings.js';
 
 import {
@@ -97,6 +98,7 @@ import {
     selected_proxy,
     initOpenAI,
     bindChatCompletionSettings,
+    showChatCompletionConnection,
 } from './scripts/chat-completion-settings.js';
 
 import {
@@ -5187,6 +5189,38 @@ export function settingsTaken(paths) {
 }
 
 /**
+ * Takes the connection as the server resolves it for the window's range, and shows it; a value the page changed and
+ * hasn't sent yet is kept.
+ * @param {Record<string, unknown>} values the connection settings, by their paths in the page's settings
+ * @param {Record<string, number>} hashes the server's key hashes
+ * @returns {string[]} the paths taken
+ */
+export function connectionFromServer(values, hashes) {
+    const payload = settingsPayload();
+    const taken = Object.keys(values).filter(path => JSON.stringify(getAtPath(payload, path)) !== JSON.stringify(values[path]) && !settingsPending([path]));
+    if (taken.length === 0) return taken;
+    const under = (/** @type {string} */ top) => taken.filter(path => path.startsWith(`${top}.`));
+    const typeBefore = textgen_settings.type;
+    for (const path of taken) {
+        const value = structuredClone(values[path]);
+        if (path === 'main_api') setMainApi(value);
+        else setAtPath(payload, path, value);
+    }
+    const chat = under('oai_settings');
+    if (chat.length) showChatCompletionConnection(chat.map(path => path.slice('oai_settings.'.length)));
+    if (under('textgenerationwebui_settings').length) showTextGenConnection(textgen_settings.type !== typeBefore);
+    if (under('kai_settings').length) $('#api_url_text').val(kai_settings.api_server);
+    if (under('nai_settings').length) $('#model_novel_select').val(nai_settings.model_novel);
+    if (under('horde_settings').length) loadHordeSettings({});
+    if (taken.includes('main_api')) {
+        $('#main_api').val(main_api);
+        changeMainAPI();
+    }
+    settingsHashesStored(hashes, taken);
+    return taken;
+}
+
+/**
  * The changed settings as a partial save sends them, with the hashes of the values they change.
  * @param {Record<string, any>} payload
  * @param {string[]} dirtyKeys
@@ -5276,10 +5310,6 @@ export async function settingsChangesConflicted(conflictingKeys) {
     await getSettings(null, null, { force: true });
 }
 
-/** Reads and applies the settings again, for a change made on the server the page has no other way to apply. */
-export async function reloadSettings() {
-    await getSettings(null, null, { force: true });
-}
 
 /**
  * @param {{ full: boolean }} save

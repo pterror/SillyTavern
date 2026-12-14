@@ -7,7 +7,7 @@ import {
     nai_settings,
     novelai_setting_names,
     novelai_settings,
-    reloadSettings,
+    connectionFromServer,
     saveSettings,
     saveSettingsDebounced,
     settingsHashesStored,
@@ -818,6 +818,7 @@ export function presetUi() {
                 }
             }
             settingsHashesStored(view.settingsHashes, ['power_user.preset_order']);
+            taken.push(...connectionFromServer(view.connection, view.settingsHashes));
             settingsTaken(taken);
             first = false;
         },
@@ -825,7 +826,6 @@ export function presetUi() {
             if (family === 'instruct') await checkForSystemPromptInInstructTemplate(data.name ?? name, data);
             return family === 'novel' ? convertNovelPreset(data) : data;
         },
-        connectionPicked: reloadSettings,
     };
     return { hosts, profiles: document.getElementById('connection_profile_block'), old };
 }

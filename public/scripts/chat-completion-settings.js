@@ -1428,6 +1428,19 @@ async function onLogitBiasPresetDeleteClick() {
     saveSettingsDebounced('oai_settings');
 }
 
+/**
+ * Shows connection values the page was given, and reads the source's models again.
+ * @param {string[]} keys the `oai_settings` keys given
+ */
+export function showChatCompletionConnection(keys) {
+    for (const [selector, setting, isCheckbox, isConnection] of Object.values(settingsToUpdate)) {
+        if (!isConnection || !keys.includes(setting)) continue;
+        if (isCheckbox) $(selector).prop('checked', oai_settings[setting]);
+        else $(selector).val(oai_settings[setting]);
+    }
+    $('#chat_completion_source').trigger('change');
+}
+
 /** Apply a catalog preset and await both extension hooks and settings synchronization. */
 export function applyChatCompletionPreset(presetName) {
     if (!Object.hasOwn(openai_setting_names, presetName)) throw new Error(`Unknown chat completion preset: ${presetName}`);
