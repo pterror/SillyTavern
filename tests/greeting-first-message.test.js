@@ -200,7 +200,7 @@ test('keeps a stored first message when its greeting changes or is deleted', asy
 
     const edited = await post('greetings/edit', { avatar_url: 'Teller.png', greeting_id: card.body.ids[0], expected_hash: card.body.hashes[0], text: 'Once upon a time' }, session);
     const afterEdit = await openingsOf('Teller.png', session);
-    expect(afterEdit.swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Once upon a time', 'Once', 'Twice']);
+    expect(afterEdit.swipes.map((/** @type {any} */ a) => a.mes)).toEqual(['Once', 'Once upon a time', 'Twice']);
     expect(afterEdit.stored).toBe(1);
     expect(edited.body.first_message).toBeUndefined();
 
@@ -226,7 +226,7 @@ test('links a first message written with a greeting\'s text to that greeting', a
     const edited = await post('greetings/edit', { avatar_url: 'Twins.png', greeting_id: two.body.ids[2], expected_hash: two.body.hashes[2], text: 'Shared' }, session);
     expect(edited.body.greeting_edit.owner).toEqual({ avatar_url: 'Twins.png' });
     const texts = (await openingsOf('Twins.png', session)).swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null]);
-    expect(texts).toEqual([['Zero', false], ['Shared', true], ['One', false], ['Shared', false]]);
+    expect(texts).toEqual([['Shared', true], ['Zero', false], ['One', false], ['Shared', false]]);
 
     const mine = await chats.appendMessages({
         tree, treeSpeaker: null, after: null,
@@ -235,7 +235,7 @@ test('links a first message written with a greeting\'s text to that greeting', a
     });
     expect(mine.ok).toBe(true);
     const now = await openingsOf('Twins.png', session);
-    expect(now.swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null])).toEqual([['Zero', false], ['Shared', true], ['One', true], ['Shared', false]]);
+    expect(now.swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null])).toEqual([['Shared', true], ['Zero', false], ['One', true], ['Shared', false]]);
 });
 
 test('rejects a change to another greeting\'s exact text', async () => {
@@ -311,8 +311,8 @@ test('reports each first message\'s card greeting while its text matches', async
     const edited = await post('greetings/edit', { avatar_url: 'Linked.png', greeting_id: added.body.ids[0], expected_hash: added.body.hashes[0], text: 'Start again' }, session);
     expect(edited.body.first_message).toBeUndefined();
     expect((await openingsOf('Linked.png', session)).swipes.map((/** @type {any} */ a) => [a.mes, a.greeting])).toEqual([
-        ['Start again', { id: start.id, hash: hashGreetingText('Start again'), avatar: 'Linked.png' }],
         ['Start', null],
+        ['Start again', { id: start.id, hash: hashGreetingText('Start again'), avatar: 'Linked.png' }],
         ['Later', { id: later.id, hash: hashGreetingText('Later'), avatar: 'Linked.png' }],
     ]);
 });

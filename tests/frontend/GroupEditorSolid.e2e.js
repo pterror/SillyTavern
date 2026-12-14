@@ -177,11 +177,16 @@ test('leaves the group unchanged after cancelled cropping and deletion', async (
     await showEditor(page);
     const before = await stored(page, id);
     await page.locator('#group_avatar_button').setInputFiles(path.join(process.cwd(), '..', 'default', 'content', 'user-default.png'));
+    await expect.poll(async () => (await stored(page, id)).avatar_url).not.toBe(before.avatar_url);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    const uploaded = await stored(page, id);
+    await page.locator('#rm_group_crop_avatar').click();
     await expect(page.locator('dialog .cropper-container')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('dialog .cropper-container')).toHaveCount(0);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
-    expect((await stored(page, id)).avatar_url).toBe(before.avatar_url);
+    const after = await stored(page, id);
+    expect([after.avatar_url, after.avatar_thumbnail]).toEqual([uploaded.avatar_url, uploaded.avatar_thumbnail]);
     await page.locator('#rm_group_delete').click();
     await expect(page.locator('dialog .popup-header')).toHaveText('Delete the group?');
     await page.keyboard.press('Escape');

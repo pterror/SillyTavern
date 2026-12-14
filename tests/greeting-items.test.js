@@ -28,10 +28,12 @@ function cardJson(greetings, defaultIndex) {
  * @param {string[]} greetings
  * @param {number | null} defaultIndex
  * @param {import('../src/greeting-items.js').GreetingModel} [model]
+ * @returns {Promise<any>} the stored model, each greeting without when its text was written (src/greeting-written.test.js)
  */
 async function write(avatar, greetings, defaultIndex, model) {
     await user.store.lib.writeCard(user.directories, avatar, cardJson(greetings, defaultIndex), model ? { greetings: model } : {});
-    return user.store.lib.greetingModel(avatar);
+    const stored = await user.store.lib.greetingModel(avatar);
+    return { ...stored, greetings: stored.greetings.map(({ id, text }) => ({ id, text })) };
 }
 
 describe('card greetings in the store', () => {

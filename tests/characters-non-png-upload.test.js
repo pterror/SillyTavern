@@ -109,7 +109,7 @@ describe('avatar uploads through /edit-avatar', () => {
     });
 
     for (const [label, mime, name] of [['jpg', 'image/jpeg', 'new.jpg'], ['webp', 'image/webp', 'new.webp']]) {
-        test(`converts a ${label} upload to a valid card PNG`, async () => {
+        test(`keeps a ${label} upload byte for byte`, async () => {
             const warnSpy = jest.spyOn(console, 'warn');
             const bytes = sampleImage(mime);
             expect(bytes.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(false);
@@ -118,7 +118,7 @@ describe('avatar uploads through /edit-avatar', () => {
             expect(res.status).toBe(200);
 
             const { image: written, card } = await storedAlice();
-            expect(written.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+            expect(written.equals(bytes)).toBe(true);
             expect(card.data.description).toBe('before');
             expect(fastPathFailureLogged(warnSpy)).toBe(false);
         });

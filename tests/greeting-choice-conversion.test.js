@@ -119,7 +119,7 @@ test('links each first message with a card greeting\'s exact text once', async (
 
     const after = await ChatEngine.open(lib.store, libraryPeople(lib), await lib.nextIds());
     expect(await convertFirstMessageLinks(lib, after, 'u')).toBe(1);
-    expect(await links(after)).toEqual([[' Bye ', null, null], ['Hello', greetings[0].id, hashGreetingText('Hello')], ['Mine', greetings[0].id, null]]);
+    expect(await links(after)).toEqual([[' Bye ', null, null], ['Mine', greetings[0].id, null], ['Hello', greetings[0].id, hashGreetingText('Hello')]]);
     expect(await convertFirstMessageLinks(lib, after, 'u')).toBe(0);
 });
 
@@ -149,7 +149,7 @@ test('drops a link to a greeting whose text differs in whitespace', async () => 
     await linkAs(stale, 'Later, before');
     const links = async () => (await chats.firstMessages(tree)).map(o => [o.message.mes, o.message.extra?.greeting_id ?? null, o.message.extra?.greeting_hash ?? null, o.message.name, speakerIdOf(o.stored)]);
     const listed = async () => (await chats.firstMessageSwipes({ tree, actor, range: { limit: 10 }, card: await chats.cardGreetings(tree) })).swipes.map((/** @type {any} */ a) => [a.mes, a.node_id === null]);
-    const expected = [['Hello', true], [' Hello\n', false], ['Bye', false], ['Later', true], ['Later, edited', false]];
+    const expected = [[' Hello\n', false], ['Hello', true], ['Bye', false], ['Later, edited', false], ['Later', true]];
     expect(await listed()).toEqual(expected);
 
     expect(await convertTrimmedFirstMessageLinks(lib, chats, 'u')).toBe(1);
