@@ -39,10 +39,12 @@ pub const PIN: u64 = 42;
 pub const WINDOW: u64 = 43;
 // The areas' state for a tab, keyed by its session (src/tab-states.js).
 pub const TAB_STATE: u64 = 44;
-pub const LAST_TYPE: u64 = TAB_STATE;
+// A preset: settings read where a setting selects it (src/settings-model/presets.js).
+pub const PRESET: u64 = 45;
+pub const LAST_TYPE: u64 = PRESET;
 
 pub fn has_history(kind: u64) -> bool {
-    kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind)
+    kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind) || kind == PRESET
 }
 
 pub const NAME: u64 = 1;
