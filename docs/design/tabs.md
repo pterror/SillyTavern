@@ -14,6 +14,13 @@ once, each generating on its own.
   acts on a chat is bound to the chat tab it was opened from, shown in its title ("Backgrounds · Seraphina"), so what it
   edits doesn't change when the user switches tabs. Pages opened from Home are unbound. One instance per page and
   binding; opening it again focuses it.
+- A page tab has a session of its own, which its area keys the page's own state by (`ViewContext.session`). A bound
+  page acts for its chat tab's session (`ViewContext.actsFor`, `chat`): the place in the chat, the tab-level settings
+  and chat edits are that tab's. The server knows the binding from the window's tabs (`sessionsOf`, given to the
+  stream's `attach`); a view following a chat follows it in the tabs acting for that chat tab too.
+- An area declares its page (`PAGE`, `PageSpec`) and whether it acts on a chat; a page that doesn't is never bound. A
+  page opened from a bound page is bound to the same chat tab. Opening sends `tabs.openPage` from the active tab, then
+  the area's own action (what to show) in the page's session.
 - Home is a permanent first tab with no close button: recent lines across all trees with pin, rename and delete, and
   "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
   fallback.
@@ -30,13 +37,13 @@ once, each generating on its own.
   something is picked; closing it just closes it.
 - A tree already shown in a tab focuses that tab. Two tabs may show one tree ("open in new tab" forks the session,
   `forkSession`); each has its own place.
-- A new tab copies the opener's tab-level settings statements (`copyTabStatements`).
+- A new tab copies the opener's tab-level settings statements (`copyTabStatements`), and opens right of it.
 
 ### Closing and deleting
 
 - Closing a tab activates its right neighbor, else its left, ending at Home.
 - Closing a chat tab deletes its session unless the session is named; its places stay in Recent history. Closing a
-  chat tab closes the pages bound to it.
+  chat tab closes the pages bound to it, and deletes their sessions.
 - Closing a tab doesn't stop its generation: the reply belongs to the tree and is stored at its anchor.
 - Deleting a character's or group's tree closes every chat tab on it, in every window. A delete inside a tree moves
   sessions up to the parent (`SubtreeDelete`), so the tab stays.
@@ -46,7 +53,8 @@ once, each generating on its own.
 - The window's tab list, active tab and preview tab are server state, one library entity per window keyed by its home
   session, written by every tab action. Reload restores them.
 - A new window starts with Home and a fork of the last-used window's active chat tab. A duplicated browser tab forks
-  every session in the list, so two windows never share a session.
+  every session in the list, so two windows never share a session; its page tabs get new sessions with their tab-level
+  statements, and keep their bindings.
 - Windows not connected for 30 days are deleted with their unnamed sessions.
 
 ## Thin client
