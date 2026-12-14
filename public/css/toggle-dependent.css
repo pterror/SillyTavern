@@ -157,8 +157,7 @@ body.charListGrid #rm_print_characters_block {
 
 body.charListGrid #rm_print_characters_block .bogus_folder_select,
 body.charListGrid #rm_print_characters_block .character_select,
-body.charListGrid #rm_print_characters_block .group_select,
-#user_avatar_block.gridView .avatar-container {
+body.charListGrid #rm_print_characters_block .group_select {
     width: 30%;
     align-items: flex-start;
     height: min-content;
@@ -176,11 +175,7 @@ body.charListGrid #rm_print_characters_block .bogus_folder_select .ch_name,
 body.charListGrid #rm_print_characters_block .bogus_folder_select .bogus_folder_counter,
 body.charListGrid #rm_print_characters_block .character_select .ch_name,
 body.charListGrid #rm_print_characters_block .group_select .ch_name,
-body.charListGrid #rm_print_characters_block .group_select .group_select_counter,
-#user_avatar_block.gridView .avatar-container .ch_name,
-#user_avatar_block.gridView .avatar-container .bogus_folder_counter,
-#user_avatar_block.gridView .avatar-container .group_select_counter,
-#user_avatar_block.gridView .avatar-container .ch_additional_info {
+body.charListGrid #rm_print_characters_block .group_select .group_select_counter {
     width: 100%;
     max-width: 100px;
     text-align: center;
@@ -189,17 +184,14 @@ body.charListGrid #rm_print_characters_block .group_select .group_select_counter
 
 body.charListGrid #rm_print_characters_block .bogus_folder_select .character_name_block,
 body.charListGrid #rm_print_characters_block .character_select .character_name_block,
-body.charListGrid #rm_print_characters_block .group_select .group_name_block,
-#user_avatar_block.gridView .avatar-container .character_name_block {
+body.charListGrid #rm_print_characters_block .group_select .group_name_block {
     width: 100%;
     flex-direction: column;
 }
 
 body.charListGrid #rm_print_characters_block .bogus_folder_select .character_select_container,
 body.charListGrid #rm_print_characters_block .character_select .character_select_container,
-body.charListGrid #rm_print_characters_block .group_select .group_select_container,
-#user_avatar_block.gridView .avatar-container .character_select_container,
-#user_avatar_block.gridView .avatar-container .group_select_container {
+body.charListGrid #rm_print_characters_block .group_select .group_select_container {
     width: 100%;
     justify-content: center;
     max-width: 100px;
@@ -224,7 +216,6 @@ body.charListGrid #rm_print_characters_block .group_select_block_list,
 body.charListGrid #rm_print_characters_block .ch_avatar_url,
 body.charListGrid #rm_print_characters_block .character_version,
 body.charListGrid #rm_print_characters_block .character_name_block_sub_line,
-#user_avatar_block.gridView .avatar-container .ch_description,
 body.charListGrid #rm_print_characters_block .bogus_folder_select_back .bogus_folder_back_placeholder {
     display: none;
 }
@@ -471,18 +462,6 @@ body.big-avatars .avatar {
     /* align-self: unset; */
     overflow: visible;
     border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor));
-}
-
-body.big-avatars #user_avatar_block .avatar,
-body.big-avatars #user_avatar_block .avatar_upload {
-    width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
-    height: calc(var(--avatar-base-height) * var(--big-avatar-height-factor));
-    border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor));
-}
-
-body.big-avatars #user_avatar_block .avatar img {
-    width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
-    height: calc(var(--avatar-base-height) * var(--big-avatar-height-factor));
 }
 
 body.big-avatars .avatar img {

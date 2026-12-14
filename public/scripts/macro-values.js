@@ -372,6 +372,26 @@ export function replaceMacroValues(scopeValues) {
 }
 
 /**
+ * Says the persona in use changed: the values of the scopes that name no persona, which are filled in with the chat's
+ * now, are dropped, to be asked for again where they are drawn. A question asked before is answered into nothing.
+ */
+export function personaInUseChanged() {
+    let any = false;
+    for (const entry of cachedScopes.values()) {
+        if (named(entry.scope.persona)) continue;
+        const hasRequests = entry.pendingFetches.size > 0;
+        entry.pendingFetches = new Map();
+        entry.epoch = {};
+        if (!hasRequests && entry.values.size === 0 && Object.keys(entry.about).length === 0) continue;
+        entry.values = new Map();
+        entry.about = {};
+        entry.version += 1;
+        any = true;
+    }
+    if (any) changed();
+}
+
+/**
  * A scope's macros' values, as every text drawn in it reads them. One asked for that isn't known is asked of the server
  * with the others asked for in the same moment.
  */

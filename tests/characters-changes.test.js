@@ -290,19 +290,12 @@ describe('records that display a changed record', () => {
         expect(await since(seq)).toEqual([{ id: 'face.png', op: 'upsert', type: 'persona' }]);
 
         seq = await end();
-        expect((await postJson('/api/avatars/crop', { avatar: 'face.png', crop: { x: 0, y: 0, width: 20, height: 30 } })).status).toBe(200);
+        const { setImageCrop } = await import('../src/image-entities.js');
+        expect(await setImageCrop(user.store.lib, TYPE.personaImage, 'face.png', { x: 0, y: 0, width: 20, height: 30 })).toBe(true);
         expect(await since(seq)).toEqual([{ id: 'face.png', op: 'upsert', type: 'persona' }]);
 
         seq = await end();
         await user.store.lib.deleteEntity(TYPE.persona, 'face.png');
         expect(await since(seq)).toEqual([{ id: 'face.png', op: 'delete', type: 'persona' }]);
-    });
-
-    test('gives personas\' records with the hashes of the settings that hold them', async () => {
-        fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ power_user: { persona_data: { 'face.png': { name: 'Face', description: 'Kept' } } } }));
-        const body = await (await postJson('/api/avatars/personas', { avatars: ['face.png', 'gone.png'] })).json();
-        expect(body.records['face.png']).toMatchObject({ name: 'Face', description: 'Kept' });
-        expect(body.records['gone.png']).toBeNull();
-        expect(typeof body.settingsHashes['power_user.persona_data']).toBe('number');
     });
 });

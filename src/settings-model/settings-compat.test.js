@@ -81,7 +81,7 @@ test('round-trips the shipped settings except dead or derived keys', () => {
     assert.equal(model.user.bundles['preset.openai'], 'openai:Default');
     assert.equal(model.user.bundles.theme, 'Dark Lite');
     for (const path of DEAD_PATHS) assert.equal(at(back, path), undefined, path);
-    assert.equal(back.power_user.default_persona, null);
+    assert.equal(back.power_user.default_persona, undefined);
     assert.equal(back.user_avatar, SHIPPED.user_avatar);
 });
 

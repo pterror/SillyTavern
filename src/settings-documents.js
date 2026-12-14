@@ -26,6 +26,8 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry where `route` sends it, or none when one has no place to go; answers why, or null
  * @property {(holder: string, change: { bundles?: Record<string, string | null>, set?: Record<string, unknown>, delete?: string[] }) => Promise<void>} writeLevel
+ * @property {(change: { set?: { avatar: string, record: Record<string, unknown> }[], delete?: string[] }, actor: import('./world-info-engine.js').Actor | null) => Promise<void>} writePersonas
+ *   sets each persona's record given, by its avatar, and deletes the personas named
  * @property {<T extends { choosers: BookChooser[] }>(change: () => Promise<T>) => Promise<T & { settings: Record<string, unknown> }>} booksChanged
  */
 

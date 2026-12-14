@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { createPersona, inPersonasPage, personaRows, testSetup } from './frontent-test-utils.js';
 
 const IMAGE = path.join(process.cwd(), '..', 'default', 'content', 'user-default.png');
 const MEMBER = 'default_Seraphina.png';
@@ -121,25 +121,19 @@ test.describe('changes reach every tab', () => {
     });
 
     test('a persona\'s edited record', async ({ page }) => {
+        const avatar = await createPersona(page, 'Recorded');
         const other = await anotherTab(page);
-        const avatar = await page.evaluate(async () => {
-            const { personaStore } = await import('/scripts/power-user.js');
-            const [first] = Object.keys(personaStore.getAll());
-            return first;
+        await inPersonasPage(page, async (personas) => {
+            await personas.locator(`.persona-row[data-avatar="${avatar}"]`).click();
+            await expect(personas.locator(`.persona-row[data-avatar="${avatar}"]`)).toHaveClass(/persona-in-use/);
+            const box = personas.locator('.persona-description-box');
+            await box.locator('.fa-pencil').click();
+            await page.keyboard.insertText('Written in the first tab');
+            await box.locator('.fa-check').click();
+            await expect(personas.locator(`.persona-row[data-avatar="${avatar}"] .persona-description`)).toHaveText('Written in the first tab');
         });
-        expect(avatar).toBeTruthy();
 
-        await page.evaluate(async (avatar) => {
-            const { personaStore } = await import('/scripts/power-user.js');
-            const { saveSettings } = await import('/script.js');
-            personaStore.update(avatar, { description: 'Written in the first tab' });
-            await saveSettings('power_user.persona_data');
-        }, avatar);
-
-        await expect.poll(() => other.evaluate(async (avatar) => {
-            const { personaStore } = await import('/scripts/power-user.js');
-            return personaStore.get(avatar)?.description;
-        }, avatar), { timeout: 10000 }).toBe('Written in the first tab');
+        await expect.poll(async () => (await personaRows(other, [avatar]))[0]?.description, { timeout: 10000 }).toBe('Written in the first tab');
         await other.close();
     });
 });

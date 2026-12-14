@@ -53,6 +53,7 @@
         "@st/backgrounds": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
+        "@st/personas": "workspace:*",
         "@st/presets": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",
@@ -225,6 +226,20 @@
       "name": "@st/name-styles",
       "dependencies": {
         "@adobe/css-tools": "^4.4.4",
+        "@solidjs/web": "2.0.0",
+        "@st/page": "workspace:*",
+        "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
+        "solid-js": "2.0.0",
+        "valibot": "1.5.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
+    "packages/areas/personas": {
+      "name": "@st/personas",
+      "dependencies": {
         "@solidjs/web": "2.0.0",
         "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
@@ -432,6 +447,7 @@
         "@st/name-styles": "workspace:*",
         "@st/occlusion": "workspace:*",
         "@st/page": "workspace:*",
+        "@st/personas": "workspace:*",
         "@st/presets": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",
@@ -969,6 +985,8 @@
     "@st/occlusion": ["@st/occlusion@workspace:packages/occlusion"],
 
     "@st/page": ["@st/page@workspace:packages/page"],
+
+    "@st/personas": ["@st/personas@workspace:packages/areas/personas"],
 
     "@st/presets": ["@st/presets@workspace:packages/areas/presets"],
 

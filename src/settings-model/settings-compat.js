@@ -48,6 +48,8 @@ export const DEAD_PATHS = Object.freeze([
     'power_user.reasoning.preset', 'power_user.sysprompt.preset', 'textgenerationwebui_settings.stopping_strings',
     'oai_settings.personality_format', 'oai_settings.scenario_format',
     'power_user.movingUI', 'power_user.movingUIState', 'power_user.movingUIPreset', 'power_user.bogus_folders',
+    'power_user.persona_show_notifications', 'power_user.persona_sort_order', 'power_user.persona_allow_multi_connections',
+    'power_user.persona_auto_lock',
 ]);
 
 export const DERIVED_PATHS = Object.freeze([
@@ -59,7 +61,7 @@ export const DERIVED_PATHS = Object.freeze([
 
 const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
 
-const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group']);
+const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'user_avatar']);
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
@@ -364,12 +366,14 @@ export function importUpstream(upstream, { bundles, newKey }) {
         username: settings.username,
     });
     entities.push(...personas.personas);
-    statements.persona = personas.userPersona;
-    statements.currentPersona = personas.currentPersona;
-    statements.personasConnected = personas.connected;
+    for (const { owner, persona } of personas.connected) {
+        const level = ((statements.levels ??= {})[`${owner.type}:${owner.id}`] ??= {});
+        (level.overrides ??= {}).user_avatar = persona;
+    }
     if (personas.username !== undefined) statements.username = personas.username;
     warnings.push(...personas.warnings);
     for (const path of ['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data', 'power_user.default_persona', 'user_avatar', 'username']) drop(settings, path);
+    if (personas.inUse !== undefined) settings.user_avatar = personas.inUse;
 
     if (Array.isArray(ext.regex)) {
         const scripts = regexScriptsFromUpstream(ext.regex, { newKey });
@@ -560,12 +564,15 @@ export function assemble(model, { bundles, extrasApiKey, places: closer = [] }) 
             selectedProfile: statements.profile ?? null,
         };
     }
-    const persona = personasToUpstream(byType(TYPE.persona), { userPersona: statements.persona, currentPersona: statements.currentPersona, connected: statements.personasConnected, username: statements.username });
+    const connected = Object.entries(statements.levels ?? {}).flatMap(([owner, level]) => {
+        const persona = level.overrides?.user_avatar;
+        const colon = owner.indexOf(':');
+        return typeof persona === 'string' ? [{ owner: { type: /** @type {'character' | 'group'} */ (owner.slice(0, colon)), id: owner.slice(colon + 1) }, persona }] : [];
+    });
+    const persona = personasToUpstream(byType(TYPE.persona), { inUse: settings.user_avatar, connected, username: statements.username });
     put(settings, 'power_user.persona_data', persona.persona_data);
     put(settings, 'power_user.personas', persona.personas);
     put(settings, 'power_user.persona_descriptions', persona.persona_descriptions);
-    if (statements.persona !== undefined) put(settings, 'power_user.default_persona', persona.default_persona);
-    if (persona.user_avatar !== undefined) settings.user_avatar = persona.user_avatar;
     if (persona.username !== undefined) settings.username = persona.username;
     if (statements.regexScripts) settings.extension_settings.regex = regexScriptsToUpstream(statements.regexScripts.map(key => entities.find(e => e.key === key)));
     if (statements.regexPresets) settings.extension_settings.regex_presets = regexPresetsToUpstream(statements.regexPresets.map(key => entities.find(e => e.key === key)), statements.regexPreset);
@@ -586,7 +593,7 @@ const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'text
 
 const CATALOG_PATHS = Object.freeze([
     'proxies', 'selected_proxy', 'power_user.servers', 'power_user.model_templates_mappings', 'power_user.personas',
-    'power_user.persona_descriptions', 'power_user.persona_data', 'power_user.default_persona', 'user_avatar', 'username',
+    'power_user.persona_descriptions', 'power_user.persona_data', 'username',
     'oai_settings.bias_presets', 'extension_settings.connectionManager', 'extension_settings.regex',
     'extension_settings.regex_presets', 'extension_settings.attachments',
     'extension_settings.character_attachments', 'extension_settings.disabled_attachments',
@@ -645,8 +652,9 @@ function canonicalSame(a, b) {
     return a === b || canonicalStringify(a) === canonicalStringify(b);
 }
 
+// Upstream settings read but not written back, with why.
 /** @type {Readonly<Record<string, string>>} */
-export const DOCUMENTED_LOSSES = Object.freeze({});
+export const DOCUMENTED_LOSSES = Object.freeze({ 'power_user.default_persona': 'read as the user\'s statement of user_avatar' });
 
 /**
  * @param {Record<string, any>} settings

@@ -10,31 +10,25 @@ export type OldPage = {
     failed(message: string): void;
 };
 
-export type Buttons = { all: HTMLElement; character: HTMLElement };
+export type Buttons = { character: HTMLElement };
 
-// The old page's buttons show the user's stats and those of the character its panel shows. `show`: shows them in the
-// page's tab; why it couldn't, or null. Answers how to stop listening.
+// The old page's button shows the stats of the character its panel shows. `show`: shows them in the page's tab; why
+// it couldn't, or null. Answers how to stop listening.
 export function listenToButtons(
     buttons: Buttons,
     old: OldPage,
     show: (of: StatsOf) => Promise<string | null>,
     t: (text: string) => string,
 ): () => void {
-    const shown = (of: StatsOf) =>
-        void show(of).then((rejected) => {
-            if (rejected !== null) old.failed(t('Couldn’t load stats. Reload the page.'));
-        });
-    const showAll = () => {
-        shown({ of: 'all' });
-    };
     const showCharacter = () => {
         const avatar = old.currentCharacter();
-        if (avatar !== null) shown({ of: 'character', avatar });
+        if (avatar === null) return;
+        void show({ of: 'character', avatar }).then((rejected) => {
+            if (rejected !== null) old.failed(t('Couldn’t load stats. Reload the page.'));
+        });
     };
-    buttons.all.addEventListener('click', showAll);
     buttons.character.addEventListener('click', showCharacter);
     return () => {
-        buttons.all.removeEventListener('click', showAll);
         buttons.character.removeEventListener('click', showCharacter);
     };
 }

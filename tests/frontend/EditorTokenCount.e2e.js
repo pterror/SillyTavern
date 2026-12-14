@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { cardFieldEditor, chatBox, openInfoTab, testSetup } from './frontent-test-utils.js';
+import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -238,9 +238,12 @@ test.describe('an editor keeps its layout', () => {
 
     test('while the count of a prompt text box changes', async ({ page }) => {
         await page.locator('#persona-management-button > .drawer-toggle').click();
-        const box = page.locator('#persona_description + .text_box');
+        const personas = personasPage(page);
+        await personas.locator('.persona-row').first().click();
+        await expect(personas.locator('.persona-row').first()).toHaveClass(/persona-in-use/);
+        const box = personas.locator('.persona-description-box');
         await box.locator('.fa-pencil').click();
         await box.locator('.cm-content').focus();
-        await expectCountChangeMovesNothing(page, page.locator('#PersonaManagement'), '/api/settings/save-partial', box.locator('.text_box_count'));
+        await expectCountChangeMovesNothing(page, personas, '/api/tokenizers/count', box.locator('.text_box_count'));
     });
 });

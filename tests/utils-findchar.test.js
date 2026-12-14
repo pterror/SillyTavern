@@ -48,7 +48,6 @@ mock.module('../public/scripts/RossAscends-mods.js', () => ({
 mock.module('../public/scripts/power-user.js', () => ({
     collapseNewlines: jest.fn(x => x),
     power_user: {},
-    personaStore: { get: jest.fn(), has: jest.fn(), onChange: jest.fn(() => () => {}) },
 }));
 
 mock.module('../public/scripts/constants.js', () => ({

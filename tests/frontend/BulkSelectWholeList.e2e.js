@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, personaRows } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -35,6 +35,26 @@ async function createCharacters(page, prefix, n) {
         }
         return avatars;
     }, { prefix, n });
+}
+
+/**
+ * Makes personas of the characters, described as 'old', and waits for the page to know them.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} avatars
+ * @param {string[]} names the characters'
+ */
+async function personasOf(page, avatars, names) {
+    await page.evaluate(async (avatars) => {
+        const { newUi } = await import('./scripts/new-ui-page.js');
+        for (const avatar of avatars) {
+            const made = await newUi().personas.fromCharacter(avatar, 'old');
+            if (!made.ok) throw new Error(made.error);
+        }
+    }, avatars);
+    await expect.poll(() => page.evaluate(async (names) => {
+        const { isPersona } = await import('./scripts/personas.js');
+        return names.every(name => isPersona(`${name} (Persona).png`));
+    }, names)).toBe(true);
 }
 
 /**
@@ -171,12 +191,7 @@ test.describe('bulk edit', () => {
         const prefix = 'BulkPersona';
         const avatars = await createCharacters(page, prefix, 5);
         await showInBulkMode(page, avatars);
-        await page.evaluate(async (prefix) => {
-            const { personaStore } = await import('./scripts/power-user.js');
-            for (const i of ['01', '03']) {
-                personaStore.create(`${prefix} ${i} (Persona).png`, { name: `${prefix} ${i}`, description: 'old', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [] });
-            }
-        }, prefix);
+        await personasOf(page, [avatars[1], avatars[3]], [`${prefix} 01`, `${prefix} 03`]);
 
         await page.locator('#bulkSelectAllButton').click();
         const converting = page.evaluate(async () => {
@@ -189,11 +204,8 @@ test.describe('bulk edit', () => {
         await ask.getByText('Overwrite all', { exact: true }).click();
         await converting;
 
-        const stored = await page.evaluate(async (prefix) => {
-            const { personaStore } = await import('./scripts/power-user.js');
-            return ['00', '01', '02', '03', '04'].map(i => personaStore.has(`${prefix} ${i} (Persona).png`) && personaStore.get(`${prefix} ${i} (Persona).png`).description !== 'old');
-        }, prefix);
-        expect(stored).toEqual([true, true, true, true, true]);
+        const personas = ['00', '01', '02', '03', '04'].map(i => `${prefix} ${i} (Persona).png`);
+        expect((await personaRows(page, personas)).map(row => row?.description ?? null)).toEqual(['', '', '', '', '']);
         await expect(page.locator('dialog[open]', { hasText: 'already exists as a persona' })).toHaveCount(0);
     });
 
@@ -201,10 +213,7 @@ test.describe('bulk edit', () => {
         const prefix = 'BulkSkip';
         const avatars = await createCharacters(page, prefix, 3);
         await showInBulkMode(page, avatars);
-        await page.evaluate(async (prefix) => {
-            const { personaStore } = await import('./scripts/power-user.js');
-            personaStore.create(`${prefix} 01 (Persona).png`, { name: `${prefix} 01`, description: 'old', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [] });
-        }, prefix);
+        await personasOf(page, [avatars[1]], [`${prefix} 01`]);
 
         await page.locator('#bulkSelectAllButton').click();
         const converting = page.evaluate(async () => {
@@ -216,12 +225,7 @@ test.describe('bulk edit', () => {
         await ask.getByText('Skip', { exact: true }).click();
         await converting;
 
-        const descriptions = await page.evaluate(async (prefix) => {
-            const { personaStore } = await import('./scripts/power-user.js');
-            return ['00', '01', '02'].map(i => personaStore.get(`${prefix} ${i} (Persona).png`)?.description ?? null);
-        }, prefix);
-        expect(descriptions[1]).toBe('old');
-        expect(descriptions[0]).not.toBeNull();
-        expect(descriptions[2]).not.toBeNull();
+        const personas = ['00', '01', '02'].map(i => `${prefix} ${i} (Persona).png`);
+        expect((await personaRows(page, personas)).map(row => row?.description ?? null)).toEqual(['', 'old', '']);
     });
 });

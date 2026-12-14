@@ -49,7 +49,7 @@ mock.module('../public/scripts/filters.js', () => {
         UNDEFINED: { key: 'UNDEFINED', class: 'undefined' },
     };
     return {
-        FILTER_TYPES: { SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group', PERSONA_SEARCH: 'persona_search' },
+        FILTER_TYPES: { SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group' },
         FILTER_STATES,
         DEFAULT_FILTER_STATE: 'UNDEFINED',
         isFilterState: (a, b) => (a?.key ?? a) === (b?.key ?? b),

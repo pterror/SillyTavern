@@ -1,4 +1,4 @@
-import { create_save, getCurrentChatDetails, menu_type, saveCharacterField, settingsValueStored } from '../script.js';
+import { create_save, getCurrentChatDetails, menu_type, saveCharacterField } from '../script.js';
 import { chat_metadata } from './chat-state.js';
 import { charactersStore } from './character-store.js';
 import { character_world_link, resolveCharacterWorldLink } from './character-world-link.js';
@@ -6,8 +6,6 @@ import { eventSource, event_types } from './events.js';
 import { t } from './i18n.js';
 import { saveMetadata } from './metadata-store.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
-import { setPersonaDescription } from './personas.js';
-import { personaStore, power_user } from './power-user.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getRequestHeaders } from './request-headers.js';
 import { renderTemplateAsync } from './templates.js';
@@ -269,15 +267,6 @@ function followWorld(from, to) {
     }
     if ($('#character_world').val() === from) $('#character_world').val(to);
     charLore = charLore.map(e => ({ ...e, extraBooks: renamed(e.extraBooks) })).filter(e => e.extraBooks.length);
-    let personas = false;
-    for (const [avatar, persona] of Object.entries(personaStore.getAll())) {
-        if (persona?.lorebook !== from) continue;
-        personaStore.update(avatar, { lorebook: to });
-        personas = true;
-    }
-    if (!personas) return;
-    settingsValueStored('power_user.persona_data', power_user.persona_data);
-    setPersonaDescription();
 }
 
 /** @type {Map<string, string> | null} */

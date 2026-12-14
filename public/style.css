@@ -15,6 +15,7 @@
 @import url(css/secrets.css);
 @import url(css/devices.css);
 @import url(css/backgrounds.css);
+@import url(css/personas.css);
 @import url(css/settings-panel.css);
 @import url(css/radio-tabs.css);
 @import url(css/swipes.css);
@@ -3251,36 +3252,6 @@ select option[disabled]:not(:checked) {
     margin: 0 2px;
 }
 
-#persona_search_bar {
-    min-width: 80px;
-}
-
-#persona_sort_order {
-    max-width: 4em;
-}
-
-#persona-management-block .paginationjs-nav {
-    width: max-content;
-}
-
-#persona-management-block .avatar_container_states .menu_button {
-    padding: 3px 5px;
-    pointer-events: initial;
-}
-
-#persona_controls .persona_name {
-    text-overflow: ellipsis;
-    overflow: hidden;
-    text-align: left;
-    white-space: nowrap;
-    font-size: calc(var(--mainFontSize) * 1.25);
-    opacity: 0.5;
-}
-
-#persona_connections_buttons {
-    margin-bottom: 5px;
-}
-
 input[type=search]::-webkit-search-cancel-button {
     -webkit-appearance: none;
     height: 1em;
@@ -4147,79 +4118,6 @@ input[type='checkbox'].del_checkbox {
     margin-right: 12px;
 }
 
-
-#user_avatar_block {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-around;
-    padding: 1px;
-}
-
-.avatar-container .avatar {
-    cursor: pointer;
-    border-radius: var(--avatar-base-border-radius-round);
-    align-self: center;
-    outline: var(--avatar-base-border-radius) solid transparent;
-    flex: unset;
-}
-
-.avatar-container.selected {
-    border: var(--avatar-base-border-radius) solid rgba(255, 255, 255, 0.7);
-}
-
-.avatar-container.default_persona .avatar {
-    outline: var(--avatar-base-border-radius) solid var(--golden);
-}
-
-.avatar-container .avatar_state .fa-lock {
-    color: var(--active);
-}
-
-.avatar-container:not(.locked_to_chat) .locked_to_chat_label {
-    display: none;
-}
-
-.avatar-container:not(.locked_to_character) .locked_to_character_label {
-    display: none;
-}
-
-#lock_persona_default.locked i.icon {
-    color: var(--golden);
-}
-
-#lock_user_name.locked .icon,
-.avatar-container.locked_to_chat .locked_to_chat_label .icon {
-    color: var(--SmartThemeQuoteColor);
-}
-
-#lock_persona_to_char.locked .icon,
-.avatar-container.locked_to_character .locked_to_character_label .icon {
-    color: var(--active);
-}
-
-#lock_user_name.locked {
-    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 50%, var(--SmartThemeBorderColor));
-}
-
-#lock_persona_to_char.locked {
-    border-color: color-mix(in srgb, var(--active) 50%, var(--SmartThemeBorderColor));
-}
-
-#user_avatar_block .avatar_upload {
-    cursor: pointer;
-    width: 60px;
-    height: 60px;
-    background: var(--grey30);
-    border-radius: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 3rem;
-}
-
-#form_upload_avatar {
-    display: none !important;
-}
 
 .range-block {
     height: min-content;
@@ -6409,12 +6307,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 #SystemPromptColumn details,
 #InstructSequencesColumn details:not(:last-of-type) {
     margin-bottom: 5px;
-}
-
-#user_avatar_block {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
 }
 
 /* Main structure for the model cards */

@@ -10,7 +10,6 @@ const interactableSelectors = [
     '.inline-drawer-icon',
     '.paginationjs-pages li a',
     '.group_select, .character_select, .bogus_folder_select',
-    '.avatar-container',
     '.tag .tag_remove',
     '.bg_example',
     '.bg_example .jg-button, .bg_example .mobile-only-menu-toggle',

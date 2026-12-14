@@ -1,4 +1,4 @@
-import { fuzzySearchCharacters, fuzzySearchGroups, fuzzySearchPersonas, fuzzySearchTags, power_user } from './power-user.js';
+import { fuzzySearchCharacters, fuzzySearchGroups, fuzzySearchTags, power_user } from './power-user.js';
 import { isTagAssignedToKey } from './tags.js';
 import { includesIgnoreCaseAndAccents } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
@@ -11,14 +11,13 @@ import { normalizeFav } from './hash-utils.js';
 
 /**
  * The filter types
- * @type {{ SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group', PERSONA_SEARCH: 'persona_search'}}
+ * @type {{ SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group' }}
  */
 export const FILTER_TYPES = {
     SEARCH: 'search',
     TAG: 'tag',
     FAV: 'fav',
     GROUP: 'group',
-    PERSONA_SEARCH: 'persona_search',
 };
 
 /**
@@ -56,11 +55,10 @@ export function isFilterState(a, b) {
 
 /**
  * The fuzzy search categories
- * @type {{ characters: string, personas: string, tags: string, groups: string }}
+ * @type {{ characters: string, tags: string, groups: string }}
  */
 export const fuzzySearchCategories = Object.freeze({
     characters: 'characters',
-    personas: 'personas',
     tags: 'tags',
     groups: 'groups',
 });
@@ -97,7 +95,6 @@ export class FilterHelper {
         this.scoreCache = new Map();
         this.fuzzySearchCaches = {
             [fuzzySearchCategories.characters]: { resultMap: new Map() },
-            [fuzzySearchCategories.personas]: { resultMap: new Map() },
             [fuzzySearchCategories.tags]: { resultMap: new Map() },
             [fuzzySearchCategories.groups]: { resultMap: new Map() },
         };
@@ -142,7 +139,6 @@ export class FilterHelper {
         [FILTER_TYPES.FAV]: this.favFilter.bind(this),
         [FILTER_TYPES.GROUP]: this.groupFilter.bind(this),
         [FILTER_TYPES.TAG]: this.tagFilter.bind(this),
-        [FILTER_TYPES.PERSONA_SEARCH]: this.personaSearchFilter.bind(this),
     };
 
     /**
@@ -154,27 +150,7 @@ export class FilterHelper {
         [FILTER_TYPES.FAV]: false,
         [FILTER_TYPES.GROUP]: false,
         [FILTER_TYPES.TAG]: { excluded: [], selected: [] },
-        [FILTER_TYPES.PERSONA_SEARCH]: '',
     };
-
-    /**
-     * Applies a search filter to Persona data.
-     * @param {string[]} data The data to filter.
-     * @returns {string[]} The filtered data.
-     */
-    personaSearchFilter(data) {
-        const term = this.filterData[FILTER_TYPES.PERSONA_SEARCH];
-
-        if (!term) {
-            return data;
-        }
-
-        const fuzzySearchResults = fuzzySearchPersonas(data, term, this.fuzzySearchCaches);
-        this.cacheScores(FILTER_TYPES.PERSONA_SEARCH, new Map(fuzzySearchResults.map(i => [i.item.key, i.score])));
-
-        const filteredData = data.filter(name => fuzzySearchResults.find(x => x.item.key === name));
-        return filteredData;
-    }
 
     /**
      * Checks if the given entity is tagged with the given tag ID.

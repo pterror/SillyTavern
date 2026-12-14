@@ -282,8 +282,6 @@ mock.module('../public/scripts/utils.js', () => ({
     resetScrollHeight: jest.fn(),
     initScrollHeight: jest.fn(),
     localizePagination: jest.fn(),
-    renderPaginationDropdown: jest.fn(),
-    paginationDropdownChangeHandler: jest.fn(),
     waitUntilCondition: jest.fn(),
     uuidv4: jest.fn(),
 }));

@@ -121,6 +121,9 @@ import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
+import { Personas, personasCompat } from '@st/personas/page';
+import type { OldPage as PersonasOldPage } from '@st/personas/page';
+import { PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
@@ -188,6 +191,7 @@ export type StartOptions = {
         chatTabChanged(session: string | null): void;
     };
     worldbuilding: WorldbuildingOldPage;
+    personas: PersonasOldPage;
     containers: {
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
@@ -489,6 +493,25 @@ export function start(options: StartOptions) {
     document.body.append(chatCardHost);
     mount(chatCardHost, () => <worldbuilding.ChatCard />);
 
+    pages[PERSONAS_PAGE.id] = {
+        label: options.t('Personas'),
+        icon: 'fa-face-smile',
+        body: () => (
+            <Personas
+                old={options.personas}
+                levels={<LevelSlider />}
+                worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
+                openWorld={(world) => void worldbuilding.openWorld(world)}
+                openUsageStats={async (open) => {
+                    const opened = await open(USAGE_STATS_PAGE.id);
+                    if ('error' in opened) return opened.error;
+                    const shown = await opened.client.send('usageStats.open', { of: 'all' });
+                    return shown.ok ? null : shown.error;
+                }}
+            />
+        ),
+    };
+
     pages[NAME_STYLES_PAGE.id] = {
         label: options.t('Look'),
         icon: 'fa-wand-magic-sparkles',
@@ -605,6 +628,7 @@ export function start(options: StartOptions) {
             attachActions: focusActions.attach,
         },
         backgrounds: backgroundsCompat(client),
+        personas: personasCompat(client),
         presets,
         characterBrowser: {
             ...characterBrowser,

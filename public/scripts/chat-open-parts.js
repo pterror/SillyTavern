@@ -5,8 +5,8 @@
 /** @type {Map<string, (owner: ChatOwner) => unknown>} */
 const askers = new Map();
 
-/** The parts the latest chat open answered; `open` counts the opens. */
-let opened = { open: 0, parts: new Map() };
+/** The parts the latest chat open answered. */
+let opened = new Map();
 
 /**
  * @param {string} name A part src/chat-open-parts.js answers
@@ -34,15 +34,7 @@ export function chatOpenAsks(owner) {
  * @param {unknown} parts
  */
 export function takeChatOpenParts(parts) {
-    opened = { open: opened.open + 1, parts: new Map(parts && typeof parts === 'object' ? Object.entries(parts) : []) };
-}
-
-/**
- * Which chat open the page shows: a different number after each.
- * @returns {number}
- */
-export function chatOpenCount() {
-    return opened.open;
+    opened = new Map(parts && typeof parts === 'object' ? Object.entries(parts) : []);
 }
 
 /**
@@ -50,15 +42,5 @@ export function chatOpenCount() {
  * @returns {any}
  */
 export function chatOpenPart(name) {
-    return opened.parts.get(name) ?? null;
-}
-
-/**
- * @param {string} name
- * @returns {any}
- */
-export function takeChatOpenPart(name) {
-    const part = chatOpenPart(name);
-    opened.parts.delete(name);
-    return part;
+    return opened.get(name) ?? null;
 }

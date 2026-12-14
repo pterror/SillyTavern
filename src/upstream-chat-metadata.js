@@ -6,6 +6,12 @@ export const UPSTREAM_BACKGROUND_KEY = 'custom_background';
 /** The chat state key of a chat statement of the background setting. */
 export const BACKGROUND_STATEMENT_KEY = `${CHAT_SETTING}background.name`;
 
+/** Upstream's chat metadata key for the chat's locked persona, the persona's avatar file. */
+export const UPSTREAM_PERSONA_KEY = 'persona';
+
+/** The chat state key of a chat statement of the persona in use. */
+export const PERSONA_STATEMENT_KEY = `${CHAT_SETTING}user_avatar`;
+
 /**
  * @param {string} text
  * @param {(text: string) => string} decode
@@ -32,13 +38,21 @@ export function backgroundOfCss(css) {
 }
 
 /**
- * Upstream chat metadata as this app keeps it: the locked background as the chat's statement of `background.name`.
+ * Upstream chat metadata as this app keeps it: the locked background as the chat's statement of `background.name`,
+ * the locked persona as its statement of the persona in use (`user_avatar`).
  * @param {Record<string, unknown>} metadata
  * @returns {Record<string, unknown>}
  */
 export function fromUpstreamMetadata(metadata) {
-    if (!Object.hasOwn(metadata, UPSTREAM_BACKGROUND_KEY)) return metadata;
-    const { [UPSTREAM_BACKGROUND_KEY]: css, ...rest } = metadata;
+    const {
+        [UPSTREAM_BACKGROUND_KEY]: css,
+        [UPSTREAM_PERSONA_KEY]: persona,
+        ...rest
+    } = metadata;
     const background = backgroundOfCss(css);
-    return background === null ? rest : { ...rest, [BACKGROUND_STATEMENT_KEY]: background };
+    return {
+        ...rest,
+        ...(background === null ? {} : { [BACKGROUND_STATEMENT_KEY]: background }),
+        ...(typeof persona === 'string' && persona !== '' ? { [PERSONA_STATEMENT_KEY]: persona } : {}),
+    };
 }

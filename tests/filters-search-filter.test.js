@@ -16,7 +16,6 @@ mock.module('../public/scripts/power-user.js', () => ({
     fuzzySearchCharacters: (term) => { fuzzyCalls.push(['characters', term]); return fuzzyMatch(residentCharacters, term); },
     fuzzySearchGroups: (term) => { fuzzyCalls.push(['groups', term]); return fuzzyMatch(residentGroups, term); },
     fuzzySearchTags: () => [],
-    fuzzySearchPersonas: () => [],
     fuzzySearchWorldInfo: () => [],
 }));
 mock.module('../public/scripts/tags.js', () => ({ isTagAssignedToKey: () => false }));

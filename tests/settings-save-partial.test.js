@@ -68,13 +68,13 @@ describe('POST /api/settings/save-partial', () => {
     test('answers with the counts of the texts the page shows, the saved text\'s among them', async () => {
         const { textCountKey } = await import('../public/scripts/text-count-key.js');
         const connection = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } };
-        writeSettingsFile({ ...connection, user_avatar: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'Old.' } }, sysprompt: { content: 'Be brief.' } } });
+        writeSettingsFile({ ...connection, user_avatar: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller from the north.' } }, sysprompt: { content: 'Be brief.' } } });
 
-        const response = await postPartialSave({ power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller from the north.' } }, sysprompt: { content: 'Be brief.' } } });
+        const response = await postPartialSave({ power_user: { tokenizer: 1, sysprompt: { content: 'Be very brief.' } } });
 
         expect(response.status).toBe(200);
         const { text_counts: counted } = await response.json();
-        expect(Object.keys(counted.counts).sort()).toEqual([textCountKey('A tall traveller from the north.'), textCountKey('Be brief.')].sort());
+        expect(Object.keys(counted.counts).sort()).toEqual([textCountKey('A tall traveller from the north.'), textCountKey('Be very brief.')].sort());
         expect(Object.values(counted.counts).every(count => Number.isInteger(count) && count > 0)).toBe(true);
     });
 

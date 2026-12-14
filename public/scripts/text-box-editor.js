@@ -272,32 +272,57 @@ function expandedCssEditor(host, text, at, changed, done) {
 export function openExpandedText(field, { tab = false, modal = false, focus = () => {} } = {}) {
     const contentEditable = field.matches('[contenteditable]');
     const source = /** @type {HTMLTextAreaElement} */ (field);
-    const text = contentEditable ? field.innerText : source.value;
-    const scope = () => deps.macroScope();
-    const css = field.dataset.editorLanguage === 'css';
-    const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind: field.dataset.textBox === 'notes' ? 'notes' : 'literal',
-        placeholder: field instanceof HTMLTextAreaElement ? field.placeholder : '', scope, tab,
-        editorClass: 'expanded_editor_text macro_preview_content mes_text',
-    });
-    return newUi().expandedText(text, {
-        ...ports,
+    return expandText({
+        text: contentEditable ? field.innerText : source.value,
+        kind: field.dataset.textBox === 'notes' ? 'notes' : 'literal',
+        placeholder: field instanceof HTMLTextAreaElement ? field.placeholder : '',
+        css: field.dataset.editorLanguage === 'css',
+        macros: field.dataset.macros !== undefined,
+        tab,
+        modal,
+        state: surfaces.get(field)?.state,
         changed(text) {
             if (contentEditable) field.innerText = text;
             else source.value = text;
             field.dispatchEvent(new Event('input', { bubbles: true }));
         },
-    }, {
+        closed() {
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+            focus();
+        },
+    });
+}
+
+/**
+ * Opens a text in the expanded editor, its macros filled in from the open chat.
+ * @param {object} options
+ * @param {string} options.text
+ * @param {'notes'|'literal'} [options.kind]
+ * @param {string} [options.placeholder]
+ * @param {boolean} [options.css] edited as CSS source
+ * @param {boolean} [options.macros] whether it offers a preview with its names filled in
+ * @param {boolean} [options.tab]
+ * @param {boolean} [options.modal]
+ * @param {{ read(): string, show(text: string): void }} [options.state] the text box it expands, which shows each change
+ * @param {(text: string) => void} options.changed
+ * @param {() => void} [options.closed]
+ */
+export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {} }) {
+    const scope = () => deps.macroScope();
+    const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind, placeholder, scope, tab,
+        editorClass: 'expanded_editor_text macro_preview_content mes_text',
+    });
+    return newUi().expandedText(text, { ...ports, changed }, {
         modal,
-        state: surfaces.get(field)?.state,
-        preview: field.dataset.macros === undefined ? undefined : async text => {
+        state,
+        preview: macros ? async text => {
             const sources = nameMacrosIn(text);
             const { values } = await fetchMacroValues(sources, scope());
             return withNameValues(text, source => values[sources.indexOf(source)]);
-        },
+        } : undefined,
         closed() {
-            field.dispatchEvent(new Event('change', { bubbles: true }));
+            closed();
             drawerStackChanged();
-            focus();
         },
     });
 }

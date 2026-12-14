@@ -4,6 +4,10 @@ import { getRequestHeaders } from './request-headers.js';
 import { attachNewPage, followChatTab, homeSession, sessionHeaderValue } from './tab-session.js';
 import { translate } from './i18n.js';
 import { recentHistoryOldPage } from './recent-history.js';
+import { attributeMessagesToPersona } from './personas.js';
+import { adjustCrop } from './popup.js';
+import { expandText, promptTextPorts } from './text-box-editor.js';
+import { ensureImageFormatSupported } from './utils.js';
 import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 
@@ -87,6 +91,16 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             failed: message => toastr.error(message),
         },
         recentHistory: recentHistoryOldPage,
+        personas: {
+            crop: (image, crop) => adjustCrop(image, crop),
+            imageFile: file => ensureImageFormatSupported(file),
+            attributeMessages: attributeMessagesToPersona,
+            textPorts() {
+                const ports = promptTextPorts({ kind: 'notes' });
+                return { ...ports, count: host => ports.count(host, { draft: true }) };
+            },
+            expand: (state, changed) => void expandText({ text: state.read(), kind: 'notes', macros: true, state, changed }),
+        },
         containers: {
             backgroundLayer: element('bg1'),
             backgroundAnimation: element('background_animation_option'),
@@ -100,7 +114,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             tgSamplers: element('tg_sampler_fields'),
             tgCfg: element('tg_cfg_fields'),
             worldbuilding: element('WIDrawerIcon'),
-            usageStats: { all: one('.user_stats_button'), character: one('.rm_stats_button') },
+            usageStats: { character: one('.rm_stats_button') },
             main: element('sheld'),
             tabStrip: element('tab_strip'),
             home: element('home_tab'),

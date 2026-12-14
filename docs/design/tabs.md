@@ -37,6 +37,16 @@ once, each generating on its own.
   "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
   fallback.
 - The character list stays a side panel: it is navigation, like VS Code's explorer. The character editor is a page.
+- Each settings drawer becomes a page in its tab's own session, its fields cascade settings edited through the level
+  slider, and its old markup and saves go as it lands. What the old page still owns and the page needs (the image
+  cropper, the text box's reader, editor and count, the expanded editor, the chat's messages) it gets as ports until
+  that part is a page's too.
+- Personas (`packages/areas/personas`): the persona in use is the setting `user_avatar`, stated along the cascade like any
+  other, so picking one states it at the slider's top and it can be taken back there; the lock buttons (default,
+  character, chat) and auto-lock are the slider's levels, and a character or group states at most one persona. Upstream's
+  default persona is read as the user's statement, a connected persona as its owner's (the first of several), a chat's
+  locked persona as the chat's. The chat tab's messages are sent as the persona it resolves (`personas.inUse`), and no
+  notice says it changed: the page shows it.
 
 ### Opening
 

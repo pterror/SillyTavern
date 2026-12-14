@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { listEdit, openGreetingsList } from './swipes-list.js';
-import { testSetup, openCharacterManagementDrawer, createPersona } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, createPersona, usePersona } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -151,16 +151,6 @@ function recordChatWrites(page) {
 
 const openGreetingsPopup = openGreetingsList;
 const popupEdit = listEdit;
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatarId
- */
-async function switchPersona(page, avatarId) {
-    await page.evaluate(async (avatarId) => {
-        const { setUserAvatar } = await import('/scripts/personas.js');
-        await setUserAvatar(avatarId);
-    }, avatarId);
-}
 
 test.describe('provisional greeting rerender', () => {
     test.beforeEach(testSetup.awaitST);
@@ -207,14 +197,14 @@ test.describe('persona switch and message 0', () => {
     test('rerenders a provisional solo greeting with the new persona', async ({ page }) => {
         const first = await createPersona(page, 'PersonaFirst');
         const second = await createPersona(page, 'PersonaSecond');
-        await switchPersona(page, first);
+        await usePersona(page, first);
 
         const avatar = await createCharacter(page, 'PersonaProv', ['Hello {{user}}!']);
         await openCharacter(page, avatar);
         expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaFirst!');
 
-        await switchPersona(page, second);
+        await usePersona(page, second);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaSecond!');
         expect((await firstMessageState(page)).mes).toBe('Hello {{user}}!');
     });
@@ -222,7 +212,7 @@ test.describe('persona switch and message 0', () => {
     test('keeps the stored persona for a solo chat with a reply', async ({ page }) => {
         const first = await createPersona(page, 'PersonaFirst');
         const second = await createPersona(page, 'PersonaSecond');
-        await switchPersona(page, first);
+        await usePersona(page, first);
 
         const avatar = await createCharacter(page, 'PersonaStored', ['Hello {{user}}!']);
         await openCharacter(page, avatar);
@@ -236,14 +226,14 @@ test.describe('persona switch and message 0', () => {
         }, { timeout: 10000 }).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaFirst!');
 
-        await switchPersona(page, second);
+        await usePersona(page, second);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaFirst!');
     });
 
     test('keeps the edit-time persona for an edited group message 0', async ({ page }) => {
         const first = await createPersona(page, 'PersonaFirst');
         const second = await createPersona(page, 'PersonaSecond');
-        await switchPersona(page, first);
+        await usePersona(page, first);
 
         const avatar = await createCharacter(page, 'PersonaGroupMember', ['Plain greeting']);
         const groupId = await page.evaluate(async ({ avatar, name }) => {
@@ -279,7 +269,7 @@ test.describe('persona switch and message 0', () => {
         expect((await editResponse).ok()).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaFirst!');
 
-        await switchPersona(page, second);
+        await usePersona(page, second);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaFirst!');
     });
 });

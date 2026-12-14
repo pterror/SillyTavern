@@ -41,7 +41,6 @@ mock.module('../public/scripts/power-user.js', () => ({
     sortEntitiesList: () => { throw new Error('the list is never sorted in the browser'); },
     fuzzySearchCharacters: () => { throw new Error('the list is never searched in the browser'); },
     fuzzySearchGroups: () => { throw new Error('the list is never searched in the browser'); },
-    fuzzySearchPersonas: () => [],
     fuzzySearchWorldInfo: () => [],
     fuzzySearchTags: () => [],
     showsAvatarFilenames: () => false,
@@ -52,8 +51,6 @@ mock.module('../public/scripts/utils.js', () => ({
     delay: async () => {},
     PAGINATION_TEMPLATE: '',
     localizePagination: noop,
-    renderPaginationDropdown: noop,
-    paginationDropdownChangeHandler: noop,
     includesIgnoreCaseAndAccents: (text, term) => String(text ?? '').toLowerCase().includes(String(term).toLowerCase()),
 }));
 mock.module('../public/scripts/tags.js', () => ({

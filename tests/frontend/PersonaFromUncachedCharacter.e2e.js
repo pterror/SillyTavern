@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { personaRows, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -37,15 +37,16 @@ async function createCharacter(page, name, description) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string|number} characterId
- * @returns {Promise<{ converted: boolean, persona: any }>}
+ * @param {string} personaKey
+ * @returns {Promise<{ converted: boolean, persona: { name: string, description: string } | null }>}
  */
 async function convert(page, characterId, personaKey) {
-    return page.evaluate(async ({ characterId, personaKey }) => {
+    const converted = await page.evaluate(async (characterId) => {
         const { convertCharacterToPersona } = await import('./scripts/personas.js');
-        const { personaStore } = await import('./scripts/power-user.js');
-        const converted = await convertCharacterToPersona(characterId);
-        return { converted, persona: personaStore.get(personaKey) ?? null };
-    }, { characterId, personaKey });
+        return convertCharacterToPersona(characterId);
+    }, characterId);
+    const [persona] = await personaRows(page, [personaKey]);
+    return { converted, persona };
 }
 
 test.describe('convertCharacterToPersona', () => {

@@ -25,6 +25,9 @@ import { tabsArea } from '@st/tabs/server';
 import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
+import { PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
+import { personasArea } from '@st/personas/server';
+import { personaPorts } from './persona-ports.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
@@ -783,7 +786,7 @@ const worldbuildingPorts = {
     },
 };
 
-const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW] });
+const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW] });
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({
@@ -795,6 +798,22 @@ const presetScopeOf = async context => ({
 const backgrounds = backgroundsArea(backgroundPorts);
 const worldbuilding = worldbuildingArea(worldbuildingPorts);
 const help = helpArea();
+const personas = personasArea(personaPorts({
+    inUse: {
+        async read(context, range) {
+            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+            const { settings: resolved, sources } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
+            const avatar = typeof resolved.user_avatar === 'string' && resolved.user_avatar !== '' ? resolved.user_avatar : null;
+            return { avatar, level: avatar === null ? null : sources.user_avatar ?? null };
+        },
+        async write(context, range, avatar) {
+            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
+            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [['user_avatar', avatar]]);
+        },
+    },
+    range: context => settings.tabRange(context),
+    nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),
+}));
 
 /**
  *  {import('@st/protocol').PageSpec} spec
@@ -810,9 +829,10 @@ export const tabs = tabsArea(tabPorts, [
     pageOf(HELP_PAGE, help),
     pageOf(NAME_STYLES_PAGE, nameStyles.area),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
+    pageOf(PERSONAS_PAGE, personas.area),
 ]);
 
-export const ui = createUi([backgrounds, settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, usageStats.area, help, recentHistory.area, tabs.area], {
+export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, usageStats.area, help, recentHistory.area, tabs.area], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

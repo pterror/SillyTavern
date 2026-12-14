@@ -88,8 +88,8 @@ test('round-trips a user model through the store', async () => {
     const after = assemble(/** @type {any} */ (back), { bundles }).settings;
     assert.ok(isDeepStrictEqual(after, before), JSON.stringify(diff(before, after)).slice(0, 2000));
     const bob = await lib.entity(TYPE.character, 'Bob.png');
-    const personas = JSON.parse(bob.values.find(v => v.field === `${STATEMENT_PREFIX}personas`).json);
-    assert.deepEqual(personas, [String((await lib.ids(TYPE.persona, ['a.png']))[0])]);
+    const stated = JSON.parse(bob.values.find(v => v.field === `${STATEMENT_PREFIX}settings`).json);
+    assert.equal(stated.overrides.user_avatar, 'a.png');
 });
 
 test('keeps a statement at a missing character with a warning', async () => {
@@ -99,7 +99,7 @@ test('keeps a statement at a missing character with a warning', async () => {
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.ok(warnings.some(w => w.includes('Bob.png')));
     const back = await readUserModel(lib, 'default-user');
-    assert.deepEqual(back?.statements.personasConnected, [{ owner: { type: 'character', id: 'Bob.png' }, personas: ['a.png'] }]);
+    assert.deepEqual(back?.statements.levels?.['character:Bob.png'], { overrides: { user_avatar: 'a.png' } });
     const again = await writeUserModel(lib, 'default-user', /** @type {any} */ (back), { previous: back ?? undefined });
     assert.ok(!again.warnings.some(w => w.includes('Bob.png')));
 });

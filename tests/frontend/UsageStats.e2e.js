@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, testSetup } from './frontent-test-utils.js';
+import { chatBox, personasPage, testSetup } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 const statsTabs = page => page.locator('#tab_strip [role=tab]').filter({ hasText: 'Usage stats' });
@@ -7,7 +7,7 @@ const statsTabs = page => page.locator('#tab_strip [role=tab]').filter({ hasText
 const stats = page => page.locator('.page-tab[data-page="usageStats"]');
 
 test.describe('usage stats', () => {
-    test('the stats buttons show the user and the character in one tab', async ({ page }) => {
+    test('the Personas page and the character panel show the user\'s and the character\'s stats in one tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.setViewportSize({ width: 1400, height: 900 });
         await page.evaluate(async () => {
@@ -16,7 +16,8 @@ test.describe('usage stats', () => {
         });
         await expect(chatBox(page)).toBeVisible();
 
-        await page.locator('.user_stats_button').evaluate(button => /** @type {HTMLElement} */ (button).click());
+        await page.locator('#persona-management-button .drawer-toggle').click();
+        await personasPage(page).getByRole('button', { name: 'Usage Stats' }).click();
         await expect(statsTabs(page)).toHaveText('Usage stats');
         await expect(statsTabs(page)).toHaveAttribute('aria-selected', 'true');
         await expect(stats(page).locator('h3')).toHaveText('User Stats');

@@ -57,8 +57,6 @@ mock.module('../public/scripts/utils.js', () => ({
     delay: async () => {},
     PAGINATION_TEMPLATE: '',
     localizePagination: noop,
-    renderPaginationDropdown: noop,
-    paginationDropdownChangeHandler: noop,
 }));
 mock.module('../public/scripts/tags.js', () => ({
     characterTagFilterUi: () => ({}),

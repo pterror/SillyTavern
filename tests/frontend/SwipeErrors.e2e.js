@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, chatBox, createPersona, usePersona } from './frontent-test-utils.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -290,10 +290,7 @@ test.describe('greeting macros', () => {
         const g = ['Hi {{user}}', '{{char}} waves at {{user}}'];
         const avatar = await createCharacter(page, 'RawMacros', g);
         await openCharacter(page, avatar);
-        await page.evaluate(async () => {
-            const { setUserName } = await import('/script.js');
-            setUserName('Someone else');
-        });
+        await usePersona(page, await createPersona(page, 'Someone else'));
 
         const switchReply = await swipeTo(page, 0, 1);
         expect(switchReply?.status).toBe(200);

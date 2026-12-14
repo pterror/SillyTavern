@@ -40,7 +40,7 @@ const DEFAULT_STORY_STRING_ROLE = extension_prompt_roles.SYSTEM;
 
 /**
  * @typedef {object} PowerUserSettingsBundle
- * @property {Record<string, import('../public/scripts/power-user.js').PersonaRecord>} [persona_data]
+ * @property {Record<string, import('./settings-model/personas.js').PersonaRecord>} [persona_data]
  * @property {string} [user_prompt_bias]
  * @property {boolean} [always_force_name2]
  * @property {number} [token_padding]

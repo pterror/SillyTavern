@@ -536,6 +536,24 @@ async function open(directories, handle) {
             writing = run.catch(() => {});
             return run;
         },
+        writePersonas(change, actor) {
+            const run = queued(async () => {
+                const gone = new Set([...(change.delete ?? []), ...(change.set ?? []).map(({ avatar }) => avatar)]);
+                const entities = [
+                    ...current.entities.filter(e => e.type !== TYPE.persona || !gone.has(e.key)),
+                    ...(change.set ?? []).map(({ avatar, record }) => ({ type: TYPE.persona, key: avatar, values: { ...record } })),
+                ];
+                const nextModel = { ...current, entities };
+                const written = await writeUserModel(lib, handle, nextModel, { previous: current, actor });
+                for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
+                current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
+                userSourcesMemo = null;
+                contexts.clear();
+                if (settled === latest) document.settings = assemble(current, { bundles: userBundles, extrasApiKey: extrasKey() }).settings;
+            });
+            writing = run.catch(() => {});
+            return run;
+        },
         async placesOf(context) {
             const places = await placesFor(store, current, context);
             await loadBundlesOf(levelBundles, places);

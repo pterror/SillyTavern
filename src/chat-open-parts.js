@@ -1,5 +1,4 @@
 import { cardTokenCounts } from './card-token-counts.js';
-import { personaImages } from './endpoints/avatars.js';
 import { chatTexts, groupTexts, shownTextCounts } from './text-token-counts.js';
 import { requestStore } from './user-stores.js';
 import { settingsContextOf } from './settings-reads.js';
@@ -37,7 +36,6 @@ async function openedTextCounts(request, opened) {
 const PARTS = {
     card_token_counts: openedCardCounts,
     text_counts: openedTextCounts,
-    personas: request => personaImages(request),
 };
 
 /**

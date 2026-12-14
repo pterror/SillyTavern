@@ -44,12 +44,6 @@ import { bindModelTemplates } from './chat-templates.js';
 import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
-import {
-    persona_description_positions as _persona_description_positions,
-    DEFAULT_DEPTH as PERSONA_DEFAULT_DEPTH,
-    DEFAULT_ROLE as PERSONA_DEFAULT_ROLE,
-} from './personas.js';
-import { DictEntityStore } from './entity-store.js';
 import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-colors.js';
 import { defaultStoryPrompts } from './story-prompts.js';
 import { THEME_FIELDS } from './theme-fields.js';
@@ -166,8 +160,6 @@ export const send_on_enter_options = {
     AUTO: 0,
     ENABLED: 1,
 };
-
-export const persona_description_positions = _persona_description_positions;
 
 export const power_user = {
     charListGrid: false,
@@ -286,14 +278,7 @@ export const power_user = {
 
     reasoning: { ...DEFAULT_REASONING_SETTINGS },
 
-    personas: {},
-    default_persona: null,
-    persona_descriptions: {},
-    persona_data: {},
     preset_order: {},
-
-    persona_show_notifications: true,
-    persona_sort_order: 'asc',
 
     custom_stopping_strings: '',
     custom_stopping_strings_macro: true,
@@ -313,155 +298,6 @@ Object.defineProperty(power_user, 'auto_fix_generated_markdown', {
     enumerable: false,
     configurable: false,
 });
-
-
-/**
- * @typedef {object} PersonaRecord
- * @property {string} name
- * @property {string} description
- * @property {number} position
- * @property {number} depth
- * @property {number} role
- * @property {string} lorebook
- * @property {string} title
- * @property {import('./personas.js').PersonaConnection[]} connections
- */
-
-/**
- * @returns {PersonaRecord}
- */
-export function defaultPersonaRecord() {
-    return {
-        name: '',
-        description: '',
-        position: persona_description_positions.IN_PROMPT,
-        depth: PERSONA_DEFAULT_DEPTH,
-        role: PERSONA_DEFAULT_ROLE,
-        lorebook: '',
-        title: '',
-        connections: [],
-    };
-}
-
-/** @type {DictEntityStore<PersonaRecord>} */
-export let personaStore = new DictEntityStore(power_user.persona_data);
-
-/**
- * @param {{[avatarId: string]: string}} legacyPersonas
- * @param {{[avatarId: string]: Partial<PersonaRecord>}} legacyDescriptions
- */
-export function migrateLegacyPersonaDicts(legacyPersonas, legacyDescriptions) {
-    const ids = new Set([...Object.keys(legacyPersonas ?? {}), ...Object.keys(legacyDescriptions ?? {})]);
-    for (const avatarId of ids) {
-        if (personaStore.has(avatarId)) continue;
-        const legacyDescription = legacyDescriptions?.[avatarId];
-        personaStore.create(avatarId, {
-            ...defaultPersonaRecord(),
-            ...legacyDescription,
-            name: legacyPersonas?.[avatarId] ?? legacyDescription?.name ?? '',
-            connections: legacyDescription?.connections ?? [],
-        });
-    }
-}
-
-/**
- * @returns {{[avatarId: string]: string}}
- */
-function makePersonasCompatProxy() {
-    return new Proxy(/** @type {any} */ ({}), {
-        get(target, prop, receiver) {
-            if (typeof prop === 'symbol') return Reflect.get(target, prop, receiver);
-            return personaStore.get(prop)?.name;
-        },
-        has(target, prop) {
-            if (typeof prop === 'symbol') return Reflect.has(target, prop);
-            return personaStore.has(prop);
-        },
-        ownKeys() {
-            return Object.keys(personaStore.getAll());
-        },
-        getOwnPropertyDescriptor(target, prop) {
-            if (typeof prop === 'symbol' || !personaStore.has(prop)) return undefined;
-            return { value: personaStore.get(prop).name, writable: true, enumerable: true, configurable: true };
-        },
-        set(target, prop, value) {
-            if (typeof prop === 'symbol') { target[prop] = value; return true; }
-            const name = String(value);
-            if (personaStore.has(prop)) {
-                personaStore.update(prop, { name });
-            } else {
-                personaStore.create(prop, { ...defaultPersonaRecord(), name });
-            }
-            saveSettingsDebounced('power_user.personas');
-            return true;
-        },
-        deleteProperty(target, prop) {
-            if (typeof prop === 'symbol') { delete target[prop]; return true; }
-            const entity = personaStore.get(prop);
-            if (entity) {
-                personaStore.remove(prop);
-                saveSettingsDebounced('power_user.personas');
-            }
-            return true;
-        },
-    });
-}
-
-/**
- * @returns {{[avatarId: string]: Partial<PersonaRecord>}}
- */
-function makePersonaDescriptionsCompatProxy() {
-    return new Proxy(/** @type {any} */ ({}), {
-        get(target, prop, receiver) {
-            if (typeof prop === 'symbol') return Reflect.get(target, prop, receiver);
-            return personaStore.get(prop);
-        },
-        has(target, prop) {
-            if (typeof prop === 'symbol') return Reflect.has(target, prop);
-            return personaStore.has(prop);
-        },
-        ownKeys() {
-            return Object.keys(personaStore.getAll());
-        },
-        getOwnPropertyDescriptor(target, prop) {
-            if (typeof prop === 'symbol' || !personaStore.has(prop)) return undefined;
-            return { value: personaStore.get(prop), writable: true, enumerable: true, configurable: true };
-        },
-        set(target, prop, value) {
-            if (typeof prop === 'symbol') { target[prop] = value; return true; }
-            if (personaStore.has(prop)) {
-                const patch = { ...value };
-                delete patch.name;
-                personaStore.update(prop, patch);
-            } else {
-                personaStore.create(prop, { ...defaultPersonaRecord(), ...value, name: '' });
-            }
-            saveSettingsDebounced('power_user.persona_descriptions');
-            return true;
-        },
-        deleteProperty(target, prop) {
-            if (typeof prop === 'symbol') { delete target[prop]; return true; }
-            const entity = personaStore.get(prop);
-            if (entity) {
-                personaStore.remove(prop);
-                saveSettingsDebounced('power_user.persona_descriptions');
-            }
-            return true;
-        },
-    });
-}
-
-export function installPersonaCompatProxies() {
-    if (!power_user.persona_data || typeof power_user.persona_data !== 'object') {
-        power_user.persona_data = {};
-    }
-    personaStore = new DictEntityStore(power_user.persona_data);
-    migrateLegacyPersonaDicts(power_user.personas, power_user.persona_descriptions);
-    power_user.personas = makePersonasCompatProxy();
-    power_user.persona_descriptions = makePersonaDescriptionsCompatProxy();
-}
-
-installPersonaCompatProxies();
 
 
 let themes = [];
@@ -961,8 +797,6 @@ export async function loadPowerUserSettings(settings, data) {
         }
     }
 
-    installPersonaCompatProxies();
-
     if (data.themes !== undefined) {
         themes = data.themes;
     }
@@ -1012,9 +846,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
     $('#fuzzy_search_checkbox').prop('checked', power_user.fuzzy_search);
-    $('#persona_show_notifications').prop('checked', power_user.persona_show_notifications);
-    $('#persona_allow_multi_connections').prop('checked', power_user.persona_allow_multi_connections);
-    $('#persona_auto_lock').prop('checked', power_user.persona_auto_lock);
     $('#encode_tags').prop('checked', power_user.encode_tags);
     $('#example_messages_behavior').val(getExampleMessagesBehavior());
     $(`#example_messages_behavior option[value="${getExampleMessagesBehavior()}"]`).prop('selected', true);
@@ -1335,28 +1166,6 @@ export function fuzzySearchCharacters(searchValue, fuzzySearchCaches = null) {
         fuzzySearchCaches[fuzzySearchCategories.characters].resultMap.set(searchValue, results);
     }
     return results;
-}
-
-/**
- * Fuzzy search persona entries by a search term
- * @param {*[]} data - persona data array
- * @param {string} searchValue - The search term
- * @param {Object.<string, { resultMap: Map<string, any> }>} [fuzzySearchCaches=null] - Optional fuzzy search caches
- * @returns {import('fuse.js').FuseResult<any>[]} Results as items with their score
- */
-export function fuzzySearchPersonas(data, searchValue, fuzzySearchCaches = null) {
-    const mappedData = data.map(x => ({
-        key: x,
-        name: personaStore.get(x)?.name ?? '',
-        description: personaStore.get(x)?.description ?? '',
-    }));
-
-    const keys = [
-        { name: 'name', weight: 20 },
-        { name: 'description', weight: 3 },
-    ];
-
-    return performFuzzySearch(fuzzySearchCategories.personas, mappedData, keys, searchValue, fuzzySearchCaches);
 }
 
 /**
@@ -2313,20 +2122,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.fuzzy_search');
     });
 
-    $('#persona_show_notifications').on('input', function () {
-        power_user.persona_show_notifications = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.persona_show_notifications');
-    });
-
-    $('#persona_allow_multi_connections').on('input', function () {
-        power_user.persona_allow_multi_connections = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.persona_allow_multi_connections');
-    });
-
-    $('#persona_auto_lock').on('input', function () {
-        power_user.persona_auto_lock = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.persona_auto_lock');
-    });
 
     $('#encode_tags').on('input', async function () {
         power_user.encode_tags = !!$(this).prop('checked');

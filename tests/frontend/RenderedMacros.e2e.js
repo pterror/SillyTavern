@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openInfoTab, chatBox, createPersona } from './frontent-test-utils.js';
+import { testSetup, openInfoTab, chatBox, createPersona, usePersona } from './frontent-test-utils.js';
 import { openCharacter, startLlamaCpp, connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -32,12 +32,8 @@ function createCharacter(page, name, greetings) {
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
-async function usePersona(page, name) {
-    const avatar = await createPersona(page, name);
-    await page.evaluate(async (avatar) => {
-        const { setUserAvatar } = await import('/scripts/personas.js');
-        await setUserAvatar(avatar);
-    }, avatar);
+async function useNewPersona(page, name) {
+    await usePersona(page, await createPersona(page, name));
 }
 
 /**
@@ -80,7 +76,7 @@ const messageText = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] 
 test('renders the current persona in a greeting swiped to after a persona switch', async ({ page }) => {
     const avatar = await createCharacter(page, 'Greeter', ['Hi {{user}}.', 'Bye {{user}}.']);
     await openCharacter(page, avatar);
-    await usePersona(page, 'Ann');
+    await useNewPersona(page, 'Ann');
     await expect(messageText(page, 0)).toHaveText('Hi Ann.');
     await showGreeting(page, 1);
     await expect(messageText(page, 0)).toHaveText('Bye Ann.');
@@ -92,7 +88,7 @@ test('keeps rendering the persona in a greeting stored by a send', async ({ page
         await connectLlamaCpp(page, mock.url);
         const avatar = await createCharacter(page, 'Stored', ['Hi {{user}}.', 'Bye {{user}}, from {{char}}.']);
         await openCharacter(page, avatar);
-        await usePersona(page, 'Bo');
+        await useNewPersona(page, 'Bo');
         await expect(messageText(page, 0)).toHaveText('Hi Bo.');
         await showGreeting(page, 1);
         await chatBox(page).fill('Me, {{user}}.');
@@ -109,8 +105,8 @@ test('keeps rendering the persona in a greeting stored by a send', async ({ page
 
 test('renders the current persona in the character info greeting preview', async ({ page }) => {
     const avatar = await createCharacter(page, 'Previewed', ['Hi {{user}}, I am {{char}}.']);
+    await useNewPersona(page, 'Cy');
     await openCharacter(page, avatar);
-    await usePersona(page, 'Cy');
     await expect(messageText(page, 0)).toHaveText('Hi Cy, I am Previewed.');
     await openInfoTab(page, 'greeting');
     await expect(page.locator('.field_preview[data-for="greeting_field"]')).toHaveText('Hi Cy, I am Previewed.');
@@ -120,7 +116,7 @@ test('renders each group member greeting with its own {{char}}', async ({ page }
     const ama = await createCharacter(page, 'Ama', ['I am {{char}}, hi {{user}}.']);
     const bea = await createCharacter(page, 'Bea', ['Me, {{char}}, greeting {{user}}.']);
     await openGroup(page, [ama, bea]);
-    await usePersona(page, 'Di');
+    await useNewPersona(page, 'Di');
     await expect(messageText(page, 0)).toHaveText('I am Ama, hi Di.');
     await showGreeting(page, 1);
     await expect(messageText(page, 0)).toHaveText('Me, Bea, greeting Di.');

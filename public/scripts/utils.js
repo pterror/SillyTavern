@@ -7,7 +7,7 @@ import {
     isProbablyReaderable,
 } from '../lib.js';
 
-import { animation_duration, getCurrentCharacter, processDroppedFiles } from '../script.js';
+import { getCurrentCharacter, processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characters, charactersStore } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
@@ -31,40 +31,6 @@ export const localizePagination = function (container) {
     container.find('[title="Previous page"]').attr('title', t`Previous page`);
     container.find('[title="First page"]').attr('title', t`First page`);
     container.find('[title="Last page"]').attr('title', t`Last page`);
-};
-
-/**
- * Renders a dropdown for selecting page size in pagination.
- * @param {number} pageSize Page size
- * @param {number[]} sizeChangerOptions Array of page size options
- * @returns {string} The rendered dropdown element as a string
- */
-export const renderPaginationDropdown = function (pageSize, sizeChangerOptions) {
-    const sizeSelect = document.createElement('select');
-    sizeSelect.classList.add('J-paginationjs-size-select');
-
-    if (sizeChangerOptions.indexOf(pageSize) === -1) {
-        sizeChangerOptions.unshift(pageSize);
-        sizeChangerOptions.sort((a, b) => a - b);
-    }
-
-    for (let i = 0; i < sizeChangerOptions.length; i++) {
-        const option = document.createElement('option');
-        option.value = `${sizeChangerOptions[i]}`;
-        option.textContent = `${sizeChangerOptions[i]} ${t`/ page`}`;
-        if (sizeChangerOptions[i] === pageSize) {
-            option.setAttribute('selected', 'selected');
-        }
-        sizeSelect.appendChild(option);
-    }
-
-    return sizeSelect.outerHTML;
-};
-
-export const paginationDropdownChangeHandler = function (event, size) {
-    let dropdown = $(event?.originalEvent?.currentTarget || event.delegateTarget).find('select');
-    dropdown.find('[selected]').removeAttr('selected');
-    dropdown.find(`[value=${size}]`).attr('selected', '');
 };
 
 /**
@@ -1285,64 +1251,6 @@ export function arraysEqual(a, b) {
         if (a[i] !== b[i]) return false;
     }
     return true;
-}
-
-/**
- * Updates the content and style of an information block
- * @param {string | HTMLElement} target - The CSS selector or the HTML element of the information block
- * @param {string | HTMLElement?} content - The message to display inside the information block (supports HTML) or an HTML element
- * @param {'hint' | 'info' | 'warning' | 'error'} [type='info'] - The type of message, which determines the styling of the information block
- * @param {object} [options={}] - Optional settings
- * @param {boolean} [options.animate=true] - Whether to animate the block sliding in when first shown
- */
-export function setInfoBlock(target, content, type = 'info', { animate = true } = {}) {
-    if (!content) {
-        clearInfoBlock(target);
-        return;
-    }
-
-    const infoBlock = typeof target === 'string' ? document.querySelector(target) : target;
-    if (!infoBlock) return;
-
-    const wasVisible = infoBlock.classList.contains('info-block');
-
-    if (!wasVisible && animate) {
-        $(infoBlock).hide();
-    }
-
-    infoBlock.className = `info-block ${type}`;
-    if (typeof content === 'string') {
-        infoBlock.innerHTML = content;
-    } else {
-        infoBlock.innerHTML = '';
-        infoBlock.appendChild(content);
-    }
-
-    if (!wasVisible && animate) {
-        $(infoBlock).slideDown(animation_duration * 1.5);
-    }
-}
-
-/**
- * Clears the content and style of an information block.
- * @param {string | HTMLElement} target - The CSS selector or the HTML element of the information block
- * @param {object} [options={}] - Optional settings
- * @param {boolean} [options.animate=true] - Whether to animate the block fading out before clearing
- */
-export function clearInfoBlock(target, { animate = true } = {}) {
-    const infoBlock = typeof target === 'string' ? document.querySelector(target) : target;
-    if (!infoBlock || !infoBlock.classList.contains('info-block')) return;
-
-    if (animate) {
-        $(infoBlock).slideUp(animation_duration * 1.5, () => {
-            infoBlock.className = '';
-            infoBlock.innerHTML = '';
-            $(infoBlock).css('display', '');
-        });
-    } else {
-        infoBlock.className = '';
-        infoBlock.innerHTML = '';
-    }
 }
 
 /**

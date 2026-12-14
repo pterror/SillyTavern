@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { createPersona, inPersonasPage, testSetup } from './frontent-test-utils.js';
 import { deleteWorld, makeCharacter, makeWorld, worldsPane } from './worlds.js';
 
 /**
@@ -30,19 +30,22 @@ test.describe('world links', () => {
         await makeWorld(page, before);
         await page.evaluate(async (name) => {
             const { charUpdatePrimaryWorld, setChatWorld } = await import('/scripts/world-links.js');
-            const { getOrCreatePersonaDescriptor, user_avatar } = await import('/scripts/personas.js');
-            const { personaStore } = await import('/scripts/power-user.js');
             await charUpdatePrimaryWorld(name);
             await setChatWorld(name);
-            getOrCreatePersonaDescriptor();
-            personaStore.update(user_avatar, { lorebook: name });
         }, before);
+        const persona = await createPersona(page, 'Linked persona');
+        await inPersonasPage(page, async (personas) => {
+            await personas.locator(`.persona-row[data-avatar="${persona}"]`).click();
+            await expect(personas.locator(`.persona-row[data-avatar="${persona}"]`)).toHaveClass(/persona-in-use/);
+            await personas.locator('.persona-lorebook').selectOption(before);
+            await expect(personas.locator('.persona-lorebook')).toHaveValue(before);
+        });
         await renameCurrentWorld(page, after);
         await expect.poll(() => page.evaluate(async () => {
             const { chat_metadata } = await import('/scripts/chat-state.js');
-            const { getPersonaDescriptionLorebook } = await import('/scripts/personas.js');
-            return [String($('#character_world').val()), chat_metadata.world_info, getPersonaDescriptionLorebook()];
-        })).toEqual([after, after, after]);
+            return [String($('#character_world').val()), chat_metadata.world_info];
+        })).toEqual([after, after]);
+        await expect.poll(() => inPersonasPage(page, personas => personas.locator('.persona-lorebook').inputValue())).toBe(after);
         const stored = await page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
             const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });

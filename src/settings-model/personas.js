@@ -2,8 +2,19 @@ import { TYPE } from '../library-codes.js';
 import { draft, without } from './entity-draft.js';
 
 /**
+ * The persona in use is the setting `user_avatar`, a persona's key, stated along the cascade like any other setting.
+ * Upstream's persona choices are read as its statements: the default persona (else the current one) as the user's,
+ * each character's or group's connected persona as that owner's, the first of several.
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
  * @typedef {{ type: 'character' | 'group', id: string }} PersonaConnection
+ * @typedef {object} PersonaRecord a persona as upstream's settings keep it
+ * @property {string} name
+ * @property {string} description
+ * @property {number} position where the description goes (`persona_description_positions`)
+ * @property {number} depth
+ * @property {number} role
+ * @property {string} lorebook the name of the persona's world
+ * @property {string} title
  * @typedef {object} UpstreamPersonaSettings
  * @property {Record<string, string>} [personas]
  * @property {Record<string, Record<string, any>>} [persona_descriptions]
@@ -13,9 +24,8 @@ import { draft, without } from './entity-draft.js';
  * @property {string} [username]
  * @typedef {object} PersonasFromUpstream
  * @property {EntityDraft[]} personas
- * @property {string | null | undefined} userPersona
- * @property {string | undefined} currentPersona
- * @property {{ owner: PersonaConnection, personas: string[] }[]} connected
+ * @property {string | undefined} inUse the user's statement of the persona in use
+ * @property {{ owner: PersonaConnection, persona: string }[]} connected each owner's statement of it
  * @property {string | undefined} username
  * @property {string[]} warnings
  */
@@ -31,7 +41,7 @@ export function personasFromUpstream(settings) {
     const names = settings.personas ?? {};
     const descriptions = settings.persona_descriptions ?? {};
     const avatars = [...new Set([...Object.keys(data), ...Object.keys(names), ...Object.keys(descriptions)])];
-    /** @type {Map<string, { owner: PersonaConnection, personas: string[] }>} */
+    /** @type {Map<string, { owner: PersonaConnection, persona: string }>} */
     const connected = new Map();
     const personas = avatars.map((avatar) => {
         const record = data[avatar] ?? { ...descriptions[avatar], name: names[avatar] ?? descriptions[avatar]?.name ?? '' };
@@ -41,17 +51,17 @@ export function personasFromUpstream(settings) {
                 continue;
             }
             const owner = `${connection.type}:${connection.id}`;
-            if (!connected.has(owner)) connected.set(owner, { owner: { type: connection.type, id: connection.id }, personas: [] });
-            const list = connected.get(owner).personas;
-            if (!list.includes(avatar)) list.push(avatar);
+            const had = connected.get(owner);
+            if (!had) connected.set(owner, { owner: { type: connection.type, id: connection.id }, persona: avatar });
+            else if (had.persona !== avatar) warnings.push(`${owner}: persona ${JSON.stringify(avatar)} is dropped, as its persona is ${JSON.stringify(had.persona)}`);
         }
         return draft(TYPE.persona, avatar, without(record, ['connections']));
     });
-    const hasEntry = settings.user_avatar !== undefined && avatars.includes(settings.user_avatar);
+    const inUse = typeof settings.default_persona === 'string' && settings.default_persona !== '' ? settings.default_persona : settings.user_avatar;
+    const hasEntry = inUse !== undefined && avatars.includes(inUse);
     return {
         personas,
-        userPersona: settings.default_persona,
-        currentPersona: settings.user_avatar,
+        inUse,
         connected: [...connected.values()],
         username: hasEntry ? undefined : settings.username,
         warnings,
@@ -60,31 +70,27 @@ export function personasFromUpstream(settings) {
 
 /**
  * @param {EntityDraft[]} personas
- * @param {{ userPersona?: string | null, currentPersona?: string, connected?: { owner: PersonaConnection, personas: string[] }[], username?: string }} statements
- * @returns {{ persona_data: Record<string, Record<string, unknown>>, personas: Record<string, unknown>, persona_descriptions: Record<string, Record<string, unknown>>, default_persona: string | null, user_avatar: string | undefined, username: string | undefined }}
+ * @param {{ inUse?: unknown, connected?: { owner: PersonaConnection, persona: string }[], username?: string }} statements
+ *   `inUse`: the persona in use as resolved where the settings are read
+ * @returns {{ persona_data: Record<string, Record<string, unknown>>, personas: Record<string, unknown>, persona_descriptions: Record<string, Record<string, unknown>>, username: string | undefined }}
  */
 export function personasToUpstream(personas, statements) {
     /** @type {Map<string, PersonaConnection[]>} */
     const connectionsOf = new Map();
-    for (const { owner, personas: list } of statements.connected ?? []) {
-        for (const avatar of list) {
-            if (!connectionsOf.has(avatar)) connectionsOf.set(avatar, []);
-            connectionsOf.get(avatar).push({ ...owner });
-        }
+    for (const { owner, persona } of statements.connected ?? []) {
+        if (!connectionsOf.has(persona)) connectionsOf.set(persona, []);
+        connectionsOf.get(persona).push({ ...owner });
     }
     /** @type {Record<string, Record<string, unknown>>} */
     const persona_data = {};
     for (const persona of personas) {
         persona_data[persona.key] = { ...persona.values, connections: connectionsOf.get(persona.key) ?? [] };
     }
-    const current = statements.currentPersona;
-    const currentEntry = current !== undefined ? persona_data[current] : undefined;
+    const inUse = typeof statements.inUse === 'string' ? persona_data[statements.inUse] : undefined;
     return {
         persona_data,
         personas: Object.fromEntries(Object.entries(persona_data).map(([avatar, record]) => [avatar, record.name])),
         persona_descriptions: structuredClone(persona_data),
-        default_persona: statements.userPersona ?? null,
-        user_avatar: current,
-        username: currentEntry ? /** @type {string} */ (currentEntry.name) : statements.username,
+        username: inUse ? /** @type {string} */ (inUse.name) : statements.username,
     };
 }

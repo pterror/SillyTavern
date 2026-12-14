@@ -58,7 +58,6 @@ import {
     importGroupChat,
     openGroupById,
     openGroupConversation,
-    getGroupCharacterCardsLazy,
     showOpenedGroupChat,
     groupListsUi,
 } from './scripts/group-chats.js';
@@ -68,8 +67,6 @@ import {
     loadPowerUserSettings,
     playMessageSound,
     power_user,
-    persona_description_positions,
-    personaStore,
     switchMaxContextSize,
     registerDebugFunction,
     flushEphemeralStoppingStrings,
@@ -183,25 +180,18 @@ import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, initTokenizers } from './scripts/tokenizers.js';
 import {
     user_avatar,
-    getUserAvatars,
     getUserAvatar,
     initPersonas,
-    setPersonaDescription,
-    initUserAvatar,
-    isPersonaPanelOpen,
-    DEFAULT_DEPTH as PERSONA_DEFAULT_DEPTH,
-    DEFAULT_ROLE as PERSONA_DEFAULT_ROLE,
-    getPersonaDescription,
     personaAvatar,
     personaThumbnail,
     personaThing,
-    drawYourName,
+    isPersona,
 } from './scripts/personas.js';
 import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
-import { SERVER_OWNED, attachActions, registerCommands } from './scripts/new-ui-page.js';
+import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
@@ -255,7 +245,7 @@ import { openInChatTab } from './scripts/chat-tab.js';
 import { watchTabUse } from './scripts/tab-use.js';
 import { onStoppedReply, replyJson, wholeReplyOf } from './scripts/generation-request.js';
 import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
-import { active_character, active_group, name1, default_user_name, setActiveCharacter, setActiveGroup, setActiveCharacterAndGroupFromSettings, setName1Raw } from './scripts/app-selection-state.js';
+import { active_character, active_group, name1, setActiveCharacter, setActiveGroup, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
 import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMainApi } from './scripts/generation-params.js';
 export { getRequestHeaders, chat, chat_metadata, name1 };
 import { initAccessibility } from './scripts/a11y.js';
@@ -1448,7 +1438,6 @@ async function firstLoadInit() {
     initDynamicStyles();
     initTags();
     initBookmarks();
-    await getUserAvatars(true, user_avatar);
 
     let residencySettled = false;
     const characterResidencyPromise = (async () => {
@@ -3200,121 +3189,6 @@ export function baseChatReplace(value, name1Override = null, name2Override = nul
 }
 
 /**
- * @typedef {Object} CharacterCardFields
- * @property {string} system System prompt
- * @property {string} mesExamples Message examples
- * @property {string} description Description
- * @property {string} personality Personality
- * @property {string} persona Persona
- * @property {string} scenario Scenario
- * @property {string} jailbreak Jailbreak instructions
- * @property {string} version Character version
- * @property {string} charDepthPrompt Character depth note
- * @property {string} creatorNotes Character creator notes
- * @property {string} firstMessage Character first message / greeting
- * @property {string[]} alternateGreetings Character alternate greetings
- */
-
-/**
- * Helper to create an object with lazy, memoized getters from a map of field resolvers.
- * @param {Record<string, () => string|string[]>} resolvers Map of field names to resolver functions
- * @returns {CharacterCardFields} Object with lazy getters
- */
-export function createLazyFields(resolvers) {
-    const result = /** @type {CharacterCardFields} */ ({});
-    for (const [key, resolver] of Object.entries(resolvers)) {
-        let cached;
-        let resolved = false;
-        Object.defineProperty(result, key, {
-            get() {
-                if (!resolved) {
-                    cached = resolver();
-                    resolved = true;
-                }
-                return cached;
-            },
-            enumerable: true,
-            configurable: true,
-        });
-    }
-    return result;
-}
-
-/**
- * Returns the character card fields for the current character as lazy getters.
- * Each field is only processed (baseChatReplace) when first accessed.
- * @param {Object} [options={}]
- * @param {string} [options.avatar] Optional character avatar. Falls back to the current character when undefined.
- * @returns {CharacterCardFields} Character card fields with lazy evaluation
- */
-export function getCharacterCardFieldsLazy({ avatar = undefined } = {}) {
-    const character = avatar !== undefined ? charactersStore.get(avatar) : getCurrentCharacter();
-
-    // For group chats, we need to check if group cards should be used
-    const useGroupCards = selected_group && character;
-    const groupCardsLazy = useGroupCards ? getGroupCharacterCardsLazy(selected_group, character.avatar) : null;
-
-    /** @type {Record<string, () => string|string[]>} */
-    const resolvers = {
-        persona: () => baseChatReplace(getPersonaDescription().trim()),
-        system: () => {
-            if (!character) return '';
-            const systemPrompt = chat_metadata.system_prompt || character.data?.system_prompt || '';
-            return power_user.prefer_character_prompt ? baseChatReplace(systemPrompt.trim()) : '';
-        },
-        jailbreak: () => {
-            if (!character) return '';
-            return power_user.prefer_character_jailbreak ? baseChatReplace(character.data?.post_history_instructions?.trim()) : '';
-        },
-        version: () => character?.data?.character_version ?? '',
-        charDepthPrompt: () => {
-            if (!character) return '';
-            return baseChatReplace(character.data?.extensions?.depth_prompt?.prompt?.trim());
-        },
-        creatorNotes: () => {
-            if (!character) return '';
-            return baseChatReplace(character.data?.creator_notes?.trim());
-        },
-        // These four fields may be overridden by group cards
-        description: () => {
-            if (groupCardsLazy) return groupCardsLazy.description;
-            if (!character) return '';
-            return baseChatReplace(character.description?.trim());
-        },
-        personality: () => {
-            if (groupCardsLazy) return groupCardsLazy.personality;
-            if (!character) return '';
-            return baseChatReplace(character.personality?.trim());
-        },
-        scenario: () => {
-            if (groupCardsLazy) return groupCardsLazy.scenario;
-            if (!character) return '';
-            const scenarioText = chat_metadata.scenario || character.scenario || '';
-            return baseChatReplace(scenarioText.trim());
-        },
-        mesExamples: () => {
-            if (groupCardsLazy) return groupCardsLazy.mesExamples;
-            if (!character) return '';
-            const exampleDialog = chat_metadata.mes_example || character.mes_example || '';
-            return baseChatReplace(exampleDialog.trim());
-        },
-        firstMessage: () => {
-            if (!character) return '';
-            const firstMes = character.first_mes?.trim() || '';
-            return baseChatReplace(firstMes);
-        },
-        alternateGreetings: () => {
-            if (!character) return [];
-            const altGreetings = character.data?.alternate_greetings;
-            if (!Array.isArray(altGreetings)) return [];
-            return altGreetings.map(greeting => baseChatReplace(greeting?.trim()));
-        },
-    };
-
-    return createLazyFields(resolvers);
-}
-
-/**
  * Parses an examples string.
  * @param {string} examplesStr
  * @returns {string[]} Examples array with block heading
@@ -3952,7 +3826,7 @@ export async function sendMessageAsUser(messageText, insertAt = null, compact = 
     };
 
     // Lock user avatar to a persona.
-    if (personaStore.has(avatar)) {
+    if (isPersona(avatar)) {
         Object.assign(message, personaAvatar(avatar));
     }
 
@@ -4999,35 +4873,15 @@ function changeMainAPI(api = null) {
     markCharacterEditorCountsStale();
 }
 
-export function setUserName(value, { toastPersonaNameChange = true } = {}) {
-    setName1Raw(value === undefined || value == '' ? default_user_name : value);
-    console.log(`User name changed to ${name1}`);
-    drawYourName();
-    if (toastPersonaNameChange && power_user.persona_show_notifications && !isPersonaPanelOpen()) {
-        toastr.success(t`Your messages will now be sent as ${name1}`, t`Persona Changed`);
-    }
-    saveSettingsDebounced('username');
-}
-
-async function doOnboarding(avatarId) {
+async function doOnboarding() {
     const template = $('#onboarding_template .onboarding');
     let userName = await callGenericPopup(template, POPUP_TYPE.INPUT, currentUser?.name || name1, { wider: true, cancelButton: false });
 
     if (userName) {
         userName = String(userName).replace('\n', ' ');
-        setUserName(userName);
-        console.log(`Binding persona ${avatarId} to name ${userName}`);
-        personaStore.create(avatarId, {
-            name: userName,
-            description: '',
-            position: persona_description_positions.IN_PROMPT,
-            depth: PERSONA_DEFAULT_DEPTH,
-            role: PERSONA_DEFAULT_ROLE,
-            lorebook: '',
-            title: '',
-            connections: [],
-        });
-        saveSettingsDebounced('power_user.persona_data');
+        onceStarted(page => void page.personas.nameInUse(userName).then(named => {
+            if (!named.ok) toastr.error(named.error);
+        }));
     }
 }
 
@@ -5110,10 +4964,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         settings = JSON.parse(data.settings);
         Object.assign(serverKeyHashes, data.keyHashes);
         takeTextCounts(data.text_counts);
-        if (settings.username !== undefined && settings.username !== '') {
-            setName1Raw(settings.username);
-            drawYourName();
-        }
 
         accountStorage.init(settings?.accountStorage);
         takeViewState(data.view);
@@ -5176,8 +5026,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         changeMainAPI();
 
         //Load User's Name and Avatar
-        initUserAvatar(settings.user_avatar);
-        setPersonaDescription();
 
         //Load the active character and group
         setActiveCharacterAndGroupFromSettings(settings.active_character, settings.active_group);
@@ -5195,7 +5043,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
         if (firstRun) {
             await initLoaderHandle?.hide();
-            await doOnboarding(user_avatar);
+            await doOnboarding();
             firstRun = false;
             saveSettingsDebounced('firstRun');
             onboarded = true;
@@ -5256,10 +5104,8 @@ function settingsPayload() {
     return {
         firstRun: firstRun,
         currentVersion: currentVersion,
-        username: name1,
         active_character: active_character,
         active_group: active_group,
-        user_avatar: user_avatar,
         amount_gen: amount_gen,
         max_context: max_context,
         main_api: main_api,
@@ -10164,7 +10010,7 @@ jQuery(async function () {
             const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
             if (messageElement.attr('is_user') == 'true' || (messageElement.attr('is_system') == 'true' && !isValidCharacter)) {
                 //handle user and system avatars
-                const isValidPersona = personaStore.has(decodeURIComponent(targetAvatarImg));
+                const isValidPersona = isPersona(decodeURIComponent(targetAvatarImg));
                 if (isValidPersona) {
                     const personaSrc = getUserAvatar(targetAvatarImg);
                     zoomedAvatarImgElement.attr('src', personaSrc);

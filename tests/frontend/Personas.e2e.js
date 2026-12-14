@@ -1,0 +1,127 @@
+import { test, expect } from './fixtures.js';
+import { createPersona, personasPage, testSetup } from './frontent-test-utils.js';
+
+const SERAPHINA = 'default_Seraphina.png';
+
+/** @param {import('@playwright/test').Page} page */
+const tabs = page => page.locator('#tab_strip [role=tab]');
+
+/** @param {import('@playwright/test').Page} page */
+const dialog = page => page.locator('dialog.popup[open]');
+
+/** @param {import('@playwright/test').Page} page */
+async function openSeraphina(page) {
+    await page.evaluate(async (avatar) => {
+        // @ts-ignore
+        await stTest.context().openCharacterChat(avatar);
+    }, SERAPHINA);
+    await expect(page.locator('#chat .mes').first()).toBeVisible();
+}
+
+/** @param {import('@playwright/test').Page} page */
+async function openPersonas(page) {
+    await page.locator('#persona-management-button .drawer-toggle').click();
+    await expect(personasPage(page)).toBeVisible();
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ */
+const row = (page, avatar) => personasPage(page).locator(`.persona-row[data-avatar="${avatar}"]`);
+
+/** @param {import('@playwright/test').Page} page */
+const editor = page => personasPage(page).locator('.persona-editor');
+
+/**
+ * The name the chat tab's messages are sent as.
+ * @param {import('@playwright/test').Page} page
+ */
+const sentAs = page => page.evaluate(async () => (await import('/scripts/app-selection-state.js')).name1);
+
+/**
+ * Moves the page's top level handle to a level its slider offers.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} level
+ */
+async function topHandleAt(page, level) {
+    const levels = await personasPage(page).locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')));
+    const position = levels.indexOf(level);
+    expect(position, `${level} among ${levels}`).not.toBe(-1);
+    await personasPage(page).locator('.settings_level_to').evaluate((input, value) => {
+        /** @type {HTMLInputElement} */ (input).value = String(value);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, position);
+    await expect(personasPage(page).locator(`.settings_level_label[data-level="${level}"]`)).toHaveClass(/settings_level_in_range/);
+}
+
+test.describe('personas', () => {
+    test.beforeEach(testSetup.awaitST);
+
+    test('opens bound to the chat tab, and puts a picked persona in use for its messages', async ({ page }) => {
+        await openSeraphina(page);
+        const ann = await createPersona(page, 'Ann');
+        await openPersonas(page);
+        await expect(tabs(page).last()).toContainText('Personas · Seraphina');
+        await row(page, ann).click();
+        await expect(row(page, ann)).toHaveClass(/persona-in-use/);
+        await expect(editor(page).locator('.persona-name')).toHaveText('Ann');
+        await expect.poll(() => sentAs(page)).toBe('Ann');
+    });
+
+    test('states the persona at the top of the level range, and takes it back there', async ({ page }) => {
+        await openSeraphina(page);
+        const bo = await createPersona(page, 'Bo');
+        const cy = await createPersona(page, 'Cy');
+        await openPersonas(page);
+        await row(page, bo).click();
+        await expect(row(page, bo)).toHaveClass(/persona-in-use/);
+
+        await topHandleAt(page, 'chat');
+        await row(page, cy).click();
+        await expect(row(page, cy)).toHaveClass(/persona-in-use/);
+        await expect(personasPage(page).locator('.personas-in-use-level')).toContainText('Chat');
+        await expect.poll(() => sentAs(page)).toBe('Cy');
+
+        await personasPage(page).locator('.personas-unset').click();
+        await expect(row(page, bo)).toHaveClass(/persona-in-use/);
+        await expect.poll(() => sentAs(page)).toBe('Bo');
+    });
+
+    test('keeps an edited description and the page across a reload', async ({ page }) => {
+        const di = await createPersona(page, 'Di');
+        await openPersonas(page);
+        await row(page, di).click();
+        await expect(row(page, di)).toHaveClass(/persona-in-use/);
+        const box = editor(page).locator('.persona-description-box');
+        await box.locator('.fa-pencil').click();
+        await page.keyboard.insertText('Di is {{user}}.');
+        await box.locator('.fa-check').click();
+        await expect(row(page, di).locator('.persona-description')).toHaveText('Di is {{user}}.');
+
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await expect(personasPage(page)).toBeVisible();
+        await expect(editor(page).locator('.persona-description-box .text_box_view')).toContainText('Di is');
+    });
+
+    test('renames, duplicates and deletes a persona', async ({ page }) => {
+        const ed = await createPersona(page, 'Ed');
+        await openPersonas(page);
+        await row(page, ed).click();
+        await expect(row(page, ed)).toHaveClass(/persona-in-use/);
+        await editor(page).locator('button[title="Rename Persona"]').click();
+        await dialog(page).locator('.popup-input').fill('Edda');
+        await dialog(page).locator('.popup-button-ok').click();
+        await expect(row(page, ed).locator('.persona-name')).toHaveText('Edda');
+
+        await editor(page).locator('button[title="Duplicate Persona"]').click();
+        await dialog(page).locator('.popup-button-ok').click();
+        await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(2);
+
+        await editor(page).locator('button[title="Delete Persona"]').click();
+        await dialog(page).locator('.popup-button-ok').click();
+        await expect(row(page, ed)).toHaveCount(0);
+        await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(1);
+    });
+});

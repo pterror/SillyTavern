@@ -1,13 +1,33 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-/** @param {import('@playwright/test').Page} page */
-async function openPersona(page) {
-    await page.locator('#persona-management-button > .drawer-toggle').click();
-    await expect(page.locator('#persona_description + .text_box')).toBeVisible();
+/**
+ * A notes text box made of a textarea, with the button that expands it, in the top layer's corner: the page's own layers
+ * cover the window, and the editor it expands into is drawn in its middle.
+ * @param {import('@playwright/test').Page} page
+ */
+async function openNotes(page) {
+    await page.evaluate(async () => {
+        const { textBox } = await import('/scripts/text-box-editor.js');
+        const host = document.createElement('div');
+        host.popover = 'manual';
+        host.style.cssText = 'inset: auto 0 0 auto; margin: 0; width: 300px;';
+        const expand = document.createElement('i');
+        expand.className = 'editor_maximize fa-solid fa-maximize';
+        expand.dataset.for = 'notes_text';
+        const source = document.createElement('textarea');
+        source.id = 'notes_text';
+        source.dataset.textBox = 'notes';
+        source.dataset.macros = '';
+        host.append(expand, source);
+        document.body.append(host);
+        host.showPopover();
+        textBox(source);
+    });
+    await expect(page.locator('#notes_text + .text_box')).toBeVisible();
 }
 
-const description = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#persona_description').inputValue();
+const description = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#notes_text').inputValue();
 
 test('expands Custom CSS as source code and applies edits live', async ({ page }) => {
     await testSetup.awaitST({ page });
@@ -36,11 +56,11 @@ test.describe('prompt text boxes', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('starts an edit in the shared editor on click', async ({ page }) => {
-        await openPersona(page);
+        await openNotes(page);
         await page.evaluate(() => {
-            /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Hello world';
+            /** @type {HTMLTextAreaElement} */ (document.querySelector('#notes_text')).value = 'Hello world';
         });
-        const box = page.locator('#persona_description + .text_box');
+        const box = page.locator('#notes_text + .text_box');
         await box.locator('.text_box_view').click();
         await expect(box.locator('.cm-editor')).toBeVisible();
         await expect(box.locator('.chat-editor-toolbar button[data-tool="bold"]')).toBeVisible();
@@ -55,11 +75,11 @@ test.describe('prompt text boxes', () => {
     });
 
     test('starts an edit with the edit button', async ({ page }) => {
-        await openPersona(page);
+        await openNotes(page);
         await page.evaluate(() => {
-            /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Original';
+            /** @type {HTMLTextAreaElement} */ (document.querySelector('#notes_text')).value = 'Original';
         });
-        const box = page.locator('#persona_description + .text_box');
+        const box = page.locator('#notes_text + .text_box');
         await box.locator('.fa-pencil').click();
         await expect(box.locator('.cm-editor')).toBeVisible();
         await page.keyboard.type(' changed');
@@ -73,21 +93,21 @@ test.describe('prompt text boxes', () => {
     });
 
     test('updates a live editor from outside writes without replacing it', async ({ page }) => {
-        await openPersona(page);
-        const box = page.locator('#persona_description + .text_box');
-        await page.evaluate(() => { document.querySelector('#persona_description').value = 'Original'; });
+        await openNotes(page);
+        const box = page.locator('#notes_text + .text_box');
+        await page.evaluate(() => { document.querySelector('#notes_text').value = 'Original'; });
         await box.locator('.fa-pencil').click();
         await expect(box.locator('.cm-editor')).toBeVisible();
         await page.evaluate(() => {
-            window['__promptEditor'] = document.querySelector('#persona_description + .text_box .cm-editor');
-            document.querySelector('#persona_description').value = 'Outside write';
+            window['__promptEditor'] = document.querySelector('#notes_text + .text_box .cm-editor');
+            document.querySelector('#notes_text').value = 'Outside write';
         });
         await expect(box.locator('.cm-content')).toHaveText('Outside write');
-        expect(await page.evaluate(() => window['__promptEditor'] === document.querySelector('#persona_description + .text_box .cm-editor'))).toBe(true);
+        expect(await page.evaluate(() => window['__promptEditor'] === document.querySelector('#notes_text + .text_box .cm-editor'))).toBe(true);
         await box.locator('.fa-xmark').click();
         expect(await description(page)).toBe('Original');
         await page.evaluate(() => {
-            const area = document.querySelector('#persona_description');
+            const area = document.querySelector('#notes_text');
             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, 'Native input');
             area.dispatchEvent(new Event('input', { bubbles: true }));
         });
@@ -122,11 +142,11 @@ test.describe('prompt text boxes', () => {
     });
 
     test('uses the shared editor when expanded', async ({ page }) => {
-        await openPersona(page);
+        await openNotes(page);
         await page.evaluate(() => {
-            /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Start';
+            /** @type {HTMLTextAreaElement} */ (document.querySelector('#notes_text')).value = 'Start';
         });
-        await page.locator('.editor_maximize[data-for="persona_description"]').click();
+        await page.locator('.editor_maximize[data-for="notes_text"]').click();
         const expanded = page.locator('.expanded_editor');
         await expect(expanded.locator('.cm-editor')).toBeVisible();
         await expect(expanded.locator('.chat-editor-toolbar button[data-tool="bold"]')).toBeVisible();
@@ -135,19 +155,19 @@ test.describe('prompt text boxes', () => {
         await page.keyboard.type(' more {{user}}');
         expect(await description(page)).toBe('Start more {{user}}');
         await expect(expanded.locator('.macro-pill')).toHaveCount(1);
-        await page.evaluate(() => { document.querySelector('#persona_description').value = 'Outside expanded write'; });
+        await page.evaluate(() => { document.querySelector('#notes_text').value = 'Outside expanded write'; });
         await expect(expanded.locator('.cm-content')).toHaveText('Outside expanded write');
         const box = await expanded.locator('.cm-editor').boundingBox();
         expect(box?.height).toBeGreaterThan(300);
         await page.locator('.editorLayer .editorLayerClose, .editorLayer [title="Restore"]').first().click();
         await expect(expanded).toHaveCount(0);
-        await expect(page.locator('#persona_description + .text_box .text_box_view')).toContainText('Outside expanded write');
+        await expect(page.locator('#notes_text + .text_box .text_box_view')).toContainText('Outside expanded write');
     });
 
     test('closes the expanded macro preview without closing the editor', async ({ page }) => {
-        await openPersona(page);
-        await page.evaluate(() => { document.querySelector('#persona_description').value = 'Hello {{user}}'; });
-        await page.locator('.editor_maximize[data-for="persona_description"]').click();
+        await openNotes(page);
+        await page.evaluate(() => { document.querySelector('#notes_text').value = 'Hello {{user}}'; });
+        await page.locator('.editor_maximize[data-for="notes_text"]').click();
         const expanded = page.locator('.expanded_editor');
         await expect(expanded.locator('.cm-content')).toBeVisible();
         await page.getByRole('button', { name: 'Preview with names filled in', exact: true }).click();

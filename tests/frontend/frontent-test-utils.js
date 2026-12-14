@@ -360,20 +360,72 @@ export async function pasteInto(content, data) {
 }
 
 /**
- * Creates a persona with the persona panel's Create button, without selecting it
+ * The Personas page the window shows.
+ * @param {import('@playwright/test').Page} page
+ */
+export const personasPage = page => page.locator('.page-tab[data-page="personas"]:not([hidden]) .personas-page');
+
+/**
+ * Runs `act` in the Personas page, opened from the tab the window shows, then shows that tab again.
+ * @template T
+ * @param {import('@playwright/test').Page} page
+ * @param {(personas: import('@playwright/test').Locator) => Promise<T>} act
+ * @returns {Promise<T>}
+ */
+export async function inPersonasPage(page, act) {
+    const shown = page.locator('#tab_strip [role=tab][aria-selected="true"]');
+    const from = await shown.getAttribute('data-tab');
+    await page.locator('#persona-management-button .drawer-toggle').click();
+    await expect(personasPage(page)).toBeVisible();
+    const done = await act(personasPage(page));
+    await page.locator(`#tab_strip [role=tab][data-tab="${from}"]`).click();
+    await expect(page.locator(`#tab_strip [role=tab][data-tab="${from}"]`)).toHaveAttribute('aria-selected', 'true');
+    return done;
+}
+
+/**
+ * Creates a persona with the Personas page's Create button, without putting it in use
  * @param {import('@playwright/test').Page} page
  * @param {string} name a name no other persona has
  * @returns {Promise<string>} its avatar
  */
 export async function createPersona(page, name) {
-    // @ts-ignore
-    await page.evaluate(() => $('#create_dummy_persona').trigger('click'));
-    await page.locator('dialog[open] .popup-input').first().fill(name);
-    await page.locator('dialog[open] .popup-button-ok').click();
-    const avatarOf = () => page.evaluate(async (name) => {
-        const { personaStore } = await import('/scripts/power-user.js');
-        return Object.entries(personaStore.getAll()).find(([, persona]) => persona.name === name)?.[0] ?? null;
-    }, name);
-    await expect.poll(avatarOf).not.toBeNull();
-    return /** @type {string} */ (await avatarOf());
+    return inPersonasPage(page, async (personas) => {
+        await personas.locator('.personas-tools button', { hasText: 'Create' }).click();
+        await page.locator('dialog[open] .popup-input').first().fill(name);
+        await page.locator('dialog[open] .popup-button-ok').click();
+        const row = personas.locator('.persona-row', { has: page.locator('.persona-name', { hasText: new RegExp(`^${name}$`) }) });
+        await expect(row).toHaveCount(1);
+        return /** @type {string} */ (await row.getAttribute('data-avatar'));
+    });
+}
+
+/**
+ * Puts a persona in use where the Personas page's level range says.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ */
+export async function usePersona(page, avatar) {
+    await inPersonasPage(page, async (personas) => {
+        const row = personas.locator(`.persona-row[data-avatar="${avatar}"]`);
+        await row.click();
+        await expect(row).toHaveClass(/persona-in-use/);
+    });
+}
+
+/**
+ * The personas' names and descriptions as the Personas page shows them; null for one that isn't there.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} avatars
+ * @returns {Promise<({ name: string, description: string } | null)[]>}
+ */
+export async function personaRows(page, avatars) {
+    return inPersonasPage(page, async (personas) => {
+        await expect(personas.locator('.persona-row').first()).toBeVisible();
+        return personas.locator('.persona-row').evaluateAll((rows, avatars) => avatars.map((avatar) => {
+            const row = rows.find(r => r.getAttribute('data-avatar') === avatar);
+            if (!row) return null;
+            return { name: row.querySelector('.persona-name .named')?.textContent ?? '', description: row.querySelector('.persona-description')?.textContent ?? '' };
+        }), avatars);
+    });
 }

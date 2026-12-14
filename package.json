@@ -49,6 +49,7 @@
         "@st/backgrounds": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
+        "@st/personas": "workspace:*",
         "@st/presets": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",

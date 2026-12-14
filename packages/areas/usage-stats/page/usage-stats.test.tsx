@@ -95,13 +95,12 @@ test("shows a character's stats without the old stats file", () => {
 });
 
 function buttons(rejected: string | null = null) {
-    const all = document.createElement('div');
     const character = document.createElement('i');
     const shown: StatsOf[] = [];
     const failed: string[] = [];
     let currentCharacter: string | null = 'rex.png';
     const stop = listenToButtons(
-        { all, character },
+        { character },
         { currentCharacter: () => currentCharacter, failed: (message) => failed.push(message) },
         async (of) => {
             shown.push(of);
@@ -109,30 +108,29 @@ function buttons(rejected: string | null = null) {
         },
         (text) => text,
     );
-    return { all, character, shown, failed, stop, noCharacter: () => (currentCharacter = null) };
+    return { character, shown, failed, stop, noCharacter: () => (currentCharacter = null) };
 }
 
 const settle = async () => {
     for (let i = 0; i < 4; i++) await Promise.resolve();
 };
 
-test("shows the user's stats, and the stats of the character the panel shows", async () => {
+test('shows the stats of the character the panel shows', async () => {
     const stand = buttons();
-    stand.all.click();
     stand.character.click();
     stand.noCharacter();
     stand.character.click();
     await settle();
-    expect(stand.shown).toEqual([{ of: 'all' }, { of: 'character', avatar: 'rex.png' }]);
+    expect(stand.shown).toEqual([{ of: 'character', avatar: 'rex.png' }]);
     expect(stand.failed).toEqual([]);
     stand.stop();
-    stand.all.click();
-    expect(stand.shown).toHaveLength(2);
+    stand.character.click();
+    expect(stand.shown).toHaveLength(1);
 });
 
 test('tells the old page when the stats could not be shown', async () => {
     const stand = buttons('internal');
-    stand.all.click();
+    stand.character.click();
     await settle();
     expect(stand.failed).toEqual(['Couldn’t load stats. Reload the page.']);
 });

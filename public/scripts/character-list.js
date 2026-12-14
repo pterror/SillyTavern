@@ -16,7 +16,7 @@ import { applySavedView, initSavedViews, refreshSavedViewState, restoreCurrentVi
 import { searchReadDivider } from './search-read-progress.js';
 import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
-import { takePersonaChanges, updatePersonaConnectionsAvatarList } from './personas.js';
+import { takePersonaChanges } from './personas.js';
 import { Popup } from './popup.js';
 import { setViewState, viewState, viewStorage } from './view-state.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
@@ -364,7 +364,6 @@ export async function printCharacters(fullRefresh = false) {
     serverPagedList = true;
     const page = resumed ? Math.floor(resumed.position / listPageSize) + 1 : saveCharactersPage || 1;
     await loadCharacterPage(page, listPageSize, { reset, keepScroll: resumed !== null });
-    updatePersonaConnectionsAvatarList();
 }
 
 /**
