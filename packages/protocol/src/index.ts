@@ -1,15 +1,46 @@
 import * as v from 'valibot';
 
-export type ViewFrame =
-    | { key: string; version: number; value: unknown }
-    | { key: string; version: number; patch: unknown };
+// What a window holds is entities: records of fields, each keyed. A view of a session is the entity
+// `rootKey(session, view)`, whose one field `value` is the view's value. A field's value is a record (its fields
+// changed one by one), a list of entities (edited by key) or any other value (replaced whole). An entity found inside a
+// value is sent as `{ [REF]: key }`.
+export const REF = '\u0000ref';
 
-export type ActionViews =
-    | { ok: true; views: ViewFrame[]; outcome?: unknown }
-    | { ok: false; error: string; views: ViewFrame[]; outcome?: unknown };
+export const rootKey = (session: string, view: string): string => `${session} ${view}`;
 
-// `session`: whose views these are, as a window's one stream carries the pushes of every session it shows.
-export type ViewPush = { type: 'views'; session: string; views: ViewFrame[] };
+// `s`: the value whole, `a` when it or the value it replaces holds entities (so it is set, not reconciled); `r`: the
+// record's fields that changed; `l`: a list's edits, each a count of ids kept (>= 0), dropped (< 0), or ids inserted,
+// what follows the last edit kept; `d`: the field is gone; `m`: deep-merged into what is held, as a part of a view
+// read in parts adds to it.
+export type FieldChange =
+    | { s: unknown; a?: 1 }
+    | { r: Record<string, FieldChange> }
+    | { l: (number | string[])[] }
+    | { d: 1 }
+    | { m: unknown };
+
+// An entity's fields changed (`f`), or the entity whole (`v`). `h`: its hash after the change, null when the server
+// doesn't know it; `b`: the hash of what `f` applies to, left out when it applies to whatever is held.
+export type EntityChange =
+    | { k: string; h: string | null; b?: string; f: Record<string, FieldChange> }
+    | { k: string; h: string; v: Record<string, unknown> };
+
+// One change to a window, in the order of `seq` within its connection `conn`: entities changed, then those no open
+// view reaches any more (`drop`). `read`: the version each view read for it was read at, by root key.
+export type ViewPush = {
+    type: 'views';
+    conn: string;
+    seq: number;
+    entities: EntityChange[];
+    drop: string[];
+    read: Record<string, number>;
+};
+
+// `at`: once the window has applied the push `at.seq` of connection `at.conn`, it shows what the action did; null when
+// the session isn't in a connected window, whose next sync brings the views.
+export type ActionAnswer =
+    | { ok: true; outcome?: unknown; at: { conn: string; seq: number } | null }
+    | { ok: false; error: string; outcome?: unknown; at: { conn: string; seq: number } | null };
 
 // The session a request acts for.
 export const SESSION_HEADER = 'X-ST-Session';
@@ -31,6 +62,15 @@ export const viewActions = {
     'view.close': v.object({ key: v.string() }),
     'chat.open': chatOwner,
     'chat.close': v.object({}),
+    // A window starting on a new connection: the hashes of the entities it holds, and per session the views it shows
+    // and, for a session that names it, the chat the old page shows in it (null: none).
+    'window.sync': v.object({
+        held: v.record(v.string(), v.string()),
+        sessions: v.record(
+            v.string(),
+            v.object({ views: v.array(v.string()), chat: v.optional(v.nullable(chatOwner)) }),
+        ),
+    }),
 } satisfies ActionSchemas;
 
 export type Payload<S extends ActionSchemas, T extends keyof S> = v.InferInput<S[T]>;

@@ -314,12 +314,19 @@ function reconnect() {
     connect();
 }
 
-/** @type {{ views: (session: string, views: unknown[]) => void, connected: () => void } | null} */
+/** @typedef {{ views: (push: import('/ui/entry.js').ViewPush) => void, connected: () => void }} NewPage */
+/** @type {NewPage | null} */
 let newPage = null;
+/** @type {EventSource | null} the stream the server has started the window on, which carries its views */
+let startedOn = null;
 
-/** @param {{ views: (session: string, views: unknown[]) => void, connected: () => void }} handlers */
+/**
+ * The new page takes the window's views from the stream; one attached after the stream started is told at once.
+ * @param {NewPage} handlers
+ */
 export function attachNewPage(handlers) {
     newPage = handlers;
+    if (startedOn !== null && startedOn === source) handlers.connected();
 }
 
 /**
@@ -340,11 +347,12 @@ function takeSessionFrame(message) {
             if (message.session !== tabSession()) return true;
             gotSession?.();
             gotSession = null;
+            startedOn = source;
             newPage?.connected();
             return true;
         }
         case 'views':
-            newPage?.views(message.session, message.views);
+            newPage?.views(message);
             return true;
         default:
             return false;

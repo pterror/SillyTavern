@@ -14,17 +14,13 @@ import { swipesArea } from '@st/swipes/server';
 import { activationsArea } from '@st/activations/server';
 import { worldbuildingArea } from '@st/worldbuilding/server';
 import { nameStylesArea } from '@st/name-styles/server';
-import { RENDERED_VIEW } from '@st/name-styles/protocol';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { usageStatsArea } from '@st/usage-stats/server';
-import { VIEW as USAGE_STATS_VIEW } from '@st/usage-stats/protocol';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
 import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
-import { VIEW as RECENT_HISTORY_VIEW } from '@st/recent-history/protocol';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { tabsArea } from '@st/tabs/server';
-import { VIEW as TABS_VIEW } from '@st/tabs/protocol';
 import { tabPorts } from './tab-ports.js';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
@@ -47,7 +43,6 @@ import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { TYPE } from './library-engine.js';
-import { NAME_STYLE_FIELD } from './library-codes.js';
 import { clientRelativePath, humanizedDateTime } from './util.js';
 import { createFolder, deleteFolder, readFolders, retargetCovers, updateFolder } from './background-folders.js';
 import { backgroundOf, changeBackgroundFolders, imageThumbnails, imagesOf, removeImage, renameImage, userImageKey, writeBackground, writeUserImage } from './image-entities.js';
@@ -372,7 +367,6 @@ const settingsPorts = {
     },
 };
 
-export const SWIPES_VIEWS = ['swipes.list', 'swipes.counts', 'swipes.matches'];
 
 const COUNTING_AT_ONCE = 2;
 
@@ -649,63 +643,19 @@ const regionLayout = layout => ({
     regionRows: layout.regionsByNestingLevel.map(region => region.rows),
 });
 const optionalId = (/** @type {string | null} */ id) => (id === null ? null : BigInt(id));
-// The chat's own world, in its metadata.
-const CHAT_WORLD_KEY = 'world_info';
+
+// What the store holds, as a view's read set names it.
+const STORE_SOURCE = 'store';
 
 onUserStoreOpened(({ events, root, handle }) => {
     /** @type {import('@st/server-ui').User} */
     const user = /** @type {any} */ ({ handle, directories: { root } });
-    events.on('worldbuildingJobStep', (/** @type {bigint} */ _book, /** @type {'relations' | 'names' | 'entries'} */ touched) => {
-        const also = {
-            relations: [],
-            names: ['worldbuilding.world', 'worldbuilding.entry', 'worldbuilding.found'],
-            entries: ['worldbuilding.world', 'worldbuilding.worlds', 'worldbuilding.entry', 'worldbuilding.found', 'worldbuilding.bulkJobs'],
-        }[touched];
-        ui.changed(user, ['worldbuilding.loopsLeftByJobs', 'worldbuilding.overview', 'worldbuilding.results', 'worldbuilding.backlinks', 'worldbuilding.selection', ...also]).catch(error => console.error('Pushing a worldbuilding job step failed.', error));
+    // A job step writes the store outside a commit, and leaves the loops it found in memory.
+    events.on('worldbuildingJobStep', () => {
+        ui.sourcesChanged(user, [STORE_SOURCE]);
+        ui.changed(user, ['worldbuilding.loopsLeftByJobs']);
     });
-    events.on('commit', (/** @type {any[]} */ records) => {
-        if (!records.some(r => r?.kind === 'bookChoose' || (r?.kind === 'stateChange' && r.key === CHAT_WORLD_KEY))) return;
-        ui.changed(user, ['worldbuilding.world']).catch(error => console.error('Pushing which worlds a chat reads failed.', error));
-    });
-    // A look written by a write of its thing's own (a tag restored with upstream's colors, a world imported) reaches
-    // every tab as the looks area's edits do.
-    let nameStylesQueued = false;
-    events.on('commit', (/** @type {any[]} */ records) => {
-        if (nameStylesQueued || !records.some(r => r?.field === NAME_STYLE_FIELD)) return;
-        nameStylesQueued = true;
-        setImmediate(() => {
-            nameStylesQueued = false;
-            ui.changed(user, [RENDERED_VIEW]).catch(error => console.error('Pushing the looks drawn failed.', error));
-        });
-    });
-    let historyQueued = false;
-    events.on('commit', () => {
-        if (historyQueued || !recentHistory.showing(root)) return;
-        historyQueued = true;
-        setImmediate(() => {
-            historyQueued = false;
-            ui.changed(user, [RECENT_HISTORY_VIEW]).catch(error => console.error('Pushing the recent history failed.', error));
-        });
-    });
-    // A tab's title is its tree's name, which follows its session's moves and the tree's renames.
-    let tabsQueued = false;
-    events.on('commit', () => {
-        if (tabsQueued) return;
-        tabsQueued = true;
-        setImmediate(() => {
-            tabsQueued = false;
-            ui.changed(user, [TABS_VIEW]).catch(error => console.error('Pushing the tabs failed.', error));
-        });
-    });
-    let statsQueued = false;
-    events.on('commit', () => {
-        if (statsQueued || !usageStats.showing(root)) return;
-        statsQueued = true;
-        setImmediate(() => {
-            statsQueued = false;
-            ui.changed(user, [USAGE_STATS_VIEW]).catch(error => console.error('Pushing the usage stats failed.', error));
-        });
-    });
+    events.on('commit', () => ui.sourcesChanged(user, [STORE_SOURCE]));
 });
 
 const recentHistory = recentHistoryArea(recentHistoryPorts);
@@ -882,47 +832,12 @@ const presetScopeOf = async context => ({
     range: await settings.tabRange(context),
 });
 
-/**
- * Each read of a view is one reading (`engine/reads.js`); a view read in parts reads them all in it.
- * @param {import('@st/server-ui').ViewReader} read
- * @returns {import('@st/server-ui').ViewReader}
- */
-function readOnce(read) {
-    return context => {
-        const r = openReading();
-        let value;
-        try {
-            value = r.run(() => read(context));
-        } catch (error) {
-            r.end();
-            throw error;
-        }
-        if (!(typeof value === 'object' && value !== null && Symbol.asyncIterator in value)) return Promise.resolve(value).finally(r.end);
-        const parts = value[Symbol.asyncIterator]();
-        return (async function* () {
-            try {
-                for (;;) {
-                    const next = await r.run(() => parts.next());
-                    if (next.done) return;
-                    yield next.value;
-                }
-            } finally {
-                await parts.return?.();
-                r.end();
-            }
-        })();
-    };
-}
-
-/**
- * @param {import('@st/server-ui').Area} area
- * @returns {import('@st/server-ui').Area}
- */
-function viewsReadOnce(area) {
-    return { ...area, views: Object.fromEntries(Object.entries(area.views).map(([key, read]) => [key, readOnce(read)])) };
-}
-
-export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area, tabs.area].map(viewsReadOnce), {
+export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area, tabs.area], {
+    // Each read of a view is one reading (`engine/reads.js`); a view read in parts reads them all in it.
+    reading() {
+        const one = openReading();
+        return { run: one.run, end: one.end, sources: () => (one.stores().length > 0 ? [STORE_SOURCE] : []) };
+    },
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);

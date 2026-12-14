@@ -70,7 +70,7 @@ import { Presets, presetsCompat } from '@st/presets/page';
 import type { OldPage as PresetsOldPage, Family as PresetFamily } from '@st/presets/page';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
-export type { ViewFrame } from '@st/protocol';
+export type { ViewPush } from '@st/protocol';
 export { SERVER_OWNED } from '@st/settings/page';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 export * from '@st/occlusion';
@@ -534,7 +534,7 @@ export function start(options: StartOptions) {
         },
         reconnected: () => pageWindow.reconnected(),
         // The old page's session changed: its surfaces show the new one's views.
-        oldSessionMoved: () => client.reconnected(options.currentChat()),
+        oldSessionMoved: () => client.sessionMoved(options.currentChat()),
         tabs: {
             open: tabs.open,
             // The window's chat tab's session, once its tabs are read; null while it has none.

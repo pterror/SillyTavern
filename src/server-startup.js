@@ -93,7 +93,7 @@ export function setupPrivateEndpoints(app) {
         const views = request.method === 'POST' && request.user ? OLD_WRITES.find(([route]) => route.test(request.path))?.[1] : undefined;
         if (views) {
             response.on('finish', () => {
-                if (response.statusCode < 400) ui.changed(uiUser(request), views).catch(error => console.error('[ui] not pushed:', error));
+                if (response.statusCode < 400) ui.changed(uiUser(request), views);
             });
         }
         next();

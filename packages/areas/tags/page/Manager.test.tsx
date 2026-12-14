@@ -3,7 +3,7 @@ import { flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
-import { createClient } from '@st/page/client';
+import { createWindow } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { TagManager, createManager } from './Manager.tsx';
 import type { ManagerPorts, Row } from './types.ts';
@@ -48,7 +48,7 @@ function mount() {
         t,
         commands,
         focusActions: createFocusActions(commands, t),
-        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
     };
     const host = document.createElement('div');
     document.body.append(host);

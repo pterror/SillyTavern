@@ -381,6 +381,9 @@
         "solid-js": "2.0.0",
       },
       "devDependencies": {
+        "@st/server-ui": "workspace:*",
+        "express": "^4.21.0",
+        "valibot": "1.5.0",
         "vite-plus": "1.1.0",
       },
     },

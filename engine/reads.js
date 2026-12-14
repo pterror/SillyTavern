@@ -9,7 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * @typedef {{ snapshot: any, facts: Map<unknown, unknown> }} Held
- * @typedef {{ parent: Reading | null, held: Map<object, Held>, ended: boolean }} Reading
+ * @typedef {{ parent: Reading | null, held: Map<object, Held>, read: Set<object>, ended: boolean }} Reading
  */
 
 /** @type {AsyncLocalStorage<Reading>} */
@@ -45,7 +45,7 @@ function end(r) {
  * @returns {Promise<T>}
  */
 export async function reading(read) {
-    const r = { parent: current.getStore() ?? null, held: new Map(), ended: false };
+    const r = { parent: current.getStore() ?? null, held: new Map(), read: new Set(), ended: false };
     try {
         return await current.run(r, read);
     } finally {
@@ -55,13 +55,13 @@ export async function reading(read) {
 
 /**
  * A reading whose end is not one call's: `run` enters it and `end` ends it, after which reads in it see the state when
- * each runs.
- * @returns {{ run: <T>(fn: () => T) => T, end: () => void }}
+ * each runs. `stores`: the stores it and the readings within it have read.
+ * @returns {{ run: <T>(fn: () => T) => T, end: () => void, stores: () => object[] }}
  */
 export function openReading() {
     /** @type {Reading} */
-    const r = { parent: current.getStore() ?? null, held: new Map(), ended: false };
-    return { run: fn => current.run(r, fn), end: () => end(r) };
+    const r = { parent: current.getStore() ?? null, held: new Map(), read: new Set(), ended: false };
+    return { run: fn => current.run(r, fn), end: () => end(r), stores: () => [...r.read] };
 }
 
 /**
@@ -98,6 +98,7 @@ export function asOfSnapshot(store, key) {
  * @returns {Held}
  */
 function held(r, store, native) {
+    for (let at = /** @type {Reading | null} */ (r); at; at = at.parent) at.read.add(store);
     let h = r.held.get(native);
     if (!h) {
         const facts = new Map();

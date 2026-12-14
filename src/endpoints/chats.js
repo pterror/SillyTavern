@@ -515,7 +515,7 @@ async function openedChatOf(request, response, body) {
     const loaded = at === null ? null : await chats.load({ tree: chat.tree, at, session: chat.session.reader().session });
     const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, chat.session.reader().session);
     const tab = chat.session.reader().session ?? sessionHeaderOf(request);
-    const ui_views = typeof tab === 'string' && tab !== '' ? await ui.showChat(uiUser(request), tab, deviceHeaderOf(request), { tree: String(chat.tree) }) : [];
+    if (typeof tab === 'string' && tab !== '') ui.showChat(uiUser(request), tab, deviceHeaderOf(request), { tree: String(chat.tree) });
     const messages = loaded?.messages ?? [];
     const avatar = body.group_id ? null : String(body.avatar_url);
     const shaped = await withPersonMacros(request, chat, messages, body.macro_sources, await shapeSent(request, chat, { messages }));
@@ -528,7 +528,6 @@ async function openedChatOf(request, response, body) {
     const members = body.group_id ? (await wholeGroup())?.members : null;
     const speakers = Array.isArray(members) ? [chat.tree, ...await chat.store.lib.ids(TYPE.character, members.filter(m => typeof m === 'string'))] : [chat.tree];
     const common = {
-        ui_views,
         nameStyles: await pageNameStyles(request, CHAT_NAME_STYLES, speakers),
         links: await chatLinks(request.user.directories, chat, messages, { adding: false, metadata }),
         chat_metadata: { ...metadata },

@@ -1,8 +1,7 @@
-import { createSignal, flush } from 'solid-js';
+import { createSignal, createStore, flush, reconcile } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
-import { createStore, reconcile } from 'solid-js';
-import { SESSION_HEADER } from '@st/protocol';
-import type { ActionViews, ChatOwner, ViewFrame, ViewPush } from '@st/protocol';
+import { REF, SESSION_HEADER, rootKey } from '@st/protocol';
+import type { ActionAnswer, ChatOwner, FieldChange, ViewPush } from '@st/protocol';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
 
@@ -10,6 +9,7 @@ export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error:
 
 // What one session shows, and the actions it sends.
 export type Client = {
+    // Resolves once the window shows what the action did.
     send(type: string, payload: unknown, file?: File): Promise<ActionResult>;
     // Sends `value` (JSON) as `type`'s payload with at most one request in flight per `key`. A value written meanwhile
     // waits; when the request answers, only the newest is sent, and only if it differs from the one just sent.
@@ -18,28 +18,26 @@ export type Client = {
     // every one.
     flush(): Promise<boolean>;
     view<T>(key: string): Accessor<T | undefined>;
-    receive(views: ViewFrame[]): void;
-    // `chat`: the chat the old page shows in this session, told to the server first; left out, the server's stands.
-    reconnected: (chat?: ChatOwner | null) => Promise<void>;
+    // The session the client acts for is another now: its views are opened there, after telling the server the chat
+    // the old page shows in it (left out, the server's stands).
+    sessionMoved: (chat?: ChatOwner | null) => Promise<void>;
     reread: (key: string) => Promise<void>;
+    // When the view was last read, 0 until it is.
     version: (key: string) => number;
 };
 
-export type ClientOptions = {
-    headers: () => Record<string, string>;
-    session: () => string;
-    nameStyleSheet?: NameStyleSheet | undefined;
-};
-
-// A browser tab of the app: one stream carries the pushes of every session it shows, and each has its own client.
+// A browser tab of the app: one stream carries what every session it shows needs, into one store of entities that
+// all its sessions' views reference.
 export type PageWindow = {
     home: Client;
     // The client of `session`, made on first use.
     client(session: string): Client;
-    // A client acting for whichever session `session` names at the time; pushes reach it while they are that
-    // session's. `chat`: the chat the old page shows in it, told to the server on reconnect.
+    // A client acting for whichever session `session` names at the time. `chat`: the chat the old page shows in it,
+    // told to the server on reconnect.
     follow(session: () => string, chat: () => ChatOwner | null): Client;
     receive(push: ViewPush): void;
+    // The stream is connected anew: tells the server what the window holds and shows, and resolves once it has sent
+    // what is missing.
     reconnected(): Promise<void>;
 };
 
@@ -52,264 +50,385 @@ export type WindowOptions = {
 
 const ENDPOINT = '/api/ui/action';
 
+// Each entity object carries its key, so a list read back from the store names its ids.
+const KEY = Symbol('entity key');
+
+type Entity = Record<string, unknown> & { [KEY]?: string };
+type At = { conn: string; seq: number } | null;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const isEntity = (value: unknown): boolean => isRecord(value) && (value as Entity)[KEY] !== undefined;
+
 function merged(view: unknown, change: unknown): unknown {
-    if (!isRecord(view) || !isRecord(change)) return change;
+    if (!isRecord(view) || !isRecord(change) || isEntity(view) || isEntity(change)) return change;
     for (const [key, value] of Object.entries(change)) view[key] = merged(view[key], value);
     return view;
 }
 
-async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, undefined> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let rest = '';
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        rest += decoder.decode(value, { stream: true });
-        let end = rest.indexOf('\n');
-        while (end >= 0) {
-            const line = rest.slice(0, end);
-            rest = rest.slice(end + 1);
-            if (line.trim() !== '') yield line;
-            end = rest.indexOf('\n');
-        }
-    }
-    if (rest.trim() !== '') yield rest;
+// A value sent whole that holds no entity, as a new value whose records reuse those of `before` at the same id (or, for
+// records without one, the same place), reconciled: what draws a record keeps it, and what reads the value is told it
+// changed.
+function kept(before: unknown, value: unknown): unknown {
+    if (!Array.isArray(before) || !Array.isArray(value)) return value;
+    const byId = new Map<unknown, unknown>();
+    for (const item of before) if (isRecord(item) && item['id'] !== undefined) byId.set(item['id'], item);
+    return value.map((item: unknown, index) => {
+        if (!isRecord(item)) return item;
+        const old = item['id'] !== undefined ? byId.get(item['id']) : before[index];
+        if (!isRecord(old) || (item['id'] === undefined && old['id'] !== undefined)) return item;
+        reconcile(item, 'id')(old);
+        return old;
+    });
 }
 
-export function createClient({ headers, session, nameStyleSheet }: ClientOptions): Client {
-    // Each view's names are drawn under its session's scope, so two sessions showing one view don't share them.
-    const nameStyleScopes = new Map<string, string>();
-    const views = new Map<
-        string,
-        { set: (value: unknown) => void; patch: (change: unknown) => void; get: Accessor<unknown> }
-    >();
-    const versions = new Map<string, Signal<number>>();
-    // Versions are checked while a batch is being staged, before its signals commit.
-    const receivedVersions = new Map<string, number>();
-    const versionOf = (key: string): Signal<number> => {
-        let found = versions.get(key);
-        if (!found) {
-            found = createSignal(0);
-            versions.set(key, found);
-        }
-        return found;
-    };
-
-    const entry = (key: string) => {
-        let found = views.get(key);
-        if (!found) {
-            const [store, setStore] = createStore<{ value: unknown }>({ value: undefined });
-            found = {
-                get: () => store.value,
-                set: (value) => setStore(reconcile({ value }, 'id')),
-                patch: (change) =>
-                    setStore((view) => {
-                        view.value = merged(view.value, change);
-                    }),
-            };
-            views.set(key, found);
-        }
-        return found;
-    };
-
-    const apply = (frames: ViewFrame[]) => {
-        flush(() => {
-            for (const frame of frames) {
-                const target = entry(frame.key);
-                const [, setVersion] = versionOf(frame.key);
-                if (frame.version <= (receivedVersions.get(frame.key) ?? 0)) continue;
-                receivedVersions.set(frame.key, frame.version);
-                if ('patch' in frame) target.patch(frame.patch);
-                else target.set(frame.value);
-                setVersion(frame.version);
-                const carried = 'patch' in frame ? frame.patch : frame.value;
-                const carriedNameStyles = isRecord(carried) ? carried['nameStyles'] : undefined;
-                if (nameStyleSheet && isNameStyles(carriedNameStyles)) {
-                    const scope = `${session()}:${frame.key}`;
-                    const before = nameStyleScopes.get(frame.key);
-                    if (before !== undefined && before !== scope) nameStyleSheet.drop(before);
-                    nameStyleScopes.set(frame.key, scope);
-                    if ('patch' in frame) nameStyleSheet.add(scope, carriedNameStyles);
-                    else nameStyleSheet.set(scope, carriedNameStyles);
-                }
-            }
-        });
-    };
-
-    const post = async (type: string, payload: unknown, file?: File): Promise<ActionViews> => {
-        try {
-            const body = (await request(type, payload, file, apply)) as {
-                ok?: unknown;
-                error?: unknown;
-                views?: ViewFrame[];
-                outcome?: unknown;
-            } | null;
-            const views = Array.isArray(body?.views) ? body.views : [];
-            if (body?.ok === true)
-                return { ok: true, views, ...(body.outcome === undefined ? {} : { outcome: body.outcome }) };
-            return {
-                ok: false,
-                error: typeof body?.error === 'string' ? body.error : 'Request refused.',
-                views,
-                ...(body?.outcome === undefined ? {} : { outcome: body.outcome }),
-            };
-        } catch {
-            return { ok: false, error: "The server can't be reached.", views: [] };
-        }
-    };
-
-    const request = async (
-        type: string,
-        payload: unknown,
-        file: File | undefined,
-        later: (frames: ViewFrame[]) => void,
-    ): Promise<unknown> => {
-        let body: BodyInit;
-        const head: Record<string, string> = { ...headers(), [SESSION_HEADER]: session() };
-        if (file) {
-            const form = new FormData();
-            form.set('type', type);
-            form.set('payload', JSON.stringify(payload));
-            form.set('avatar', file);
-            body = form;
-            delete head['Content-Type'];
-        } else {
-            body = JSON.stringify({ type, payload });
-            head['Content-Type'] = 'application/json';
-        }
-        const response = await fetch(ENDPOINT, { method: 'POST', headers: head, body });
-        const rejected = { ok: false, error: `Server error (${response.status}).` };
-        if (!(response.headers.get('Content-Type') ?? '').includes('ndjson') || !response.body) {
-            return response.json().catch(() => rejected);
-        }
-        const lines = readLines(response.body);
-        const first = await lines.next();
-        if (first.done === true) return rejected;
-        const firstPart = JSON.parse(first.value) as unknown;
-        if (isRecord(firstPart) && Array.isArray(firstPart['views'])) later(firstPart['views'] as ViewFrame[]);
-        void (async () => {
-            for await (const line of { [Symbol.asyncIterator]: () => lines }) {
-                const part = JSON.parse(line) as { views?: ViewFrame[] };
-                if (Array.isArray(part.views)) later(part.views);
-            }
-        })().catch(() => {
-            // The answer was cut off: the views keep what came; the stream's next push or a reread brings the rest.
-        });
-        return firstPart;
-    };
-
-    const open = async (key: string) => {
-        apply((await post('view.open', { key })).views);
-    };
-
-    const send = async (type: string, payload: unknown, file?: File): Promise<ActionResult> => {
-        const body = await post(type, payload, file);
-        apply(body.views);
-        if (body.ok) return { ok: true, outcome: body.outcome };
-        return {
-            ok: false,
-            error: body.error,
-            ...(body.outcome === undefined ? {} : { outcome: body.outcome }),
-        };
-    };
-
-    // `taken`: the JSON of the value the server last took; `flight`: the request in flight, settled after its answer
-    // is handled.
-    type Slot = { type: string; value: string; taken: string | null; flight: Promise<void> | null };
-    const slots = new Map<string, Slot>();
-    const sendSlot = (slot: Slot) => {
-        const sent = slot.value;
-        slot.flight = send(slot.type, JSON.parse(sent) as unknown).then((result) => {
-            if (result.ok) slot.taken = sent;
-            slot.flight = null;
-            if (slot.value !== sent) sendSlot(slot);
-        });
-    };
-    const settled = async (slot: Slot) => {
-        while (slot.flight) await slot.flight;
-    };
-
-    return {
-        send,
-        write(type, key, value) {
-            const json = JSON.stringify(value);
-            let slot = slots.get(key);
-            if (!slot) {
-                slot = { type, value: json, taken: null, flight: null };
-                slots.set(key, slot);
-            }
-            slot.type = type;
-            slot.value = json;
-            if (!slot.flight && slot.value !== slot.taken) sendSlot(slot);
-        },
-        async flush() {
-            const taken = await Promise.all(
-                [...slots.values()].map(async (slot) => {
-                    await settled(slot);
-                    if (slot.value !== slot.taken) {
-                        sendSlot(slot);
-                        await settled(slot);
-                    }
-                    return slot.value === slot.taken;
-                }),
-            );
-            return taken.every(Boolean);
-        },
-        view<T>(key: string) {
-            const known = views.has(key);
-            const target = entry(key);
-            if (!known) void open(key);
-            return target.get as Accessor<T | undefined>;
-        },
-        // A push reaches only the views this client shows: two clients of one session each take their own.
-        receive: (frames) => apply(frames.filter((frame) => views.has(frame.key))),
-        async reconnected(chat) {
-            receivedVersions.clear();
-            for (const [, setVersion] of versions.values()) setVersion(0);
-            if (chat !== undefined) apply((await post(chat ? 'chat.open' : 'chat.close', chat ?? {})).views);
-            await Promise.all([...views.keys()].map((key) => open(key)));
-        },
-        reread: (key) => open(key),
-        version: (key) => versionOf(key)[0](),
-    };
+function edited(from: string[], edits: (number | string[])[]): string[] {
+    const out: string[] = [];
+    let at = 0;
+    for (const edit of edits) {
+        if (Array.isArray(edit)) out.push(...edit);
+        else if (edit >= 0) {
+            out.push(...from.slice(at, at + edit));
+            at += edit;
+        } else at -= edit;
+    }
+    out.push(...from.slice(at));
+    return out;
 }
 
 export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): PageWindow {
-    const homeClient = createClient({ headers, session: home, nameStyleSheet });
+    const [store, setStore] = createStore<Record<string, Entity>>({});
+    const raws = new Map<string, Entity>();
+    const hashes = new Map<string, string | null>();
+    const versions = new Map<string, Signal<number>>();
+    const versionOf = (root: string): Signal<number> => {
+        let found = versions.get(root);
+        if (!found) {
+            found = createSignal(0);
+            versions.set(root, found);
+        }
+        return found;
+    };
+
+    let conn: string | null = null;
+    let applied = 0;
+    // The connections before `conn`: what was to come on one of them never will.
+    const gone = new Set<string>();
+    const reached = (at: NonNullable<At>) => (at.conn === conn && at.seq <= applied) || gone.has(at.conn);
+    let waiting: { at: NonNullable<At>; done: () => void }[] = [];
+    const settle = () => {
+        waiting = waiting.filter((waiter) => {
+            if (!reached(waiter.at)) return true;
+            waiter.done();
+            return false;
+        });
+    };
+    // A connection the window hasn't been pushed anything on yet is the newest: an answer can name it first.
+    const begin = (next: string) => {
+        if (next === conn || gone.has(next)) return;
+        if (conn !== null) gone.add(conn);
+        conn = next;
+        applied = 0;
+        settle();
+    };
+    const shown = (at: At): Promise<void> => {
+        if (at === null) return Promise.resolve();
+        begin(at.conn);
+        return reached(at) ? Promise.resolve() : new Promise((done) => waiting.push({ at, done }));
+    };
+
+    // The entities a change names, which the window must hold once the push's own are made.
+    const named = (change: unknown, into: Set<string>) => {
+        if (Array.isArray(change)) for (const item of change) named(item, into);
+        if (!isRecord(change)) return;
+        const key = change[REF];
+        if (typeof key === 'string') into.add(key);
+        else if ('l' in change && Array.isArray(change['l']))
+            for (const edit of change['l']) if (Array.isArray(edit)) for (const id of edit) into.add(id as string);
+        for (const [name, value] of Object.entries(change)) if (name !== 'l') named(value, into);
+    };
+
+    const resolve = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(resolve);
+        if (!isRecord(value)) return value;
+        const key = value[REF];
+        if (typeof key === 'string') return raws.get(key);
+        return Object.fromEntries(Object.entries(value).map(([name, field]) => [name, resolve(field)]));
+    };
+
+    const applyRecord = (target: Record<string, unknown>, fields: Record<string, FieldChange>) => {
+        for (const [name, change] of Object.entries(fields)) applyField(target, name, change);
+    };
+
+    const applyField = (target: Record<string, unknown>, name: string, change: FieldChange) => {
+        if ('d' in change) {
+            delete target[name];
+        } else if ('s' in change) {
+            const value = resolve(change.s);
+            target[name] = change.a === 1 ? value : kept(target[name], value);
+        } else if ('r' in change) {
+            if (!isRecord(target[name]) || isEntity(target[name])) target[name] = {};
+            applyRecord(target[name] as Record<string, unknown>, change.r);
+        } else if ('l' in change) {
+            const before = Array.isArray(target[name]) ? (target[name] as Entity[]) : [];
+            const keys = edited(
+                before.map((item) => item[KEY]!),
+                change.l,
+            );
+            target[name] = keys.map((key) => raws.get(key));
+        } else {
+            target[name] = merged(target[name], resolve(change.m));
+        }
+    };
+
+    // The views whose names the sheet draws, each under its root key.
+    const nameScopes = new Set<string>();
+
+    let syncing: Promise<void> | null = null;
+    let syncAgain = false;
+    const resync = () => {
+        if (syncing) {
+            syncAgain = true;
+            return;
+        }
+        syncing = sync().finally(() => {
+            syncing = null;
+            if (syncAgain) {
+                syncAgain = false;
+                resync();
+            }
+        });
+    };
+
+    // A push applies to what the window holds as the server last sent it; when it doesn't (a base the window doesn't
+    // have, an entity it doesn't hold), the window tells the server what it does hold instead.
+    const fits = (push: ViewPush): boolean => {
+        const made = new Set(push.entities.map((change) => change.k));
+        const names = new Set<string>();
+        for (const change of push.entities) {
+            if ('v' in change) named(change.v, names);
+            else if (change.b !== undefined && (hashes.get(change.k) ?? null) !== change.b) return false;
+            else named(change.f, names);
+        }
+        return [...names].every((key) => made.has(key) || raws.has(key));
+    };
+
+    const receive = (push: ViewPush) => {
+        begin(push.conn);
+        if (push.conn !== conn || push.seq <= applied) return;
+        applied = push.seq;
+        if (!fits(push)) {
+            resync();
+            settle();
+            return;
+        }
+        const drawn: string[] = [];
+        flush(() => {
+            setStore((draft) => {
+                for (const change of push.entities) {
+                    if (raws.has(change.k)) continue;
+                    const raw: Entity = {};
+                    Object.defineProperty(raw, KEY, { value: change.k });
+                    raws.set(change.k, raw);
+                    draft[change.k] = raw;
+                }
+                for (const change of push.entities) {
+                    const target = draft[change.k] as Record<string, unknown>;
+                    hashes.set(change.k, change.h);
+                    if ('v' in change) {
+                        for (const name of Object.keys(target)) if (!(name in change.v)) delete target[name];
+                        for (const [name, value] of Object.entries(change.v)) target[name] = resolve(value);
+                        if (change.k in push.read) drawn.push(change.k);
+                        continue;
+                    }
+                    applyRecord(target, change.f);
+                    const value = change.f['value'];
+                    if (
+                        value &&
+                        change.k in push.read &&
+                        ('s' in value || 'm' in value || ('r' in value && 'nameStyles' in value.r))
+                    )
+                        drawn.push(change.k);
+                }
+                for (const key of push.drop) {
+                    delete draft[key];
+                    raws.delete(key);
+                    hashes.delete(key);
+                }
+            });
+            for (const [root, version] of Object.entries(push.read)) versionOf(root)[1](version);
+            for (const key of push.drop) versions.get(key)?.[1](0);
+        });
+        if (nameStyleSheet) {
+            for (const root of drawn) {
+                const carried = (store[root] as { value?: unknown } | undefined)?.value;
+                const nameStyles = isRecord(carried) ? carried['nameStyles'] : undefined;
+                if (isNameStyles(nameStyles)) {
+                    nameScopes.add(root);
+                    nameStyleSheet.set(root, nameStyles);
+                }
+            }
+            for (const key of push.drop) if (nameScopes.delete(key)) nameStyleSheet.drop(key);
+        }
+        settle();
+    };
+
+    const post = async (session: string, type: string, payload: unknown, file?: File): Promise<ActionAnswer> => {
+        try {
+            let body: BodyInit;
+            const head: Record<string, string> = { ...headers(), [SESSION_HEADER]: session };
+            if (file) {
+                const form = new FormData();
+                form.set('type', type);
+                form.set('payload', JSON.stringify(payload));
+                form.set('avatar', file);
+                body = form;
+                delete head['Content-Type'];
+            } else {
+                body = JSON.stringify({ type, payload });
+                head['Content-Type'] = 'application/json';
+            }
+            const response = await fetch(ENDPOINT, { method: 'POST', headers: head, body });
+            const answer = (await response.json().catch(() => null)) as {
+                ok?: unknown;
+                error?: unknown;
+                outcome?: unknown;
+                at?: At;
+            } | null;
+            const at = answer?.at ?? null;
+            await shown(at);
+            const outcome = answer?.outcome === undefined ? {} : { outcome: answer.outcome };
+            if (answer?.ok === true) return { ok: true, ...outcome, at };
+            return {
+                ok: false,
+                error: typeof answer?.error === 'string' ? answer.error : `Server error (${response.status}).`,
+                ...outcome,
+                at,
+            };
+        } catch {
+            return { ok: false, error: "The server can't be reached.", at: null };
+        }
+    };
+
+    type Shown = {
+        session: () => string;
+        keys: Set<string>;
+        chat: (() => ChatOwner | null) | null;
+        moved: () => void;
+    };
+    const clients: Shown[] = [];
+
+    const sync = async () => {
+        const sessions: Record<string, { views: string[]; chat?: ChatOwner | null }> = {};
+        for (const each of clients) {
+            const session = each.session();
+            const into = (sessions[session] ??= { views: [] });
+            into.views = [...new Set([...into.views, ...each.keys])];
+            if (each.chat) into.chat = each.chat();
+        }
+        const held: Record<string, string> = {};
+        for (const [key, hash] of hashes) if (hash !== null) held[key] = hash;
+        await post(home(), 'window.sync', { held, sessions });
+    };
+
+    const makeClient = (session: () => string, chat: (() => ChatOwner | null) | null): Client => {
+        const [moves, setMoves] = createSignal(0);
+        const mine: Shown = { session, keys: new Set(), chat, moved: () => setMoves((count) => count + 1) };
+        // `session` is not reactive: what reads a view by it reads this too, so it reads again once the session moves.
+        const rootOf = (key: string) => {
+            moves();
+            return rootKey(session(), key);
+        };
+        clients.push(mine);
+        const open = async (key: string) => {
+            await post(session(), 'view.open', { key });
+        };
+        const send = async (type: string, payload: unknown, file?: File): Promise<ActionResult> => {
+            const answer = await post(session(), type, payload, file);
+            const outcome = answer.outcome === undefined ? {} : { outcome: answer.outcome };
+            return answer.ok ? { ok: true, ...outcome } : { ok: false, error: answer.error, ...outcome };
+        };
+
+        // `taken`: the JSON of the value the server last took; `flight`: the request in flight, settled after its
+        // answer is handled.
+        type Slot = { type: string; value: string; taken: string | null; flight: Promise<void> | null };
+        const slots = new Map<string, Slot>();
+        const sendSlot = (slot: Slot) => {
+            const sent = slot.value;
+            slot.flight = send(slot.type, JSON.parse(sent) as unknown).then((result) => {
+                if (result.ok) slot.taken = sent;
+                slot.flight = null;
+                if (slot.value !== sent) sendSlot(slot);
+            });
+        };
+        const settled = async (slot: Slot) => {
+            while (slot.flight) await slot.flight;
+        };
+
+        return {
+            send,
+            write(type, key, value) {
+                const json = JSON.stringify(value);
+                let slot = slots.get(key);
+                if (!slot) {
+                    slot = { type, value: json, taken: null, flight: null };
+                    slots.set(key, slot);
+                }
+                slot.type = type;
+                slot.value = json;
+                if (!slot.flight && slot.value !== slot.taken) sendSlot(slot);
+            },
+            async flush() {
+                const taken = await Promise.all(
+                    [...slots.values()].map(async (slot) => {
+                        await settled(slot);
+                        if (slot.value !== slot.taken) {
+                            sendSlot(slot);
+                            await settled(slot);
+                        }
+                        return slot.value === slot.taken;
+                    }),
+                );
+                return taken.every(Boolean);
+            },
+            view<T>(key: string) {
+                if (!mine.keys.has(key)) {
+                    mine.keys.add(key);
+                    void open(key);
+                }
+                return () => (store[rootOf(key)] as { value?: T } | undefined)?.value;
+            },
+            async sessionMoved(shownChat) {
+                mine.moved();
+                if (shownChat !== undefined)
+                    await post(session(), shownChat ? 'chat.open' : 'chat.close', shownChat ?? {});
+                await Promise.all([...mine.keys].map(open));
+            },
+            reread: open,
+            version: (key) => versionOf(rootOf(key))[0](),
+        };
+    };
+
+    const homeClient = makeClient(home, null);
     const others = new Map<string, Client>();
-    const clientOf = (session: string) => (session === home() ? homeClient : others.get(session));
-    const followers: { client: Client; session: () => string; chat: () => ChatOwner | null }[] = [];
     return {
         home: homeClient,
         client(session) {
-            let found = clientOf(session);
+            if (session === home()) return homeClient;
+            let found = others.get(session);
             if (!found) {
-                found = createClient({ headers, session: () => session, nameStyleSheet });
+                found = makeClient(() => session, null);
                 others.set(session, found);
             }
             return found;
         },
-        follow(session, chat) {
-            const client = createClient({ headers, session, nameStyleSheet });
-            followers.push({ client, session, chat });
-            return client;
-        },
-        receive(push) {
-            clientOf(push.session)?.receive(push.views);
-            for (const follower of followers) {
-                if (follower.session() === push.session) follower.client.receive(push.views);
-            }
-        },
+        follow: (session, chat) => makeClient(session, chat),
+        receive,
         async reconnected() {
-            await Promise.all([
-                homeClient.reconnected(),
-                ...[...others.values()].map((c) => c.reconnected()),
-                ...followers.map((f) => f.client.reconnected(f.chat())),
-            ]);
+            for (const each of clients) each.moved();
+            resync();
+            while (syncing) await syncing;
         },
     };
 }

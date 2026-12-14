@@ -1,9 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import express from 'express';
 import type { Request, Response, Router } from 'express';
 import * as v from 'valibot';
-import { SESSION_HEADER, viewActions } from '@st/protocol';
-import type { ActionViews, ActionSchemas, ChatOwner, QueryValueOrError, ViewFrame, ViewPush } from '@st/protocol';
+import { SESSION_HEADER, rootKey, viewActions } from '@st/protocol';
+import type { ActionAnswer, ActionSchemas, ChatOwner, EntityChange, QueryValueOrError, ViewPush } from '@st/protocol';
+import { build, diffEntity, reachOf } from './held.ts';
+import type { Held } from './held.ts';
+
+export { entity } from './held.ts';
 
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
@@ -16,8 +21,9 @@ export type Upload = { path: string; name: string; type: string; size: number };
 
 export type ActionContext = ViewContext & { upload: Upload | null };
 
-// `own`: the views of `changed` and `opensViews` that show what the action did, answered first; the rest follow in the
-// same answer, each a later part of its own, in the order listed. Without it every view is the action's own.
+// `changed`: the views whose state outside the store the action changed (what the store holds marks the views that read
+// it by itself). `own`: the views of `changed` and `opensViews` that show what the action did, pushed before the
+// answer; the rest follow it. Without it every view is the action's own.
 export type ActionResult =
     | { changed: string[]; opensViews?: string[]; own?: string[]; outcome?: unknown }
     | { rejected: string; changed?: string[]; own?: string[]; outcome?: unknown };
@@ -26,6 +32,8 @@ type Handlers<S extends ActionSchemas> = {
     [T in keyof S]: (context: ActionContext, payload: v.InferOutput<S[T]>) => Promise<ActionResult>;
 };
 
+// A view's value, or its parts: each part is the whole value at that point, or a `patch()` merged into the one before.
+// Entities in it are marked with `entity()`.
 export type ViewReader = (context: ViewContext) => Promise<unknown> | AsyncIterable<unknown>;
 
 // What a read knows of its caller: only the user, as a caller that isn't a tab has no session and shows nothing.
@@ -76,20 +84,6 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     };
 }
 
-type Tab = {
-    user: User;
-    session: string;
-    device: string | null;
-    chat: ChatRef | null;
-    open: Set<string>;
-    streams: Set<(push: ViewPush) => void>;
-};
-
-type MulterFile = { path: string; originalname: string; mimetype: string; size: number };
-
-const DEVICE_HEADER = 'X-ST-Device';
-const PARTS = 1_000_000;
-
 class Patch {
     readonly value: unknown;
     constructor(value: unknown) {
@@ -97,35 +91,93 @@ class Patch {
     }
 }
 
+// A part of a view read in parts that adds to the part before it: its records' fields are merged in, the rest kept.
 export const patch = (value: unknown): unknown => new Patch(value);
 
 export const patchOf = (part: unknown): { value: unknown } | null => (part instanceof Patch ? part : null);
 
-const isParts = (value: unknown): value is AsyncIterable<unknown> =>
-    typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
-const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// One read of a view as the host runs it: `run` runs the read's code within it, and `sources` names what the read has
+// read so far, as `sourcesChanged` names what a change changed.
+export type Reading = { run: <T>(read: () => T) => T; end: () => void; sources: () => string[] };
 
 export type UiOptions = {
     userOf: (request: Request) => User | null;
     chatOf: (user: User, owner: ChatOwner) => Promise<ChatRef | null>;
+    reading?: () => Reading;
+};
+
+// A window's stream: it carries the sessions attached to it, once the page has told it what it holds (`window.sync`).
+export type Connection = {
+    attach(session: string): () => void;
+    close(): void;
 };
 
 export type Ui = {
     router: Router;
     // `POST` a `{ type, payload }` to read what an area answers for a caller that isn't a tab.
     queryRouter: Router;
-    // Pushes `session`'s views to `push`, each tagged with it, until the returned detach. One stream attaches each
-    // session its window shows; the session is closed when its last stream detaches.
-    attach(user: User, session: string, device: string | null, push: (push: ViewPush) => void): () => void;
-    showChat(user: User, session: string, device: string | null, chat: ChatRef | null): Promise<ViewFrame[]>;
-    chatMoved(user: User, session: string): Promise<void>;
-    changed(user: User, keys: string[]): Promise<void>;
-    changedFor(user: User, session: string, keys: string[]): Promise<void>;
+    connect(user: User, home: string, device: string | null, push: (push: ViewPush) => void): Connection;
+    showChat(user: User, session: string, device: string | null, chat: ChatRef | null): void;
+    // Marks `keys` changed in every tab of the user, for state the store doesn't hold.
+    changed(user: User, keys: string[]): void;
+    // Marks changed, in every window of the user, the views whose last read read one of `sources`.
+    sourcesChanged(user: User, sources: string[]): void;
     // Forgets the user's tabs, as for a user whose account is closed: the next with their folder starts with none.
     closeUser(user: User): void;
 };
 
-export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
+type Tab = {
+    user: User;
+    session: string;
+    device: string | null;
+    chat: ChatRef | null;
+    open: Set<string>;
+    windows: Set<Window>;
+};
+
+// A view as a window shows it: `reach` the entities its last read reached, itself among them; `sources` what that read
+// read. A read is numbered when it starts; a part of one older than the newest part shown is dropped.
+type Shown = {
+    tab: Tab;
+    key: string;
+    root: string;
+    reach: Set<string>;
+    sources: Set<string>;
+    reading: number;
+    started: number;
+    applied: number;
+    told: boolean;
+};
+
+// `held`: what the page holds, by entity; `refs`: how many shown views reach each. Every push is computed against
+// `held` and changes it, in `seq` order, which is the order the stream delivers them, so the page's copy is `held`.
+type Window = {
+    id: string;
+    user: User;
+    home: string;
+    device: string | null;
+    push: (push: ViewPush) => void;
+    synced: boolean;
+    closed: boolean;
+    seq: number;
+    held: Map<string, Held>;
+    refs: Map<string, number>;
+    shown: Map<string, Shown>;
+    dirty: Set<string>;
+    tabs: Set<Tab>;
+    chain: Promise<unknown>;
+    scheduled: boolean;
+};
+
+type MulterFile = { path: string; originalname: string; mimetype: string; size: number };
+
+const DEVICE_HEADER = 'X-ST-Device';
+
+const isParts = (value: unknown): value is AsyncIterable<unknown> =>
+    typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function createUi(areas: Area[], { userOf, chatOf, reading }: UiOptions): Ui {
     const views = new Map<string, Area['views'][string]>();
     const actions = new Map<string, { schema: v.GenericSchema; run: Area['actions'][string]; views: string[] }>();
     const followChat = new Set<string>();
@@ -152,142 +204,263 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     }
 
     const tabs = new Map<string, Tab>();
+    const windows = new Set<Window>();
     let lastVersion = 0;
     const nextVersion = () => (lastVersion = Math.max(lastVersion + 1, Date.now() * 1000));
+    const sameUser = (a: User, b: User) => a.directories.root === b.directories.root;
+
+    const closeTab = (tab: Tab) => {
+        if (tabs.get(tab.session) !== tab) return;
+        tabs.delete(tab.session);
+        for (const area of areas) area.sessionClosed(tab.session);
+    };
 
     const tabOf = (user: User, session: string, device: string | null): Tab => {
         let tab = tabs.get(session);
-        if (!tab || tab.user.directories.root !== user.directories.root) {
-            if (tab) for (const area of areas) area.sessionClosed(session);
-            tab = { user, session, device, chat: null, open: new Set(openFromStart), streams: new Set() };
+        if (!tab || !sameUser(tab.user, user)) {
+            if (tab) {
+                for (const window of [...tab.windows]) detach(window, tab);
+                closeTab(tab);
+            }
+            tab = { user, session, device, chat: null, open: new Set(openFromStart), windows: new Set() };
             tabs.set(session, tab);
         }
         if (device !== null) tab.device = device;
         return tab;
     };
 
-    type Read = { frames: ViewFrame[]; later: AsyncIterable<ViewFrame>[] };
+    const send = (window: Window, entities: EntityChange[], drop: string[], read: Record<string, number>) => {
+        window.seq++;
+        window.push({ type: 'views', conn: window.id, seq: window.seq, entities, drop, read });
+    };
 
-    const frame = async (tab: Tab, key: string): Promise<Read> => {
-        const read = views.get(key);
-        if (!read) throw new Error(`No view ${key}`);
-        const version = nextVersion();
-        lastVersion += PARTS;
-        const value = read({ user: tab.user, session: tab.session, device: tab.device, chat: tab.chat });
-        if (!isParts(value)) return { frames: [{ key, version, value: await value }], later: [] };
+    // A view that reached `reach` now reaches `next`: the entities no shown view reaches any more are dropped.
+    const release = (window: Window, reach: Set<string>, next: Set<string>, drop: string[]) => {
+        for (const key of next) if (!reach.has(key)) window.refs.set(key, (window.refs.get(key) ?? 0) + 1);
+        for (const key of reach) {
+            if (next.has(key)) continue;
+            const left = (window.refs.get(key) ?? 0) - 1;
+            if (left > 0) {
+                window.refs.set(key, left);
+                continue;
+            }
+            window.refs.delete(key);
+            window.held.delete(key);
+            drop.push(key);
+        }
+    };
+
+    const hide = (window: Window, shown: Shown) => {
+        window.shown.delete(shown.root);
+        window.dirty.delete(shown.root);
+        const drop: string[] = [];
+        release(window, shown.reach, new Set(), drop);
+        if (drop.length > 0 && window.synced && !window.closed) send(window, [], drop, {});
+    };
+
+    // Shows a read's part: what the window holds of it becomes the part, and the page is sent the difference. False
+    // when the part is older than what is shown, or the view is no longer shown.
+    const show = (window: Window, shown: Shown, started: number, part: unknown, read: Reading | null): boolean => {
+        if (window.closed || started < shown.applied || window.shown.get(shown.root) !== shown) return false;
+        shown.applied = started;
+        if (read) shown.sources = new Set(read.sources());
+        const merge = part instanceof Patch;
+        const built = build(merge ? part.value : part);
+        const entities: EntityChange[] = [];
+        const take = (key: string, node: typeof built.root, refs: Set<string>, mergeInto: boolean) => {
+            const { change, held } = diffEntity(key, window.held.get(key), node, refs, mergeInto);
+            window.held.set(key, held);
+            if (change) entities.push(change);
+        };
+        // An entity is sent before what names it, so the page has it when it reads the name.
+        for (const [key, { node, refs }] of built.entities) take(key, node, refs, false);
+        take(shown.root, built.root, built.refs, merge);
+        const reach = reachOf(shown.root, window.held);
+        const drop: string[] = [];
+        release(window, shown.reach, reach, drop);
+        shown.reach = reach;
+        if (entities.length > 0 || drop.length > 0 || !shown.told) {
+            shown.told = true;
+            send(window, entities, drop, { [shown.root]: nextVersion() });
+        }
+        return true;
+    };
+
+    const read = async (window: Window, root: string): Promise<void> => {
+        const shown = window.shown.get(root);
+        if (!shown || !shown.tab.open.has(shown.key) || !window.tabs.has(shown.tab)) return;
+        const reader = views.get(shown.key);
+        if (!reader) throw new Error(`No view ${shown.key}`);
+        const started = ++shown.started;
+        const one = reading?.() ?? null;
+        const within = <T>(run: () => T): T => (one ? one.run(run) : run());
+        shown.reading++;
+        const finish = () => {
+            shown.reading--;
+            one?.end();
+        };
+        const { tab } = shown;
+        let value: unknown;
+        try {
+            value = within(() => reader({ user: tab.user, session: tab.session, device: tab.device, chat: tab.chat }));
+        } catch (error) {
+            finish();
+            throw error;
+        }
+        if (!isParts(value)) {
+            try {
+                show(window, shown, started, await value, one);
+            } finally {
+                finish();
+            }
+            return;
+        }
         const parts = value[Symbol.asyncIterator]();
-        const first = await parts.next();
-        if (first.done === true) throw new Error(`The view ${key} read nothing`);
-        const head = first.value as unknown;
-        const later = (async function* () {
-            for (let part = 1; ; part++) {
-                const next = await parts.next();
-                if (next.done === true) return;
-                if (part >= PARTS) throw new Error(`The view ${key} read too many parts`);
-                const value = next.value as unknown;
-                yield value instanceof Patch
-                    ? { key, version: version + part, patch: value.value }
-                    : { key, version: version + part, value };
+        let first: IteratorResult<unknown>;
+        try {
+            first = await within(() => parts.next());
+        } catch (error) {
+            finish();
+            throw error;
+        }
+        if (first.done === true) {
+            finish();
+            throw new Error(`The view ${shown.key} read nothing`);
+        }
+        if (!show(window, shown, started, first.value, one)) {
+            finish();
+            await parts.return?.();
+            return;
+        }
+        // The later parts don't hold back the window's other views.
+        void (async () => {
+            try {
+                for (;;) {
+                    const next = await within(() => parts.next());
+                    if (next.done === true) return;
+                    if (!show(window, shown, started, next.value, one)) {
+                        await parts.return?.();
+                        return;
+                    }
+                }
+            } catch (error) {
+                console.error(`[ui] a later part of the view ${shown.key} not read:`, error);
+            } finally {
+                finish();
             }
         })();
-        const opening: ViewFrame =
-            head instanceof Patch ? { key, version, patch: head.value } : { key, version, value: head };
-        return { frames: [opening], later: [later] };
+        return;
     };
 
-    const framesOf = async (tab: Tab, keys: Iterable<string>): Promise<Read> => {
-        const all: Read = { frames: [], later: [] };
-        for (const key of new Set(keys)) {
-            if (!tab.open.has(key)) continue;
-            const { frames, later } = await frame(tab, key);
-            all.frames.push(...frames);
-            all.later.push(...later);
-        }
-        return all;
-    };
-
-    const push = (tab: Tab, { frames, later }: Read) => {
-        if (frames.length > 0)
-            for (const stream of tab.streams) stream({ type: 'views', session: tab.session, views: frames });
-        for (const parts of later) {
-            void (async () => {
-                for await (const part of parts) {
-                    if (tab.streams.size === 0) break;
-                    for (const stream of tab.streams) stream({ type: 'views', session: tab.session, views: [part] });
+    // Reads the window's changed views, `first` before the rest; resolves with the push after which the page shows
+    // `first`, as soon as it is sent.
+    const flush = (window: Window, first: string[] = []): Promise<number> =>
+        new Promise((resolve) => {
+            window.chain = window.chain.then(async () => {
+                if (!window.synced || window.closed) {
+                    resolve(window.seq);
+                    return;
                 }
-            })().catch((error: unknown) => console.error("[ui] a view's later part not read:", error));
+                const own = new Set(first.filter((root) => window.dirty.has(root)));
+                const order = [...own, ...[...window.dirty].filter((root) => !own.has(root))];
+                window.dirty.clear();
+                for (const root of order) {
+                    if (!own.has(root)) resolve(window.seq);
+                    try {
+                        await read(window, root);
+                    } catch (error) {
+                        console.error(`[ui] the view ${root} not read:`, error);
+                    }
+                }
+                resolve(window.seq);
+            });
+        });
+
+    const schedule = (window: Window) => {
+        if (window.scheduled || window.closed) return;
+        window.scheduled = true;
+        setImmediate(() => {
+            window.scheduled = false;
+            void flush(window);
+        });
+    };
+
+    const mark = (window: Window, tab: Tab, key: string): string | null => {
+        if (!tab.open.has(key) || !window.tabs.has(tab)) return null;
+        const root = rootKey(tab.session, key);
+        if (!window.shown.has(root))
+            window.shown.set(root, {
+                tab,
+                key,
+                root,
+                reach: new Set(),
+                sources: new Set(),
+                reading: 0,
+                started: 0,
+                applied: 0,
+                told: false,
+            });
+        window.dirty.add(root);
+        return root;
+    };
+
+    const windowsOf = (user: User) => [...windows].filter((window) => sameUser(window.user, user));
+
+    // Marks `keys` in every tab of the user; the actor's window is flushed by its caller, the rest are scheduled.
+    const markEverywhere = (user: User, keys: Iterable<string>, actor: Window | null) => {
+        const all = [...keys];
+        for (const window of windowsOf(user)) {
+            for (const tab of window.tabs) for (const key of all) mark(window, tab, key);
+            if (window !== actor) schedule(window);
         }
     };
 
-    const pushEach = async (tab: Tab, keys: Iterable<string>) => {
-        for (const key of new Set(keys)) {
-            if (tab.streams.size === 0) return;
-            if (tab.open.has(key)) push(tab, await frame(tab, key));
-        }
+    const detach = (window: Window, tab: Tab) => {
+        for (const shown of [...window.shown.values()]) if (shown.tab === tab) hide(window, shown);
+        window.tabs.delete(tab);
+        tab.windows.delete(window);
     };
 
-    const spread = async (user: User, keys: string[], actor: Tab | null) => {
-        for (const tab of [...tabs.values()]) {
-            if (tab === actor || tab.user.directories.root !== user.directories.root) continue;
-            await pushEach(tab, keys);
-        }
-    };
+    // The newest window showing the tab: a page that reconnects has its new stream before its old one is gone.
+    const windowOf = (tab: Tab): Window | null => [...tab.windows].at(-1) ?? null;
 
-    const pushTo = async (user: User, session: string, keys: Iterable<string>) => {
-        const tab = tabs.get(session);
-        if (!tab || tab.user.directories.root !== user.directories.root) return;
-        await pushEach(tab, keys);
+    const answerAt = async (window: Window | null, first: string[]) =>
+        window && window.synced ? { conn: window.id, seq: await flush(window, first) } : null;
+
+    // The newest connection of the window whose home `tab` is, attached to its sessions or not yet.
+    const sync = async (tab: Tab, payload: v.InferOutput<(typeof viewActions)['window.sync']>) => {
+        const window = [...windows].filter((each) => each.home === tab.session && sameUser(each.user, tab.user)).at(-1);
+        if (!window) return null;
+        await window.chain;
+        window.shown.clear();
+        window.refs.clear();
+        window.dirty.clear();
+        window.held = new Map(
+            Object.entries(payload.held).map(([key, hash]) => [key, { node: null, hash, refs: new Set<string>() }]),
+        );
+        for (const [session, { views: keys, chat }] of Object.entries(payload.sessions)) {
+            if (!SESSION.test(session)) continue;
+            const shownTab = tabOf(tab.user, session, null);
+            for (const key of keys) if (views.has(key)) shownTab.open.add(key);
+            if (chat !== undefined) shownTab.chat = chat === null ? null : await chatOf(tab.user, chat);
+        }
+        window.synced = true;
+        for (const shownTab of window.tabs) for (const key of shownTab.open) mark(window, shownTab, key);
+        await flush(window);
+        await (window.chain = window.chain.then(() => {
+            const drop = [...window.held.keys()].filter((key) => !window.refs.has(key));
+            for (const key of drop) window.held.delete(key);
+            if (drop.length > 0) send(window, [], drop, {});
+        }));
+        return { conn: window.id, seq: window.seq };
     };
 
     const act = async (request: Request, response: Response) => {
-        const respond = async (
-            result: ActionViews,
-            status = 200,
-            later: AsyncIterable<ViewFrame>[] = [],
-            rest: { tab: Tab; keys: string[]; pushed: string[] } | null = null,
-        ) => {
-            const after = rest ? rest.keys.filter((key) => rest.tab.open.has(key)) : [];
-            const others = async () => {
-                if (!rest) return;
-                try {
-                    await spread(rest.tab.user, rest.pushed, rest.tab);
-                } catch (error) {
-                    console.error("[ui] the user's other tabs not pushed:", error);
-                }
-            };
-            if (later.length === 0 && after.length === 0) {
-                response.status(status).send(result);
-                await others();
-                return;
-            }
-            response.status(status).type('application/x-ndjson');
-            response.write(`${JSON.stringify(result)}\n`);
-            const drain = async (parts: AsyncIterable<ViewFrame>) => {
-                try {
-                    for await (const part of parts) {
-                        if (response.destroyed) break;
-                        response.write(`${JSON.stringify({ views: [part] })}\n`);
-                    }
-                } catch (error) {
-                    console.error("[ui] a view's later part not read:", error);
-                }
-            };
-            const draining = later.map(drain);
-            for (const key of after) {
-                if (response.destroyed) break;
-                if (rest === null || !rest.tab.open.has(key)) continue;
-                try {
-                    const viewFrames = await frame(rest.tab, key);
-                    response.write(`${JSON.stringify({ views: viewFrames.frames })}\n`);
-                    draining.push(...viewFrames.later.map(drain));
-                } catch (error) {
-                    console.error(`[ui] the view ${key} not read after the answer:`, error);
-                }
-            }
-            const pushing = others();
-            await Promise.all(draining);
-            response.end();
-            await pushing;
+        const respond = (answer: ActionAnswer, status = 200) => {
+            response.status(status).send(answer);
+        };
+        const refuse = (error: string, status = 400) => {
+            respond({ ok: false, error, at: null }, status);
         };
         const file = (request as Request & { file?: MulterFile }).file;
         const upload = file ? { path: file.path, name: file.originalname, type: file.mimetype, size: file.size } : null;
@@ -299,7 +472,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
             const user = userOf(request);
             const session = request.get(SESSION_HEADER);
             if (!user || session === undefined || !SESSION.test(session)) {
-                await respond({ ok: false, error: 'no session', views: [] }, 400);
+                refuse('no session');
                 return;
             }
             const device = request.get(DEVICE_HEADER);
@@ -309,46 +482,64 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 try {
                     payload = JSON.parse(payload);
                 } catch {
-                    await respond({ ok: false, error: 'the payload is not JSON', views: [] }, 400);
+                    refuse('the payload is not JSON');
                     return;
                 }
+            }
+            const window = windowOf(tab);
+            if (type === 'window.sync') {
+                const parsed = v.safeParse(viewActions[type], payload);
+                if (!parsed.success) {
+                    refuse('not what a window holds');
+                    return;
+                }
+                respond({ ok: true, at: await sync(tab, parsed.output) });
+                return;
             }
             if (type === 'chat.open' || type === 'chat.close') {
                 const parsed = v.safeParse(viewActions[type], payload);
                 if (!parsed.success) {
-                    await respond({ ok: false, error: 'not a chat', views: [] }, 400);
+                    refuse('not a chat');
                     return;
                 }
                 tab.chat = type === 'chat.open' ? await chatOf(user, parsed.output as ChatOwner) : null;
-                const viewFrames = await framesOf(tab, followChat);
-                await respond({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
+                const roots = [...tab.windows].flatMap((shownIn) =>
+                    [...followChat].flatMap((key) => mark(shownIn, tab!, key) ?? []),
+                );
+                for (const shownIn of tab.windows) if (shownIn !== window) schedule(shownIn);
+                respond({ ok: true, at: await answerAt(window, roots) });
                 return;
             }
             if (type === 'view.open' || type === 'view.close') {
                 const parsed = v.safeParse(viewActions[type], payload);
                 if (!parsed.success || !views.has(parsed.output.key)) {
-                    await respond({ ok: false, error: 'no such view', views: [] }, 400);
+                    refuse('no such view');
                     return;
                 }
+                const { key } = parsed.output;
                 if (type === 'view.close') {
-                    tab.open.delete(parsed.output.key);
-                    await respond({ ok: true, views: [] });
+                    tab.open.delete(key);
+                    for (const shownIn of tab.windows) {
+                        const shown = shownIn.shown.get(rootKey(tab.session, key));
+                        if (shown) hide(shownIn, shown);
+                    }
+                    respond({ ok: true, at: window && window.synced ? { conn: window.id, seq: window.seq } : null });
                     return;
                 }
-                tab.open.add(parsed.output.key);
-                const viewFrames = await frame(tab, parsed.output.key);
-                await respond({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
+                tab.open.add(key);
+                const roots = [...tab.windows].flatMap((shownIn) => mark(shownIn, tab!, key) ?? []);
+                for (const shownIn of tab.windows) if (shownIn !== window) schedule(shownIn);
+                respond({ ok: true, at: await answerAt(window, roots) });
                 return;
             }
             const action = actions.get(type);
             if (!action) {
-                await respond({ ok: false, error: `no action ${type}`, views: [] }, 400);
+                refuse(`no action ${type}`);
                 return;
             }
             const parsed = v.safeParse(action.schema, payload);
             if (!parsed.success) {
-                const issue = parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; ');
-                await respond({ ok: false, error: issue, views: [] }, 400);
+                refuse(parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; '));
                 return;
             }
             mayHaveChanged = action.views;
@@ -367,28 +558,22 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 if (!changed.includes(key))
                     throw new Error(`The action ${type} calls ${key} its own but didn't change it`);
             }
-            const first = await framesOf(tab, own);
-            const rest = changed.filter((key) => !own.includes(key));
-            await respond(
+            markEverywhere(user, changed, window);
+            const at = await answerAt(
+                window,
+                own.map((key) => rootKey(session, key)),
+            );
+            const outcome = result.outcome === undefined ? {} : { outcome: result.outcome };
+            respond(
                 'rejected' in result
-                    ? {
-                          ok: false,
-                          error: result.rejected,
-                          views: first.frames,
-                          ...(result.outcome === undefined ? {} : { outcome: result.outcome }),
-                      }
-                    : { ok: true, views: first.frames, ...('outcome' in result ? { outcome: result.outcome } : {}) },
-                200,
-                first.later,
-                { tab, keys: rest, pushed: [...own, ...rest] },
+                    ? { ok: false, error: result.rejected, ...outcome, at }
+                    : { ok: true, ...outcome, at },
             );
             return;
         } catch (error) {
             console.error(`[ui] ${type} failed:`, error);
-            if (response.headersSent) return;
-            const rest =
-                tab && mayHaveChanged.length > 0 ? { tab, keys: mayHaveChanged, pushed: mayHaveChanged } : null;
-            await respond({ ok: false, error: 'internal', views: [] }, 500, [], rest);
+            if (tab && mayHaveChanged.length > 0) markEverywhere(tab.user, mayHaveChanged, null);
+            if (!response.headersSent) refuse('internal', 500);
             return;
         } finally {
             if (upload) await fs.rm(upload.path, { force: true });
@@ -398,7 +583,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     router.post('/', (request: Request, response: Response) => {
         act(request, response).catch((error: unknown) => {
             console.error('[ui] action not finished:', error);
-            if (!response.headersSent) response.status(500).send({ ok: false, error: 'internal', views: [] });
+            if (!response.headersSent) response.status(500).send({ ok: false, error: 'internal', at: null });
         });
     });
 
@@ -432,37 +617,74 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
         router,
         queryRouter,
         closeUser(user) {
-            for (const [session, tab] of [...tabs]) {
-                if (tab.user.directories.root !== user.directories.root) continue;
-                tabs.delete(session);
-                for (const area of areas) area.sessionClosed(session);
+            for (const window of windowsOf(user)) {
+                window.closed = true;
+                windows.delete(window);
             }
+            for (const tab of [...tabs.values()]) if (sameUser(tab.user, user)) closeTab(tab);
         },
-        attach(user, session, device, push) {
-            const tab = tabOf(user, session, device);
-            tab.streams.add(push);
-            return () => {
-                tab.streams.delete(push);
-                if (tab.streams.size === 0 && tabs.get(session) === tab) {
-                    tabs.delete(session);
-                    for (const area of areas) area.sessionClosed(session);
-                }
+        connect(user, home, device, push) {
+            const window: Window = {
+                id: randomUUID(),
+                user,
+                home,
+                device,
+                push,
+                synced: false,
+                closed: false,
+                seq: 0,
+                held: new Map(),
+                refs: new Map(),
+                shown: new Map(),
+                dirty: new Set(),
+                tabs: new Set(),
+                chain: Promise.resolve(),
+                scheduled: false,
+            };
+            windows.add(window);
+            return {
+                attach(session) {
+                    const tab = tabOf(user, session, device);
+                    tab.windows.add(window);
+                    window.tabs.add(tab);
+                    for (const key of tab.open) mark(window, tab, key);
+                    schedule(window);
+                    return () => {
+                        if (!window.tabs.has(tab)) return;
+                        detach(window, tab);
+                        if (tab.windows.size === 0) closeTab(tab);
+                    };
+                },
+                close() {
+                    window.closed = true;
+                    windows.delete(window);
+                    for (const tab of [...window.tabs]) {
+                        detach(window, tab);
+                        if (tab.windows.size === 0) closeTab(tab);
+                    }
+                },
             };
         },
-        async showChat(user, session, device, chat) {
+        showChat(user, session, device, chat) {
             const tab = tabOf(user, session, device);
-            if (tab.chat?.tree === chat?.tree) return [];
+            if (tab.chat?.tree === chat?.tree) return;
             tab.chat = chat;
-            const viewFrames = await framesOf(tab, followChat);
-            push(tab, { frames: [], later: viewFrames.later });
-            return viewFrames.frames;
+            for (const window of tab.windows) {
+                for (const key of followChat) mark(window, tab, key);
+                schedule(window);
+            }
         },
-        async chatMoved(user, session) {
-            if (tabs.get(session)?.chat) await pushTo(user, session, followChat);
+        changed(user, keys) {
+            markEverywhere(user, keys, null);
         },
-        async changed(user, keys) {
-            await spread(user, keys, null);
+        sourcesChanged(user, sources) {
+            for (const window of windowsOf(user)) {
+                for (const shown of window.shown.values()) {
+                    if (shown.reading > 0 || sources.some((source) => shown.sources.has(source)))
+                        window.dirty.add(shown.root);
+                }
+                schedule(window);
+            }
         },
-        changedFor: (user, session, keys) => pushTo(user, session, keys),
     };
 }

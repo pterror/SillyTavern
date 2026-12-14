@@ -59,6 +59,8 @@ export function settingsCompat(client: Client) {
                 );
             });
         },
+        // The settings as the window holds them.
+        shown: () => view(),
         value: (path: string): unknown => view()?.values[path],
         setValue: async (path: string, value: unknown) => (await client.send('settings.set', { path, value })).ok,
         fitContext: async (size: number) => (await client.send('settings.fitContext', { size })).ok,

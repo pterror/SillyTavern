@@ -3,6 +3,36 @@ import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
+import { windowCopy } from '../util/ui-window.js';
+
+/**
+ * The values `key` takes in the page's window, one each time a push reads it, from a reload on: the pushes come on
+ * the window's stream, which only a stream read from the page's start can follow.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} key
+ * @returns {Promise<any[]>}
+ */
+async function viewsFromReload(page, key) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    const copy = windowCopy();
+    /** @type {any[]} */
+    const seen = [];
+    cdp.on('Network.eventSourceMessageReceived', ({ data }) => {
+        let message;
+        try {
+            message = JSON.parse(data);
+        } catch {
+            return;
+        }
+        if (message?.type !== 'views') return;
+        copy.apply(message);
+        for (const root of Object.keys(message.read)) if (root.endsWith(` ${key}`)) seen.push(structuredClone(copy.entities.get(root)?.value));
+    });
+    await page.reload();
+    await testSetup.awaitST({ page });
+    return seen;
+}
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -718,14 +748,12 @@ test.describe('swipe list on a phone', () => {
         test.setTimeout(240000);
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i) + (i === 700 ? ' A beacon.' : ''));
         const avatar = await createCharacter(page, 'AltBudget', greetings);
+        const lists = await viewsFromReload(page, 'swipes.list');
         await openCharacter(page, avatar, { switchMenu: false });
         await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toContainText('/1000', { timeout: 30000 });
-        const responded = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.open');
+        const opened = lists.length;
         const open = await timeOpen(page, 1000);
-        const listResponse = await responded;
-        expect(listResponse.headers()['content-type']).toContain('application/x-ndjson');
-        const lines = (await listResponse.text()).trim().split('\n').map(line => JSON.parse(line));
-        const parts = lines.map(line => line.views.find((/** @type {any} */ v) => v.key === 'swipes.list')?.value).filter(Boolean);
+        const parts = lists.slice(opened).filter(list => list?.items?.length > 0);
         const first = parts[0];
         expect(first.complete).toBe(false);
         expect(first.items.length).toBeLessThan(1000);
@@ -743,6 +771,7 @@ test.describe('swipe list on a phone', () => {
         test.setTimeout(300000);
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i));
         const avatar = await createCharacter(page, 'AltBudget3k', greetings);
+        const matches = await viewsFromReload(page, 'swipes.matches');
         const opened = await page.evaluate(async (avatar) => {
             // @ts-ignore
             const context = stTest.context();
@@ -770,10 +799,10 @@ test.describe('swipe list on a phone', () => {
         await page.keyboard.press('Escape');
         await expect(list(page)).toBeHidden();
         const reopen = await timeOpen(page, 3000);
-        const searched = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.search');
+        const searched = matches.length;
         const search = await timeSearch(page, 'Stored opening 1999', 1);
-        const steps = (await (await searched).text()).trim().split('\n').map(line => JSON.parse(line).views.find((/** @type {any} */ v) => v.key === 'swipes.matches'));
-        const checked = steps.map((/** @type {any} */ v) => (v.value ?? v.patch).checked);
+        const steps = matches.slice(searched).filter(v => typeof v?.checked === 'number');
+        const checked = steps.map((/** @type {any} */ v) => v.checked);
         expect(checked.length).toBeGreaterThan(1);
         expect(checked).toEqual([...checked].sort((a, b) => a - b));
         expect(checked.at(-1)).toBe(3000);

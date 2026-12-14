@@ -200,7 +200,7 @@ import {
 import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
-import { startNewUi, takeViews, newUi, newUiStarted } from './scripts/new-ui.js';
+import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
 import { SERVER_OWNED, attachActions, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
@@ -4743,7 +4743,6 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  * @property {string|null} active_group
  * @property {number} [settings_hash]
  * @property {string[]} [stored_sends]
- * @property {{ key: string, version: number, value: unknown }[]} [ui_views]
  * @property {import('./scripts/chat-box.js').Draft} [draft] the draft of the message the chat ends on
  * @property {unknown} [left] what became of the drafts the request carried (`chatBoxLeft`)
  * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] The looks of the chat's speakers' names.
@@ -4817,7 +4816,6 @@ export function takeOpenedChat(body, openedChat) {
     if (openedChat.group) cacheGroup(openedChat.group);
     if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), openedChat.greeting_selected ?? null);
     takeChatOpenParts(openedChat.parts);
-    takeViews(openedChat.ui_views);
     if (openedChat.nameStyles) setNameStyles(CHAT_NAME_STYLES, openedChat.nameStyles);
     takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, openedChat.macro_values);
     takeChatLinks(openedChat.links, { replace: true });

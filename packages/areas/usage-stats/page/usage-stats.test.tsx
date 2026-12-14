@@ -57,8 +57,7 @@ function mount(reject = false) {
         },
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
     };

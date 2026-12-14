@@ -28,8 +28,10 @@ export function installTestContext() {
         const metadataStore = await import('/scripts/metadata-store.js');
         const viewState = await import('/scripts/view-state.js');
         const constants = await import('/scripts/constants.js');
+        const newUi = await import('/scripts/new-ui.js');
         modules = {
             get chat() { return chatState.chat; },
+            get newUi() { return newUi.newUi(); },
             get chatMetadata() { return chatState.chat_metadata; },
             get characters() { return characterStore.characters; },
             get characterId() {

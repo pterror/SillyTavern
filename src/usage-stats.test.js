@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import express from 'express';
+import { uiWindow } from '../tests/util/ui-window.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 
@@ -29,29 +30,10 @@ function buildTestApp() {
     return app;
 }
 
-async function postJson(app, urlPath, body) {
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    const port = server.address().port;
-    try {
-        const res = await fetch(`http://127.0.0.1:${port}${urlPath}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': SESSION },
-            body: JSON.stringify(body),
-        });
-        const data = await res.json().catch(() => ({}));
-        return { status: res.status, data };
-    } finally {
-        server.closeAllConnections?.();
-        await new Promise(resolve => server.close(resolve));
-    }
-}
-
-async function showStats(app, payload) {
-    const { status, data } = await postJson(app, '/api/ui/action', { type: 'usageStats.open', payload });
-    assert.equal(status, 200);
-    assert.equal(data.ok, true);
-    return data.views.find(frame => frame.key === VIEW).value;
+async function showStats(window, payload) {
+    const answer = await window.act('usageStats.open', payload);
+    assert.equal(answer.ok, true);
+    return structuredClone(window.view(VIEW));
 }
 
 const T0 = Date.parse('2026-09-01T10:00:00.000Z');
@@ -75,68 +57,57 @@ async function seed() {
 
 async function run() {
     const { store, ids } = await seed();
-    const app = buildTestApp();
-    const user = { handle: 'default-user', directories };
+    const window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
+    try {
+        {
+            const view = await showStats(window, { of: 'all' });
+            assert.equal(view.of, 'all');
+            assert.deepEqual(view.counts, {
+                firstChat: T0 + 1000,
+                generationMs: 3000,
+                repliesWithoutTime: 1,
+                userMessages: 2,
+                characterMessages: 2,
+                userWords: 4,
+                characterWords: 7,
+                swipes: 0,
+            });
+            assert.equal(view.oldStatsFile, null);
+        }
 
-    {
-        const view = await showStats(app, { of: 'all' });
-        assert.equal(view.of, 'all');
-        assert.deepEqual(view.counts, {
-            firstChat: T0 + 1000,
-            generationMs: 3000,
-            repliesWithoutTime: 1,
-            userMessages: 2,
-            characterMessages: 2,
-            userWords: 4,
-            characterWords: 7,
-            swipes: 0,
-        });
-        assert.equal(view.oldStatsFile, null);
-    }
+        {
+            const rex = await showStats(window, { of: 'character', avatar: 'rex.png' });
+            assert.equal(rex.avatar, 'rex.png');
+            assert.equal(rex.counts.characterWords, 7);
+            const nobody = await showStats(window, { of: 'character', avatar: 'nobody.png' });
+            assert.equal(nobody.counts.userMessages, 0, 'a character with no messages shows zeros');
+            assert.equal(nobody.counts.firstChat, null);
+            const missing = await showStats(window, { of: 'character', avatar: 'missing.png' });
+            assert.equal(missing.counts.characterMessages, 0, 'a character that is not stored shows zeros');
+        }
 
-    {
-        const rex = await showStats(app, { of: 'character', avatar: 'rex.png' });
-        assert.equal(rex.avatar, 'rex.png');
-        assert.equal(rex.counts.characterWords, 7);
-        const nobody = await showStats(app, { of: 'character', avatar: 'nobody.png' });
-        assert.equal(nobody.counts.userMessages, 0, 'a character with no messages shows zeros');
-        assert.equal(nobody.counts.firstChat, null);
-        const missing = await showStats(app, { of: 'character', avatar: 'missing.png' });
-        assert.equal(missing.counts.characterMessages, 0, 'a character that is not stored shows zeros');
-    }
-
-    {
-        await showStats(app, { of: 'character', avatar: 'rex.png' });
-        /** @type {any[]} */
-        const pushed = [];
-        let arrived = () => {};
-        const detach = ui.attach(user, SESSION, null, push => {
-            pushed.push(...push.views.filter(frame => frame.key === VIEW));
-            arrived();
-        });
-        try {
-            const reached = new Promise(resolve => { arrived = resolve; });
+        {
+            await showStats(window, { of: 'character', avatar: 'rex.png' });
             await seedMessages(store, { avatar: 'rex.png' }, ids.at(-1), [
                 { name: 'User', is_user: true, mes: 'One more thing', send_date: T0 + 8000, extra: {} },
             ]);
-            await reached;
-            assert.equal(pushed.at(-1).value.counts.userMessages, 3, 'a stored message is pushed to the tab showing the stats');
-            const { data } = await postJson(app, '/api/ui/action', { type: 'usageStats.close', payload: {} });
-            assert.deepEqual(data.views.find(frame => frame.key === VIEW).value, { of: null });
-        } finally {
-            detach();
+            while (window.view(VIEW).counts.userMessages !== 3) await window.pushed();
+            await window.act('usageStats.close', {});
+            assert.deepEqual(window.view(VIEW), { of: null });
         }
-    }
 
-    {
-        fs.writeFileSync(path.join(root, 'stats.json'), '{"old":1}');
-        keepOldStatsFile(root);
-        assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}');
-        fs.writeFileSync(path.join(root, 'stats.json'), '{"old":2}');
-        keepOldStatsFile(root);
-        assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}', 'an existing backup is not overwritten');
-        const view = await showStats(app, { of: 'all' });
-        assert.equal(view.oldStatsFile, STATS_BACKUP_FILE);
+        {
+            fs.writeFileSync(path.join(root, 'stats.json'), '{"old":1}');
+            keepOldStatsFile(root);
+            assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}');
+            fs.writeFileSync(path.join(root, 'stats.json'), '{"old":2}');
+            keepOldStatsFile(root);
+            assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}', 'an existing backup is not overwritten');
+            const view = await showStats(window, { of: 'all' });
+            assert.equal(view.oldStatsFile, STATS_BACKUP_FILE);
+        }
+    } finally {
+        await window.close();
     }
 
     console.log('usage-stats.test.js: all assertions passed');

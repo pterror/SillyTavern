@@ -22,8 +22,7 @@ test.each([true, false])('loads embedded lore before revealing the drawer (succe
         view: () => () => undefined,
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
     };
@@ -116,8 +115,7 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
         view: ((key: string) => () => views[key]) as Client['view'],
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: (key) => (views[key] !== undefined ? 1 : 0),
     };

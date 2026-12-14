@@ -49,7 +49,7 @@ import { droppedOf } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
 import { deviceIdOf, requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { settingsContextOf } from '../settings-reads.js';
-import { SWIPES_VIEWS, pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
+import { pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
@@ -2288,16 +2288,19 @@ router.get('/changes/stream', async function (request, response) {
     let closed = false;
     /** @type {(() => void) | null} */
     let unwatchWindow = null;
+    /** @type {import('@st/server-ui').Connection | null} */
+    let connection = null;
     if (tab) {
         const user = uiUser(request);
         const device = deviceIdOf(request.query.device);
+        const windowConnection = connection = ui.connect(user, tab.home, device, send);
         // The stream carries every session the window's tabs show, as they change.
         let syncing = Promise.resolve();
         const sync = () => syncing = syncing.then(async () => {
             const { all, chat } = await tabs.sessionsOf(user, tab.home);
             if (closed) return;
             for (const session of all) {
-                if (!carried.has(session)) carried.set(session, ui.attach(user, session, device, send));
+                if (!carried.has(session)) carried.set(session, windowConnection.attach(session));
             }
             for (const [session, detach] of carried) {
                 if (all.includes(session)) continue;
@@ -2335,12 +2338,6 @@ router.get('/changes/stream', async function (request, response) {
             assignmentEnd = nextAssignment;
             tagEnd = nextTag;
             await tab?.told(records);
-            if (tab && records.some(r => CHAT_MOVES.has(/** @type {any} */ (r).kind))) {
-                ui.chatMoved(uiUser(request), tab.chat()).catch(error => console.error('[ui] chat views not pushed:', error));
-            }
-            if (tab && !(/** @type {any} */ (records).greetingEdit) && records.some(r => SWIPE_CHANGES.has(/** @type {any} */ (r).kind))) {
-                ui.changedFor(uiUser(request), tab.chat(), SWIPES_VIEWS).catch(error => console.error('[ui] alternatives not pushed:', error));
-            }
         } catch (err) {
             console.error('[characters/changes/stream] A change could not be told:', err);
         }
@@ -2402,15 +2399,14 @@ router.get('/changes/stream', async function (request, response) {
         closed = true;
         unwatchWindow?.();
         for (const detach of carried.values()) detach();
+        connection?.close();
         tab?.release();
     });
 });
 
 const SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TAB_TOKEN = /^[0-9A-Za-z_-]{8,64}$/;
-const SWIPE_CHANGES = new Set(['messageAppend', 'messageParent', 'messagePlace', 'subtreeDelete', 'textEdit', 'textValue', 'jsonValue', 'valueDelete', 'greetingChoice', 'pointerMove', 'pointerRoot', 'historyStep']);
 const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
-const CHAT_MOVES = new Set([...STATE_KINDS, 'pointerMove', 'pointerRoot', 'historyStep']);
 
 /**
  * @param {import('express').Request} request

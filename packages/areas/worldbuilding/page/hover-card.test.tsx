@@ -43,8 +43,7 @@ function hovered(label: HoverCard['label']) {
         view: <T,>(key: string) => (() => (key === CARD_VIEW ? cardView() : undefined)) as () => T | undefined,
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: (key) => (key === CARD_VIEW ? version() : 0),
     };

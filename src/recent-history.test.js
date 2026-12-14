@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import express from 'express';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { uiWindow } from '../tests/util/ui-window.js';
 
 
 const { ui } = await import('./ui-wiring.js');
@@ -26,29 +27,19 @@ app.use((req, _res, next) => {
 });
 app.use('/api/ui/action', ui.router);
 
+/** @type {Awaited<ReturnType<typeof uiWindow>> | null} */
+let shown = null;
+
 /**
  * @param {string} type
  * @param {unknown} payload
- * @returns {Promise<any>} the view of recent history the answer brought, the last of its parts
+ * @returns {Promise<any>} recent history as the window shows it once the action is answered
  */
 async function act(type, payload) {
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    try {
-        const res = await fetch(`http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/ui/action`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': SESSION },
-            body: JSON.stringify({ type, payload }),
-        });
-        assert.equal(res.status, 200);
-        const lines = (await res.text()).split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line));
-        assert.equal(lines[0].ok, true, lines[0].error);
-        const frames = lines.flatMap(line => line.views ?? []).filter(frame => frame.key === VIEW);
-        return frames.at(-1)?.value;
-    } finally {
-        server.closeAllConnections?.();
-        await new Promise(resolve => server.close(resolve));
-    }
+    shown ??= await uiWindow(ui, app, { handle: 'default-user', directories }, SESSION);
+    const answer = await shown.act(type, payload);
+    assert.equal(answer.ok, true, answer.error);
+    return structuredClone(shown.view(VIEW));
 }
 
 const card = (/** @type {string} */ name) => JSON.stringify({ name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, first_mes: '' } });
@@ -89,7 +80,7 @@ try {
     assert.equal(one.more, false);
 
     const expanded = await act('recentHistory.expand', { id: one.entries[1].id, open: true });
-    assert.deepEqual(expanded.entries[1].leaves.messages.map((/** @type {any} */ m) => m.text), ['r4']);
+    assert.deepEqual(expanded.leaves[expanded.entries[1].id].messages.map((/** @type {any} */ m) => m.text), ['r4']);
 
     const all = await act('recentHistory.open', { of: 'all' });
     assert.deepEqual(all.entries.map((/** @type {any} */ e) => [e.chat.owner, e.message.text]), [
@@ -99,22 +90,10 @@ try {
     ]);
 
     {
-        /** @type {any[]} */
-        const pushed = [];
-        let arrived = () => {};
-        const detach = ui.attach({ handle: 'default-user', directories }, SESSION, null, push => {
-            pushed.push(...push.views.filter(frame => frame.key === VIEW));
-            arrived();
-        });
-        try {
-            const reached = new Promise(resolve => { arrived = /** @type {() => void} */ (resolve); });
-            await go('r4');
-            await reached;
-            assert.equal(pushed.at(-1).value.entries.find((/** @type {any} */ e) => e.split === null && e.chat.owner.avatar === 'rex.png').message.text, 'r4', 'a move is pushed to the tab showing the history');
-            assert.equal((await act('recentHistory.close', {})).of, null);
-        } finally {
-            detach();
-        }
+        const rexNow = () => shown?.view(VIEW).entries.find((/** @type {any} */ e) => e.split === null && e.chat.owner.avatar === 'rex.png').message.text;
+        await go('r4');
+        while (rexNow() !== 'r4') await shown?.pushed();
+        assert.equal((await act('recentHistory.close', {})).of, null);
     }
 
     const before = await store.chats.recentHistory({ tree: null, limit: 100 });
@@ -124,6 +103,7 @@ try {
     assert.deepEqual(await store.chats.recentHistory({ tree: null, limit: 100 }), before, 'a store opened again keeps what its writes built');
     console.log('recent history: ok');
 } finally {
+    await shown?.close();
     await stores.closeUserStores();
     fs.rmSync(dataRoot, { recursive: true, force: true });
 }

@@ -108,22 +108,22 @@ export function Entries(props: {
                                 type="button"
                                 class="recent-history-others menu_button"
                                 title={splitText(entry)}
-                                aria-expanded={entry.leaves !== null ? 'true' : 'false'}
-                                onClick={() => expand(entry, entry.leaves === null)}
+                                aria-expanded={props.history.leaves[entry.id] !== undefined ? 'true' : 'false'}
+                                onClick={() => expand(entry, props.history.leaves[entry.id] === undefined)}
                             >
                                 <i
                                     class={[
                                         'fa-solid',
                                         {
-                                            'fa-chevron-right': entry.leaves === null,
-                                            'fa-chevron-down': entry.leaves !== null,
+                                            'fa-chevron-right': props.history.leaves[entry.id] === undefined,
+                                            'fa-chevron-down': props.history.leaves[entry.id] !== undefined,
                                         },
                                     ]}
                                 />
                                 <span>{splitText(entry)}</span>
                             </button>
                         </Show>
-                        <Show when={entry.leaves}>
+                        <Show when={props.history.leaves[entry.id]}>
                             {(leaves) => (
                                 <ol class="recent-history-leaves">
                                     <For each={leaves().messages}>

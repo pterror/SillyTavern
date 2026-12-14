@@ -126,15 +126,8 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
     takeOldPins(started);
     characterFields.ready();
     const page = started;
-    attachNewPage({ views: (session, views) => page.receive({ type: 'views', session, views }), connected: () => void page.reconnected() });
+    attachNewPage({ views: push => page.receive(push), connected: () => void page.reconnected() });
     return started;
 }
 
 export { newUi, newUiStarted };
-
-/**
- * @param {import('/ui/entry.js').ViewFrame[] | undefined} views
- */
-export function takeViews(views) {
-    if (newUiStarted() && Array.isArray(views) && views.length) newUi().receive({ type: 'views', session: sessionHeaderValue(), views });
-}

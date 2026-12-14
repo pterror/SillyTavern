@@ -35,8 +35,8 @@ export const countsOf = (stored: Stored): Counts => ({
 });
 
 export function usageStatsArea(ports: Ports) {
-    // By session, until its tab is gone; `root`: the user's, to know whose writes change it.
-    const openStats = new Map<string, { root: string; of: StatsOf }>();
+    // By session, until its tab is gone.
+    const openStats = new Map<string, { of: StatsOf }>();
 
     const statsOf = async (user: User, of: StatsOf): Promise<Stats> => {
         if (of.of === 'character') {
@@ -62,8 +62,8 @@ export function usageStatsArea(ports: Ports) {
             openStats.delete(session);
         },
         actions: {
-            'usageStats.open': async ({ user, session }, of) => {
-                openStats.set(session, { root: user.directories.root, of });
+            'usageStats.open': async ({ session }, of) => {
+                openStats.set(session, { of });
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
             'usageStats.close': async ({ session }) => {
@@ -73,8 +73,5 @@ export function usageStatsArea(ports: Ports) {
         },
     });
 
-    return {
-        area,
-        showing: (root: string): boolean => [...openStats.values()].some((held) => held.root === root),
-    };
+    return { area };
 }

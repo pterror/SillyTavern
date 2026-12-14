@@ -118,8 +118,7 @@ function stand(view: NameStyleView) {
         view: (() => () => view) as Client['view'],
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: () => 1,
     };

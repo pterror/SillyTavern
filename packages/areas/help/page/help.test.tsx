@@ -48,8 +48,7 @@ function stand(first: PanelView = { open: false }) {
         },
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: () => 1,
     };

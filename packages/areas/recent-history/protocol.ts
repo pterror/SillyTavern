@@ -24,8 +24,7 @@ export type Chat = { owner: ChatOwner; name: string };
 
 // A message tabs are at now (`split` null), or a group of the places where lines ended that split off at one message,
 // shown as the latest of them; `split` names that message by its number in the chat, or the chat's start. `others`:
-// how many more places the group has; `leaves`: those, read while the group is expanded. `label`: the name of the
-// bookmark at the message, if any.
+// how many more places the group has. `label`: the name of the bookmark at the message, if any.
 export type Entry = {
     id: string;
     chat: Chat;
@@ -33,14 +32,24 @@ export type Entry = {
     label: string | null;
     split: { number: number } | { start: true } | null;
     others: number;
-    leaves: { messages: Message[]; more: boolean } | null;
 };
+
+// The places of a group besides the one shown, as far as they are read.
+export type Leaves = { messages: Message[]; more: boolean };
 
 // A pinned message, shown above every entry; `label` as an entry's.
 export type Pinned = { chat: Chat; message: Message; label: string | null };
 
-// `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries leave them out.
-export type ListView = { of: Of | null; pinned: Pinned[]; entries: Entry[]; more: boolean; chatOpen: boolean };
+// `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries leave them out. `leaves`:
+// by entry id, the places of each group expanded.
+export type ListView = {
+    of: Of | null;
+    pinned: Pinned[];
+    entries: Entry[];
+    leaves: Record<string, Leaves>;
+    more: boolean;
+    chatOpen: boolean;
+};
 
 export const KINDS = ['character', 'group'] as const;
 export type Kind = (typeof KINDS)[number];

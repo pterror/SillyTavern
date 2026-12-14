@@ -1,12 +1,12 @@
 import { actions, FOUND_VIEW, VIEW } from './protocol.ts';
-import type { Chat, Entry, FoundView, Kind, ListView, Message, Of, Pinned } from './protocol.ts';
-import { defineArea } from '@st/server-ui';
+import type { Chat, Entry, FoundView, Kind, Leaves, ListView, Message, Of, Pinned } from './protocol.ts';
+import { defineArea, entity } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 
 // An entry as the store lists it: `group` names a group's places for `leaves`, null for where a chat is; `leaves` how many
 // places the group has, the shown one among them.
-export type Listed = Omit<Entry, 'others' | 'leaves'> & { group: string | null; leaves: number };
+export type Listed = Omit<Entry, 'others'> & { group: string | null; leaves: number };
 
 export type Ports = {
     // A page of entries, the latest activity first, after the page `before` named the `next` of. Null when `of` is
@@ -39,7 +39,6 @@ export const LEAVES_PAGE = 50;
 export const FOUND = 20;
 
 type OpenHistory = {
-    root: string;
     of: Of;
     pages: number;
     // By entry id, the pages of its places read.
@@ -50,50 +49,47 @@ export function recentHistoryArea(ports: Ports) {
     const openHistories = new Map<string, OpenHistory>();
     const finding = new Map<string, { kind: Kind; query: string }>();
 
-    const leavesOf = async (context: ViewContext, listed: Listed, pages: number): Promise<Entry['leaves']> => {
-        if (listed.group === null) return null;
+    // An entry and a pin are entities: the window holds each once, and a change sends only what changed.
+
+    const leavesOf = async (context: ViewContext, listed: Listed, pages: number): Promise<Leaves> => {
         const messages: Message[] = [];
         let before: string | null = null;
         for (let page = 0; page < pages; page++) {
-            const leafPage = await ports.leaves(context, listed.group, before, LEAVES_PAGE);
-            messages.push(...leafPage.leaves.filter((leaf) => leaf.nodeId !== listed.message.nodeId));
+            const leafPage = await ports.leaves(context, listed.group!, before, LEAVES_PAGE);
+            for (const leaf of leafPage.leaves) if (leaf.nodeId !== listed.message.nodeId) messages.push(leaf);
             before = leafPage.next;
             if (before === null) break;
         }
         return { messages, more: before !== null };
     };
 
-    async function* readList(context: ViewContext): AsyncGenerator<ListView, void, undefined> {
+    const readList = async (context: ViewContext): Promise<ListView> => {
         const openHistory = openHistories.get(context.session);
         const chatOpen = context.chat !== null;
-        if (!openHistory) {
-            yield { of: null, pinned: [], entries: [], more: false, chatOpen };
-            return;
-        }
+        if (!openHistory) return { of: null, pinned: [], entries: [], leaves: {}, more: false, chatOpen };
         const { of } = openHistory;
-        const pinned = of === 'all' ? await ports.pinned(context) : [];
+        const pinned = (of === 'all' ? await ports.pinned(context) : []).map((each) =>
+            entity(`recentHistory.pinned:${each.message.nodeId}`, each),
+        );
         const pinnedIds = new Set(pinned.map((each) => each.message.nodeId));
         const entries: Entry[] = [];
+        const leaves: Record<string, Leaves> = {};
         let before: string | null = null;
         for (let page = 0; page < openHistory.pages; page++) {
             const entryPage = await ports.entries(context, of, before, PAGE);
             if (entryPage === null) break;
             for (const listed of entryPage.entries) {
                 if (pinnedIds.has(listed.message.nodeId)) continue;
-                const { group, leaves, ...rest } = listed;
+                const { group, leaves: count, ...rest } = listed;
+                entries.push(entity(`recentHistory.entry:${listed.id}`, { ...rest, others: Math.max(0, count - 1) }));
                 const pages = group === null ? undefined : openHistory.expanded.get(listed.id);
-                entries.push({
-                    ...rest,
-                    others: Math.max(0, leaves - 1),
-                    leaves: pages === undefined ? null : await leavesOf(context, listed, pages),
-                });
+                if (pages !== undefined) leaves[listed.id] = await leavesOf(context, listed, pages);
             }
             before = entryPage.next;
             if (before === null) break;
-            if (page + 1 < openHistory.pages) yield { of, pinned, entries: [...entries], more: true, chatOpen };
         }
-        yield { of, pinned, entries, more: before !== null, chatOpen };
-    }
+        return { of, pinned, entries, leaves, more: before !== null, chatOpen };
+    };
 
     const readFound = async (context: ViewContext): Promise<FoundView> => {
         const find = finding.get(context.session);
@@ -111,10 +107,9 @@ export function recentHistoryArea(ports: Ports) {
             finding.delete(session);
         },
         actions: {
-            'recentHistory.open': async ({ user, session }, { of }) => {
+            'recentHistory.open': async ({ session }, { of }) => {
                 const before = openHistories.get(session);
                 openHistories.set(session, {
-                    root: user.directories.root,
                     of,
                     pages: 1,
                     expanded: before?.of === of ? before.expanded : new Map(),
@@ -169,9 +164,5 @@ export function recentHistoryArea(ports: Ports) {
         },
     });
 
-    return {
-        area,
-        showing: (root: string): boolean =>
-            [...openHistories.values()].some((openHistory) => openHistory.root === root),
-    };
+    return { area };
 }

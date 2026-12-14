@@ -3,7 +3,7 @@ import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
 import { UiProvider } from '../src/context.ts';
 import type { Ui } from '../src/context.ts';
-import { createClient } from '../src/client.ts';
+import { createWindow } from '../src/client.ts';
 import { testCommands } from '../src/focus-actions.ts';
 import { float } from '../src/layers/popover.ts';
 import { Autocomplete } from '../src/autocomplete.tsx';
@@ -19,7 +19,7 @@ test.each([false, true])('opens a floating element only while connected (connect
     };
     const ui: Ui = {
         ...testCommands(),
-        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
         t: (text) => text,
     };
     const dispose = render(
@@ -58,7 +58,7 @@ test("consumes Escape when close returns a setter's false value", () => {
     };
     const ui: Ui = {
         ...testCommands(),
-        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
         t: (text) => text,
     };
     const closeParent = vi.fn();
@@ -119,7 +119,7 @@ test('tells the page a suggestion list closed, while it is still in the page, wh
     document.addEventListener('beforetoggle', heard, true);
     const ui: Ui = {
         ...testCommands(),
-        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
         t: (text) => text,
     };
     const dispose = render(

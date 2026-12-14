@@ -16,19 +16,26 @@ async function act(page, type, payload) {
     }, { type, payload });
 }
 
-/** @param {any} settingChange */
-const settingsOf = settingChange => settingChange.views.find((/** @type {any} */ v) => v.key === 'settings')?.value;
+/**
+ * The settings view as the page's window holds it; the server pushes it on the window's stream.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<any>}
+ */
+const shownSettings = page => page.evaluate(() => {
+    // @ts-ignore
+    const shown = stTest.context().newUi.settings.shown();
+    return shown === undefined ? null : JSON.parse(JSON.stringify(shown));
+});
 
 test.describe('settings actions', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('redirects edits for this tab when a range reaches past the user', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
-        const moved = settingsOf(await act(page, 'settings.range', { from: 'default', to: 'character' }));
-        expect(moved.range).toEqual({ from: 'default', to: 'character' });
-        const settingChange = await act(page, 'settings.set', { path: 'oai_settings.top_p_openai', value: 0.9 });
-        expect(settingChange.ok).toBe(true);
-        expect(settingsOf(settingChange).sources['oai_settings.top_p_openai']).toBe('user');
+        expect((await act(page, 'settings.range', { from: 'default', to: 'character' })).ok).toBe(true);
+        await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'character' });
+        expect((await act(page, 'settings.set', { path: 'oai_settings.top_p_openai', value: 0.9 })).ok).toBe(true);
+        await expect.poll(async () => (await shownSettings(page))?.sources['oai_settings.top_p_openai']).toBe('user');
     });
 
     test('takes model limits from the source model list', async ({ page }) => {
@@ -41,7 +48,8 @@ test.describe('settings actions', () => {
                 const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
                 if (!response.ok) throw new Error(`seeding the source failed: ${response.status}`);
             });
-            expect(settingsOf(await act(page, 'view.open', { key: 'settings' })).ranges.openai_max_context.max).toBe(32767);
+            await act(page, 'view.open', { key: 'settings' });
+            await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(32767);
             await page.evaluate(async (url) => {
                 // @ts-ignore
                 const headers = stTest.context().getRequestHeaders();
@@ -49,7 +57,8 @@ test.describe('settings actions', () => {
                 const response = await fetch('/api/backends/chat-completions/status', { method: 'POST', headers, body });
                 if (!response.ok) throw new Error(`status failed: ${response.status}`);
             }, mock.url);
-            expect(settingsOf(await act(page, 'view.open', { key: 'settings' })).ranges.openai_max_context.max).toBe(20000);
+            await act(page, 'view.open', { key: 'settings' });
+            await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(20000);
             expect(await act(page, 'settings.set', { path: 'oai_settings.openai_max_context', value: 25000 })).toMatchObject({ ok: false });
         } finally {
             await mock.close();

@@ -1,6 +1,6 @@
 import { actions, HOME, VIEW } from './protocol.ts';
 import type { Go, ListView, Tab } from './protocol.ts';
-import { defineArea } from '@st/server-ui';
+import { defineArea, entity } from '@st/server-ui';
 import type { ActionResult, User } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 
@@ -177,7 +177,8 @@ export function tabsArea(ports: Ports) {
         const tabs: Tab[] = [];
         for (const tab of window.tabs) {
             const tree = tab.kind === 'chat' ? await ports.treeOf(user, tab.session) : null;
-            tabs.push({ ...tab, title: tree === null ? null : await ports.chatOf(user, tree), status: 'idle' });
+            const title = tree === null ? null : await ports.chatOf(user, tree);
+            tabs.push(entity(`tabs.tab:${tab.session}`, { ...tab, title, status: 'idle' as const }));
         }
         return { tabs, active: window.active, listOpen: window.listOpen };
     };

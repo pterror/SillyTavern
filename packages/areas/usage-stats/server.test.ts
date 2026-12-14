@@ -31,7 +31,7 @@ function stand() {
         },
         oldStatsFile: async () => 'stats.pre-derived.json',
     };
-    const { area, showing } = usageStatsArea(ports);
+    const { area } = usageStatsArea(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
     const context = (session: string): ActionContext => ({
         user,
@@ -42,7 +42,7 @@ function stand() {
     });
     const act = (type: string, payload: unknown, session = 's') => area.actions[type]!(context(session), payload);
     const read = async (session = 's') => (await area.views[VIEW]!(context(session))) as StatsView;
-    return { area, showing, act, read, statsQueries };
+    return { area, act, read, statsQueries };
 }
 
 test('counts totals once per reply across swipes', async () => {
@@ -77,19 +77,16 @@ test("reads only a character's stats by its avatar", async () => {
 });
 
 test('keeps visible stats per tab and clears them on close', async () => {
-    const { area, act, read, showing } = stand();
+    const { area, act, read } = stand();
     expect(await read()).toEqual({ of: null });
     await act('usageStats.open', { of: 'all' }, 'a');
     await act('usageStats.open', { of: 'character', avatar: 'cara.png' }, 'b');
     expect((await read('a')).of).toBe('all');
     expect((await read('b')).of).toBe('character');
-    expect(showing('/u')).toBe(true);
-    expect(showing('/other')).toBe(false);
     expect(await act('usageStats.close', {}, 'a')).toEqual({ changed: [VIEW] });
     expect(await read('a')).toEqual({ of: null });
     area.sessionClosed('b');
     expect(await read('b')).toEqual({ of: null });
-    expect(showing('/u')).toBe(false);
 });
 
 test('validates the show target', () => {
@@ -102,7 +99,7 @@ test('validates the show target', () => {
 });
 
 test('responds to a stats request like a show without a tab', async () => {
-    const { area, showing } = stand();
+    const { area } = stand();
     const user: User = { handle: 'u', directories: { root: '/u' } };
     const statsQuery = area.queries['usageStats.get']!;
     expect(v.safeParse(statsQuery.schema, { of: 'all' }).success).toBe(true);
@@ -117,5 +114,4 @@ test('responds to a stats request like a show without a tab', async () => {
         avatar: 'rex.png',
         counts: { userMessages: 1 },
     });
-    expect(showing('/u')).toBe(false);
 });

@@ -49,8 +49,7 @@ function stand(view: SettingsView, settingChange: { ok: true } | { ok: false; er
         view: <T,>() => current as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
-        receive: () => {},
-        reconnected: async () => {},
+        sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
     };

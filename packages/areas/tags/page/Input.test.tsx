@@ -3,7 +3,7 @@ import { flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
-import { createClient } from '@st/page/client';
+import { createWindow } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { TagInput } from './Input.tsx';
 import type { InputPorts, TagSuggestion } from './Input.tsx';
@@ -20,7 +20,7 @@ function mount(search: InputPorts['search'], choose = vi.fn(async () => {})) {
         t,
         commands,
         focusActions: createFocusActions(commands, t),
-        client: createClient({ headers: () => ({}), session: () => 'session' }),
+        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
     };
     const dispose = render(
         () => (

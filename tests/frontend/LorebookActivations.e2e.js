@@ -260,6 +260,7 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await openCharacter(page, avatar);
         // The embedded-book command must work before worldbuilding has ever mounted.
         await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
+        await expect(page.locator('#Worldbuilding')).toBeVisible();
         await expect(page.locator('#Worldbuilding .wb-card-name')).toContainText('Embedded lantern');
         // Leave a different book in the drawer before requesting embedded lore again.
         await makeWorld(page, 'Previous', { 0: { ...LANTERN, comment: 'Wrong lorebook entry' } });
