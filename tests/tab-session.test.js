@@ -262,6 +262,17 @@ describe('the session old code acts for', () => {
         expect(globalThis.sessionStorage.getItem('st:tab-position')).toBeNull();
     });
 
+    test('keeps the session in memory when storage refuses to keep it', async () => {
+        globalThis.EventSource = undefined;
+        const kept = storage();
+        globalThis.sessionStorage = { ...kept, setItem: () => { throw new Error('full'); } };
+        const tab = await load();
+        await tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
+        expect(tab.tabSession()).toBe('new-1');
+        expect(tab.homeSession()).toBe('new-1');
+        expect(tab.sessionHeaderValue()).toBe('chat-of-new-1');
+    });
+
     test('keeps the session in memory without storage', async () => {
         globalThis.EventSource = undefined;
         const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); }, removeItem: () => {} };

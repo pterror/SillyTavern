@@ -125,7 +125,7 @@ describe('non-digit group ids', () => {
         expect(batch.status).toBe(200);
         expect(batch.body.map(g => g.id)).toEqual(['legacy-group']);
 
-        expect((await post('/api/groups/delete', { id: 'legacy-group' })).status).toBe(200);
+        expect((await post('/api/groups/delete', { id: 'legacy-group' }, withTab)).status).toBe(200);
         expect(await stored('legacy-group')).toBeNull();
     });
 });
@@ -157,7 +157,7 @@ describe('numeric group ids', () => {
         expect(batch.status).toBe(200);
         expect(batch.body.map(g => g.id)).toEqual([created.id]);
 
-        expect((await post('/api/groups/delete', { id })).status).toBe(200);
+        expect((await post('/api/groups/delete', { id }, withTab)).status).toBe(200);
         expect(await stored(created.id)).toBeNull();
     });
 });

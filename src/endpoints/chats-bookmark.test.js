@@ -27,6 +27,9 @@ app.use((req, _res, next) => {
 });
 app.use('/api/chats', chatsRouter);
 
+// The session of the page's tab the requests stand in for.
+const TAB = crypto.randomUUID();
+
 /** @returns {Promise<{status: number, data: any}>} */
 async function postJson(urlPath, body, headers = {}) {
     const server = app.listen(0, '127.0.0.1');
@@ -34,7 +37,7 @@ async function postJson(urlPath, body, headers = {}) {
     try {
         const res = await fetch(`http://127.0.0.1:${server.address().port}${urlPath}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none', ...headers },
+            headers: { 'Content-Type': 'application/json', 'X-ST-Session': TAB, ...headers },
             body: JSON.stringify(body),
         });
         return { status: res.status, data: await res.json().catch(() => ({})) };

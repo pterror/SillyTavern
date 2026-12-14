@@ -1,5 +1,3 @@
-import { newSessionKey } from './chat-engine.js';
-
 export const SESSION_HEADER = 'X-ST-Session';
 export const DEVICE_HEADER = 'X-ST-Device';
 
@@ -57,6 +55,17 @@ export function requireSessionHeader(req, res, next) {
     next();
 }
 
+/**
+ * A write from a request with no session, or one since deleted: a write acts in the session of the tab it is made in,
+ * which the page holds; the server makes none for it.
+ */
+export class NoSession extends Error {
+    constructor() {
+        super('The request has no session to act in');
+        this.status = 409;
+    }
+}
+
 export class RequestSession {
     /**
      * @param {string} header
@@ -67,27 +76,26 @@ export class RequestSession {
         this.header = header;
         this.user = user;
         this.resolved = resolved;
-        /** @type {string | null} */
-        this.made = null;
     }
 
     get identifier() {
-        return this.made ?? this.resolved.identifier;
+        return this.resolved.identifier;
     }
 
     /**
      * @returns {import('./chat-engine.js').Actor}
+     * @throws {NoSession}
      */
     actor() {
-        const session = this.resolved.session ?? (this.made ??= newSessionKey());
-        return { user: this.user, session };
+        if (this.resolved.session === null) throw new NoSession();
+        return { user: this.user, session: this.resolved.session };
     }
 
     /**
      * @returns {import('./chat-engine.js').Actor}
      */
     reader() {
-        return { user: this.user, session: this.resolved.session ?? this.made };
+        return { user: this.user, session: this.resolved.session };
     }
 }
 

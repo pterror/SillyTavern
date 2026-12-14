@@ -199,6 +199,8 @@ test('does not store a message token count', async () => {
  */
 async function generateServer(reply) {
     const seen = { prompt: '' };
+    // The session of the page's tab its requests stand in for.
+    const tab = newSessionKey();
     const backend = http.createServer((req, res) => {
         let raw = '';
         req.on('data', chunk => { raw += chunk; });
@@ -235,7 +237,7 @@ async function generateServer(reply) {
          * @param {Record<string, string>} [headers]
          */
         post: (body, headers = {}) => fetch(`http://127.0.0.1:${server.address().port}/api/generation/generate`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none', ...headers }, body: JSON.stringify(body),
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': tab, ...headers }, body: JSON.stringify(body),
         }),
         /**
          * @param {object} body
@@ -299,7 +301,7 @@ test('stores the user message as sent and the prompt with page additions', async
         first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         page_messages: { refs: ['e'], messages: [{ name: 'Narrator', is_user: false, is_system: false, mes: 'Thunder rolls.', extra: {} }] },
         user_message: sent, user_message_ref: 'u',
-    }, { [SESSION_HEADER]: 'none' });
+    });
     const data = await generateResponse.json();
 
     assert.equal(generateResponse.status, 200);
@@ -314,7 +316,7 @@ test('stores the user message as sent and the prompt with page additions', async
     }
     assert.equal(storedUser.extra.bias, 'Calmly');
     const sessions = (await user.store.chats.sessionsInTree({ tree: await treeOf(user.store, { avatar }), limit: 10 })).rows;
-    assert.deepEqual(sessions.map(s => s.at), [data.reply?.node_id], 'a request with no session writes through one new session, left at the reply');
+    assert.deepEqual(sessions.map(s => s.at), [data.reply?.node_id], 'the session of the tab is left at the reply');
 });
 
 test('starts a new chat without a greeting with the user message', async () => {

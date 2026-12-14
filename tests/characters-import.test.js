@@ -609,7 +609,9 @@ describe('POST /api/characters/import - a source with no image', () => {
         const form = new FormData();
         form.append('avatar', new Blob([file]), `ghost.${type}`);
         form.append('file_type', type);
-        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: form });
+        // The session of the page's tab the import stands in for, which a BYAF file's chats are stored through.
+        const headers = { 'X-ST-Session': crypto.randomUUID() };
+        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', headers, body: form });
         expect(response.status).toBe(200);
         return (await response.json()).avatar;
     }

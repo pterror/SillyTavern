@@ -202,10 +202,13 @@ describe('cached character and group sync', () => {
         await user.close();
     });
 
+    // The session of the page's tab the requests stand in for.
+    const tab = crypto.randomUUID();
+
     async function postJson(urlPath, body) {
         const response = await realFetch(`${baseUrl}${urlPath}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-ST-Session': tab },
             body: JSON.stringify(body),
         });
         expect(response.status).toBeLessThan(300);

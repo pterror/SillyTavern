@@ -39,7 +39,7 @@ describe('POST /api/groups/delete', () => {
         expect(tree).not.toBeNull();
         expect(await lib.hasChats(/** @type {bigint} */ (tree))).toBe(true);
 
-        const res = await fetch(`${base}/api/groups/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: GROUP }) });
+        const res = await fetch(`${base}/api/groups/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': crypto.randomUUID() }, body: JSON.stringify({ id: GROUP }) });
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body.ok).toBe(true);

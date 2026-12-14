@@ -45,6 +45,9 @@ app.use('/api/characters', charactersRouter);
  * @param {Buffer|string} file
  * @returns {Promise<any>}
  */
+// The session of the page's tab the requests stand in for.
+const TAB = crypto.randomUUID();
+
 async function postUpload(urlPath, body, file) {
     const name = `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     fs.writeFileSync(path.join(directories.uploads, name), file);
@@ -53,7 +56,7 @@ async function postUpload(urlPath, body, file) {
     try {
         const res = await fetch(`http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}${urlPath}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none', 'X-Test-Upload': name },
+            headers: { 'Content-Type': 'application/json', 'X-ST-Session': TAB, 'X-Test-Upload': name },
             body: JSON.stringify(body),
         });
         const text = await res.text();

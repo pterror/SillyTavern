@@ -1,7 +1,7 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { getRequestHeaders } from './request-headers.js';
-import { attachNewPage, followChatTab, sessionHeaderValue, tabSession } from './tab-session.js';
+import { attachNewPage, followChatTab, homeSession, sessionHeaderValue } from './tab-session.js';
 import { translate } from './i18n.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../script.js';
@@ -73,7 +73,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         characterFields,
         groupLists,
         headers: () => getRequestHeaders(),
-        home: () => tabSession() ?? 'none',
+        home: homeSession,
         oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
         t: (text, key) => translate(text, key ?? null),

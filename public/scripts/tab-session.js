@@ -11,7 +11,7 @@ const OLD_POSITION_KEY = 'st:tab-position';
 // restored) finds it and waits for that page's lock instead of taking the session for another tab's.
 const LEFT_KEY = 'st:tab-left';
 
-/** @type {string | null} */
+/** @type {string | null} the window's home session since this page set it; storage keeps it for the tab's next page */
 let inMemory = null;
 /** @type {string | null} */
 let tokenInMemory = null;
@@ -57,13 +57,18 @@ function write(storage, key, value) {
  * @returns {string | null} the window's home session
  */
 export function tabSession() {
-    let sessionId;
-    try {
-        sessionId = globalThis.sessionStorage.getItem(TAB_KEY);
-    } catch {
-        return inMemory;
-    }
-    return sessionId === null || sessionId === '' ? null : sessionId;
+    if (inMemory !== null) return inMemory;
+    const stored = read(globalThis.sessionStorage, TAB_KEY);
+    return stored === '' ? null : stored;
+}
+
+/**
+ * @returns {string} the window's home session, which it has once its page has started
+ */
+export function homeSession() {
+    const session = tabSession();
+    if (session === null) throw new Error('The window has no session until its page has started');
+    return session;
 }
 
 export function tabToken() {
