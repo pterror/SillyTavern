@@ -1061,11 +1061,70 @@ const CHANGES = [
     (list, where) => connectionNow(list, where),
     // A sampler preset's connection is a connection preset of its own: a list switching the sampler preset on
     // switches that one on right after it.
+    (list) => withConnectionSwitches(list),
 ];
 
 /** The proxy password's names: statement lists' and the page's. */
 const PASSWORDS = ['connection/proxy/password', 'oai_settings.proxy_password'];
 const PROXY_KEY = SECRET_KEYS.PROXY ?? 'api_key_proxy';
+
+/** @type {Map<string, string>} each sampler preset whose connection moved to a connection preset: that preset's key */
+let connectionPresets = new Map();
+
+/**
+ * A list switching on a sampler preset whose connection moved switches that connection preset on right after it, so
+ * what resolves is unchanged.
+ * @param {Statement[]} list
+ * @returns {Statement[]}
+ */
+function withConnectionSwitches(list) {
+    if (!connectionPresets.size) return list;
+    let more = false;
+    const out = list.flatMap((statement, i) => {
+        const key = statement.set === true && statement.value === true && statement.aspect.startsWith(SWITCH) ? connectionPresets.get(statement.aspect.slice(SWITCH.length)) : undefined;
+        if (key === undefined || list[i + 1]?.aspect === `${SWITCH}${key}`) return [statement];
+        more = true;
+        return [statement, switchStatement(key)];
+    });
+    if (more) note('a list switching a sampler preset on: its connection preset switched on after it');
+    return more ? out : list;
+}
+
+/** The sections of sampler presets. */
+const SAMPLER_SECTIONS = Object.freeze(['preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold']);
+
+/**
+ * Moves the connection a sampler preset states to a connection preset of its own: one per set of connection
+ * statements, named after the first sampler preset stating it, " (Connection)" after (a number added when taken).
+ * Connection profiles, which hold no sampler section, keep theirs.
+ * @param {any[]} entities the presets
+ * @param {Map<string, Statement[]>} lists the converted presets' lists, by key, changed here
+ */
+function connectionPresetsOf(entities, lists) {
+    /** @type {Map<string, string>} each set of connection statements: its preset's key */
+    const byConnection = new Map();
+    for (const entity of entities) {
+        const list = lists.get(entity.key);
+        if (!list || !SAMPLER_SECTIONS.some(section => holdsSection(section, singlesOf({ statements: list })))) continue;
+        const connection = list.filter(statement => singleOf(statement)?.startsWith('connection/'));
+        if (!connection.length) continue;
+        const id = JSON.stringify([...connection].sort((a, b) => String(singleOf(a)).localeCompare(String(singleOf(b)))));
+        let key = byConnection.get(id);
+        if (key === undefined) {
+            const base = `${valueAt(entity, 'name') ?? entity.key} (Connection)`;
+            let name = base;
+            for (let n = 2; made.taken.has(name); n++) name = `${base} ${n}`;
+            made.taken.add(name);
+            key = keyOf(made.handle, `preset:connection:${entity.key}`);
+            byConnection.set(id, key);
+            made.drafts.push(presetDraft(key, name, connection));
+            console.log(`  preset ${key}: "${name}", the connection of sampler preset ${entity.key}`);
+        }
+        lists.set(entity.key, list.filter(statement => !connection.includes(statement)));
+        connectionPresets.set(entity.key, key);
+        note('sampler presets: their connection moved to a connection preset');
+    }
+}
 
 /** @param {unknown} name */
 const isOldConnection = name => typeof name === 'string' && Object.hasOwn(OLD_CONNECTION, name) && !PASSWORDS.includes(name);
@@ -1364,6 +1423,7 @@ async function convertStore(store, handle) {
     /** @type {Map<string, Statement[]>} each preset's list before the changes since statement lists, by key */
     const presets = new Map();
     made.presets = presets;
+    connectionPresets = new Map();
     /** @type {Set<string>} the presets in the former format */
     const oldPresets = new Set();
     for (const preset of presetEntities) {
@@ -1420,6 +1480,14 @@ async function convertStore(store, handle) {
     const plainNeeded = async () => (plain ??= await plainPreset(lib, handle, presetEntities, presets));
     const where = async (/** @type {Where['kind']} */ kind, /** @type {string} */ label, /** @type {Partial<Where>} */ above = {}) => /** @type {Where} */ ({ kind, label, user, presets, plain: await plainNeeded(), ...above });
 
+    // The presets as they are to be, before the places, which switch on the connection presets made of theirs.
+    /** @type {Map<string, Statement[]>} */
+    const presetsNow = new Map();
+    for (const preset of presetEntities) {
+        if (oldPresets.has(preset.key)) presetsNow.set(preset.key, converted(/** @type {Statement[]} */ (presets.get(preset.key)), await where('preset', `preset ${preset.key}`)));
+    }
+    connectionPresetsOf(presetEntities, presetsNow);
+
     // The places, each from the list as converted: tabs, devices, worlds, characters and groups, then bookmarks.
     /** The greeting each tab showed for a character, by avatar. @type {Map<string, { tab: string, version: bigint, value: unknown }[]>} */
     const shown = new Map();
@@ -1433,7 +1501,11 @@ async function convertStore(store, handle) {
             const stored = valueAt(entity, PLACE_FIELD);
             if (type === TYPE.character) characters.set(entity.key, Array.isArray(stored) ? stored : []);
             const recovered = isMap(stored) ? null : await recoveredMap(lib, entity, PLACE_FIELD);
-            if (!isMap(stored) && !recovered) continue;
+            if (!isMap(stored) && !recovered) {
+                const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
+                if (swept !== stored) await write(lib, entity, [[PLACE_FIELD, swept]], label);
+                continue;
+            }
             if (recovered) console.log(`  ${label}: its map recovered from history`);
             const greetings = type === TYPE.tabView
                 ? (/** @type {string} */ avatar, /** @type {unknown} */ value) => shown.set(avatar, [...(shown.get(avatar) ?? []), { tab: entity.key, version: entity.version, value }])
@@ -1454,7 +1526,11 @@ async function convertStore(store, handle) {
             const stored = valueAt(marks, field);
             const label = `bookmark ${field}`;
             const recovered = isMap(stored) ? null : await recoveredMap(lib, marks, field);
-            if (!isMap(stored) && !recovered) continue;
+            if (!isMap(stored) && !recovered) {
+                const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
+                if (swept !== stored) changes.push([field, swept]);
+                continue;
+            }
             if (recovered) console.log(`  ${label}: its map recovered from history`);
             const old = statementsOf(recovered ?? overridesOf(stored), { label });
             changes.push([field, held(converted(recovered ? recoveredBehind(old, listNow(Array.isArray(stored) ? stored : [], label)) : old, await where('place', label)))]);
@@ -1467,14 +1543,24 @@ async function convertStore(store, handle) {
     // The user's and the presets' lists last: the places above were converted against them as the former format had them.
     if (!dry && made.drafts.length) await writeDrafts(lib, made.drafts, { actor });
     for (const preset of presetEntities) {
-        if (!oldPresets.has(preset.key)) continue;
-        const now = converted(/** @type {Statement[]} */ (presets.get(preset.key)), await where('preset', `preset ${preset.key}`));
+        if (!oldPresets.has(preset.key)) {
+            const stored = valueAt(preset, PRESET_STATEMENTS);
+            const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
+            if (swept !== stored) await write(lib, preset, [[PRESET_STATEMENTS, swept]], `preset ${preset.key}`);
+            continue;
+        }
+        const now = withConnectionSwitches(/** @type {Statement[]} */ (presetsNow.get(preset.key)));
         await write(lib, preset, [...Object.keys(oFields(preset)).map(name => /** @type {[string, unknown]} */ ([`${OVERRIDE}${name}`, undefined])), [PRESET_STATEMENTS, now]], `preset ${preset.key}`);
     }
     if (userEntity) {
         /** @type {[string, unknown][]} */
         const changes = Object.keys(userOld).map(name => [`${OVERRIDE}${name}`, undefined]);
         if (Object.keys(userOld).length) changes.push([SETTINGS_FIELD, held(converted(user, await where('user', `user ${handle}`)))]);
+        else {
+            const stored = valueAt(userEntity, SETTINGS_FIELD);
+            const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
+            if (swept !== stored) changes.push([SETTINGS_FIELD, swept]);
+        }
         if (oldOrphans) {
             const next = structuredClone(orphans);
             for (const orphan of next ?? []) {
