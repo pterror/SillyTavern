@@ -559,7 +559,14 @@ export function start(options: StartOptions) {
     const { main, tabStrip, home, pageTabs } = options.containers;
     mountIn(
         tabStrip,
-        () => <TabStrip old={options.tabs} pages={pages} animated={backgrounds.animatedThumbnails} />,
+        () => (
+            <TabStrip
+                old={options.tabs}
+                pages={pages}
+                animated={backgrounds.animatedThumbnails}
+                menu={(anchor, list) => surfaces.openMenu(anchor, list)}
+            />
+        ),
         homeTab,
     );
     mountIn(

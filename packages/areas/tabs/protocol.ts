@@ -18,6 +18,7 @@ export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
 // `title`: a chat tab's. `page`: a page tab's page, by the id its area gives it. `subject`: the name of what a page
 // edits; null for a tab that isn't a page or a page that edits nothing. `actsOn`: the chat tab a page acting on a chat
 // acts on: `target`, the one the user picked for it, else the chat tab the user was in last; null for any other tab.
+// `pinned`: closing several tabs at once leaves it open; it changes neither its place nor how it is drawn.
 export type Tab = {
     id: string;
     kind: Kind;
@@ -28,6 +29,7 @@ export type Tab = {
     page: string | null;
     actsOn: string | null;
     target: string | null;
+    pinned: boolean;
 };
 
 // `listOpen`: whether the tab list that stands in for the strip at narrow widths is open; a tab made active closes it.
@@ -46,12 +48,19 @@ export type Go = v.InferOutput<typeof go>;
 
 export const actions = {
     'tabs.open': v.object({ chat: chatOwner, go: v.optional(go) }),
-    // Opens the page in a tab of its own right of `from`, the tab it is opened from, or activates the one it has.
-    'tabs.openPage': v.object({ page: id, from: id }),
+    // Opens the page in a tab right of `from`, the tab it is opened from, or activates a tab already showing it;
+    // `new`: always in a tab of its own, beside any others showing it.
+    'tabs.openPage': v.object({ page: id, from: id, new: v.optional(v.boolean()) }),
     'tabs.activate': v.object({ id }),
     // The chat tab the page tab `id` acts on; null: the chat tab the user was in last.
     'tabs.target': v.object({ id, target: v.nullable(id) }),
     'tabs.close': v.object({ id }),
+    // Closes the tabs other than `of`, those right of it, or all of them, except pinned tabs and Home.
+    'tabs.closeMany': v.union([
+        v.object({ which: v.picklist(['others', 'right']), of: id }),
+        v.object({ which: v.literal('all') }),
+    ]),
+    'tabs.pin': v.object({ id, pinned: v.boolean() }),
     // `to`: the tab's index once moved; Home stays first.
     'tabs.move': v.object({ id, to: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
     'tabs.showList': v.object({ open: v.boolean() }),

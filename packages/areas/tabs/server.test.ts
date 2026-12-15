@@ -491,3 +491,49 @@ test("a user's closed account leaves nothing its checks read", async () => {
     await tabs.storeChanged(user, ['thing:Noon']);
     expect(windowReads).toEqual([home]);
 });
+
+test('closing several tabs leaves the pinned ones, which close one by one', async () => {
+    const { tabs, act, list, windows } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    const tab = (id: string) => ({ id, kind: 'chat' as const, session: `x${id}` });
+    windows.set(home, {
+        tabs: [{ id: HOME, kind: 'home', session: home }, tab('a'), tab('b'), tab('c'), tab('d')],
+        active: 'd',
+        listOpen: false,
+    });
+    const ids = async () => (await list(home)).tabs.map((each) => each.id);
+    expect(rejected(await act(home, 'tabs.pin', { id: 'a', pinned: true }))).toBeNull();
+    expect(rejected(await act(home, 'tabs.pin', { id: 'c', pinned: true }))).toBeNull();
+    expect(rejected(await act(home, 'tabs.pin', { id: HOME, pinned: true }))).not.toBeNull();
+    expect((await list(home)).tabs.filter((each) => each.pinned).map((each) => each.id)).toEqual(['a', 'c']);
+    expect(await ids()).toEqual([HOME, 'a', 'b', 'c', 'd']);
+
+    await act(home, 'tabs.closeMany', { which: 'right', of: 'b' });
+    expect(await ids()).toEqual([HOME, 'a', 'b', 'c']);
+    expect((await list(home)).active).toBe('b');
+    await act(home, 'tabs.closeMany', { which: 'others', of: 'c' });
+    expect(await ids()).toEqual([HOME, 'a', 'c']);
+    expect((await list(home)).active).toBe('c');
+    await act(home, 'tabs.closeMany', { which: 'all' });
+    expect(await ids()).toEqual([HOME, 'a', 'c']);
+    expect(rejected(await act(home, 'tabs.closeMany', { which: 'others', of: 'nope' }))).not.toBeNull();
+
+    await act(home, 'tabs.pin', { id: 'c', pinned: false });
+    await act(home, 'tabs.closeMany', { which: 'all' });
+    expect(await ids()).toEqual([HOME, 'a']);
+    expect(rejected(await act(home, 'tabs.close', { id: 'a' }))).toBeNull();
+    expect(await ids()).toEqual([HOME]);
+});
+
+test('a page opened as new gets a tab of its own beside the one showing it', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    const first = (await list(home)).tabs[1]!;
+    const opened = await act(home, 'tabs.openPage', { page: 'help', from: first.id, new: true });
+    const view = await list(home);
+    expect(view.tabs.map((tab) => tab.page)).toEqual([null, 'help', 'help']);
+    expect(view.tabs[2]!.session).not.toBe(first.session);
+    expect(opened).toMatchObject({ outcome: { session: view.tabs[2]!.session } });
+    expect(view.active).toBe(view.tabs[2]!.id);
+});

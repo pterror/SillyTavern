@@ -121,6 +121,12 @@ body.tabIconsOnly .tab-strip-tab {
     justify-content: center;
 }
 
+/* A pinned tab (`tabs.pin`) is left open by "close others", "close to the right" and "close all". */
+.tab-strip-pin {
+    font-size: 0.7em;
+    opacity: 0.6;
+}
+
 .tab-strip-close {
     padding: 2px;
     border: none;

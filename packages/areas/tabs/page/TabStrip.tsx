@@ -1,5 +1,7 @@
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createSignal, onCleanup } from 'solid-js';
 import { AvatarImage } from '@st/page/avatar';
+import type { Anchor } from '@st/page/command-surfaces';
+import type { Command } from '@st/page/commands';
 import { useTab, useUi } from '@st/page/context';
 import { HOME, VIEW } from '../protocol.ts';
 import type { ListView, Tab } from '../protocol.ts';
@@ -16,9 +18,15 @@ export type OldPage = {
 export type PageLabel = { label: string; icon: string };
 
 // The tabs, as a strip; at narrow widths (`tabs.css`) as one button naming the active tab that opens them as a list.
-// `animated`: whether animated thumbnails are shown, as the animated-thumbnails setting resolves.
-export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>; animated: () => boolean }) {
-    const { t } = useUi();
+// `animated`: whether animated thumbnails are shown, as the animated-thumbnails setting resolves. `menu` opens a tab's
+// right-click menu.
+export function TabStrip(props: {
+    old: OldPage;
+    pages: Record<string, PageLabel>;
+    animated: () => boolean;
+    menu: (anchor: Anchor, commands: readonly Command[]) => void;
+}) {
+    const { t, commands } = useUi();
     const { client } = useTab();
     const view = client.view<ListView>(VIEW);
     const [dragged, setDragged] = createSignal<string | null>(null);
@@ -49,6 +57,84 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
         props.old.shown();
         if (tab.id !== list.active || list.listOpen) void act('tabs.activate', { id: tab.id });
     };
+    type Many = { which: 'others' | 'right'; of: string } | { which: 'all' };
+    // The tabs `tabs.closeMany` closes, picked as the server picks them, so the old page is asked first about its chat.
+    const closing = (list: ListView, many: Many) => {
+        const at = many.which === 'right' ? list.tabs.findIndex((tab) => tab.id === many.of) + 1 : 0;
+        return list.tabs
+            .slice(at)
+            .filter((tab) => tab.id !== HOME && !tab.pinned && (many.which === 'all' || tab.id !== many.of));
+    };
+    const closeMany = (many: Many) => {
+        const list = view();
+        if (!list) return;
+        const closed = closing(list, many);
+        const chat = closed.find((tab) => tab.kind === 'chat');
+        if (chat && !props.old.mayClose(chat)) return;
+        if (closed.some((tab) => tab.id === list.active)) props.old.shown();
+        void act('tabs.closeMany', many);
+    };
+    // What can be done to a tab now, by name, for its menu and, for the active tab, the palette.
+    type Action = { name: string; label: string; run: () => void };
+    const actionsOf = (tab: Tab): Action[] => {
+        const list = view();
+        const others: Many = { which: 'others', of: tab.id };
+        const right: Many = { which: 'right', of: tab.id };
+        const all: Many = { which: 'all' };
+        const closes = (many: Many) => list !== undefined && closing(list, many).length > 0;
+        const actions: (Action | false)[] = [
+            tab.id !== HOME && {
+                name: 'pin',
+                label: tab.pinned ? t('Unpin tab') : t('Pin tab'),
+                run: () => void act('tabs.pin', { id: tab.id, pinned: !tab.pinned }),
+            },
+            tab.page !== null && {
+                name: 'another',
+                label: t('Open another tab of this page'),
+                run: () => {
+                    props.old.shown();
+                    void act('tabs.openPage', { page: tab.page, from: tab.id, new: true });
+                },
+            },
+            tab.id !== HOME && { name: 'close', label: t('Close tab'), run: () => close(tab) },
+            closes(others) && { name: 'closeOthers', label: t('Close other tabs'), run: () => closeMany(others) },
+            closes(right) && { name: 'closeRight', label: t('Close tabs to the right'), run: () => closeMany(right) },
+            closes(all) && { name: 'closeAll', label: t('Close all tabs'), run: () => closeMany(all) },
+        ];
+        return actions.filter((action) => action !== false);
+    };
+    const openMenu = (event: MouseEvent, tab: Tab) => {
+        event.preventDefault();
+        const { clientX: x, clientY: y } = event;
+        const anchor = { getBoundingClientRect: () => ({ left: x, top: y, right: x, bottom: y }) };
+        const category = t('Tabs');
+        props.menu(
+            anchor,
+            actionsOf(tab).map(({ name, label, run }) => ({ id: `tab.menu.${name}`, label, category, run })),
+        );
+    };
+    const activeAction = (name: string) => {
+        const list = view();
+        const tab = list?.tabs.find((each) => each.id === list.active);
+        return tab ? actionsOf(tab).find((action) => action.name === name) : undefined;
+    };
+    const paletteAction = (name: string, label: string): Command => ({
+        id: `tab.${name}`,
+        label,
+        category: t('Tabs'),
+        when: () => activeAction(name) !== undefined,
+        run: () => activeAction(name)?.run(),
+    });
+    onCleanup(
+        commands.register([
+            paletteAction('pin', t('Pin or unpin tab')),
+            paletteAction('another', t('Open another tab of this page')),
+            paletteAction('close', t('Close tab')),
+            paletteAction('closeOthers', t('Close other tabs')),
+            paletteAction('closeRight', t('Close tabs to the right')),
+            paletteAction('closeAll', t('Close all tabs')),
+        ]),
+    );
     const closeButton = (tab: Tab) => (
         <Show when={tab.id !== HOME}>
             <button
@@ -80,6 +166,9 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
                 )}
             </Show>
             <span class="tab-strip-title">{title(tab)}</span>
+            <Show when={tab.pinned}>
+                <i class="tab-strip-pin fa-solid fa-thumbtack" title={t('Pinned')} aria-label={t('Pinned')} />
+            </Show>
         </>
     );
 
@@ -106,6 +195,7 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
                                     onAuxClick={(event) => {
                                         if (event.button === 1 && tab.id !== HOME) close(tab);
                                     }}
+                                    onContextMenu={(event) => openMenu(event, tab)}
                                     onKeyDown={(event) => {
                                         if (event.key === 'Enter' || event.key === ' ') {
                                             event.preventDefault();
@@ -166,6 +256,7 @@ export function TabStrip(props: { old: OldPage; pages: Record<string, PageLabel>
                                             aria-selected={tab.id === list().active ? 'true' : 'false'}
                                             data-tab={tab.id}
                                             onClick={() => activate(list(), tab)}
+                                            onContextMenu={(event) => openMenu(event, tab)}
                                         >
                                             {label(tab)}
                                             {closeButton(tab)}

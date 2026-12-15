@@ -4,10 +4,11 @@ import { defineArea, entity } from '@st/server-ui';
 import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
 import type { ChatOwner, PageSpec } from '@st/protocol';
 
-// `page` and `target` as `Tab`'s; a page kept before targets has none.
+// `page`, `target` and `pinned` as `Tab`'s; a page kept before targets has none.
 export type StoredTab =
-    | { id: string; kind: 'home' | 'chat'; session: string }
-    | { id: string; kind: 'page'; session: string; page: string; target?: string | null };
+    | { id: string; kind: 'home'; session: string }
+    | { id: string; kind: 'chat'; session: string; pinned?: true }
+    | { id: string; kind: 'page'; session: string; page: string; target?: string | null; pinned?: true };
 
 // A window as it is kept: Home first, its session the window's home session. `lastChat`: the chat tab the user was in
 // last, which pages acting on a chat act on unless they target another; a window kept before it has none.
@@ -306,6 +307,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                 page: tab.kind === 'page' ? tab.page : null,
                 actsOn: actsOnOf(window, tab, tab.kind === 'page' ? pageSpecs.get(tab.page) : undefined)?.id ?? null,
                 target: tab.kind === 'page' ? (tab.target ?? null) : null,
+                pinned: tab.kind !== 'home' && tab.pinned === true,
             }),
         );
         return { tabs, active: window.active, listOpen: window.listOpen, lastChat: lastChatOf(window)?.id ?? null };
@@ -329,13 +331,16 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     activate(window, tab);
                     return null;
                 }),
-            'tabs.openPage': ({ user, session }, { page, from }) => {
+            'tabs.openPage': ({ user, session }, { page, from, new: separate }) => {
                 let opened: string | null = null;
                 return change(user, session, async (window) => {
                     if (!pageSpecs.has(page)) return 'There is no such page.';
                     const opener = window.tabs.find((tab) => tab.id === from);
                     if (!opener) return 'There is no such tab.';
-                    let tab = window.tabs.find((each) => each.kind === 'page' && each.page === page);
+                    let tab =
+                        separate === true
+                            ? undefined
+                            : window.tabs.find((each) => each.kind === 'page' && each.page === page);
                     if (!tab) {
                         tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
                         await ports.copyTabStatements(user, opener.session, tab.session);
@@ -368,6 +373,36 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     if (id === HOME) return "Home can't be closed.";
                     if (!window.tabs.some((tab) => tab.id === id)) return 'There is no such tab.';
                     await close(user, window, id);
+                    return null;
+                }),
+            'tabs.closeMany': ({ user, session }, which) =>
+                change(user, session, async (window) => {
+                    let from = 0;
+                    if (which.which !== 'all') {
+                        const at = window.tabs.findIndex((tab) => tab.id === which.of);
+                        if (at < 0) return 'There is no such tab.';
+                        if (which.which === 'right') from = at + 1;
+                    }
+                    const closing = window.tabs
+                        .slice(from)
+                        .filter((tab) => tab.kind !== 'home' && tab.pinned !== true)
+                        .filter((tab) => which.which === 'all' || tab.id !== which.of);
+                    const active = window.active;
+                    for (const tab of closing) await close(user, window, tab.id);
+                    // The active tab closed, `of` is shown, as the tab the user acted on.
+                    if (which.which !== 'all' && closing.some((tab) => tab.id === active))
+                        activate(
+                            window,
+                            window.tabs.find((tab) => tab.id === which.of)!,
+                        );
+                    return null;
+                }),
+            'tabs.pin': ({ user, session }, { id, pinned }) =>
+                change(user, session, async (window) => {
+                    const tab = window.tabs.find((each) => each.id === id);
+                    if (!tab || tab.kind === 'home') return 'There is no such tab.';
+                    if (pinned) tab.pinned = true;
+                    else delete tab.pinned;
                     return null;
                 }),
             'tabs.move': ({ user, session }, { id, to }) =>
