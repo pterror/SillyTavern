@@ -73,7 +73,10 @@ the settings area shows it for (`sources`, `textgen`, `api`, `samplers`). A plac
 a predicate over this metadata matches. A name no entry has is no setting: a key of an imported file naming none is
 dropped with a warning, and one the page holds is kept as it came. How the page is shown (a panel open, a list's page
 size, its tag filters: `{ selected, excluded }` tag ids and the favorites and groups filters) are settings too, each
-an entry with `view: true`, stated where it is edited (`editsAt: 'first'`), the tab unless an order says otherwise.
+an entry with `view: true`, stated where it is edited (`editsAt: 'first'`), the tab unless an order says otherwise;
+one without `editsAt` is the user's (`world_info/last_opened`, the key of the world the lorebook editor opened last,
+which follows the world's rename there; an import states upstream's `wi_last_editor_book` as it). The page holds no view setting without a `page` path, so a save of the
+page's settings leaves the user's statements of those as they are.
 
 An entry's `default` is the setting's one default. The page builds its settings objects from them
 (`pageDefaults`), giving only what isn't a setting itself; the theme colors' entries name

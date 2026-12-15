@@ -12,7 +12,7 @@ import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
-import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
+import { CHOICE, readChoices } from './settings-model/book-choices.js';
 import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
 import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
@@ -221,7 +221,6 @@ async function open(directories, handle) {
         made.entities.unshift(...files.drafts);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
-        await takeUpstreamLastOpened(lib, handle, upstream);
         model = await readUserModel(lib, handle);
         if (!model) throw new Error(`the settings of ${handle} weren't there after their conversion`);
     }

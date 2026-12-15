@@ -8,6 +8,7 @@ import * as public_scripts_settings from '../../../public/scripts/settings.js';
 import * as public_settings from '../../../public/settings.js';
 import * as src_settings_model_settings from '../../../src/settings-model/settings.js';
 import * as src_settings from '../../../src/settings.js';
+import * as src_world_info_settings from '../../../src/world-info/settings.js';
 
 export const { SETTINGS, GROUPS, PLACES } = collect([
     packages_areas_backgrounds_settings.BACKGROUND_NAME,
@@ -387,6 +388,7 @@ export const { SETTINGS, GROUPS, PLACES } = collect([
     src_settings_model_settings.REGEX_PRESET,
     src_settings_model_settings.WORLD_INFO_BOOKS,
     src_settings.GREETING,
+    src_world_info_settings.WORLD_INFO_LAST_OPENED,
 ]);
 
 // The declaration modules, which the server serves to the page by these paths.
@@ -398,4 +400,5 @@ export const MODULES = Object.freeze([
     'public/settings.js',
     'src/settings-model/settings.js',
     'src/settings.js',
+    'src/world-info/settings.js',
 ]);

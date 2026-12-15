@@ -5,7 +5,8 @@ import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
 import { TYPE } from '../library-codes.js';
-import { CHOICE, readChoices, takeUpstreamLastOpened } from '../settings-model/book-choices.js';
+import { CHOICE, readChoices } from '../settings-model/book-choices.js';
+import { WORLD_INFO_LAST_OPENED } from './settings.js';
 import { EMBEDDED_NAME_ERROR, LENGTH_ERROR, NAME_ERROR, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
 import { withPictureUrls } from './worldbuilding-pictures.js';
 
@@ -18,8 +19,14 @@ const who = { user: uiUser, session: 's' };
 
 /** @type {import('../settings-documents.js').BookChooser[][]} */
 const changes = [];
+/** @type {Map<string, unknown>} the user's statements of settings */
+const settingValues = new Map();
 const ports = worldbuildingWorldPorts({
     libOf: async () => lib,
+    userSetting: async (_user, name) => settingValues.get(name),
+    async stateUserSetting(_user, name, value) {
+        settingValues.set(name, value);
+    },
     countTokens: async (_user, texts) => ({ counts: texts.map(text => text.length), key: 'test' }),
     async booksChanged(_user, change) {
         const done = await change();
@@ -94,12 +101,14 @@ test('opens the requested, last opened or first world', async () => {
     assert.equal(lantern.name, 'Lantern');
     assert.equal(await ports.openWorld(who, null), first.id);
     assert.equal(await ports.openWorld(who, lantern.id), lantern.id);
+    assert.equal(settingValues.get(WORLD_INFO_LAST_OPENED.name), 'Lantern', 'the world opened last is the user\'s setting, by its key');
     assert.equal(await ports.openWorld(who, null), lantern.id);
     assert.equal(await ports.openWorld(who, '999999'), null);
     assert.equal(await ports.openWorld(who, null), lantern.id);
 
     assert.equal(await ports.renameWorld(who, lantern.id, 'Lantern House'), 'ok');
     assert.equal((await ports.readWorld(uiUser, lantern.id))?.name, 'Lantern House');
+    assert.equal(settingValues.get(WORLD_INFO_LAST_OPENED.name), 'Lantern House', 'a rename follows the world opened last');
     assert.equal(await ports.openWorld(who, null), lantern.id);
     assert.deepEqual(await ports.renameWorld(who, lantern.id, 'Ashfall'), { rejected: 'A world named "Ashfall" already exists.' });
     assert.deepEqual(await ports.renameWorld(who, lantern.id, 'a:b'), { rejected: NAME_ERROR });
@@ -138,15 +147,6 @@ test('stores the global selection by id', async () => {
     assert.ok(changes[0].some(c => c.owner === owner && c.slot === CHOICE.selected), 'the delete names the user as a chooser');
     assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected) ?? [], []);
     assert.equal(await ports.setGlobal(who, [{ book: two.id, isGlobal: true }]), 'missing');
-});
-
-test('opens the upstream last edited world', async () => {
-    const [world] = await ports.readWorlds(uiUser);
-    await takeUpstreamLastOpened(lib, 'u', { power_user: { wi_last_editor_book: world.name } });
-    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.lastOpened), [world.name]);
-    await takeUpstreamLastOpened(lib, 'u', { power_user: { wi_last_editor_book: 'No such world' } });
-    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.lastOpened) ?? [], []);
-    await takeUpstreamLastOpened(lib, 'nobody', { power_user: { wi_last_editor_book: world.name } });
 });
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);

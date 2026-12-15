@@ -28,6 +28,10 @@ beforeAll(async () => {
     const { worldbuildingWorldPorts } = await import('../src/world-info/worldbuilding-worlds.js');
     worlds = worldbuildingWorldPorts({
         libOf: async () => user.store.lib,
+        userSetting: async (_user, name) => settingsDocumentOf(directories)?.resolve([], [name])[name]?.value,
+        async stateUserSetting(_user, name, value) {
+            await settingsDocumentOf(directories)?.state([], name, value, { level: 'user', session: null, device: undefined, avatar: null, groupId: null, line: null, actor: { user: 'u', session: null } });
+        },
         booksChanged: (_user, change) => /** @type {any} */ (settingsDocumentOf(directories)).booksChanged(change),
     });
     who = { user: { handle: 'u', directories }, session: 's' };

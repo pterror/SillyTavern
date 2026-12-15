@@ -18,6 +18,8 @@ import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
+import { bookKey } from '../world-info-keys.js';
+import { WORLD_INFO_LAST_OPENED } from '../world-info/settings.js';
 import {
     CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_OPENROUTER_ALLOW_FALLBACKS,
     CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_PROMPT_POST_PROCESSING,
@@ -607,12 +609,18 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
+    // The world upstream's editor last showed, by its key.
+    const lastOpened = at(settings, 'power_user.wi_last_editor_book');
+    drop(settings, 'power_user.wi_last_editor_book');
+    const lastOpenedKey = typeof lastOpened === 'string' ? bookKey(lastOpened) : '';
+
     const servers = textServerPresets(at(settings, 'textgenerationwebui_settings.server_urls'), at(settings, 'textgenerationwebui_settings.type'), withDrafts(presets, entities), newKey);
     entities.push(...servers.drafts);
     if (servers.selected !== undefined) selected.push(servers.selected);
 
     const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: [...chosen, ...selected].map(key => switchStatement(key)), keepsUnknown: false });
-    return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
+    const user = lastOpenedKey === '' ? model.user : { ...model.user, statements: changed(model.user.statements, { set: { [WORLD_INFO_LAST_OPENED.name]: lastOpenedKey } }) };
+    return { ...model, user, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
 /**
@@ -620,7 +628,7 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
  * the user's statement of it alone when it isn't the one the presets switched on give, nor the setting's default when
  * the user doesn't state it: the page is given every default. The user's statements before (`statements`, which the
  * page doesn't hold) stay where they are, but for those of one setting's value alone: one of a value now another goes
- * first, one of a value the page no longer states goes.
+ * first, one of a value the page no longer states goes; one of a view setting the page has no path of stays.
  * @param {Record<string, any>} own
  * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], keepsUnknown?: boolean }} options
  *   keepsUnknown: whether a value at a path naming no setting is kept as it came, else dropped (an imported file's)
@@ -825,7 +833,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         level: 'user',
         statements: changed(kept, {
             set: Object.fromEntries(Object.entries(values).filter(([id, value]) => !Object.hasOwn(had, id) || !same(had[id], value))),
-            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id)),
+            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0)),
         }),
     });
     return { user, entities, ext: extOut, unknown, elsewhere, statements, warnings };

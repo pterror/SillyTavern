@@ -26,8 +26,10 @@ const who = { user: uiUser, session: 's' };
  * @param {import('@st/worldbuilding/server').EntryEdit} change
  */
 const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readCardSettings(uiUser, book, [entry], false))[0]?.version ?? '0');
+/** @type {Map<string, unknown>} the user's statements of settings */
+const settingValues = new Map();
 const ports = {
-    ...worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => ({ counts: texts.map(text => text.length), key: 'test' }) }),
+    ...worldbuildingWorldPorts({ libOf: async () => lib, userSetting: async (_user, name) => settingValues.get(name), stateUserSetting: async (_user, name, value) => void settingValues.set(name, value), booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => ({ counts: texts.map(text => text.length), key: 'test' }) }),
     ...worldbuildingEntryPorts({
         libOf: async () => lib,
         referencesOf: async () => new References(lib, { defaults: matchDefaultsOf(worldInfoGlobalsOf(undefined)) }),

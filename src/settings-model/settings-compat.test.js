@@ -99,6 +99,15 @@ test('converts unnamed custom reasoning settings to a template', () => {
     });
 });
 
+test('the world upstream\'s editor last showed is the user\'s last opened world, which a page save keeps', () => {
+    const model = imported({ power_user: { wi_last_editor_book: 'Ash fall' } });
+    assert.equal(singlesOf(model.user)['world_info/last_opened'], 'Ash fall');
+    assert.ok(!model.warnings.some(w => w.includes('wi_last_editor_book')));
+    const { settings } = assemble(model);
+    const saved = modelOf(settings, { presets: presetsIn(model.entities), newKey: keys(), statements: model.user.statements });
+    assert.equal(singlesOf(saved.user)['world_info/last_opened'], 'Ash fall', 'the page holds no view setting without a path');
+});
+
 test('only upstream settings are converted: the app’s own keep what they state', () => {
     const upstream = { user_avatar: 'a.png', power_user: { reasoning: { prefix: '<custom>', suffix: '</custom>', separator: '' } } };
     const model = imported(upstream);

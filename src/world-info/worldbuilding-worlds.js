@@ -6,6 +6,7 @@ import { FIELD, TYPE } from '../library-codes.js';
 import { SLOT, WORLD_PICTURE_FIELD, characterOfBook, compareBookKeys, nameSuggestionVisible } from '../world-info-engine.js';
 import { bookKey } from '../world-info-keys.js';
 import { CHOICE, chooseRecord } from '../settings-model/book-choices.js';
+import { WORLD_INFO_LAST_OPENED } from './settings.js';
 import { EMBEDDED_WORLD_NAME } from './candidate-resolution.js';
 import { worldFromFile } from './world-files.js';
 import { fontRecords, fontsOfBook, putFontsOfFile, storeImage, worldFontsForFile } from '../name-styles-store.js';
@@ -41,6 +42,9 @@ const takenError = (/** @type {string} */ name) => `A world named "${name}" alre
 /**
  * @typedef {object} WorldPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
+ * @property {(user: import('@st/server-ui').User, name: string) => Promise<unknown>} userSetting a setting as the user's
+ *   level resolves it
+ * @property {(user: import('@st/server-ui').User, name: string, value: unknown) => Promise<void>} stateUserSetting
  * @property {BooksChanged} booksChanged
  * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<{ counts: number[], key: string } | null>} countTokens
  */
@@ -199,7 +203,7 @@ async function withFonts(lib, book, fonts) {
  * @param {WorldPortsWiring} wiring
  * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'worldName' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
  */
-export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
+export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, userSetting, stateUserSetting }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
 
     /**
@@ -312,8 +316,9 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
         async openWorld({ user }, book) {
             const lib = await libOf(user);
             if (book !== null && (await lib.books.bookForm(BigInt(book)))?.form === 'card') return book;
-            const owner = await ownerOf(lib, user.handle);
-            const [last] = await chosen(lib, owner, CHOICE.lastOpened);
+            const lastKey = await userSetting(user, WORLD_INFO_LAST_OPENED.name);
+            const found = typeof lastKey === 'string' && lastKey !== '' ? await lib.books.find(lastKey) : null;
+            const last = found?.defined ? { id: found.id, key: found.key } : null;
             /** @type {{ id: bigint, key: string } | null} */
             let opened = null;
             if (book !== null) {
@@ -323,7 +328,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
                 opened = last ?? (await worldsOf(lib))[0] ?? null;
             }
             if (opened === null) return null;
-            if (owner !== null && last?.id !== opened.id) await lib.store.commit([chooseRecord(owner, CHOICE.lastOpened, [opened.key])]);
+            if (lastKey !== opened.key) await stateUserSetting(user, WORLD_INFO_LAST_OPENED.name, opened.key);
             return String(opened.id);
         },
         async createWorld(who, name) {
@@ -347,6 +352,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens }) {
                 return { renamed: done, choosers: done === 'ok' ? await lib.books.choosers(id) : [] };
             });
             if (renamed === 'taken') return { rejected: takenError(name) };
+            if (renamed === 'ok' && await userSetting(who.user, WORLD_INFO_LAST_OPENED.name) === key) await stateUserSetting(who.user, WORLD_INFO_LAST_OPENED.name, bookKey(name));
             return renamed;
         },
         async duplicateWorld(who, book) {

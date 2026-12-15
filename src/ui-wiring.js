@@ -721,6 +721,12 @@ const worldbuildingPorts = {
     nameStylesOf: nameStyles.nameStylesOf,
     ...worldbuildingWorldPorts({
         libOf,
+        async userSetting(user, name) {
+            return settingsDocumentOf(user.directories)?.resolve([], [name])[name]?.value;
+        },
+        async stateUserSetting(user, name, value) {
+            await settingsDocumentOf(user.directories)?.state([], name, value, { level: 'user', session: null, device: undefined, avatar: null, groupId: null, line: null, actor: { user: user.handle, session: null } });
+        },
         async booksChanged(user, change) {
             const document = settingsDocumentOf(user.directories);
             return document ? document.booksChanged(change) : change();

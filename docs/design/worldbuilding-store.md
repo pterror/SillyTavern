@@ -134,7 +134,7 @@ to reload data. Every request is validated by the schemas in `packages/areas/wor
 - **Navigate** has one shape: `{ to, overview: { layout, ahead }, backlinks: { layout, endRank } }`. `to` is a world
   (by id, or the last opened when null, with its grouping and optionally an occurrence to open around), an entry by
   id, a character's own book, an entry of the current world, or back. Opening a world opens its overview, kinds and
-  last change in the same request. The world last opened is a choice of the user, so it follows a rename.
+  last change in the same request. The world last opened is the user's setting `world_info/last_opened`, its key, which a rename here follows.
 - **Viewport** takes only `{ layout, ahead }`: it changes the current overview's layout or extends its range, keeping
   what was read, and can't change the destination, entry, filter, selection or saved view.
 - **Edits**: relation kinds (create, rename, delete, merge); relations (add, move, remove, set weak), each naming its
