@@ -48,24 +48,14 @@ const INJECTION_POSITION = {
  */
 const registerPromptManagerMigration = () => {
     const migrate = (settings) => {
-        if (settings.main_prompt || settings.nsfw_prompt || settings.jailbreak_prompt) {
+        if (settings.nsfw_prompt) {
             console.log('Running prompt manager configuration migration');
             if (settings.prompts === undefined || settings.prompts.length === 0) settings.prompts = structuredClone(chatCompletionDefaultPrompts.prompts);
 
             const findPrompt = (identifier) => settings.prompts.find(prompt => identifier === prompt.identifier);
-            if (settings.main_prompt) {
-                findPrompt('main').content = settings.main_prompt;
-                delete settings.main_prompt;
-            }
-
             if (settings.nsfw_prompt) {
                 findPrompt('nsfw').content = settings.nsfw_prompt;
                 delete settings.nsfw_prompt;
-            }
-
-            if (settings.jailbreak_prompt) {
-                findPrompt('jailbreak').content = settings.jailbreak_prompt;
-                delete settings.jailbreak_prompt;
             }
         }
     };
@@ -668,17 +658,9 @@ class PromptManager {
                 this.saveServiceSettings().then(() => this.render());
             };
 
-            const mainPrompt = this.getPromptById('main');
-            const mainElementId = this.updateQuickEdit('main', mainPrompt);
-            document.getElementById(mainElementId).addEventListener('blur', handleQuickEditSave);
-
             const nsfwPrompt = this.getPromptById('nsfw');
             const nsfwElementId = this.updateQuickEdit('nsfw', nsfwPrompt);
             document.getElementById(nsfwElementId).addEventListener('blur', handleQuickEditSave);
-
-            const jailbreakPrompt = this.getPromptById('jailbreak');
-            const jailbreakElementId = this.updateQuickEdit('jailbreak', jailbreakPrompt);
-            document.getElementById(jailbreakElementId).addEventListener('blur', handleQuickEditSave);
         }
 
         // Re-render when chat history changes.
@@ -729,10 +711,8 @@ class PromptManager {
         eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, (/** @type {{ keys?: string[] } | undefined} */ event) => {
             if (event?.keys && !event.keys.some(key => key === 'prompts' || key === 'prompt_order')) return;
             this.sanitizeServiceSettings();
-            for (const identifier of ['main', 'nsfw', 'jailbreak']) {
-                const prompt = this.getPromptById(identifier);
-                if (prompt && document.getElementById(`${identifier}_prompt_quick_edit_textarea`)) this.updateQuickEdit(identifier, prompt);
-            }
+            const nsfw = this.getPromptById('nsfw');
+            if (nsfw && document.getElementById('nsfw_prompt_quick_edit_textarea')) this.updateQuickEdit('nsfw', nsfw);
             this.closePromptSurface();
             this.clearEditor();
             this.renderDebounced();
@@ -972,6 +952,7 @@ class PromptManager {
             'worldInfoBefore',
             'worldInfoAfter',
             'main',
+            'jailbreak',
             'chatHistory',
             'dialogueExamples',
         ];
@@ -1694,7 +1675,7 @@ class PromptManager {
                 if (current !== original) return false;
                 if (current) Object.assign(current, changes);
                 else this.addPrompt({ ...changes }, prompt.identifier);
-                if (['main', 'nsfw', 'jailbreak'].includes(prompt.identifier)) this.updateQuickEdit(prompt.identifier, this.getPromptById(prompt.identifier));
+                if (prompt.identifier === 'nsfw') this.updateQuickEdit(prompt.identifier, this.getPromptById(prompt.identifier));
                 await this.saveServiceSettings();
                 this.render();
                 return true;

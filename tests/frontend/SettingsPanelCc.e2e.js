@@ -35,13 +35,13 @@ test.describe('chat completion settings panel', () => {
             const keys = { 'oai_settings.chat_completion_source': 'claude' };
             await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
         });
-        await expect(page.locator('#claude_assistant_prefill')).toBeAttached();
-        await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('.editor_maximize[data-for="claude_assistant_prefill"]')).click());
+        await expect(page.locator('#claude_assistant_impersonation')).toBeAttached();
+        await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('.editor_maximize[data-for="claude_assistant_impersonation"]')).click());
         const editor = page.locator('.expanded_editor .cm-content');
         await expect(editor).toBeVisible();
         await editor.fill('Sure, here goes:');
         await page.keyboard.press('Escape');
-        await expect.poll(async () => (await stored(page)).oai_settings.assistant_prefill).toBe('Sure, here goes:');
-        await expect(page.locator('#claude_assistant_prefill')).toHaveValue('Sure, here goes:');
+        await expect.poll(async () => (await stored(page)).oai_settings.assistant_impersonation).toBe('Sure, here goes:');
+        await expect(page.locator('#claude_assistant_impersonation')).toHaveValue('Sure, here goes:');
     });
 });

@@ -76,3 +76,16 @@ export function promptOrdersWithDefault(promptOrders, characterId) {
     if (own && Array.isArray(own.order) && own.order.length > 0) return orders;
     return [...orders.filter(list => list !== own), { character_id: characterId, order: structuredClone(promptManagerDefaultPromptOrder) }];
 }
+
+/**
+ * The prompt list with the system prompt's texts at its `main` and `jailbreak` markers: none while it is off.
+ * @param {Record<string, any>[]} prompts
+ * @param {{ enabled?: boolean, content?: string, post_history?: string } | undefined} sysprompt
+ * @returns {Record<string, any>[]}
+ */
+export function withSystemPrompt(prompts, sysprompt) {
+    const on = Boolean(sysprompt?.enabled);
+    /** @type {Record<string, string>} */
+    const texts = { main: on ? sysprompt?.content ?? '' : '', jailbreak: on ? sysprompt?.post_history ?? '' : '' };
+    return prompts.map(prompt => (Object.hasOwn(texts, prompt.identifier) ? { ...prompt, content: texts[prompt.identifier] } : prompt));
+}

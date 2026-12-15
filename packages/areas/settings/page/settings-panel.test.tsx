@@ -59,7 +59,6 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
             'oai_settings.names_behavior': 0,
             'oai_settings.show_thoughts': false,
             'oai_settings.function_calling': true,
-            'oai_settings.assistant_prefill': '',
             'oai_settings.assistant_impersonation': '',
         },
         sources: { 'oai_settings.temp_openai': 'user' },
@@ -215,7 +214,7 @@ test('updates dependent fields from their source value', () => {
     setCurrent(
         viewOf({
             api: { main: 'openai', source: 'claude', textgen: '' },
-            values: { ...viewOf().values, 'oai_settings.assistant_prefill': 'Sure,' },
+            values: { ...viewOf().values, 'oai_settings.assistant_impersonation': 'Sure,' },
         }),
     );
     flushSync();

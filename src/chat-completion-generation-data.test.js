@@ -76,22 +76,22 @@ const messages = [{ role: 'user', content: 'hi' }];
 {
     let capturedLimit = 'not called';
     const { generate_data } = await createGenerationParameters(
-        baseSettings({ chat_completion_source: 'claude', top_k_openai: 5, use_sysprompt: true, assistant_prefill: 'Well,' }),
-        'claude-sonnet-4', 'normal', messages,
+        baseSettings({ chat_completion_source: 'claude', top_k_openai: 5, use_sysprompt: true, assistant_impersonation: 'As {{user}},' }),
+        'claude-sonnet-4', 'impersonate', messages,
         { getStoppingStrings: (limit) => { capturedLimit = limit; return []; }, macroContext: { name1: 'Alice', name2: 'Bob' } },
     );
     assert.equal(generate_data.top_k, 5);
     assert.equal(generate_data.use_sysprompt, true);
-    assert.equal(generate_data.assistant_prefill, 'Well,');
+    assert.equal(generate_data.assistant_prefill, 'As Alice,', 'an impersonation starts with its own prefill');
     assert.equal(capturedLimit, undefined, 'Claude calls getStoppingStrings() with no limit');
 }
 
 {
     const { generate_data } = await createGenerationParameters(
-        baseSettings({ chat_completion_source: 'claude', assistant_prefill: 'Well,' }),
-        'claude-sonnet-4', 'quiet', messages,
+        baseSettings({ chat_completion_source: 'claude', assistant_impersonation: 'As {{user}},' }),
+        'claude-sonnet-4', 'normal', messages,
     );
-    assert.equal(generate_data.assistant_prefill, undefined);
+    assert.equal(generate_data.assistant_prefill, undefined, 'a reply starts with Start Reply With, the prompt\'s last assistant message');
 }
 
 {

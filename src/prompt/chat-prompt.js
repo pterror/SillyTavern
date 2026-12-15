@@ -174,9 +174,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {{userImages?: string}} [directories]
  * @property {number} [toolBudgetTokens]
  * @property {boolean} [continuePrefill]
- * @property {boolean} [supportsAssistantPrefill]
  * @property {boolean} [namesInCompletion]
- * @property {string} [assistantPrefill]
  * @property {boolean} [pinExamples]
  * @property {{ isGroup?: boolean, newChatPrompt?: string, newGroupChatPrompt?: string, continueNudgePrompt?: string, sendIfEmpty?: string, namesBehavior?: number }} [historyOptions]
  * @property {string} [newExampleChatPrompt]
@@ -204,8 +202,8 @@ export async function buildChatCompletionPrompt({
     mainApi, settings = {}, model, modelList,
     canUseToolsOverride, includeSignatureOverride, toolReasoningModeOverride, includeToolReasoningOverride,
     imageInlining = false, videoInlining = false, audioInlining = false, imageQuality = 'auto', directories,
-    toolBudgetTokens = 0, continuePrefill = false, supportsAssistantPrefill = false, namesInCompletion = false,
-    assistantPrefill = '', pinExamples = false, historyOptions = {}, newExampleChatPrompt = '',
+    toolBudgetTokens = 0, continuePrefill = false, namesInCompletion = false,
+    pinExamples = false, historyOptions = {}, newExampleChatPrompt = '',
 }) {
     if (!tokenHandler) throw new Error('buildChatCompletionPrompt: tokenHandler is required');
 
@@ -449,10 +447,9 @@ export async function buildChatCompletionPrompt({
         });
     }
     if (prefillMessage) {
-        const prefill = prefillMessage.role === 'assistant' && supportsAssistantPrefill ? substituteNames(assistantPrefill, macroContext) : '';
         sections.push({
             id: 'control:continue', parent: controls, order: 2, role: prefillMessage.role,
-            text: [prefill, prefillMessage.content].filter(x => x).join('\n\n'), part: 'chat_history', squash: true,
+            text: prefillMessage.content, part: 'chat_history', squash: true,
             data: { kind: 'raw', name: prefillMessage.name && namesInCompletion ? sanitizeChatCompletionName(prefillMessage.name) : undefined },
         });
     }

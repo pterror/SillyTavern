@@ -17,6 +17,7 @@ import { tokenizers } from '../tokenizer-ids.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
+import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
 
 const FAMILIES = Object.freeze({
     openai: { object: 'oai_settings' },
@@ -423,6 +424,8 @@ export function importUpstream(upstream, { presets, newKey }) {
         // Generating one line is a newline among the stop strings.
         if (powerUser.single_line === true) powerUser.custom_stopping_strings = JSON.stringify(['\n', ...stopStringsOf(powerUser.custom_stopping_strings)]);
     }
+
+    warnings.push(...foldUpstreamPrompts(settings));
 
     const context = at(settings, 'power_user.context');
     if (context && typeof context === 'object') {
@@ -866,6 +869,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
     'extension_settings.connectionManager': 'read as presets',
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
+    ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
 });
 
 /**
@@ -889,7 +893,9 @@ export function lostLeaves(settings, back) {
             return;
         }
         const after = keys.reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), /** @type {any} */ (back));
-        if (!canonicalSame(after, value)) lost.push({ path: keys, before: value, after });
+        // The main and post-history prompts' texts are read as the system prompt's; the list keeps the rest.
+        const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts : value;
+        if (!canonicalSame(after, kept)) lost.push({ path: keys, before: value, after });
     };
     walk(settings, []);
     return lost;

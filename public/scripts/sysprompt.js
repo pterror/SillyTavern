@@ -5,14 +5,17 @@ import { resetScrollHeight } from './utils.js';
 const $enabled = $('#sysprompt_enabled');
 const $content = $('#sysprompt_content');
 const $postHistory = $('#sysprompt_post_history');
+// Chat completion's quick edit of the same two texts.
+const $quickContent = $('#main_prompt_quick_edit_textarea');
+const $quickPostHistory = $('#jailbreak_prompt_quick_edit_textarea');
 const $contentBlock = $('#SystemPromptBlock');
 
 export async function loadSystemPrompts() {
     toggleSystemPromptDisabledControls();
 
     $enabled.prop('checked', power_user.sysprompt.enabled);
-    $content.val(power_user.sysprompt.content || '');
-    $postHistory.val(power_user.sysprompt.post_history || '');
+    $content.add($quickContent).val(power_user.sysprompt.content || '');
+    $postHistory.add($quickPostHistory).val(power_user.sysprompt.post_history || '');
     if (!CSS.supports('field-sizing', 'content')) {
         await resetScrollHeight($content);
     }
@@ -33,8 +36,8 @@ export async function sysPromptFromServer(prompt) {
     toggleSystemPromptDisabledControls();
     power_user.sysprompt.content = prompt.content || '';
     power_user.sysprompt.post_history = prompt.post_history || '';
-    $content.val(power_user.sysprompt.content);
-    $postHistory.val(power_user.sysprompt.post_history);
+    $content.add($quickContent).val(power_user.sysprompt.content);
+    $postHistory.add($quickPostHistory).val(power_user.sysprompt.post_history);
     if (!CSS.supports('field-sizing', 'content')) {
         await resetScrollHeight($content);
         await resetScrollHeight($postHistory);
@@ -48,13 +51,15 @@ export function initSystemPrompts() {
         saveSettingsDebounced('power_user.sysprompt.enabled');
     });
 
-    $content.on('input', function () {
+    $content.add($quickContent).on('input', function () {
         power_user.sysprompt.content = String($(this).val());
+        $content.add($quickContent).not(this).val(power_user.sysprompt.content);
         saveSettingsDebounced('power_user.sysprompt.content');
     });
 
-    $postHistory.on('input', function () {
+    $postHistory.add($quickPostHistory).on('input', function () {
         power_user.sysprompt.post_history = String($(this).val());
+        $postHistory.add($quickPostHistory).not(this).val(power_user.sysprompt.post_history);
         saveSettingsDebounced('power_user.sysprompt.post_history');
     });
 }

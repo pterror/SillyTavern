@@ -282,11 +282,8 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.use_sysprompt = settings.use_sysprompt;
         generate_data.stop = getStoppingStrings();
-        if (type !== 'quiet' && !(type === 'continue' && settings.continue_prefill)) {
-            generate_data.assistant_prefill = type === 'impersonate'
-                ? substituteNames(settings.assistant_impersonation, macroContext)
-                : substituteNames(settings.assistant_prefill, macroContext);
-        }
+        // Start Reply With is the prompt's last assistant message, which Claude continues; impersonation has its own.
+        if (type === 'impersonate') generate_data.assistant_prefill = substituteNames(settings.assistant_impersonation, macroContext);
     }
 
     if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER) {

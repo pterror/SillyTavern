@@ -11,7 +11,7 @@ const { exampleBlocks } = await import('../example-blocks.js');
 const { resolveAuthorsNote } = await import('../authors-note.js');
 const { substituteNames } = await import('../name-substitution.js');
 const { filledChat } = await import('../message-scope.js');
-const { promptsWithDefaults, promptOrdersWithDefault } = await import('../../public/scripts/prompt-manager-defaults.js');
+const { promptsWithDefaults, promptOrdersWithDefault, withSystemPrompt } = await import('../../public/scripts/prompt-manager-defaults.js');
 
 const characterId = 100001;
 const chat = [
@@ -32,7 +32,9 @@ const page = {
     '3_vectors': { value: 'Vector memory.', position: 0, depth: 0, scan: false, role: 1 },
 };
 const lore = { before: ['Before lore one.', 'Before lore two.'], after: ['After lore.'], anBefore: ['Top of note.'], anAfter: ['Bottom of note.'], depth: [{ depth: 1, role: 0, entries: ['Depth lore.'] }] };
-const defaultPrompts = () => structuredClone(promptsWithDefaults(undefined));
+// Upstream's chat completion main prompt, which these cases were written with.
+const SYSTEM_PROMPT = { enabled: true, content: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.', post_history: '' };
+const defaultPrompts = () => withSystemPrompt(structuredClone(promptsWithDefaults(undefined)), SYSTEM_PROMPT);
 const defaultOrder = () => structuredClone(promptOrdersWithDefault(undefined, characterId));
 
 /**
@@ -70,8 +72,8 @@ function input(c) {
         prompts: c.prompts ?? defaultPrompts(), promptOrder: defaultOrder(), characterId, macroContext,
         mainApi: 'openai', settings: c.settings ?? { chat_completion_source: 'openai' }, model: 'gpt',
         canUseToolsOverride: c.tools, includeSignatureOverride: c.tools ? false : undefined,
-        continuePrefill: Boolean(c.continuePrefill), supportsAssistantPrefill: Boolean(c.supportsAssistantPrefill), namesInCompletion: namesBehavior === 1,
-        assistantPrefill: c.assistantPrefill ?? '', pinExamples: Boolean(c.pinExamples),
+        continuePrefill: Boolean(c.continuePrefill), namesInCompletion: namesBehavior === 1,
+        pinExamples: Boolean(c.pinExamples),
         historyOptions: { isGroup, newChatPrompt: '[Start a new Chat]', newGroupChatPrompt: '[Start a new group chat.]', continueNudgePrompt: c.continueNudgePrompt ?? '', sendIfEmpty: c.sendIfEmpty ?? '', namesBehavior },
         newExampleChatPrompt: '[Example Chat]',
     };
@@ -81,7 +83,7 @@ const CASES = {
     'plain': {},
     'squash': { squash: true },
     'continue with injections': { type: 'continue', chat: chatEndsAssistant, cyclePrompt: 'x', page, continueNudgePrompt: '[Continue]' },
-    'continue prefill claude': { type: 'continue', chat: chatEndsAssistant, cyclePrompt: 'x', continuePrefill: true, supportsAssistantPrefill: true, assistantPrefill: 'Prefill.' },
+    'continue prefill claude': { type: 'continue', chat: chatEndsAssistant, cyclePrompt: 'x', continuePrefill: true },
     'note in chat with lore': { note: 1, lore: true },
     'absolute prompts': {
         prompts: [...defaultPrompts(),
@@ -181,7 +183,7 @@ const EXPECTED = {
         ['user', 'Tell me about Aria.'],
         ['assistant', 'They are old and quiet.'],
         ['user', 'Any danger?'],
-        ['assistant', 'Prefill.\n\nWolves, sometimes. And'],
+        ['assistant', 'Wolves, sometimes. And'],
     ],
     'note in chat with lore': [
         ['system', 'Write Aria\'s next reply in a fictional chat between Aria and User.'],

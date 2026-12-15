@@ -47,10 +47,9 @@ function SupportIcon(props: { id: string; supported: boolean; icon: string; sour
 export function CcOptions(props: { support: () => Support }) {
     const { t } = useUi();
     const showThoughts = useField('openai_show_thoughts');
-    const prefill = useField('claude_assistant_prefill');
     const impersonation = useField('claude_assistant_impersonation');
     const functionCalling = useField('openai_function_calling');
-    const warn = () => functionCalling.value() === true && (prefill.text() !== '' || impersonation.text() !== '');
+    const warn = () => functionCalling.value() === true && impersonation.text() !== '';
     const extras: Extras = {
         'chat/function_calling': {
             after: () => (

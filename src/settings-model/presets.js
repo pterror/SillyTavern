@@ -6,6 +6,7 @@ import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
 import { schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
+import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
 
 /**
  * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a setting a
@@ -119,9 +120,10 @@ const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences', 'single
  */
 export function sectionStatements(section, file, leftOut = () => {}) {
     const lengths = lengthsOf(section, file);
+    const folded = section === 'preset.openai' ? foldedCcFile(file) : { file, settings: {} };
     /** @type {Record<string, unknown>} */
-    const out = {};
-    for (const [key, value] of Object.entries(file)) {
+    const out = { ...folded.settings };
+    for (const [key, value] of Object.entries(folded.file)) {
         if (key === 'name' || REMOVED_FILE_KEYS.includes(key)) continue;
         const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
@@ -143,7 +145,7 @@ export function sectionFile(section, overrides) {
     const file = {};
     for (const [field, value] of Object.entries(overrides)) if (ofSection(section, field)) file[/** @type {string} */ (schemaOf(field)?.file)] = value;
     for (const [key, setting] of Object.entries(lengthsOf(section, file))) if (Object.hasOwn(overrides, setting)) file[key] = overrides[setting];
-    return file;
+    return section === 'preset.openai' ? unfoldedCcFile(file, overrides) : file;
 }
 
 /**

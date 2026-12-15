@@ -5,7 +5,6 @@ import { resolveSpeakers } from './macro-scope.js';
 import { getCharacterCardFields, getGroupCharacterDepthPrompts } from './character-card-fields.js';
 import { buildChatCompletionMessages, buildChatCompletionMessageExamples, character_names_behavior } from './chat-completion-messages.js';
 import { TokenHandler } from './prompt/chat-message.js';
-import { chat_completion_sources } from './chat-completion-tool-capabilities.js';
 import { getChatCompletionModel } from './chat-completion-model.js';
 import { tokenizerStateFor } from './connection-counts.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
@@ -19,7 +18,7 @@ import { chatInjections } from './chat-injections.js';
 import { withoutOutletReferences } from './prompt/model.js';
 import { resolveAuthorsNote } from './authors-note.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
-import { GLOBAL_PROMPT_ORDER_ID, promptOrdersWithDefault, promptsWithDefaults } from '../public/scripts/prompt-manager-defaults.js';
+import { GLOBAL_PROMPT_ORDER_ID, promptOrdersWithDefault, promptsWithDefaults, withSystemPrompt } from '../public/scripts/prompt-manager-defaults.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
 import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
@@ -83,12 +82,9 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @property {Record<string, any>[]} [prompts]
  * @property {{ character_id: string|number, order: { identifier: string, enabled: boolean }[] }[]} [prompt_order]
  * @property {boolean} [continue_prefill]
- * @property {string} [assistant_prefill]
- * @property {string} [new_chat_prompt]
  * @property {string} [new_group_chat_prompt]
  * @property {string} [continue_nudge_prompt]
  * @property {string} [send_if_empty]
- * @property {string} [new_example_chat_prompt]
  */
 
 /**
@@ -99,6 +95,8 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @property {string} [user_prompt_bias]
  * @property {boolean} [pin_examples]
  * @property {string} [media_display]
+ * @property {{ enabled?: boolean, content?: string, post_history?: string }} [sysprompt]
+ * @property {{ chat_start?: string, example_separator?: string }} [context]
  */
 
 /**
@@ -427,7 +425,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         groupNudgePrompt: oaiSettings.group_nudge_prompt,
         impersonationPrompt: oaiSettings.impersonation_prompt,
 
-        prompts: promptsWithDefaults(oaiSettings.prompts),
+        prompts: withSystemPrompt(promptsWithDefaults(oaiSettings.prompts), powerUser.sysprompt),
         promptOrder: promptOrdersWithDefault(oaiSettings.prompt_order, characterId),
         characterId,
         macroContext,
@@ -445,20 +443,18 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
         toolBudgetTokens: 0,
         continuePrefill: Boolean(oaiSettings.continue_prefill),
-        supportsAssistantPrefill: oaiSettings.chat_completion_source === chat_completion_sources.CLAUDE,
         namesInCompletion: namesBehavior === character_names_behavior.COMPLETION,
-        assistantPrefill: oaiSettings.assistant_prefill,
         pinExamples: Boolean(powerUser.pin_examples),
 
         historyOptions: {
             isGroup,
-            newChatPrompt: oaiSettings.new_chat_prompt,
+            newChatPrompt: powerUser.context?.chat_start,
             newGroupChatPrompt: oaiSettings.new_group_chat_prompt,
             continueNudgePrompt: oaiSettings.continue_nudge_prompt,
             sendIfEmpty: oaiSettings.send_if_empty,
             namesBehavior,
         },
-        newExampleChatPrompt: oaiSettings.new_example_chat_prompt,
+        newExampleChatPrompt: powerUser.context?.example_separator,
     };
 
     return { ...resolved, ...macroExtras };

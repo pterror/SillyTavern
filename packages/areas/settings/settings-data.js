@@ -1028,21 +1028,6 @@ export const SETTINGS = Object.freeze({
         description: 'Sent at the end of a group chat to make a specific character reply.',
         restore: 'group_nudge_prompt_restore',
     },
-    'chat/new_chat_prompt': {
-        page: ['oai_settings.new_chat_prompt'],
-        sections: ['preset.openai'],
-        file: 'new_chat_prompt',
-        family: 'cc',
-        default: '[Start a new Chat]',
-        category: 'prompt',
-        label: 'New Chat',
-        kind: 'text',
-        element: 'newchat_prompt_textarea',
-        group: 'utility_prompts',
-        description: 'Added at the start of the chat history to mark a new chat.',
-        restore: 'newchat_prompt_restore',
-        inputName: 'new_chat',
-    },
     'chat/new_group_chat_prompt': {
         page: ['oai_settings.new_group_chat_prompt'],
         sections: ['preset.openai'],
@@ -1057,21 +1042,6 @@ export const SETTINGS = Object.freeze({
         description: 'Set at the beginning of the chat history to indicate that a new group chat is about to start.',
         restore: 'newgroupchat_prompt_restore',
         inputName: 'new_group_chat',
-    },
-    'chat/new_example_chat_prompt': {
-        page: ['oai_settings.new_example_chat_prompt'],
-        sections: ['preset.openai'],
-        file: 'new_example_chat_prompt',
-        family: 'cc',
-        default: '[Example Chat]',
-        category: 'prompt',
-        label: 'New Example Chat',
-        kind: 'text',
-        element: 'newexamplechat_prompt_textarea',
-        group: 'utility_prompts',
-        description: 'Set at the beginning of Dialogue examples to indicate that a new example chat is about to start.',
-        restore: 'newexamplechat_prompt_restore',
-        inputName: 'new_example_chat',
     },
     'chat/continue_nudge_prompt': {
         page: ['oai_settings.continue_nudge_prompt'],
@@ -1672,22 +1642,6 @@ export const SETTINGS = Object.freeze({
                 text: 'On adaptive-thinking Claude models, a non-automatic Reasoning Effort takes precedence over Verbosity.',
             },
         ],
-    },
-    'chat/assistant_prefill': {
-        page: ['oai_settings.assistant_prefill'],
-        sections: ['preset.openai'],
-        file: 'assistant_prefill',
-        family: 'cc',
-        sources: ['claude'],
-        default: '',
-        category: 'prefill',
-        label: 'Assistant Prefill',
-        kind: 'text',
-        element: 'claude_assistant_prefill',
-        rows: 2,
-        inputName: 'assistant_prefill',
-        placeholder: 'Start Claude’s reply with…',
-        maximize: true,
     },
     'chat/assistant_impersonation': {
         page: ['oai_settings.assistant_impersonation'],
@@ -2986,21 +2940,17 @@ export const SETTINGS = Object.freeze({
         file: 'prompts',
         family: 'cc',
         default: [
-            {
-                name: 'Main Prompt',
-                system_prompt: true,
-                role: 'system',
-                content: "Write {{char}}'s next reply in a fictional chat between {{group}} and {{user}}.",
-                identifier: 'main',
-            },
+            // The system prompt and the post-history instructions are the settings sysprompt/content and
+            // sysprompt/post_history, which text completion reads too; these markers place them.
+            { name: 'System Prompt', system_prompt: true, role: 'system', identifier: 'main', marker: true },
             { name: 'Auxiliary Prompt', system_prompt: true, role: 'system', content: '', identifier: 'nsfw' },
             { identifier: 'dialogueExamples', name: 'Chat Examples', system_prompt: true, marker: true },
             {
                 name: 'Post-History Instructions',
                 system_prompt: true,
                 role: 'system',
-                content: '',
                 identifier: 'jailbreak',
+                marker: true,
             },
             { identifier: 'chatHistory', name: 'Chat History', system_prompt: true, marker: true },
             { identifier: 'worldInfoAfter', name: 'World Info (after)', system_prompt: true, marker: true },
@@ -3518,6 +3468,11 @@ export const SETTINGS = Object.freeze({
         default: true,
     },
     'instruct/enabled': { page: ['power_user.instruct.enabled'], default: false },
+    // Text and chat completion both read the example separator and the chat start, as they do the system prompt
+    // (sysprompt/*) and Start Reply With (user_prompt_bias), each formatting them its own way: text completion puts
+    // the separator before each example block and the chat start after the examples; chat completion sends each as
+    // a system message (a group chat's start is chat/new_group_chat_prompt), the system prompt at its prompt list's
+    // `main` marker, the post-history instructions at `jailbreak` and Start Reply With as the reply's start.
     'context/example_separator': {
         page: ['power_user.context.example_separator'],
         sections: ['template.context'],
