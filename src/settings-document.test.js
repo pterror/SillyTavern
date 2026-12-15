@@ -500,6 +500,31 @@ test('lists a preset no place switches on as a level, which a range ending on it
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.9, 'switched on, it is read');
 });
 
+test('switches a preset on and off at the range\'s top level, and copies what a level states', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const handle = 'preset-switch';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = settingsDocumentOf(directories);
+    await document.writePresets({ put: [{ key: 'warm', name: 'Warm', overrides: { 'preset.openai/temperature': 1.6 } }] });
+    const cara = { avatar: 'Cara.png' };
+    await document.writeLevel('character:Cara.png', { set: { 'preset.openai/top_p': 0.3 } });
+    assert.equal(await document.switchAt(cara, { from: 'default', to: 'character' }, 'warm', true), null);
+    assert.equal(document.view(cara).settings.oai_settings.temp_openai, 1.6);
+    assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.6, 'at the character only');
+    assert.equal((await document.switchedOn(cara))[0], 'warm', 'the closest place\'s first');
+    assert.equal(await document.switchAt({}, { from: 'default', to: 'user' }, 'warm', true), null);
+    assert.equal(document.view({}).settings.oai_settings.temp_openai, 1.6);
+    await document.replace(structuredClone(document.settings));
+    assert.equal(document.view({}).settings.oai_settings.temp_openai, 1.6, 'a save from the page keeps the user\'s switches');
+    assert.equal(await document.switchAt(cara, { from: 'default', to: 'character' }, 'warm', false), null);
+    assert.notEqual(document.view(cara).settings.oai_settings.temp_openai, 1.6, 'the closer switch wins');
+    assert.equal(await document.switchAt({}, { from: 'default', to: 'default' }, 'warm', true), 'Defaults can’t be changed.');
+    const stated = await document.statementsAt(cara, 'character');
+    assert.equal(stated?.['preset.openai/top_p'], 0.3);
+    assert.deepEqual((await document.statementsAt(cara, 'preset:warm'))?.['preset.openai/temperature'], 1.6);
+});
+
 test('saves to the top level of the context range', async () => {
     const { userStore } = await import('./user-stores.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');

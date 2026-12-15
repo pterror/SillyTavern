@@ -245,6 +245,47 @@ export const presetPorts = {
         const order = (await settingsIn(scope)).power_user?.preset_order ?? {};
         return documentOf(scope.user).writeAt(writeContextOf(scope), scope.range, 'power_user.preset_order', { ...order, [family]: names });
     },
+    async all(scope) {
+        const document = documentOf(scope.user);
+        const on = new Set(await document.switchedOn(writeContextOf(scope)));
+        return document.presets()
+            .map(({ key, name, overrides }) => ({ name, settings: structuredClone(overrides), on: on.has(key) }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async create(scope, name, from) {
+        const document = documentOf(scope.user);
+        const settings = from === null ? {} : await document.statementsAt(writeContextOf(scope), from);
+        if (settings === null) return 'The tab has no such level.';
+        await document.writePresets({ put: [{ key: crypto.randomUUID(), name, overrides: settings }] });
+        return null;
+    },
+    async renamePreset(user, name, to) {
+        const document = documentOf(user);
+        const preset = document.presets().find(p => p.name === name);
+        if (!preset) return 'The preset no longer exists.';
+        if (to !== name && document.presets().some(p => p.name === to)) return 'A preset with that name already exists.';
+        await document.writePresets({ put: [{ ...preset, name: to }] });
+        return null;
+    },
+    async removePreset(user, name) {
+        const document = documentOf(user);
+        const preset = document.presets().find(p => p.name === name);
+        if (!preset) return 'The preset no longer exists.';
+        await document.writePresets({ delete: [preset.key] });
+        return null;
+    },
+    async putPreset(user, name, settings) {
+        const document = documentOf(user);
+        const preset = document.presets().find(p => p.name === name);
+        await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name, overrides: structuredClone(settings) }] });
+        return null;
+    },
+    async switchPreset(scope, name, on) {
+        const document = documentOf(scope.user);
+        const preset = document.presets().find(p => p.name === name);
+        if (!preset) return 'The preset no longer exists.';
+        return document.switchAt(writeContextOf(scope), scope.range, preset.key, on);
+    },
 };
 
 /**

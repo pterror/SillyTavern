@@ -66,7 +66,7 @@ import type {
     BulkTagPorts,
     BulkTagView,
 } from '@st/character-browser/page';
-import { Presets, presetsCompat } from '@st/presets/page';
+import { PresetList, Presets, presetsCompat } from '@st/presets/page';
 import type { OldPage as PresetsOldPage, Family as PresetFamily } from '@st/presets/page';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
@@ -443,7 +443,12 @@ export function start(options: StartOptions) {
         video: false,
         audio: false,
     });
-    mount(settingsLevels, () => <LevelSlider />);
+    mount(settingsLevels, () => (
+        <>
+            <LevelSlider />
+            <PresetList />
+        </>
+    ));
     mount(ccContext, () => <CcContext />);
     mount(ccSamplers, () => <CcSamplers />);
     mount(ccUtility, () => <CcUtility />);

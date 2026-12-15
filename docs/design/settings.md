@@ -42,6 +42,10 @@ places combine.
 - A preset is edited as any level is, by putting the slider's handle on it. The slider lists each preset switched on
   where the cascade reads it, and each one no place switches on broader than those, past the defaults; a range with
   an end on one of those reads it as though it were on.
+- Beside the slider, one list of every preset: each is switched on or off at the range's top level (switched on, it
+  goes first among that level's, so it is read before the presets the level switched on before), renamed, deleted
+  (switches naming it then do nothing), or exported as a file `{ name, settings }`, which the list imports; a new one
+  is empty or copies what a level of the slider states itself.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
   set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
   connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the

@@ -3,7 +3,7 @@ import type { ActionContext } from '@st/server-ui';
 import { presetsArea } from './server.ts';
 import type { Ports, Scope } from './server.ts';
 import { FAMILIES } from './protocol.ts';
-import type { Catalog, PresetsView } from './protocol.ts';
+import type { AnyPreset, Catalog, PresetsView } from './protocol.ts';
 
 function world() {
     const catalogs = Object.fromEntries(
@@ -22,6 +22,7 @@ function world() {
     let range = { from: 'default', to: 'user' };
     const selections: string[] = [];
     const scopes: Scope[] = [];
+    let all: AnyPreset[] = [{ name: 'A', settings: { x: 1 }, on: true }];
     const ports: Ports = {
         scopeOf: async (context) => ({
             ...context,
@@ -62,6 +63,30 @@ function world() {
             return null;
         },
         connection: async () => ({ main_api: 'openai' }),
+        all: async () => structuredClone(all),
+        create: async (_scope, name, from) => {
+            all.push({ name, settings: from === null ? {} : { from }, on: false });
+            return null;
+        },
+        renamePreset: async (_user, name, to) => {
+            const preset = all.find((p) => p.name === name);
+            if (!preset) return 'gone';
+            preset.name = to;
+            return null;
+        },
+        removePreset: async (_user, name) => {
+            all = all.filter((p) => p.name !== name);
+            return null;
+        },
+        putPreset: async (_user, name, settings) => {
+            all = [...all.filter((p) => p.name !== name), { name, settings, on: false }];
+            return null;
+        },
+        switchPreset: async (scope, name, on) => {
+            scopes.push(scope);
+            all.find((p) => p.name === name)!.on = on;
+            return null;
+        },
     };
     const area = presetsArea(ports);
     const context: ActionContext = {
@@ -75,6 +100,7 @@ function world() {
     const act = (type: string, payload: Record<string, unknown>) =>
         area.actions[type]!(context, { family: 'openai', ...payload });
     return {
+        all: () => all,
         catalogs,
         selections,
         scopes,
@@ -190,4 +216,26 @@ test("scopes a selection to the tab's chat and range", async () => {
     expect(scopes).toEqual([
         { ...context, chat: { tree: '1' }, owner: { avatar: 'Cara.png' }, range: { from: 'default', to: 'character' } },
     ]);
+});
+
+test('creates, renames, imports, switches and deletes in the list of every preset', async () => {
+    const w = world();
+    const act = (type: string, payload: Record<string, unknown>) => w.area.actions[type]!(w.context, payload);
+    expect(await act('presets.all.create', { name: 'A' })).toHaveProperty('rejected');
+    expect(await act('presets.all.create', { name: 'B', from: 'user' })).toEqual({ changed: ['presets', 'settings'] });
+    expect(w.all().find((p) => p.name === 'B')?.settings).toEqual({ from: 'user' });
+    await act('presets.all.rename', { name: 'B', to: 'C' });
+    expect(await act('presets.all.import', { name: 'C', settings: { y: 2 }, overwrite: false })).toHaveProperty(
+        'rejected',
+    );
+    await act('presets.all.import', { name: 'C', settings: { y: 2 }, overwrite: true });
+    expect(w.all().find((p) => p.name === 'C')?.settings).toEqual({ y: 2 });
+    await act('presets.all.switch', { name: 'C', on: true });
+    expect(w.all().find((p) => p.name === 'C')?.on).toBe(true);
+    w.rangeTo('default');
+    expect(await act('presets.all.switch', { name: 'C', on: false })).toEqual({
+        rejected: 'Defaults can’t be changed.',
+    });
+    await act('presets.all.delete', { name: 'C' });
+    expect(w.all().map((p) => p.name)).toEqual(['A']);
 });

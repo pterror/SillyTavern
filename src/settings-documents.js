@@ -20,10 +20,16 @@ import path from 'node:path';
  * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }) => Promise<void>} statePlace
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, saved: Record<string, any>) => Promise<void>} saveIn
  * @property {(context: import('./settings-document.js').WriteContext) => Promise<{ level: string, name: string | null }[]>} levelsOf
- *   the settings levels the context has, broadest first: each preset read is one, `preset:<key>`, named as the preset;
+ *   the settings levels the context has, broadest first: each preset is one, `preset:<key>`, named as the preset;
  *   `name`: else the device's, when it has a record
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string) => Promise<import('./settings-document.js').Route>} route
  *   where a write of the setting goes: to the range's top level the context has, else the next one down that holds it
+ * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<Record<string, unknown> | null>} statementsAt
+ *   what the level the context has states itself, null when the context hasn't it
+ * @property {(context: import('./settings-document.js').WriteContext) => Promise<string[]>} switchedOn
+ *   the keys of the presets the context reads, closest first
+ * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, key: string, on: boolean) => Promise<string | null>} switchAt
+ *   switches the preset on or off at the range's top level; answers why not, or null
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string, value: unknown) => Promise<string | null>} writeAt
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry where `route` sends it, or none when one has no place to go; answers why, or null

@@ -2,7 +2,7 @@ import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 import { actions, FAMILIES, VIEW } from './protocol.ts';
-import type { Catalog, Family, Preset, PresetsView } from './protocol.ts';
+import type { AnyPreset, Catalog, Family, Preset, PresetsView } from './protocol.ts';
 
 // Where a tab reads and writes its selections: the tab, the owner of its chat and its range of settings levels, as the
 // settings area resolves them, so a selection is shown and written at the level the tab's settings are.
@@ -22,6 +22,14 @@ export type Ports = {
     defaults(user: User, family: Family, name: string): Promise<Record<string, unknown> | null>;
     order(scope: Scope, family: Family, names: string[]): Promise<string | null>;
     connection(scope: Scope): Promise<Record<string, unknown>>;
+    // Of the list of every preset; each answers why nothing was written, or null.
+    all(scope: Scope): Promise<AnyPreset[]>;
+    create(scope: Scope, name: string, from: string | null): Promise<string | null>;
+    renamePreset(user: User, name: string, to: string): Promise<string | null>;
+    removePreset(user: User, name: string): Promise<string | null>;
+    // Stores the preset's statements, replacing those of the one with the name.
+    putPreset(user: User, name: string, settings: Record<string, unknown>): Promise<string | null>;
+    switchPreset(scope: Scope, name: string, on: boolean): Promise<string | null>;
 };
 
 export function presetsArea(ports: Ports) {
@@ -29,6 +37,7 @@ export function presetsArea(ports: Ports) {
     const exists = async (scope: Scope, family: Family, name: string) =>
         (await ports.list(scope, family)).presets.some((preset) => preset.name === name);
     const atDefaults = { rejected: 'Defaults can’t be changed.' };
+    const written = (refused: string | null) => (refused === null ? changed : { rejected: refused });
     const select = async (scope: Scope, family: Family, name: string) => {
         if (scope.range.to === 'default') return atDefaults;
         const refused = await ports.select(scope, family, name);
@@ -52,6 +61,7 @@ export function presetsArea(ports: Ports) {
                         await Promise.all(FAMILIES.map(async (family) => [family, await ports.list(scope, family)])),
                     ),
                     {
+                        all: await ports.all(scope),
                         connection: await ports.connection(scope),
                         settingsHashes: await ports.settingsHashes(scope),
                     },
@@ -113,6 +123,26 @@ export function presetsArea(ports: Ports) {
                     return { rejected: 'The shipped preset could not be read.' };
                 if (defaults) return save(scope, family, name, defaults);
                 return select(scope, family, name);
+            },
+            'presets.all.create': async (context, { name, from }) => {
+                const scope = await ports.scopeOf(context);
+                if ((await ports.all(scope)).some((preset) => preset.name === name))
+                    return { rejected: 'A preset with that name already exists.' };
+                return written(await ports.create(scope, name, from ?? null));
+            },
+            'presets.all.rename': async (context, { name, to }) =>
+                written(await ports.renamePreset(context.user, name, to)),
+            'presets.all.delete': async (context, { name }) => written(await ports.removePreset(context.user, name)),
+            'presets.all.import': async (context, { name, settings, overwrite }) => {
+                const scope = await ports.scopeOf(context);
+                if (!overwrite && (await ports.all(scope)).some((preset) => preset.name === name))
+                    return { rejected: 'A preset with that name already exists.' };
+                return written(await ports.putPreset(context.user, name, settings));
+            },
+            'presets.all.switch': async (context, { name, on }) => {
+                const scope = await ports.scopeOf(context);
+                if (scope.range.to === 'default') return atDefaults;
+                return written(await ports.switchPreset(scope, name, on));
             },
             'presets.order': async (context, { family, names }) => {
                 const scope = await ports.scopeOf(context);

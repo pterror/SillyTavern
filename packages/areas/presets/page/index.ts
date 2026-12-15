@@ -1,4 +1,5 @@
 export { Presets } from './Presets.tsx';
+export { PresetList } from './PresetList.tsx';
 export { presetsCompat } from './compat.ts';
 export type { OldPage } from './compat.ts';
 export { FAMILIES } from '../protocol.ts';

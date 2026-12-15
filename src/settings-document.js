@@ -520,6 +520,44 @@ async function open(directories, handle) {
         async route(context, range, path) {
             return /** @type {Route} */ ((await routesOf(context, range, [path])).routes.get(path));
         },
+        async statementsAt(context, level) {
+            if (level === 'user') return structuredClone(current.user.overrides);
+            if (level.startsWith(`${PRESET_LEVEL}:`)) {
+                const stated = catalog().preset?.(level.slice(PRESET_LEVEL.length + 1));
+                return stated ? structuredClone(stated) : null;
+            }
+            const { read } = await statingOf(context);
+            const place = read.find(p => levelOfPlace(p) === level);
+            return place ? structuredClone(place.overrides ?? {}) : null;
+        },
+        async switchedOn(context) {
+            const { read } = await statingOf(context);
+            return readAlong([...read, userPlace()], ANY_SETTING, catalog()).order.presets;
+        },
+        async switchAt(context, range, key, on) {
+            const { levels, at, line, read } = await levelsAt(context);
+            if (!levels.includes(range.to)) throw new Error(`no level ${range.to}`);
+            const level = at.find(place => (place.level === PRESET_LEVEL ? presetId(/** @type {string} */ (place.id)) : place.level) === range.to);
+            if (!level || level.level === 'default') return 'Defaults can’t be changed.';
+            // Switched on, it goes first, so it is read before the presets the level switched on before.
+            const switched = (/** @type {unknown} */ stated) => {
+                const rest = { ...(stated && typeof stated === 'object' && !Array.isArray(stated) ? stated : {}) };
+                delete rest[presetId(key)];
+                return on ? { [presetId(key)]: true, ...rest } : { ...rest, [presetId(key)]: false };
+            };
+            if (level.level === 'user') {
+                await document.statePlace(level, { set: { [ON_PREFIX]: switched(current.user.overrides[ON_PREFIX]) } }, { actor: context.actor ?? null });
+            } else if (level.level === PRESET_LEVEL) {
+                const stated = catalog().preset?.(/** @type {string} */ (level.id));
+                if (!stated) return 'The preset no longer exists.';
+                await document.statePlace(level, { set: { [ON_PREFIX]: switched(stated[ON_PREFIX]) } }, { actor: context.actor ?? null });
+            } else {
+                const place = /** @type {import('./settings-places.js').StatingPlace} */ (level);
+                const stated = read.find(p => levelOfPlace(p) === place.level && p.id === place.id)?.overrides?.[ON_PREFIX];
+                await statePlaceOf(place, { set: { [ON_PREFIX]: switched(stated) } }, { actor: context.actor ?? null, line });
+            }
+            return null;
+        },
         async levelsOf(context) {
             const { levels, at } = await levelsAt(context);
             const presets = new Map(current.entities.filter(e => e.type === TYPE.preset).map(e => [e.key, presetOf(e).name]));
