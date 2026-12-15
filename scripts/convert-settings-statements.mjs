@@ -39,7 +39,8 @@ const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js'
 const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
 const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf } = await import('../src/settings-model/settings-compat.js');
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
+const { SECTION_LABELS, holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
+const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
@@ -56,6 +57,9 @@ const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js')
 const ON = 'on/';
 const ORDER_NAMES = 'order/';
 const OVERRIDE = 'o:';
+/** A level's choice of a section's preset, before presets (54a149325): `b:<section>` at the user, `bundles` in a place's
+ * map, the id of the section's entity (`OLD_BUNDLE_TYPES`). */
+const BUNDLE = 'b:';
 const SETTINGS_FIELD = `${STATEMENT_PREFIX}settings`;
 const PRESET_STATEMENTS = 'statements';
 const ORPHANS = 's:orphans';
@@ -331,7 +335,7 @@ const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Num
 
 /**
  * The user being converted: the server presets made for it, by backend and server, and its KoboldAI presets by name.
- * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]> }}
+ * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]>, names?: Map<string, string>, bundles?: Map<string, any> }}
  */
 let made = { handle: '', taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
 
@@ -455,6 +459,8 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
     const urls = {};
     /** @type {Statement[]} the KoboldAI preset chosen, switched on */
     const switched = [];
+    /** @type {{ section: string, key: string }[]} the presets chosen before presets, switched on */
+    const bundled = [];
     /** @type {Map<string, { selected: string[], excluded: string[], favorites?: string, groups?: string }>} each list's tag filters */
     const filters = new Map();
     for (const [field, value] of Object.entries(overrides)) {
@@ -462,7 +468,11 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
         const backend = OLD_TEXT_URL.exec(field)?.[1];
         const filter = OLD_TAG_FILTER.exec(field);
         const view = viewNow(field, value);
-        if (field.startsWith(ORDER_NAMES)) orders.push({ name: field.slice(ORDER_NAMES.length), value });
+        if (field.startsWith(BUNDLE)) {
+            const section = field.slice(BUNDLE.length);
+            const key = bundlePreset(section, value, label);
+            if (key !== undefined) bundled.push({ section, key });
+        } else if (field.startsWith(ORDER_NAMES)) orders.push({ name: field.slice(ORDER_NAMES.length), value });
         else if (field.startsWith(ON)) switches.push({ name: field.slice(ON.length), value });
         else if (backend !== undefined) {
             if (typeof value === 'string' && value !== '') urls[backend] = value;
@@ -514,7 +524,57 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
         const set = closer.length ? { and: [own, { not: closer.length === 1 ? closer[0] : { or: closer } }] } : own;
         for (const [id, on] of Object.entries(value)) if (typeof on === 'boolean') out.push({ set, aspect: onAspect(id), value: on });
     });
+    // Last, below the presets switched on since: a section's choice is left out where the level switches one of its
+    // presets on already.
+    for (const { section, key } of bundled) {
+        const chosen = out.some(statement => statement.value === true && statement.aspect.startsWith(SWITCH) && holdsSection(section, singlesOf({ statements: made.presets?.get(statement.aspect.slice(SWITCH.length)) ?? [] })));
+        if (chosen) note(`${label}: a choice of ${section} made before presets left out, as the level switches one on since`);
+        else out.push(switchStatement(key));
+    }
     return listNow(out, label);
+}
+
+/** The entity types a section's presets were before presets (54a149325). */
+const OLD_BUNDLE_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
+
+/**
+ * The preset a choice made before presets (54a149325) chose: the preset of the section with the chosen entity's name
+ * (as it is, or told apart by the section's label); a theme with none is made a preset of its own from the entity,
+ * which held the theme's file.
+ * @param {string} section
+ * @param {unknown} id the chosen entity's id
+ * @param {string} label
+ * @returns {string | undefined} the preset's key
+ */
+function bundlePreset(section, id, label) {
+    const entity = made.bundles?.get(String(id));
+    if (!entity) {
+        note(`${label}: a choice of ${section} made before presets names no entity there: left out`);
+        return undefined;
+    }
+    const name = section === 'theme' ? entity.key : entity.key.slice(entity.key.indexOf(':') + 1);
+    const labelled = `${name} (${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]})`;
+    for (const candidate of [name, labelled]) {
+        const key = made.names?.get(candidate);
+        if (key !== undefined && holdsSection(section, singlesOf({ statements: made.presets?.get(key) ?? [] }))) return key;
+    }
+    if (section !== 'theme') {
+        note(`a choice of ${section} made before presets names a preset that isn't there: left out`);
+        return undefined;
+    }
+    const values = Object.fromEntries(entity.values
+        .filter((/** @type {any} */ v) => typeof v.field === 'string' && THEME_FIELDS.includes(v.field))
+        .map((/** @type {any} */ v) => [`theme/${v.field}`, valueOf(v)]));
+    let unique = name;
+    for (let n = 2; made.taken.has(unique); n++) unique = `${name} ${n}`;
+    made.taken.add(unique);
+    const key = keyOf(made.handle, `preset:theme:${name}`);
+    const statements = singles(values);
+    made.drafts.push(presetDraft(key, unique, statements));
+    made.presets?.set(key, statements);
+    made.names?.set(unique, key);
+    console.log(`  preset ${key}: "${unique}", the theme chosen before presets`);
+    return key;
 }
 
 /**
@@ -668,8 +728,8 @@ async function valueAfter(lib, entity, field, id) {
 }
 
 /**
- * The `o:` fields an entity no longer has, each with its newest value in history; none where the converter wrote the
- * entity's former fields or its list.
+ * The `o:` fields an entity no longer has, each with its newest value in history (and its `b:` fields, by their whole
+ * names); none where the converter wrote the entity's former fields or its list.
  * @param {any} lib
  * @param {any} entity
  * @param {string} listField where the entity's list is
@@ -681,12 +741,12 @@ async function recoveredOFields(lib, entity, listField) {
     /** @type {Record<string, unknown>} */
     const out = {};
     for (const field of await fieldsOf(lib, entity.id)) {
-        if (typeof field !== 'string' || !field.startsWith(OVERRIDE)) continue;
+        if (typeof field !== 'string' || !(field.startsWith(OVERRIDE) || field.startsWith(BUNDLE))) continue;
         const changes = await changesOf(lib, entity.id, field);
         if (byConverter(changes)) return {};
         if (now.has(field)) continue;
         const last = changes.find(change => change.kind !== 'delete');
-        if (last) out[field.slice(OVERRIDE.length)] = await valueAfter(lib, entity.id, field, last.id);
+        if (last) out[field.startsWith(BUNDLE) ? field : field.slice(OVERRIDE.length)] = await valueAfter(lib, entity.id, field, last.id);
     }
     return out;
 }
@@ -704,7 +764,7 @@ async function recoveredMap(lib, entity, field) {
     for (const change of changes) {
         if (change.kind === 'delete') continue;
         const value = await valueAfter(lib, entity.id, field, change.id);
-        if (isMap(value)) return overridesOf(value);
+        if (isMap(value)) return mapOf(value);
     }
     return null;
 }
@@ -1368,6 +1428,11 @@ const overridesOf = (/** @type {unknown} */ value) => {
     const overrides = isMap(value) ? /** @type {any} */ (value).overrides : undefined;
     return isMap(overrides) ? /** @type {Record<string, unknown>} */ (overrides) : {};
 };
+/** A place's map with its choices made before presets (`bundles`), each at `b:<section>`. */
+const mapOf = (/** @type {unknown} */ value) => {
+    const bundles = isMap(value) ? /** @type {any} */ (value).bundles : undefined;
+    return { ...overridesOf(value), ...(isMap(bundles) ? Object.fromEntries(Object.entries(bundles).map(([section, id]) => [`${BUNDLE}${section}`, id])) : {}) };
+};
 
 /**
  * The entities of a type, page by page.
@@ -1443,6 +1508,15 @@ const oFields = entity => Object.fromEntries(entity.values
     .map((/** @type {any} */ v) => [v.field.slice(OVERRIDE.length), valueOf(v)]));
 
 /**
+ * The choices an entity made before presets (`b:`), by their whole names.
+ * @param {any} entity
+ * @returns {Record<string, unknown>}
+ */
+const bFields = entity => Object.fromEntries(entity.values
+    .filter((/** @type {{ field: unknown }} */ v) => typeof v.field === 'string' && v.field.startsWith(BUNDLE))
+    .map((/** @type {any} */ v) => [v.field, valueOf(v)]));
+
+/**
  * @param {any} store the user's store: `lib` and `chats`
  * @param {string} handle
  */
@@ -1458,6 +1532,9 @@ async function convertStore(store, handle) {
     const presetEntities = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) presetEntities.push(preset);
     for (const preset of presetEntities) made.taken.add(String(valueAt(preset, 'name') ?? preset.key));
+    made.names = new Map(presetEntities.map(preset => [String(valueAt(preset, 'name') ?? preset.key), preset.key]));
+    made.bundles = new Map();
+    for (const type of OLD_BUNDLE_TYPES) for await (const entity of entitiesOf(lib, type)) made.bundles.set(String(entity.id), entity);
     /** @type {Map<string, Statement[]>} each preset's list before the changes since statement lists, by key */
     const presets = new Map();
     made.presets = presets;
@@ -1496,7 +1573,7 @@ async function convertStore(store, handle) {
     const userEntity = await lib.entity(TYPE.user, handle);
     const userRecovered = userEntity ? await recoveredOFields(lib, userEntity, SETTINGS_FIELD) : {};
     if (Object.keys(userRecovered).length) console.log(`  user ${handle}: recovered from history ${Object.keys(userRecovered).join(', ')}`);
-    const userOld = userEntity ? { ...userRecovered, ...oFields(userEntity) } : {};
+    const userOld = userEntity ? { ...userRecovered, ...oFields(userEntity), ...bFields(userEntity) } : {};
     const userSince = listNow(/** @type {Statement[]} */ (valueAt(userEntity, SETTINGS_FIELD) ?? []), `user ${handle}`);
     let user = userSince;
     if (Object.keys(userOld).length) {
@@ -1548,7 +1625,7 @@ async function convertStore(store, handle) {
             const greetings = type === TYPE.tabView
                 ? (/** @type {string} */ avatar, /** @type {unknown} */ value) => shown.set(avatar, [...(shown.get(avatar) ?? []), { tab: entity.key, version: entity.version, value }])
                 : undefined;
-            const old = statementsOf(recovered ?? overridesOf(stored), { label, greetings });
+            const old = statementsOf(recovered ?? mapOf(stored), { label, greetings });
             const now = converted(recovered ? recoveredBehind(old, listNow(Array.isArray(stored) ? stored : [], label)) : old, await where('place', label));
             if (type === TYPE.character) characters.set(entity.key, now);
             await write(lib, entity, [[PLACE_FIELD, held(now)]], label);
@@ -1570,7 +1647,7 @@ async function convertStore(store, handle) {
                 continue;
             }
             if (recovered) console.log(`  ${label}: its map recovered from history`);
-            const old = statementsOf(recovered ?? overridesOf(stored), { label });
+            const old = statementsOf(recovered ?? mapOf(stored), { label });
             changes.push([field, held(converted(recovered ? recoveredBehind(old, listNow(Array.isArray(stored) ? stored : [], label)) : old, await where('place', label)))]);
         }
         await write(lib, marks, changes, `bookmarks of tree ${marks.key}`);
@@ -1592,7 +1669,7 @@ async function convertStore(store, handle) {
     }
     if (userEntity) {
         /** @type {[string, unknown][]} */
-        const changes = Object.keys(userOld).map(name => [`${OVERRIDE}${name}`, undefined]);
+        const changes = Object.keys(userOld).map(name => [name.startsWith(BUNDLE) ? name : `${OVERRIDE}${name}`, undefined]);
         if (Object.keys(userOld).length) changes.push([SETTINGS_FIELD, held(converted(user, await where('user', `user ${handle}`)))]);
         else {
             const stored = valueAt(userEntity, SETTINGS_FIELD);
@@ -1605,7 +1682,7 @@ async function convertStore(store, handle) {
                 const settings = orphan?.says?.settings;
                 if (!isMap(settings) || Array.isArray(settings.statements)) continue;
                 const label = `settings kept for ${orphan.key}, not in the library`;
-                orphan.says.settings = { statements: converted(statementsOf(overridesOf(settings), { label }), await where('place', label)) };
+                orphan.says.settings = { statements: converted(statementsOf(mapOf(settings), { label }), await where('place', label)) };
             }
             changes.push([ORPHANS, next]);
         }
