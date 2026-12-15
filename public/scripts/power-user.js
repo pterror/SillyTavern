@@ -19,7 +19,7 @@ import { drawerStackChanged } from './drawer-stack.js';
 import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
 
-import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
+import { getTagsList, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
 import { tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
@@ -155,7 +155,7 @@ export const send_on_enter_options = {
 // the templates (`preset`, `name`), are given here. The settings the page holds apart (PAGE_SETTINGS) aren't here.
 export const power_user = pageDefaults('power_user');
 for (const path of PAGE_SETTING_PATHS) if (path.startsWith('power_user.')) delete power_user[path.slice('power_user.'.length)];
-Object.assign(power_user, { charGalleryView: false, theme: 'Default (Dark) 1.7.1', context_size_derived: false, servers: [] });
+Object.assign(power_user, { charGalleryView: false, theme: 'Default (Dark) 1.7.1', servers: [] });
 Object.assign(power_user.instruct, { preset: 'Alpaca', separator_sequence: '' });
 power_user.context.preset = 'Default';
 power_user.sysprompt.name = 'Neutral - Chat';
@@ -661,11 +661,6 @@ function getExampleMessagesBehavior() {
 export async function loadPowerUserSettings(settings) {
     // Load from settings.json
     if (settings.power_user !== undefined) {
-        if (Object.hasOwn(settings.power_user, 'auto_sort_tags') && !Object.hasOwn(settings.power_user, 'tag_sort_mode')) {
-            settings.power_user.tag_sort_mode = settings.power_user.auto_sort_tags ? tag_sort_mode.ALPHABETICAL : tag_sort_mode.MANUAL;
-            delete settings.power_user.auto_sort_tags;
-        }
-        delete settings.power_user.console_log_prompts;
         for (const [key, value] of Object.entries(settings.power_user)) {
             if (newUiStarted() && SERVER_OWNED.has(`power_user.${key}`)) continue;
             if (PAGE_SETTING_PATHS.has(`power_user.${key}`)) continue;
@@ -699,12 +694,6 @@ export async function loadPowerUserSettings(settings) {
 
     if (power_user.tokenizer === tokenizers.LEGACY) {
         power_user.tokenizer = tokenizers.GPT2;
-    }
-
-    // Clean up old/legacy settings
-    if (power_user.import_card_tags !== undefined) {
-        power_user.tag_import_setting = power_user.import_card_tags ? tag_import_setting.ASK : tag_import_setting.NONE;
-        delete power_user.import_card_tags;
     }
 
     $('#single_line').prop('checked', power_user.single_line);

@@ -96,7 +96,7 @@ export const DEAD_PATHS = Object.freeze([
 
 export const DERIVED_PATHS = Object.freeze([
     'accountStorage', 'background.url', 'power_user.chat_template_hash',
-    'power_user.context_size_derived', 'power_user.persona_description', 'power_user.persona_description_depth',
+    'power_user.persona_description', 'power_user.persona_description_depth',
     'power_user.persona_description_lorebook', 'power_user.persona_description_position', 'power_user.persona_description_role',
     'world_info_settings.charLore', 'world_info_settings.world_info.charLore',
 ]);
@@ -393,6 +393,19 @@ export function importUpstream(upstream, { presets, newKey }) {
     const warnings = [];
     /** @type {EntityDraft[]} */
     const entities = [];
+
+    // Upstream's older names of settings upstream's page read once and replaced.
+    const powerUser = at(settings, 'power_user');
+    if (powerUser && typeof powerUser === 'object') {
+        if (powerUser.auto_sort_tags !== undefined && powerUser.tag_sort_mode === undefined) powerUser.tag_sort_mode = powerUser.auto_sort_tags ? 'alphabetical' : 'manual';
+        // Ask, or none.
+        if (powerUser.import_card_tags !== undefined && powerUser.tag_import_setting === undefined) powerUser.tag_import_setting = powerUser.import_card_tags ? 1 : 2;
+        for (const key of /** @type {const} */ (['guidance_scale', 'negative_prompt'])) {
+            if (!powerUser[key]) continue;
+            const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};
+            global[key] = powerUser[key];
+        }
+    }
 
     const context = at(settings, 'power_user.context');
     if (context && typeof context === 'object') {

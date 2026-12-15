@@ -9,7 +9,6 @@ import { extension_settings } from './extension-settings.js';
 import { saveMetadataDebounced } from './metadata-store.js';
 import { selected_group } from './group-chats.js';
 import { getCharaFilename, delay } from './utils.js';
-import { power_user } from './power-user.js';
 
 const extensionName = 'cfg';
 const defaultSettings = {
@@ -217,20 +216,7 @@ async function initialLoadSettings() {
 }
 
 function migrateSettings() {
-    let performSettingsSave = false;
     let performMetaSave = false;
-
-    if (power_user.guidance_scale) {
-        extension_settings.cfg.global.guidance_scale = power_user.guidance_scale;
-        delete power_user.guidance_scale;
-        performSettingsSave = true;
-    }
-
-    if (power_user.negative_prompt) {
-        extension_settings.cfg.global.negative_prompt = power_user.negative_prompt;
-        delete power_user.negative_prompt;
-        performSettingsSave = true;
-    }
 
     if (chat_metadata.cfg_negative_combine) {
         chat_metadata[metadataKeys.prompt_combine] = chat_metadata.cfg_negative_combine;
@@ -248,10 +234,6 @@ function migrateSettings() {
         chat_metadata[metadataKeys.prompt_separator] = chat_metadata.cfg_negative_separator;
         chat_metadata.cfg_negative_separator = undefined;
         performMetaSave = true;
-    }
-
-    if (performSettingsSave) {
-        saveSettingsDebounced('extension_settings');
     }
 
     if (performMetaSave) {

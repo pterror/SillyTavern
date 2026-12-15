@@ -3854,6 +3854,10 @@ export const SETTINGS = Object.freeze({
     sampler_select: { page: ['power_user.sampler_select'] },
     send_on_enter: { page: ['power_user.send_on_enter'], default: 0 },
     show_tag_filters: { page: ['power_user.show_tag_filters'], default: false },
+    show_tag_filters_group_candidates: { page: ['power_user.show_tag_filters_group_candidates'], default: false },
+    show_tag_filters_group_members: { page: ['power_user.show_tag_filters_group_members'], default: false },
+    // Whether the context size is the one the text completion backend reports, whenever it reports one.
+    context_size_derived: { page: ['power_user.context_size_derived'], default: false },
     sort_field: { page: ['power_user.sort_field'], default: 'name' },
     sort_order: { page: ['power_user.sort_order'], default: 'asc' },
     sort_rule: { page: ['power_user.sort_rule'], default: null },
