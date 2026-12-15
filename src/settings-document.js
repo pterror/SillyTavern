@@ -24,6 +24,7 @@ import { chatListAt, placesFor, statingPlaces, writePlace } from './settings-pla
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
 import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
+import { connectionOf, limitedConnectionOf } from './connection.js';
 import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backend-status.js';
 import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
@@ -290,11 +291,12 @@ async function open(directories, handle) {
         const switchedOn = new Set(readAlong([...closer, userPlace()], ANY_SETTING, catalog()).order.presets);
         return [...new Set([range.from, range.to])].filter(level => level.startsWith(`${PRESET_LEVEL}:`)).map(level => level.slice(PRESET_LEVEL.length + 1)).filter(key => !switchedOn.has(key));
     };
-    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string> }>} */
+    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown> }>} */
     const contexts = new Map();
-    /** @type {Record<string, string> | null} */
+    /** @type {{ sources: Record<string, string>, connection: Record<string, unknown> } | null} */
     let userSourcesMemo = null;
-    const userSources = () => (userSourcesMemo ??= assemble(current, { koboldCpp }).sources);
+    const userAssembled = () => (userSourcesMemo ??= assemble(current, { koboldCpp }));
+    const userSources = () => userAssembled().sources;
     const assembleUser = () => assemble(current, { koboldCpp }).settings;
     const userPlace = () => ({ level: 'user', statements: current.user.statements });
 
@@ -491,7 +493,7 @@ async function open(directories, handle) {
     /**
      * @param {SettingsView} context
      * @param {{ from: string, to: string }} range
-     * @returns {{ settings: Record<string, any>, sources: Record<string, string> }}
+     * @returns {{ settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown> }}
      */
     const assembledView = (context, range) => {
         const closer = placesIn(context);
@@ -500,13 +502,13 @@ async function open(directories, handle) {
         const viewing = viewedIn(closer, range);
         const top = levels.indexOf(range.to);
         if (closer.length === 0 && range.from === 'default' && top >= levels.indexOf('user') && levels.slice(top + 1).every(level => !level.startsWith(`${PRESET_LEVEL}:`))) {
-            return { settings: document.settings, sources: userSources() };
+            return { settings: document.settings, sources: userSources(), connection: userAssembled().connection };
         }
         const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
             const assembled = assemble(current, { places: closer, within, viewing, koboldCpp });
-            found = { settings: assembled.settings, sources: assembled.sources };
+            found = { settings: assembled.settings, sources: assembled.sources, connection: assembled.connection };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
         }
@@ -558,12 +560,13 @@ async function open(directories, handle) {
             }
             const assembled = assembledView(context, range);
             const version = modelListsVersion(directories);
+            const connection = limitedConnectionOf(connectionOf(assembled.connection));
             let memo = bounded.get(assembled.settings);
             if (memo?.version !== version) {
-                memo = { version, settings: withinAllowed(assembled.settings, source => modelListOf(directories, source)) };
+                memo = { version, settings: withinAllowed(assembled.settings, source => modelListOf(directories, source), connection) };
                 bounded.set(assembled.settings, memo);
             }
-            return { settings: memo.settings, sources: assembled.sources };
+            return { settings: memo.settings, sources: assembled.sources, connection };
         },
         saveIn(context, range, saved) {
             return saveInContext(context, range, saved);

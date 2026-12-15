@@ -893,7 +893,8 @@ export function catalogOf(presets) {
  *   places: every place but the user's and the presets', at the levels of the cascade; within: the places whose
  *   statements of values are read, all when absent; viewing: the presets read though no place switches them on;
  *   koboldCpp: whether the KoboldAI server at a URL was detected as KoboldCpp, which the page shows as text completion
- * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string> }}
+ * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string>, connection: Record<string, unknown> }}
+ *   connection: the connection settings the page's are made of, by name, as they resolve
  */
 export function assemble(model, { places: closer = [], within = () => true, viewing = [], koboldCpp = () => false } = {}) {
     /** @type {string[]} */
@@ -984,7 +985,7 @@ export function assemble(model, { places: closer = [], within = () => true, view
 
     for (const [path, value] of Object.entries(model.unknown)) put(settings, path, structuredClone(value));
     for (const [key, value] of Object.entries(model.elsewhere)) settings[key] = structuredClone(value);
-    return { settings, warnings, sources };
+    return { settings, warnings, sources, connection: Object.fromEntries(connection) };
 }
 
 /** Upstream's list of the servers connected to, which `assemble` builds from the server history for upstream's format alone. */

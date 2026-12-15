@@ -68,11 +68,14 @@ test.describe('settings actions', () => {
             });
             await act(page, 'view.open', { key: 'settings' });
             await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(32767);
+            // The status check reads the connection from the settings: the source, and the proxy it is checked through.
             await page.evaluate(async (url) => {
                 // @ts-ignore
                 const headers = stTest.context().getRequestHeaders();
-                const body = JSON.stringify({ chat_completion_source: 'mistralai', reverse_proxy: url });
-                const response = await fetch('/api/backends/chat-completions/status', { method: 'POST', headers, body });
+                const keys = { 'oai_settings.reverse_proxy': url };
+                const saved = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
+                if (!saved.ok) throw new Error(`pointing the source at the mock failed: ${saved.status}`);
+                const response = await fetch('/api/backends/chat-completions/status', { method: 'POST', headers, body: '{}' });
                 if (!response.ok) throw new Error(`status failed: ${response.status}`);
             }, mock.url);
             await act(page, 'view.open', { key: 'settings' });

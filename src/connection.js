@@ -82,6 +82,15 @@ export function connectionOfUpstream(settings) {
 }
 
 /**
+ * What of a connection the settings' limits follow (`@st/settings/model-limits`).
+ * @param {Connection} connection
+ * @returns {import('../packages/areas/settings/model-limits.ts').LimitedConnection}
+ */
+export function limitedConnectionOf(connection) {
+    return { source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '' };
+}
+
+/**
  * The API the connection generates with, by upstream's name of it (`main_api`): KoboldAI's server, when KoboldCpp,
  * generates as a text completion server.
  * @param {Connection} connection

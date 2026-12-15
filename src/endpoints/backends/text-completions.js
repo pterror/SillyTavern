@@ -11,11 +11,12 @@ import {
     OPENAI_KEYS,
 } from '../../constants.js';
 import { forEachBodyText, forwardFetchResponse, trimV1, getConfigValue, pickKeys } from '../../util.js';
-import { setAdditionalHeaders } from '../../additional-headers.js';
+import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
-import { resolveTextGenBackend } from '../../textgen-backend-resolve.js';
-import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { resolveTextGenBackend, textServerOf } from '../../textgen-backend-resolve.js';
+import { chosenSecretFor, connectionOfRequest, readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { carriedSettings } from '../settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createLlamaCppPropsCheck, llamaCppPropsModelName } from '../../llamacpp-props.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
@@ -327,23 +328,21 @@ async function abortKoboldCppRequest(request, url) {
 }
 
 //************** Ooba/OpenAI text completions API
-router.post('/status', async function (request, response) {
-    if (!request.body) return response.sendStatus(400);
-
+router.post('/status', carriedSettings('the connection was not checked'), async function (request, response) {
+    let server = '';
     try {
-        if (request.body.api_server.indexOf('localhost') !== -1) {
-            request.body.api_server = request.body.api_server.replace('localhost', '127.0.0.1');
-        }
-
-        const baseUrl = trimV1(request.body.api_server);
+        const backend = textServerOf(await connectionOfRequest(request));
+        if (!backend) return response.sendStatus(400);
+        server = backend.serverUrl;
+        const baseUrl = trimV1(server.replace('localhost', '127.0.0.1'));
 
         const args = {
             headers: { 'Content-Type': 'application/json' },
         };
 
-        setAdditionalHeaders(request, args, baseUrl);
+        setAdditionalHeadersByType(args.headers, backend.type, baseUrl, request.user.directories, backend.secretId);
 
-        const apiType = request.body.api_type;
+        const apiType = backend.type;
         const status = await fetchTextgenStatus(baseUrl, apiType, args);
 
         if (!status.ok) {
@@ -364,27 +363,29 @@ router.post('/status', async function (request, response) {
 
         return response.send({ result: status.result, data: status.data });
     } catch (error) {
-        logBackendFailure(request.body.api_server, error, () => console.error(error));
+        logBackendFailure(server, error, () => console.error(error));
         return response.sendStatus(500);
     }
 });
 
-router.post('/props', async function (request, response) {
-    if (!request.body.api_server) return response.sendStatus(400);
-
+router.post('/props', carriedSettings('the server\'s properties were not read'), async function (request, response) {
+    let server = '';
     try {
-        await withChosenSecret(request);
-        const baseUrl = trimV1(request.body.api_server);
+        const connection = await connectionOfRequest(request);
+        const backend = textServerOf(connection);
+        if (!backend?.serverUrl) return response.sendStatus(400);
+        server = backend.serverUrl;
+        const baseUrl = trimV1(server);
         const args = {
             headers: {},
         };
 
-        setAdditionalHeaders(request, args, baseUrl);
+        setAdditionalHeadersByType(args.headers, backend.type, baseUrl, request.user.directories, backend.secretId);
 
-        const apiType = request.body.api_type;
+        const apiType = backend.type;
         let propsUrl = baseUrl + '/props';
-        if (apiType === TEXTGEN_TYPES.LLAMACPP && request.body.model) {
-            propsUrl += `?model=${encodeURIComponent(request.body.model)}`;
+        if (apiType === TEXTGEN_TYPES.LLAMACPP && connection.model) {
+            propsUrl += `?model=${encodeURIComponent(connection.model)}`;
         }
         const propsReply = await fetchOutgoing(propsUrl, args);
 
@@ -401,7 +402,7 @@ router.post('/props', async function (request, response) {
         props.chat_template_hash = createHash('sha256').update(props.chat_template).digest('hex');
         return response.send(props);
     } catch (error) {
-        logBackendFailure(request.body.api_server, error, () => console.error(error));
+        logBackendFailure(server, error, () => console.error(error));
         return response.sendStatus(500);
     }
 });

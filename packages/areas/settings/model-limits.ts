@@ -422,26 +422,29 @@ export function limitRecord(record: ModelRecord): ModelRecord {
     return kept;
 }
 
-export function limitsOfSettings(oai: Record<string, unknown>, models: ModelLists): ModelLimits {
-    const text = (key: string) => {
-        const value = oai[key];
-        return typeof value === 'string' ? value : '';
-    };
-    const source = text('chat_completion_source');
-    const setting = MODEL_SETTING[source];
-    return limitsFor(
-        source,
-        setting !== undefined ? text(setting) : '',
-        oai['max_context_unlocked'] === true,
-        models(source),
-    );
+/**
+ * The connection the limits follow, as its settings (`connection/type`, `mode`, `model`) make it: the chat completion
+ * source and model it is, and the text completion type; '' where it is none.
+ */
+export type LimitedConnection = { source: string; model: string; textType: string };
+
+export const NO_CONNECTION: LimitedConnection = { source: '', model: '', textType: '' };
+
+/** The chat completion settings' limits; a connection that isn't chat completion has no model to limit them. */
+export function limitsOfConnection(connection: LimitedConnection, unlocked: boolean, models: ModelLists): ModelLimits {
+    if (connection.source === '') return limitsFor('', '', true);
+    return limitsFor(connection.source, connection.model, unlocked, models(connection.source));
 }
 
-export function withinLimits<T extends Record<string, unknown>>(settings: T, models: ModelLists): T {
+export function withinLimits<T extends Record<string, unknown>>(
+    settings: T,
+    models: ModelLists,
+    connection: LimitedConnection,
+): T {
     const oai: unknown = settings['oai_settings'];
-    if (typeof oai !== 'object' || oai === null || Array.isArray(oai)) return settings;
+    if (connection.source === '' || typeof oai !== 'object' || oai === null || Array.isArray(oai)) return settings;
     const stored = oai as Record<string, unknown>;
-    const limits = limitsOfSettings(stored, models);
+    const limits = limitsOfConnection(connection, stored['max_context_unlocked'] === true, models);
     const bounds: [key: string, min: number, max: number][] = [
         ['openai_max_context', -Infinity, limits.context],
         ['temp_openai', -Infinity, limits.temperature],
@@ -461,11 +464,11 @@ export function withinLimits<T extends Record<string, unknown>>(settings: T, mod
 
 export const MINUS_ONE_BACKENDS: readonly string[] = ['vllm', 'aphrodite', 'infermaticai'];
 
-export function withinBackend<T extends Record<string, unknown>>(settings: T): T {
+export function withinBackend<T extends Record<string, unknown>>(settings: T, textType: string): T {
     const textgen: unknown = settings['textgenerationwebui_settings'];
-    if (typeof textgen !== 'object' || textgen === null || Array.isArray(textgen)) return settings;
+    if (textType === '' || typeof textgen !== 'object' || textgen === null || Array.isArray(textgen)) return settings;
     const stored = textgen as Record<string, unknown>;
-    const minusOne = typeof stored['type'] === 'string' && MINUS_ONE_BACKENDS.includes(stored['type']);
+    const minusOne = MINUS_ONE_BACKENDS.includes(textType);
     const off = minusOne ? -1 : 0;
     if (stored['top_k'] !== 0 && stored['top_k'] !== -1) return settings;
     if (stored['top_k'] === off) return settings;
@@ -496,6 +499,10 @@ export function withinUnlock<T extends Record<string, unknown>>(settings: T): T 
     return out as T;
 }
 
-export function withinAllowed<T extends Record<string, unknown>>(settings: T, models: ModelLists): T {
-    return withinUnlock(withinBackend(withinLimits(settings, models)));
+export function withinAllowed<T extends Record<string, unknown>>(
+    settings: T,
+    models: ModelLists,
+    connection: LimitedConnection,
+): T {
+    return withinUnlock(withinBackend(withinLimits(settings, models, connection), connection.textType));
 }

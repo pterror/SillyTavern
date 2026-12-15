@@ -162,6 +162,12 @@ openRouterModels.rememberOpenRouterModels?.([]);
 
 const tmpRoot = fs.mkdtempSync(path.join(testTmpdir(), 'tokenizer-resolve-test-'));
 const directories = /** @type {any} */ ({ root: tmpRoot });
+// The status endpoints resolve the connection through the account's store.
+{
+    const engine = (await import('../engine/load.js')).loadEngine().binding;
+    (await import('./user-stores.js')).setStoreEngine(() => engine);
+}
+const { writeSettingsKeys } = await import('./settings-store.js');
 
 /**
  * @param {Record<string, (req: any, res: any) => void>} routes
@@ -459,10 +465,11 @@ await check('textgen /status on OOBA remembers encode support; resolving then pr
     const st = app.listen(0, '127.0.0.1');
     await new Promise(resolve => st.once('listening', resolve));
     try {
+        writeSettingsKeys(directories, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': TEXTGEN_TYPES.OOBA, 'textgenerationwebui_settings.server_urls': { [TEXTGEN_TYPES.OOBA]: ooba.url.replace('127.0.0.1', 'localhost') + '/v1' } });
         const res = await fetch(`http://127.0.0.1:${st.address().port}/status`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: JSON.stringify({ api_server: ooba.url.replace('127.0.0.1', 'localhost') + '/v1', api_type: TEXTGEN_TYPES.OOBA }),
+            body: '{}',
         });
         assert.equal(res.status, 200);
         assert.equal(res.headers.get('x-supports-tokenization'), 'true');
@@ -533,10 +540,11 @@ await check('kobold /status remembers can_use_tokenization from the KoboldCpp ve
     const st = app.listen(0, '127.0.0.1');
     await new Promise(resolve => st.once('listening', resolve));
     try {
+        writeSettingsKeys(directories, { main_api: 'kobold', 'kai_settings.api_server': `${kcpp.url}/api` });
         const res = await fetch(`http://127.0.0.1:${st.address().port}/status`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: JSON.stringify({ api_server: `${kcpp.url}/api` }),
+            body: '{}',
         });
         assert.equal(res.status, 200);
         const body = await res.json();
@@ -1295,7 +1303,6 @@ const customLlamaCpp = await import('./custom-llamacpp.js').catch(error => {
     return {};
 });
 const { writeSecret } = await import('./endpoints/secrets.js');
-const { writeSettingsKeys } = await import('./settings-store.js');
 const { countChatCompletionMessages } = await import('./endpoints/tokenizers.js');
 
 const llamaCppProps = { default_generation_settings: { n_ctx: 4096 }, total_slots: 1, build_info: 'b1-abc' };
@@ -1445,10 +1452,8 @@ await check('chat completion, custom URL: the answer is remembered per URL; /sta
 
         const llamaCpp = await startFakeLlamaCpp();
         const statusUrl = `http://127.0.0.1:${st.address().port}/status`;
-        await fetch(statusUrl, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: JSON.stringify({ chat_completion_source: 'custom', custom_url: llamaCpp.url, custom_include_headers: 'X-Status: substituted', secret_id: customKey }),
-        });
+        writeSettingsKeys(directories, { main_api: 'openai', 'oai_settings.chat_completion_source': 'custom', 'oai_settings.custom_url': llamaCpp.url, 'oai_settings.custom_include_headers': 'X-Status: substituted' });
+        await fetch(statusUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: '{}' });
         for (let i = 0; i < 50 && customLlamaCpp.recallLlamaCppDetection(llamaCpp.url) === undefined; i++) {
             await new Promise(resolve => setTimeout(resolve, 20));
         }

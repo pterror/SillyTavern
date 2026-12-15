@@ -80,6 +80,7 @@ import { scopeMacroValues } from './message-macros.js';
 import { messageScopeOf } from './message-scope.js';
 import { substituteNames } from './name-substitution.js';
 import { nameMacrosIn } from '../public/scripts/name-macros.js';
+import { connectionOfUpstream, limitedConnectionOf } from './connection.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 /** @typedef {import('@st/server-ui').ViewContext} ViewContext */
@@ -287,16 +288,18 @@ export const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 const contextOf = owner => ({ avatar: owner && 'avatar' in owner ? owner.avatar : null, groupId: owner && 'group' in owner ? owner.group : null });
 
 /**
+ * Keeps the model list a chat completion status check answers, for the source the check names
+ * (`response.locals.chatSource`).
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('express').NextFunction} next
  */
 export function rememberModelLists(request, response, next) {
-    const source = request.body?.chat_completion_source;
-    if (!request.user || typeof source !== 'string') return next();
+    if (!request.user) return next();
     const json = response.json.bind(response);
     response.json = body => {
-        if (response.statusCode < 400 && Array.isArray(body?.data)) {
+        const source = response.locals.chatSource;
+        if (response.statusCode < 400 && typeof source === 'string' && Array.isArray(body?.data)) {
             const user = uiUser(request);
             rememberModelList(request.user.directories, source, body.data)
                 .then(changed => changed && ui.changed(user, SETTINGS_VIEWS))
@@ -327,7 +330,10 @@ export function rememberKoboldFlavors(request, response, next) {
 const settingsPorts = {
     async view(context, owner, range) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) return { settings: readAllSettings(directoriesOf(context.user)), sources: {} };
+        if (!document) {
+            const settings = readAllSettings(directoriesOf(context.user));
+            return { settings, sources: {}, connection: limitedConnectionOf(connectionOfUpstream(settings)) };
+        }
         return document.view(await settingsContextOf(directoriesOf(context.user), { ...contextOf(owner), tab: context }), range);
     },
     async levels(context, owner) {

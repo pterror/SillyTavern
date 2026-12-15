@@ -5,7 +5,8 @@ import {
     setOnlineStatus,
     startStatusLoading,
 } from '../script.js';
-import { getRequestHeaders } from './request-headers.js';
+import { postCarryingSettings } from './settings-carrier.js';
+import { chatMacroScope } from './metadata-store.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import {
     getSortableDelay,
@@ -60,11 +61,7 @@ function getNovelTier() {
 }
 
 async function loadNovelSubscriptionData() {
-    const result = await fetch('/api/novelai/status', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        signal: abortStatusCheck.signal,
-    });
+    const result = await postCarryingSettings('/api/novelai/status', chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
 
     if (result.ok) {
         const data = await result.json();

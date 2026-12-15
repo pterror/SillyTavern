@@ -1,6 +1,8 @@
 import { DOMPurify, moment, sha256 } from '../lib.js';
 import { saveSettings } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
+import { postCarryingSettings } from './settings-carrier.js';
+import { chatMacroScope } from './metadata-store.js';
 import { t } from './i18n.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
@@ -738,10 +740,7 @@ export async function initSecrets() {
         const display = $(this).siblings('.openrouter_credits_display').first();
         display.text(t`Loading…`);
         try {
-            const response = await fetch('/api/openrouter/credits', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-            });
+            const response = await postCarryingSettings('/api/openrouter/credits', chatMacroScope() ?? {});
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }
@@ -804,10 +803,7 @@ export async function initSecrets() {
         display.empty().text(t`Loading…`);
 
         try {
-            const response = await fetch('/api/nanogpt/credits', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-            });
+            const response = await postCarryingSettings('/api/nanogpt/credits', chatMacroScope() ?? {});
 
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);

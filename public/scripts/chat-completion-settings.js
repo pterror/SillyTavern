@@ -9,9 +9,9 @@ import {
     saveSettingsDebounced,
     setOnlineStatus,
     startStatusLoading,
-    substituteNames,
 } from '../script.js';
-import { getRequestHeaders } from './request-headers.js';
+import { postCarryingSettings } from './settings-carrier.js';
+import { chatMacroScope } from './metadata-store.js';
 import { buildPrompt } from './generation.js';
 import { event_types, eventSource } from './events.js';
 
@@ -1191,13 +1191,6 @@ async function getStatusOpen() {
         return resultCheckStatus();
     }
 
-    let data = {
-        reverse_proxy: oai_settings.reverse_proxy,
-        chat_completion_source: oai_settings.chat_completion_source,
-        // The key generation uses, so that the check tests it.
-        secret_id: oai_settings.secret_id || undefined,
-    };
-
     const validateProxySources = [
         chat_completion_sources.CLAUDE,
         chat_completion_sources.OPENAI,
@@ -1215,30 +1208,6 @@ async function getStatusOpen() {
 
     if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
         $('.model_custom_select').empty();
-        data.custom_url = oai_settings.custom_url;
-        data.custom_include_headers = substituteNames(oai_settings.custom_include_headers);
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI) {
-        data.azure_base_url = oai_settings.azure_base_url;
-        data.azure_deployment_name = oai_settings.azure_deployment_name;
-        data.azure_api_version = oai_settings.azure_api_version;
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.SILICONFLOW) {
-        data.siliconflow_endpoint = oai_settings.siliconflow_endpoint;
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.MINIMAX) {
-        data.minimax_endpoint = oai_settings.minimax_endpoint;
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.WORKERS_AI) {
-        data.workers_ai_account_id = oai_settings.workers_ai_account_id;
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.POLLINATIONS) {
-        data.pollinations_endpoint = oai_settings.pollinations_endpoint || POLLINATIONS_ENDPOINT.AUTHENTICATED;
     }
 
     const canBypass = (oai_settings.chat_completion_source === chat_completion_sources.OPENAI && oai_settings.bypass_status_check) || oai_settings.chat_completion_source === chat_completion_sources.CUSTOM;
@@ -1247,10 +1216,9 @@ async function getStatusOpen() {
     }
 
     try {
-        const response = await fetch('/api/backends/chat-completions/status', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(data),
+        // The server checks the connection as the settings have it, with the changes not yet saved; the open chat's
+        // character or group names the custom headers' macros.
+        const response = await postCarryingSettings('/api/backends/chat-completions/status', chatMacroScope() ?? {}, {
             signal: abortStatusCheck.signal,
             cache: 'no-cache',
         });

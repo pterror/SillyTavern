@@ -8,7 +8,8 @@ import {
     startStatusLoading,
 } from '../script.js';
 import { max_context } from './generation-params.js';
-import { getRequestHeaders } from './request-headers.js';
+import { postCarryingSettings } from './settings-carrier.js';
+import { chatMacroScope } from './metadata-store.js';
 import { t } from './i18n.js';
 import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 
@@ -277,17 +278,8 @@ async function getStatusTextgen() {
     }
 
     try {
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                api_server: endpoint,
-                api_type: textgenerationwebui_settings.type,
-                // The key generation uses, so that the check tests it.
-                secret_id: textgenerationwebui_settings.secret_id || undefined,
-            }),
-            signal: abortStatusCheck.signal,
-        });
+        // The server checks the connection as the settings have it, with the changes not yet saved.
+        const response = await postCarryingSettings(url, chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
 
         const data = await response.json();
 
@@ -342,19 +334,7 @@ async function getStatusTextgen() {
         const supportsChatTemplate = [textgen_types.KOBOLDCPP, textgen_types.LLAMACPP].includes(textgenerationwebui_settings.type);
 
         if (supportsChatTemplate && wantsContextSize) {
-            const model = textgenerationwebui_settings.type === textgen_types.LLAMACPP
-                ? textgenerationwebui_settings.llamacpp_model
-                : undefined;
-
-            const response = await fetch('/api/backends/text-completions/props', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({
-                    api_server: endpoint,
-                    api_type: textgenerationwebui_settings.type,
-                    model: model,
-                }),
-            });
+            const response = await postCarryingSettings('/api/backends/text-completions/props', chatMacroScope() ?? {});
 
             if (response.ok) {
                 const data = await response.json();

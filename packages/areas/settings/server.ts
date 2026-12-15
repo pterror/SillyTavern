@@ -32,8 +32,8 @@ import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineArea } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
-import { MINUS_ONE_BACKENDS, limitsOfSettings } from './model-limits.ts';
-import type { ModelLists, ModelRecord } from './model-limits.ts';
+import { MINUS_ONE_BACKENDS, NO_CONNECTION, limitsOfConnection } from './model-limits.ts';
+import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 
@@ -43,7 +43,7 @@ export type Ports = {
         context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
-    ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string> }>;
+    ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string>; connection?: LimitedConnection }>;
     // The levels the tab has, broadest first.
     levels(context: ViewContext, owner: ChatOwner | null): Promise<PresentLevel[]>;
     // Writes each entry at the range's top level, else at the next level down in the range that holds it, or none
@@ -117,20 +117,20 @@ const textAt = (settings: Record<string, unknown>, path: string): string => {
     return typeof value === 'string' ? value : '';
 };
 
-function rangesFor(settings: Record<string, unknown>, models: ModelLists) {
+function rangesFor(settings: Record<string, unknown>, models: ModelLists, connection: LimitedConnection) {
     const ranges: Record<string, Range> = {};
     const unlocked = valueAt(settings, 'power_user.max_context_unlocked') === true;
     for (const field of FIELDS) if (field.limits !== undefined) ranges[field.id] = rangeOf(field, unlocked);
-    const oai = valueAt(settings, 'oai_settings');
-    const limits = limitsOfSettings(
-        oai !== null && typeof oai === 'object' ? (oai as Record<string, unknown>) : {},
+    const limits = limitsOfConnection(
+        connection,
+        valueAt(settings, 'oai_settings.max_context_unlocked') === true,
         models,
     );
     ranges['openai_max_context'] = { min: 512, max: limits.context, step: 1 };
     ranges['temp_openai'] = { min: 0, max: limits.temperature, step: 0.01 };
     ranges['freq_pen_openai'] = { ...limits.penalties, step: 0.01 };
     ranges['pres_pen_openai'] = { ...limits.penalties, step: 0.01 };
-    const minusOne = MINUS_ONE_BACKENDS.includes(textAt(settings, 'textgenerationwebui_settings.type'));
+    const minusOne = MINUS_ONE_BACKENDS.includes(connection.textType);
     ranges['top_k_textgenerationwebui'] = { min: minusOne ? -1 : 0, max: 500, step: 1 };
     ranges['mirostat_mode_textgenerationwebui'] = { min: 0, max: 2, step: minusOne ? 2 : 1 };
     return ranges;
@@ -296,7 +296,11 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             values,
             sources,
             counts,
-            ranges: rangesFor(settingsView.settings, (source) => ports.models(context.user, source)),
+            ranges: rangesFor(
+                settingsView.settings,
+                (source) => ports.models(context.user, source),
+                settingsView.connection ?? NO_CONNECTION,
+            ),
             api: {
                 main: textAt(settingsView.settings, 'main_api'),
                 source: textAt(settingsView.settings, 'oai_settings.chat_completion_source'),
@@ -324,7 +328,11 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const owner = await ownerOf(context);
                 const range = await tabRange(context);
                 const settingsView = await ports.view(context, owner, range);
-                const ranges = rangesFor(settingsView.settings, (source) => ports.models(context.user, source));
+                const ranges = rangesFor(
+                    settingsView.settings,
+                    (source) => ports.models(context.user, source),
+                    settingsView.connection ?? NO_CONNECTION,
+                );
                 const error = errorOf(
                     field,
                     value,
@@ -334,7 +342,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 if (
                     field.id === 'mirostat_mode_textgenerationwebui' &&
                     value === 1 &&
-                    MINUS_ONE_BACKENDS.includes(textAt(settingsView.settings, 'textgenerationwebui_settings.type'))
+                    MINUS_ONE_BACKENDS.includes((settingsView.connection ?? NO_CONNECTION).textType)
                 )
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[path, value]];

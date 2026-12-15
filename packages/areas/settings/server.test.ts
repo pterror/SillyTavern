@@ -5,7 +5,8 @@ import { expect, test } from 'vite-plus/test';
 import { settingsArea } from './server.ts';
 import type { Ports } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
-import type { ModelRecord } from './model-limits.ts';
+import { NO_CONNECTION } from './model-limits.ts';
+import type { LimitedConnection, ModelRecord } from './model-limits.ts';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
@@ -41,6 +42,8 @@ function world() {
         >),
     };
     const models: Record<string, ModelRecord[]> = {};
+    // The connection as the settings resolve it, which the ports answer with the view.
+    const connection: LimitedConnection = { ...NO_CONNECTION };
     const writes: { owner: ChatOwner | null; range: LevelRange; path: string; value: unknown }[] = [];
     const batches: number[] = [];
     const switches: { range: LevelRange; key: string; on: boolean }[] = [];
@@ -66,7 +69,7 @@ function world() {
                     if (level !== 'default') sources[path] = level;
                 }
             }
-            return { settings: nest(flat), sources };
+            return { settings: nest(flat), sources, connection: { ...connection } };
         },
         async write(_context, owner, range, entries) {
             batches.push(entries.length);
@@ -134,7 +137,7 @@ function world() {
     });
     const view = (session?: string) => area.views['settings']!(context(session)) as Promise<SettingsView>;
     const act = (type: string, payload: unknown, session?: string) => area.actions[type]!(context(session), payload);
-    return { levels, writes, batches, switches, models, lists, view, act };
+    return { levels, writes, batches, switches, models, lists, connection, view, act };
 }
 
 // A tab's levels: its own, and its chat's and the chat owner's with a chat open.
@@ -233,20 +236,18 @@ test('orders a range from farther to closer', async () => {
     });
 });
 
-test('derives ranges from the chat completion source and model', async () => {
+test("derives ranges from the connection's chat completion source and model", async () => {
     const w = world();
-    w.levels.user['oai_settings.chat_completion_source'] = 'claude';
-    w.levels.user['oai_settings.claude_model'] = 'claude-3-haiku';
+    Object.assign(w.connection, { source: 'claude', model: 'claude-3-haiku' });
     let view = await w.view();
     expect(view.ranges['openai_max_context']?.max).toBe(200_000);
     expect(view.ranges['temp_openai']?.max).toBe(1);
     expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 1.5 })).toMatchObject({
         rejected: expect.stringMatching(/at most 1/),
     });
-    w.levels.user['oai_settings.chat_completion_source'] = 'cohere';
+    w.connection.source = 'cohere';
     expect((await w.view()).ranges['pres_pen_openai']).toMatchObject({ min: 0, max: 1 });
-    w.levels.user['oai_settings.chat_completion_source'] = 'openrouter';
-    w.levels.user['oai_settings.openrouter_model'] = 'x/y';
+    Object.assign(w.connection, { source: 'openrouter', model: 'x/y' });
     w.models['openrouter'] = [{ id: 'x/y', context_length: 32_000 }];
     view = await w.view();
     expect(view.ranges['openai_max_context']?.max).toBe(32_000);
@@ -278,7 +279,7 @@ test('falls back to the app default when no level sets a field', async () => {
 
 test('follows the text backend for top K off and mirostat modes', async () => {
     const w = world();
-    w.levels.user['textgenerationwebui_settings.type'] = 'aphrodite';
+    w.connection.textType = 'aphrodite';
     let view = await w.view();
     expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: -1 });
     expect(view.ranges['mirostat_mode_textgenerationwebui']).toMatchObject({ step: 2 });
@@ -287,7 +288,7 @@ test('follows the text backend for top K off and mirostat modes', async () => {
             rejected: expect.any(String),
         },
     );
-    w.levels.user['textgenerationwebui_settings.type'] = 'llamacpp';
+    w.connection.textType = 'llamacpp';
     view = await w.view();
     expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: 0 });
 });

@@ -1,8 +1,9 @@
 import express from 'express';
 
 import { delay } from '../../util.js';
-import { getOverrideHeaders, setAdditionalHeaders } from '../../additional-headers.js';
-import { settingsContextOf } from '../../settings-reads.js';
+import { getOverrideHeaders } from '../../additional-headers.js';
+import { connectionOfRequest, settingsContextOf } from '../../settings-reads.js';
+import { carriedSettings } from '../settings.js';
 import { connectionFor, koboldApiOf } from '../../connection.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
@@ -384,18 +385,10 @@ export const generateKobold = withGenerationStop(async function (request, respon
 });
 
 
-router.post('/status', async function (request, response) {
-    if (!request.body) return response.sendStatus(400);
-    let api_server = request.body.api_server;
-    if (api_server.indexOf('localhost') != -1) {
-        api_server = api_server.replace('localhost', '127.0.0.1');
-    }
-
-    const args = {
-        headers: { 'Content-Type': 'application/json' },
-    };
-
-    setAdditionalHeaders(request, args, api_server);
+router.post('/status', carriedSettings('the connection was not checked'), async function (request, response) {
+    const connection = await connectionOfRequest(request);
+    if (connection.type !== 'kobold' || connection.url === '') return response.sendStatus(400);
+    const api_server = koboldApiOf(connection).replace('localhost', '127.0.0.1');
 
     const result = await fetchKoboldStatus(api_server);
     rememberRemoteTokenization('kobold', undefined, api_server, koboldCanUseTokenization(result.koboldCppVersion));

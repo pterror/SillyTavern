@@ -44,14 +44,25 @@ function resolveModel(type, model) {
  */
 export function resolveTextGenBackend(directories, context = {}) {
     const connection = connectionFor(directories, context);
-    const type = textTypeOf(connection);
-    if (!type) {
+    const server = textServerOf(connection);
+    if (!server) {
         throw new Error('No text completion backend is configured.');
     }
+    return { ...server, model: resolveModel(server.type, connection.model) };
+}
+
+/**
+ * The text completion server a connection sends to, none when it isn't one.
+ * @param {import('./connection.js').Connection} connection
+ * @returns {{ type: string, serverUrl: string, secretId: string|undefined } | undefined} `secretId`: the stored secret
+ *   the connection chooses
+ */
+export function textServerOf(connection) {
+    const type = textTypeOf(connection);
+    if (!type) return undefined;
     return {
         type,
         serverUrl: Object.hasOwn(FIXED_SERVERS, type) ? FIXED_SERVERS[type] : connection.url,
-        model: resolveModel(type, connection.model),
         secretId: connection.secret ?? undefined,
     };
 }

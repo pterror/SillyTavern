@@ -7,7 +7,8 @@ import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 import { FULL_RANGE } from '@st/settings/protocol';
 import { pagePathsOf, withPageDefaults } from '../public/scripts/setting-schemas.js';
-import { connectionFor } from './connection.js';
+import { connectionFor, koboldApiOf } from './connection.js';
+import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from './backend-status.js';
 
 /**
  * @typedef {object} SettingsContext
@@ -64,6 +65,33 @@ export function resolveSettingsFor(directories, context, names) {
  */
 export function chosenSecretFor(directories, context) {
     return connectionFor(directories, context).secret;
+}
+
+/**
+ * The connection a page's request is about: as the settings resolve for its tab and the character or group it names
+ * (`avatar_url`, `group_id`).
+ * @param {import('express').Request} request
+ * @returns {Promise<import('./connection.js').Connection>}
+ */
+export async function connectionOfRequest(request) {
+    const { directories } = request.user;
+    const text = (/** @type {unknown} */ value) => (typeof value === 'string' && value !== '' ? value : null);
+    const context = await settingsContextOf(directories, { avatar: text(request.body?.avatar_url), groupId: text(request.body?.group_id), request });
+    return reachedConnectionFor(directories, context);
+}
+
+/**
+ * The connection for a context, its KoboldAI server asked which it is when it wasn't reached since this server
+ * started: KoboldCpp is a text completion server, which the connection depends on.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {SettingsContext} context
+ * @returns {Promise<import('./connection.js').Connection>}
+ */
+export async function reachedConnectionFor(directories, context) {
+    const connection = connectionFor(directories, context);
+    if (connection.type !== 'kobold' || connection.url === '' || koboldCppAt(connection.url) !== undefined) return connection;
+    await fetchKoboldStatus(cleanStatusUrl('kobold', koboldApiOf(connection)));
+    return connectionFor(directories, context);
 }
 
 /**

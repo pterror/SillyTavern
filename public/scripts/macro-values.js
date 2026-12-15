@@ -1,39 +1,8 @@
 import { getRequestHeaders } from './request-headers.js';
+import { settingsCarrier, settingsSavedOf } from './settings-carrier.js';
 import { nameMacrosIn } from './name-macros.js';
 
-/**
- * @typedef {{ keys: Record<string, any>, expectedHashes: Record<string, number> }} SettingsChanges
- * @typedef {object} SettingsCarrier the page's settings changes the server hasn't been sent, which a request for values
- *   carries so the values are filled in from the settings as the page has them
- * @property {() => SettingsChanges | undefined} take
- * @property {(macroFill: any, sent: Record<string, any>) => Promise<void>} saved
- * @property {(conflictingKeys?: string[]) => Promise<void>} conflicted
- * @property {(changes: SettingsChanges) => void} returned
- */
-
-/** @type {SettingsCarrier} */
-let settingsCarrier = { take: () => undefined, saved: async () => {}, conflicted: async () => {}, returned: () => {} };
-
-/**
- * @param {SettingsCarrier} carrier
- */
-export function setSettingsCarrier(carrier) {
-    settingsCarrier = carrier;
-}
-
-/**
- * @param {Response} response
- * @returns {any} the answer to the settings changes a request carried, which the server names in a header
- */
-function settingsSavedOf(response) {
-    const header = response.headers.get('X-ST-Settings-Saved');
-    if (!header) return null;
-    try {
-        return JSON.parse(decodeURIComponent(header));
-    } catch {
-        return null;
-    }
-}
+export { setSettingsCarrier } from './settings-carrier.js';
 
 /**
  * @typedef {object} MacroScope
@@ -70,7 +39,8 @@ async function send(batch) {
     await Promise.resolve();
     batches.delete(JSON.stringify(batch.scope));
     const { macros, scope } = batch;
-    const changes = settingsCarrier.take();
+    const carrier = settingsCarrier();
+    const changes = carrier.take();
     /** @type {Response | null} */
     let response = null;
     try {
@@ -82,16 +52,16 @@ async function send(batch) {
         const macroFill = await response.json().catch(() => null);
         if (changes) {
             const saved = settingsSavedOf(response);
-            if (saved) await settingsCarrier.saved(saved, changes.keys);
-            else if (macroFill?.settings_not_saved) await settingsCarrier.conflicted(macroFill.conflictingKeys ?? undefined);
-            else settingsCarrier.returned(changes);
+            if (saved) await carrier.saved(saved, changes.keys);
+            else if (macroFill?.settings_not_saved) await carrier.conflicted(macroFill.conflictingKeys ?? undefined);
+            else carrier.returned(changes);
         }
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         const values = macroFill?.values;
         if (!Array.isArray(values)) throw new Error('The answer carries no values');
         return { values: macros.map((_, i) => (typeof values[i] === 'string' ? values[i] : null)), about: aboutIn(macroFill.about) };
     } catch (error) {
-        if (changes && !response) settingsCarrier.returned(changes);
+        if (changes && !response) carrier.returned(changes);
         console.error('Could not fill in macros:', error);
         throw error;
     }

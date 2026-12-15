@@ -6,11 +6,11 @@ import {
     abortStatusCheck,
     startStatusLoading,
 } from '../script.js';
-import { getRequestHeaders } from './request-headers.js';
+import { postCarryingSettings } from './settings-carrier.js';
+import { chatMacroScope } from './metadata-store.js';
 import { t } from './i18n.js';
 
 import { getSortableDelay, versionCompare } from './utils.js';
-import { main_api } from './generation-params.js';
 import { pageDefaults } from './setting-schemas.js';
 import { strictContainer } from './strict-settings.js';
 
@@ -253,15 +253,8 @@ async function getStatusKobold() {
     }
 
     try {
-        const response = await fetch('/api/backends/kobold/status', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                main_api,
-                api_server: endpoint,
-            }),
-            signal: abortStatusCheck.signal,
-        });
+        // The server checks the connection as the settings have it, with the changes not yet saved.
+        const response = await postCarryingSettings('/api/backends/kobold/status', chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
 
         const data = await response.json();
 

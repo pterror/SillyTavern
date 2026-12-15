@@ -3,9 +3,8 @@ import { requireSessionHeader } from '../request-session.js';
 import { generationEntryOf, handleGenerationDiscard, handleGenerationStop, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
 import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
-import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from '../backend-status.js';
-import { apiOf, connectionFor, koboldApiOf } from '../connection.js';
+import { reachedConnectionFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { apiOf, connectionFor } from '../connection.js';
 import { buildRawActionChatCompletionRequest, chatCompletionParameters, generateChatCompletion } from './backends/chat-completions.js';
 import { buildRawActionTextCompletionRequest, generateTextCompletion, textgenRawRequest } from './backends/text-completions.js';
 import { buildRawActionKoboldRequest, generateKobold, koboldRawParameters } from './backends/kobold.js';
@@ -87,13 +86,7 @@ async function generationTarget(request, response, { needsOwner = true } = {}) {
         return null;
     }
     const context = await settingsContextOf(request.user.directories, { avatar, groupId, request });
-    let connection = connectionFor(request.user.directories, context);
-    // A KoboldAI server not reached since this server started: KoboldCpp generates as a text completion server.
-    if (connection.type === 'kobold' && connection.url !== '' && koboldCppAt(connection.url) === undefined) {
-        await fetchKoboldStatus(cleanStatusUrl('kobold', koboldApiOf(connection)));
-        connection = connectionFor(request.user.directories, context);
-    }
-    const api = apiOf(connection);
+    const api = apiOf(await reachedConnectionFor(request.user.directories, context));
     if (api === undefined || !Object.hasOwn(GENERATORS, api)) {
         response.status(400).send({ error: { message: 'No API is chosen to generate with: choose one in API Connections.' } });
         return null;

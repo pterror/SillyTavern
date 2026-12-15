@@ -16,7 +16,8 @@ import path from 'node:path';
  * @property {() => Promise<void>} reset to the shipped settings, which are upstream's
  * @property {() => import('./settings-model/settings-compat.js').UserModel} model
  * @property {(context: import('./settings-document.js').SettingsView) => Record<string, any>} settingsFor
- * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string> }} view
+ * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string>, connection: import('../packages/areas/settings/model-limits.ts').LimitedConnection }} view
+ *   `connection`: what of the connection, as the settings resolve, their limits follow
  * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
  *   the places a request reads, besides the user's; with no tree, the tab's line is the session's; `world`, the world
  *   of the settings' subject when it isn't the line's

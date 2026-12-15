@@ -1,7 +1,8 @@
 import express from 'express';
 
 import { connectionSecret } from './secrets.js';
-import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { chosenSecretFor, connectionOfRequest, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { carriedSettings } from './settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -129,9 +130,8 @@ function getRepPenaltyWhitelist(model) {
 
 export const router = express.Router();
 
-router.post('/status', async function (req, res) {
-    if (!req.body) return res.sendStatus(400);
-    const api_key_novel = connectionSecret(req.user.directories, chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
+router.post('/status', carriedSettings('the connection was not checked'), async function (req, res) {
+    const api_key_novel = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
 
     if (!api_key_novel) {
         console.warn('NovelAI Access Token is missing.');

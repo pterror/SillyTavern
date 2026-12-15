@@ -1,5 +1,12 @@
 import { expect, test } from 'vite-plus/test';
-import { UNLOCKED_CONTEXT, limitRecord, limitsFor, withinAllowed, withinLimits } from './model-limits.ts';
+import {
+    NO_CONNECTION,
+    UNLOCKED_CONTEXT,
+    limitRecord,
+    limitsFor,
+    withinAllowed,
+    withinLimits,
+} from './model-limits.ts';
 
 test('derives context from the model name without a source list', () => {
     expect(limitsFor('openai', 'gpt-4.1-mini', false).context).toBe(1_000_000);
@@ -49,7 +56,8 @@ test("clamps settings to the model's limits", () => {
             pres_pen_openai: 0.5,
         },
     };
-    expect(withinLimits(settings, none).oai_settings).toMatchObject({
+    const claude = { source: 'claude', model: 'claude-3-haiku', textType: '' };
+    expect(withinLimits(settings, none, claude).oai_settings).toMatchObject({
         temp_openai: 1,
         openai_max_context: 200_000,
         freq_pen_openai: -1,
@@ -64,9 +72,15 @@ test("clamps settings to the model's limits", () => {
             openai_max_context: 2000,
         },
     };
-    expect(withinLimits(cohere, none).oai_settings).toMatchObject({ freq_pen_openai: 0, pres_pen_openai: 0.5 });
+    expect(withinLimits(cohere, none, { ...claude, source: 'cohere' }).oai_settings).toMatchObject({
+        freq_pen_openai: 0,
+        pres_pen_openai: 0.5,
+    });
     const within = { oai_settings: { chat_completion_source: 'openai', openai_model: 'gpt-4o', temp_openai: 1 } };
-    expect(withinLimits(within, none)).toBe(within);
+    expect(withinLimits(within, none, { source: 'openai', model: 'gpt-4o', textType: '' })).toBe(within);
+    expect(withinLimits(settings, none, NO_CONNECTION), 'no chat completion connection, no model to limit by').toBe(
+        settings,
+    );
 });
 
 test('keeps only the model record fields the limits read', () => {
@@ -98,10 +112,13 @@ test('reads a context-limited value as the locked limit until unlocked', () => {
         max_context: 20_000,
         textgenerationwebui_settings: { rep_pen_range: 9000, type: 'ooba', top_k: -1 },
     };
-    const limitedSettings = withinAllowed(settings, () => []);
+    const ooba = { source: '', model: '', textType: 'ooba' };
+    const limitedSettings = withinAllowed(settings, () => [], ooba);
     expect(limitedSettings.max_context).toBe(8192);
     expect(limitedSettings.textgenerationwebui_settings).toMatchObject({ rep_pen_range: 8192, top_k: 0 });
     expect(settings.max_context).toBe(20_000);
     const unlocked = { ...settings, power_user: { max_context_unlocked: true } };
-    expect(withinAllowed(unlocked, () => []).max_context).toBe(20_000);
+    expect(withinAllowed(unlocked, () => [], ooba).max_context).toBe(20_000);
+    const vllm = withinAllowed(settings, () => [], { ...ooba, textType: 'vllm' });
+    expect(vllm.textgenerationwebui_settings.top_k, 'a backend taking -1 for off keeps it').toBe(-1);
 });
