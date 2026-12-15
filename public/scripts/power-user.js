@@ -39,7 +39,8 @@ import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
-import { pageDefaults, pagePathsOf, schemaOf } from './setting-schemas.js';
+import { pageDefaults, pagePathsOf } from './setting-schemas.js';
+import { THEME_TOASTR_POSITION } from './settings.js';
 
 const MESSAGE_SOUND = 'play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'play_sound_unfocused';
@@ -130,7 +131,7 @@ export const MAX_CONTEXT_DEFAULT = 8192;
 export const MAX_RESPONSE_DEFAULT = 2048;
 const MAX_CONTEXT_UNLOCKED = 512 * 1024;
 
-const defaultToastPosition = schemaOf('theme/toastr_position')?.default;
+const defaultToastPosition = THEME_TOASTR_POSITION.schema.default;
 
 const avatar_styles = {
     ROUND: 0,

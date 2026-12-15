@@ -1,5 +1,6 @@
 import { setHoles, uncoveredPieces, unionArea } from './util/underlay-clip.js';
 import { setViewState, viewState } from './view-state.js';
+import { DRAWER_ORDER } from './settings.js';
 
 const STACK_DRAWER_SELECTOR = '#top-settings-holder > .drawer > .drawer-content';
 const DRAWER_SELECTOR = '.drawer-content';
@@ -13,7 +14,7 @@ const HOLE_SOURCE = 'drawer-stack';
 const REPLACED_SELECTOR = 'img, video, canvas, svg, iframe';
 const MAX_ORDER = 1000;
 /** The view setting keeping the drawers' order: their elements' ids, the lowest first. */
-const SAVED_ORDER_KEY = 'drawer_order';
+const SAVED_ORDER_KEY = DRAWER_ORDER.name;
 let savedOrderRestored = false;
 
 /** @typedef {import('./util/underlay-clip.js').Rect} Rect */

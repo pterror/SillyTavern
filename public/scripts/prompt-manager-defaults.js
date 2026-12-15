@@ -1,9 +1,9 @@
-import { schemaOf } from './setting-schemas.js';
+import { CHAT_PROMPTS } from './settings.js';
 
 export const GLOBAL_PROMPT_ORDER_ID = 100001;
 
 /** The chat completion prompts' defaults, the setting's (`chat/prompts`); a copy the page may change. */
-export const chatCompletionDefaultPrompts = { prompts: structuredClone(schemaOf('chat/prompts')?.default) };
+export const chatCompletionDefaultPrompts = { prompts: structuredClone(CHAT_PROMPTS.schema.default) };
 
 export const promptManagerDefaultPromptOrder = [
     {

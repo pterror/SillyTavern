@@ -1,4 +1,5 @@
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from './setting-schemas.js';
+import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings.js';
 
 // The settings of a connection (docs/design/settings.md, Presets): its type, the protocol or service; its mode where the
 // type has two; the URL, model and chosen secret; and each type's options. The page and upstream hold them at their own
@@ -234,17 +235,17 @@ export function connectionOfPage(page) {
     const type = picked?.type;
     const mode = picked?.mode;
     if (picked) {
-        out['connection/type'] = type;
-        if (hasModes(type)) out['connection/mode'] = mode;
+        out[CONNECTION_TYPE.name] = type;
+        if (hasModes(type)) out[CONNECTION_MODE.name] = mode;
         const modelPath = modelPathOf(type, mode);
         const model = modelPath === undefined ? undefined : at(page, modelPath);
-        if (model !== undefined) out['connection/model'] = model === pageDefaultOf(/** @type {string} */ (modelPath)) ? '' : model;
+        if (model !== undefined) out[CONNECTION_MODEL.name] = model === pageDefaultOf(/** @type {string} */ (modelPath)) ? '' : model;
         if (type === 'kobold') {
             const url = mainApi === 'kobold' ? at(page, KOBOLD_URL) : at(page, `${SERVER_URLS}.koboldcpp`);
-            if (typeof url === 'string') out['connection/url'] = mainApi === 'kobold' ? koboldServerOf(url) : url;
+            if (typeof url === 'string') out[CONNECTION_URL.name] = mainApi === 'kobold' ? koboldServerOf(url) : url;
         } else {
             const urlPath = urlPathOf(type, mode);
-            if (urlPath !== undefined) out['connection/url'] = at(page, urlPath) ?? '';
+            if (urlPath !== undefined) out[CONNECTION_URL.name] = at(page, urlPath) ?? '';
         }
     }
     const preferred = mode === 'text' ? TEXT : CHAT;
@@ -267,20 +268,20 @@ export function connectionOfPage(page) {
 export function connectionPage(resolved, koboldCpp) {
     /** @type {Record<string, unknown>} */
     const out = {};
-    const type = /** @type {string | undefined} */ (resolved('connection/type'));
-    const mode = modeOf(type, resolved('connection/mode'));
-    const url = String(resolved('connection/url') ?? '');
+    const type = /** @type {string | undefined} */ (resolved(CONNECTION_TYPE.name));
+    const mode = modeOf(type, resolved(CONNECTION_MODE.name));
+    const url = String(resolved(CONNECTION_URL.name) ?? '');
     const pickers = pickersOf(type, mode, type === 'kobold' && koboldCpp(url));
     if (pickers.main_api !== undefined) out.main_api = pickers.main_api;
     out[`${CHAT}.chat_completion_source`] = pickers.source;
     out[`${TEXT}.type`] = pickers.textType;
 
     const modelPath = modelPathOf(type, mode);
-    const model = resolved('connection/model');
-    for (const path of pagePathsOf('connection/model')) out[path] = pageDefaultOf(path);
+    const model = resolved(CONNECTION_MODEL.name);
+    for (const path of pagePathsOf(CONNECTION_MODEL.name)) out[path] = pageDefaultOf(path);
     if (modelPath !== undefined && model !== undefined && model !== '') out[modelPath] = model;
 
-    for (const path of pagePathsOf('connection/url')) if (!path.startsWith(`${SERVER_URLS}.`)) out[path] = '';
+    for (const path of pagePathsOf(CONNECTION_URL.name)) if (!path.startsWith(`${SERVER_URLS}.`)) out[path] = '';
     if (type === 'kobold') {
         out[KOBOLD_URL] = koboldApiOf(url);
         out[`${SERVER_URLS}.koboldcpp`] = url;

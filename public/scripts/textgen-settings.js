@@ -22,7 +22,8 @@ import { AbortReason } from './util/AbortReason.js';
 import { getSortableDelay, arraysEqual } from './utils.js';
 import { setting_names } from './textgen-setting-names.js';
 import { textgen_types } from './textgen-types.js';
-import { pageDefaults, schemaOf } from './setting-schemas.js';
+import { pageDefaults } from './setting-schemas.js';
+import { TEXT_SAMPLERS, TEXT_SAMPLERS_PRIORITIES, TEXT_SAMPLER_ORDER, TEXT_SAMPLER_PRIORITY } from './settings.js';
 
 const {
     GENERIC,
@@ -41,9 +42,9 @@ const {
     FEATHERLESS,
 } = textgen_types;
 
-const LLAMACPP_DEFAULT_ORDER = structuredClone(schemaOf('text/samplers')?.default);
-const OOBA_DEFAULT_ORDER = structuredClone(schemaOf('text/sampler_priority')?.default);
-const APHRODITE_DEFAULT_ORDER = structuredClone(schemaOf('text/samplers_priorities')?.default);
+const LLAMACPP_DEFAULT_ORDER = structuredClone(TEXT_SAMPLERS.schema.default);
+const OOBA_DEFAULT_ORDER = structuredClone(TEXT_SAMPLER_PRIORITY.schema.default);
+const APHRODITE_DEFAULT_ORDER = structuredClone(TEXT_SAMPLERS_PRIORITIES.schema.default);
 const BIAS_KEY = '#textgenerationwebui_api-settings';
 
 // Maybe let it be configurable in the future?
@@ -69,7 +70,7 @@ export const SERVER_INPUTS = {
     [textgen_types.GENERIC]: '#generic_api_url_text',
 };
 
-const KOBOLDCPP_ORDER = structuredClone(schemaOf('text/sampler_order')?.default);
+const KOBOLDCPP_ORDER = structuredClone(TEXT_SAMPLER_ORDER.schema.default);
 // The settings' defaults are their schema entries'; the preset's selection, the stop strings a preset holds and the
 // backends' addresses (`connection/url` is the one in use's) are given here.
 export const textgenerationwebui_settings = { ...pageDefaults('textgenerationwebui_settings'), preset: 'Default', stopping_strings: [], server_urls: {} };

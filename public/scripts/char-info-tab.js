@@ -1,7 +1,8 @@
 import { setViewState, viewState } from './view-state.js';
 import { refreshCharInfoTabDimming } from './char-info-tab-dimming.js';
+import { CHAR_INFO_TAB } from './settings.js';
 
-const OPEN_TAB = 'char_info/tab';
+const OPEN_TAB = CHAR_INFO_TAB.name;
 const RADIO = '#charInfoTabs > .tab-title > input[name="charInfoTabs_tab"]';
 
 export function initCharInfoTab() {

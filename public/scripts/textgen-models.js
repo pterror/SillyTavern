@@ -10,6 +10,7 @@ import { POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { setViewState, viewState } from './view-state.js';
 import { localizePagination, PAGINATION_TEMPLATE, textValueMatcher } from './utils.js';
+import { FEATHERLESS_MODELS_PAGE_SIZE } from './settings.js';
 
 let mancerModels = [];
 let togetherModels = [];
@@ -786,7 +787,7 @@ export async function loadFeatherlessModels(data) {
     const sortOrderSelect = document.getElementById('featherless_model_sort_order');
     const classSelect = document.getElementById('featherless_class_selection');
     const categoriesSelect = document.getElementById('featherless_category_selection');
-    const storageKey = 'featherless_models/page_size';
+    const storageKey = FEATHERLESS_MODELS_PAGE_SIZE.name;
 
     // Store the original models data for search and filtering
     let originalModels = [];
