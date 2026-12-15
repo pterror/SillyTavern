@@ -68,7 +68,8 @@ function viewOf(page) {
             pinned: viewStore.get(pinned),
             pinChecked: /** @type {HTMLInputElement} */ (document.getElementById('lm_button_panel_pin')).checked,
             size: viewStore.get(size),
-            search: viewStore.get(search),
+            // The server keeps a value equal to the default as none.
+            search: viewStore.get(search) ?? false,
         };
     }, [PINNED, PAGE_SIZE, SEARCH_OPEN]);
 }
@@ -145,13 +146,13 @@ test.describe('a tab session\'s state', () => {
             const third = await context.newPage();
             await opened(third);
             expect(await viewOf(third)).toMatchObject({ pinned: true, pinChecked: true, size: 25, search: true });
-            await setView(third, { search: 'false' });
+            await setView(third, { search: false });
             await third.close();
 
             await server.restart();
             const fourth = await context.newPage();
             await opened(fourth);
-            expect(await viewOf(fourth)).toMatchObject({ pinned: true, pinChecked: true, size: 25, search: 'false' });
+            expect(await viewOf(fourth)).toMatchObject({ pinned: true, pinChecked: true, size: 25, search: false });
         } finally {
             await server.stop();
         }

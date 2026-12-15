@@ -46,7 +46,7 @@ test('requests the new page size and keeps the saved preference', async ({ page 
     expect(await page.evaluate(async () => {
         const { viewState } = await import('/scripts/view-state.js');
         return viewState('character_list/page_size', null);
-    })).toBe('25');
+    })).toBe(25);
 });
 
 test('scrolls a page turned from the end to the other end', async ({ page }) => {
