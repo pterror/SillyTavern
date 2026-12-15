@@ -21,7 +21,6 @@ export function installTestContext() {
         const chatCompletion = await import('/scripts/chat-completion-settings.js');
         const textgen = await import('/scripts/textgen-settings.js');
         const powerUser = await import('/scripts/power-user.js');
-        const presetManager = await import('/scripts/preset-manager.js');
         const tags = await import('/scripts/tags.js');
         const popup = await import('/scripts/popup.js');
         const chatStore = await import('/scripts/chat-store.js');
@@ -57,7 +56,6 @@ export function installTestContext() {
             chatCompletionSettings: chatCompletion.oai_settings,
             textCompletionSettings: textgen.textgenerationwebui_settings,
             powerUserSettings: powerUser.power_user,
-            getPresetManager: presetManager.getPresetManager,
             addOneMessage: script.addOneMessage,
             generate: script.Generate,
             generateQuietPrompt: script.generateQuietPrompt,

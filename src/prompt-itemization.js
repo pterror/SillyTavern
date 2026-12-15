@@ -1,3 +1,6 @@
+import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
+import { presetsGivingFor } from './settings-reads.js';
+
 export const ITEMIZED_PROMPT_FLAG = 'has_itemized_prompt';
 
 /**
@@ -16,18 +19,10 @@ export async function promptSummaryOf(built) {
     };
 }
 
-const PRESET_SETTINGS = {
-    openai: { key: 'oai_settings', name: 'preset_settings_openai' },
-    textgenerationwebui: { key: 'textgenerationwebui_settings', name: 'preset' },
-    kobold: { key: 'kai_settings', name: 'preset_settings' },
-    koboldhorde: { key: 'kai_settings', name: 'preset_settings' },
-    novel: { key: 'nai_settings', name: 'preset_settings_novel' },
-};
-
 /**
  * @typedef {object} PromptItemization
  * @property {string} api
- * @property {string|null} preset
+ * @property {string|null} preset the names of the presets that gave the prompt's settings, closest first
  * @property {Record<string, unknown>} sampler_config The request's parameters as sent, without its prompt.
  * @property {object|null} tokenizer describeTokenizer() of the counter.
  * @property {number} max_context
@@ -63,14 +58,16 @@ export function promptParts(counted) {
 }
 
 /**
- * @param {string} api
- * @param {Record<string, any>|null|undefined} settings
+ * The itemization's `preset`: the presets switched on for the context that give any of the settings a generation
+ * reads (at or under the page's paths given), but for the theme's.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./settings-reads.js').SettingsContext} context
+ * @param {string[]} paths
  * @returns {string|null}
  */
-export function presetNameOf(api, settings) {
-    const key = PRESET_SETTINGS[/** @type {keyof typeof PRESET_SETTINGS} */ (api)]?.name;
-    const name = key ? settings?.[key] : undefined;
-    return typeof name === 'string' && name !== '' ? name : null;
+export function presetNamesOf(directories, context, paths) {
+    const names = presetsGivingFor(directories, context, paths, THEME_FIELDS.map(field => `power_user.${field}`));
+    return names.length > 0 ? names.join(', ') : null;
 }
 
 /**

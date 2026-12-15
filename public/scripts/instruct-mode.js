@@ -4,20 +4,17 @@ import { saveSettingsDebounced } from '../script.js';
 import { power_user } from './power-user.js';
 import { resetScrollHeight } from './utils.js';
 
-/**
- * @type {InstructSettings[]} Instruct mode presets.
- */
-export let instruct_presets = [];
-
 import { instructControls as controls, migrateInstructModeSettings } from './formatting-template-fields.js';
 export { names_behavior_types } from './formatting-template-fields.js';
 
-/** Project applied server settings without firing selection or save handlers. */
-export async function applyInstructTemplate(name, current) {
-    const settings = structuredClone(current ?? instruct_presets.find(preset => preset.name === name));
-    if (!settings) return;
+/**
+ * Shows the instruct template's values as the server resolves them for the window's range, firing no save handlers.
+ * @param {Record<string, any>} values
+ */
+export async function instructFromServer(values) {
+    const settings = structuredClone(values);
     migrateInstructModeSettings(settings);
-    Object.assign(power_user.instruct, settings, { preset: name });
+    Object.assign(power_user.instruct, settings);
     for (const control of controls) {
         const element = $(`#${control.id}`);
         if (control.isCheckbox) element.prop('checked', power_user.instruct[control.property]);
@@ -47,14 +44,9 @@ function updateSystemSequenceControls(state) {
     $('#instruct_system_sequence, #instruct_system_suffix').prop('readOnly', !!state);
 }
 /**
- * Loads instruct mode settings from the given data object.
- * @param {object} data Settings data object.
+ * Shows the instruct mode settings the page loaded.
  */
-export async function loadInstructMode(data) {
-    if (data.instruct !== undefined) {
-        instruct_presets = data.instruct;
-    }
-
+export async function loadInstructMode() {
     migrateInstructModeSettings(power_user.instruct);
 
     $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);

@@ -1,13 +1,15 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { DEFAULT_RANGE, VIEW } from '../protocol.ts';
+import { DEFAULT_RANGE, VIEW, isPresetLevel } from '../protocol.ts';
 import type { Level, PresentLevel, SettingsView } from '../protocol.ts';
-import { useTab } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 
-// `chat`: on a page acting on a chat, what names the chat tab its chat's levels are, and picks another.
+// `chat`: on a page acting on a chat, what names the chat tab its chat's levels are, and picks another. Each preset's
+// position has a switch, which switches it on or off at the range's top level.
 export function LevelSlider(props: { chat?: JSX.Element }) {
     const { client } = useTab();
+    const { t } = useUi();
     const view = client.view<SettingsView>(VIEW);
     const levels = (): PresentLevel[] => view()?.levels ?? [];
     const index = (level: Level) => levels().findIndex((present) => present.level === level);
@@ -22,6 +24,11 @@ export function LevelSlider(props: { chat?: JSX.Element }) {
         void client.send('settings.range', next).then((result) => {
             if (!result.ok) input.value = String(which === 'from' ? from() : to());
         });
+    };
+    const switchPreset = (present: PresentLevel, input: HTMLInputElement) => {
+        const on = input.checked;
+        input.checked = present.on === true;
+        void client.send('settings.switch', { level: present.level, on });
     };
     return (
         <div class="settings_level_range">
@@ -56,6 +63,17 @@ export function LevelSlider(props: { chat?: JSX.Element }) {
                             ]}
                             data-level={present.level}
                         >
+                            <Show when={isPresetLevel(present.level)}>
+                                <input
+                                    type="checkbox"
+                                    class="settings_level_switch"
+                                    checked={present.on === true}
+                                    disabled={view()?.range.to === 'default'}
+                                    title={t('Read at the top of the range')}
+                                    aria-label={`${t('Read at the top of the range')}: ${present.name ?? present.level}`}
+                                    onChange={(event) => switchPreset(present, event.currentTarget)}
+                                />
+                            </Show>
                             <LevelName level={present.level} name={present.name} />
                             <Show when={present.level !== 'default' && (view()?.counts[present.level] ?? 0) > 0}>
                                 <small class="settings_level_count">{view()?.counts[present.level]}</small>

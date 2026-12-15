@@ -2,7 +2,6 @@ import {
     abortStatusCheck,
     resultCheckStatus,
     saveSettingsDebounced,
-    saveSettings,
     setOnlineStatus,
     startStatusLoading,
 } from '../script.js';
@@ -16,14 +15,12 @@ import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
 
 const default_preamble = '[ Style: chat, complex, sensory, visceral ]';
 const default_order = [1, 5, 0, 2, 3, 4];
+// The preset applied when the model is chosen, by model.
 const default_presets = {
     'clio-v1': 'Talker-Chat-Clio',
     'kayra-v1': 'Carefree-Kayra',
     'llama-3-erato-v1': 'Erato-Dragonfruit',
 };
-
-export let novelai_settings;
-export let novelai_setting_names;
 
 export const nai_settings = {
     temperature: 1.5,
@@ -43,7 +40,6 @@ export const nai_settings = {
     math1_quad_entropy_scale: 0,
     min_length: 1,
     model_novel: 'clio-v1',
-    preset_settings_novel: 'Talker-Chat-Clio',
     streaming_novel: false,
     preamble: default_preamble,
     prefix: '',
@@ -58,19 +54,6 @@ const nai_tiers = {
     1: 'Tablet',
     2: 'Scroll',
     3: 'Opus',
-};
-
-const samplers = {
-    temperature: 0,
-    top_k: 1,
-    top_p: 2,
-    tfs: 3,
-    top_a: 4,
-    typical_p: 5,
-    // removed samplers were here
-    mirostat: 8,
-    math1: 9,
-    min_p: 10,
 };
 
 let novel_data = null;
@@ -91,38 +74,6 @@ export function getKayraMaxContextTokens() {
     }
 
     return null;
-}
-
-export function convertNovelPreset(data) {
-    if (!data || typeof data !== 'object' || data.presetVersion !== 3 || !data.parameters || typeof data.parameters !== 'object') {
-        return data;
-    }
-
-    return {
-        max_context: 8000,
-        temperature: data.parameters.temperature,
-        max_length: data.parameters.max_length,
-        min_length: data.parameters.min_length,
-        top_k: data.parameters.top_k,
-        top_p: data.parameters.top_p,
-        top_a: data.parameters.top_a,
-        typical_p: data.parameters.typical_p,
-        tail_free_sampling: data.parameters.tail_free_sampling,
-        repetition_penalty: data.parameters.repetition_penalty,
-        repetition_penalty_range: data.parameters.repetition_penalty_range,
-        repetition_penalty_slope: data.parameters.repetition_penalty_slope,
-        repetition_penalty_frequency: data.parameters.repetition_penalty_frequency,
-        repetition_penalty_presence: data.parameters.repetition_penalty_presence,
-        phrase_rep_pen: data.parameters.phrase_rep_pen,
-        mirostat_lr: data.parameters.mirostat_lr,
-        mirostat_tau: data.parameters.mirostat_tau,
-        math1_temp: data.parameters.math1_temp,
-        math1_quad: data.parameters.math1_quad,
-        math1_quad_entropy_scale: data.parameters.math1_quad_entropy_scale,
-        min_p: data.parameters.min_p,
-        order: Array.isArray(data.parameters.order) ? data.parameters.order.filter(s => s.enabled && Object.keys(samplers).includes(s.id)).map(s => samplers[s.id]) : default_order,
-        extensions: {},
-    };
 }
 
 function getNovelTier() {
@@ -173,26 +124,7 @@ export function loadNovelPreset(preset) {
     loadNovelSettingsUi(nai_settings);
 }
 
-export async function applyNovelPreset(name) {
-    const preset = novelai_settings[novelai_setting_names[name]];
-    if (!preset) throw new Error(`Unknown NovelAI preset: ${name}`);
-    nai_settings.preset_settings_novel = name;
-    loadNovelPreset(preset);
-    await saveSettings('nai_settings');
-    if (newUiStarted()) await newUi().settings.reread();
-}
-
-export function loadNovelSettings(data, settings) {
-    novelai_setting_names = data.novelai_setting_names;
-    novelai_settings = data.novelai_settings;
-    novelai_settings.forEach(function (item, i, arr) {
-        novelai_settings[i] = JSON.parse(item);
-    });
-
-    const presetNames = {};
-    novelai_setting_names.forEach((name, index) => { presetNames[name] = index; });
-    novelai_setting_names = presetNames;
-
+export function loadNovelSettings(settings) {
     //load the rest of the Novel settings without any checks
     nai_settings.model_novel = settings.model_novel;
     $('#model_novel_select').val(nai_settings.model_novel);
@@ -202,7 +134,6 @@ export function loadNovelSettings(data, settings) {
         nai_settings.preamble = settings.nai_preamble;
         delete settings.nai_preamble;
     }
-    nai_settings.preset_settings_novel = settings.preset_settings_novel;
     nai_settings.temperature = settings.temperature;
     nai_settings.repetition_penalty = settings.repetition_penalty;
     nai_settings.repetition_penalty_range = settings.repetition_penalty_range;
@@ -510,8 +441,13 @@ export function initNovelAISettings() {
         saveSettingsDebounced('nai_settings');
 
         const default_preset = default_presets[nai_settings.model_novel];
-        if (newUiStarted()) await newUi().presets.select('novel', default_preset);
-        else await applyNovelPreset(default_preset);
+        if (default_preset && newUiStarted()) {
+            try {
+                await newUi().presets.apply(default_preset);
+            } catch (error) {
+                toastr.warning(error instanceof Error ? error.message : String(error), default_preset);
+            }
+        }
     });
 
     $('#nai_prefix').on('change', function () {

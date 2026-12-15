@@ -13,8 +13,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFile = (value: unknown): value is PresetFile =>
     isRecord(value) && typeof value['name'] === 'string' && isRecord(value['settings']);
 
-// Every preset: each switched on or off at the top of the slider's range, renamed, exported or deleted; a new one empty
-// or copying what a level of the slider states, or imported from a file the list exported.
+// Every preset: each renamed, exported or deleted; a new one empty or copying what a level of the slider states, or
+// imported from a file the list exported. A preset is switched on or off on its row of the slider.
 export function PresetList() {
     const { client, t } = useUi();
     const view = client.view<PresetsView>(VIEW);
@@ -112,19 +112,7 @@ export function PresetList() {
                 <For each={view()?.all ?? []}>
                     {(preset) => (
                         <li class="flex-container alignItemsCenter gap3px">
-                            <label class="checkbox_label flex1" title={t('Read at the top of the range')}>
-                                <input
-                                    type="checkbox"
-                                    checked={preset.on}
-                                    disabled={busy()}
-                                    onChange={(event) => {
-                                        const on = event.currentTarget.checked;
-                                        event.currentTarget.checked = preset.on;
-                                        void run(() => send('presets.all.switch', { name: preset.name, on }));
-                                    }}
-                                />
-                                <span>{preset.name}</span>
-                            </label>
+                            <span class="flex1">{preset.name}</span>
                             {button('Rename preset', 'fa-pencil', () => rename(preset))}
                             {button('Export preset', 'fa-file-export', () => exportFile(preset))}
                             {button('Delete the preset', 'fa-trash-can', () => remove(preset))}

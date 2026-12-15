@@ -44,12 +44,10 @@ const INJECTION_POSITION = {
 };
 
 /**
- * Register migrations for the prompt manager when settings are loaded or an Open AI preset is loaded.
+ * Register migrations for the prompt manager when settings are loaded.
  */
 const registerPromptManagerMigration = () => {
-    const migrate = (settings, savePreset = null, presetName = null) => {
-        if ('Default' === presetName) return;
-
+    const migrate = (settings) => {
         if (settings.main_prompt || settings.nsfw_prompt || settings.jailbreak_prompt) {
             console.log('Running prompt manager configuration migration');
             if (settings.prompts === undefined || settings.prompts.length === 0) settings.prompts = structuredClone(chatCompletionDefaultPrompts.prompts);
@@ -69,13 +67,10 @@ const registerPromptManagerMigration = () => {
                 findPrompt('jailbreak').content = settings.jailbreak_prompt;
                 delete settings.jailbreak_prompt;
             }
-
-            if (savePreset && presetName) savePreset(presetName, settings, false);
         }
     };
 
     eventSource.on(event_types.SETTINGS_LOADED_BEFORE, settings => migrate(settings));
-    eventSource.on(event_types.OAI_PRESET_CHANGED_BEFORE, event => migrate(event.preset, event.savePreset, event.presetName));
 };
 
 /**
@@ -732,23 +727,6 @@ class PromptManager {
 
 
         this.closePromptSurface();
-
-        // Re-render prompt manager on openai preset change
-        eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => {
-            this.sanitizeServiceSettings();
-            const mainPrompt = this.getPromptById('main');
-            this.updateQuickEdit('main', mainPrompt);
-
-            const nsfwPrompt = this.getPromptById('nsfw');
-            this.updateQuickEdit('nsfw', nsfwPrompt);
-
-            const jailbreakPrompt = this.getPromptById('jailbreak');
-            this.updateQuickEdit('jailbreak', jailbreakPrompt);
-
-            this.closePromptSurface();
-            this.clearEditor();
-            this.renderDebounced();
-        });
     }
 
     /**

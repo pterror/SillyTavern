@@ -2,7 +2,6 @@ import {
     abortStatusCheck,
     online_status,
     resultCheckStatus,
-    saveSettings,
     saveSettingsDebounced,
     setGenerationParamsFromPreset,
     setOnlineStatus,
@@ -196,9 +195,6 @@ export const textgenerationwebui_settings = {
     adaptive_decay: 0.9,
 };
 
-export let textgenerationwebui_presets = [];
-export let textgenerationwebui_preset_names = [];
-
 export { textgen_types };
 
 /**
@@ -256,22 +252,6 @@ export function getTextGenServer(type = null) {
     }
 }
 
-export async function applyTextGenPreset(name) {
-    const preset = textgenerationwebui_presets[textgenerationwebui_preset_names.indexOf(name)];
-
-    if (!preset) throw new Error(`Unknown text completion preset: ${name}`);
-
-    textgenerationwebui_settings.preset = name;
-    for (const name of setting_names) {
-        if (isServerOwned(name)) continue;
-        const value = preset[name];
-        setSettingByName(name, value, true);
-    }
-    displayLogitBias(preset.logit_bias, BIAS_KEY, 'textgenerationwebui_settings');
-    await saveSettings('textgenerationwebui_settings');
-    if (newUiStarted()) await newUi().settings.reread();
-}
-
 function formatTextGenURL(value) {
     try {
         const noFormatTypes = [MANCER, TOGETHERAI, INFERMATICAI, DREAMGEN, OPENROUTER];
@@ -287,15 +267,9 @@ function formatTextGenURL(value) {
     return null;
 }
 
-function convertPresets(presets) {
-    return Array.isArray(presets) ? presets.map((p) => JSON.parse(p)) : [];
-}
-
 const isServerOwned = (/** @type {string} */ key) => SERVER_OWNED.has(`textgenerationwebui_settings.${key}`);
 
-export async function loadTextGenSettings(data, loadedSettings) {
-    textgenerationwebui_presets = convertPresets(data.textgenerationwebui_presets);
-    textgenerationwebui_preset_names = data.textgenerationwebui_preset_names ?? [];
+export async function loadTextGenSettings(loadedSettings) {
     for (const [key, value] of Object.entries(loadedSettings.textgenerationwebui_settings ?? {})) {
         if (isServerOwned(key) && newUiStarted()) continue;
         textgenerationwebui_settings[key] = value;

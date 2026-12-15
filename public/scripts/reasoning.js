@@ -29,11 +29,6 @@ export { ReasoningType };
  */
 
 /**
- * @type {ReasoningTemplate[]} List of reasoning templates
- */
-export const reasoning_templates = [];
-
-/**
  * @param {string} [api]
  * @returns {boolean}
  */
@@ -692,11 +687,11 @@ function loadReasoningSettings() {
     $('#chat').attr('data-show-hidden-reasoning', power_user.reasoning.show_hidden ? 'true' : null);
 }
 
-/** Project the server's applied template without firing selection or save handlers. */
-export function applyReasoningTemplate(name, current) {
-    const template = current ?? reasoning_templates.find(template => template.name === name);
-    if (!template) return;
-    power_user.reasoning.name = name;
+/**
+ * Shows the reasoning template's values as the server resolves them for the window's range, firing no save handlers.
+ * @param {Record<string, any>} template
+ */
+export function reasoningFromServer(template) {
     for (const key of ['prefix', 'suffix', 'separator']) {
         power_user.reasoning[key] = template[key] ?? '';
         UI[`$${key}`].val(power_user.reasoning[key]);
@@ -952,18 +947,6 @@ function setReasoningEventHandlers() {
 const reasoningEditors = new WeakMap();
 
 /**
- * Returns the reasoning template object from its name
- * @param {string} name of the template
- * @returns {ReasoningTemplate} the reasoning template object
- * @throws {Error}
- */
-export function getReasoningTemplateByName(name) {
-    const template = reasoning_templates.find(p => p.name === name);
-    if (!template) throw new Error(`Unknown reasoning template name: "${name}"`);
-    return template;
-}
-
-/**
  * Parses reasoning from a string using the power user reasoning settings or optional template.
  * @typedef {Object} ParsedReasoning
  * @property {string} reasoning Reasoning block
@@ -1017,18 +1000,6 @@ export function formatReasoning(reasoning, content, template = null) {
 function registerReasoningAppEvents() {
     for (const event of [event_types.GENERATION_STOPPED, event_types.GENERATION_ENDED, event_types.CHAT_CHANGED]) {
         eventSource.on(event, () => PromptReasoning.clearLatest());
-    }
-}
-
-/**
- * Loads reasoning templates from the settings data.
- * @param {object} data Settings data
- * @param {ReasoningTemplate[]} data.reasoning Reasoning templates
- * @returns {Promise<void>}
- */
-export async function loadReasoningTemplates(data) {
-    if (data.reasoning !== undefined) {
-        reasoning_templates.splice(0, reasoning_templates.length, ...data.reasoning);
     }
 }
 

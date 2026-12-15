@@ -5817,10 +5817,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     color: var(--SmartThemeBodyColor);
 }
 
-#openai_api-presets select {
-    width: 100%;
-}
-
 .template_element {
     display: none !important;
 }
@@ -5933,10 +5929,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 
 .openai_restorable .right_menu_button img {
     height: 20px;
-}
-
-#openai_api-presets {
-    flex-direction: column;
 }
 
 #ReverseProxyWarningMessage {
@@ -6804,13 +6796,6 @@ div.cm-tooltip.paste-picker {
     color: inherit;
     overflow: visible;
 }
-.st-preset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.st-preset-controls > .st-select { flex: 1; min-width: 8em; }
-.st-preset-controls .st-select-trigger { width: 100%; }
-.st-presets button { margin: 0; }
-.st-preset-order ol { padding-inline-start: 1.5em; }
-.st-preset-order li { display: flex; align-items: center; gap: 5px; }
-.st-preset-order li > span { flex: 1; overflow-wrap: anywhere; }
 .st-character-pagination { display: flex; align-items: center; gap: 5px; }
 .st-character-pagination .st-select-trigger { width: 5em; flex: none; margin: 0; }
 .st-character-pagination .paginationjs-nav { white-space: nowrap; }

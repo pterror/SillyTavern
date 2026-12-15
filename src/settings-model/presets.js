@@ -18,12 +18,6 @@ export const SECTIONS = Object.freeze([
     'template.instruct', 'template.context', 'template.sysprompt', 'template.reasoning', 'theme',
 ]);
 
-/**
- * The presets holding connection settings (`connection/`) and no section's: the connection profiles. Its picker is a
- * section's, but no files are of it, and a chat completion preset holding a connection isn't one.
- */
-export const CONNECTION = 'connection';
-
 /** Told apart by these when files of several sections have a name; upstream's names of its preset kinds. */
 export const SECTION_LABELS = Object.freeze({
     'preset.openai': 'Chat Completion', 'preset.textgenerationwebui': 'Text Completion', 'preset.novel': 'NovelAI',
@@ -141,14 +135,12 @@ export function inSection(section, field) {
 }
 
 /**
- * Whether a preset holds settings of a section, or is a connection profile (`CONNECTION`); the settings of their own
- * alone don't make a preset one of a section's.
+ * Whether a preset holds settings of a section; the settings of their own alone don't make a preset one of a section's.
  * @param {string} section
  * @param {Record<string, unknown>} overrides the settings the preset gives a value of alone (`singlesOf`)
  * @returns {boolean}
  */
 export function holdsSection(section, overrides) {
-    if (section === CONNECTION) return Object.keys(overrides).some(field => field.startsWith(`${CONNECTION}/`)) && !SECTIONS.some(s => holdsSection(s, overrides));
     return Object.keys(overrides).some(field => field.startsWith(`${section}/`));
 }
 
@@ -225,7 +217,7 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
 }
 
 /**
- * The change to a place picking a section's preset: it switched on, first, so that it is read before the presets the
+ * The change to a place picking the theme's preset (the one section the page still picks a preset of): it switched on, first, so that it is read before the presets the
  * place switched on before, and every other preset holding the section switched off; `key` undefined switches them
  * all off.
  * @param {string} section

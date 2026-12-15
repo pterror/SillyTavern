@@ -66,8 +66,7 @@ import type {
     BulkTagPorts,
     BulkTagView,
 } from '@st/character-browser/page';
-import { PresetList, Presets, presetsCompat } from '@st/presets/page';
-import type { OldPage as PresetsOldPage, Family as PresetFamily } from '@st/presets/page';
+import { PresetList, presetsCompat } from '@st/presets/page';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
@@ -169,7 +168,6 @@ export type StartOptions = {
         old: CharacterBrowserOldPage;
         controls: ControlPorts;
     };
-    presets: { hosts: { family: string; id: string; element: HTMLElement }[]; old: PresetsOldPage };
     headers: () => Record<string, string>;
     // The window's home session, Home's.
     home: () => string;
@@ -270,7 +268,7 @@ export function start(options: StartOptions) {
         return shown.ok ? null : shown.error;
     };
 
-    const presets = presetsCompat(client, options.presets.old);
+    const presets = presetsCompat(client);
     const characterBrowser = createBrowser();
     const characterControls = createControls();
     const controls = options.characterBrowser.controls;
@@ -410,9 +408,6 @@ export function start(options: StartOptions) {
             />
         ));
     }
-    for (const host of options.presets.hosts)
-        mount(host.element, () => <Presets family={host.family as PresetFamily} id={host.id} old={presets} />);
-
     const backgroundsOptions = { quietPrompt: options.quietPrompt };
     const { backgroundLayer, backgroundAnimation } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {

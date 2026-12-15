@@ -12,9 +12,6 @@ import { t } from './i18n.js';
 import { getSortableDelay, versionCompare } from './utils.js';
 import { main_api } from './generation-params.js';
 
-export let koboldai_settings;
-export let koboldai_setting_names;
-
 export const kai_settings = {
     temp: 1,
     rep_pen: 1,
@@ -35,7 +32,6 @@ export const kai_settings = {
     grammar: '',
     seed: -1,
     api_server: '',
-    preset_settings: 'gui',
     extensions: {},
 };
 
@@ -77,44 +73,18 @@ function formatKoboldUrl(value) {
     return null;
 }
 
-function showKoboldPresetMode(gui) {
-    $('#kobold_api-settings').find('input').prop('disabled', gui);
-    $('#kobold_api-settings').css('opacity', gui ? 0.5 : 1);
-    $('#kobold_order').css('opacity', gui ? 0.5 : 1).sortable(gui ? 'disable' : 'enable');
-}
-
-export function applyKoboldPreset(name) {
-    const previous = kai_settings.preset_settings;
-    if (name !== 'gui') {
-        const preset = koboldai_settings[koboldai_setting_names[name]];
-        if (!preset) throw new Error(`Unknown Kobold preset: ${name}`);
-        loadKoboldSettingsFromPreset(preset);
-    }
-    kai_settings.preset_settings = name;
-    showKoboldPresetMode(name === 'gui');
-    if (name !== previous) saveSettingsDebounced('kai_settings');
-}
-
-export function loadKoboldSettings(data, preset, settings) {
-    koboldai_setting_names = data.koboldai_setting_names;
-    koboldai_settings = data.koboldai_settings;
-    koboldai_settings.forEach(function (item, i, arr) {
-        koboldai_settings[i] = JSON.parse(item);
-    });
-
-    const names = {};
-    koboldai_setting_names.forEach((name, index) => { names[name] = index; });
-    koboldai_setting_names = names;
-
-    kai_settings.preset_settings = preset.preset_settings ?? settings.preset_settings;
+export function loadKoboldSettings(preset, settings) {
     kai_settings.api_server = preset.api_server ?? settings.api_server;
-
-    if (!Object.hasOwn(koboldai_setting_names, kai_settings.preset_settings)) kai_settings.preset_settings = 'gui';
-    showKoboldPresetMode(kai_settings.preset_settings === 'gui');
-
     loadKoboldSettingsFromPreset(preset);
-
     $('#api_url_text').val(kai_settings.api_server);
+}
+
+/**
+ * Shows KoboldAI's settings as the server resolves them for the window's range.
+ * @param {Record<string, any>} values `kai_settings`
+ */
+export function koboldFromServer(values) {
+    loadKoboldSettingsFromPreset(values);
 }
 
 function loadKoboldSettingsFromPreset(preset) {

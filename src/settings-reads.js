@@ -5,6 +5,7 @@ import { requestStore, userStore } from './user-stores.js';
 import { placesFor } from './settings-places.js';
 import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
+import { FULL_RANGE } from '@st/settings/protocol';
 
 /**
  * @typedef {object} SettingsContext
@@ -45,6 +46,20 @@ export function resolveSettingsFor(directories, context, names) {
         const r = resolveField(places, name, catalog);
         return [name, { value: r.value, level: r.level, from: r.from, ...(r.place === undefined ? {} : { place: r.place }) }];
     }));
+}
+
+/**
+ * The names of the presets read for the context, closest first, that give a value at or under any of the page's paths,
+ * but for those at or under `except`; none before the settings are a model.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {SettingsContext} context
+ * @param {string[]} paths
+ * @param {string[]} [except]
+ * @returns {string[]}
+ */
+export function presetsGivingFor(directories, context, paths, except = []) {
+    const document = settingsDocumentOf(directories);
+    return document ? document.presetsGiving(context, FULL_RANGE, paths, except) : [];
 }
 
 /**

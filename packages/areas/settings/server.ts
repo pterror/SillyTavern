@@ -13,7 +13,7 @@ import {
     errorOf,
     positionOf,
 } from './protocol.ts';
-import type { Level, LevelRange, PresentLevel, Range, SamplerSelect, SettingsView } from './protocol.ts';
+import type { HeldSettings, Level, LevelRange, PresentLevel, Range, SamplerSelect, SettingsView } from './protocol.ts';
 import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineArea } from '@st/server-ui';
@@ -40,6 +40,16 @@ export type Ports = {
         range: LevelRange,
         entries: [path: string, value: unknown][],
     ): Promise<string | null>;
+    // Switches the preset with the key on or off at the range's top level; answers why not, or null.
+    switchPreset(
+        context: ViewContext,
+        owner: ChatOwner | null,
+        range: LevelRange,
+        key: string,
+        on: boolean,
+    ): Promise<string | null>;
+    // What of `settings` (as `view` answers them) the page holds outside the fields.
+    held(settings: Record<string, unknown>): HeldSettings;
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
@@ -211,6 +221,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 textgen: textAt(settingsView.settings, 'textgenerationwebui_settings.type'),
             },
             samplerSelects: samplerSelectsOf(settingsView.settings),
+            held: ports.held(settingsView.settings),
         };
     };
 
@@ -319,6 +330,18 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 return taken
                     ? written(await ports.write(context, null, USER_RANGE, [[SAMPLER_SELECT, selects]]))
                     : changed;
+            },
+            'settings.switch': async (context, { level, on }) => {
+                const range = await tabRange(context);
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+                const refused = await ports.switchPreset(
+                    context,
+                    await ownerOf(context),
+                    range,
+                    level.slice('preset:'.length),
+                    on,
+                );
+                return refused === null ? { changed: [VIEW, ...followRange] } : { rejected: refused };
             },
             'settings.range': async (context, range) => {
                 const present = await ports.levels(context, await ownerOf(context));

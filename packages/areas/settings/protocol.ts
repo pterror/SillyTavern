@@ -1738,8 +1738,20 @@ export function rangeWithin(range: LevelRange, present: readonly Level[]): Level
     return at(from) <= at(to) ? { from, to } : { from: to, to };
 }
 
-// A level a tab has; `name`: the device's, for the device level when it has a record.
-export type PresentLevel = { level: Level; name: string | null };
+// A level a tab has; `name`: the device's, for the device level when it has a record, and a preset's; `on`, of a
+// preset: whether the tab reads it.
+export type PresentLevel = { level: Level; name: string | null; on?: boolean };
+
+// The settings the page holds that no field shows, as the range resolves them: the connection settings by their paths
+// in the page's settings; each template's values by its kind (`power_user.<kind>`, the context template's with its
+// settings on `power_user`); NovelAI's and KoboldAI's settings (`nai_settings`, `kai_settings`); and the key hashes
+// of all these, which the page's saves are checked against.
+export type HeldSettings = {
+    connection: Record<string, unknown>;
+    templates: Record<'instruct' | 'context' | 'sysprompt' | 'reasoning', Record<string, unknown>>;
+    apis: Record<'nai_settings' | 'kai_settings', Record<string, unknown>>;
+    hashes: Record<string, number>;
+};
 
 export type SettingsView = {
     // The levels the tab has, broadest first.
@@ -1752,6 +1764,7 @@ export type SettingsView = {
     ranges: Record<string, Range>;
     api: { main: string; source: string; textgen: string };
     samplerSelects: Record<string, SamplerSelect>;
+    held: HeldSettings;
 };
 
 export function samplerSelectOf(
@@ -1766,6 +1779,12 @@ export const actions = {
     'settings.unset': v.object({ path: v.string() }),
     'settings.reset': v.object({ path: v.string() }),
     'settings.range': v.object({ from: v.custom<Level>(isLevel), to: v.custom<Level>(isLevel) }),
+    // Switches a preset on or off at the range's top level; switched on, it is read before the presets that level
+    // switched on before.
+    'settings.switch': v.object({
+        level: v.custom<PresetLevel>((level) => typeof level === 'string' && isPresetLevel(level)),
+        on: v.boolean(),
+    }),
     'settings.fitContext': v.object({ size: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
     'settings.neutralize': v.object({}),
     'settings.samplers': v.object({

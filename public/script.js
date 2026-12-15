@@ -14,8 +14,7 @@ export { entitiesFilter };
 import {
     kai_settings,
     loadKoboldSettings,
-    koboldai_settings,
-    koboldai_setting_names,
+    koboldFromServer,
     initKoboldSettings,
 } from './scripts/kai-settings.js';
 
@@ -86,6 +85,7 @@ import {
     markdownHotkeys,
     editorToolbar,
     invalidateCharactersFuseIndex,
+    contextFromServer,
 } from './scripts/power-user.js';
 
 import {
@@ -105,8 +105,7 @@ import {
     getKayraMaxContextTokens,
     loadNovelSettings,
     nai_settings,
-    novelai_settings,
-    novelai_setting_names,
+    loadNovelPreset,
     initNovelAISettings,
 } from './scripts/nai-settings.js';
 
@@ -176,8 +175,7 @@ import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
 import { openRightMenu, closeRightMenu } from './scripts/right-menu-state.js';
 import { initCfg } from './scripts/cfg-scale.js';
-import {
-} from './scripts/instruct-mode.js';
+import { instructFromServer } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, initTokenizers } from './scripts/tokenizers.js';
 import {
@@ -208,7 +206,7 @@ import { beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdi
 import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/char-info-tab-dimming.js';
 import { initCharInfoTab, showCharInfoTab } from './scripts/char-info-tab.js';
 import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
-import { initPresetManager, presetUi } from './scripts/preset-manager.js';
+import { initPresetManager } from './scripts/preset-manager.js';
 import { initMacroTooltips } from './scripts/macro-tooltip.js';
 import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
 import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
@@ -225,12 +223,13 @@ import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-tex
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
 import { initDrawerStack, isDrawerCovered, frontmostOf, raiseDrawer, drawerStackChanged, addLayer, restoreLayerOrder } from './scripts/drawer-stack.js';
-import { initSystemPrompts } from './scripts/sysprompt.js';
+import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
-import { initReasoning, PromptReasoning, ReasoningHandler, updateReasoningUI } from './scripts/reasoning.js';
+import { initReasoning, PromptReasoning, ReasoningHandler, reasoningFromServer, updateReasoningUI } from './scripts/reasoning.js';
+import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from './scripts/preset-file-keys.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { refreshViewState, setViewState, takeViewState, viewState, viewStorage } from './scripts/view-state.js';
@@ -343,10 +342,6 @@ import { chatLinkOverlay, takeChatLinks } from './scripts/chat-links.js';
 export {
     user_avatar,
     nai_settings,
-    koboldai_settings,
-    koboldai_setting_names,
-    novelai_settings,
-    novelai_setting_names,
     system_message_types,
     sendSystemMessage,
     getSystemMessageByType,
@@ -1397,7 +1392,6 @@ async function firstLoadInit() {
 
     setStage('Loading user data');
     startNewUi({
-        presets: presetUi(),
         characterBrowser: characterBrowserUi(),
         characterTags: characterTagsUi(),
         characterFields: characterFieldsUi(),
@@ -1415,6 +1409,9 @@ async function firstLoadInit() {
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
+    });
+    newUi().settings.followHeld(held => {
+        heldFromServer(held).catch(error => console.error('[settings] the range\'s settings were not shown:', error));
     });
     newUi().commands.keepBindingsIn({
         load: () => (power_user.keybindings && typeof power_user.keybindings === 'object' ? power_user.keybindings : {}),
@@ -4771,7 +4768,6 @@ function changeMainAPI(api = null) {
             apiStreaming: $('#NULL_SELECTOR'),
             apiSettings: $('#kobold_api-settings'),
             apiConnector: $('#kobold_horde'),
-            apiPresets: $('#kobold_api-presets'),
             apiRanges: $('#range_block'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4780,7 +4776,6 @@ function changeMainAPI(api = null) {
             apiStreaming: $('#streaming_kobold_block'),
             apiSettings: $('#kobold_api-settings'),
             apiConnector: $('#kobold_api'),
-            apiPresets: $('#kobold_api-presets'),
             apiRanges: $('#range_block'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4789,7 +4784,6 @@ function changeMainAPI(api = null) {
             apiStreaming: $('#streaming_textgenerationwebui_block'),
             apiSettings: $('#textgenerationwebui_api-settings'),
             apiConnector: $('#textgenerationwebui_api'),
-            apiPresets: $('#textgenerationwebui_api-presets'),
             apiRanges: $('#range_block_textgenerationwebui'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4798,7 +4792,6 @@ function changeMainAPI(api = null) {
             apiStreaming: $('#streaming_novel_block'),
             apiSettings: $('#novel_api-settings'),
             apiConnector: $('#novel_api'),
-            apiPresets: $('#novel_api-presets'),
             apiRanges: $('#range_block_novel'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4807,7 +4800,6 @@ function changeMainAPI(api = null) {
             apiStreaming: $('#NULL_SELECTOR'),
             apiSettings: $('#openai_settings'),
             apiConnector: $('#openai_api'),
-            apiPresets: $('#openai_api-presets'),
             apiRanges: $('#range_block_openai'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4826,7 +4818,6 @@ function changeMainAPI(api = null) {
         apiObj.apiSettings.css('display', 'none');
         apiObj.apiConnector.css('display', 'none');
         apiObj.apiRanges.css('display', 'none');
-        apiObj.apiPresets.css('display', 'none');
         apiObj.apiStreaming.css('display', 'none');
     }
 
@@ -4838,11 +4829,6 @@ function changeMainAPI(api = null) {
     activeItem.apiSettings.css('display', 'block');
     activeItem.apiConnector.css('display', 'block');
     activeItem.apiRanges.css('display', 'block');
-    activeItem.apiPresets.css('display', 'block');
-
-    if (selectedVal === 'openai') {
-        activeItem.apiPresets.css('display', 'flex');
-    }
 
     //custom because streaming has been moved up under response tokens, which exists inside common settings block
     if (selectedVal === 'novel') {
@@ -4985,16 +4971,16 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         refreshSwipeButtons();
 
         // Kobold
-        loadKoboldSettings(data, settings.kai_settings ?? settings, settings);
+        loadKoboldSettings(settings.kai_settings ?? settings, settings);
 
         // Novel
-        loadNovelSettings(data, settings.nai_settings ?? settings);
+        loadNovelSettings(settings.nai_settings ?? settings);
 
         // TextGen
-        await loadTextGenSettings(data, settings);
+        await loadTextGenSettings(settings);
 
         // OpenAI
-        loadOpenAISettings(data, settings.oai_settings ?? settings);
+        loadOpenAISettings(settings.oai_settings ?? settings);
 
         // Horde
         loadHordeSettings(settings);
@@ -5188,6 +5174,37 @@ export function settingsTaken(paths) {
     holdSavedValues(Object.fromEntries(paths.map(path => [path, getAtPath(payload, path)])));
 }
 
+/** Each part of the held settings last shown, as JSON, by its name in `HeldSettings`. */
+const heldShown = new Map();
+
+/**
+ * Takes the settings the page holds outside the settings panel's fields as the server resolves them for the window's
+ * range (`HeldSettings`), and shows them; a part the page changed and hasn't sent yet is kept, until a view after.
+ * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, hashes: Record<string, number> }} held
+ */
+async function heldFromServer(held) {
+    const taken = connectionFromServer(held.connection, held.hashes);
+    /** @type {Record<string, [string[], (values: Record<string, any>) => unknown]>} */
+    const parts = {
+        instruct: [['power_user.instruct'], instructFromServer],
+        context: [['power_user.context', ...CONTEXT_TEMPLATE_POWER_USER_KEYS.map(key => `power_user.${key}`)], contextFromServer],
+        sysprompt: [['power_user.sysprompt'], sysPromptFromServer],
+        reasoning: [['power_user.reasoning'], reasoningFromServer],
+        nai_settings: [['nai_settings'], loadNovelPreset],
+        kai_settings: [['kai_settings'], koboldFromServer],
+    };
+    for (const [part, values] of [...Object.entries(held.templates), ...Object.entries(held.apis)]) {
+        const [paths, show] = parts[part];
+        const json = JSON.stringify(values);
+        if (heldShown.get(part) === json || settingsPending(paths)) continue;
+        heldShown.set(part, json);
+        settingsHashesStored(held.hashes, paths);
+        await show(values);
+        taken.push(...paths);
+    }
+    settingsTaken(taken);
+}
+
 /**
  * Takes the connection as the server resolves it for the window's range, and shows it; a value the page changed and
  * hasn't sent yet is kept.
@@ -5195,7 +5212,7 @@ export function settingsTaken(paths) {
  * @param {Record<string, number>} hashes the server's key hashes
  * @returns {string[]} the paths taken
  */
-export function connectionFromServer(values, hashes) {
+function connectionFromServer(values, hashes) {
     const payload = settingsPayload();
     const taken = Object.keys(values).filter(path => JSON.stringify(getAtPath(payload, path)) !== JSON.stringify(values[path]) && !settingsPending([path]));
     if (taken.length === 0) return taken;
@@ -8909,8 +8926,6 @@ API: ${getSettingsContents.main_api}
 API Type: ${getSettingsContents[getSettingsContents.main_api + '_settings'].type}
 API server: ${getSettingsContents.api_server}
 Model: ${online_status}
-Context Template: ${power_user.context.preset}
-Instruct Template: ${power_user.instruct.preset}
 API Settings: ${JSON.stringify(getSettingsContents[getSettingsContents.main_api + '_settings'], null, 2)}
 \`\`\`
     `;

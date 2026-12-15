@@ -21,7 +21,8 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     return {
         levels: [
             { level: 'default', name: null },
-            { level: 'preset:p1', name: 'Warm' },
+            { level: 'preset:p1', name: 'Warm', on: true },
+            { level: 'preset:p2', name: 'Cold', on: false },
             { level: 'user', name: null },
             { level: 'device', name: 'Firefox on Linux' },
             { level: 'character', name: null },
@@ -42,6 +43,12 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
         ranges: {},
         api: { main: 'openai', source: 'openai', textgen: '' },
         samplerSelects: {},
+        held: {
+            connection: {},
+            templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },
+            apis: { nai_settings: {}, kai_settings: {} },
+            hashes: {},
+        },
         ...over,
     };
 }
@@ -205,15 +212,30 @@ test('sends the range from the slider, which has a position for each level the t
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
     expect(
         [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level')),
-    ).toEqual(['default', 'preset:p1', 'user', 'device', 'character', 'chat', 'tab']);
+    ).toEqual(['default', 'preset:p1', 'preset:p2', 'user', 'device', 'character', 'chat', 'tab']);
     expect(host.querySelector('[data-level="device"]')?.textContent).toBe('This device (Firefox on Linux)');
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
     const to = host.querySelector<HTMLInputElement>('.settings_level_to');
     if (!to) throw new Error('no slider');
-    to.value = '4';
+    to.value = '5';
     to.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
     expect(sent.at(-1)).toEqual({ type: 'settings.range', payload: { from: 'default', to: 'character' } });
+});
+
+test('switches a preset from its position on the slider, showing whether the tab reads it', () => {
+    const { host, sent } = mount(viewOf(), () => <LevelSlider />);
+    const switches = [...host.querySelectorAll<HTMLInputElement>('.settings_level_switch')];
+    expect(switches.map((input) => [input.closest('[data-level]')?.getAttribute('data-level'), input.checked])).toEqual(
+        [
+            ['preset:p1', true],
+            ['preset:p2', false],
+        ],
+    );
+    switches[1]!.click();
+    flushSync();
+    expect(sent.at(-1)).toEqual({ type: 'settings.switch', payload: { level: 'preset:p2', on: true } });
+    expect(switches[1]!.checked).toBe(false);
 });
 
 test('rerenders the panel from a new view', () => {

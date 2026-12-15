@@ -145,25 +145,17 @@ function roundTrip(settings, list) {
  */
 function lost(settings, back) {
     return lostLeaves(settings, back)
-        .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`)
-        .filter(l => !RENAMED.includes(l));
+        .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`);
 }
 
-// The selections of shipped files whose names files of other kinds have too: their presets' names are told apart.
-const RENAMED = [
-    'textgenerationwebui_settings.preset: "Default" → "Default (Text Completion)"',
-    'power_user.instruct.preset: "Alpaca" → "Alpaca (Instruct)"',
-    'power_user.context.preset: "Default" → "Default (Context)"',
-    'oai_settings.preset_settings_openai: "Default" → "Default (Chat Completion)"',
-];
-
-test('tells apart the presets of files of several kinds with a name, and keeps the files they were', () => {
-    const { back } = roundTrip(SHIPPED);
-    assert.deepEqual(lostLeaves(SHIPPED, back).map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)} → ${JSON.stringify(l.after)}`), RENAMED);
+test('tells apart the presets of files of several kinds with a name, and switches on the ones upstream chose', () => {
     const model = imported(structuredClone(SHIPPED));
     const names = model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e).name);
     assert.equal(new Set(names).size, names.length);
     assert.ok(names.includes('Azure'));
+    const on = switchedOn(model.user).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
+    // Shipped files whose names files of other kinds have too.
+    for (const name of ['Default (Text Completion)', 'Alpaca (Instruct)', 'Default (Context)', 'Default (Chat Completion)']) assert.ok(on.includes(name), name);
 });
 
 test('round-trips the shipped settings except dead or derived keys', () => {
@@ -280,7 +272,7 @@ test('a connection profile is a preset selecting what it names and the templates
     assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile switches on isn\'t switched on again');
     const back = assemble(JSON.parse(JSON.stringify(model))).settings;
     assert.equal(at(back, 'power_user.model_templates_mappings'), undefined);
-    assert.equal(back.connection_profile, 'Local', 'the profile in use, by name');
+    assert.equal(back.connection_profile, undefined, 'the profile in use is the preset switched on; no setting names it');
 });
 
 test('states a connection profile\'s connection and options as the settings they set', () => {
@@ -315,7 +307,7 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/chat/claude/model', path: 'oai_settings.claude_model' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'field', field: 'connection/text/ooba/url', path: 'textgenerationwebui_settings.server_urls.ooba' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
-    assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'selection', group: 'preset.openai', path: 'oai_settings.preset_settings_openai' });
+    assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'ignored', path: 'oai_settings.preset_settings_openai' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'preset.textgenerationwebui/temp', path: 'textgenerationwebui_settings.temp' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'textgenerationwebui_settings.streaming', path: 'textgenerationwebui_settings.streaming' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'template.instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
@@ -330,15 +322,13 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['someday']), { kind: 'unknown', key: 'someday' });
 });
 
-test('keeps the KoboldAI \'gui\' choice without a preset', () => {
-    const none = structuredClone(SHIPPED);
-    delete none.kai_settings.preset_settings;
-    assert.equal(roundTrip(none).back.kai_settings?.preset_settings, undefined);
+test('reads the KoboldAI \'gui\' choice as no preset, without a warning', () => {
     const gui = structuredClone(SHIPPED);
     gui.kai_settings.preset_settings = 'gui';
     const { model, back } = roundTrip(gui);
-    assert.equal(back.kai_settings.preset_settings, 'gui');
+    assert.equal(back.kai_settings?.preset_settings, undefined);
     assert.equal(selected(model)['preset.kobold'], undefined);
+    assert.ok(!model.warnings.some(w => w.includes('"gui"')));
 });
 
 test('keeps the page default for a missing field', () => {
@@ -381,7 +371,6 @@ test('reads every setting at the closer places before the user’s', () => {
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);
-    assert.equal(settings.oai_settings.preset_settings_openai, 'Default (Chat Completion)');
     assert.equal(settings.power_user.theme, 'Azure');
     assert.equal(sources['power_user.theme'], 'character');
     assert.notEqual(userTemp, 1.25);

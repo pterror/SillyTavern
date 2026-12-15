@@ -1,22 +1,14 @@
-Solid owns the four generation-preset surfaces. The server owns their catalogs, selection, and ordering;
-`presetsCompat` waits for the generation adapters to apply each received view before an action completes.
+A preset is a level of settings, read only where a place switches it on (see `docs/design/settings.md`). This area
+lists them: `PresetList` creates, renames, deletes, imports and exports presets. Switching one on or off is the
+settings level slider's (`settings.switch`), at the top of the tab's range.
 
-Selections are shown and written in the tab's scope: the owner of its chat and the range of levels its settings
-level picker states (`settingsArea(...).tabRange`), as the settings area reads and writes them. Choosing a preset
-writes only the selection and the values the preset gives, in one write of the settings document, and discards
-the overrides of those values at the level it is chosen at.
+`presets.all.apply` switches a preset on at the top of the tab's range and takes back that level's own statements of
+the settings the preset states, so what the preset gives shows. The NovelAI model's default preset is applied so.
 
-`public/scripts/preset-manager.js` projects catalogs into the existing generation modules' arrays and name maps,
-then calls explicit backend application functions. There are no hidden generation selects, option projections,
-MutationObservers, or synthetic select changes. Manager name lookup and selection reads use catalog/settings data,
-while its option-value methods retain string indexes for indexed backends and names for keyed backends.
-
-Backend application functions retain provider-specific field handling and extension hooks. Chat Completion waits
-for both preset hooks and settings synchronization. The connection-binding option is a server-owned Solid preset control, written at the user level independently
-of character or chat sampler overrides, rather than a control hidden with the old preset markup.
-
-Advanced-formatting templates use their family-specific server actions and shared Solid selectors. Existing module
-adapters retain the explicit application of those values.
+`presets.upstream.import` and `presets.upstream.export` are Advanced Formatting's master import and export
+(`public/scripts/preset-manager.js`): upstream's formatting files and text completion preset. A file imported writes
+its values into the preset with its name, which is then applied; an export holds each kind's settings as the tab's
+range resolves them, named by the first preset read that gives them.
 
 Prompt-manager editing and inspection are composed native Solid dialogs. Editor fields and trigger choices are
 local data; Save returns a value snapshot to the controller, while Reset only changes that draft. Quick edits sync

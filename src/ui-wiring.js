@@ -11,6 +11,7 @@ import { FULL_RANGE } from '@st/settings/protocol';
 import { presetsArea } from '@st/presets/server';
 import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
+import { heldOf } from './settings-held.js';
 import { swipesArea } from '@st/swipes/server';
 import { activationsArea } from '@st/activations/server';
 import { worldbuildingArea } from '@st/worldbuilding/server';
@@ -319,6 +320,12 @@ const settingsPorts = {
         if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
         return document.writeAll(settingsWriteContextOf(context, owner), range, entries);
     },
+    async switchPreset(context, owner, range, key, on) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
+        return document.switchAt(settingsWriteContextOf(context, owner), range, key, on);
+    },
+    held: heldOf,
     async ownerOf(user, chat) {
         const store = await userStore(directoriesOf(user), user.handle);
         const [key] = await store.lib.store.libraryKeys([BigInt(chat.tree)]);

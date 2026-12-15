@@ -19,17 +19,19 @@ import path from 'node:path';
  *   answers the setting as it now resolves
  * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }) => Promise<void>} statePlace
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, saved: Record<string, any>) => Promise<void>} saveIn
- * @property {(context: import('./settings-document.js').WriteContext) => Promise<{ level: string, name: string | null }[]>} levelsOf
- *   the settings levels the context has, broadest first: each preset is one, `preset:<key>`, named as the preset;
- *   `name`: else the device's, when it has a record
+ * @property {(context: import('./settings-document.js').WriteContext) => Promise<{ level: string, name: string | null, on?: boolean }[]>} levelsOf
+ *   the settings levels the context has, broadest first: each preset is one, `preset:<key>`, named as the preset, `on`
+ *   when the context reads it; `name`: else the device's, when it has a record
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string) => Promise<import('./settings-document.js').Route>} route
  *   where a write of the setting goes: to the range's top level the context has, else the next one down that holds it
  * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<import('./settings-cascade.js').Statement[] | null>} statementsAt
  *   the statements the level the context has makes, null when the context hasn't it
- * @property {(context: import('./settings-document.js').WriteContext) => Promise<string[]>} switchedOn
- *   the keys of the presets the context reads, closest first
- * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, key: string, on: boolean) => Promise<string | null>} switchAt
- *   switches the preset on or off at the range's top level; answers why not, or null
+ * @property {(context: import('./settings-document.js').SettingsView, range: { from: string, to: string }, paths: string[], except?: string[]) => string[]} presetsGiving
+ *   the names of the presets read within the range, closest first, that give a value at or under any of the page's
+ *   paths, but for those at or under `except`
+ * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, key: string, on: boolean, options?: { show?: boolean }) => Promise<string | null>} switchAt
+ *   switches the preset on or off at the range's top level; answers why not, or null. `show`: that level's own
+ *   statements of the settings the preset states are taken back, so its values show
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string, value: unknown) => Promise<string | null>} writeAt
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry where `route` sends it, or none when one has no place to go; answers why, or null

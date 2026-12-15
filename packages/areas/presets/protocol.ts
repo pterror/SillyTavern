@@ -2,66 +2,48 @@ import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
 
 export const VIEW = 'presets';
-export const FAMILIES = [
-    'kobold',
-    'novel',
-    'openai',
-    'textgenerationwebui',
-    'sysprompt',
-    'context',
-    'instruct',
-    'reasoning',
-    // The connection profiles: the presets holding connection settings and no section's.
-    'connection',
-] as const;
-export type Family = (typeof FAMILIES)[number];
-export type Preset = { name: string; data: Record<string, unknown> };
-export type Catalog = {
-    selected: string;
-    presets: Preset[];
-    enabled?: boolean;
-    current?: Record<string, unknown>;
-};
-// A preset as the list of every preset shows it: `settings`, what it states, by setting; `on`, whether the tab reads it.
-export type AnyPreset = { name: string; settings: Record<string, unknown>; on: boolean };
+// A preset as the list of every preset shows it: `settings`, what it states, by setting.
+export type AnyPreset = { name: string; settings: Record<string, unknown> };
 // A preset's file, as the list exports and imports it.
 export type PresetFile = { name: string; settings: Record<string, unknown> };
-export type PresetsView = Record<Family, Catalog> & {
+export type PresetsView = {
     /** Every preset, by name. */
     all: AnyPreset[];
-    /** The connection settings as resolved for the range, by their paths in the page's settings. */
-    connection: Record<string, unknown>;
-    /** Lets the remaining settings writers acknowledge precisely the settings this view changed. */
-    settingsHashes: Record<string, number>;
 };
 
-const family = v.picklist(FAMILIES);
+// The kinds of upstream's formatting files, as a master import or export file names its parts: the instruct, context,
+// system prompt and reasoning templates, and a text completion preset.
+export const UPSTREAM_KINDS = ['instruct', 'context', 'sysprompt', 'reasoning', 'preset'] as const;
+export type UpstreamKind = (typeof UPSTREAM_KINDS)[number];
+
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));
+const kind = v.picklist(UPSTREAM_KINDS);
 export const actions = {
-    'presets.select': v.object({ family, name: v.string() }),
-    'presets.save': v.object({ family, name, activate: v.optional(v.boolean(), true) }),
-    'presets.rename': v.object({ family, name, to: name }),
-    'presets.delete': v.object({ family, name }),
-    'presets.restore': v.object({ family, name }),
-    'presets.import': v.object({
-        family,
-        name,
-        data: v.record(v.string(), v.unknown()),
-        overwrite: v.boolean(),
-        activate: v.optional(v.boolean(), true),
-    }),
-    'presets.order': v.object({ family, names: v.array(v.string()) }),
     // Of the list of every preset. `from`: a level of the tab whose statements the new preset copies; none, empty.
     'presets.all.create': v.object({ name, from: v.optional(v.string()) }),
     'presets.all.rename': v.object({ name, to: name }),
     'presets.all.delete': v.object({ name }),
     'presets.all.import': v.object({ name, settings: v.record(v.string(), v.unknown()), overwrite: v.boolean() }),
-    // At the top level of the tab's range.
-    'presets.all.switch': v.object({ name, on: v.boolean() }),
+    // Switches the preset on at the top level of the tab's range, first, and takes back that level's own statements
+    // of the settings the preset states, so its values show.
+    'presets.all.apply': v.object({ name }),
+    // An upstream formatting file's values written into the preset with the name (a new one if none has it), which
+    // is then applied as `presets.all.apply` does; answers what of it couldn't be imported (`importWarnings`).
+    'presets.upstream.import': v.object({ kind, name, file: v.record(v.string(), v.unknown()) }),
+    // Answers the settings of each kind as the tab's range resolves them, as upstream's files (`exportedFiles`).
+    'presets.upstream.export': v.object({ kinds: v.array(kind) }),
 } satisfies ActionSchemas;
 
-/** What of an imported preset couldn't be imported, from the answer to `presets.import`. */
+/** What of an imported file couldn't be imported, from the answer to `presets.upstream.import`. */
 export function importWarnings(outcome: unknown): string[] {
     const warnings = (outcome as { warnings?: unknown } | undefined)?.warnings;
     return Array.isArray(warnings) ? warnings.filter((warning): warning is string => typeof warning === 'string') : [];
+}
+
+/** The files of the answer to `presets.upstream.export`, by kind. */
+export function exportedFiles(outcome: unknown): Partial<Record<UpstreamKind, Record<string, unknown>>> {
+    const files = (outcome as { files?: unknown } | undefined)?.files;
+    return files !== null && typeof files === 'object' && !Array.isArray(files)
+        ? (files as Partial<Record<UpstreamKind, Record<string, unknown>>>)
+        : {};
 }

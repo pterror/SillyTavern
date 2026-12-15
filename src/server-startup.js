@@ -16,7 +16,6 @@ import { router as avatarsRouter } from './endpoints/avatars.js';
 import { router as themesRouter } from './endpoints/themes.js';
 import { router as tokenizersRouter } from './endpoints/tokenizers.js';
 import { router as currentTokenizersRouter } from './endpoints/tokenizers-current.js';
-import { router as presetsRouter } from './endpoints/presets.js';
 import { router as secretsRouter } from './endpoints/secrets.js';
 import { router as thumbnailRouter } from './endpoints/thumbnails.js';
 import { router as fontsRouter, storedImagesRouter } from './endpoints/fonts.js';
@@ -71,7 +70,6 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/themes', themesRouter);
     app.use('/api/tokenizers', tokenizersRouter);
     app.use('/api/tokenizers', currentTokenizersRouter);
-    app.use('/api/presets', presetsRouter);
     app.use('/api/secrets', secretsRouter);
     app.use('/thumbnail', thumbnailRouter);
     app.use('/fonts', fontsRouter);

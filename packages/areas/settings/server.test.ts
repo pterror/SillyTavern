@@ -1,6 +1,6 @@
 import type { ChatOwner } from '@st/protocol';
 import { LEVELS, LIMITS, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
-import type { Level, LevelRange, PresentLevel, SettingsView } from './protocol.ts';
+import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsArea } from './server.ts';
 import type { Ports } from './server.ts';
@@ -8,6 +8,14 @@ import type { ActionContext, User } from '@st/server-ui';
 import type { ModelRecord } from './model-limits.ts';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
+
+const held = (settings: Record<string, unknown>): HeldSettings => ({
+    connection: { main_api: settings['main_api'] },
+    templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },
+    apis: { nai_settings: {}, kai_settings: {} },
+    hashes: {},
+});
+const unswitchable: Pick<Ports, 'switchPreset' | 'held'> = { switchPreset: async () => 'No.', held };
 
 function world() {
     type Shipped = (typeof LEVELS)[number];
@@ -26,6 +34,7 @@ function world() {
     const models: Record<string, ModelRecord[]> = {};
     const writes: { owner: ChatOwner | null; range: LevelRange; path: string; value: unknown }[] = [];
     const batches: number[] = [];
+    const switches: { range: LevelRange; key: string; on: boolean }[] = [];
     const nest = (flat: Record<string, unknown>) => {
         const out: Record<string, unknown> = {};
         for (const [path, value] of Object.entries(flat)) {
@@ -60,6 +69,12 @@ function world() {
             return null;
         },
         levels: async (context, owner) => presentLevels(context.chat !== null, owner),
+        switchPreset: async (_context, _owner, range, key, on) => {
+            if (key === 'gone') return 'The preset no longer exists.';
+            switches.push({ range, key, on });
+            return null;
+        },
+        held,
         ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
@@ -79,7 +94,7 @@ function world() {
     });
     const view = (session?: string) => area.views['settings']!(context(session)) as Promise<SettingsView>;
     const act = (type: string, payload: unknown, session?: string) => area.actions[type]!(context(session), payload);
-    return { levels, writes, batches, models, view, act };
+    return { levels, writes, batches, switches, models, view, act };
 }
 
 // A tab's levels: its own, and its chat's and the chat owner's with a chat open.
@@ -284,6 +299,7 @@ test('answers a write that has no place at the top level with why', async () => 
         view: async () => ({ settings: {}, sources: {} }),
         write: async () => 'No place.',
         levels: async () => presentLevels(false, null),
+        ...unswitchable,
         ownerOf: async () => null,
         models: () => [],
         defaults: () => ({}),
@@ -354,6 +370,7 @@ test("resends dependent views when a tab's range changes", async () => {
             view: async () => ({ settings: {}, sources: {} }),
             write: async () => null,
             levels: async () => presentLevels(false, null),
+            ...unswitchable,
             ownerOf: async () => null,
             models: () => [],
             defaults: () => ({}),
@@ -399,4 +416,20 @@ test('places each preset level below the level that has it above, and leaves a g
     expect(rangeWithin({ from: 'device', to: 'group' }, levels)).toEqual({ from: 'character', to: 'character' });
     expect(rangeWithin({ from: 'preset:gone', to: 'preset:gone' }, levels)).toEqual({ from: 'default', to: 'user' });
     expect(rangeWithin({ from: 'default', to: 'preset:a' }, levels)).toEqual({ from: 'default', to: 'preset:a' });
+});
+
+test("switches a preset at the range's top level, resending the views that follow the range", async () => {
+    const w = world();
+    await w.act('settings.range', { from: 'default', to: 'character' });
+    expect(await w.act('settings.switch', { level: 'preset:p1', on: true })).toEqual({ changed: ['settings'] });
+    expect(w.switches).toEqual([{ range: { from: 'default', to: 'character' }, key: 'p1', on: true }]);
+    expect(await w.act('settings.switch', { level: 'preset:gone', on: true })).toEqual({
+        rejected: 'The preset no longer exists.',
+    });
+    await w.act('settings.range', { from: 'default', to: 'default' });
+    expect(await w.act('settings.switch', { level: 'preset:p1', on: false })).toEqual({
+        rejected: 'Defaults can’t be changed.',
+    });
+    expect(w.switches).toHaveLength(1);
+    expect((await w.view()).held.connection).toEqual({ main_api: 'openai' });
 });

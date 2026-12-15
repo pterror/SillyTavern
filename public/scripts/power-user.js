@@ -36,7 +36,6 @@ import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs } from './popup.js';
 import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { loadReasoningTemplates } from './reasoning.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
 import { t } from './i18n.js';
@@ -292,7 +291,6 @@ Object.defineProperty(power_user, 'auto_fix_generated_markdown', {
 
 let themes = [];
 /** @type {(ContextSettings & { name: string })[]} */
-export let context_presets = [];
 
 import { CONTEXT_PROMPT_KEYS, contextControls } from './formatting-template-fields.js';
 
@@ -798,10 +796,6 @@ export async function loadPowerUserSettings(settings, data) {
     }
 
 
-    if (data.context !== undefined) {
-        context_presets = data.context;
-    }
-
     if (typeof power_user.chat_display !== 'number') {
         power_user.chat_display = chat_styles.DEFAULT;
     }
@@ -899,10 +893,9 @@ export async function loadPowerUserSettings(settings, data) {
     refreshCharacterSearchControls();
     updateRandomSortRerollVisibility();
     switchReducedMotion();
-    await loadInstructMode(data);
+    await loadInstructMode();
     await loadContextSettings();
-    await loadSystemPrompts(data);
-    await loadReasoningTemplates(data);
+    await loadSystemPrompts();
     loadMaxContextUnlocked();
     switchStackedDrawers();
     switchTabIconsOnly();
@@ -981,11 +974,12 @@ export function getContextSettings() {
     return compiledSettings;
 }
 
-/** Draw the applied context settings; linked template changes belong to the server action. */
-export async function applyContextTemplate(name, current) {
-    const settings = structuredClone(current ?? context_presets.find(preset => preset.name === name));
-    if (!settings) return;
-    power_user.context.preset = name;
+/**
+ * Shows the context template's values as the server resolves them for the window's range.
+ * @param {Record<string, any>} values with its settings kept on `power_user`
+ */
+export async function contextFromServer(values) {
+    const settings = structuredClone(values);
     /** @type {Record<string, any>} */ (power_user.context).extensions = structuredClone(settings.extensions ?? {});
     for (const key of CONTEXT_PROMPT_KEYS) power_user.context[key] = structuredClone(settings[key] ?? []);
     for (const control of contextControls) {

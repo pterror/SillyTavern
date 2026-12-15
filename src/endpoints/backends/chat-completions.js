@@ -74,7 +74,7 @@ import { getGroupsByIds } from '../groups.js';
 import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
 import { readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
-import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
+import { presetNamesOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
 import { chatContext } from '../../chat-request.js';
 import { storedForm } from '../../chat-engine.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
@@ -2580,7 +2580,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     /** @returns {Promise<import('../../prompt-itemization.js').PromptItemization>} */
     const itemize = async () => ({
         api: 'openai',
-        preset: presetNameOf('openai', settings),
+        preset: presetNamesOf(directories, settingsContext, ['oai_settings', 'power_user']),
         sampler_config: samplerConfigOf(generate_data, ['messages']),
         tokenizer: orchestratorInput.countingTokenizer(),
         max_context: orchestratorInput.maxContext - orchestratorInput.maxTokens,

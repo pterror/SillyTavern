@@ -6,7 +6,6 @@ import {
     generateRaw,
     is_send_press,
     resultCheckStatus,
-    saveSettings,
     saveSettingsDebounced,
     setOnlineStatus,
     startStatusLoading,
@@ -83,9 +82,6 @@ export let proxies = [
     },
 ];
 export let selected_proxy = proxies[0];
-
-export let openai_setting_names;
-export let openai_settings;
 
 /** @type {import('./PromptManager.js').PromptManager} */
 export let promptManager = null;
@@ -988,20 +984,9 @@ function groupModelsByVendor(array, source) {
 }
 
 /**
- * @param {any} data
  * @param {ChatCompletionSettings} settings
  */
-function loadOpenAISettings(data, settings) {
-    openai_setting_names = data.openai_setting_names;
-    openai_settings = data.openai_settings;
-    openai_settings.forEach(function (item, i) {
-        openai_settings[i] = JSON.parse(item);
-    });
-
-    const settingNames = {};
-    openai_setting_names.forEach((name, index) => { settingNames[name] = index; });
-    openai_setting_names = settingNames;
-
+function loadOpenAISettings(settings) {
     migrateChatCompletionSettings(settings);
 
     for (const key of Object.keys(default_settings)) {
@@ -1184,52 +1169,6 @@ async function getStatusOpen() {
 
     updateFeatureSupportFlags();
     return resultCheckStatus();
-}
-
-/**
- * @param {ChatCompletionSettings} settings
- * @returns {Object}
- */
-function getChatCompletionPreset(settings = oai_settings) {
-    const presetBody = {};
-    for (const [presetKey, [, settingsKey]] of Object.entries(settingsToUpdate)) {
-        presetBody[presetKey] = settings[settingsKey];
-    }
-    return structuredClone(presetBody);
-}
-
-/**
- * @param {string} name
- * @param {ChatCompletionSettings} settings
- * @param {boolean} triggerUi
- * @returns {Promise<void>}
- */
-async function saveOpenAIPreset(name, settings, triggerUi = true) {
-    const presetBody = getChatCompletionPreset(settings);
-    const savePresetSettings = await fetch('/api/presets/save', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            apiId: 'openai',
-            name: name,
-            preset: presetBody,
-        }),
-    });
-
-    if (savePresetSettings.ok) {
-        const data = await savePresetSettings.json();
-
-        if (Object.hasOwn(openai_setting_names, data.name)) {
-            Object.assign(openai_settings[openai_setting_names[data.name]], presetBody);
-        } else {
-            openai_settings.push(presetBody);
-            openai_setting_names[data.name] = openai_settings.length - 1;
-        }
-        if (triggerUi) await applyChatCompletionPreset(data.name);
-    } else {
-        toastr.error(t`Failed to save preset`);
-        throw new Error('Failed to save preset');
-    }
 }
 
 function onLogitBiasPresetChange() {
@@ -1439,61 +1378,6 @@ export function showChatCompletionConnection(keys) {
         else $(selector).val(oai_settings[setting]);
     }
     $('#chat_completion_source').trigger('change');
-}
-
-/** Apply a catalog preset and await both extension hooks and settings synchronization. */
-export function applyChatCompletionPreset(presetName) {
-    if (!Object.hasOwn(openai_setting_names, presetName)) throw new Error(`Unknown chat completion preset: ${presetName}`);
-    const presetNameBefore = oai_settings.preset_settings_openai;
-
-    oai_settings.preset_settings_openai = presetName;
-
-    const preset = structuredClone(openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]);
-
-    migrateChatCompletionSettings(preset);
-
-    const updateInput = (selector, value) => $(selector).val(value).trigger('input', { source: 'preset' });
-    const updateCheckbox = (selector, value) => $(selector).prop('checked', value).trigger('input', { source: 'preset' });
-
-    return eventSource.emit(event_types.OAI_PRESET_CHANGED_BEFORE, {
-        preset: preset,
-        presetName: presetName,
-        settingsToUpdate: settingsToUpdate,
-        settings: oai_settings,
-        savePreset: saveOpenAIPreset,
-        presetNameBefore: presetNameBefore,
-    }).finally(async () => {
-        $('.model_custom_select').empty();
-
-        for (const [key, [selector, setting, isCheckbox]] of Object.entries(settingsToUpdate)) {
-            if (key === 'extensions') {
-                oai_settings.extensions = preset.extensions || {};
-                continue;
-            }
-
-            if (SERVER_OWNED.has(`oai_settings.${setting}`)) continue;
-
-            if (preset[key] !== undefined) {
-                if (isCheckbox) {
-                    updateCheckbox(selector, preset[key]);
-                } else {
-                    updateInput(selector, preset[key]);
-                }
-                oai_settings[setting] = preset[key];
-            }
-        }
-
-        $('#chat_completion_source').trigger('change');
-        $('#openrouter_providers_chat').trigger('change');
-        $('#openrouter_quantizations_chat').trigger('change');
-        $('#nanogpt_provider').trigger('change');
-
-        $('#openai_logit_bias_preset').trigger('change');
-
-        await saveSettings('oai_settings');
-        if (newUiStarted()) await newUi().settings.reread();
-        await eventSource.emit(event_types.OAI_PRESET_CHANGED_AFTER);
-    });
 }
 
 async function onModelChange() {

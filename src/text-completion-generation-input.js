@@ -1,4 +1,5 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
@@ -155,9 +156,11 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
     const instruct = /** @type {import('./instruct-template-format.js').InstructSettings & { user_alignment_message?: string }} */ (powerUser.instruct ?? {});
     const amountGen = amountGenOverride ?? settingsAmountGen ?? 0;
     const maxContext = settingsMaxContext ?? 8192;
+    const object = mainApi === 'kobold' ? 'kai_settings' : mainApi === 'novel' ? 'nai_settings' : 'textgenerationwebui_settings';
     return {
         mainApi,
         settings: mainApi === 'kobold' ? koboldSettings : mainApi === 'novel' ? novelSettings : textgenSettings,
+        presetNames: presetNamesOf(directories, settingsContext, [object, 'power_user', 'amount_gen', 'max_context']),
         model: backend ? backend.model : undefined,
         amountGen,
         maxContext,

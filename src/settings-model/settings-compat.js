@@ -6,7 +6,7 @@ import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
 import { schemaOf } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
+import { SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { modelPathOf } from './connections.js';
@@ -19,18 +19,31 @@ import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstr
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 
 const FAMILIES = Object.freeze({
-    openai: { object: 'oai_settings', selected: 'preset_settings_openai' },
-    textgenerationwebui: { object: 'textgenerationwebui_settings', selected: 'preset' },
-    novel: { object: 'nai_settings', selected: 'preset_settings_novel' },
-    kobold: { object: 'kai_settings', selected: 'preset_settings' },
+    openai: { object: 'oai_settings' },
+    textgenerationwebui: { object: 'textgenerationwebui_settings' },
+    novel: { object: 'nai_settings' },
+    kobold: { object: 'kai_settings' },
 });
 
-const TEMPLATE_SELECTED = Object.freeze({ instruct: 'preset', context: 'preset', sysprompt: 'name', reasoning: 'name' });
+const TEMPLATE_KINDS = Object.freeze(['instruct', 'context', 'sysprompt', 'reasoning']);
 
-const KOBOLD_NO_PRESET = 'gui';
+/**
+ * Where upstream's settings name the preset or template of each section it had chosen: read on import as the preset
+ * switched on at the user's level. KoboldAI's `gui` is none.
+ */
+const UPSTREAM_SELECTIONS = Object.freeze([
+    ['preset.openai', 'oai_settings.preset_settings_openai'],
+    ['preset.textgenerationwebui', 'textgenerationwebui_settings.preset'],
+    ['preset.novel', 'nai_settings.preset_settings_novel'],
+    ['preset.kobold', 'kai_settings.preset_settings'],
+    ['template.instruct', 'power_user.instruct.preset'],
+    ['template.context', 'power_user.context.preset'],
+    ['template.sysprompt', 'power_user.sysprompt.name'],
+    ['template.reasoning', 'power_user.reasoning.name'],
+]);
 
-/** The page's path of the connection profile in use, by name. */
-export const CONNECTION_PROFILE = 'connection_profile';
+/** Paths the page held a section's choice at, which are no setting: a save holding one writes nothing of it. */
+const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile']);
 
 const CC_PRESET_KEYS = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
     .filter(([, [, , , isConnection]]) => !isConnection)
@@ -132,6 +145,7 @@ function same(a, b) {
 }
 
 /**
+ * The sections' settings at the page's paths, and the selections the page makes: the theme's.
  * @param {Record<string, any>} settings
  * @returns {{ fields: [string, string, string][], selections: [string, string, string][] }}
  */
@@ -140,9 +154,8 @@ function bundleLayout(settings) {
     const fields = [];
     /** @type {[string, string, string][]} */
     const selections = [];
-    for (const [family, { object, selected }] of Object.entries(FAMILIES)) {
+    for (const [family, { object }] of Object.entries(FAMILIES)) {
         const group = `preset.${family}`;
-        selections.push([group, `${object}.${selected}`, family]);
         if (family === 'openai') {
             for (const [presetKey, settingKey] of Object.entries(CC_PRESET_KEYS)) fields.push([group, presetKey, `${object}.${settingKey}`]);
             continue;
@@ -151,9 +164,8 @@ function bundleLayout(settings) {
             if (!PRESET_EXCLUDED_KEYS.includes(key)) fields.push([group, key, `${object}.${key}`]);
         }
     }
-    for (const kind of Object.keys(TEMPLATE_SELECTED)) {
+    for (const kind of TEMPLATE_KINDS) {
         const group = `template.${kind}`;
-        selections.push([group, `power_user.${kind}.${TEMPLATE_SELECTED[kind]}`, kind]);
         for (const key of Object.keys(settings.power_user?.[kind] ?? {})) {
             if (!PRESET_EXCLUDED_KEYS.includes(key) && key !== 'name') fields.push([group, key, `power_user.${kind}.${key}`]);
         }
@@ -163,8 +175,6 @@ function bundleLayout(settings) {
     }
     selections.push(['theme', 'power_user.theme', 'theme']);
     for (const key of THEME_FIELDS) fields.push(['theme', key, `power_user.${key}`]);
-    // Last: a profile picked with the page's other selections unchanged selects its presets over theirs.
-    selections.push([CONNECTION, CONNECTION_PROFILE, CONNECTION]);
     return { fields, selections };
 }
 
@@ -398,20 +408,35 @@ export function importUpstream(upstream, { presets, newKey }) {
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
+    // Each preset upstream had chosen is switched on before the profile, so what the user chose since wins, unless what
+    // the profile switches on has it already.
+    const known = withDrafts(presets, entities);
+    const byProfile = new Set(readAlong([{ level: 'user', statements: selected.map(key => switchStatement(key)) }], ANY_SETTING, catalogOf(known.statements)).order.presets);
+    /** @type {string[]} */
+    const chosen = [];
+    for (const [section, path] of UPSTREAM_SELECTIONS) {
+        const name = at(settings, path);
+        drop(settings, path);
+        if (typeof name !== 'string' || name === '' || (section === 'preset.kobold' && name === 'gui')) continue;
+        const key = known.named(section, name);
+        if (key === undefined) warnings.push(`${path} names ${JSON.stringify(name)}, which is no preset of its kind; dropped`);
+        else if (!byProfile.has(key) && !chosen.includes(key)) chosen.unshift(key);
+    }
+
     // Upstream's default persona, else its current one, is the user's statement of `persona`.
     const { inUse } = personasFromUpstream({ default_persona: at(settings, 'power_user.default_persona'), user_avatar: settings.user_avatar });
     drop(settings, 'power_user.default_persona');
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)), stateDefaults: true });
+    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: [...chosen, ...selected].map(key => switchStatement(key)), stateDefaults: true });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
 /**
- * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A section's
+ * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. The theme's
  * selection, unless a preset the user switches on already gives it, switches its preset on at the user's place, first,
- * and the others holding the section off (`switchingIn`); a value is the user's statement of it alone when it isn't
+ * and the others holding the theme off (`switchingIn`); a value is the user's statement of it alone when it isn't
  * the one the presets switched on give, nor, unless `stateDefaults`, a default the user doesn't state: the page is
  * given defaults it didn't set. The user's statements before (`statements`, which the page doesn't hold) stay where
  * they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the page
@@ -441,7 +466,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
     for (const path of DEAD_PATHS) {
         if (at(settings, path) !== undefined && drop(settings, path)) warnings.push(`${path} is no longer read; dropped`);
     }
-    for (const path of DERIVED_PATHS) drop(settings, path);
+    for (const path of [...DERIVED_PATHS, ...FORMER_SELECTIONS]) drop(settings, path);
 
     const catalog = catalogOf(presets.statements);
     let kept = structuredClone(before);
@@ -451,10 +476,6 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
     for (const [section, path] of selections) {
         const name = at(settings, path);
         drop(settings, path);
-        if (section === 'preset.kobold' && name === KOBOLD_NO_PRESET) {
-            values[path] = name;
-            continue;
-        }
         if (typeof name !== 'string') continue;
         const key = name === '' ? undefined : presets.named(section, name);
         if (key === undefined && name !== '') {
@@ -600,7 +621,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
             stateAt(key, value);
         } else if (value && typeof value === 'object' && !Array.isArray(value) && PREFERENCE_CONTAINERS.includes(key)) {
             for (const [inner, innerValue] of Object.entries(value)) {
-                if (key === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, inner) && innerValue && typeof innerValue === 'object') {
+                if (key === 'power_user' && TEMPLATE_KINDS.includes(inner) && innerValue && typeof innerValue === 'object') {
                     for (const [k, v] of Object.entries(innerValue)) state(`power_user.${inner}.${k}`, v);
                     continue;
                 }
@@ -790,12 +811,12 @@ const CATALOG_PATHS = Object.freeze([
 export function unitOfPath(keys) {
     const dotted = keys.join('.');
     if ((keys.length === 1 && [...PREFERENCE_CONTAINERS, 'extension_settings'].includes(keys[0]))
-        || (keys.length === 2 && keys[0] === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, keys[1]))
+        || (keys.length === 2 && keys[0] === 'power_user' && TEMPLATE_KINDS.includes(keys[1]))
         || dotted === SERVER_URLS) {
         return { kind: 'container' };
     }
     const under = (/** @type {string} */ path) => dotted === path || dotted.startsWith(`${path}.`);
-    for (const path of [...DEAD_PATHS, ...DERIVED_PATHS]) if (under(path)) return { kind: 'ignored', path };
+    for (const path of [...DEAD_PATHS, ...DERIVED_PATHS, ...FORMER_SELECTIONS]) if (under(path)) return { kind: 'ignored', path };
     for (const path of CATALOG_PATHS) if (under(path)) return { kind: 'catalog', path };
     const { selections } = bundleLayout({});
     for (const [group, path] of selections) if (dotted === path) return { kind: 'selection', group, path };
@@ -810,10 +831,10 @@ export function unitOfPath(keys) {
     const family = Object.keys(FAMILIES).find(f => f !== 'openai' && FAMILIES[f].object === top);
     if (family && second !== undefined && !PRESET_EXCLUDED_KEYS.includes(second)) return { kind: 'field', field: `preset.${family}/${second}`, path: `${top}.${second}` };
     if (top === 'power_user' && second !== undefined) {
-        if (Object.hasOwn(TEMPLATE_SELECTED, second) && third !== undefined && !PRESET_EXCLUDED_KEYS.includes(third) && third !== 'name') {
+        if (TEMPLATE_KINDS.includes(second) && third !== undefined && !PRESET_EXCLUDED_KEYS.includes(third) && third !== 'name') {
             return { kind: 'field', field: `template.${second}/${third}`, path: `power_user.${second}.${third}` };
         }
-        if (Object.hasOwn(TEMPLATE_SELECTED, second) && third !== undefined) return { kind: 'field', field: `power_user.${second}.${third}`, path: `power_user.${second}.${third}` };
+        if (TEMPLATE_KINDS.includes(second) && third !== undefined) return { kind: 'field', field: `power_user.${second}.${third}`, path: `power_user.${second}.${third}` };
         if (CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(second)) return { kind: 'field', field: `template.context/${second}`, path: `power_user.${second}` };
         if (THEME_FIELDS.includes(second)) return { kind: 'field', field: `theme/${second}`, path: `power_user.${second}` };
     }
@@ -842,6 +863,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'user_avatar': 'read as the user\'s statement of persona',
     'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
     'extension_settings.connectionManager': 'read as presets',
+    ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
 });
 
 /**
@@ -871,12 +893,3 @@ export function lostLeaves(settings, back) {
     return lost;
 }
 
-/**
- * @param {Record<string, any>} settings
- * @returns {{ group: string, name: string }[]}
- */
-export function selectedBundles(settings) {
-    return bundleLayout({}).selections
-        .map(([group, path]) => ({ group, name: at(settings, path) }))
-        .filter(({ group, name }) => typeof name === 'string' && !(group === 'preset.kobold' && name === KOBOLD_NO_PRESET));
-}

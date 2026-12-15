@@ -162,11 +162,11 @@ test('itemizes each part as built, including post-history instructions', async (
     const postHistory = 'Stay in character.';
     const result = await buildTextCompletionPrompt(input({
         sysPromptEnabled: true, sysPromptContent: 'You are Aria.', sysPromptPostHistory: postHistory, tokenPadding: 64,
-        settings: { type: 'ooba', temp: 0.7, preset: 'Simple' },
+        settings: { type: 'ooba', temp: 0.7 }, presetNames: 'Simple, Formatting',
     }));
     const itemized = await result.itemize();
     assert.equal(itemized.api, 'textgenerationwebui');
-    assert.equal(itemized.preset, 'Simple');
+    assert.equal(itemized.preset, 'Simple, Formatting');
     assert.equal(itemized.rawPrompt, result.combinedPrompt);
     assert.equal(itemized.padding, 64);
     assert.equal(itemized.total, result.combinedPrompt.length);

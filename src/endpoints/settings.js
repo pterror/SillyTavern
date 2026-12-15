@@ -445,23 +445,8 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     }
 
     const { directories } = request.user;
-    const presets = async (/** @type {string} */ group) => {
-        const listed = await listBundles(directories, group, { order: 'locale' });
-        return { texts: listed.map(entry => entry.text), names: listed.map(entry => entry.name) };
-    };
-    const parsed = async (/** @type {string} */ group) => (await listBundles(directories, group)).map(entry => entry.file);
-    const { texts: novelai_settings, names: novelai_setting_names } = await presets('preset.novel');
-    const { texts: openai_settings, names: openai_setting_names } = await presets('preset.openai');
-    const { texts: textgenerationwebui_presets, names: textgenerationwebui_preset_names } = await presets('preset.textgenerationwebui');
-    const { texts: koboldai_settings, names: koboldai_setting_names } = await presets('preset.kobold');
-
     const world_names = (await (await requestStore(request)).lib.books.list()).map(book => book.file_id);
-
-    const themes = await parsed('theme');
-    const instruct = await parsed('template.instruct');
-    const context = await parsed('template.context');
-    const sysprompt = await parsed('template.sysprompt');
-    const reasoning = await parsed('template.reasoning');
+    const themes = (await listBundles(directories, 'theme')).map(entry => entry.file);
 
     const keyHashes = {};
     seedKeyHashes(keyHashes, pageSettings(JSON.parse(settings)));
@@ -482,20 +467,8 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
         settingsHash: pageSettingsHash(JSON.parse(settings)),
         keyHashes,
         libraryChangesSeq: await lib.changesEnd(),
-        koboldai_settings,
-        koboldai_setting_names,
         world_names,
-        novelai_settings,
-        novelai_setting_names,
-        openai_settings,
-        openai_setting_names,
-        textgenerationwebui_presets,
-        textgenerationwebui_preset_names,
         themes,
-        instruct,
-        context,
-        sysprompt,
-        reasoning,
         ...(counts ? { text_counts: counts } : {}),
         enable_accounts: ENABLE_ACCOUNTS,
         request_compression: {

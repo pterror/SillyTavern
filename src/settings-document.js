@@ -7,10 +7,10 @@ import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
-import { assemble, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
+import { assemble, catalogOf, importUpstream, modelOf, unitOfPath } from './settings-model/settings-compat.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, covers, editField, orderIdOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, switchStatement, switchingIn } from './settings-model/presets.js';
+import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement, switchingIn } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
@@ -18,9 +18,7 @@ import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } fro
 import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
 import { withinAllowed } from '@st/settings/model-limits';
-import { SERVER_OWNED_PATHS } from './settings-hash.js';
-import { FULL_RANGE, LIMITS } from '@st/settings/protocol';
-import { presetLengthKeys } from '../public/scripts/preset-file-keys.js';
+import { FULL_RANGE } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { reading } from '../engine/reads.js';
@@ -157,25 +155,6 @@ export function openSettingsDocument(directories, handle) {
 }
 
 /**
- * @param {string} group
- * @param {Record<string, unknown>} file
- */
-function ownedFieldsOf(group, file) {
-    const lengths = group.startsWith('preset.') && group !== 'preset.openai' ? presetLengthKeys(group, file) : {};
-    const object = PRESET_OBJECTS[group];
-    return SERVER_OWNED_PATHS.flatMap(path => {
-        const unit = unitOfPath(path.split('.'));
-        if (unit.kind !== 'field') return [];
-        const length = Object.entries(lengths).find(([, setting]) => setting === path)?.[0];
-        const key = unit.field.startsWith(`${group}/`) ? unit.field.slice(group.length + 1)
-            : length ?? (object !== undefined && path.startsWith(`${object}.`) ? path.slice(object.length + 1) : undefined);
-        return key !== undefined && Object.hasOwn(file, key) ? [{ path, key, field: unit.field }] : [];
-    });
-}
-
-const PRESET_OBJECTS = Object.freeze({ 'preset.kobold': 'kai_settings', 'preset.novel': 'nai_settings' });
-
-/**
  * The files of each section's folder.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string[]} warnings
@@ -310,18 +289,10 @@ async function open(directories, handle) {
             }
         };
         walk(viewedSettings, saved, []);
-        const refused = await writeAll(context, range, [...units.keys()].map(path => [path, getAtPath(saved, path)]));
+        // A path no longer read (one the page holds still, as a selection it made before) is written nowhere.
+        const written = [...units].filter(([, unit]) => unit.kind !== 'ignored').map(([path]) => path);
+        const refused = await writeAll(context, range, written.map(path => [path, getAtPath(saved, path)]));
         if (refused !== null) throw new Error(refused);
-        const { routes, line } = await routesOf(context, range, [...units.keys()]);
-        for (const [path, unit] of units) {
-            const found = routes.get(path);
-            if (unit.kind !== 'selection' || found?.to !== 'place') continue;
-            const name = getAtPath(saved, path);
-            const key = typeof name === 'string' ? presetsIn(current.entities).named(unit.group, name) : undefined;
-            const file = key === undefined ? undefined : sectionFile(unit.group, presetsIn(current.entities).values(key) ?? {});
-            const ownedFields = file ? ownedFieldsOf(unit.group, file) : [];
-            if (ownedFields.length) await statePlaceOf(found.place, { delete: ownedFields.map(({ field }) => field) }, { actor: context.actor ?? null, line });
-        }
     };
 
     /** @param {WriteContext} context */
@@ -526,17 +497,23 @@ async function open(directories, handle) {
             const place = read.find(p => levelOfPlace(p) === level);
             return place ? structuredClone(place.statements ?? []) : null;
         },
-        async switchedOn(context) {
-            const { read } = await statingOf(context);
-            return readAlong([...read, userPlace()], ANY_SETTING, catalog()).order.presets;
+        presetsGiving(context, range, paths, except = []) {
+            const { sources } = document.view(context, range);
+            const within = (/** @type {string[]} */ prefixes, /** @type {string} */ path) => prefixes.some(prefix => path === prefix || path.startsWith(`${prefix}.`));
+            const under = (/** @type {string} */ path) => within(paths, path) && !within(except, path);
+            const giving = new Set(Object.entries(sources).filter(([path, level]) => under(path) && level.startsWith(`${PRESET_LEVEL}:`)).map(([, level]) => level.slice(PRESET_LEVEL.length + 1)));
+            const names = new Map(current.entities.filter(e => e.type === TYPE.preset).map(e => [e.key, presetOf(e).name]));
+            const read = readAlong([...placesIn(context), userPlace()], ANY_SETTING, { ...catalog(), viewing: viewedIn(placesIn(context), range) }).order.presets;
+            return read.filter(key => giving.has(key)).map(key => names.get(key) ?? key);
         },
-        async switchAt(context, range, key, on) {
+        async switchAt(context, range, key, on, { show = false } = {}) {
             const { levels, at, line } = await levelsAt(context);
             if (!levels.includes(range.to)) throw new Error(`no level ${range.to}`);
             const level = at.find(place => (place.level === PRESET_LEVEL ? presetId(/** @type {string} */ (place.id)) : place.level) === range.to);
             if (!level || level.level === 'default') return 'Defaults can’t be changed.';
             // Switched on, it goes first, so it is read before the presets the level switched on before.
-            const change = { put: [switchStatement(key, on)] };
+            const itself = level.level === PRESET_LEVEL && level.id === key;
+            const change = { put: [switchStatement(key, on)], delete: show && !itself ? Object.keys(singlesOf({ statements: catalog().preset?.(key) ?? [] })) : [] };
             if (level.level === 'user') {
                 await document.statePlace(level, change, { actor: context.actor ?? null });
             } else if (level.level === PRESET_LEVEL) {
@@ -548,11 +525,15 @@ async function open(directories, handle) {
             return null;
         },
         async levelsOf(context) {
-            const { levels, at } = await levelsAt(context);
+            const { levels, at, read } = await levelsAt(context);
             const presets = new Map(current.entities.filter(e => e.type === TYPE.preset).map(e => [e.key, presetOf(e).name]));
+            const on = new Set(readAlong([...read, userPlace()], ANY_SETTING, catalog()).order.presets);
             return levels.flatMap(level => {
                 if (level === 'default' || level === 'user') return [{ level, name: null }];
-                if (level.startsWith(`${PRESET_LEVEL}:`)) return [{ level, name: presets.get(level.slice(PRESET_LEVEL.length + 1)) ?? null }];
+                if (level.startsWith(`${PRESET_LEVEL}:`)) {
+                    const key = level.slice(PRESET_LEVEL.length + 1);
+                    return [{ level, name: presets.get(key) ?? null, on: on.has(key) }];
+                }
                 const place = /** @type {import('./settings-places.js').StatingPlace | undefined} */ (at.find(p => p.level === level));
                 return place ? [{ level, name: place.name ?? null }] : [];
             });
@@ -660,28 +641,11 @@ async function open(directories, handle) {
             return run;
         },
         replace(next, { upstream = false } = {}) {
-            const before = document.settings;
             const nextSettings = structuredClone(next);
             document.settings = nextSettings;
             const mine = ++latest;
             const run = queued(async () => {
                 const presets = presetsIn(current.entities);
-                const fileOf = (/** @type {string} */ section, /** @type {string} */ name) => {
-                    const key = presets.named(section, name);
-                    return key === undefined ? undefined : sectionFile(section, presets.values(key) ?? {});
-                };
-                const was = new Map(selectedBundles(before).map(({ group, name }) => [group, name]));
-                const lengthsSet = new Set();
-                for (const { group, name } of selectedBundles(nextSettings)) {
-                    const file = was.get(group) === name ? undefined : fileOf(group, name);
-                    for (const { path, key } of file ? ownedFieldsOf(group, file) : []) {
-                        setAtPath(nextSettings, path, structuredClone(file?.[key]));
-                        lengthsSet.add(path);
-                    }
-                }
-                const needsUnlock = (lengthsSet.has('amount_gen') && Number(nextSettings.amount_gen) > LIMITS.response.locked.max)
-                    || (lengthsSet.has('max_context') && Number(nextSettings.max_context) > LIMITS.context.locked.max);
-                if (needsUnlock) setAtPath(nextSettings, 'power_user.max_context_unlocked', true);
                 // The page holds no statement but values of one setting each; the user's others stay, unless upstream's
                 // settings replace them.
                 const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });

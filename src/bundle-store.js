@@ -3,8 +3,8 @@ import crypto from 'node:crypto';
 import sanitize from 'sanitize-filename';
 
 import { settingsDocumentOf } from './settings-documents.js';
-import { deleteBundleFile, listBundleFiles, readBundleFile, renameBundleFile, writeBundleFile } from './bundle-files.js';
-import { CONNECTION, SECTIONS, holdsSection, inSection, instructFile, sectionFile, sectionStatements } from './settings-model/presets.js';
+import { deleteBundleFile, listBundleFiles, readBundleFile, writeBundleFile } from './bundle-files.js';
+import { SECTIONS, holdsSection, inSection, instructFile, sectionFile, sectionStatements } from './settings-model/presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/story-string.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
@@ -19,11 +19,10 @@ function safeName(name) {
 }
 
 /**
- * Whether a group is managed here: a section, or the connection profiles, whose files are their connection settings
- * named without `connection/`.
+ * Whether a group is managed here: a section.
  * @param {string} group
  */
-const managed = group => SECTIONS.includes(group) || group === CONNECTION;
+const managed = group => SECTIONS.includes(group);
 
 /**
  * Whether a section's files hold their name.
@@ -96,8 +95,6 @@ export async function writeBundle(directories, group, name, content, warnings = 
     }
     if (group === 'template.instruct') file = instructFile(file);
     const preset = document.presets().find(p => p.name === safe);
-    // A preset holding a section's settings would hold the connection without being a profile.
-    if (group === CONNECTION && preset && SECTIONS.some(section => holdsSection(section, singlesOf(preset)))) return undefined;
     const statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`${JSON.stringify(key)} isn't a setting this app knows; left out`)) });
     await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name: safe, statements }] });
     return safe;
@@ -105,7 +102,7 @@ export async function writeBundle(directories, group, name, content, warnings = 
 
 /**
  * Takes a section's settings out of the preset of the section with the name, and the preset with them when it states
- * nothing else; a profile goes whole.
+ * nothing else.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} group
  * @param {unknown} name
@@ -116,29 +113,9 @@ export async function deleteBundle(directories, group, name) {
     if (!document) return deleteBundleFile(directories, group, name);
     const preset = presetOfSection(document, group, safeName(name));
     if (!preset) return false;
-    const kept = group === CONNECTION ? [] : withoutSection(preset.statements, group);
+    const kept = withoutSection(preset.statements, group);
     await document.writePresets(kept.length ? { put: [{ ...preset, statements: kept }] } : { delete: [preset.key] });
     return true;
-}
-
-/**
- * Renames the preset of the section with the name; no two presets have a name.
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} group
- * @param {unknown} name
- * @param {unknown} newName
- * @returns {Promise<'renamed' | 'missing' | 'taken' | 'invalid'>}
- */
-export async function renameBundle(directories, group, name, newName) {
-    const document = settingsDocumentOf(directories);
-    if (!document) return renameBundleFile(directories, group, name, newName);
-    const [from, to] = [safeName(name), safeName(newName)];
-    if (!from || !to || !managed(group)) return 'invalid';
-    const preset = presetOfSection(document, group, from);
-    if (!preset) return 'missing';
-    if (document.presets().some(p => p.key !== preset.key && p.name === to)) return 'taken';
-    await document.writePresets({ put: [{ ...preset, name: to }] });
-    return 'renamed';
 }
 
 /**

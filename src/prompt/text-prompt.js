@@ -18,7 +18,7 @@ import { createTextCompletionParameters } from '../text-completion-parameters.js
 import { formatInstructModeExampleBlocks } from '../instruct-mode-examples.js';
 import { formatInstructModeStoryString, force_output_sequence } from '../instruct-template-format.js';
 import { inject_ids, persona_description_defaults, persona_description_positions } from '../../public/scripts/constants.js';
-import { presetNameOf, promptParts, samplerConfigOf } from '../prompt-itemization.js';
+import { promptParts, samplerConfigOf } from '../prompt-itemization.js';
 import { exampleBlocks } from '../example-blocks.js';
 import { reasoningOf } from '../../public/scripts/reasoning-block.js';
 import { collectSections, findNode, fitBudget, place, provide, renderText, withoutOutletReferences } from './model.js';
@@ -127,6 +127,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {boolean} [sendBannedTokens]
  * @property {import('../token-bans-and-bias.js').LogitBiasEntry[]} [logitBiasEntries]
  * @property {object} settings
+ * @property {string|null} [presetNames] the itemization's `preset` (`presetNamesOf`)
  * @property {string} [model]
  * @property {import('../kobold-generation-data.js').KoboldGenerationFlags} [koboldFlags]
  * @property {boolean} [isHorde]
@@ -232,7 +233,7 @@ export async function buildTextCompletionPrompt(input) {
         namesAsStopStrings = false, singleLine = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
         ephemeralStoppingStrings = [], groupMemberNames = [],
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
-        settings = {}, model,
+        settings = {}, presetNames = null, model,
         koboldFlags = {}, isHorde = false, apiServer, novelDataTier, presetOrder,
         macroPersonas = {}, ownName2,
     } = input;
@@ -518,7 +519,7 @@ export async function buildTextCompletionPrompt(input) {
     });
 
     const itemize = () => itemizeTextPrompt({
-        api: isHorde ? 'koboldhorde' : mainApi, settings, generate_data, combinedPrompt, thisMaxContext, tokenPadding,
+        api: isHorde ? 'koboldhorde' : mainApi, presetNames, generate_data, combinedPrompt, thisMaxContext, tokenPadding,
         pieces: rendered.pieces, sectionTexts: rendered.rendered, jailbreak, promptBias, finish,
         continuedShifted, storyStringId,
     }, { countTokens, countPromptTokens });
@@ -590,7 +591,7 @@ async function itemizeTextPrompt(parts, { countTokens, countPromptTokens }) {
 
     return {
         api: parts.api,
-        preset: presetNameOf(parts.api, parts.settings),
+        preset: parts.presetNames,
         sampler_config: samplerConfigOf(parts.generate_data, ['prompt', 'input']),
         max_context: parts.thisMaxContext,
         padding: parts.tokenPadding,

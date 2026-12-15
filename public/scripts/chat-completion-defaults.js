@@ -116,7 +116,6 @@ const MINIMAX_ENDPOINT = {
     CN: 'cn',
 };
 export const default_settings = {
-    preset_settings_openai: 'Default',
     temp_openai: 1.0,
     freq_pen_openai: 0,
     pres_pen_openai: 0,

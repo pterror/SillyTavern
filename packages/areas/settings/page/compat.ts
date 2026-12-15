@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createRoot } from 'solid-js';
 import { FIELDS, SERVER_FAMILIES, VIEW, samplerSelectOf } from '../protocol.ts';
-import type { SamplerSelect, SettingsView } from '../protocol.ts';
+import type { HeldSettings, SamplerSelect, SettingsView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
 export const SERVER_OWNED = new Set(
@@ -73,6 +73,18 @@ export function settingsCompat(client: Client) {
             });
         },
         reread: () => client.reread(VIEW),
+        // Runs `run` with a copy of the held settings of the first view and of each view changing them.
+        followHeld(run: (held: HeldSettings) => void) {
+            createRoot(() => {
+                const held = createMemo(() => {
+                    const current = view();
+                    return current ? JSON.stringify(current.held) : undefined;
+                });
+                createEffect(held, (json) => {
+                    if (json !== undefined) run(JSON.parse(json) as HeldSettings);
+                });
+            });
+        },
         watch(paths: string[], run: () => void) {
             createRoot(() => {
                 const values = paths.map((path) => createMemo(() => view()?.values[path]));
