@@ -1,8 +1,9 @@
 import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settings.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from '../public/scripts/preset-file-keys.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
-import { seedKeyHashes } from '../public/scripts/hash-utils.js';
+import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
+import { pageSettings } from './settings-hash.js';
 
 // What of the settings the page holds and shows outside the settings panel's fields, which it takes as its range
 // resolves them (`HeldSettings` of the settings view): what a preset switched on or off changes besides the fields.
@@ -65,13 +66,16 @@ export function heldOf(settings) {
         .map(([key, value]) => [key, structuredClone(value)]));
     const completions = /** @type {import('@st/settings/protocol').HeldSettings['completions']} */ (Object.fromEntries(COMPLETIONS.map(object => [object, notConnection(object)])));
     const theme = Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(settings.power_user?.[field])]));
+    // Hashed as a save from the page is checked against them: without what the page doesn't save (the fields' own
+    // settings, such as KoboldAI's streaming), so a save of the whole object isn't refused as changed elsewhere.
+    const page = pageSettings(settings);
     /** @type {Record<string, number>} */
     const hashes = {};
-    for (const [path, value] of Object.entries(connection)) seedKeyHashes(hashes, value, path);
-    for (const kind of TEMPLATE_KINDS) seedKeyHashes(hashes, settings.power_user?.[kind], `power_user.${kind}`);
-    for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, settings.power_user?.[key], `power_user.${key}`);
-    for (const object of APIS) seedKeyHashes(hashes, settings[object], object);
-    for (const [object, values] of Object.entries(completions)) for (const [key, value] of Object.entries(values)) seedKeyHashes(hashes, value, `${object}.${key}`);
-    for (const field of THEME_FIELDS) seedKeyHashes(hashes, settings.power_user?.[field], `power_user.${field}`);
+    for (const path of Object.keys(connection)) seedKeyHashes(hashes, getAtPath(page, path), path);
+    for (const kind of TEMPLATE_KINDS) seedKeyHashes(hashes, page.power_user?.[kind], `power_user.${kind}`);
+    for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, page.power_user?.[key], `power_user.${key}`);
+    for (const object of APIS) seedKeyHashes(hashes, page[object], object);
+    for (const [object, values] of Object.entries(completions)) for (const key of Object.keys(values)) seedKeyHashes(hashes, page[object]?.[key], `${object}.${key}`);
+    for (const field of THEME_FIELDS) seedKeyHashes(hashes, page.power_user?.[field], `power_user.${field}`);
     return { connection, templates, apis, completions, theme, hashes };
 }

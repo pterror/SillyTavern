@@ -179,6 +179,11 @@ test('gives the page what a preset switched on changes besides the panel\'s fiel
     assert.equal(Object.hasOwn(held.completions.oai_settings, 'chat_completion_source'), false, 'but not the connection');
     assert.equal(Object.hasOwn(held.completions.textgenerationwebui_settings, 'server_urls'), false);
     assert.equal(typeof held.hashes['power_user.main_text_color'], 'number');
+    const { pageSettings } = await import('./settings-hash.js');
+    const { getStringHash } = await import('../public/scripts/hash-utils.js');
+    const page = pageSettings(document.view({}).settings);
+    assert.equal(Object.hasOwn(held.apis.kai_settings, 'streaming_kobold'), true);
+    assert.equal(held.hashes.kai_settings, getStringHash(JSON.stringify(page.kai_settings, null, 4)), 'hashed as a save from the page is checked');
 });
 
 test('converts, moves aside and reads the files on open', async () => {
