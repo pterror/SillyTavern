@@ -53,6 +53,9 @@ const OLD_TEXT_URL = /^connection\/text\/([^/]+)\/url$/;
 /** The greeting a tab showed for a character, before the setting `greeting` at the character: `view/greeting/<avatar>`. */
 const OLD_GREETING = 'view/greeting/';
 const GREETING = 'greeting';
+/** Names stored for a section's choice, which no setting has now (presets are switched on): KoboldAI's `gui` choice
+ * and the order of each section's preset list. Their statements are left out. */
+const RETIRED = Object.freeze(['kai_settings.preset_settings', 'power_user.preset_order', 'preset_order']);
 
 /** The old names and prefixes no setting has now, each with how many statements of it were left out or kept as they
  * were; reported at the end. */
@@ -60,6 +63,8 @@ const GREETING = 'greeting';
 const unconverted = new Map();
 /** @type {Map<string, number>} */
 const unknownNames = new Map();
+/** @type {Map<string, number>} */
+const retired = new Map();
 
 /**
  * A setting's name now, from the name the app stored it by: the same, or, for a setting that had the page's path as
@@ -142,6 +147,7 @@ function statementsOf(overrides, { label = 'a place', servers = urls => placeSer
         else if (backend !== undefined) {
             if (typeof value === 'string' && value !== '') urls[backend] = value;
         } else if (field.startsWith(OLD_GREETING) && greetings) greetings(field.slice(OLD_GREETING.length), value);
+        else if (RETIRED.includes(field)) retired.set(field, (retired.get(field) ?? 0) + 1);
         else values.push({ set: nameIs(nameNow(field)), aspect: VALUE, value });
     }
     if (Object.keys(urls).length) values.push(...servers(urls));
@@ -506,6 +512,7 @@ try {
         await convertChats(store);
     }
     for (const [name, count] of unconverted) console.warn(`No setting's name begins with ${JSON.stringify(name)}; ${count} statement(s) of it left out.`);
+    for (const [name, count] of retired) console.warn(`${JSON.stringify(name)} held a section's choice, which presets switched on replace; ${count} statement(s) of it left out.`);
     for (const [name, count] of unknownNames) console.warn(`${JSON.stringify(name)} is no setting's name, nor the page's path of one; ${count} statement(s) of it kept as they were.`);
 } finally {
     await closeUserStores();
