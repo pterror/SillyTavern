@@ -8,7 +8,7 @@ import {
 
 import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
 import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
-import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, characterListFetchMark, characterListFetchedSince, entitiesFilter } from './scripts/character-list.js';
+import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, characterListFetchMark, characterListFetchedSince, entitiesFilter, toggleCharacterGalleryGrid } from './scripts/character-list.js';
 import { onSavedViewsChanged } from './scripts/saved-views.js';
 export { entitiesFilter };
 import {
@@ -10314,12 +10314,10 @@ jQuery(async function () {
         const panel = document.getElementById('right-nav-panel');
         const isFullscreen = panel && panel.classList.contains('galleryFullscreen');
         if (isFullscreen) {
-            power_user.charGalleryGrid = !power_user.charGalleryGrid;
-            document.body.classList.toggle('charGalleryGrid', power_user.charGalleryGrid);
+            toggleCharacterGalleryGrid();
         } else {
             doCharListDisplaySwitch();
         }
-        saveSettingsDebounced('power_user.charGalleryGrid');
     });
 
     $('#galleryFullscreenToggle').on('click', () => {
