@@ -9,7 +9,7 @@ export function worldsPane(page) {
 }
 
 /**
- * Opens the worldbuilding page from the top bar's icon, from the active tab.
+ * Opens the worldbuilding page from the rail, from the active tab.
  * @param {import('@playwright/test').Page} page
  */
 export async function showWorlds(page) {

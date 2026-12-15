@@ -254,7 +254,7 @@ export function Worldbuilding(props: Props) {
         ({ asked, element }) => {
             if (asked === 'wait' || !element) return;
             if (asked !== null) props.took(client);
-            if (asked === null || asked === 'any') {
+            if (asked === null) {
                 if (shown) return;
                 shown = true;
                 const openOverview = currentOverview();

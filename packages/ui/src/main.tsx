@@ -213,8 +213,6 @@ export type StartOptions = {
         tgTop: HTMLElement;
         tgSamplers: HTMLElement;
         tgCfg: HTMLElement;
-        // The top bar's Worlds icon, which opens the worldbuilding page.
-        worldbuilding: HTMLElement;
         usageStats: UsageStatsButtons;
         // The main area, whose `tab-shows-<kind>` class names the kind of the window's active tab. Its groups are drawn
         // in `tabStrip`; `home` and `pageTabs`, where the launcher and the page tabs were drawn, are hidden.
@@ -619,7 +617,6 @@ export function start(options: StartOptions) {
     );
 
     const worldbuilding = worldbuildingCompat(client, tabs.openPage, options.worldbuilding);
-    options.containers.worldbuilding.addEventListener('click', () => void worldbuilding.open(tabs.openPageFromShown));
     pages[WORLDBUILDING_PAGE.id] = {
         label: options.t('Worlds'),
         icon: 'fa-book-atlas',
@@ -820,11 +817,6 @@ export function start(options: StartOptions) {
         oldSessionMoved: () => client.sessionMoved(options.currentChat()),
         tabs: {
             open: tabs.open,
-            // Opens the page from the tab the window shows, for the top bar; why it couldn't, or null.
-            openPageFromShown: async (page: string): Promise<string | null> => {
-                const opened = await tabs.openPageFromShown(page);
-                return 'error' in opened ? opened.error : null;
-            },
             // Opens the page from the tab the window shows: the session of its tab, or why it couldn't.
             openPage: async (page: string): Promise<{ session: string } | { error: string }> => {
                 const opened = await tabs.openPageFromShown(page);

@@ -5,6 +5,7 @@ import { testSetup, chatBox, openCharactersPage } from '../frontend/frontent-tes
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '../frontend/llamacpp-mock.js';
 import { PROFILES, setLink, shapePort } from './link.js';
 import { traceAction, describeTrace } from './trace.js';
+import { closeWorlds } from '../frontend/worlds.js';
 
 const SEND_BUDGET_MS = 200;
 
@@ -69,13 +70,12 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
             await expect(page.locator('dialog.swipes[open]')).toHaveCount(0);
 
             await run({
-                action: 'open a drawer (worlds)',
+                action: 'open a page (worlds)',
                 profile: profile.name,
-                act: () => page.locator('#WIDrawerIcon').click(),
-                visible: { selector: '#Worldbuilding.openDrawer .wb-head' },
+                act: () => page.locator('#rail [data-command="page.open.worldbuilding"]').click(),
+                visible: { selector: '.page-tab[data-page="worldbuilding"]:not([hidden]) .wb-head' },
             });
-            await page.locator('#WIDrawerIcon').click();
-            await expect(page.locator('#Worldbuilding.openDrawer')).toHaveCount(0);
+            await closeWorlds(page);
 
             setLink(PROFILES.local);
             await page.evaluate(async () => {

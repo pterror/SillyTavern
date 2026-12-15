@@ -8,9 +8,9 @@ import type { TextPorts } from './Text.tsx';
 // What the old page asks the worldbuilding page to show. `character` is the character's entity id.
 export type Target = NavigationTarget | { import: File };
 
-// What a page tab is asked to show: `target`; 'any', what it shows, or the last world when it shows none yet; 'wait',
-// nothing yet, while an open that may have made the tab is unanswered; null, nothing.
-export type Asked = { target: Target } | 'any' | 'wait' | null;
+// What a page tab is asked to show: `target`; 'wait', nothing yet, while an open that may have made the tab is
+// unanswered; null, nothing.
+export type Asked = { target: Target } | 'wait' | null;
 
 // `notify`: the app's toast; with `action`, a button on it that runs `run`. `text`: the app's reader and editor.
 export type OldPage = {
@@ -25,12 +25,12 @@ export type OpenPage = (page: string) => Promise<{ client: Client } | { error: s
 // page's tab for what the old page asks.
 export function worldbuildingCompat(client: Client, openPage: OpenPage, old: OldPage) {
     const [opening, setOpening] = createSignal(0);
-    const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: Target } | 'any'>>(new Map());
-    const open = async (target: Target | null, opener: OpenPage = openPage) => {
+    const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: Target }>>(new Map());
+    const open = async (target: Target) => {
         setOpening((count) => count + 1);
-        const opened = await opener(PAGE.id);
+        const opened = await openPage(PAGE.id);
         if ('client' in opened) {
-            setAsked((now) => new Map(now).set(opened.client, target === null ? 'any' : { target }));
+            setAsked((now) => new Map(now).set(opened.client, { target }));
         }
         setOpening((count) => count - 1);
         if ('error' in opened) old.notify(opened.error);
@@ -49,8 +49,6 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
                 return next;
             });
         },
-        // Shows what the page showed, opening its tab with `opener`.
-        open: (opener: OpenPage) => open(null, opener),
         openWorld: (world: string) => open({ kind: 'named', world, uid: null }),
         // An entry by its world's and its own ids.
         openEntryAt: (book: string, entry: string) => open({ kind: 'at', book, entry }),
