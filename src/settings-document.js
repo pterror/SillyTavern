@@ -137,6 +137,22 @@ const unitOf = path => (isConnection(path) ? { kind: 'field', field: path, path 
 const koboldCpp = (/** @type {string} */ url) => koboldCppAt(url) === true;
 
 /**
+ * Notes the KoboldAI server a save picks as the one its picker shows (KoboldCpp's is the text completion type's), so
+ * the settings show the pick from the save on; a detection replaces it when the server says otherwise. A save that
+ * leaves the pick and its URL as they were changes nothing a detection found.
+ * @param {Record<string, any>} before the page's settings before the save
+ * @param {Record<string, any>} after the page's settings the save leaves
+ */
+function notePickedKoboldFlavor(before, after) {
+    const picked = connectionOfPage(after);
+    const url = read(CONNECTION_URL, picked);
+    if (read(CONNECTION_TYPE, picked) !== 'kobold' || typeof url !== 'string' || url === '') return;
+    const was = connectionOfPage(before);
+    const repicked = before.main_api !== after.main_api || read(CONNECTION_TYPE, was) !== 'kobold' || read(CONNECTION_URL, was) !== url;
+    if (repicked || koboldCppAt(url) === undefined) rememberKoboldFlavor(url, after.main_api === 'textgenerationwebui');
+}
+
+/**
  * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
  * that holds it. A place or a preset holds a field. The user's level holds every setting,
  * among them what only the user's model holds (catalogs, extension settings and the like). The defaults hold none.
@@ -400,11 +416,7 @@ async function open(directories, handle) {
             const name = /** @type {string} */ (/** @type {any} */ (unitOf(path)).field);
             if (!['type', 'mode', 'model', 'url'].includes(/** @type {string} */ (schemaOf(name)?.connection))) after[name] = value;
         }
-        // Which of KoboldAI's pickers was used shows until its server is reached and says which it is.
-        const url = read(CONNECTION_URL, after);
-        if (read(CONNECTION_TYPE, after) === 'kobold' && typeof url === 'string' && koboldCppAt(url) === undefined) {
-            rememberKoboldFlavor(url, saved.main_api === 'textgenerationwebui');
-        }
+        notePickedKoboldFlavor(viewed, saved);
         // What the type in use has no path for (a service's fixed address, KoboldAI's model) is kept; a mode, only a
         // type with two has.
         const named = [...new Set([...Object.keys(after), ...(Object.hasOwn(before, CONNECTION_MODE.name) ? [CONNECTION_MODE.name] : [])])]
@@ -796,6 +808,7 @@ async function open(directories, handle) {
         },
         replace(next, { upstream = false } = {}) {
             const nextSettings = structuredClone(next);
+            notePickedKoboldFlavor(document.settings, nextSettings);
             document.settings = nextSettings;
             const mine = ++latest;
             const run = queued(async () => {

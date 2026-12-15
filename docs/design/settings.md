@@ -177,8 +177,9 @@ Each switch is as the first statement covering the setting has it, so switches s
   as the settings it changes, by name; switching type keeps the URL when the new type has no field for one (a
   service's fixed address). Which of KoboldAI's pickers shows follows what the server last answered it is (KoboldCpp's
   `/api/extra/version`), which this server remembers by address while it runs, and which sends a generation by
-  KoboldCpp's text completion path or KoboldAI's; before the server is reached, the picker last used shows, and a
-  generation asks it first. Text completion's Hugging Face endpoint is a type too (`huggingface`). The page is
+  KoboldCpp's text completion path or KoboldAI's. A save that picks a KoboldAI server (another picker or address, or
+  one not yet reached) notes it as that picker has it, so the settings show the pick from the save on; what the server
+  answers when next asked (KoboldAI's status check, a generation reaching a server no save picked) replaces it. Text completion's Hugging Face endpoint is a type too (`huggingface`). The page is
   given the connection as its range resolves it, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
   off changes and the page shows outside the settings panel's fields: the formatting templates, NovelAI's and
   KoboldAI's, the chat and text completion settings (the prompt manager's prompts and order, logit bias) and the

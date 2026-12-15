@@ -9,6 +9,7 @@ const { router: textCompletionsRouter } = await import('./backends/text-completi
 const { router: koboldRouter } = await import('./backends/kobold.js');
 const { rememberModelLists } = await import('../ui-wiring.js');
 const { modelListOf } = await import('../model-lists.js');
+const { koboldCppAt, rememberKoboldFlavor } = await import('../backend-status.js');
 const { writeAllSettings, readAllSettings } = await import('../settings-store.js');
 const { convertedUser } = await import('../../tests/converted-user.fixture.js');
 const user = await convertedUser('st-connection-status-test-');
@@ -65,7 +66,7 @@ async function post(route, body = {}) {
  * @param {Record<string, any>} connection the settings' connection, at upstream's paths
  */
 function settle(connection) {
-    writeAllSettings(directories, { username: 'Tester', power_user: {}, oai_settings: {}, textgenerationwebui_settings: {}, kai_settings: {}, ...connection });
+    return writeAllSettings(directories, { username: 'Tester', power_user: {}, oai_settings: {}, textgenerationwebui_settings: {}, kai_settings: {}, ...connection });
 }
 
 test('a status check reads the connection from the settings, with the changes it carries', async () => {
@@ -125,6 +126,22 @@ test('a KoboldAI status check asks the API at the URL in the settings', async ()
         assert.ok(backend.paths.includes('/api/v1/model'));
     } finally {
         await backend.close();
+    }
+});
+
+test('a save picking a KoboldAI server notes it as the picker shows it, until detection says otherwise', async () => {
+    await (await import('../settings-document.js')).openSettingsDocument(directories, 'u');
+    const url = 'http://127.0.0.1:9';
+    try {
+        const textgen = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp', server_urls: { koboldcpp: url } } };
+        await settle(textgen);
+        assert.equal(koboldCppAt(url), true, 'the text completion picker picks KoboldCpp');
+        await settle({ main_api: 'kobold', kai_settings: { api_server: `${url}/api` } });
+        assert.equal(koboldCppAt(url), false, 'KoboldAI\'s picker picks KoboldAI Classic');
+        rememberKoboldFlavor(url, true);
+        await settle({ main_api: 'kobold', kai_settings: { api_server: `${url}/api` }, power_user: { a: 1 } });
+        assert.equal(koboldCppAt(url), true, 'a save leaving the pick as it was keeps what a detection found');
+    } finally {
         await user.close();
     }
 });
