@@ -11,9 +11,10 @@ const USAGE = `Usage: bun scripts/convert-settings-statements.mjs --data-root <d
 Converts, in each user folder holding a store/ (or only --user's), the settings stored as overrides maps to statement
 lists: the user's settings and every character's and group's, each preset, and the statements at every tab, device,
 world, bookmark and chat (a chat's as one list at its root and one at each message stating something), as
-the app now reads them, under the settings' names now. Each text completion backend's server the user stated becomes
-a preset of its own, the backend in use's switched on; the greeting a tab showed for a character is stated at the
-character. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+the app now reads them, under the settings' names now, the view settings' values as their types (a list's tag
+filters one value). Each text completion backend's server stated becomes a preset of its own: the user's backend in
+use's switched on at the user, a place's for a backend it doesn't state switched on at that place; the greeting a tab
+showed for a character is stated at the character. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -57,42 +58,116 @@ const GREETING = 'greeting';
  * and the order of each section's preset list. Their statements are left out. */
 const RETIRED = Object.freeze(['kai_settings.preset_settings', 'power_user.preset_order', 'preset_order']);
 
+/** Each view setting's former name, and how its value was kept then: as it is, or as text of a number, a boolean or
+ * JSON; `folder` text where 'none' stated none. */
+/** @type {Record<string, [string, 'same' | 'number' | 'boolean' | 'json' | 'folder']>} */
+const OLD_VIEW = Object.freeze({
+    'view/panel/right/open': ['panel/right/open', 'same'],
+    'view/panel/right/pinned': ['panel/right/pinned', 'same'],
+    'view/panel/charInfo/open': ['panel/char_info/open', 'same'],
+    'view/panel/charInfo/pinned': ['panel/char_info/pinned', 'same'],
+    'view/panel/left/open': ['panel/left/open', 'same'],
+    'view/panel/left/pinned': ['panel/left/pinned', 'same'],
+    'view/charInfo/tab': ['char_info/tab', 'same'],
+    'view/settings/range': ['settings_panel/range', 'same'],
+    'view/DrawerOrder': ['drawer_order', 'json'],
+    'view/characterList/place': ['character_list/place', 'same'],
+    'view/Characters_PerPage': ['character_list/page_size', 'number'],
+    'view/characterSearchFormVisible': ['character_list/search_form_visible', 'boolean'],
+    'view/characterListTagMode': ['character_list/tag_mode', 'same'],
+    'view/characterListRanges': ['character_list/ranges', 'json'],
+    'view/characterListFolderCase': ['character_list/folder_case', 'folder'],
+    'view/CharacterListRandomSortSeed': ['character_list/random_seed', 'number'],
+    'view/characterSearchReadProgress': ['character_list/search_read_progress', 'json'],
+    'view/characterListViewId': ['character_list/view_id', 'same'],
+    'view/characterListViewName': ['character_list/view_name', 'same'],
+    'view/characterListViewDraft': ['character_list/view_draft', 'json'],
+    'view/characterListViewApplied': ['character_list/view_applied', 'json'],
+    'view/GroupCandidates_PerPage': ['group_candidates/page_size', 'number'],
+    'view/GroupMembers_PerPage': ['group_members/page_size', 'number'],
+    'view/FeatherlessModels_PerPage': ['featherless_models/page_size', 'number'],
+});
+/** A list's tag filters, before one value: `view/<list>_tag_<id>` a tag's state, `view/<list>_TagFilterState_<FAV|GROUP>`
+ * the favorites' and groups' filters', and `view/<list>_tagname_<id>` a copy of a tag's name, which is dropped. */
+const OLD_TAG_FILTER = /^view\/(CharacterList|GroupCandidates|GroupMembers)_(?:tag_(.+)|tagname_.+|TagFilterState_(FAV|GROUP))$/;
+const TAG_FILTERS = Object.freeze({ CharacterList: 'character_list/tag_filters', GroupCandidates: 'group_candidates/tag_filters', GroupMembers: 'group_members/tag_filters' });
+
+/** The settings a kind's files hold under keys of their own, by their former names, `<kind>/<key>`. */
+const OLD_FILE_NAMES = new Map(settingNames().flatMap((name) => {
+    const { file, sections = [] } = schemaOf(name) ?? {};
+    return file === undefined ? [] : sections.map(section => /** @type {[string, string]} */ ([`${section}/${file}`, name]));
+}));
+
+/** Each setting's former names, for the old prefixes that named it. */
+const OLD_NAMES = new Map();
+for (const [old, now] of [...OLD_FILE_NAMES, ...Object.entries(OLD_VIEW).map(([old, [now]]) => [old, now])]) OLD_NAMES.set(now, [...(OLD_NAMES.get(now) ?? []), old]);
+
 /** The old names and prefixes no setting has now, each with how many statements of it were left out or kept as they
- * were; reported at the end. */
+ * were, and the old switches of one backend's settings, which cover the one server setting now; reported at the end. */
 /** @type {Map<string, number>} */
 const unconverted = new Map();
 /** @type {Map<string, number>} */
 const unknownNames = new Map();
 /** @type {Map<string, number>} */
 const retired = new Map();
+/** @type {Map<string, number>} */
+const backendSwitches = new Map();
+
+const count = (/** @type {Map<string, number>} */ map, /** @type {string} */ name) => map.set(name, (map.get(name) ?? 0) + 1);
 
 /**
- * A setting's name now, from the name the app stored it by: the same, or, for a setting that had the page's path as
- * its name, the setting at that path. A name neither is kept as it was, and reported.
+ * A setting's name now, from the name the app stored it by: the same; a kind's setting's, a view setting's or a
+ * setting that had the page's path as its name; a backend's server's, the one server's; a list's tag's filter's, the
+ * list's tag filters'. A name none of these is kept as it was, and reported.
  * @param {string} old
  * @returns {string}
  */
 function nameNow(old) {
     if (schemaOf(old) !== undefined) return old;
-    const now = settingAtPage(old);
+    if (OLD_TEXT_URL.test(old)) return TEXT_URL;
+    const now = OLD_FILE_NAMES.get(old) ?? settingAtPage(old) ?? OLD_VIEW[old]?.[0];
     if (now !== undefined) return now;
-    unknownNames.set(old, (unknownNames.get(old) ?? 0) + 1);
+    const list = OLD_TAG_FILTER.exec(old)?.[1];
+    if (list !== undefined) return TAG_FILTERS[/** @type {keyof typeof TAG_FILTERS} */ (list)];
+    count(unknownNames, old);
     return old;
 }
 
 /**
+ * A view setting's value now, from its former name and value: undefined for a name that wasn't a view setting's,
+ * null for a value stating none.
+ * @param {string} old
+ * @param {unknown} value
+ * @returns {{ name: string, value: unknown } | null | undefined}
+ */
+function viewNow(old, value) {
+    const [name, kept] = OLD_VIEW[old] ?? [];
+    if (name === undefined) return undefined;
+    if (kept === 'number') return value === '' || !Number.isFinite(Number(value)) ? null : { name, value: Number(value) };
+    if (kept === 'boolean') return { name, value: value === true || value === 'true' };
+    if (kept === 'folder') return !value || value === 'none' ? null : { name, value: String(value) };
+    if (kept === 'json' && typeof value === 'string') {
+        try { return { name, value: JSON.parse(value) }; } catch { return null; }
+    }
+    return { name, value };
+}
+
+/**
  * The settings an old `on/…` or `order/…` name was about: `''` every setting, a name ending in `/` every setting
- * whose name began with it, as the list of their names now, else the one setting. The view settings, whose names wait
- * on a decision, are their predicate. Null for a prefix no setting's name begins with.
+ * whose name began with it then, as the list of their names now (the view settings, all under `view/` then, their
+ * predicate), else the one setting. Null for a prefix no setting's
+ * name began with.
  * @param {string} name what follows `on/` or `order/`
  * @returns {import('../src/settings-cascade.js').Predicate | null}
  */
 function predicateOf(name) {
     if (name === '') return true;
-    if (!name.endsWith('/')) return nameIs(OLD_TEXT_URL.test(name) ? TEXT_URL : nameNow(name));
+    if (!name.endsWith('/')) return nameIs(nameNow(name));
     if (name === 'view/') return VIEW_SETTINGS;
     // The backends' servers, each its own setting under connection/text/<backend>/, are the one setting now.
-    const names = settingNames().filter(setting => setting.startsWith(name) || (setting === TEXT_URL && /^connection\/(text\/([^/]+\/)?)?$/.test(name)));
+    const names = settingNames().filter(setting => setting.startsWith(name)
+        || OLD_NAMES.get(setting)?.some(old => old.startsWith(name))
+        || (setting === TEXT_URL && /^connection\/(text\/([^/]+\/)?)?$/.test(name)));
     if (!names.length) return null;
     return names.length === 1 ? nameIs(names[0]) : { or: names.map(setting => nameIs(setting)) };
 }
@@ -104,20 +179,56 @@ function predicateOf(name) {
 const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Number.MAX_SAFE_INTEGER);
 
 /**
- * The backends' servers a place other than the user's stated, as the one setting: the server of the backend the place
- * states, else the one server stated when there is one. Any other is left out, with a warning.
+ * The server presets made for the user being converted, by backend and server (`openServers`).
+ * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[] } | null}
+ */
+let servers = null;
+
+/**
+ * The preset of a backend's server, as an import of upstream's settings makes one: named "<backend> server" (a number
+ * added when the name is taken), stating the backend and its server; one per backend and server.
+ * @param {string} type
+ * @param {string} url
+ * @param {string} hint its key's
+ * @returns {string} its key
+ */
+function serverPreset(type, url, hint) {
+    const made = /** @type {NonNullable<typeof servers>} */ (servers);
+    const id = `${type}\u0000${url}`;
+    const had = made.keys.get(id);
+    if (had !== undefined) return had;
+    let name = `${type} server`;
+    for (let n = 2; made.taken.has(name); n++) name = `${type} server ${n}`;
+    made.taken.add(name);
+    const key = keyOf(made.handle, hint);
+    made.keys.set(id, key);
+    made.drafts.push(presetDraft(key, name, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url })));
+    console.log(`  preset ${key}: "${name}", the server of ${type}`);
+    return key;
+}
+
+/**
+ * The backends' servers a place other than the user's stated: the one of the backend the place states is its server;
+ * each other one a preset switched on at the place.
  * @param {Record<string, string>} urls by backend
  * @param {Record<string, unknown>} overrides the place's map
  * @param {string} label
  * @returns {Statement[]}
  */
-function placeServer(urls, overrides, label) {
-    const types = Object.keys(urls);
+function placeServers(urls, overrides, label) {
     const source = overrides[TEXT_SOURCE];
-    const kept = typeof source === 'string' && Object.hasOwn(urls, source) ? source : types.length === 1 ? types[0] : undefined;
-    const dropped = types.filter(type => type !== kept);
-    if (dropped.length) console.warn(`  ${label}: the servers of ${dropped.join(', ')}, not the backend it states, left out`);
-    return kept === undefined ? [] : [{ set: nameIs(TEXT_URL), aspect: VALUE, value: urls[kept] }];
+    /** @type {Statement[]} */
+    const out = [];
+    for (const [type, url] of Object.entries(urls)) {
+        if (type === source) {
+            out.push({ set: nameIs(TEXT_URL), aspect: VALUE, value: url });
+            continue;
+        }
+        const key = serverPreset(type, url, `preset:server:${type}:${url}`);
+        console.log(`  ${label}: the server of ${type}, a backend it doesn't state, is preset ${key}, switched on there`);
+        out.push(switchStatement(key));
+    }
+    return out;
 }
 
 /**
@@ -130,7 +241,7 @@ function placeServer(urls, overrides, label) {
  * @param {{ label?: string, servers?: (urls: Record<string, string>) => Statement[], greetings?: (avatar: string, value: unknown) => void }} [how]
  * @returns {Statement[]}
  */
-function statementsOf(overrides, { label = 'a place', servers = urls => placeServer(urls, overrides, label), greetings } = {}) {
+function statementsOf(overrides, { label = 'a place', servers: serversOf = urls => placeServers(urls, overrides, label), greetings } = {}) {
     /** @type {Statement[]} */
     const values = [];
     /** @type {{ name: string, value: unknown }[]} */
@@ -139,24 +250,42 @@ function statementsOf(overrides, { label = 'a place', servers = urls => placeSer
     const switches = [];
     /** @type {Record<string, string>} */
     const urls = {};
+    /** @type {Map<string, { selected: string[], excluded: string[], favorites?: string, groups?: string }>} each list's tag filters */
+    const filters = new Map();
     for (const [field, value] of Object.entries(overrides)) {
         if (value === undefined) continue;
         const backend = OLD_TEXT_URL.exec(field)?.[1];
+        const filter = OLD_TAG_FILTER.exec(field);
+        const view = viewNow(field, value);
         if (field.startsWith(ORDER_NAMES)) orders.push({ name: field.slice(ORDER_NAMES.length), value });
         else if (field.startsWith(ON)) switches.push({ name: field.slice(ON.length), value });
         else if (backend !== undefined) {
             if (typeof value === 'string' && value !== '') urls[backend] = value;
         } else if (field.startsWith(OLD_GREETING) && greetings) greetings(field.slice(OLD_GREETING.length), value);
-        else if (RETIRED.includes(field)) retired.set(field, (retired.get(field) ?? 0) + 1);
-        else values.push({ set: nameIs(nameNow(field)), aspect: VALUE, value });
+        else if (RETIRED.includes(field)) count(retired, field);
+        else if (filter) {
+            const [, list, tag, actionable] = filter;
+            const name = TAG_FILTERS[/** @type {keyof typeof TAG_FILTERS} */ (list)];
+            const kept = filters.get(name) ?? { selected: [], excluded: [] };
+            filters.set(name, kept);
+            const state = value === 'SELECTED' || value === 'EXCLUDED' ? value : undefined;
+            if (state && tag !== undefined) kept[state === 'SELECTED' ? 'selected' : 'excluded'].push(tag);
+            if (state && actionable !== undefined) kept[actionable === 'FAV' ? 'favorites' : 'groups'] = state;
+        } else if (view !== undefined) {
+            if (view !== null) values.push({ set: nameIs(view.name), aspect: VALUE, value: view.value });
+        } else values.push({ set: nameIs(nameNow(field)), aspect: VALUE, value });
     }
-    if (Object.keys(urls).length) values.push(...servers(urls));
+    for (const [name, kept] of filters) {
+        if (kept.selected.length || kept.excluded.length || kept.favorites || kept.groups) values.push({ set: nameIs(name), aspect: VALUE, value: kept });
+    }
+    if (Object.keys(urls).length) values.push(...serversOf(urls));
     const bySpecificity = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) => rankOf(b.name) - rankOf(a.name);
     orders.sort(bySpecificity);
     switches.sort(bySpecificity);
     const settable = (/** @type {{ name: string }} */ { name }) => {
+        if (/^connection\/text\/[^/]+\/(url)?$/.test(name)) count(backendSwitches, name);
         if (predicateOf(name) !== null) return true;
-        unconverted.set(name, (unconverted.get(name) ?? 0) + 1);
+        count(unconverted, name);
         return false;
     };
     /** @type {Statement[]} */
@@ -243,32 +372,23 @@ async function presetNames(lib) {
 }
 
 /**
- * The user's backends' servers as presets, as an import of upstream's settings makes them: one per backend, named
- * "<backend> server" (a number added when the name is taken), stating the backend and its server; the statement
- * switching on the backend in use's (the one the user states, else the default) is returned.
- * @param {any} lib
- * @param {string} handle
+ * The user's backends' servers as presets, one per backend; the statement switching on the backend in use's (the one
+ * the user states, else the default) is returned.
  * @param {Record<string, string>} urls by backend
  * @param {Record<string, unknown>} overrides the user's map
- * @returns {Promise<Statement[]>}
+ * @returns {Statement[]}
  */
-async function serverPresets(lib, handle, urls, overrides) {
-    const taken = await presetNames(lib);
+function userServers(urls, overrides) {
     const source = overrides[TEXT_SOURCE] ?? schemaOf(TEXT_SOURCE)?.default;
-    /** @type {import('../src/settings-model/entity-draft.js').EntityDraft[]} */
-    const drafts = [];
     /** @type {Statement[]} */
     const out = [];
     for (const [type, url] of Object.entries(urls)) {
-        let name = `${type} server`;
-        for (let n = 2; taken.has(name); n++) name = `${type} server ${n}`;
-        taken.add(name);
-        const key = keyOf(handle, `preset:server:${type}`);
-        drafts.push(presetDraft(key, name, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url })));
-        if (type === source) out.push(switchStatement(key));
-        console.log(`  preset ${key}: "${name}", the server of ${type}${type === source ? ', switched on' : ''}`);
+        const key = serverPreset(type, url, `preset:server:${type}`);
+        if (type === source) {
+            out.push(switchStatement(key));
+            console.log(`  preset ${key} switched on at the user, the backend in use's`);
+        }
     }
-    if (!dry) await writeDrafts(lib, drafts);
     return out;
 }
 
@@ -307,7 +427,7 @@ async function convertUser(lib, handle) {
         let urls = {};
         const listed = statementsOf(overrides, { label: `user ${handle}`, servers: found => ((urls = found), []) });
         // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
-        const converted = [...(Object.keys(urls).length ? await serverPresets(lib, handle, urls, overrides) : []), ...listed];
+        const converted = [...(Object.keys(urls).length ? userServers(urls, overrides) : []), ...listed];
         // Statements made since the app read lists are newer than the map, so they go first.
         const statements = changed(converted, { put: had ? valueOf(had) : [] });
         changes.push([SETTINGS_FIELD, statements.length ? statements : undefined]);
@@ -506,13 +626,16 @@ try {
     for (const handle of handles) {
         console.log(`${handle}${dry ? ' (dry run)' : ''}`);
         const store = await userStore({ root: path.join(dataRoot, handle) }, handle);
+        servers = { handle, taken: await presetNames(store.lib), keys: new Map(), drafts: [] };
         await convertUser(store.lib, handle);
         await convertPresets(store.lib);
         await convertPlaces(store.lib);
         await convertChats(store);
+        if (!dry) await writeDrafts(store.lib, servers.drafts);
     }
     for (const [name, count] of unconverted) console.warn(`No setting's name begins with ${JSON.stringify(name)}; ${count} statement(s) of it left out.`);
     for (const [name, count] of retired) console.warn(`${JSON.stringify(name)} held a section's choice, which presets switched on replace; ${count} statement(s) of it left out.`);
+    for (const [name, count] of backendSwitches) console.warn(`${JSON.stringify(`on/${name}`)} switched one backend's settings; ${count} statement(s) of it now switch the one server setting, ${TEXT_URL}, too.`);
     for (const [name, count] of unknownNames) console.warn(`${JSON.stringify(name)} is no setting's name, nor the page's path of one; ${count} statement(s) of it kept as they were.`);
 } finally {
     await closeUserStores();
