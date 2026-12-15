@@ -419,11 +419,13 @@ export function importUpstream(upstream, { presets, newKey }) {
     drop(settings, 'power_user.model_templates_mappings');
 
     // Upstream's KoboldAI choice `gui` (its older settings kept the choice at the top level) used KoboldAI's own
-    // settings: the setting `kobold/gui_settings` now.
-    if ((at(settings, 'kai_settings.preset_settings') ?? settings.preset_settings) === 'gui') {
+    // settings, the setting `kobold/gui_settings` now; any other choice, a preset, didn't: stated off, unless the preset
+    // switched on gives that.
+    const koboldChoice = at(settings, 'kai_settings.preset_settings') ?? settings.preset_settings;
+    if (koboldChoice === 'gui') {
         put(settings, 'kai_settings.gui_settings', true);
         if (settings.preset_settings === 'gui') delete settings.preset_settings;
-    }
+    } else if (typeof koboldChoice === 'string' && koboldChoice !== '') put(settings, 'kai_settings.gui_settings', false);
 
     // Each preset upstream had chosen is switched on before the profile, so what the user chose since wins, unless what
     // the profile switches on has it already.

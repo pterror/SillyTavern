@@ -3420,7 +3420,7 @@ export const SETTINGS = Object.freeze({
         default: {},
     },
     'kobold/seed': { page: ['kai_settings.seed'], family: 'kobold', default: -1 },
-    'kobold/gui_settings': { page: ['kai_settings.gui_settings'], family: 'kobold', default: false },
+    'kobold/gui_settings': { page: ['kai_settings.gui_settings'], family: 'kobold', default: true },
     'instruct/wrap': {
         page: ['power_user.instruct.wrap'],
         sections: ['template.instruct'],

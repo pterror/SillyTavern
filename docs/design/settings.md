@@ -95,7 +95,7 @@ Each switch is as the first statement covering the setting has it, so switches s
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
   set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
   connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the
-  theme) is switched on at the user's level, and no setting keeps the choice's name (KoboldAI's `gui` is no preset but the setting `kobold/gui_settings`, its older top-level `preset_settings` too: KoboldAI generates with the settings of its own interface, sent no sampler, and the Horde refuses it). A connection profile becomes a preset switching on the presets it names
+  theme) is switched on at the user's level, and no setting keeps the choice's name (KoboldAI's `gui` is no preset but the setting `kobold/gui_settings`, its older top-level `preset_settings` too: KoboldAI generates with the settings of its own interface, sent no sampler, and the Horde refuses it; on by default, as upstream's, and off with a KoboldAI preset switched on, which states it off). A connection profile becomes a preset switching on the presets it names
   (on statements inside the preset),
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
   the API and source, that source's model and server, the proxy's address and password, the secret, instruct and

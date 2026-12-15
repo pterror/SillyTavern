@@ -332,7 +332,7 @@ test('reads the KoboldAI \'gui\' choice as no preset but KoboldAI\'s own setting
     const { model, back } = roundTrip(gui);
     assert.equal(back.kai_settings?.preset_settings, undefined);
     assert.equal(back.kai_settings?.gui_settings, true);
-    assert.equal(singlesOf(model.user)['kobold/gui_settings'], true);
+    assert.equal(Object.hasOwn(singlesOf(model.user), 'kobold/gui_settings'), false, 'the default, as upstream\'s');
     assert.equal(selected(model)['preset.kobold'], undefined);
     assert.ok(!model.warnings.some(w => w.includes('"gui"')));
 });
@@ -424,4 +424,17 @@ test('states the default of a setting the page lacks only where the preset upstr
         assert.ok(Object.hasOwn(given, id), id);
         assert.equal(Object.hasOwn(user, id), false, id);
     }
+});
+
+test('reads a KoboldAI preset chosen as KoboldAI\'s own settings off, which the preset gives', () => {
+    const chosen = structuredClone(SHIPPED);
+    chosen.kai_settings.preset_settings = 'Deterministic';
+    const { model, back } = roundTrip(chosen);
+    assert.equal(selected(model)['preset.kobold'], 'Deterministic (KoboldAI)');
+    assert.equal(back.kai_settings?.gui_settings, false);
+    assert.equal(singlesOf(presetNamed(model, 'Deterministic (KoboldAI)') ?? {})['kobold/gui_settings'], false);
+    assert.equal(Object.hasOwn(singlesOf(model.user), 'kobold/gui_settings'), false);
+    const gone = structuredClone(SHIPPED);
+    gone.kai_settings.preset_settings = 'Gone';
+    assert.equal(singlesOf(roundTrip(gone).model.user)['kobold/gui_settings'], false, 'a preset of no file still wasn\'t KoboldAI\'s own settings');
 });

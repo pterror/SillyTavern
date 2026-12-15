@@ -124,6 +124,8 @@ export function sectionStatements(section, file, leftOut = () => {}) {
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = value;
     }
+    // Upstream's KoboldAI choice was its own settings or a preset, never both: a preset of its turns them off.
+    if (section === 'preset.kobold') out['kobold/gui_settings'] = false;
     return out;
 }
 
