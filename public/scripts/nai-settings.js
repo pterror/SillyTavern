@@ -14,8 +14,8 @@ import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
 import { pageDefaults, schemaOf } from './setting-schemas.js';
 
-const default_preamble = schemaOf('preset.novel/preamble')?.default;
-const default_order = structuredClone(schemaOf('preset.novel/order')?.default);
+const default_preamble = schemaOf('novel/preamble')?.default;
+const default_order = structuredClone(schemaOf('novel/order')?.default);
 // The preset applied when the model is chosen, by model.
 const default_presets = {
     'clio-v1': 'Talker-Chat-Clio',

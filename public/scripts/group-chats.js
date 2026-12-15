@@ -84,7 +84,7 @@ import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
 import { t } from './i18n.js';
 import { adjustCrop } from './popup.js';
-import { viewStorage } from './view-state.js';
+import { setViewState, viewState, viewStore } from './view-state.js';
 import { drawName, setNameStyles } from './names.js';
 import { CANDIDATE_NAME_STYLES } from './name-scopes.js';
 
@@ -1103,7 +1103,7 @@ export function buildGroupCandidateQuery(excludeIds, { doFilter = false } = {}) 
         fav,
         sortField: searchTerm ? 'search' : (isRandom ? 'random' : power_user.sort_field),
         sortOrder: power_user.sort_order === 'desc' ? 'desc' : 'asc',
-        randomSeed: isRandom ? getRandomSortSeed(viewStorage) : undefined,
+        randomSeed: isRandom ? getRandomSortSeed(viewStore) : undefined,
     });
     filter.excludeIds = excludeIds;
     return { filter, sort };
@@ -1204,12 +1204,16 @@ export function refreshGroupRowTags() {
     void newUi().groupLists.members.show({ ...memberView, rows: listedMembers.map(fresh) });
 }
 
+/** The view settings keeping the group lists' page sizes. */
+const CANDIDATES_PAGE_SIZE = 'group_candidates/page_size';
+const MEMBERS_PAGE_SIZE = 'group_members/page_size';
+
 export async function printGroupCandidates(page = 1) {
     if (!newUiStarted()) return;
     const request = ++candidateRequest;
     const list = newUi().groupLists.candidates;
     list.loading(true);
-    const pageSize = Number(viewStorage.getItem('GroupCandidates_PerPage')) || 5;
+    const pageSize = Number(viewState(CANDIDATES_PAGE_SIZE, 0)) || 5;
     if (page === 1 || !candidateQuery) {
         const thisGroup = openGroupId && groupsStore.get(openGroupId);
         candidateQuery = { ...buildGroupCandidateQuery(thisGroup?.members ?? newGroupMembers, { doFilter: true }),
@@ -1242,7 +1246,7 @@ async function printGroupMembers(page = 1) {
     const list = newUi().groupLists.members;
     list.loading(true);
     try {
-        const size = Number(viewStorage.getItem('GroupMembers_PerPage')) || 5;
+        const size = Number(viewState(MEMBERS_PAGE_SIZE, 0)) || 5;
         const entities = await getGroupMemberEntities({ doFilter: true });
         if (request !== memberRequest) return;
         memberPage = Math.min(page, Math.max(1, Math.ceil(entities.length / size)));
@@ -1257,13 +1261,13 @@ async function printGroupMembers(page = 1) {
 }
 
 export function groupListsUi(back) {
-    const hosts = (kind, rows, pagination, filters, storageKey, show) => ({
+    const hosts = (kind, rows, pagination, filters, pageSizeSetting, show) => ({
         rows: document.getElementById(rows), pagination: document.getElementById(pagination), filters: document.getElementById(filters),
         old: { ...groupTagFilterUi(kind), search(text) {
             const helper = kind === 'members' ? groupMembersFilter : groupCandidatesFilter;
             helper.setFilterData(FILTER_TYPES.SEARCH, text);
         }, page: page => show(page), async size(size) {
-            viewStorage.setItem(storageKey, String(size));
+            setViewState(pageSizeSetting, Number(size));
             await show(1);
         }, action: groupMemberAction },
     });
@@ -1312,8 +1316,8 @@ export function groupListsUi(back) {
                 },
             },
         },
-        candidates: hosts('candidates', 'rm_group_add_members', 'rm_group_add_members_pagination', 'rm_group_add_members_header', 'GroupCandidates_PerPage', printGroupCandidates),
-        members: hosts('members', 'rm_group_members', 'rm_group_members_pagination', 'rm_group_members_header', 'GroupMembers_PerPage', printGroupMembers),
+        candidates: hosts('candidates', 'rm_group_add_members', 'rm_group_add_members_pagination', 'rm_group_add_members_header', CANDIDATES_PAGE_SIZE, printGroupCandidates),
+        members: hosts('members', 'rm_group_members', 'rm_group_members_pagination', 'rm_group_members_header', MEMBERS_PAGE_SIZE, printGroupMembers),
     };
 }
 

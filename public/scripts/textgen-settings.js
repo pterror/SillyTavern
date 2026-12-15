@@ -41,9 +41,9 @@ const {
     FEATHERLESS,
 } = textgen_types;
 
-const LLAMACPP_DEFAULT_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/samplers')?.default);
-const OOBA_DEFAULT_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/sampler_priority')?.default);
-const APHRODITE_DEFAULT_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/samplers_priorities')?.default);
+const LLAMACPP_DEFAULT_ORDER = structuredClone(schemaOf('text/samplers')?.default);
+const OOBA_DEFAULT_ORDER = structuredClone(schemaOf('text/sampler_priority')?.default);
+const APHRODITE_DEFAULT_ORDER = structuredClone(schemaOf('text/samplers_priorities')?.default);
 const BIAS_KEY = '#textgenerationwebui_api-settings';
 
 // Maybe let it be configurable in the future?
@@ -69,7 +69,7 @@ export const SERVER_INPUTS = {
     [textgen_types.GENERIC]: '#generic_api_url_text',
 };
 
-const KOBOLDCPP_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/sampler_order')?.default);
+const KOBOLDCPP_ORDER = structuredClone(schemaOf('text/sampler_order')?.default);
 // The settings' defaults are their schema entries'; the preset's selection, the stop strings a preset holds and the
 // backends' addresses (`connection/text/url` is the one in use's) are given here.
 export const textgenerationwebui_settings = { ...pageDefaults('textgenerationwebui_settings'), preset: 'Default', stopping_strings: [], server_urls: {} };

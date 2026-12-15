@@ -69,14 +69,14 @@ function fieldOf(entry: FieldEntry): Field {
 const FIELD_ENTRIES: readonly FieldEntry[] = [
     {
         id: 'oai_max_context_unlocked',
-        setting: 'preset.openai/max_context_unlocked',
+        setting: 'chat/max_context_unlocked',
         kind: 'checkbox',
         label: 'Unlocked Context Size',
         family: 'cc',
     },
     {
         id: 'openai_max_context',
-        setting: 'preset.openai/openai_max_context',
+        setting: 'chat/openai_max_context',
         kind: 'range',
         label: 'Context Size (tokens)',
         min: 512,
@@ -86,7 +86,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'openai_max_tokens',
-        setting: 'preset.openai/openai_max_tokens',
+        setting: 'chat/openai_max_tokens',
         kind: 'number',
         label: 'Max Response Length (tokens)',
         min: 1,
@@ -96,16 +96,16 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'n_openai',
-        setting: 'preset.openai/n',
+        setting: 'chat/n',
         kind: 'number',
         label: 'Swipes per generation',
         min: 1,
         family: 'cc',
     },
-    { id: 'stream_toggle', setting: 'preset.openai/stream_openai', kind: 'checkbox', label: 'Streaming', family: 'cc' },
+    { id: 'stream_toggle', setting: 'chat/stream_openai', kind: 'checkbox', label: 'Streaming', family: 'cc' },
     {
         id: 'temp_openai',
-        setting: 'preset.openai/temperature',
+        setting: 'chat/temperature',
         kind: 'range',
         label: 'Temperature',
         min: 0,
@@ -115,7 +115,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'freq_pen_openai',
-        setting: 'preset.openai/frequency_penalty',
+        setting: 'chat/frequency_penalty',
         kind: 'range',
         label: 'Frequency Penalty',
         min: -2,
@@ -125,7 +125,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'pres_pen_openai',
-        setting: 'preset.openai/presence_penalty',
+        setting: 'chat/presence_penalty',
         kind: 'range',
         label: 'Presence Penalty',
         min: -2,
@@ -135,7 +135,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'top_k_openai',
-        setting: 'preset.openai/top_k',
+        setting: 'chat/top_k',
         kind: 'range',
         label: 'Top K',
         min: 0,
@@ -145,7 +145,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'top_p_openai',
-        setting: 'preset.openai/top_p',
+        setting: 'chat/top_p',
         kind: 'range',
         label: 'Top P',
         min: 0,
@@ -155,7 +155,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'repetition_penalty_openai',
-        setting: 'preset.openai/repetition_penalty',
+        setting: 'chat/repetition_penalty',
         kind: 'range',
         label: 'Repetition Penalty',
         min: 1,
@@ -165,7 +165,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'min_p_openai',
-        setting: 'preset.openai/min_p',
+        setting: 'chat/min_p',
         kind: 'range',
         label: 'Min P',
         min: 0,
@@ -175,7 +175,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'top_a_openai',
-        setting: 'preset.openai/top_a',
+        setting: 'chat/top_a',
         kind: 'range',
         label: 'Top A',
         min: 0,
@@ -185,7 +185,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'impersonation_prompt_textarea',
-        setting: 'preset.openai/impersonation_prompt',
+        setting: 'chat/impersonation_prompt',
         kind: 'text',
         label: 'Impersonation prompt',
         tip: 'Restore default',
@@ -193,7 +193,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_format_textarea',
-        setting: 'preset.openai/wi_format',
+        setting: 'chat/wi_format',
         kind: 'text',
         label: 'World Info format template',
         tip: 'Restore default',
@@ -201,7 +201,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'group_nudge_prompt_textarea',
-        setting: 'preset.openai/group_nudge_prompt',
+        setting: 'chat/group_nudge_prompt',
         kind: 'text',
         label: 'Group Nudge prompt template',
         tip: 'Restore default',
@@ -209,7 +209,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'newchat_prompt_textarea',
-        setting: 'preset.openai/new_chat_prompt',
+        setting: 'chat/new_chat_prompt',
         kind: 'text',
         label: 'New Chat',
         tip: 'Restore default',
@@ -217,7 +217,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'newgroupchat_prompt_textarea',
-        setting: 'preset.openai/new_group_chat_prompt',
+        setting: 'chat/new_group_chat_prompt',
         kind: 'text',
         label: 'New Group Chat',
         tip: 'Restore default',
@@ -225,7 +225,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'newexamplechat_prompt_textarea',
-        setting: 'preset.openai/new_example_chat_prompt',
+        setting: 'chat/new_example_chat_prompt',
         kind: 'text',
         label: 'New Example Chat',
         tip: 'Restore default',
@@ -233,7 +233,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'continue_nudge_prompt_textarea',
-        setting: 'preset.openai/continue_nudge_prompt',
+        setting: 'chat/continue_nudge_prompt',
         kind: 'text',
         label: 'Continue nudge',
         tip: 'Restore default',
@@ -241,14 +241,14 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'send_if_empty_textarea',
-        setting: 'preset.openai/send_if_empty',
+        setting: 'chat/send_if_empty',
         kind: 'text',
         label: 'Replace empty message',
         family: 'cc',
     },
     {
         id: 'seed_openai',
-        setting: 'preset.openai/seed',
+        setting: 'chat/seed',
         kind: 'number',
         label: 'Seed',
         min: -1,
@@ -257,7 +257,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'names_behavior',
-        setting: 'preset.openai/names_behavior',
+        setting: 'chat/names_behavior',
         kind: 'choice',
         label: 'Character Names Behavior',
         options: [
@@ -276,7 +276,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'continue_postfix',
-        setting: 'preset.openai/continue_postfix',
+        setting: 'chat/continue_postfix',
         kind: 'choice',
         label: 'Continue Postfix',
         options: [
@@ -295,35 +295,35 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'continue_prefill',
-        setting: 'preset.openai/continue_prefill',
+        setting: 'chat/continue_prefill',
         kind: 'checkbox',
         label: 'Continue prefill',
         family: 'cc',
     },
     {
         id: 'squash_system_messages',
-        setting: 'preset.openai/squash_system_messages',
+        setting: 'chat/squash_system_messages',
         kind: 'checkbox',
         label: 'Squash system messages',
         family: 'cc',
     },
     {
         id: 'use_sysprompt',
-        setting: 'preset.openai/use_sysprompt',
+        setting: 'chat/use_sysprompt',
         kind: 'checkbox',
         label: 'Use system prompt',
         family: 'cc',
     },
     {
         id: 'openai_enable_web_search',
-        setting: 'preset.openai/enable_web_search',
+        setting: 'chat/enable_web_search',
         kind: 'checkbox',
         label: 'Enable web search',
         family: 'cc',
     },
     {
         id: 'openai_function_calling',
-        setting: 'preset.openai/function_calling',
+        setting: 'chat/function_calling',
         kind: 'checkbox',
         label: 'Enable function calling',
         tip: 'Supported by the current model',
@@ -331,7 +331,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'tool_call_recurse_limit',
-        setting: 'preset.openai/tool_call_recurse_limit',
+        setting: 'chat/tool_call_recurse_limit',
         kind: 'range',
         label: 'Tool Call Recursion Limit',
         tip: 'Maximum number of tool call recursion steps per generation.',
@@ -342,7 +342,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'tool_reasoning_mode',
-        setting: 'preset.openai/tool_reasoning_mode',
+        setting: 'chat/tool_reasoning_mode',
         kind: 'select',
         label: 'Interleaved Thinking',
         options: [
@@ -354,7 +354,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'openai_media_inlining',
-        setting: 'preset.openai/media_inlining',
+        setting: 'chat/media_inlining',
         kind: 'checkbox',
         label: 'Send inline media',
         tip: 'Supported by the current model',
@@ -362,7 +362,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'openai_inline_image_quality',
-        setting: 'preset.openai/inline_image_quality',
+        setting: 'chat/inline_image_quality',
         kind: 'select',
         label: 'Inline Image Quality',
         options: [
@@ -374,14 +374,14 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'openai_request_images',
-        setting: 'preset.openai/request_images',
+        setting: 'chat/request_images',
         kind: 'checkbox',
         label: 'Request inline images',
         family: 'cc',
     },
     {
         id: 'request_image_resolution',
-        setting: 'preset.openai/request_image_resolution',
+        setting: 'chat/request_image_resolution',
         kind: 'select',
         label: 'Resolution',
         options: [
@@ -394,7 +394,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'request_image_aspect_ratio',
-        setting: 'preset.openai/request_image_aspect_ratio',
+        setting: 'chat/request_image_aspect_ratio',
         kind: 'select',
         label: 'Aspect Ratio',
         options: [
@@ -414,14 +414,14 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'openai_show_thoughts',
-        setting: 'preset.openai/show_thoughts',
+        setting: 'chat/show_thoughts',
         kind: 'checkbox',
         label: 'Request model reasoning',
         family: 'cc',
     },
     {
         id: 'openai_reasoning_effort',
-        setting: 'preset.openai/reasoning_effort',
+        setting: 'chat/reasoning_effort',
         kind: 'select',
         label: 'Reasoning Effort',
         options: [
@@ -436,7 +436,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'openai_verbosity',
-        setting: 'preset.openai/verbosity',
+        setting: 'chat/verbosity',
         kind: 'select',
         label: 'Verbosity',
         options: [
@@ -449,7 +449,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'claude_assistant_prefill',
-        setting: 'preset.openai/assistant_prefill',
+        setting: 'chat/assistant_prefill',
         kind: 'text',
         label: 'Assistant Prefill',
         tip: 'Expand the editor',
@@ -457,7 +457,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'claude_assistant_impersonation',
-        setting: 'preset.openai/assistant_impersonation',
+        setting: 'chat/assistant_impersonation',
         kind: 'text',
         label: 'Assistant Impersonation Prefill',
         tip: 'Expand the editor',
@@ -474,7 +474,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'temp_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/temp',
+        setting: 'text/temp',
         kind: 'range',
         label: 'Temperature',
         tip: 'Temperature controls the randomness in token selection',
@@ -485,7 +485,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'top_k_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/top_k',
+        setting: 'text/top_k',
         kind: 'range',
         label: 'Top K',
         tip: 'Top_K_desc',
@@ -496,7 +496,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'top_p_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/top_p',
+        setting: 'text/top_p',
         kind: 'range',
         label: 'Top P',
         tip: 'Top_P_desc',
@@ -507,7 +507,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'typical_p_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/typical_p',
+        setting: 'text/typical_p',
         kind: 'range',
         label: 'Typical P',
         tip: 'Typical_P_desc',
@@ -518,7 +518,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'min_p_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/min_p',
+        setting: 'text/min_p',
         kind: 'range',
         label: 'Min P',
         tip: 'Min_P_desc',
@@ -529,7 +529,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'top_a_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/top_a',
+        setting: 'text/top_a',
         kind: 'range',
         label: 'Top A',
         tip: 'Top_A_desc',
@@ -540,7 +540,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'tfs_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/tfs',
+        setting: 'text/tfs',
         kind: 'range',
         label: 'TFS',
         tip: 'Tail_Free_Sampling_desc',
@@ -551,7 +551,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'epsilon_cutoff_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/epsilon_cutoff',
+        setting: 'text/epsilon_cutoff',
         kind: 'range',
         label: 'Epsilon Cutoff',
         tip: 'Epsilon cutoff sets a probability floor below which tokens are excluded from being sampled',
@@ -562,7 +562,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'nsigma_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/nsigma',
+        setting: 'text/nsigma',
         kind: 'range',
         label: 'Top nsigma',
         min: 0,
@@ -572,7 +572,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'min_keep_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/min_keep',
+        setting: 'text/min_keep',
         kind: 'range',
         label: 'Min Keep',
         min: 0,
@@ -582,7 +582,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'eta_cutoff_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/eta_cutoff',
+        setting: 'text/eta_cutoff',
         kind: 'range',
         label: 'Eta Cutoff',
         tip: 'Eta_Cutoff_desc',
@@ -593,7 +593,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'rep_pen_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/rep_pen',
+        setting: 'text/rep_pen',
         kind: 'range',
         label: 'Repetition Penalty',
         min: 1,
@@ -603,7 +603,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'rep_pen_range_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/rep_pen_range',
+        setting: 'text/rep_pen_range',
         kind: 'range',
         label: 'Repetition Penalty Range',
         min: -1,
@@ -614,7 +614,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'rep_pen_slope_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/rep_pen_slope',
+        setting: 'text/rep_pen_slope',
         kind: 'range',
         label: 'Repetition Penalty Slope',
         min: 0,
@@ -624,7 +624,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'rep_pen_decay_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/rep_pen_decay',
+        setting: 'text/rep_pen_decay',
         kind: 'range',
         label: 'Repetition Penalty Decay',
         min: -1,
@@ -635,7 +635,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'encoder_rep_pen_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/encoder_rep_pen',
+        setting: 'text/encoder_rep_pen',
         kind: 'range',
         label: 'Encoder Repetition Penalty',
         min: 0.8,
@@ -645,7 +645,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'freq_pen_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/freq_pen',
+        setting: 'text/freq_pen',
         kind: 'range',
         label: 'Frequency Penalty',
         min: -2,
@@ -655,7 +655,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'presence_pen_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/presence_pen',
+        setting: 'text/presence_pen',
         kind: 'range',
         label: 'Presence Penalty',
         min: -2,
@@ -665,7 +665,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'no_repeat_ngram_size_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/no_repeat_ngram_size',
+        setting: 'text/no_repeat_ngram_size',
         kind: 'range',
         label: 'No Repeat Ngram Size',
         min: 0,
@@ -675,7 +675,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'skew_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/skew',
+        setting: 'text/skew',
         kind: 'range',
         label: 'Skew',
         min: -5,
@@ -685,7 +685,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'min_length_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/min_length',
+        setting: 'text/min_length',
         kind: 'range',
         label: 'Min Length',
         min: 0,
@@ -705,7 +705,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'adaptive_target_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/adaptive_target',
+        setting: 'text/adaptive_target',
         kind: 'range',
         label: 'Target',
         min: -0.01,
@@ -716,7 +716,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'adaptive_decay_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/adaptive_decay',
+        setting: 'text/adaptive_decay',
         kind: 'range',
         label: 'Decay',
         min: 0,
@@ -727,7 +727,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'smoothing_factor_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/smoothing_factor',
+        setting: 'text/smoothing_factor',
         kind: 'range',
         label: 'Smoothing Factor',
         min: 0,
@@ -738,7 +738,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'smoothing_curve_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/smoothing_curve',
+        setting: 'text/smoothing_curve',
         kind: 'range',
         label: 'Smoothing Curve',
         min: 1,
@@ -749,7 +749,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'xtc_threshold_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/xtc_threshold',
+        setting: 'text/xtc_threshold',
         kind: 'range',
         label: 'Threshold',
         min: 0,
@@ -760,7 +760,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'xtc_probability_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/xtc_probability',
+        setting: 'text/xtc_probability',
         kind: 'range',
         label: 'Probability',
         min: 0,
@@ -771,7 +771,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dry_multiplier_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dry_multiplier',
+        setting: 'text/dry_multiplier',
         kind: 'range',
         label: 'Multiplier',
         min: 0,
@@ -782,7 +782,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dry_base_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dry_base',
+        setting: 'text/dry_base',
         kind: 'range',
         label: 'Base',
         min: 1,
@@ -793,7 +793,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dry_allowed_length_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dry_allowed_length',
+        setting: 'text/dry_allowed_length',
         kind: 'range',
         label: 'Allowed Length',
         min: 1,
@@ -804,7 +804,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dry_penalty_last_n_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dry_penalty_last_n',
+        setting: 'text/dry_penalty_last_n',
         kind: 'range',
         label: 'Penalty Range',
         min: 0,
@@ -816,7 +816,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dry_sequence_breakers_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dry_sequence_breakers',
+        setting: 'text/dry_sequence_breakers',
         kind: 'text',
         label: 'Sequence Breakers',
         family: 'textgen',
@@ -824,7 +824,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dynatemp_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dynatemp',
+        setting: 'text/dynatemp',
         kind: 'checkbox',
         label: 'Dynamic Temperature',
         family: 'textgen',
@@ -832,7 +832,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'min_temp_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/min_temp',
+        setting: 'text/min_temp',
         kind: 'range',
         label: 'Minimum Temp',
         min: 0,
@@ -843,7 +843,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'max_temp_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/max_temp',
+        setting: 'text/max_temp',
         kind: 'range',
         label: 'Maximum Temp',
         min: 0,
@@ -854,7 +854,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'dynatemp_exponent_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/dynatemp_exponent',
+        setting: 'text/dynatemp_exponent',
         kind: 'range',
         label: 'Exponent',
         min: 0.001,
@@ -865,7 +865,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'mirostat_mode_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/mirostat_mode',
+        setting: 'text/mirostat_mode',
         kind: 'range',
         label: 'Mirostat Mode',
         min: 0,
@@ -876,7 +876,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'mirostat_tau_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/mirostat_tau',
+        setting: 'text/mirostat_tau',
         kind: 'range',
         label: 'Mirostat Tau',
         min: 0,
@@ -887,7 +887,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'mirostat_eta_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/mirostat_eta',
+        setting: 'text/mirostat_eta',
         kind: 'range',
         label: 'Mirostat Eta',
         min: 0,
@@ -898,7 +898,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'grammar_string_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/grammar_string',
+        setting: 'text/grammar_string',
         kind: 'text',
         label: 'Grammar String',
         tip: "GBNF or EBNF, depends on the backend in use. If you're using this you should know which.",
@@ -907,7 +907,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'tabby_json_schema',
-        setting: 'preset.textgenerationwebui/json_schema',
+        setting: 'text/json_schema',
         kind: 'json',
         label: 'JSON Schema',
         family: 'textgen',
@@ -915,7 +915,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'json_schema_allow_empty_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/json_schema_allow_empty',
+        setting: 'text/json_schema_allow_empty',
         kind: 'checkbox',
         label: 'Allow empty schema objects',
         family: 'textgen',
@@ -923,7 +923,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'num_beams_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/num_beams',
+        setting: 'text/num_beams',
         kind: 'range',
         label: '# of Beams',
         tip: 'The number of sequences generated at each step with Beam Search.',
@@ -935,7 +935,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'length_penalty_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/length_penalty',
+        setting: 'text/length_penalty',
         kind: 'range',
         label: 'Length Penalty',
         tip: 'Penalize sequences based on their length.',
@@ -947,7 +947,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'early_stopping_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/early_stopping',
+        setting: 'text/early_stopping',
         kind: 'checkbox',
         label: 'Early Stopping',
         tip: "Controls the stopping condition for beam search. If checked, the generation stops as soon as there are '# of Beams' sequences. If not checked, a heuristic is applied and the generation is stopped when it's very unlikely to find better candidates.",
@@ -956,7 +956,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'penalty_alpha_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/penalty_alpha',
+        setting: 'text/penalty_alpha',
         kind: 'range',
         label: 'Penalty Alpha',
         tip: 'Strength of the Contrastive Search regularization term. Set to 0 to disable CS',
@@ -968,14 +968,14 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'do_sample_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/do_sample',
+        setting: 'text/do_sample',
         kind: 'checkbox',
         label: 'Do Sample',
         family: 'textgen',
     },
     {
         id: 'add_bos_token_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/add_bos_token',
+        setting: 'text/add_bos_token',
         kind: 'checkbox',
         label: 'Add BOS Token',
         tip: 'Add the bos_token to the beginning of prompts. Disabling this can make the replies more creative',
@@ -983,7 +983,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'ban_eos_token_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/ban_eos_token',
+        setting: 'text/ban_eos_token',
         kind: 'checkbox',
         label: 'Ban EOS Token',
         tip: 'Ban the eos_token. This forces the model to never end the generation prematurely',
@@ -991,7 +991,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'ignore_eos_token_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/ignore_eos_token',
+        setting: 'text/ignore_eos_token',
         kind: 'checkbox',
         label: 'Ignore EOS Token',
         tip: 'Ignore the EOS Token even if it generates.',
@@ -999,7 +999,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'skip_special_tokens_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/skip_special_tokens',
+        setting: 'text/skip_special_tokens',
         kind: 'checkbox',
         label: 'Skip Special Tokens',
         family: 'textgen',
@@ -1013,7 +1013,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'temperature_last_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/temperature_last',
+        setting: 'text/temperature_last',
         kind: 'checkbox',
         label: 'Temperature Last',
         tip: 'Temperature_Last_desc',
@@ -1021,7 +1021,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'speculative_ngram_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/speculative_ngram',
+        setting: 'text/speculative_ngram',
         kind: 'checkbox',
         label: 'Speculative Ngram',
         tip: 'Use a different speculative decoding method without a draft model',
@@ -1029,7 +1029,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'spaces_between_special_tokens_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/spaces_between_special_tokens',
+        setting: 'text/spaces_between_special_tokens',
         kind: 'checkbox',
         label: 'Spaces Between Special Tokens',
         family: 'textgen',
@@ -1059,7 +1059,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'banned_tokens_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/banned_tokens',
+        setting: 'text/banned_tokens',
         kind: 'text',
         label: 'Banned Tokens',
         tip: 'LLaMA / Mistral / Yi models only',
@@ -1067,7 +1067,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'guidance_scale_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/guidance_scale',
+        setting: 'text/guidance_scale',
         kind: 'range',
         label: 'Scale',
         min: 0.1,
@@ -1078,7 +1078,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'negative_prompt_textgenerationwebui',
-        setting: 'preset.textgenerationwebui/negative_prompt',
+        setting: 'text/negative_prompt',
         kind: 'text',
         label: 'Negative Prompt',
         tip: 'Used if CFG Scale is unset globally, per chat or character',

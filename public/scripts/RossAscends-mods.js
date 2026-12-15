@@ -494,7 +494,7 @@ export function dragElement($elmnt) {
 
 const chatBlock = document.getElementById('chat');
 
-const PINNED = Object.freeze({ right: 'view/panel/right/pinned', charInfo: 'view/panel/charInfo/pinned', left: 'view/panel/left/pinned' });
+const PINNED = Object.freeze({ right: 'panel/right/pinned', charInfo: 'panel/char_info/pinned', left: 'panel/left/pinned' });
 
 // ---------------------------------------------------
 

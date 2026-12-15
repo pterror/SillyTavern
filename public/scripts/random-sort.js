@@ -1,32 +1,39 @@
 import { getStringHash } from './hash-utils.js';
 
-/** @type {string} */
-export const RANDOM_SORT_SEED_KEY = 'CharacterListRandomSortSeed';
+/** The view setting keeping the character list's random order's seed. */
+export const RANDOM_SORT_SEED = 'character_list/random_seed';
 
 /**
- * @typedef {object} SeedStorage
- * @property {(key: string) => string|null} getItem
- * @property {(key: string, value: string) => void} setItem
+ * Where a seed is kept: a value by name, a number or the text of one.
+ * @typedef {{ get(name: string): unknown, set(name: string, value: number): void }} SeedStore
  */
 
 export function mintRandomSortSeed() {
     return Math.floor(Math.random() * 0x100000000);
 }
 
-export function getRandomSortSeed(storage) {
-    const stored = storage.getItem(RANDOM_SORT_SEED_KEY);
+/**
+ * @param {SeedStore} store
+ * @param {string} [name]
+ */
+export function getRandomSortSeed(store, name = RANDOM_SORT_SEED) {
+    const stored = store.get(name);
     if (stored !== null && stored !== undefined && stored !== '') {
         const parsed = Number(stored);
         if (Number.isFinite(parsed)) {
             return parsed;
         }
     }
-    return rerollRandomSortSeed(storage);
+    return rerollRandomSortSeed(store, name);
 }
 
-export function rerollRandomSortSeed(storage) {
+/**
+ * @param {SeedStore} store
+ * @param {string} [name]
+ */
+export function rerollRandomSortSeed(store, name = RANDOM_SORT_SEED) {
     const seed = mintRandomSortSeed();
-    storage.setItem(RANDOM_SORT_SEED_KEY, String(seed));
+    store.set(name, seed);
     return seed;
 }
 

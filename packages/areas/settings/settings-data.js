@@ -7,6 +7,7 @@
 // - `page`: the paths of the page's settings (upstream's shape) that hold the setting; none for a setting the page
 //   doesn't hold as one value;
 // - `sections`: the upstream preset kinds whose files hold the setting (`preset.openai`, `template.instruct`, `theme`...);
+//   `file` the key that holds it in such a file, for a setting one kind's files hold under a key of their own;
 // - `family`: the API family a preset's setting is for: `cc`, `textgen`, `novel` or `kobold`; `worldInfo` for lorebooks;
 // - `connection`: which part of the connection: `api`, `chat`, `text`, `kobold`, `novel`, `horde`, `proxy`, `extras`
 //   or `secret`; `source` the chat completion source or text completion backend it is one of; `model: true` a
@@ -15,7 +16,9 @@
 // - `sources`: the chat completion sources that use the setting, all when absent; `textgen` the text completion
 //   backends (`only` those, or all `except` those); `api` the APIs (`main_api`) that use it;
 // - `samplers`: the samplers (`sampler_select`) whose being shown shows the setting;
-// - `css`: the stylesheet's variable the setting sets, which takes its default from here.
+// - `css`: the stylesheet's variable the setting sets, which takes its default from here;
+// - `view: true`: how the page is shown (a panel open, a list's page size, filters and sorts), stated where it is edited
+//   (`editsAt: 'first'`: the tab, unless an order says otherwise).
 
 export const SETTINGS = Object.freeze({
     'connection/api': { page: ['main_api'], connection: 'api' },
@@ -574,9 +577,10 @@ export const SETTINGS = Object.freeze({
         default: false,
     },
     'chat/api_url_scale': { page: ['oai_settings.api_url_scale'], family: 'cc' },
-    'preset.openai/temperature': {
+    'chat/temperature': {
         page: ['oai_settings.temp_openai'],
         sections: ['preset.openai'],
+        file: 'temperature',
         family: 'cc',
         sources: [
             'openai',
@@ -608,9 +612,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: 1,
     },
-    'preset.openai/frequency_penalty': {
+    'chat/frequency_penalty': {
         page: ['oai_settings.freq_pen_openai'],
         sections: ['preset.openai'],
+        file: 'frequency_penalty',
         family: 'cc',
         sources: [
             'openai',
@@ -636,9 +641,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: 0,
     },
-    'preset.openai/presence_penalty': {
+    'chat/presence_penalty': {
         page: ['oai_settings.pres_pen_openai'],
         sections: ['preset.openai'],
+        file: 'presence_penalty',
         family: 'cc',
         sources: [
             'openai',
@@ -664,9 +670,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: 0,
     },
-    'preset.openai/top_p': {
+    'chat/top_p': {
         page: ['oai_settings.top_p_openai'],
         sections: ['preset.openai'],
+        file: 'top_p',
         family: 'cc',
         sources: [
             'openai',
@@ -698,9 +705,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: 1,
     },
-    'preset.openai/top_k': {
+    'chat/top_k': {
         page: ['oai_settings.top_k_openai'],
         sections: ['preset.openai'],
+        file: 'top_k',
         family: 'cc',
         sources: [
             'claude',
@@ -717,122 +725,141 @@ export const SETTINGS = Object.freeze({
         ],
         default: 0,
     },
-    'preset.openai/top_a': {
+    'chat/top_a': {
         page: ['oai_settings.top_a_openai'],
         sections: ['preset.openai'],
+        file: 'top_a',
         family: 'cc',
         sources: ['openrouter', 'nanogpt'],
         default: 0,
     },
-    'preset.openai/min_p': {
+    'chat/min_p': {
         page: ['oai_settings.min_p_openai'],
         sections: ['preset.openai'],
+        file: 'min_p',
         family: 'cc',
         sources: ['openrouter', 'nanogpt', 'chutes'],
         default: 0,
     },
-    'preset.openai/repetition_penalty': {
+    'chat/repetition_penalty': {
         page: ['oai_settings.repetition_penalty_openai'],
         sections: ['preset.openai'],
+        file: 'repetition_penalty',
         family: 'cc',
         sources: ['openrouter', 'nanogpt', 'chutes', 'workers_ai'],
         default: 1,
     },
-    'preset.openai/max_context_unlocked': {
+    'chat/max_context_unlocked': {
         page: ['oai_settings.max_context_unlocked'],
         sections: ['preset.openai'],
+        file: 'max_context_unlocked',
         family: 'cc',
         default: false,
     },
-    'preset.openai/tool_reasoning_mode': {
+    'chat/tool_reasoning_mode': {
         page: ['oai_settings.tool_reasoning_mode'],
         sections: ['preset.openai'],
+        file: 'tool_reasoning_mode',
         family: 'cc',
         sources: ['openrouter', 'custom'],
         default: 'disabled',
     },
-    'preset.openai/openai_max_context': {
+    'chat/openai_max_context': {
         page: ['oai_settings.openai_max_context'],
         sections: ['preset.openai'],
+        file: 'openai_max_context',
         family: 'cc',
         default: 4095,
     },
-    'preset.openai/openai_max_tokens': {
+    'chat/openai_max_tokens': {
         page: ['oai_settings.openai_max_tokens'],
         sections: ['preset.openai'],
+        file: 'openai_max_tokens',
         family: 'cc',
         default: 300,
     },
-    'preset.openai/names_behavior': {
+    'chat/names_behavior': {
         page: ['oai_settings.names_behavior'],
         sections: ['preset.openai'],
+        file: 'names_behavior',
         family: 'cc',
         default: 0,
     },
-    'preset.openai/send_if_empty': {
+    'chat/send_if_empty': {
         page: ['oai_settings.send_if_empty'],
         sections: ['preset.openai'],
+        file: 'send_if_empty',
         family: 'cc',
         default: '',
     },
-    'preset.openai/impersonation_prompt': {
+    'chat/impersonation_prompt': {
         page: ['oai_settings.impersonation_prompt'],
         sections: ['preset.openai'],
+        file: 'impersonation_prompt',
         family: 'cc',
         default:
             "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don't write as {{char}} or system. Don't describe actions of {{char}}.]",
     },
-    'preset.openai/new_chat_prompt': {
+    'chat/new_chat_prompt': {
         page: ['oai_settings.new_chat_prompt'],
         sections: ['preset.openai'],
+        file: 'new_chat_prompt',
         family: 'cc',
         default: '[Start a new Chat]',
     },
-    'preset.openai/new_group_chat_prompt': {
+    'chat/new_group_chat_prompt': {
         page: ['oai_settings.new_group_chat_prompt'],
         sections: ['preset.openai'],
+        file: 'new_group_chat_prompt',
         family: 'cc',
         default: '[Start a new group chat. Group members: {{group}}]',
     },
-    'preset.openai/new_example_chat_prompt': {
+    'chat/new_example_chat_prompt': {
         page: ['oai_settings.new_example_chat_prompt'],
         sections: ['preset.openai'],
+        file: 'new_example_chat_prompt',
         family: 'cc',
         default: '[Example Chat]',
     },
-    'preset.openai/continue_nudge_prompt': {
+    'chat/continue_nudge_prompt': {
         page: ['oai_settings.continue_nudge_prompt'],
         sections: ['preset.openai'],
+        file: 'continue_nudge_prompt',
         family: 'cc',
         default: '[Continue your last message without repeating its original content.]',
     },
-    'preset.openai/bias_preset_selected': {
+    'chat/bias_preset_selected': {
         page: ['oai_settings.bias_preset_selected'],
         sections: ['preset.openai'],
+        file: 'bias_preset_selected',
         family: 'cc',
         default: 'Default (none)',
     },
-    'preset.openai/wi_format': {
+    'chat/wi_format': {
         page: ['oai_settings.wi_format'],
         sections: ['preset.openai'],
+        file: 'wi_format',
         family: 'cc',
         default: '{0}',
     },
-    'preset.openai/group_nudge_prompt': {
+    'chat/group_nudge_prompt': {
         page: ['oai_settings.group_nudge_prompt'],
         sections: ['preset.openai'],
+        file: 'group_nudge_prompt',
         family: 'cc',
         default: '[Write the next reply only as {{char}}.]',
     },
-    'preset.openai/stream_openai': {
+    'chat/stream_openai': {
         page: ['oai_settings.stream_openai'],
         sections: ['preset.openai'],
+        file: 'stream_openai',
         family: 'cc',
         default: false,
     },
-    'preset.openai/prompts': {
+    'chat/prompts': {
         page: ['oai_settings.prompts'],
         sections: ['preset.openai'],
+        file: 'prompts',
         family: 'cc',
         default: [
             {
@@ -869,42 +896,48 @@ export const SETTINGS = Object.freeze({
             { identifier: 'personaDescription', name: 'Persona Description', system_prompt: true, marker: true },
         ],
     },
-    'preset.openai/prompt_order': {
+    'chat/prompt_order': {
         page: ['oai_settings.prompt_order'],
         sections: ['preset.openai'],
+        file: 'prompt_order',
         family: 'cc',
         default: [],
     },
-    'preset.openai/assistant_prefill': {
+    'chat/assistant_prefill': {
         page: ['oai_settings.assistant_prefill'],
         sections: ['preset.openai'],
+        file: 'assistant_prefill',
         family: 'cc',
         sources: ['claude'],
         default: '',
     },
-    'preset.openai/assistant_impersonation': {
+    'chat/assistant_impersonation': {
         page: ['oai_settings.assistant_impersonation'],
         sections: ['preset.openai'],
+        file: 'assistant_impersonation',
         family: 'cc',
         sources: ['claude'],
         default: '',
     },
-    'preset.openai/use_sysprompt': {
+    'chat/use_sysprompt': {
         page: ['oai_settings.use_sysprompt'],
         sections: ['preset.openai'],
+        file: 'use_sysprompt',
         family: 'cc',
         sources: ['claude', 'makersuite', 'vertexai'],
         default: false,
     },
-    'preset.openai/squash_system_messages': {
+    'chat/squash_system_messages': {
         page: ['oai_settings.squash_system_messages'],
         sections: ['preset.openai'],
+        file: 'squash_system_messages',
         family: 'cc',
         default: false,
     },
-    'preset.openai/media_inlining': {
+    'chat/media_inlining': {
         page: ['oai_settings.media_inlining'],
         sections: ['preset.openai'],
+        file: 'media_inlining',
         family: 'cc',
         sources: [
             'openai',
@@ -930,9 +963,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: true,
     },
-    'preset.openai/inline_image_quality': {
+    'chat/inline_image_quality': {
         page: ['oai_settings.inline_image_quality'],
         sections: ['preset.openai'],
+        file: 'inline_image_quality',
         family: 'cc',
         sources: [
             'openai',
@@ -957,21 +991,24 @@ export const SETTINGS = Object.freeze({
         ],
         default: 'auto',
     },
-    'preset.openai/continue_prefill': {
+    'chat/continue_prefill': {
         page: ['oai_settings.continue_prefill'],
         sections: ['preset.openai'],
+        file: 'continue_prefill',
         family: 'cc',
         default: false,
     },
-    'preset.openai/continue_postfix': {
+    'chat/continue_postfix': {
         page: ['oai_settings.continue_postfix'],
         sections: ['preset.openai'],
+        file: 'continue_postfix',
         family: 'cc',
         default: ' ',
     },
-    'preset.openai/function_calling': {
+    'chat/function_calling': {
         page: ['oai_settings.function_calling'],
         sections: ['preset.openai'],
+        file: 'function_calling',
         family: 'cc',
         sources: [
             'openai',
@@ -1002,9 +1039,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: false,
     },
-    'preset.openai/tool_call_recurse_limit': {
+    'chat/tool_call_recurse_limit': {
         page: ['oai_settings.tool_call_recurse_limit'],
         sections: ['preset.openai'],
+        file: 'tool_call_recurse_limit',
         family: 'cc',
         sources: [
             'openai',
@@ -1035,9 +1073,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: 5,
     },
-    'preset.openai/show_thoughts': {
+    'chat/show_thoughts': {
         page: ['oai_settings.show_thoughts'],
         sections: ['preset.openai'],
+        file: 'show_thoughts',
         family: 'cc',
         sources: [
             'deepseek',
@@ -1062,9 +1101,10 @@ export const SETTINGS = Object.freeze({
         ],
         default: true,
     },
-    'preset.openai/reasoning_effort': {
+    'chat/reasoning_effort': {
         page: ['oai_settings.reasoning_effort'],
         sections: ['preset.openai'],
+        file: 'reasoning_effort',
         family: 'cc',
         sources: [
             'openai',
@@ -1087,23 +1127,26 @@ export const SETTINGS = Object.freeze({
         ],
         default: 'auto',
     },
-    'preset.openai/verbosity': {
+    'chat/verbosity': {
         page: ['oai_settings.verbosity'],
         sections: ['preset.openai'],
+        file: 'verbosity',
         family: 'cc',
         sources: ['openai', 'custom', 'openrouter', 'claude'],
         default: 'auto',
     },
-    'preset.openai/enable_web_search': {
+    'chat/enable_web_search': {
         page: ['oai_settings.enable_web_search'],
         sections: ['preset.openai'],
+        file: 'enable_web_search',
         family: 'cc',
         sources: ['makersuite', 'vertexai', 'aimlapi', 'openrouter', 'claude', 'electronhub', 'chutes', 'nanogpt'],
         default: false,
     },
-    'preset.openai/seed': {
+    'chat/seed': {
         page: ['oai_settings.seed'],
         sections: ['preset.openai'],
+        file: 'seed',
         family: 'cc',
         sources: [
             'openai',
@@ -1125,445 +1168,502 @@ export const SETTINGS = Object.freeze({
         ],
         default: -1,
     },
-    'preset.openai/n': {
+    'chat/n': {
         page: ['oai_settings.n'],
         sections: ['preset.openai'],
+        file: 'n',
         family: 'cc',
         sources: ['openai', 'custom', 'xai', 'aimlapi', 'moonshot', 'azure_openai'],
         default: 1,
     },
-    'preset.openai/request_images': {
+    'chat/request_images': {
         page: ['oai_settings.request_images'],
         sections: ['preset.openai'],
+        file: 'request_images',
         family: 'cc',
         sources: ['makersuite', 'vertexai'],
         default: false,
     },
-    'preset.openai/request_image_aspect_ratio': {
+    'chat/request_image_aspect_ratio': {
         page: ['oai_settings.request_image_aspect_ratio'],
         sections: ['preset.openai'],
+        file: 'request_image_aspect_ratio',
         family: 'cc',
         sources: ['makersuite', 'vertexai'],
         default: '',
     },
-    'preset.openai/request_image_resolution': {
+    'chat/request_image_resolution': {
         page: ['oai_settings.request_image_resolution'],
         sections: ['preset.openai'],
+        file: 'request_image_resolution',
         family: 'cc',
         sources: ['makersuite', 'vertexai'],
         default: '',
     },
-    'preset.openai/extensions': {
+    'chat/extensions': {
         page: ['oai_settings.extensions'],
         sections: ['preset.openai'],
+        file: 'extensions',
         family: 'cc',
         default: {},
     },
-    'preset.textgenerationwebui/temp': {
+    'text/temp': {
         page: ['textgenerationwebui_settings.temp'],
         sections: ['preset.textgenerationwebui'],
+        file: 'temp',
         family: 'textgen',
         samplers: ['temp'],
         default: 0.7,
     },
-    'preset.textgenerationwebui/temperature_last': {
+    'text/temperature_last': {
         page: ['textgenerationwebui_settings.temperature_last'],
         sections: ['preset.textgenerationwebui'],
+        file: 'temperature_last',
         family: 'textgen',
         textgen: { only: ['ooba', 'aphrodite', 'tabby'] },
         samplers: ['temperature_last'],
         default: true,
     },
-    'preset.textgenerationwebui/rep_pen': {
+    'text/rep_pen': {
         page: ['textgenerationwebui_settings.rep_pen'],
         sections: ['preset.textgenerationwebui'],
+        file: 'rep_pen',
         family: 'textgen',
         textgen: { except: ['generic'] },
         samplers: ['rep_pen'],
         default: 1.2,
     },
-    'preset.textgenerationwebui/rep_pen_range': {
+    'text/rep_pen_range': {
         page: ['textgenerationwebui_settings.rep_pen_range'],
         sections: ['preset.textgenerationwebui'],
+        file: 'rep_pen_range',
         family: 'textgen',
         textgen: { only: ['ooba', 'koboldcpp', 'tabby', 'ollama', 'llamacpp'] },
         samplers: ['rep_pen_range'],
         default: 0,
     },
-    'preset.textgenerationwebui/rep_pen_decay': {
+    'text/rep_pen_decay': {
         page: ['textgenerationwebui_settings.rep_pen_decay'],
         sections: ['preset.textgenerationwebui'],
+        file: 'rep_pen_decay',
         family: 'textgen',
         textgen: { only: ['tabby'] },
         samplers: ['rep_pen_decay'],
         default: 0,
     },
-    'preset.textgenerationwebui/rep_pen_slope': {
+    'text/rep_pen_slope': {
         page: ['textgenerationwebui_settings.rep_pen_slope'],
         sections: ['preset.textgenerationwebui'],
+        file: 'rep_pen_slope',
         family: 'textgen',
         textgen: { only: ['koboldcpp'] },
         samplers: ['rep_pen_slope'],
         default: 1,
     },
-    'preset.textgenerationwebui/no_repeat_ngram_size': {
+    'text/no_repeat_ngram_size': {
         page: ['textgenerationwebui_settings.no_repeat_ngram_size'],
         sections: ['preset.textgenerationwebui'],
+        file: 'no_repeat_ngram_size',
         family: 'textgen',
         textgen: { only: ['aphrodite', 'ooba'] },
         samplers: ['no_repeat_ngram_size'],
         default: 0,
     },
-    'preset.textgenerationwebui/top_k': {
+    'text/top_k': {
         page: ['textgenerationwebui_settings.top_k'],
         sections: ['preset.textgenerationwebui'],
+        file: 'top_k',
         family: 'textgen',
         textgen: { except: ['generic'] },
         samplers: ['top_k'],
         default: 40,
     },
-    'preset.textgenerationwebui/top_p': {
+    'text/top_p': {
         page: ['textgenerationwebui_settings.top_p'],
         sections: ['preset.textgenerationwebui'],
+        file: 'top_p',
         family: 'textgen',
         samplers: ['top_p'],
         default: 0.5,
     },
-    'preset.textgenerationwebui/top_a': {
+    'text/top_a': {
         page: ['textgenerationwebui_settings.top_a'],
         sections: ['preset.textgenerationwebui'],
+        file: 'top_a',
         family: 'textgen',
         textgen: { except: ['generic', 'llamacpp'] },
         samplers: ['top_a'],
         default: 0,
     },
-    'preset.textgenerationwebui/tfs': {
+    'text/tfs': {
         page: ['textgenerationwebui_settings.tfs'],
         sections: ['preset.textgenerationwebui'],
+        file: 'tfs',
         family: 'textgen',
         textgen: { except: ['generic', 'llamacpp'] },
         samplers: ['tfs'],
         default: 1,
     },
-    'preset.textgenerationwebui/epsilon_cutoff': {
+    'text/epsilon_cutoff': {
         page: ['textgenerationwebui_settings.epsilon_cutoff'],
         sections: ['preset.textgenerationwebui'],
+        file: 'epsilon_cutoff',
         family: 'textgen',
         textgen: { only: ['ooba', 'mancer', 'aphrodite'] },
         samplers: ['epsilon_cutoff'],
         default: 0,
     },
-    'preset.textgenerationwebui/eta_cutoff': {
+    'text/eta_cutoff': {
         page: ['textgenerationwebui_settings.eta_cutoff'],
         sections: ['preset.textgenerationwebui'],
+        file: 'eta_cutoff',
         family: 'textgen',
         textgen: { only: ['ooba', 'mancer', 'aphrodite'] },
         samplers: ['eta_cutoff'],
         default: 0,
     },
-    'preset.textgenerationwebui/typical_p': {
+    'text/typical_p': {
         page: ['textgenerationwebui_settings.typical_p'],
         sections: ['preset.textgenerationwebui'],
+        file: 'typical_p',
         family: 'textgen',
         textgen: { except: ['generic'] },
         samplers: ['typical_p'],
         default: 1,
     },
-    'preset.textgenerationwebui/min_p': {
+    'text/min_p': {
         page: ['textgenerationwebui_settings.min_p'],
         sections: ['preset.textgenerationwebui'],
+        file: 'min_p',
         family: 'textgen',
         textgen: { except: ['generic'] },
         samplers: ['min_p'],
         default: 0,
     },
-    'preset.textgenerationwebui/penalty_alpha': {
+    'text/penalty_alpha': {
         page: ['textgenerationwebui_settings.penalty_alpha'],
         sections: ['preset.textgenerationwebui'],
+        file: 'penalty_alpha',
         family: 'textgen',
         textgen: { only: ['ooba'] },
         samplers: ['penalty_alpha'],
         default: 0,
     },
-    'preset.textgenerationwebui/num_beams': {
+    'text/num_beams': {
         page: ['textgenerationwebui_settings.num_beams'],
         sections: ['preset.textgenerationwebui'],
+        file: 'num_beams',
         family: 'textgen',
         textgen: { only: ['ooba'] },
         samplers: ['num_beams'],
         default: 1,
     },
-    'preset.textgenerationwebui/length_penalty': {
+    'text/length_penalty': {
         page: ['textgenerationwebui_settings.length_penalty'],
         sections: ['preset.textgenerationwebui'],
+        file: 'length_penalty',
         family: 'textgen',
         textgen: { only: ['ooba'] },
         samplers: ['length_penalty'],
         default: 1,
     },
-    'preset.textgenerationwebui/min_length': {
+    'text/min_length': {
         page: ['textgenerationwebui_settings.min_length'],
         sections: ['preset.textgenerationwebui'],
+        file: 'min_length',
         family: 'textgen',
         textgen: { only: ['mancer', 'ooba', 'tabby', 'dreamgen', 'infermaticai', 'aphrodite'] },
         samplers: ['min_length'],
         default: 0,
     },
-    'preset.textgenerationwebui/dynatemp': {
+    'text/dynatemp': {
         page: ['textgenerationwebui_settings.dynatemp'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dynatemp',
         family: 'textgen',
         textgen: { only: ['ooba', 'mancer', 'koboldcpp', 'tabby', 'llamacpp', 'aphrodite'] },
         samplers: ['dynatemp'],
         default: false,
     },
-    'preset.textgenerationwebui/min_temp': {
+    'text/min_temp': {
         page: ['textgenerationwebui_settings.min_temp'],
         sections: ['preset.textgenerationwebui'],
+        file: 'min_temp',
         family: 'textgen',
         textgen: { only: ['ooba', 'mancer', 'koboldcpp', 'tabby', 'llamacpp', 'aphrodite'] },
         samplers: ['min_temp'],
         default: 0,
     },
-    'preset.textgenerationwebui/max_temp': {
+    'text/max_temp': {
         page: ['textgenerationwebui_settings.max_temp'],
         sections: ['preset.textgenerationwebui'],
+        file: 'max_temp',
         family: 'textgen',
         textgen: { only: ['ooba', 'mancer', 'koboldcpp', 'tabby', 'llamacpp', 'aphrodite'] },
         samplers: ['max_temp'],
         default: 2,
     },
-    'preset.textgenerationwebui/dynatemp_exponent': {
+    'text/dynatemp_exponent': {
         page: ['textgenerationwebui_settings.dynatemp_exponent'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dynatemp_exponent',
         family: 'textgen',
         textgen: { only: ['ooba', 'mancer', 'koboldcpp', 'tabby', 'llamacpp', 'aphrodite'] },
         samplers: ['dynatemp_exponent'],
         default: 1,
     },
-    'preset.textgenerationwebui/smoothing_factor': {
+    'text/smoothing_factor': {
         page: ['textgenerationwebui_settings.smoothing_factor'],
         sections: ['preset.textgenerationwebui'],
+        file: 'smoothing_factor',
         family: 'textgen',
         textgen: { only: ['mancer', 'ooba', 'koboldcpp', 'aphrodite', 'tabby'] },
         samplers: ['smoothing_factor'],
         default: 0,
     },
-    'preset.textgenerationwebui/smoothing_curve': {
+    'text/smoothing_curve': {
         page: ['textgenerationwebui_settings.smoothing_curve'],
         sections: ['preset.textgenerationwebui'],
+        file: 'smoothing_curve',
         family: 'textgen',
         textgen: { only: ['mancer', 'ooba', 'koboldcpp', 'aphrodite'] },
         samplers: ['smoothing_curve'],
         default: 1,
     },
-    'preset.textgenerationwebui/dry_allowed_length': {
+    'text/dry_allowed_length': {
         page: ['textgenerationwebui_settings.dry_allowed_length'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dry_allowed_length',
         family: 'textgen',
         textgen: { only: ['aphrodite', 'mancer', 'ooba', 'koboldcpp', 'tabby', 'llamacpp', 'dreamgen'] },
         samplers: ['dry_allowed_length'],
         default: 2,
     },
-    'preset.textgenerationwebui/dry_multiplier': {
+    'text/dry_multiplier': {
         page: ['textgenerationwebui_settings.dry_multiplier'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dry_multiplier',
         family: 'textgen',
         textgen: { only: ['aphrodite', 'mancer', 'ooba', 'koboldcpp', 'tabby', 'llamacpp', 'dreamgen'] },
         samplers: ['dry_multiplier'],
         default: 0,
     },
-    'preset.textgenerationwebui/dry_base': {
+    'text/dry_base': {
         page: ['textgenerationwebui_settings.dry_base'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dry_base',
         family: 'textgen',
         textgen: { only: ['aphrodite', 'mancer', 'ooba', 'koboldcpp', 'tabby', 'llamacpp', 'dreamgen'] },
         samplers: ['dry_base'],
         default: 1.75,
     },
-    'preset.textgenerationwebui/dry_sequence_breakers': {
+    'text/dry_sequence_breakers': {
         page: ['textgenerationwebui_settings.dry_sequence_breakers'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dry_sequence_breakers',
         family: 'textgen',
         textgen: { only: ['aphrodite', 'mancer', 'ooba', 'koboldcpp', 'tabby', 'llamacpp', 'dreamgen'] },
         samplers: ['dry_sequence_breakers'],
         default: '["\\n", ":", "\\"", "*"]',
     },
-    'preset.textgenerationwebui/dry_penalty_last_n': {
+    'text/dry_penalty_last_n': {
         page: ['textgenerationwebui_settings.dry_penalty_last_n'],
         sections: ['preset.textgenerationwebui'],
+        file: 'dry_penalty_last_n',
         family: 'textgen',
         textgen: { only: ['llamacpp', 'koboldcpp', 'tabby', 'aphrodite'] },
         samplers: ['dry_penalty_last_n'],
         default: 0,
     },
-    'preset.textgenerationwebui/encoder_rep_pen': {
+    'text/encoder_rep_pen': {
         page: ['textgenerationwebui_settings.encoder_rep_pen'],
         sections: ['preset.textgenerationwebui'],
+        file: 'encoder_rep_pen',
         family: 'textgen',
         textgen: { only: ['ooba'] },
         samplers: ['encoder_rep_pen'],
         default: 1,
     },
-    'preset.textgenerationwebui/freq_pen': {
+    'text/freq_pen': {
         page: ['textgenerationwebui_settings.freq_pen'],
         sections: ['preset.textgenerationwebui'],
+        file: 'freq_pen',
         family: 'textgen',
         samplers: ['freq_pen'],
         default: 0,
     },
-    'preset.textgenerationwebui/presence_pen': {
+    'text/presence_pen': {
         page: ['textgenerationwebui_settings.presence_pen'],
         sections: ['preset.textgenerationwebui'],
+        file: 'presence_pen',
         family: 'textgen',
         samplers: ['presence_pen'],
         default: 0,
     },
-    'preset.textgenerationwebui/skew': {
+    'text/skew': {
         page: ['textgenerationwebui_settings.skew'],
         sections: ['preset.textgenerationwebui'],
+        file: 'skew',
         family: 'textgen',
         textgen: { only: ['tabby', 'aphrodite'] },
         samplers: ['skew'],
         default: 0,
     },
-    'preset.textgenerationwebui/do_sample': {
+    'text/do_sample': {
         page: ['textgenerationwebui_settings.do_sample'],
         sections: ['preset.textgenerationwebui'],
+        file: 'do_sample',
         family: 'textgen',
         textgen: { only: ['ooba'] },
         samplers: ['do_sample'],
         default: true,
     },
-    'preset.textgenerationwebui/early_stopping': {
+    'text/early_stopping': {
         page: ['textgenerationwebui_settings.early_stopping'],
         sections: ['preset.textgenerationwebui'],
+        file: 'early_stopping',
         family: 'textgen',
         textgen: { only: ['ooba'] },
         samplers: ['early_stopping'],
         default: false,
     },
-    'preset.textgenerationwebui/add_bos_token': {
+    'text/add_bos_token': {
         page: ['textgenerationwebui_settings.add_bos_token'],
         sections: ['preset.textgenerationwebui'],
+        file: 'add_bos_token',
         family: 'textgen',
         textgen: { only: ['ooba', 'tabby'] },
         samplers: ['add_bos_token'],
         default: true,
     },
-    'preset.textgenerationwebui/ban_eos_token': {
+    'text/ban_eos_token': {
         page: ['textgenerationwebui_settings.ban_eos_token'],
         sections: ['preset.textgenerationwebui'],
+        file: 'ban_eos_token',
         family: 'textgen',
         textgen: { only: ['ooba', 'llamacpp', 'tabby', 'koboldcpp', 'dreamgen'] },
         samplers: ['ban_eos_token'],
         default: false,
     },
-    'preset.textgenerationwebui/skip_special_tokens': {
+    'text/skip_special_tokens': {
         page: ['textgenerationwebui_settings.skip_special_tokens'],
         sections: ['preset.textgenerationwebui'],
+        file: 'skip_special_tokens',
         family: 'textgen',
         textgen: { except: ['generic'] },
         samplers: ['skip_special_tokens'],
         default: true,
     },
-    'preset.textgenerationwebui/mirostat_mode': {
+    'text/mirostat_mode': {
         page: ['textgenerationwebui_settings.mirostat_mode'],
         sections: ['preset.textgenerationwebui'],
+        file: 'mirostat_mode',
         family: 'textgen',
         textgen: { only: ['ooba', 'infermaticai', 'koboldcpp', 'llamacpp', 'tabby'] },
         samplers: ['mirostat_mode'],
         default: 0,
     },
-    'preset.textgenerationwebui/mirostat_tau': {
+    'text/mirostat_tau': {
         page: ['textgenerationwebui_settings.mirostat_tau'],
         sections: ['preset.textgenerationwebui'],
+        file: 'mirostat_tau',
         family: 'textgen',
         textgen: { only: ['ooba', 'infermaticai', 'koboldcpp', 'llamacpp', 'tabby'] },
         samplers: ['mirostat_tau'],
         default: 5,
     },
-    'preset.textgenerationwebui/mirostat_eta': {
+    'text/mirostat_eta': {
         page: ['textgenerationwebui_settings.mirostat_eta'],
         sections: ['preset.textgenerationwebui'],
+        file: 'mirostat_eta',
         family: 'textgen',
         textgen: { only: ['ooba', 'infermaticai', 'koboldcpp', 'llamacpp', 'tabby'] },
         samplers: ['mirostat_eta'],
         default: 0.1,
     },
-    'preset.textgenerationwebui/guidance_scale': {
+    'text/guidance_scale': {
         page: ['textgenerationwebui_settings.guidance_scale'],
         sections: ['preset.textgenerationwebui'],
+        file: 'guidance_scale',
         family: 'textgen',
         textgen: { only: ['ooba', 'tabby'] },
         samplers: ['guidance_scale'],
         default: 1,
     },
-    'preset.textgenerationwebui/negative_prompt': {
+    'text/negative_prompt': {
         page: ['textgenerationwebui_settings.negative_prompt'],
         sections: ['preset.textgenerationwebui'],
+        file: 'negative_prompt',
         family: 'textgen',
         textgen: { only: ['ooba', 'tabby'] },
         samplers: ['negative_prompt'],
         default: '',
     },
-    'preset.textgenerationwebui/grammar_string': {
+    'text/grammar_string': {
         page: ['textgenerationwebui_settings.grammar_string'],
         sections: ['preset.textgenerationwebui'],
+        file: 'grammar_string',
         family: 'textgen',
         textgen: { only: ['ooba', 'aphrodite', 'tabby'] },
         samplers: ['grammar_string'],
         default: '',
     },
-    'preset.textgenerationwebui/json_schema': {
+    'text/json_schema': {
         page: ['textgenerationwebui_settings.json_schema'],
         sections: ['preset.textgenerationwebui'],
+        file: 'json_schema',
         family: 'textgen',
         textgen: { only: ['tabby', 'llamacpp', 'aphrodite'] },
         samplers: ['json_schema'],
         default: null,
     },
-    'preset.textgenerationwebui/banned_tokens': {
+    'text/banned_tokens': {
         page: ['textgenerationwebui_settings.banned_tokens'],
         sections: ['preset.textgenerationwebui'],
+        file: 'banned_tokens',
         family: 'textgen',
         textgen: { except: ['generic'] },
         samplers: ['banned_tokens'],
         default: '',
     },
-    'preset.textgenerationwebui/ignore_eos_token': {
+    'text/ignore_eos_token': {
         page: ['textgenerationwebui_settings.ignore_eos_token'],
         sections: ['preset.textgenerationwebui'],
+        file: 'ignore_eos_token',
         family: 'textgen',
         textgen: { only: ['vllm', 'aphrodite', 'infermaticai'] },
         samplers: ['ignore_eos_token'],
         default: false,
     },
-    'preset.textgenerationwebui/spaces_between_special_tokens': {
+    'text/spaces_between_special_tokens': {
         page: ['textgenerationwebui_settings.spaces_between_special_tokens'],
         sections: ['preset.textgenerationwebui'],
+        file: 'spaces_between_special_tokens',
         family: 'textgen',
         textgen: { only: ['vllm', 'aphrodite', 'infermaticai'] },
         samplers: ['spaces_between_special_tokens'],
         default: true,
     },
-    'preset.textgenerationwebui/speculative_ngram': {
+    'text/speculative_ngram': {
         page: ['textgenerationwebui_settings.speculative_ngram'],
         sections: ['preset.textgenerationwebui'],
+        file: 'speculative_ngram',
         family: 'textgen',
         textgen: { only: ['tabby'] },
         samplers: ['speculative_ngram'],
         default: false,
     },
-    'preset.textgenerationwebui/sampler_order': {
+    'text/sampler_order': {
         page: ['textgenerationwebui_settings.sampler_order'],
         sections: ['preset.textgenerationwebui'],
+        file: 'sampler_order',
         family: 'textgen',
         default: [6, 0, 1, 3, 4, 2, 5],
     },
-    'preset.textgenerationwebui/sampler_priority': {
+    'text/sampler_priority': {
         page: ['textgenerationwebui_settings.sampler_priority'],
         sections: ['preset.textgenerationwebui'],
+        file: 'sampler_priority',
         family: 'textgen',
         default: [
             'repetition_penalty',
@@ -1589,9 +1689,10 @@ export const SETTINGS = Object.freeze({
             'no_repeat_ngram',
         ],
     },
-    'preset.textgenerationwebui/samplers': {
+    'text/samplers': {
         page: ['textgenerationwebui_settings.samplers'],
         sections: ['preset.textgenerationwebui'],
+        file: 'samplers',
         family: 'textgen',
         default: [
             'penalties',
@@ -1606,9 +1707,10 @@ export const SETTINGS = Object.freeze({
             'adaptive_p',
         ],
     },
-    'preset.textgenerationwebui/samplers_priorities': {
+    'text/samplers_priorities': {
         page: ['textgenerationwebui_settings.samplers_priorities'],
         sections: ['preset.textgenerationwebui'],
+        file: 'samplers_priorities',
         family: 'textgen',
         default: [
             'dry',
@@ -1627,69 +1729,78 @@ export const SETTINGS = Object.freeze({
             'xtc',
         ],
     },
-    'preset.textgenerationwebui/logit_bias': {
+    'text/logit_bias': {
         page: ['textgenerationwebui_settings.logit_bias'],
         sections: ['preset.textgenerationwebui'],
+        file: 'logit_bias',
         family: 'textgen',
         default: [],
     },
-    'preset.textgenerationwebui/xtc_threshold': {
+    'text/xtc_threshold': {
         page: ['textgenerationwebui_settings.xtc_threshold'],
         sections: ['preset.textgenerationwebui'],
+        file: 'xtc_threshold',
         family: 'textgen',
         textgen: { only: ['koboldcpp', 'aphrodite', 'mancer', 'tabby', 'ooba', 'llamacpp'] },
         samplers: ['xtc_threshold'],
         default: 0.1,
     },
-    'preset.textgenerationwebui/xtc_probability': {
+    'text/xtc_probability': {
         page: ['textgenerationwebui_settings.xtc_probability'],
         sections: ['preset.textgenerationwebui'],
+        file: 'xtc_probability',
         family: 'textgen',
         textgen: { only: ['koboldcpp', 'aphrodite', 'mancer', 'tabby', 'ooba', 'llamacpp'] },
         samplers: ['xtc_probability'],
         default: 0,
     },
-    'preset.textgenerationwebui/nsigma': {
+    'text/nsigma': {
         page: ['textgenerationwebui_settings.nsigma'],
         sections: ['preset.textgenerationwebui'],
+        file: 'nsigma',
         family: 'textgen',
         textgen: { only: ['ooba', 'aphrodite', 'koboldcpp', 'llamacpp'] },
         samplers: ['nsigma'],
         default: 0,
     },
-    'preset.textgenerationwebui/min_keep': {
+    'text/min_keep': {
         page: ['textgenerationwebui_settings.min_keep'],
         sections: ['preset.textgenerationwebui'],
+        file: 'min_keep',
         family: 'textgen',
         textgen: { only: ['llamacpp'] },
         samplers: ['min_keep'],
         default: 0,
     },
-    'preset.textgenerationwebui/extensions': {
+    'text/extensions': {
         page: ['textgenerationwebui_settings.extensions'],
         sections: ['preset.textgenerationwebui'],
+        file: 'extensions',
         family: 'textgen',
         default: {},
     },
-    'preset.textgenerationwebui/json_schema_allow_empty': {
+    'text/json_schema_allow_empty': {
         page: ['textgenerationwebui_settings.json_schema_allow_empty'],
         sections: ['preset.textgenerationwebui'],
+        file: 'json_schema_allow_empty',
         family: 'textgen',
         textgen: { only: ['all'] },
         samplers: ['json_schema'],
         default: false,
     },
-    'preset.textgenerationwebui/adaptive_target': {
+    'text/adaptive_target': {
         page: ['textgenerationwebui_settings.adaptive_target'],
         sections: ['preset.textgenerationwebui'],
+        file: 'adaptive_target',
         family: 'textgen',
         textgen: { only: ['koboldcpp', 'llamacpp', 'ooba', 'tabby'] },
         samplers: ['adaptive_target'],
         default: -0.01,
     },
-    'preset.textgenerationwebui/adaptive_decay': {
+    'text/adaptive_decay': {
         page: ['textgenerationwebui_settings.adaptive_decay'],
         sections: ['preset.textgenerationwebui'],
+        file: 'adaptive_decay',
         family: 'textgen',
         textgen: { only: ['koboldcpp', 'llamacpp', 'ooba', 'tabby'] },
         samplers: ['adaptive_decay'],
@@ -1756,201 +1867,298 @@ export const SETTINGS = Object.freeze({
         samplers: ['n'],
         default: 1,
     },
-    'preset.novel/temperature': {
+    'novel/temperature': {
         page: ['nai_settings.temperature'],
         sections: ['preset.novel'],
+        file: 'temperature',
         family: 'novel',
         default: 1.5,
     },
-    'preset.novel/repetition_penalty': {
+    'novel/repetition_penalty': {
         page: ['nai_settings.repetition_penalty'],
         sections: ['preset.novel'],
+        file: 'repetition_penalty',
         family: 'novel',
         default: 2.25,
     },
-    'preset.novel/repetition_penalty_range': {
+    'novel/repetition_penalty_range': {
         page: ['nai_settings.repetition_penalty_range'],
         sections: ['preset.novel'],
+        file: 'repetition_penalty_range',
         family: 'novel',
         default: 2048,
     },
-    'preset.novel/repetition_penalty_slope': {
+    'novel/repetition_penalty_slope': {
         page: ['nai_settings.repetition_penalty_slope'],
         sections: ['preset.novel'],
+        file: 'repetition_penalty_slope',
         family: 'novel',
         default: 0.09,
     },
-    'preset.novel/repetition_penalty_frequency': {
+    'novel/repetition_penalty_frequency': {
         page: ['nai_settings.repetition_penalty_frequency'],
         sections: ['preset.novel'],
+        file: 'repetition_penalty_frequency',
         family: 'novel',
         default: 0,
     },
-    'preset.novel/repetition_penalty_presence': {
+    'novel/repetition_penalty_presence': {
         page: ['nai_settings.repetition_penalty_presence'],
         sections: ['preset.novel'],
+        file: 'repetition_penalty_presence',
         family: 'novel',
         default: 0.005,
     },
-    'preset.novel/tail_free_sampling': {
+    'novel/tail_free_sampling': {
         page: ['nai_settings.tail_free_sampling'],
         sections: ['preset.novel'],
+        file: 'tail_free_sampling',
         family: 'novel',
         default: 0.975,
     },
-    'preset.novel/top_k': { page: ['nai_settings.top_k'], sections: ['preset.novel'], family: 'novel', default: 10 },
-    'preset.novel/top_p': { page: ['nai_settings.top_p'], sections: ['preset.novel'], family: 'novel', default: 0.75 },
-    'preset.novel/top_a': { page: ['nai_settings.top_a'], sections: ['preset.novel'], family: 'novel', default: 0.08 },
-    'preset.novel/typical_p': {
+    'novel/top_k': {
+        page: ['nai_settings.top_k'],
+        sections: ['preset.novel'],
+        file: 'top_k',
+        family: 'novel',
+        default: 10,
+    },
+    'novel/top_p': {
+        page: ['nai_settings.top_p'],
+        sections: ['preset.novel'],
+        file: 'top_p',
+        family: 'novel',
+        default: 0.75,
+    },
+    'novel/top_a': {
+        page: ['nai_settings.top_a'],
+        sections: ['preset.novel'],
+        file: 'top_a',
+        family: 'novel',
+        default: 0.08,
+    },
+    'novel/typical_p': {
         page: ['nai_settings.typical_p'],
         sections: ['preset.novel'],
+        file: 'typical_p',
         family: 'novel',
         default: 0.975,
     },
-    'preset.novel/min_p': { page: ['nai_settings.min_p'], sections: ['preset.novel'], family: 'novel', default: 0 },
-    'preset.novel/math1_temp': {
+    'novel/min_p': {
+        page: ['nai_settings.min_p'],
+        sections: ['preset.novel'],
+        file: 'min_p',
+        family: 'novel',
+        default: 0,
+    },
+    'novel/math1_temp': {
         page: ['nai_settings.math1_temp'],
         sections: ['preset.novel'],
+        file: 'math1_temp',
         family: 'novel',
         default: 1,
     },
-    'preset.novel/math1_quad': {
+    'novel/math1_quad': {
         page: ['nai_settings.math1_quad'],
         sections: ['preset.novel'],
+        file: 'math1_quad',
         family: 'novel',
         default: 0,
     },
-    'preset.novel/math1_quad_entropy_scale': {
+    'novel/math1_quad_entropy_scale': {
         page: ['nai_settings.math1_quad_entropy_scale'],
         sections: ['preset.novel'],
+        file: 'math1_quad_entropy_scale',
         family: 'novel',
         default: 0,
     },
-    'preset.novel/min_length': {
+    'novel/min_length': {
         page: ['nai_settings.min_length'],
         sections: ['preset.novel'],
+        file: 'min_length',
         family: 'novel',
         default: 1,
     },
-    'preset.novel/mirostat_lr': {
+    'novel/mirostat_lr': {
         page: ['nai_settings.mirostat_lr'],
         sections: ['preset.novel'],
+        file: 'mirostat_lr',
         family: 'novel',
         default: 1,
     },
-    'preset.novel/mirostat_tau': {
+    'novel/mirostat_tau': {
         page: ['nai_settings.mirostat_tau'],
         sections: ['preset.novel'],
+        file: 'mirostat_tau',
         family: 'novel',
         default: 0,
     },
-    'preset.novel/phrase_rep_pen': {
+    'novel/phrase_rep_pen': {
         page: ['nai_settings.phrase_rep_pen'],
         sections: ['preset.novel'],
+        file: 'phrase_rep_pen',
         family: 'novel',
         default: 'off',
     },
-    'preset.novel/preamble': {
+    'novel/preamble': {
         page: ['nai_settings.preamble'],
         sections: ['preset.novel'],
+        file: 'preamble',
         family: 'novel',
         default: '[ Style: chat, complex, sensory, visceral ]',
     },
-    'preset.novel/prefix': { page: ['nai_settings.prefix'], sections: ['preset.novel'], family: 'novel', default: '' },
-    'preset.novel/banned_tokens': {
-        page: ['nai_settings.banned_tokens'],
+    'novel/prefix': {
+        page: ['nai_settings.prefix'],
         sections: ['preset.novel'],
+        file: 'prefix',
         family: 'novel',
         default: '',
     },
-    'preset.novel/order': {
+    'novel/banned_tokens': {
+        page: ['nai_settings.banned_tokens'],
+        sections: ['preset.novel'],
+        file: 'banned_tokens',
+        family: 'novel',
+        default: '',
+    },
+    'novel/order': {
         page: ['nai_settings.order'],
         sections: ['preset.novel'],
+        file: 'order',
         family: 'novel',
         default: [1, 5, 0, 2, 3, 4],
     },
-    'preset.novel/logit_bias': {
+    'novel/logit_bias': {
         page: ['nai_settings.logit_bias'],
         sections: ['preset.novel'],
+        file: 'logit_bias',
         family: 'novel',
         default: [],
     },
-    'preset.novel/extensions': {
+    'novel/extensions': {
         page: ['nai_settings.extensions'],
         sections: ['preset.novel'],
+        file: 'extensions',
         family: 'novel',
         default: {},
     },
     'novel/streaming': { page: ['nai_settings.streaming_novel'], family: 'novel', api: ['novel'], default: false },
-    'preset.kobold/temp': { page: ['kai_settings.temp'], sections: ['preset.kobold'], family: 'kobold', default: 1 },
-    'preset.kobold/rep_pen': {
-        page: ['kai_settings.rep_pen'],
+    'kobold/temp': {
+        page: ['kai_settings.temp'],
         sections: ['preset.kobold'],
+        file: 'temp',
         family: 'kobold',
         default: 1,
     },
-    'preset.kobold/rep_pen_range': {
+    'kobold/rep_pen': {
+        page: ['kai_settings.rep_pen'],
+        sections: ['preset.kobold'],
+        file: 'rep_pen',
+        family: 'kobold',
+        default: 1,
+    },
+    'kobold/rep_pen_range': {
         page: ['kai_settings.rep_pen_range'],
         sections: ['preset.kobold'],
+        file: 'rep_pen_range',
         family: 'kobold',
         default: 0,
     },
-    'preset.kobold/top_p': { page: ['kai_settings.top_p'], sections: ['preset.kobold'], family: 'kobold', default: 1 },
-    'preset.kobold/min_p': { page: ['kai_settings.min_p'], sections: ['preset.kobold'], family: 'kobold', default: 0 },
-    'preset.kobold/top_a': { page: ['kai_settings.top_a'], sections: ['preset.kobold'], family: 'kobold', default: 1 },
-    'preset.kobold/top_k': { page: ['kai_settings.top_k'], sections: ['preset.kobold'], family: 'kobold', default: 0 },
-    'preset.kobold/typical': {
-        page: ['kai_settings.typical'],
+    'kobold/top_p': {
+        page: ['kai_settings.top_p'],
         sections: ['preset.kobold'],
+        file: 'top_p',
         family: 'kobold',
         default: 1,
     },
-    'preset.kobold/tfs': { page: ['kai_settings.tfs'], sections: ['preset.kobold'], family: 'kobold', default: 1 },
-    'preset.kobold/rep_pen_slope': {
+    'kobold/min_p': {
+        page: ['kai_settings.min_p'],
+        sections: ['preset.kobold'],
+        file: 'min_p',
+        family: 'kobold',
+        default: 0,
+    },
+    'kobold/top_a': {
+        page: ['kai_settings.top_a'],
+        sections: ['preset.kobold'],
+        file: 'top_a',
+        family: 'kobold',
+        default: 1,
+    },
+    'kobold/top_k': {
+        page: ['kai_settings.top_k'],
+        sections: ['preset.kobold'],
+        file: 'top_k',
+        family: 'kobold',
+        default: 0,
+    },
+    'kobold/typical': {
+        page: ['kai_settings.typical'],
+        sections: ['preset.kobold'],
+        file: 'typical',
+        family: 'kobold',
+        default: 1,
+    },
+    'kobold/tfs': {
+        page: ['kai_settings.tfs'],
+        sections: ['preset.kobold'],
+        file: 'tfs',
+        family: 'kobold',
+        default: 1,
+    },
+    'kobold/rep_pen_slope': {
         page: ['kai_settings.rep_pen_slope'],
         sections: ['preset.kobold'],
+        file: 'rep_pen_slope',
         family: 'kobold',
         default: 0.9,
     },
-    'preset.kobold/sampler_order': {
+    'kobold/sampler_order': {
         page: ['kai_settings.sampler_order'],
         sections: ['preset.kobold'],
+        file: 'sampler_order',
         family: 'kobold',
         default: [0, 1, 2, 3, 4, 5, 6],
     },
-    'preset.kobold/mirostat': {
+    'kobold/mirostat': {
         page: ['kai_settings.mirostat'],
         sections: ['preset.kobold'],
+        file: 'mirostat',
         family: 'kobold',
         default: 0,
     },
-    'preset.kobold/mirostat_tau': {
+    'kobold/mirostat_tau': {
         page: ['kai_settings.mirostat_tau'],
         sections: ['preset.kobold'],
+        file: 'mirostat_tau',
         family: 'kobold',
         default: 5,
     },
-    'preset.kobold/mirostat_eta': {
+    'kobold/mirostat_eta': {
         page: ['kai_settings.mirostat_eta'],
         sections: ['preset.kobold'],
+        file: 'mirostat_eta',
         family: 'kobold',
         default: 0.1,
     },
-    'preset.kobold/use_default_badwordsids': {
+    'kobold/use_default_badwordsids': {
         page: ['kai_settings.use_default_badwordsids'],
         sections: ['preset.kobold'],
+        file: 'use_default_badwordsids',
         family: 'kobold',
         default: false,
     },
-    'preset.kobold/grammar': {
+    'kobold/grammar': {
         page: ['kai_settings.grammar'],
         sections: ['preset.kobold'],
+        file: 'grammar',
         family: 'kobold',
         default: '',
     },
-    'preset.kobold/extensions': {
+    'kobold/extensions': {
         page: ['kai_settings.extensions'],
         sections: ['preset.kobold'],
+        file: 'extensions',
         family: 'kobold',
         default: {},
     },
@@ -1968,149 +2176,195 @@ export const SETTINGS = Object.freeze({
         api: ['kobold', 'novel', 'textgenerationwebui', 'koboldhorde'],
         default: 2048,
     },
-    'template.instruct/wrap': { page: ['power_user.instruct.wrap'], sections: ['template.instruct'], default: true },
-    'template.instruct/macro': { page: ['power_user.instruct.macro'], sections: ['template.instruct'], default: true },
-    'template.instruct/story_string_prefix': {
+    'instruct/wrap': {
+        page: ['power_user.instruct.wrap'],
+        sections: ['template.instruct'],
+        file: 'wrap',
+        default: true,
+    },
+    'instruct/macro': {
+        page: ['power_user.instruct.macro'],
+        sections: ['template.instruct'],
+        file: 'macro',
+        default: true,
+    },
+    'instruct/story_string_prefix': {
         page: ['power_user.instruct.story_string_prefix'],
         sections: ['template.instruct'],
+        file: 'story_string_prefix',
         default: '',
     },
-    'template.instruct/story_string_suffix': {
+    'instruct/story_string_suffix': {
         page: ['power_user.instruct.story_string_suffix'],
         sections: ['template.instruct'],
+        file: 'story_string_suffix',
         default: '',
     },
-    'template.instruct/input_sequence': {
+    'instruct/input_sequence': {
         page: ['power_user.instruct.input_sequence'],
         sections: ['template.instruct'],
+        file: 'input_sequence',
         default: '### Instruction:',
     },
-    'template.instruct/input_suffix': {
+    'instruct/input_suffix': {
         page: ['power_user.instruct.input_suffix'],
         sections: ['template.instruct'],
+        file: 'input_suffix',
         default: '',
     },
-    'template.instruct/output_sequence': {
+    'instruct/output_sequence': {
         page: ['power_user.instruct.output_sequence'],
         sections: ['template.instruct'],
+        file: 'output_sequence',
         default: '### Response:',
     },
-    'template.instruct/output_suffix': {
+    'instruct/output_suffix': {
         page: ['power_user.instruct.output_suffix'],
         sections: ['template.instruct'],
+        file: 'output_suffix',
         default: '',
     },
-    'template.instruct/system_sequence': {
+    'instruct/system_sequence': {
         page: ['power_user.instruct.system_sequence'],
         sections: ['template.instruct'],
+        file: 'system_sequence',
         default: '',
     },
-    'template.instruct/system_suffix': {
+    'instruct/system_suffix': {
         page: ['power_user.instruct.system_suffix'],
         sections: ['template.instruct'],
+        file: 'system_suffix',
         default: '',
     },
-    'template.instruct/last_system_sequence': {
+    'instruct/last_system_sequence': {
         page: ['power_user.instruct.last_system_sequence'],
         sections: ['template.instruct'],
+        file: 'last_system_sequence',
         default: '',
     },
-    'template.instruct/user_alignment_message': {
+    'instruct/user_alignment_message': {
         page: ['power_user.instruct.user_alignment_message'],
         sections: ['template.instruct'],
+        file: 'user_alignment_message',
         default: '',
     },
-    'template.instruct/stop_sequence': {
+    'instruct/stop_sequence': {
         page: ['power_user.instruct.stop_sequence'],
         sections: ['template.instruct'],
+        file: 'stop_sequence',
         default: '',
     },
-    'template.instruct/first_output_sequence': {
+    'instruct/first_output_sequence': {
         page: ['power_user.instruct.first_output_sequence'],
         sections: ['template.instruct'],
+        file: 'first_output_sequence',
         default: '',
     },
-    'template.instruct/last_output_sequence': {
+    'instruct/last_output_sequence': {
         page: ['power_user.instruct.last_output_sequence'],
         sections: ['template.instruct'],
+        file: 'last_output_sequence',
         default: '',
     },
-    'template.instruct/first_input_sequence': {
+    'instruct/first_input_sequence': {
         page: ['power_user.instruct.first_input_sequence'],
         sections: ['template.instruct'],
+        file: 'first_input_sequence',
         default: '',
     },
-    'template.instruct/last_input_sequence': {
+    'instruct/last_input_sequence': {
         page: ['power_user.instruct.last_input_sequence'],
         sections: ['template.instruct'],
+        file: 'last_input_sequence',
         default: '',
     },
-    'template.instruct/skip_examples': { page: ['power_user.instruct.skip_examples'], sections: ['template.instruct'] },
-    'template.instruct/names_behavior': {
+    'instruct/skip_examples': {
+        page: ['power_user.instruct.skip_examples'],
+        sections: ['template.instruct'],
+        file: 'skip_examples',
+    },
+    'instruct/names_behavior': {
         page: ['power_user.instruct.names_behavior'],
         sections: ['template.instruct'],
+        file: 'names_behavior',
         default: 'force',
     },
-    'template.instruct/system_same_as_user': {
+    'instruct/system_same_as_user': {
         page: ['power_user.instruct.system_same_as_user'],
         sections: ['template.instruct'],
+        file: 'system_same_as_user',
         default: false,
     },
-    'template.instruct/sequences_as_stop_strings': {
+    'instruct/sequences_as_stop_strings': {
         page: ['power_user.instruct.sequences_as_stop_strings'],
         sections: ['template.instruct'],
+        file: 'sequences_as_stop_strings',
         default: true,
     },
-    'template.instruct/extensions': { page: ['power_user.instruct.extensions'], sections: ['template.instruct'] },
+    'instruct/extensions': {
+        page: ['power_user.instruct.extensions'],
+        sections: ['template.instruct'],
+        file: 'extensions',
+    },
     'instruct/enabled': { page: ['power_user.instruct.enabled'], default: false },
-    'template.context/example_separator': {
+    'context/example_separator': {
         page: ['power_user.context.example_separator'],
         sections: ['template.context'],
+        file: 'example_separator',
         default: '***',
     },
-    'template.context/chat_start': {
+    'context/chat_start': {
         page: ['power_user.context.chat_start'],
         sections: ['template.context'],
+        file: 'chat_start',
         default: '***',
     },
-    'template.context/use_stop_strings': {
+    'context/use_stop_strings': {
         page: ['power_user.context.use_stop_strings'],
         sections: ['template.context'],
+        file: 'use_stop_strings',
         default: true,
     },
-    'template.context/names_as_stop_strings': {
+    'context/names_as_stop_strings': {
         page: ['power_user.context.names_as_stop_strings'],
         sections: ['template.context'],
+        file: 'names_as_stop_strings',
         default: true,
     },
-    'template.context/story_string_position': {
+    'context/story_string_position': {
         page: ['power_user.context.story_string_position'],
         sections: ['template.context'],
+        file: 'story_string_position',
         default: 0,
     },
-    'template.context/story_string_depth': {
+    'context/story_string_depth': {
         page: ['power_user.context.story_string_depth'],
         sections: ['template.context'],
+        file: 'story_string_depth',
         default: 1,
     },
-    'template.context/story_string_role': {
+    'context/story_string_role': {
         page: ['power_user.context.story_string_role'],
         sections: ['template.context'],
+        file: 'story_string_role',
         default: 0,
     },
-    'template.context/always_force_name2': {
+    'context/always_force_name2': {
         page: ['power_user.always_force_name2'],
         sections: ['template.context'],
+        file: 'always_force_name2',
         default: false,
     },
-    'template.context/single_line': {
+    'context/single_line': {
         page: ['power_user.single_line'],
         sections: ['template.context'],
+        file: 'single_line',
         default: false,
     },
-    'template.context/prompts': {
+    'context/prompts': {
         page: ['power_user.context.prompts'],
         sections: ['template.context'],
+        file: 'prompts',
         default: [
             {
                 identifier: 'main',
@@ -2154,9 +2408,10 @@ export const SETTINGS = Object.freeze({
             },
         ],
     },
-    'template.context/prompt_order': {
+    'context/prompt_order': {
         page: ['power_user.context.prompt_order'],
         sections: ['template.context'],
+        file: 'prompt_order',
         default: [
             {
                 character_id: 100001,
@@ -2170,36 +2425,57 @@ export const SETTINGS = Object.freeze({
             },
         ],
     },
-    'template.context/trim_sentences': { page: ['power_user.trim_sentences'], sections: ['template.context'] },
-    'template.context/extensions': { page: ['power_user.context.extensions'], sections: ['template.context'] },
-    'template.sysprompt/content': {
+    'context/trim_sentences': {
+        page: ['power_user.trim_sentences'],
+        sections: ['template.context'],
+        file: 'trim_sentences',
+    },
+    'context/extensions': {
+        page: ['power_user.context.extensions'],
+        sections: ['template.context'],
+        file: 'extensions',
+    },
+    'sysprompt/content': {
         page: ['power_user.sysprompt.content'],
         sections: ['template.sysprompt'],
+        file: 'content',
         default: "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}.",
     },
-    'template.sysprompt/post_history': {
+    'sysprompt/post_history': {
         page: ['power_user.sysprompt.post_history'],
         sections: ['template.sysprompt'],
+        file: 'post_history',
         default: '',
     },
-    'template.sysprompt/extensions': { page: ['power_user.sysprompt.extensions'], sections: ['template.sysprompt'] },
+    'sysprompt/extensions': {
+        page: ['power_user.sysprompt.extensions'],
+        sections: ['template.sysprompt'],
+        file: 'extensions',
+    },
     'sysprompt/enabled': { page: ['power_user.sysprompt.enabled'], default: true },
-    'template.reasoning/prefix': {
+    'reasoning/prefix': {
         page: ['power_user.reasoning.prefix'],
         sections: ['template.reasoning'],
+        file: 'prefix',
         default: '<think>',
     },
-    'template.reasoning/suffix': {
+    'reasoning/suffix': {
         page: ['power_user.reasoning.suffix'],
         sections: ['template.reasoning'],
+        file: 'suffix',
         default: '</think>',
     },
-    'template.reasoning/separator': {
+    'reasoning/separator': {
         page: ['power_user.reasoning.separator'],
         sections: ['template.reasoning'],
+        file: 'separator',
         default: '\n',
     },
-    'template.reasoning/extensions': { page: ['power_user.reasoning.extensions'], sections: ['template.reasoning'] },
+    'reasoning/extensions': {
+        page: ['power_user.reasoning.extensions'],
+        sections: ['template.reasoning'],
+        file: 'extensions',
+    },
     'reasoning/auto_parse': { page: ['power_user.reasoning.auto_parse'], default: false },
     'reasoning/add_to_prompts': { page: ['power_user.reasoning.add_to_prompts'], default: false },
     'reasoning/auto_expand': { page: ['power_user.reasoning.auto_expand'], default: false },
@@ -2208,88 +2484,131 @@ export const SETTINGS = Object.freeze({
     'theme/main_text_color': {
         page: ['power_user.main_text_color'],
         sections: ['theme'],
+        file: 'main_text_color',
         css: '--SmartThemeBodyColor',
         default: 'rgb(220, 220, 210)',
     },
     'theme/italics_text_color': {
         page: ['power_user.italics_text_color'],
         sections: ['theme'],
+        file: 'italics_text_color',
         css: '--SmartThemeEmColor',
         default: 'rgb(145, 145, 145)',
     },
     'theme/underline_text_color': {
         page: ['power_user.underline_text_color'],
         sections: ['theme'],
+        file: 'underline_text_color',
         css: '--SmartThemeUnderlineColor',
         default: 'rgb(188, 231, 207)',
     },
     'theme/quote_text_color': {
         page: ['power_user.quote_text_color'],
         sections: ['theme'],
+        file: 'quote_text_color',
         css: '--SmartThemeQuoteColor',
         default: 'rgb(225, 138, 36)',
     },
     'theme/macro_colors': {
         page: ['power_user.macro_colors'],
         sections: ['theme'],
+        file: 'macro_colors',
         default: { scheme: 'spread', seed: 250, chroma: 0.14, overrides: {} },
     },
     'theme/blur_tint_color': {
         page: ['power_user.blur_tint_color'],
         sections: ['theme'],
+        file: 'blur_tint_color',
         css: '--SmartThemeBlurTintColor',
         default: 'rgba(23, 23, 23, 1)',
     },
     'theme/chat_tint_color': {
         page: ['power_user.chat_tint_color'],
         sections: ['theme'],
+        file: 'chat_tint_color',
         css: '--SmartThemeChatTintColor',
         default: 'rgba(23, 23, 23, 1)',
     },
     'theme/user_mes_blur_tint_color': {
         page: ['power_user.user_mes_blur_tint_color'],
         sections: ['theme'],
+        file: 'user_mes_blur_tint_color',
         css: '--SmartThemeUserMesBlurTintColor',
         default: 'rgba(0, 0, 0, 0.3)',
     },
     'theme/bot_mes_blur_tint_color': {
         page: ['power_user.bot_mes_blur_tint_color'],
         sections: ['theme'],
+        file: 'bot_mes_blur_tint_color',
         css: '--SmartThemeBotMesBlurTintColor',
         default: 'rgba(60, 60, 60, 0.3)',
     },
     'theme/shadow_color': {
         page: ['power_user.shadow_color'],
         sections: ['theme'],
+        file: 'shadow_color',
         css: '--SmartThemeShadowColor',
         default: 'rgba(0, 0, 0, 0.5)',
     },
-    'theme/shadow_width': { page: ['power_user.shadow_width'], sections: ['theme'], default: 2 },
+    'theme/shadow_width': { page: ['power_user.shadow_width'], sections: ['theme'], file: 'shadow_width', default: 2 },
     'theme/border_color': {
         page: ['power_user.border_color'],
         sections: ['theme'],
+        file: 'border_color',
         css: '--SmartThemeBorderColor',
         default: 'rgba(0, 0, 0, 0.5)',
     },
-    'theme/font_scale': { page: ['power_user.font_scale'], sections: ['theme'], default: 1 },
-    'theme/stacked_drawers': { page: ['power_user.stacked_drawers'], sections: ['theme'], default: false },
-    'theme/avatar_style': { page: ['power_user.avatar_style'], sections: ['theme'], default: 0 },
-    'theme/chat_display': { page: ['power_user.chat_display'], sections: ['theme'], default: 0 },
-    'theme/toastr_position': { page: ['power_user.toastr_position'], sections: ['theme'], default: 'toast-top-center' },
-    'theme/drawer_bar_position': { page: ['power_user.drawer_bar_position'], sections: ['theme'], default: 'top' },
+    'theme/font_scale': { page: ['power_user.font_scale'], sections: ['theme'], file: 'font_scale', default: 1 },
+    'theme/stacked_drawers': {
+        page: ['power_user.stacked_drawers'],
+        sections: ['theme'],
+        file: 'stacked_drawers',
+        default: false,
+    },
+    'theme/avatar_style': { page: ['power_user.avatar_style'], sections: ['theme'], file: 'avatar_style', default: 0 },
+    'theme/chat_display': { page: ['power_user.chat_display'], sections: ['theme'], file: 'chat_display', default: 0 },
+    'theme/toastr_position': {
+        page: ['power_user.toastr_position'],
+        sections: ['theme'],
+        file: 'toastr_position',
+        default: 'toast-top-center',
+    },
+    'theme/drawer_bar_position': {
+        page: ['power_user.drawer_bar_position'],
+        sections: ['theme'],
+        file: 'drawer_bar_position',
+        default: 'top',
+    },
     'theme/drawer_bar_position_mobile': {
         page: ['power_user.drawer_bar_position_mobile'],
         sections: ['theme'],
+        file: 'drawer_bar_position_mobile',
         default: 'top',
     },
-    'theme/chat_width': { page: ['power_user.chat_width'], sections: ['theme'], default: 50 },
-    'theme/chat_width_max': { page: ['power_user.chat_width_max'], sections: ['theme'], default: 120 },
-    'theme/custom_css': { page: ['power_user.custom_css'], sections: ['theme'], default: '' },
-    'theme/reduced_motion': { page: ['power_user.reduced_motion'], sections: ['theme'], default: false },
-    'theme/media_display': { page: ['power_user.media_display'], sections: ['theme'], default: 'list' },
+    'theme/chat_width': { page: ['power_user.chat_width'], sections: ['theme'], file: 'chat_width', default: 50 },
+    'theme/chat_width_max': {
+        page: ['power_user.chat_width_max'],
+        sections: ['theme'],
+        file: 'chat_width_max',
+        default: 120,
+    },
+    'theme/custom_css': { page: ['power_user.custom_css'], sections: ['theme'], file: 'custom_css', default: '' },
+    'theme/reduced_motion': {
+        page: ['power_user.reduced_motion'],
+        sections: ['theme'],
+        file: 'reduced_motion',
+        default: false,
+    },
+    'theme/media_display': {
+        page: ['power_user.media_display'],
+        sections: ['theme'],
+        file: 'media_display',
+        default: 'list',
+    },
     'theme/expand_message_actions': {
         page: ['power_user.expand_message_actions'],
         sections: ['theme'],
+        file: 'expand_message_actions',
         default: false,
     },
     'regex/global': { regex: 'global' },
@@ -2436,4 +2755,31 @@ export const SETTINGS = Object.freeze({
     persona: { page: ['persona'] },
     'connection/text/url': { connection: 'text' },
     greeting: {},
+    'panel/left/open': { view: true, editsAt: 'first', default: false },
+    'panel/left/pinned': { view: true, editsAt: 'first', default: false },
+    'panel/right/open': { view: true, editsAt: 'first', default: false },
+    'panel/right/pinned': { view: true, editsAt: 'first', default: false },
+    'panel/char_info/open': { view: true, editsAt: 'first', default: false },
+    'panel/char_info/pinned': { view: true, editsAt: 'first', default: false },
+    'char_info/tab': { view: true, editsAt: 'first' },
+    drawer_order: { view: true, editsAt: 'first', default: [] },
+    'settings_panel/range': { view: true, editsAt: 'first' },
+    'character_list/place': { view: true, editsAt: 'first' },
+    'character_list/page_size': { view: true, editsAt: 'first' },
+    'character_list/search_form_visible': { view: true, editsAt: 'first', default: false },
+    'character_list/tag_mode': { view: true, editsAt: 'first', default: 'and' },
+    'character_list/ranges': { view: true, editsAt: 'first' },
+    'character_list/folder_case': { view: true, editsAt: 'first' },
+    'character_list/random_seed': { view: true, editsAt: 'first' },
+    'character_list/search_read_progress': { view: true, editsAt: 'first', default: [] },
+    'character_list/view_id': { view: true, editsAt: 'first' },
+    'character_list/view_name': { view: true, editsAt: 'first' },
+    'character_list/view_draft': { view: true, editsAt: 'first' },
+    'character_list/view_applied': { view: true, editsAt: 'first' },
+    'character_list/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    'group_candidates/page_size': { view: true, editsAt: 'first' },
+    'group_candidates/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    'group_members/page_size': { view: true, editsAt: 'first' },
+    'group_members/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    'featherless_models/page_size': { view: true, editsAt: 'first' },
 });

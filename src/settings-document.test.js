@@ -17,6 +17,7 @@ const { deleteBundle, listBundles, readBundle, writeBundle } = await import('./b
 const { loadEngine } = await import('../engine/load.js');
 const { presetPorts } = await import('./preset-ui-ports.js');
 const { singleOf, singles, singlesOf, switchesOf } = await import('./settings-cascade.js');
+const { holdsSection } = await import('./settings-model/presets.js');
 
 /**
  * The statement switching a preset on (or off) for every setting.
@@ -80,7 +81,7 @@ async function reopen(directories, handle) {
  * @param {string} section
  * @param {string} name
  */
-const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && Object.keys(singlesOf(p)).some(field => field.startsWith(`${section}/`)))?.key);
+const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && holdsSection(section, singlesOf(p)))?.key);
 
 test('switches a preset on at the range\'s top level, taking back what that level states of its settings when shown', async () => {
     const { userStore } = await import('./user-stores.js');
@@ -94,10 +95,10 @@ test('switches a preset on at the range\'s top level, taking back what that leve
     const user = { handle, directories };
     const document = settingsDocumentOf(directories);
     await document.writePresets({ put: [
-        { key: 'cold', name: 'Cold', statements: singles({ 'preset.openai/temperature': 0.1 }) },
-        { key: 'hot', name: 'Hot', statements: singles({ 'preset.openai/temperature': 1.9 }) },
+        { key: 'cold', name: 'Cold', statements: singles({ 'chat/temperature': 0.1 }) },
+        { key: 'hot', name: 'Hot', statements: singles({ 'chat/temperature': 1.9 }) },
     ] });
-    await document.writeLevel('character:Cara.png', { put: [on('hot')], set: { 'preset.openai/temperature': 1.2, 'preset.openai/top_p': 0.3 } });
+    await document.writeLevel('character:Cara.png', { put: [on('hot')], set: { 'chat/temperature': 1.2, 'chat/top_p': 0.3 } });
     const userBefore = structuredClone(document.view({}).settings.oai_settings);
     const cara = tabScope(user, { avatar: 'Cara.png' }, 'character');
 
@@ -105,12 +106,12 @@ test('switches a preset on at the range\'s top level, taking back what that leve
     const level = document.model().statements.levels['character:Cara.png'];
     assert.deepEqual(level.statements[0], on('cold'), 'switched on first');
     assert.deepEqual(switchesOf(level), { 'preset:cold': true, 'preset:hot': true });
-    assert.deepEqual(singlesOf(level), { 'preset.openai/top_p': 0.3 }, 'what the preset states, taken back; the rest kept');
+    assert.deepEqual(singlesOf(level), { 'chat/top_p': 0.3 }, 'what the preset states, taken back; the rest kept');
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.1);
     assert.deepEqual(document.view({}).settings.oai_settings, userBefore, 'at the character only');
     assert.equal(await presetPorts.applyPreset(cara, 'Gone', true), 'The preset no longer exists.');
 
-    await document.writeLevel('character:Cara.png', { set: { 'preset.openai/temperature': 1.2 } });
+    await document.writeLevel('character:Cara.png', { set: { 'chat/temperature': 1.2 } });
     assert.equal(await presetPorts.applyPreset(cara, 'Hot', false), null);
     assert.deepEqual(document.model().statements.levels['character:Cara.png'].statements[0], on('hot'), 'switched on only');
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 1.2, 'the level\'s own value still wins');
@@ -132,8 +133,8 @@ test('imports an upstream file into the preset with its name, saying what it lef
     assert.deepEqual(await presetPorts.importUpstream(user, 'instruct', 'Story', { input_sequence: 'U:' }), { warnings: [] });
     const story = document.presets().filter(p => p.name === 'Story');
     assert.equal(story.length, 1, 'one preset holds both');
-    assert.equal(singlesOf(story[0])['template.instruct/input_sequence'], 'U:');
-    assert.equal(singlesOf(story[0])['template.context/chat_start'], 'Start');
+    assert.equal(singlesOf(story[0])['instruct/input_sequence'], 'U:');
+    assert.equal(singlesOf(story[0])['context/chat_start'], 'Start');
     assert.deepEqual(await presetPorts.importUpstream(user, 'context', 'a/b', { story_string: '' }), { refused: 'The name can’t be a file name.' });
 });
 
@@ -276,7 +277,7 @@ test('keeps a character preset and override in its own context', async () => {
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9, top_p: 0.3 });
     const document = settingsDocumentOf(directories);
     const hot = presetKey(document, 'preset.openai', 'Hot');
-    await document.writeLevel('character:Cara.png', { put: [on(hot)], set: { 'preset.openai/top_p': 0.6 } });
+    await document.writeLevel('character:Cara.png', { put: [on(hot)], set: { 'chat/top_p': 0.6 } });
 
     const read = context => readSettingsFor(directories, context, ['oai_settings.temp_openai', 'oai_settings.top_p_openai']);
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6]);
@@ -287,7 +288,7 @@ test('keeps a character preset and override in its own context', async () => {
     assert.equal(read({ avatar: 'Cara.png' })['oai_settings.temp_openai'], 1.9);
     await reopen(directories, 'levels');
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6]);
-    await settingsDocumentOf(directories).writeLevel('character:Cara.png', { delete: ['preset.openai/top_p'], remove: [on(hot)] });
+    await settingsDocumentOf(directories).writeLevel('character:Cara.png', { delete: ['chat/top_p'], remove: [on(hot)] });
     assert.deepEqual(read({ avatar: 'Cara.png' }), read({}));
 });
 
@@ -297,14 +298,14 @@ test('lists a preset no place switches on as a level, which a range ending on it
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
     const document = settingsDocumentOf(directories);
-    await document.writePresets({ put: [{ key: 'off', name: 'Off', statements: singles({ 'preset.openai/temperature': 1.7 }) }] });
+    await document.writePresets({ put: [{ key: 'off', name: 'Off', statements: singles({ 'chat/temperature': 1.7 }) }] });
     const levels = (await document.levelsOf({})).map(({ level }) => level);
     assert.ok(levels.indexOf('preset:off') > 0 && levels.indexOf('preset:off') < levels.indexOf('user'), 'off, it is listed past the defaults');
     assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.7, 'off, it isn\'t read');
     const onIt = { from: 'default', to: 'preset:off' };
     assert.equal(document.view({}, onIt).settings.oai_settings.temp_openai, 1.7, 'the handle on it shows it');
     assert.equal(await document.writeAt({}, onIt, 'oai_settings.temp_openai', 0.9), null);
-    assert.equal(singlesOf(document.presets().find(p => p.key === 'off') ?? {})['preset.openai/temperature'], 0.9, 'and edits it');
+    assert.equal(singlesOf(document.presets().find(p => p.key === 'off') ?? {})['chat/temperature'], 0.9, 'and edits it');
     await document.writeLevel('character:Cara.png', { put: [on('off')] });
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.9, 'switched on, it is read');
 });
@@ -315,9 +316,9 @@ test('switches a preset on and off at the range\'s top level, and copies what a 
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
     const document = settingsDocumentOf(directories);
-    await document.writePresets({ put: [{ key: 'warm', name: 'Warm', statements: singles({ 'preset.openai/temperature': 1.6 }) }] });
+    await document.writePresets({ put: [{ key: 'warm', name: 'Warm', statements: singles({ 'chat/temperature': 1.6 }) }] });
     const cara = { avatar: 'Cara.png' };
-    await document.writeLevel('character:Cara.png', { set: { 'preset.openai/top_p': 0.3 } });
+    await document.writeLevel('character:Cara.png', { set: { 'chat/top_p': 0.3 } });
     assert.equal(await document.switchAt(cara, { from: 'default', to: 'character' }, 'warm', true), null);
     assert.equal(document.view(cara).settings.oai_settings.temp_openai, 1.6);
     assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.6, 'at the character only');
@@ -330,8 +331,8 @@ test('switches a preset on and off at the range\'s top level, and copies what a 
     assert.notEqual(document.view(cara).settings.oai_settings.temp_openai, 1.6, 'the closer switch wins');
     assert.equal(await document.switchAt({}, { from: 'default', to: 'default' }, 'warm', true), 'Defaults can’t be changed.');
     const stated = await document.statementsAt(cara, 'character');
-    assert.equal(singlesOf({ statements: stated ?? [] })['preset.openai/top_p'], 0.3);
-    assert.deepEqual(singlesOf({ statements: (await document.statementsAt(cara, 'preset:warm')) ?? [] })['preset.openai/temperature'], 1.6);
+    assert.equal(singlesOf({ statements: stated ?? [] })['chat/top_p'], 0.3);
+    assert.deepEqual(singlesOf({ statements: (await document.statementsAt(cara, 'preset:warm')) ?? [] })['chat/temperature'], 1.6);
 });
 
 test('a save from the page keeps the user’s other statements where they are; a changed value goes first', async () => {

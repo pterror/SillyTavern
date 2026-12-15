@@ -47,9 +47,10 @@ describe('the settings schema', () => {
         expect(schemaOf('preset.textgenerationwebui/rep_pen_size')).toBeUndefined();
     });
 
-    test('a view setting is one until their names are settled', () => {
-        expect(schemaOf('view/charInfo/tab')).toEqual({ view: true, editsAt: 'first' });
-        expect(covers(VIEW_SETTINGS, { ...schemaOf('view/charInfo/tab'), name: 'view/charInfo/tab' })).toBe(true);
+    test('a view setting is an entry of its own, stated where it is edited', () => {
+        expect(schemaOf('char_info/tab')).toEqual({ view: true, editsAt: 'first' });
+        expect(covers(VIEW_SETTINGS, { ...schemaOf('char_info/tab'), name: 'char_info/tab' })).toBe(true);
+        expect(schemaOf('view/charInfo/tab')).toBeUndefined();
     });
 
     test('each path of the page\'s settings holds one setting at most, and gives it back', () => {
@@ -77,7 +78,7 @@ describe('the settings schema', () => {
         expect(pageDefaults('power_user.reasoning')).toEqual({ prefix: '<think>', suffix: '</think>', separator: '\n', auto_parse: false, add_to_prompts: false, auto_expand: false, show_hidden: false, max_additions: 1 });
         const one = pageDefaults('nai_settings');
         expect(one.mirostat_lr).toBe(1);
-        expect(one.order).toEqual(/** @type {any} */ (schemaOf('preset.novel/order')).default);
+        expect(one.order).toEqual(/** @type {any} */ (schemaOf('novel/order')).default);
         one.order.push(9);
         expect(pageDefaults('nai_settings').order).not.toContain(9);
     });

@@ -82,11 +82,11 @@ test('a window keeps its tabs; a new one forks the active chat tab of the window
     const { store, user, tabs, act, list, tree, send } = await newStore();
     const first = await tabs.startWindow(user, { home: null, from: null });
     assert.equal(first.chat, null);
-    await state(store, first.home, { 'view/Characters_PerPage': '10' });
+    await state(store, first.home, { 'character_list/page_size': '10' });
     assert.equal('rejected' in await act(first.home, 'tabs.open', { chat: { avatar }, go: { opening: true } }), false);
     const chat = (await list(first.home)).tabs[1];
     assert.equal(chat.title?.name, 'Aria');
-    assert.deepEqual(await tabOverrides(store, chat.session), { 'view/Characters_PerPage': '10' });
+    assert.deepEqual(await tabOverrides(store, chat.session), { 'character_list/page_size': '10' });
     await send(chat.session, ['hi']);
 
     assert.deepEqual(await tabs.startWindow(user, { home: first.home, from: null }), { home: first.home, chat: chat.session });
@@ -97,7 +97,7 @@ test('a window keeps its tabs; a new one forks the active chat tab of the window
     assert.notEqual(second.chat, chat.session);
     assert.deepEqual(await store.chats.pointer(/** @type {string} */ (second.chat)), await store.chats.pointer(chat.session));
     assert.equal((await store.chats.pointer(/** @type {string} */ (second.chat)))?.tree, tree);
-    assert.deepEqual(await tabOverrides(store, second.home), { 'view/Characters_PerPage': '10' });
+    assert.deepEqual(await tabOverrides(store, second.home), { 'character_list/page_size': '10' });
     assert.equal(await store.lib.entity(TYPE.window, second.home) !== null, true);
 });
 
@@ -171,8 +171,8 @@ test('with no record of use, a new window starts from the newest tab that states
     const { store } = await newStore();
     const A = '0190a1b2-0000-7000-8000-00000000000a';
     const B = '0190a1b2-0000-7000-8000-00000000000b';
-    await state(store, A, { 'view/Characters_PerPage': 'A' });
-    await state(store, B, { 'view/Characters_PerPage': 'B' });
+    await state(store, A, { 'character_list/page_size': 'A' });
+    await state(store, B, { 'character_list/page_size': 'B' });
     assert.equal(await store.lib.entity(TYPE.tabUse, 'last'), null);
     assert.equal(await startSource(store.lib), B);
 });

@@ -89,15 +89,16 @@ export function unreadDividerSegments(points, gap) {
     return result;
 }
 
+/** The view setting keeping how far each search was read: a list of [search, progress]. */
+const READ_PROGRESS = 'character_list/search_read_progress';
+
 /**
- * @param {{ getItem: (key: string) => string|null, setItem: (key: string, value: string) => void }} storage
+ * @param {import('./view-state.js').ViewStore} store
  * @param {() => boolean} showing
  * @param {() => string} label
  */
-export function searchReadDivider(storage, showing, label) {
-    const storageKey = 'characterSearchReadProgress';
-    let saved;
-    try { saved = JSON.parse(storage.getItem(storageKey) ?? '[]'); } catch { saved = []; }
+export function searchReadDivider(store, showing, label) {
+    const saved = store.get(READ_PROGRESS);
     const searches = new Map(Array.isArray(saved) ? saved.filter(entry => Array.isArray(entry) && typeof entry[0] === 'string' && Array.isArray(entry[1])) : []);
     let disconnect = () => {};
     let currentKey;
@@ -105,7 +106,7 @@ export function searchReadDivider(storage, showing, label) {
     let visualProgress;
     const manuallyUnread = new Set();
     const persist = () => {
-        try { storage.setItem(storageKey, JSON.stringify([...searches])); } catch { /* Storage may be full or unavailable. */ }
+        store.set(READ_PROGRESS, [...searches]);
     };
     window.addEventListener('pagehide', persist);
 

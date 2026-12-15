@@ -68,8 +68,8 @@ async function showInBulkMode(page, avatars) {
         const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         await post('/api/tags/create', { tag: { id: tagId, name: tagId, folder_type: 'NONE', is_hidden_on_character_card: false, color: '', color2: '', create_date: 1 } });
         for (const avatar of avatars) await post('/api/tags/assign', { id: avatar, tagId });
-        const { viewStorage } = await import('./scripts/view-state.js');
-        viewStorage.setItem('Characters_PerPage', '5');
+        const { setViewState } = await import('./scripts/view-state.js');
+        setViewState('character_list/page_size', 5);
         const { entitiesFilter } = await import('./scripts/character-list.js');
         const { FILTER_TYPES } = await import('./scripts/filters.js');
         entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected: [tagId], excluded: [] });

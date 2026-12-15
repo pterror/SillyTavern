@@ -8,7 +8,7 @@ import { textgenerationwebui_settings as textgen_settings, textgen_types } from 
 import { renderTemplateAsync } from './templates.js';
 import { POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
-import { viewStorage } from './view-state.js';
+import { setViewState, viewState } from './view-state.js';
 import { localizePagination, PAGINATION_TEMPLATE, textValueMatcher } from './utils.js';
 
 let mancerModels = [];
@@ -786,7 +786,7 @@ export async function loadFeatherlessModels(data) {
     const sortOrderSelect = document.getElementById('featherless_model_sort_order');
     const classSelect = document.getElementById('featherless_class_selection');
     const categoriesSelect = document.getElementById('featherless_category_selection');
-    const storageKey = 'FeatherlessModels_PerPage';
+    const storageKey = 'featherless_models/page_size';
 
     // Store the original models data for search and filtering
     let originalModels = [];
@@ -807,7 +807,7 @@ export async function loadFeatherlessModels(data) {
     populateClassSelection(data);
 
     // Retrieve the stored number of items per page or default to 10
-    const perPage = Number(viewStorage.getItem(storageKey)) || 10;
+    const perPage = Number(viewState(storageKey, 0)) || 10;
 
     // Initialize pagination
     applyFiltersAndSort();
@@ -882,7 +882,7 @@ export async function loadFeatherlessModels(data) {
             },
             afterSizeSelectorChange: function (e) {
                 const newPerPage = e.target.value;
-                viewStorage.setItem(storageKey, newPerPage);
+                setViewState(storageKey, Number(newPerPage));
                 setupPagination(models, Number(newPerPage), featherlessCurrentPage); // Use the stored current page number
             },
         });
@@ -980,7 +980,7 @@ export async function loadFeatherlessModels(data) {
         const currentModelIndex = filteredModels.findIndex(x => x.id === textgen_settings.featherless_model);
         featherlessCurrentPage = currentModelIndex >= 0 ? (currentModelIndex / perPage) + 1 : 1;
 
-        setupPagination(filteredModels, Number(viewStorage.getItem(storageKey)) || perPage, featherlessCurrentPage);
+        setupPagination(filteredModels, Number(viewState(storageKey, 0)) || perPage, featherlessCurrentPage);
     }
 
     // Required to keep the /model command function

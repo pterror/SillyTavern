@@ -54,12 +54,13 @@ Every setting the app knows has an entry under its whole, fixed name, with its m
 `public/scripts/setting-schemas.js` and by the settings area's fields). No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each backend's server a preset upstream's settings import as one). Groupings are metadata, never part of
-a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it),
+a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),
 `family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` and `source`, `regex` (a scope), and what
 the settings area shows it for (`sources`, `textgen`, `api`, `samplers`). A place showing a set of settings shows those
 a predicate over this metadata matches. A name no entry has is no setting: a key of an imported file naming none is
-dropped with a warning, and one the page holds is kept as it came. (The page's view settings, `view/<key>`, wait on a
-decision about their names; until then any name under `view/` is one.)
+dropped with a warning, and one the page holds is kept as it came. How the page is shown (a panel open, a list's page
+size, its tag filters: `{ selected, excluded }` tag ids and the favorites and groups filters) are settings too, each
+an entry with `view: true`, stated where it is edited (`editsAt: 'first'`), the tab unless an order says otherwise.
 
 An entry's `default` is the setting's one default. The page builds its settings objects from them
 (`pageDefaults`), giving only what isn't a setting itself; the theme colors' entries name

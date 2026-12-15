@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, stateViewStorage } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, stateViewSettings } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -125,7 +125,7 @@ test.describe('tag unloading', () => {
             await context.close();
         }
         await loadApp(page);
-        await stateViewStorage(page, { [`CharacterList_tag_${id}`]: 'SELECTED' });
+        await stateViewSettings(page, { 'character_list/tag_filters': { selected: [id], excluded: [] } });
         await page.reload();
         await loadApp(page);
         await openCharacterManagementDrawer(page);

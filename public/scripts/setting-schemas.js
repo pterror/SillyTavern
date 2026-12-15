@@ -21,19 +21,13 @@ function frozen(value) {
 }
 for (const data of Object.values(SETTINGS)) frozen(data);
 
-// TODO: the page's view settings (`view/<key>`) await a decision on their names; until then every name under `view/`
-// is one, stated at the first level that is on.
-const VIEW = Object.freeze({ view: true, editsAt: /** @type {const} */ ('first') });
-
 /**
  * A setting's metadata, or undefined for a name that is no setting.
  * @param {string} name
- * @returns {(SettingData & import('../../src/settings-cascade.js').Schema & { view?: true }) | undefined}
+ * @returns {(SettingData & import('../../src/settings-cascade.js').Schema) | undefined}
  */
 export function schemaOf(name) {
-    if (Object.hasOwn(SETTINGS, name)) return /** @type {any} */ (SETTINGS[name]);
-    if (name.startsWith('view/')) return VIEW;
-    return undefined;
+    return Object.hasOwn(SETTINGS, name) ? /** @type {any} */ (SETTINGS[name]) : undefined;
 }
 
 /** Every setting's name, in the order listed. */

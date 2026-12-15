@@ -53,12 +53,12 @@ export type Ports = {
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
-    // A tab's view state: settings under `view/`, stated at the tab's place unless their order says otherwise.
+    // A tab's view state: the view settings, stated at the tab's place unless their order says otherwise.
     viewState(context: ViewContext, name: string): Promise<unknown>;
     setViewState(context: ViewContext, name: string, value: unknown): Promise<void>;
 };
 
-const RANGE_STATE = 'view/settings/range';
+const RANGE_STATE = 'settings_panel/range';
 
 const isRange = (value: unknown): value is LevelRange =>
     typeof value === 'object' &&

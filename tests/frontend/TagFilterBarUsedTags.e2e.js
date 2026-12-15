@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, stateViewStorage } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, stateViewSettings } from './frontent-test-utils.js';
 
 const BAR = '#rm_characters_block .rm_tag_filter';
 
@@ -112,11 +112,16 @@ function pillOrder(page) {
 }
 
 /**
+ * A tag's filter state as a list's tag filters keep it: 'SELECTED', 'EXCLUDED', or null for none.
  * @param {import('@playwright/test').Page} page
- * @param {string} key
+ * @param {string} id
+ * @param {string} [setting]
  */
-function stored(page, key) {
-    return page.evaluate(key => window['stTest'].context().viewStorage.getItem(key), key);
+function stored(page, id, setting = 'character_list/tag_filters') {
+    return page.evaluate(([id, setting]) => {
+        const filters = window['stTest'].context().viewStore.get(setting) ?? { selected: [], excluded: [] };
+        return filters.selected.includes(id) ? 'SELECTED' : filters.excluded.includes(id) ? 'EXCLUDED' : null;
+    }, [id, setting]);
 }
 
 /**
@@ -204,7 +209,7 @@ test.describe('tag filter bar', () => {
             await api(other, '/api/tags/assign', { id: card, tagId: used });
         });
         await loadApp(page);
-        await stateViewStorage(page, { [`CharacterList_tag_${used}`]: 'SELECTED', [`CharacterList_tag_${unused}`]: 'EXCLUDED' });
+        await stateViewSettings(page, { 'character_list/tag_filters': { selected: [used], excluded: [unused] } });
 
         const failing = ['**/api/tags/query', '**/api/tags/by-ids'];
         for (const url of failing) await page.route(url, route => route.fulfill({ status: 500 }));
@@ -215,19 +220,19 @@ test.describe('tag filter bar', () => {
         await expect(page.locator(`${BAR} .placeholder-expander`)).toContainText('could not be loaded');
         await expect(pill(page, used)).toHaveClass(/selected/);
         await expect(pill(page, unused)).toHaveClass(/excluded/);
-        expect(await stored(page, `CharacterList_tag_${used}`)).toBe('SELECTED');
-        expect(await stored(page, `CharacterList_tag_${unused}`)).toBe('EXCLUDED');
+        expect(await stored(page, used)).toBe('SELECTED');
+        expect(await stored(page, unused)).toBe('EXCLUDED');
 
         for (const url of failing) await page.unroute(url);
         await page.locator(`${BAR} .placeholder-expander`).click();
         await expect(page.locator(`${BAR} .placeholder-expander`, { hasText: 'could not be loaded' })).toHaveCount(0);
         await expect(pill(page, used)).toHaveClass(/selected/);
         await expect(pill(page, unused)).toHaveClass(/excluded/);
-        expect(await stored(page, `CharacterList_tag_${unused}`)).toBe('EXCLUDED');
+        expect(await stored(page, unused)).toBe('EXCLUDED');
 
         await page.locator(`${BAR} .clearAllFilters`).click();
         await expect(pill(page, used)).not.toHaveClass(/selected/);
-        await expect.poll(() => stored(page, `CharacterList_tag_${unused}`)).toBe('UNDEFINED');
+        await expect.poll(() => stored(page, unused)).toBeNull();
     });
 
     test('removes a saved filter on a deleted tag with a warning', async ({ browser, page }) => {
@@ -236,11 +241,9 @@ test.describe('tag filter bar', () => {
         await loadApp(page);
         await openBar(page);
 
-        await stateViewStorage(page, {
-            [`CharacterList_tag_${deleted}`]: 'SELECTED',
-            [`CharacterList_tagname_${deleted}`]: 'A Deleted Tag',
-            [`CharacterList_tag_${kept}`]: 'SELECTED',
-            'GroupCandidates_tag_never-existed': 'EXCLUDED',
+        await stateViewSettings(page, {
+            'character_list/tag_filters': { selected: [deleted, kept], excluded: [] },
+            'group_candidates/tag_filters': { selected: [], excluded: ['never-existed'] },
         });
         await page.goto('about:blank');
         await elsewhere(browser, other => api(other, '/api/tags/delete', { id: deleted, mergeInto: null }));
@@ -248,12 +251,11 @@ test.describe('tag filter bar', () => {
         await loadApp(page);
         await openBar(page);
         const warning = page.locator('.toast-warning', { hasText: 'Tag filters removed' });
-        await expect(warning).toContainText('A Deleted Tag');
-        await expect(warning).toContainText('never-existed');
-        expect(await stored(page, `CharacterList_tag_${deleted}`)).toBeNull();
-        expect(await stored(page, `CharacterList_tagname_${deleted}`)).toBeNull();
-        expect(await stored(page, 'GroupCandidates_tag_never-existed')).toBeNull();
-        expect(await stored(page, `CharacterList_tag_${kept}`)).toBe('SELECTED');
+        await expect(warning).toContainText('a removed tag, which filtered the character list');
+        await expect(warning).toContainText('a removed tag, which filtered the characters to add to a group');
+        expect(await stored(page, deleted)).toBeNull();
+        expect(await stored(page, 'never-existed', 'group_candidates/tag_filters')).toBeNull();
+        expect(await stored(page, kept)).toBe('SELECTED');
         await expect(pill(page, kept)).toHaveClass(/selected/);
         await expect(pill(page, deleted)).toHaveCount(0);
     });
@@ -283,30 +285,10 @@ test.describe('tag filter bar', () => {
         await expect(pill(page, folder)).toHaveClass(/selected/);
         await expect(page.locator(`#rm_characters_block .rm_tag_bogus_drilldown .tag[id="${folder}"]`)).toBeVisible();
         await expect(page.locator(`#rm_print_characters_block .character_select[data-avatar="${card}"]`)).toBeVisible();
-        expect(await stored(page, `CharacterList_tag_${folder}`)).toBe('SELECTED');
+        expect(await stored(page, folder)).toBe('SELECTED');
 
         await page.evaluate(async () => (await import('/scripts/tags.js')).chooseBogusFolder($('#rm_characters_block .rm_tag_filter'), 'back'));
         await expect(page.locator(`#rm_characters_block .rm_tag_bogus_drilldown .tag[id="${folder}"]`)).toHaveCount(0);
-        await expect.poll(() => stored(page, `CharacterList_tag_${folder}`)).toBe('UNDEFINED');
-    });
-
-    test('keeps a filtered tag name until the filter is cleared', async ({ browser, page }) => {
-        const tag = 'bar-name-tag';
-        await elsewhere(browser, async (other) => {
-            await createTags(other, [tag], LEADING_SORT_ORDER);
-            const card = await createCharacter(other, 'TagFilterBarName');
-            await api(other, '/api/tags/assign', { id: card, tagId: tag });
-        });
-        await loadApp(page);
-        await openBar(page);
-
-        await pill(page, tag).click();
-        await expect(pill(page, tag)).toHaveClass(/selected/);
-        expect(await stored(page, `CharacterList_tagname_${tag}`)).toBe(tag);
-
-        await pill(page, tag).click();
-        await pill(page, tag).click();
-        await expect(pill(page, tag)).not.toHaveClass(/selected|excluded/);
-        expect(await stored(page, `CharacterList_tagname_${tag}`)).toBeNull();
+        await expect.poll(() => stored(page, folder)).toBeNull();
     });
 });

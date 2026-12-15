@@ -66,7 +66,11 @@ test('opens a character in one request with no extra writes', async ({ page }) =
     const statements = seen.filter(r => r.path === '/api/settings/state');
     expect(seen.filter(r => r.path !== '/api/settings/state').map(r => r.path)).toEqual(['/api/chats/open', '/api/settings/resolve']);
     expect(seen.find(r => r.path === '/api/settings/resolve')?.body.set).toEqual({ key: 'view', equals: true });
-    expect(statements.map(r => r.body.name).filter(name => !name.startsWith('view/'))).toEqual([]);
+    const notView = await page.evaluate(async (names) => {
+        const { schemaOf } = await import('/scripts/setting-schemas.js');
+        return names.filter(name => schemaOf(name)?.view !== true);
+    }, statements.map(r => r.body.name));
+    expect(notView).toEqual([]);
 
     const state = await page.evaluate(async (avatar) => {
         // @ts-ignore

@@ -45,8 +45,8 @@ function createCharacters(page, names) {
  */
 async function showOwnList(page, prefix) {
     await page.evaluate(async ({ prefix, perPage }) => {
-        const { viewStorage } = await import('./scripts/view-state.js');
-        viewStorage.setItem('Characters_PerPage', String(perPage));
+        const { setViewState } = await import('./scripts/view-state.js');
+        setViewState('character_list/page_size', perPage);
         const { setCharacterView } = await import('./scripts/character-list.js');
         setCharacterView({ text: prefix, sort: { field: 'name', order: 'asc' } });
     }, { prefix, perPage: PER_PAGE });
@@ -101,7 +101,7 @@ async function awaitPlaceStored(page) {
     const shown = await topRow(page);
     await expect.poll(() => page.evaluate(async () => {
         const { resolveSettings } = await import('./scripts/settings-state.js');
-        return (await resolveSettings({ names: ['view/characterList/place'] }))['view/characterList/place']?.value ?? null;
+        return (await resolveSettings({ names: ['character_list/place'] }))['character_list/place']?.value ?? null;
     }).then(place => place && Math.abs(place.offset - (shown?.offset ?? 0)) <= 1 ? place.row : null)).toMatch(/^character:/);
 }
 

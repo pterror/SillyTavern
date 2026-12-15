@@ -44,7 +44,7 @@ export function installTestContext() {
             get name2() { return script.name2; },
             get onlineStatus() { return script.online_status; },
             get mainApi() { return generationParams.main_api; },
-            viewStorage: viewState.viewStorage,
+            viewStore: viewState.viewStore,
             getRequestHeaders: requestHeaders.getRequestHeaders,
             getCharacters: characterList.getCharacters,
             getCharacterByAvatar: (/** @type {string} */ avatar) => characterStore.charactersStore.get(avatar),

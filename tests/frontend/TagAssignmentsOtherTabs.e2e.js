@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, cacheCharacters, cacheGroups, stateViewStorage } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters, cacheGroups, stateViewSettings } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -281,7 +281,7 @@ test.describe('tag assignments from another tab', () => {
             for (const id of [merged, target, gone]) await createTag(other, id);
 
             await loadApp(page);
-            await stateViewStorage(page, Object.fromEntries([merged, gone].map(id => [`CharacterList_tag_${id}`, 'EXCLUDED'])));
+            await stateViewSettings(page, { 'character_list/tag_filters': { selected: [], excluded: [merged, gone] } });
             await page.reload();
             await loadApp(page);
             await openCharacterManagementDrawer(page);

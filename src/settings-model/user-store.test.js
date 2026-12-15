@@ -214,7 +214,7 @@ test('stores the presets with the model', async () => {
     await writeUserModel(lib, 'default-user', model);
     const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
     const presets = back.entities.filter((/** @type {any} */ e) => e.type === TYPE.preset).map(presetOf);
-    const deterministic = presets.find((/** @type {any} */ p) => p.name === 'Deterministic (Text Completion)' && Object.hasOwn(singlesOf(p), 'preset.textgenerationwebui/temp'));
+    const deterministic = presets.find((/** @type {any} */ p) => p.name === 'Deterministic (Text Completion)' && Object.hasOwn(singlesOf(p), 'text/temp'));
     const file = shippedFiles('preset.textgenerationwebui').find(f => f.name === 'Deterministic')?.file;
     // Upstream's former name of the repetition penalty range, which no setting holds.
     delete file.rep_pen_size;

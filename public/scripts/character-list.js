@@ -18,7 +18,7 @@ import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
 import { takePersonaChanges } from './personas.js';
 import { Popup } from './popup.js';
-import { setViewState, viewState, viewStorage } from './view-state.js';
+import { setViewState, viewState, viewStore } from './view-state.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -33,7 +33,7 @@ let saveCharactersTotal = 0;
 
 let resetListPositionOnNextPrint = false;
 
-const LIST_PLACE = 'view/characterList/place';
+const LIST_PLACE = 'character_list/place';
 /** @type {import('./list-place.js').ListPlace | null} what the list shows at its top, as the person left it */
 let listPlace = null;
 let listPlaceRead = false;
@@ -177,9 +177,12 @@ let drawSearchReadDivider = null;
 
 export const entitiesFilter = new FilterHelper(printCharactersDebounced);
 
-const TAG_MODE_STORAGE_KEY = 'characterListTagMode';
-const RANGES_STORAGE_KEY = 'characterListRanges';
-const FOLDER_CASE_STORAGE_KEY = 'characterListFolderCase';
+// View settings: the list's page size, its tags' mode ('and', 'or'), its ranges and its folder case (a tag's id).
+const PAGE_SIZE = 'character_list/page_size';
+const TAG_MODE_STORAGE_KEY = 'character_list/tag_mode';
+const RANGES_STORAGE_KEY = 'character_list/ranges';
+const FOLDER_CASE_STORAGE_KEY = 'character_list/folder_case';
+const SEARCH_FORM_VISIBLE = 'character_list/search_form_visible';
 
 function arraysHaveSameMembers(a, b) {
     const setA = new Set(Array.isArray(a) ? a : []);
@@ -359,7 +362,7 @@ export async function printCharacters(fullRefresh = false) {
     printTagFilters(tag_filter_type.group_candidates_list);
     applyTagsOnCharacterSelect();
     applyTagsOnGroupSelect();
-    listPageSize = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
+    listPageSize = Number(viewState(PAGE_SIZE, 0)) || per_page_default;
     activeListQuery = buildCharacterQueryFromCurrentFilterState();
     serverPagedList = true;
     const page = resumed ? Math.floor(resumed.position / listPageSize) + 1 : saveCharactersPage || 1;
@@ -559,7 +562,7 @@ export function characterBrowserUi() {
                 return ids.map(id => { const tag = tagLookup.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: tagLookup.gone.has(id), canonicalId: tag?.id }; });
             },
             sort: setCharacterSort,
-            reroll() { rerollRandomSortSeed(viewStorage); void printCharacters(true); },
+            reroll() { rerollRandomSortSeed(viewStore); void printCharacters(true); },
             sorts: characterSorts,
             fields: Object.entries(SEARCH_FIELDS).map(([value, aliases]) => ({ value, aliases: [...aliases], label: fieldLabels[value] ?? value })),
             ranges: Object.entries(RANGE_FIELDS).map(([field, { unit }]) => ({ field, unit, label: rangeLabels[field] ?? field })),
@@ -568,7 +571,7 @@ export function characterBrowserUi() {
         old: {
             page: goToCharacterListPage,
             async size(size) {
-                viewStorage.setItem('Characters_PerPage', String(size));
+                setViewState(PAGE_SIZE, Number(size));
                 await loadCharacterPage(1, size, { reset: true });
             },
         },
@@ -686,66 +689,41 @@ function booleanToTriState(value) {
  * @returns {'and'|'or'}
  */
 function readTagMode() {
-    try {
-        return viewStorage.getItem(TAG_MODE_STORAGE_KEY) === 'or' ? 'or' : 'and';
-    } catch {
-        return 'and';
-    }
+    return viewState(TAG_MODE_STORAGE_KEY, 'and') === 'or' ? 'or' : 'and';
 }
 
 /**
  * @returns {import('./character-view.js').CharacterView['ranges']}
  */
 function readRanges() {
-    try {
-        return cleanRanges(JSON.parse(viewStorage.getItem(RANGES_STORAGE_KEY) ?? 'null') ?? undefined);
-    } catch {
-        return undefined;
-    }
+    return cleanRanges(/** @type {any} */ (viewState(RANGES_STORAGE_KEY, undefined)) ?? undefined);
 }
 
 /**
  * @returns {string}
  */
 function readFolderCase() {
-    try {
-        return viewStorage.getItem(FOLDER_CASE_STORAGE_KEY) || 'none';
-    } catch {
-        return 'none';
-    }
+    const folderCase = viewState(FOLDER_CASE_STORAGE_KEY, null);
+    return typeof folderCase === 'string' && folderCase ? folderCase : 'none';
 }
 
 /** @param {string|null|undefined} folderCase */
 function writeFolderCase(folderCase) {
     const value = folderCase || 'none';
-    try {
-        if (readFolderCase() === value) return;
-        if (value === 'none') viewStorage.removeItem(FOLDER_CASE_STORAGE_KEY);
-        else viewStorage.setItem(FOLDER_CASE_STORAGE_KEY, value);
-    } catch {
-        // The case just isn't remembered.
-    }
+    if (readFolderCase() === value) return;
+    setViewState(FOLDER_CASE_STORAGE_KEY, value === 'none' ? undefined : value);
 }
 
 /** @param {import('./character-view.js').CharacterView['ranges']} ranges */
 function writeRanges(ranges) {
     const clean = cleanRanges(ranges);
-    try {
-        if (JSON.stringify(readRanges() ?? null) === JSON.stringify(clean ?? null)) return;
-        if (clean) viewStorage.setItem(RANGES_STORAGE_KEY, JSON.stringify(clean));
-        else viewStorage.removeItem(RANGES_STORAGE_KEY);
-    } catch {
-        // The ranges just aren't remembered.
-    }
+    if (JSON.stringify(readRanges() ?? null) === JSON.stringify(clean ?? null)) return;
+    setViewState(RANGES_STORAGE_KEY, clean ?? undefined);
 }
 
 /** @param {'and'|'or'} mode */
 function writeTagMode(mode) {
-    try {
-        if (readTagMode() !== mode) viewStorage.setItem(TAG_MODE_STORAGE_KEY, mode);
-    } catch {
-        // The mode just isn't remembered.
-    }
+    if (readTagMode() !== mode) setViewState(TAG_MODE_STORAGE_KEY, mode);
 }
 
 /**
@@ -757,7 +735,7 @@ export function getCharacterView() {
     const isSearchSort = hasActiveCharacterSearch() && isSearchSortSelected();
     /** @type {{ field: string, order: 'asc'|'desc', seed?: number }} */
     const listSort = power_user.sort_order === 'random'
-        ? { field: 'random', order: 'asc', seed: getRandomSortSeed(viewStorage) }
+        ? { field: 'random', order: 'asc', seed: getRandomSortSeed(viewStore) }
         : { field: power_user.sort_field, order: power_user.sort_order === 'desc' ? 'desc' : 'asc' };
     /** @type {import('./character-view.js').CharacterViewSort} */
     const sort = isSearchSort ? { field: 'search', order: 'asc', tie: listSort } : listSort;
@@ -837,7 +815,7 @@ function hotswapQuery(fallback) {
         searchTerm: entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) || '',
         sortField: isRandom ? 'random' : power_user.sort_field,
         sortOrder: power_user.sort_order === 'desc' ? 'desc' : 'asc',
-        randomSeed: isRandom ? getRandomSortSeed(viewStorage) : undefined,
+        randomSeed: isRandom ? getRandomSortSeed(viewStore) : undefined,
     });
     return { filter, sort: fallback ? fallbackSort(filter) : sort, pageSize: HOTSWAP_FAVS_LIMIT };
 }
@@ -903,7 +881,7 @@ async function pinSavedViewPage(id, view) {
         await characterRepository.unpinPages(owner);
         return;
     }
-    const pageSize = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
+    const pageSize = Number(viewState(PAGE_SIZE, 0)) || per_page_default;
     const { filter, sort } = listQuery(view);
     await characterRepository.pinPage(owner, filter, sort, 1, pageSize, PAGE_WANT);
 }
@@ -1192,7 +1170,7 @@ function isApproxTotal(total) {
 }
 
 export function initCharacterSearch() {
-    drawSearchReadDivider = searchReadDivider(viewStorage, isCharacterListShowing, () => t`↑ Unread ↑`);
+    drawSearchReadDivider = searchReadDivider(viewStore, isCharacterListShowing, () => t`↑ Unread ↑`);
     /** @type {Partial<import('./character-view.js').CharacterView> | null} */
     pendingSearchView = null;
     const debouncedCharacterSearch = debounce(() => {
@@ -1208,7 +1186,6 @@ export function initCharacterSearch() {
 
     const searchForm = $('#form_character_search_form');
     const searchButton = $('#rm_button_search');
-    const storageKey = 'characterSearchFormVisible';
     changeSearchView = (view, fromSearchBox) => {
         if (fromSearchBox) { pendingSearchView = view; debouncedCharacterSearch(); } else { pendingSearchView = null; setCharacterView(view, { fromSearchBox: true }); showViewInSearchBox(); }
     };
@@ -1218,7 +1195,7 @@ export function initCharacterSearch() {
         setView: view => setCharacterView(view),
         sameView,
         headers: () => getRequestHeaders(),
-        storage: viewStorage,
+        storage: viewStore,
         translate: t,
         folders: {
             list: readOpenFolderPage,
@@ -1241,7 +1218,7 @@ export function initCharacterSearch() {
         const newVisibility = !searchForm.is(':visible');
         searchForm.toggle(newVisibility);
         searchButton.toggleClass('active', newVisibility);
-        viewStorage.setItem(storageKey, String(newVisibility));
+        setViewState(SEARCH_FORM_VISIBLE, newVisibility);
         if (newVisibility) {
             document.getElementById('character_search_bar')?.focus();
         }
@@ -1252,7 +1229,7 @@ export function initCharacterSearch() {
         resumingListPlace = false;
         void restoreCurrentView();
         void leaveMissingFolderCase();
-        const isVisible = viewStorage.getItem(storageKey) === 'true';
+        const isVisible = viewState(SEARCH_FORM_VISIBLE, false) === true;
         searchForm.toggle(isVisible);
         searchButton.toggleClass('active', isVisible);
     });
