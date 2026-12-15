@@ -62,6 +62,7 @@ import { createFolder, deleteFolder, readFolders, retargetCovers, updateFolder }
 import { backgroundOf, changeBackgroundFolders, imageThumbnails, imagesOf, removeImage, renameImage, userImageKey, writeBackground, writeUserImage } from './image-entities.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { modelListOf, rememberModelList } from './model-lists.js';
+import { koboldFlavorsVersion } from './backend-status.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { readAllSettings } from './settings-store.js';
 import { readCardGreetings } from './first-message-state.js';
@@ -302,6 +303,22 @@ export function rememberModelLists(request, response, next) {
         }
         return json(body);
     };
+    next();
+}
+
+/**
+ * A status check that finds a KoboldAI server another kind than was known: the settings show it as the kind it is.
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('express').NextFunction} next
+ */
+export function rememberKoboldFlavors(request, response, next) {
+    if (!request.user) return next();
+    const before = koboldFlavorsVersion();
+    const user = uiUser(request);
+    response.on('finish', () => {
+        if (koboldFlavorsVersion() !== before) ui.changed(user, SETTINGS_VIEWS);
+    });
     next();
 }
 

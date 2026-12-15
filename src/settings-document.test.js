@@ -426,7 +426,7 @@ test('writes what the top level can\'t hold at the next level down in the range 
     const document = settingsDocumentOf(directories);
     const swipe = document.view({}).settings.power_user.auto_swipe;
     const source = document.settings.oai_settings.chat_completion_source === 'claude' ? 'openai' : 'claude';
-    assert.equal(await document.writeAll({ groupId: 'g1' }, { from: 'default', to: 'tab' }, [['power_user.auto_swipe', !swipe], ['oai_settings.chat_completion_source', source]]), null);
+    assert.equal(await document.writeAll({ groupId: 'g1' }, { from: 'default', to: 'tab' }, [['power_user.auto_swipe', !swipe], ['main_api', 'openai'], ['oai_settings.chat_completion_source', source]]), null);
     assert.equal(document.view({ groupId: 'g1' }).sources['power_user.auto_swipe'], 'group');
     assert.equal(document.view({ groupId: 'g1' }).sources['oai_settings.chat_completion_source'], 'group', 'a connection is a setting like any other');
     assert.equal(document.view({ groupId: 'g1' }).settings.oai_settings.chat_completion_source, source);
@@ -453,6 +453,7 @@ test('clamps a value to the model limit on read', async () => {
     const directories = seedUser('limits');
     await openSettingsDocument(directories, 'limits');
     await settingsStore.writeSettingsKeys(directories, {
+        main_api: 'openai',
         'oai_settings.chat_completion_source': 'mistralai',
         'oai_settings.mistralai_model': 'm',
         'oai_settings.openai_max_context': 30000,
@@ -585,4 +586,51 @@ test('places a setting by its metadata as it resolves, and lists the places each
     assert.equal(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: seed } } }), null);
     assert.ok((await document.interfaceOf({}, PLACES)).members.ccUtility.includes('chat/seed'));
     assert.equal(await document.editAt({}, 'default', { put: [seed] }), 'Defaults can’t be changed.');
+});
+
+test('a change of the page\'s connection writes the connection settings it changes, by name', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const directories = seedUser('connection-by-name');
+    await openSettingsDocument(directories, 'connection-by-name');
+    const document = settingsDocumentOf(directories);
+    const range = { from: 'default', to: 'user' };
+    const stated = () => Object.fromEntries(Object.entries(singlesOf(document.model().user)).filter(([name]) => name.startsWith('connection/')));
+    assert.equal(await document.writeAll({}, range, [['main_api', 'openai'], ['oai_settings.chat_completion_source', 'custom'], ['oai_settings.custom_url', 'http://local/v1']]), null);
+    assert.equal(stated()['connection/type'], 'openai_compatible');
+    assert.equal(stated()['connection/url'], 'http://local/v1');
+    assert.equal(document.view({}).settings.oai_settings.chat_completion_source, 'custom');
+    assert.equal(await document.writeAll({}, range, [['oai_settings.custom_model', 'qwen']]), null);
+    assert.equal(stated()['connection/model'], 'qwen');
+    assert.equal(await document.writeAll({}, range, [['main_api', 'textgenerationwebui'], ['textgenerationwebui_settings.type', 'generic']]), null);
+    assert.deepEqual([stated()['connection/type'], stated()['connection/mode'], stated()['connection/model'], stated()['connection/url']], ['openai_compatible', 'text', '', ''], 'the text completion one\'s model and server: none');
+});
+
+test('a KoboldAI server shows as KoboldCpp once it is found to be one', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { rememberKoboldFlavor } = await import('./backend-status.js');
+    const directories = seedUser('kobold-flavor');
+    await openSettingsDocument(directories, 'kobold-flavor');
+    const document = settingsDocumentOf(directories);
+    assert.equal(await document.writeAll({}, { from: 'default', to: 'user' }, [['main_api', 'kobold'], ['kai_settings.api_server', 'http://127.0.0.1:59999/api']]), null);
+    assert.equal(singlesOf(document.model().user)['connection/type'], 'kobold');
+    assert.equal(singlesOf(document.model().user)['connection/url'], 'http://127.0.0.1:59999');
+    assert.equal(document.view({}).settings.main_api, 'kobold', 'as picked, until the server is reached');
+    rememberKoboldFlavor('http://127.0.0.1:59999/api', true);
+    const view = document.view({}).settings;
+    assert.equal(view.main_api, 'textgenerationwebui');
+    assert.equal(view.textgenerationwebui_settings.type, 'koboldcpp');
+    assert.equal(view.textgenerationwebui_settings.server_urls.koboldcpp, 'http://127.0.0.1:59999');
+});
+
+test('a setting the page holds at two paths is the one written, whichever mode is in use', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const directories = seedUser('two-paths');
+    await openSettingsDocument(directories, 'two-paths');
+    const document = settingsDocumentOf(directories);
+    assert.equal(await document.writeAll({}, { from: 'default', to: 'user' }, [['main_api', 'textgenerationwebui'], ['textgenerationwebui_settings.type', 'llamacpp']]), null);
+    const saved = structuredClone(document.view({}).settings);
+    saved.oai_settings.secret_id = 'chosen';
+    await document.saveIn({}, { from: 'default', to: 'character' }, saved);
+    assert.equal(singlesOf(document.model().user)['connection/secret'], 'chosen');
+    assert.equal(document.view({}).settings.textgenerationwebui_settings.secret_id, 'chosen');
 });

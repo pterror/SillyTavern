@@ -4,6 +4,7 @@ import { generationEntryOf, handleGenerationDiscard, handleGenerationStop, recor
 import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from '../backend-status.js';
 import { buildRawActionChatCompletionRequest, chatCompletionParameters, generateChatCompletion } from './backends/chat-completions.js';
 import { buildRawActionTextCompletionRequest, generateTextCompletion, textgenRawRequest } from './backends/text-completions.js';
 import { buildRawActionKoboldRequest, generateKobold, koboldRawParameters } from './backends/kobold.js';
@@ -84,7 +85,13 @@ async function generationTarget(request, response, { needsOwner = true } = {}) {
         response.status(400).send({ error: { message: 'A generation needs a character or a group.' } });
         return null;
     }
-    const { main_api: api } = readSettingsFor(request.user.directories, await settingsContextOf(request.user.directories, { avatar, groupId, request }), ['main_api']);
+    const context = await settingsContextOf(request.user.directories, { avatar, groupId, request });
+    let { main_api: api, 'kai_settings.api_server': koboldApi } = readSettingsFor(request.user.directories, context, ['main_api', 'kai_settings.api_server']);
+    // A KoboldAI server not reached since this server started: KoboldCpp generates as a text completion server.
+    if (api === 'kobold' && typeof koboldApi === 'string' && koboldApi !== '' && koboldCppAt(koboldApi) === undefined) {
+        await fetchKoboldStatus(cleanStatusUrl('kobold', koboldApi));
+        ({ main_api: api } = readSettingsFor(request.user.directories, context, ['main_api']));
+    }
     if (!Object.hasOwn(GENERATORS, api)) {
         response.status(400).send({ error: { message: 'No API is chosen to generate with: choose one in API Connections.' } });
         return null;

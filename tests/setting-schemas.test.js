@@ -35,14 +35,14 @@ function pathsOf(settings) {
 
 describe('the settings schema', () => {
     test('a setting\'s metadata is its entry\'s, by its whole name', () => {
-        expect(schemaOf('connection/chat/openrouter/providers')).toEqual({ page: ['oai_settings.openrouter_providers'], sections: ['preset.openai'], connection: 'chat', source: 'openrouter', default: [] });
-        expect(schemaOf('connection/text/url')).toEqual({ connection: 'text' });
+        expect(schemaOf('connection/openrouter/providers')).toEqual({ page: ['oai_settings.openrouter_providers', 'textgenerationwebui_settings.openrouter_providers'], connection: 'option', default: [] });
+        expect(schemaOf('connection/mode')).toEqual({ connection: 'mode', default: 'chat' });
         expect(schemaOf('regex/scoped')).toEqual({ regex: 'scoped' });
         expect(schemaOf('auto_continue')).toEqual({ page: ['power_user.auto_continue'], combine: 'merge', default: { enabled: false, allow_chat_completions: false, target_length: 400 } });
     });
 
     test('a name no entry has is no setting', () => {
-        expect(schemaOf('connection/text/ooba/url')).toBeUndefined();
+        expect(schemaOf('connection/chat/custom/url')).toBeUndefined();
         expect(schemaOf('power_user.no_such_key')).toBeUndefined();
         expect(schemaOf('preset.textgenerationwebui/rep_pen_size')).toBeUndefined();
     });

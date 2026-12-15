@@ -295,8 +295,8 @@ test('a connection profile is a preset selecting what it names and the templates
     const names = (/** @type {unknown} */ list) => /** @type {string[]} */ (list).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
     assert.deepEqual(names(switchedOn(profile)), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
     assert.deepEqual(
-        ['connection/api', 'connection/text/source', 'connection/text/ooba/model'].map(id => singlesOf(profile ?? {})[id]),
-        ['textgenerationwebui', 'koboldcpp', undefined],
+        ['connection/type', 'connection/mode', 'connection/model'].map(id => singlesOf(profile ?? {})[id]),
+        ['kobold', undefined, undefined],
     );
     assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'KoboldCpp has no model setting');
     assert.ok(model.warnings.some(w => w.includes('"other.gguf"')));
@@ -325,21 +325,40 @@ test('states a connection profile\'s connection and options as the settings they
     assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"gone"')));
     const overrides = (/** @type {string} */ name) => singlesOf(presetNamed(model, name) ?? {});
     assert.deepEqual(overrides('Router'), {
-        'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
-        'connection/proxy/url': 'http://proxy', 'connection/secret': 's1',
-        'connection/chat/prompt_post_processing': '', 'custom_stopping_strings': '["END"]', 'user_prompt_bias': '',
+        'connection/type': 'openrouter', 'connection/mode': 'chat', 'connection/model': 'meta/llama',
+        'connection/url': 'http://proxy', 'connection/secret': 's1',
+        'connection/prompt_post_processing': '', 'custom_stopping_strings': '["END"]', 'user_prompt_bias': '',
     });
     assert.deepEqual(overrides('Llama'), {
-        'connection/api': 'textgenerationwebui', 'connection/text/source': 'llamacpp', 'connection/text/url': 'http://127.0.0.1:8080',
+        'connection/type': 'llamacpp', 'connection/url': 'http://127.0.0.1:8080',
         'tokenizer': 12, 'sysprompt/enabled': true,
     });
     assert.deepEqual(switchedOn(presetNamed(model, 'Llama')), [presetNamed(model, 'Plain')?.key], 'instruct mode off: the Plain template');
 });
 
+test('reads upstream\'s connection as its type, URL and model, each text completion server a preset', () => {
+    const settings = structuredClone(SHIPPED);
+    settings.main_api = 'openai';
+    settings.oai_settings = { ...settings.oai_settings, chat_completion_source: 'claude', claude_model: 'claude-x', reverse_proxy: 'http://proxy', openrouter_providers: ['p'] };
+    settings.textgenerationwebui_settings = { ...settings.textgenerationwebui_settings, type: 'llamacpp', server_urls: { llamacpp: 'http://127.0.0.1:8080', generic: 'http://local' }, openrouter_providers: ['q'] };
+    const newKey = keys();
+    const files = presetsFromFiles(shippedFiles, newKey);
+    const model = importUpstream(settings, { presets: files.presets, newKey, activeSecret: key => (key === 'api_key_claude' ? 'claude-key' : undefined) });
+    const user = singlesOf(model.user);
+    assert.deepEqual(['connection/type', 'connection/model', 'connection/url', 'connection/secret', 'connection/openrouter/providers'].map(name => user[name]), ['claude', 'claude-x', 'http://proxy', 'claude-key', ['p']], 'the secret upstream had active for the type');
+    const servers = model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e)).filter(p => p.name.endsWith(' server'));
+    assert.deepEqual(servers.map(p => [p.name, singlesOf(p)]), [
+        ['llamacpp server', { 'connection/type': 'llamacpp', 'connection/url': 'http://127.0.0.1:8080' }],
+        ['generic server', { 'connection/type': 'openai_compatible', 'connection/mode': 'text', 'connection/url': 'http://local' }],
+    ]);
+    const kobold = importUpstream({ ...structuredClone(SHIPPED), main_api: 'kobold', kai_settings: { ...SHIPPED.kai_settings, api_server: 'http://127.0.0.1:5001/api' } }, { presets: files.presets, newKey });
+    assert.deepEqual(['connection/type', 'connection/url'].map(name => singlesOf(kobold.user)[name]), ['kobold', 'http://127.0.0.1:5001'], 'the server\'s address, without KoboldAI\'s `/api`');
+});
+
 test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'chat/temperature', path: 'oai_settings.temp_openai' });
-    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/chat/claude/model', path: 'oai_settings.claude_model' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'connection', path: 'textgenerationwebui_settings.server_urls' });
+    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/model', path: 'oai_settings.claude_model' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'field', field: 'connection/url', path: 'textgenerationwebui_settings.server_urls.ooba' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'ignored', path: 'oai_settings.preset_settings_openai' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'text/temp', path: 'textgenerationwebui_settings.temp' });

@@ -28,7 +28,7 @@ import { router as contentManagerRouter } from './endpoints/content-manager.js';
 import { router as settingsRouter } from './endpoints/settings.js';
 import { router as tagsRouter } from './endpoints/tags.js';
 import { router as viewsRouter } from './endpoints/views.js';
-import { ui, uiUser, rememberModelLists, SETTINGS_VIEWS, WORLD_LIST_VIEWS } from './ui-wiring.js';
+import { ui, uiUser, rememberKoboldFlavors, rememberModelLists, SETTINGS_VIEWS, WORLD_LIST_VIEWS } from './ui-wiring.js';
 import { router as hordeRouter } from './endpoints/horde.js';
 import { router as openRouterRouter } from './endpoints/openrouter.js';
 import { router as nanogptRouter } from './endpoints/nanogpt.js';
@@ -99,6 +99,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/tags', tagsRouter);
     app.use('/api/views', viewsRouter);
     app.use('/api/horde', hordeRouter);
+    app.post(['/api/backends/text-completions/status', '/api/backends/kobold/status', '/api/generation/generate', '/api/generation/prompt'], rememberKoboldFlavors);
     app.use('/api/backends/text-completions', textCompletionsRouter);
     app.use('/api/generation', generationRouter);
     app.use('/api/openrouter', openRouterRouter);

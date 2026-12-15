@@ -61,6 +61,17 @@ export function pagePathsOf(name) {
 }
 
 /**
+ * The value a path of the page's settings shows when no place states its setting: the setting's default, or the path's
+ * own where the setting gives its paths defaults of their own (`pageDefaults`, a connection type's model).
+ * @param {SettingData} data
+ * @param {string} path
+ * @returns {unknown}
+ */
+function defaultAt(data, path) {
+    return data.pageDefaults && Object.hasOwn(data.pageDefaults, path) ? data.pageDefaults[path] : data.default;
+}
+
+/**
  * The defaults of the settings the page holds under a path of its settings, in the page's shape: a new object each
  * call, which the caller may change.
  * @param {string} container e.g. `power_user` or `power_user.reasoning`
@@ -70,14 +81,13 @@ export function pageDefaults(container) {
     /** @type {Record<string, any>} */
     const out = {};
     for (const data of Object.values(SETTINGS)) {
-        if (data.default === undefined) continue;
         for (const path of data.page ?? []) {
-            if (!path.startsWith(`${container}.`)) continue;
+            if (!path.startsWith(`${container}.`) || defaultAt(data, path) === undefined) continue;
             const keys = path.slice(container.length + 1).split('.');
             const last = /** @type {string} */ (keys.pop());
             let into = out;
             for (const key of keys) into = into[key] ??= {};
-            into[last] = structuredClone(data.default);
+            into[last] = structuredClone(defaultAt(data, path));
         }
     }
     return out;
@@ -98,7 +108,8 @@ const isPlainObject = value => value !== null && typeof value === 'object' && !A
  */
 export function withPageDefaults(path, stored) {
     const name = settingAtPage(path);
-    if (name !== undefined) return stored === undefined ? structuredClone(schemaOf(name)?.default) : stored;
+    const data = name === undefined ? undefined : schemaOf(name);
+    if (data !== undefined) return stored === undefined ? structuredClone(defaultAt(data, path)) : stored;
     const defaults = pageDefaults(path);
     if (stored !== undefined && !isPlainObject(stored)) return stored;
     if (!Object.keys(defaults).length) return stored;

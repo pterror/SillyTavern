@@ -13,11 +13,11 @@ const APIS = /** @type {const} */ (['nai_settings', 'kai_settings']);
 const COMPLETIONS = /** @type {const} */ (['oai_settings', 'textgenerationwebui_settings']);
 
 /**
- * The setting a path of the connection holds: a backend's server is `connection/text/url`, the backend in use's.
+ * The setting a path of the connection holds: a text completion server's is `connection/url`, the type in use's.
  * @param {string} path
  * @returns {string | undefined}
  */
-export const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? 'connection/text/url' : undefined);
+export const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? 'connection/url' : undefined);
 
 /**
  * The connection settings among settings, by their paths.

@@ -107,6 +107,43 @@ export async function koboldFlagsFor(apiServer) {
     return flags;
 }
 
+/** Whether the KoboldAI server at an address is KoboldCpp, by the server's address without its `/api`. */
+const koboldFlavors = new Map();
+let koboldFlavorsChanged = 0;
+
+/**
+ * A KoboldAI server's address, its API's or the server's, as `koboldFlavors` keys it.
+ * @param {string} url
+ */
+const koboldServerKey = url => cleanStatusUrl('kobold', url).replace(/\/+$/, '').replace(/\/api$/, '');
+
+/**
+ * Notes what a reached KoboldAI server answered it is.
+ * @param {string} url its address or its API's
+ * @param {boolean} koboldCpp
+ */
+export function rememberKoboldFlavor(url, koboldCpp) {
+    const key = koboldServerKey(url);
+    if (key === '' || koboldFlavors.get(key) === koboldCpp) return;
+    koboldFlavors.set(key, koboldCpp);
+    koboldFlavorsChanged++;
+}
+
+/**
+ * Whether the KoboldAI server at an address was last found to be KoboldCpp; undefined when it wasn't reached since
+ * this server started.
+ * @param {string} url its address or its API's
+ * @returns {boolean | undefined}
+ */
+export function koboldCppAt(url) {
+    return koboldFlavors.get(koboldServerKey(url));
+}
+
+/** Changes each time a KoboldAI server is found to be another kind than was known, so what showed it can be redone. */
+export function koboldFlavorsVersion() {
+    return koboldFlavorsChanged;
+}
+
 /**
  * @param {string|undefined} koboldCppVersion
  * @returns {boolean}
@@ -186,6 +223,8 @@ export async function fetchTextgenStatus(baseUrl, apiType, args) {
         return { ok: false };
     }
 
+    // KoboldAI United has no OpenAI-style models.
+    if (apiType === TEXTGEN_TYPES.KOBOLDCPP) rememberKoboldFlavor(baseUrl, true);
     const modelIds = data.data.map(x => x.id);
 
     result = modelIds[0] || 'Valid';
@@ -269,6 +308,7 @@ export async function fetchKoboldStatus(apiServer) {
         fetchKoboldCppVersion(apiServer),
         fetchKoboldModel(apiServer),
     ]);
+    if (model !== 'no_connection') rememberKoboldFlavor(apiServer, koboldCppVersion !== undefined);
     return { koboldUnitedVersion: koboldUnitedResponse.result, koboldCppVersion, model };
 }
 

@@ -21,9 +21,11 @@ import { FULL_RANGE } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { chatListAt, placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
-import { settingNames } from '../public/scripts/setting-schemas.js';
+import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
+import { connectionOfPage } from '../public/scripts/connection-settings.js';
+import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backend-status.js';
 import { reading } from '../engine/reads.js';
-import { writeSecret } from './endpoints/secrets.js';
+import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
 
 
 /** @type {Map<string, Promise<void>>} */
@@ -102,6 +104,23 @@ function withinRange(levels, { from, to }) {
  */
 
 /**
+ * Whether a setting is the connection's, which the page holds at the paths of the type in use (connection-settings.js):
+ * a change of the page's connection is written as the settings it changes, by name.
+ * @param {string} name
+ */
+const isConnection = name => schemaOf(name)?.connection !== undefined;
+
+/**
+ * What a write is of: a page's path, or a connection setting by name.
+ * @param {string} path
+ * @returns {ReturnType<typeof unitOfPath>}
+ */
+const unitOf = path => (isConnection(path) ? { kind: 'field', field: path, path } : unitOfPath(path.split('.')));
+
+/** Whether the KoboldAI server at a URL was last detected as KoboldCpp. */
+const koboldCpp = (/** @type {string} */ url) => koboldCppAt(url) === true;
+
+/**
  * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
  * that holds it. A place or a preset holds a field. The user's level holds every setting,
  * among them what only the user's model holds (catalogs, extension settings and the like). The defaults hold none.
@@ -111,7 +130,7 @@ function withinRange(levels, { from, to }) {
  * @returns {Route}
  */
 function routeOf(path, levels) {
-    const unit = unitOfPath(path.split('.'));
+    const unit = unitOf(path);
     /** @type {string | null} */
     let refused = null;
     for (const at of levels) {
@@ -196,7 +215,7 @@ async function open(directories, handle) {
         /** @type {string[]} */
         const warnings = [];
         const files = presetsFromFiles(folderFiles(directories, warnings), newKey);
-        const made = importUpstream(upstream, { presets: files.presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label) });
+        const made = importUpstream(upstream, { presets: files.presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
         made.entities.unshift(...files.drafts);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
@@ -259,8 +278,8 @@ async function open(directories, handle) {
     const contexts = new Map();
     /** @type {Record<string, string> | null} */
     let userSourcesMemo = null;
-    const userSources = () => (userSourcesMemo ??= assemble(current).sources);
-    const assembleUser = () => assemble(current).settings;
+    const userSources = () => (userSourcesMemo ??= assemble(current, { koboldCpp }).sources);
+    const assembleUser = () => assemble(current, { koboldCpp }).settings;
     const userPlace = () => ({ level: 'user', statements: current.user.statements });
 
     /**
@@ -291,7 +310,7 @@ async function open(directories, handle) {
         walk(viewedSettings, saved, []);
         // A path no longer read (one the page holds still, as a selection it made before) is written nowhere.
         const written = [...units].filter(([, unit]) => unit.kind !== 'ignored').map(([path]) => path);
-        const refused = await writeAll(context, range, written.map(path => [path, getAtPath(saved, path)]));
+        const refused = await writeAll(context, range, written.map(path => [path, getAtPath(saved, path)]), viewedSettings);
         if (refused !== null) throw new Error(refused);
     };
 
@@ -345,13 +364,47 @@ async function open(directories, handle) {
     };
 
     /**
+     * Entries with each of the page's paths of the connection made the connection settings it changes, by name: the
+     * page holds them at the paths of the type in use, which a picker changes.
+     * @param {[string, unknown][]} entries
+     * @param {Record<string, any>} viewed the settings the paths change
+     * @returns {[string, unknown][]}
+     */
+    const connectionByName = (entries, viewed) => {
+        const ofPage = ([path]) => !isConnection(path) && isConnection(/** @type {any} */ (unitOf(path)).field ?? '');
+        if (!entries.some(ofPage)) return entries;
+        const saved = structuredClone(viewed);
+        for (const [path, value] of entries.filter(ofPage)) setAtPath(saved, path, structuredClone(value));
+        const before = connectionOfPage(viewed);
+        const after = connectionOfPage(saved);
+        // A setting the page holds at two paths (the secret, OpenRouter's routing) is the one written, whichever mode.
+        for (const [path, value] of entries.filter(ofPage)) {
+            const name = /** @type {string} */ (/** @type {any} */ (unitOf(path)).field);
+            if (!['type', 'mode', 'model', 'url'].includes(/** @type {string} */ (schemaOf(name)?.connection))) after[name] = value;
+        }
+        // Which of KoboldAI's pickers was used shows until its server is reached and says which it is.
+        if (after['connection/type'] === 'kobold' && typeof after['connection/url'] === 'string' && koboldCppAt(after['connection/url']) === undefined) {
+            rememberKoboldFlavor(after['connection/url'], saved.main_api === 'textgenerationwebui');
+        }
+        // What the type in use has no path for (a service's fixed address, KoboldAI's model) is kept; a mode, only a
+        // type with two has.
+        const named = [...new Set([...Object.keys(after), ...(Object.hasOwn(before, 'connection/mode') ? ['connection/mode'] : [])])]
+            .filter(name => JSON.stringify(before[name]) !== JSON.stringify(after[name]))
+            .map(name => /** @type {[string, unknown]} */ ([name, after[name]]));
+        return [...entries.filter(entry => !ofPage(entry)), ...named];
+    };
+
+    /**
      * Writes every entry where `routeOf` sends it, or none of them when one has no place to go.
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
-     * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole
+     * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole; a
+     *   connection setting is named by its name, or by a page's path of it, which writes the settings it changes
+     * @param {Record<string, any>} [viewed] the settings as the range shows them, which the page's paths change
      * @returns {Promise<string | null>} why nothing was written, or null
      */
-    const writeAll = async (context, range, entries) => {
+    const writeAll = async (context, range, entries, viewed) => {
+        entries = connectionByName(entries, viewed ?? document.view(context, range).settings);
         const { routes, line } = await routesOf(context, range, entries.map(([path]) => path));
         const routed = entries.map(([path, value]) => ({ path, value, route: /** @type {Route} */ (routes.get(path)) }));
         const refused = routed.find(({ route }) => route.to === 'none');
@@ -369,7 +422,7 @@ async function open(directories, handle) {
                 continue;
             }
             if (route.to === 'none') continue;
-            const whole = unitOfPath(path.split('.'));
+            const whole = unitOf(path);
             if (!('path' in whole) || whole.path !== path) throw new Error(`${path} isn't a setting written whole`);
             const id = route.to === 'place' ? `${route.place.level}\u0000${route.place.id}` : route.key;
             const change = route.to === 'place'
@@ -391,11 +444,20 @@ async function open(directories, handle) {
             });
             await document.writePresets({ put });
         }
-        if (user.length === 0) return null;
-        // Copied with no wait before replace() takes it, so a write made while the levels were written isn't lost.
-        const next = structuredClone(document.settings);
-        for (const [path, value] of user) setAtPath(next, path, structuredClone(value));
-        await document.replace(next);
+        const named = user.filter(([path]) => isConnection(path));
+        const paths = user.filter(([path]) => !isConnection(path));
+        if (paths.length) {
+            // Copied with no wait before replace() takes it, so a write made while the levels were written isn't lost.
+            const next = structuredClone(document.settings);
+            for (const [path, value] of paths) setAtPath(next, path, structuredClone(value));
+            await document.replace(next);
+        }
+        if (named.length) {
+            await document.statePlace({ level: 'user' }, {
+                set: Object.fromEntries(named.filter(([, value]) => value !== undefined).map(([name, value]) => [name, structuredClone(value)])),
+                delete: named.filter(([, value]) => value === undefined).map(([name]) => name),
+            }, { actor: context.actor ?? null });
+        }
         return null;
     };
 
@@ -426,7 +488,7 @@ async function open(directories, handle) {
         const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
-            const assembled = assemble(current, { places: closer, within, viewing });
+            const assembled = assemble(current, { places: closer, within, viewing, koboldCpp });
             found = { settings: assembled.settings, sources: assembled.sources };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
@@ -450,6 +512,7 @@ async function open(directories, handle) {
     const queued = write => writing.then(() => reading(write));
     let latest = 0;
     let settled = 0;
+    let koboldFlavorsSeen = koboldFlavorsVersion();
     /**
      * Stores the model given as the user's, from what the current one is.
      * @param {import('./settings-model/settings-compat.js').UserModel} nextModel
@@ -469,6 +532,13 @@ async function open(directories, handle) {
             return document.view(context).settings;
         },
         view(context, range = FULL_RANGE) {
+            // A KoboldAI server detected since shows as the text completion type it is.
+            if (koboldFlavorsSeen !== koboldFlavorsVersion()) {
+                koboldFlavorsSeen = koboldFlavorsVersion();
+                userSourcesMemo = null;
+                contexts.clear();
+                if (settled === latest) document.settings = assembleUser();
+            }
             const assembled = assembledView(context, range);
             const version = modelListsVersion(directories);
             let memo = bounded.get(assembled.settings);
@@ -698,7 +768,7 @@ async function open(directories, handle) {
                 const presets = presetsIn(current.entities);
                 // The page holds no statement but values of one setting each; the user's others stay, unless upstream's
                 // settings replace them.
-                const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
+                const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 await commit({ ...nextModel, elsewhere: {} });

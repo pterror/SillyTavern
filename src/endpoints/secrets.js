@@ -427,6 +427,23 @@ export function connectionSecret(directories, id) {
 }
 
 /**
+ * The secret upstream marked active under a key, which upstream sent for a connection choosing none: read only to import
+ * upstream's settings, whose connection then chooses it. Nothing here marks a secret active.
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @param {string} key
+ * @returns {string | undefined} its id
+ */
+export function upstreamActiveSecret(directories, key) {
+    const manager = new SecretManager(directories);
+    if (!fs.existsSync(manager.filePath)) return undefined;
+    const secrets = /** @type {Record<string, unknown>} */ (JSON.parse(fs.readFileSync(manager.filePath, 'utf8')));
+    const list = secrets[key];
+    if (!Array.isArray(list)) return undefined;
+    const active = list.find(secret => secret && secret.active === true) ?? (list.length === 1 ? list[0] : undefined);
+    return typeof active?.id === 'string' ? active.id : undefined;
+}
+
+/**
  * Reads the secret state from the secrets file
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @returns {Record<string, boolean>} Secret state

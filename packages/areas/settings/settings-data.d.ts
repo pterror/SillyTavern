@@ -23,9 +23,8 @@ export type SettingData = {
     readonly sections?: readonly string[];
     readonly file?: string;
     readonly family?: string;
-    readonly connection?: string;
-    readonly source?: string;
-    readonly model?: true;
+    readonly connection?: 'type' | 'mode' | 'url' | 'model' | 'secret' | 'option';
+    readonly pageDefaults?: Readonly<Record<string, unknown>>;
     readonly regex?: string;
     readonly combine?: 'first' | 'merge' | 'union' | 'all';
     readonly editsAt?: 'user' | 'first';

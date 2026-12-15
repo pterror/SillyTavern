@@ -71,7 +71,7 @@ export const SERVER_INPUTS = {
 
 const KOBOLDCPP_ORDER = structuredClone(schemaOf('text/sampler_order')?.default);
 // The settings' defaults are their schema entries'; the preset's selection, the stop strings a preset holds and the
-// backends' addresses (`connection/text/url` is the one in use's) are given here.
+// backends' addresses (`connection/url` is the one in use's) are given here.
 export const textgenerationwebui_settings = { ...pageDefaults('textgenerationwebui_settings'), preset: 'Default', stopping_strings: [], server_urls: {} };
 
 export { textgen_types };

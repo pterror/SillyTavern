@@ -53,9 +53,10 @@ Every setting the app knows has an entry under its whole, fixed name, with its m
 (`packages/areas/settings/settings-data.js`: plain data, which the server serves to the page, read through
 `public/scripts/setting-schemas.js` and by the settings area's fields). No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
-in a preset (each backend's server a preset upstream's settings import as one). Groupings are metadata, never part of
+in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),
-`family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` and `source`, `regex` (a scope), and what
+`family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` (which part: `type`, `mode`, `url`, `model`,
+`secret` or an `option`) and `pageDefaults` (a page path's own default, a type's model), `regex` (a scope), and what
 the settings area shows it for (`sources`, `textgen`, `api`, `samplers`). A place showing a set of settings shows those
 a predicate over this metadata matches. A name no entry has is no setting: a key of an imported file naming none is
 dropped with a warning, and one the page holds is kept as it came. How the page is shown (a panel open, a list's page
@@ -108,8 +109,8 @@ Each switch is as the first statement covering the setting has it, so switches s
   theme) is switched on at the user's level, and no setting keeps the choice's name (upstream's older settings kept KoboldAI's choice in a top-level `preset_settings`, read as the newer; KoboldAI's `gui` is no preset but the setting `kobold/gui_settings`: KoboldAI generates with the settings of its own interface, sent no sampler, and the Horde refuses it; on by default, as upstream's, and off with a KoboldAI preset switched on, which states it off). A connection profile becomes a preset switching on the presets it names
   (on statements inside the preset),
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
-  the API and source, that source's model and server, the proxy's address, the secret (a proxy's password, kept in
-  the secrets store), the Plain
+  the type (and mode), its model and URL (a proxy's address), an endpoint chooser's choice, the secret (a proxy's
+  password, kept in the secrets store), the Plain
   template where it had instruct mode off, the system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
   is one it switches on. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
   `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. The
@@ -123,20 +124,34 @@ Each switch is as the first statement covering the setting has it, so switches s
   settings upstream keeps beside it, a text completion preset with the lengths), named by the first preset read that
   gives any of it, else by the kind, which the export dialog lets the user change. A theme file is imported
   and exported the same way, from the User Settings.
-- The connection is settings like any other, under `connection/`: `connection/api`, the chat completion source
-  (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
-  completion backend (`connection/text/source`) and each one's model, options and server
-  (`connection/text/<type>/url`), Kobold's server, NovelAI's model, Horde's settings (`connection/horde/<key>`), the
-  proxy's address (`connection/proxy/url`). The page and upstream hold them
-  at upstream's paths, which only the import and the page's settings map; the page is given them as its range
-  resolves them, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
+- The connection is settings like any other, under `connection/`, one of each whatever it connects to:
+  `connection/type`, the protocol or service (`openai`, `claude`, … the chat completion services; `mancer`, `ollama`,
+  `llamacpp`, … the text completion ones; `openrouter` and `openai_compatible`, either, which `connection/mode`,
+  `chat` or `text`, picks; `kobold`, KoboldAI or KoboldCpp alike; `novel`; `horde`); `connection/url`, the address
+  requests go to (none: the service's own; a server the user runs, its address, KoboldAI's without its `/api`; a
+  reverse proxy's, for a chat completion service); `connection/model` (none: the type's default); `connection/secret`;
+  and each type's options, `connection/<type>/<option>` (Azure's deployment and API version, Vertex AI's auth mode,
+  region and project, Workers AI's account, the endpoint choosers, which a set URL overrides, OpenRouter's provider
+  routing, one for chat and text completion, NanoGPT's provider, the OpenAI-compatible body and header overrides,
+  Horde's models, a list, and its options), with `connection/bypass_status_check` and
+  `connection/prompt_post_processing` any type's. A preset stating them is a connection. The page and upstream hold
+  them at upstream's paths, under the pickers they have (main API, chat completion source, text completion type), which
+  public/scripts/connection-settings.js maps both ways: the type in use's model and URL at its paths, every other
+  type's model its default and URL none, a picker the type doesn't use its default. A change the page makes is written
+  as the settings it changes, by name; switching type keeps the URL when the new type has no field for one (a
+  service's fixed address). Which of KoboldAI's pickers shows follows what the server last answered it is (KoboldCpp's
+  `/api/extra/version`), which this server remembers by address while it runs, and which sends a generation by
+  KoboldCpp's text completion path or KoboldAI's; before the server is reached, the picker last used shows, and a
+  generation asks it first. Text completion's Hugging Face endpoint is a type too (`huggingface`). The page is
+  given the connection as its range resolves it, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
   off changes and the page shows outside the settings panel's fields: the formatting templates, NovelAI's and
   KoboldAI's, the chat and text completion settings (the prompt manager's prompts and order, logit bias) and the
   theme. The secret a request sends is exactly the one
   `connection/secret` names, a stored secret's id, looked up by id whatever key it is stored under; no id, or one
   naming nothing, sends none. No key is "active": secrets' values stay in the secrets store, and one is chosen only by
   the key manager's Select (or pasting its id into a key field), or by typing a new key into the connection's key
-  field, which stores it and chooses it; each states `connection/secret` at the range's top level. A proxy's
+  field, which stores it and chooses it; each states `connection/secret` at the range's top level. Importing
+  upstream's settings where its connection names no secret chooses the one upstream had active for the type's key. A proxy's
   password is a secret like any other, under its own key (`api_key_proxy`; upstream's passwords are moved there on
   import). What isn't a connection's (the session's CSRF secret, the Hugging Face token tokenizer downloads use)
   reads its key's newest value. A value the presets the user switches on give is the user's statement only when the

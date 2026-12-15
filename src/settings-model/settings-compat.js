@@ -10,8 +10,7 @@ import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
-import { modelPathOf } from './connections.js';
-import { SERVER_URLS } from '../../public/scripts/connection-settings.js';
+import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -47,9 +46,6 @@ const UPSTREAM_SELECTIONS = Object.freeze([
 
 /** Paths the page held a section's choice at, which are no setting: a save holding one writes nothing of it. */
 const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile']);
-
-/** The server of the text completion backend in use; upstream's settings hold each backend's (`SERVER_URLS`). */
-const TEXT_URL = 'connection/text/url';
 
 const CC_PRESET_KEYS = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
     .filter(([, [, , , isConnection]]) => !isConnection)
@@ -238,13 +234,47 @@ const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context:
 
 const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgenerationwebui' });
 
-const MAIN_API_OF = Object.freeze({ openai: 'openai', textgenerationwebui: 'textgenerationwebui', kobold: 'kobold', novel: 'novel', horde: 'koboldhorde' });
+/**
+ * Whether a setting is the connection's, which `connectionOfPage` and `connectionPage` map to and from the page.
+ * @param {string} name
+ */
+const isConnection = name => schemaOf(name)?.connection !== undefined;
 
-/** The chat completion sources whose server a profile's `api-url` sets, and the setting holding it. */
-const CC_URL_SETTINGS = Object.freeze({
-    custom: 'custom_url', zai: 'zai_endpoint', siliconflow: 'siliconflow_endpoint', minimax: 'minimax_endpoint',
-    pollinations: 'pollinations_endpoint', vertexai: 'vertexai_region',
+/** The secrets keys of the types whose key isn't `api_key_<type>`. */
+const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp' });
+
+/**
+ * The secrets key upstream kept a type's key under.
+ * @param {string} type
+ * @param {Record<string, any>} settings upstream's, for Vertex AI's auth mode
+ */
+function secretKeyOf(type, settings) {
+    if (type === 'vertexai' && at(settings, 'oai_settings.vertexai_auth_mode') === 'full') return 'vertexai_service_account_json';
+    if (type === 'openai_compatible' && settings.main_api === 'textgenerationwebui') return 'api_key_generic';
+    return SECRET_KEY_OF_TYPE[type] ?? `api_key_${type}`;
+}
+
+/** The chat completion sources whose server a profile's `api-url` sets, where it isn't `connection/url`: the option it is. */
+const CC_URL_OPTIONS = Object.freeze({
+    zai: 'connection/zai/endpoint', siliconflow: 'connection/siliconflow/endpoint', minimax: 'connection/minimax/endpoint',
+    pollinations: 'connection/pollinations/endpoint', vertexai: 'connection/vertexai/region',
 });
+
+/**
+ * The type and mode an upstream `/api` name connects with, and the family of its API.
+ * @param {string} api
+ * @returns {{ type: string, mode: 'chat' | 'text', family: string } | undefined}
+ */
+function typeOfApi(api) {
+    const found = connectionTypeOfApi(api);
+    if (found === undefined) return undefined;
+    const at = found.indexOf(':');
+    const family = at === -1 ? found : found.slice(0, at);
+    const name = at === -1 ? undefined : found.slice(at + 1);
+    const mainApi = { openai: 'openai', textgenerationwebui: 'textgenerationwebui', kobold: 'kobold', novel: 'novel', horde: 'koboldhorde' }[family];
+    const picked = typeOfPickers(mainApi, family === 'openai' ? name : undefined, family === 'textgenerationwebui' ? name : undefined);
+    return picked && { ...picked, family };
+}
 
 /**
  * A connection profile's connection and options as the settings they set. Upstream's profile holds what its slash
@@ -256,40 +286,34 @@ const CC_URL_SETTINGS = Object.freeze({
  * @returns {{ overrides: Record<string, unknown>, family: string | undefined }} `family`: of the connection's API
  */
 function profileSettings(profile, proxies, warn) {
-    /** @type {Record<string, unknown>} the page's paths */
+    /** @type {Record<string, unknown>} settings by name, and the page's paths of the rest */
     const overrides = {};
-    const type = typeof profile.api === 'string' ? connectionTypeOfApi(profile.api) : undefined;
-    if (typeof profile.api === 'string' && type === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`);
-    const at = type?.indexOf(':') ?? -1;
-    const family = type === undefined ? undefined : at === -1 ? type : type.slice(0, at);
-    const source = type !== undefined && at !== -1 ? type.slice(at + 1) : undefined;
-    if (family !== undefined) overrides.main_api = MAIN_API_OF[family];
-    if (family === 'openai') overrides['oai_settings.chat_completion_source'] = source;
-    if (family === 'textgenerationwebui') overrides['textgenerationwebui_settings.type'] = source;
+    const picked = typeof profile.api === 'string' ? typeOfApi(profile.api) : undefined;
+    if (typeof profile.api === 'string' && picked === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`);
+    const type = picked?.type;
+    const mode = modeOf(type, picked?.mode);
+    const known = type === undefined ? undefined : CONNECTION_TYPES[type];
+    const family = picked?.family;
+    if (type !== undefined) overrides['connection/type'] = type;
+    if (hasModes(type)) overrides['connection/mode'] = mode;
     const given = (/** @type {string} */ field) => typeof profile[field] === 'string' && (profile[field] !== '' || ['stop-strings', 'start-reply-with'].includes(field));
     if (given('model')) {
-        const setting = (family === 'openai' || family === 'textgenerationwebui') && source !== undefined ? modelPathOf(family, source)
-            : family === 'novel' ? 'nai_settings.model_novel' : undefined;
-        if (setting) overrides[setting] = profile.model;
+        if (modelPathOf(type, mode) !== undefined) overrides['connection/model'] = profile.model;
         else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`);
     }
     if (given('api-url')) {
-        const setting = family === 'textgenerationwebui' ? TEXT_URL
-            : family === 'openai' && source !== undefined && Object.hasOwn(CC_URL_SETTINGS, source) ? `oai_settings.${CC_URL_SETTINGS[source]}`
-                : family === 'kobold' ? 'kai_settings.api_server' : undefined;
-        if (setting) overrides[setting] = profile['api-url'];
+        const source = mode === 'chat' ? known?.chat : undefined;
+        if (source !== undefined && Object.hasOwn(CC_URL_OPTIONS, source)) overrides[CC_URL_OPTIONS[source]] = profile['api-url'];
+        else if (known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text')) overrides['connection/url'] = known.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
         else warn(`its server URL ${JSON.stringify(profile['api-url'])} is for no API's server setting; left out`);
     }
     if (given('proxy')) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
-        if (proxy) Object.assign(overrides, { 'oai_settings.reverse_proxy': proxy.url ?? '', ...(proxy.secret_id ? { 'oai_settings.secret_id': proxy.secret_id } : {}) });
+        if (proxy) Object.assign(overrides, { 'connection/url': proxy.url ?? '', ...(proxy.secret_id ? { 'connection/secret': proxy.secret_id } : {}) });
         else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`);
     }
     // With a proxy, its password is the secret sent.
-    if (given('secret-id') && !Object.hasOwn(overrides, 'oai_settings.secret_id')) {
-        if (family === 'openai' || family === 'textgenerationwebui') overrides[`${FAMILIES[family].object}.secret_id`] = profile['secret-id'];
-        else warn('its secret is for an API that reads no chosen secret; left out');
-    }
+    if (given('secret-id') && !Object.hasOwn(overrides, 'connection/secret')) overrides['connection/secret'] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
         const id = Object.entries(tokenizers).find(([name]) => name.toLowerCase() === profile.tokenizer)?.[1];
@@ -298,7 +322,7 @@ function profileSettings(profile, proxies, warn) {
     }
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
-    if (given('prompt-post-processing')) overrides['oai_settings.custom_prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
+    if (given('prompt-post-processing')) overrides['connection/prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
     return { overrides: Object.fromEntries(Object.entries(overrides).map(([path, value]) => [settingAtPage(path) ?? path, value])), family };
 }
 
@@ -417,13 +441,13 @@ function profilePresets(manager, bindings, presets, newKey, proxies, regexPreset
 }
 
 /**
- * Upstream's text completion servers, each backend's, as presets: each states its backend and server
- * (`connection/text/url`), the server of whichever backend is in use. A name taken is followed by a number.
- * @param {unknown} urls upstream's `server_urls`, by backend
- * @param {unknown} backend the backend in use
+ * Upstream's text completion servers, each type's, as presets: each states its type and URL. A name taken is followed by
+ * a number.
+ * @param {unknown} urls upstream's `server_urls`, by text completion type
+ * @param {unknown} backend the text completion type in use
  * @param {Presets} presets
  * @param {(hint: string) => string} newKey
- * @returns {{ drafts: EntityDraft[], selected: string | undefined }} `selected`: the key of the backend in use's
+ * @returns {{ drafts: EntityDraft[], selected: string | undefined }} `selected`: the key of the type in use's
  */
 function textServerPresets(urls, backend, presets, newKey) {
     /** @type {EntityDraft[]} */
@@ -432,14 +456,15 @@ function textServerPresets(urls, backend, presets, newKey) {
     let selected;
     if (!urls || typeof urls !== 'object') return { drafts, selected };
     const taken = (/** @type {string} */ name) => presets.has(name) || drafts.some(d => presetOf(d).name === name);
-    for (const [type, url] of Object.entries(urls)) {
-        if (typeof url !== 'string' || url === '') continue;
-        const base = `${type} server`;
+    for (const [textType, url] of Object.entries(urls)) {
+        const picked = typeOfPickers('textgenerationwebui', undefined, textType);
+        if (typeof url !== 'string' || url === '' || !picked) continue;
+        const base = `${textType} server`;
         let name = base;
         for (let n = 2; taken(name); n++) name = `${base} ${n}`;
-        const key = newKey(`preset:server:${type}`);
-        drafts.push(presetDraft(key, name, singles({ 'connection/text/source': type, [TEXT_URL]: url })));
-        if (type === backend) selected = key;
+        const key = newKey(`preset:server:${textType}`);
+        drafts.push(presetDraft(key, name, singles({ 'connection/type': picked.type, ...(hasModes(picked.type) ? { 'connection/mode': 'text' } : {}), 'connection/url': url })));
+        if (textType === backend) selected = key;
     }
     return { drafts, selected };
 }
@@ -448,17 +473,23 @@ function textServerPresets(urls, backend, presets, newKey) {
  * Upstream's settings as this app's model: upstream's older shapes converted, its connection profiles made presets,
  * then read as the app's own settings (`modelOf`). Only upstream's data goes through here.
  * @param {Record<string, any>} upstream
- * @param {{ presets: Presets, newKey: (hint: string) => string, newSecret?: NewSecret }} options `presets`: those made
- *   from upstream's files, named by the files' names; `newSecret`: stores a proxy password, without which they're left out
+ * @param {{ presets: Presets, newKey: (hint: string) => string, newSecret?: NewSecret, activeSecret?: (key: string) => string | undefined }} options
+ *   `presets`: those made from upstream's files, named by the files' names; `newSecret`: stores a proxy password,
+ *   without which they're left out; `activeSecret`: the id of the secret upstream marked active under a secrets key,
+ *   which upstream sent for a connection choosing none
  * @returns {UserModel}
  */
-export function importUpstream(upstream, { presets, newKey, newSecret }) {
+export function importUpstream(upstream, { presets, newKey, newSecret, activeSecret }) {
     const settings = structuredClone(upstream);
     /** @type {string[]} */
     const warnings = [];
     /** @type {EntityDraft[]} */
     const entities = [];
     proxyPasswordsAsSecrets(settings, newSecret, warnings);
+    // Upstream sent a connection choosing no secret its key's active one: the one chosen here.
+    const picked = typeOfPickers(settings.main_api, at(settings, 'oai_settings.chat_completion_source'), at(settings, 'textgenerationwebui_settings.type'));
+    const activeId = picked && !at(settings, 'oai_settings.secret_id') ? activeSecret?.(secretKeyOf(picked.type, settings)) : undefined;
+    if (activeId) put(settings, 'oai_settings.secret_id', activeId);
 
     // Upstream's older names of settings upstream's page read once and replaced.
     const powerUser = at(settings, 'power_user');
@@ -569,10 +600,9 @@ export function importUpstream(upstream, { presets, newKey, newSecret }) {
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    const servers = textServerPresets(at(settings, SERVER_URLS), at(settings, 'textgenerationwebui_settings.type'), withDrafts(presets, entities), newKey);
+    const servers = textServerPresets(at(settings, 'textgenerationwebui_settings.server_urls'), at(settings, 'textgenerationwebui_settings.type'), withDrafts(presets, entities), newKey);
     entities.push(...servers.drafts);
     if (servers.selected !== undefined) selected.push(servers.selected);
-    drop(settings, SERVER_URLS);
 
     const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: [...chosen, ...selected].map(key => switchStatement(key)), keepsUnknown: false });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
@@ -617,6 +647,20 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
 
     const catalog = catalogOf(presets.statements);
     const kept = structuredClone(before);
+    // The connection is read whole, its settings at the paths of the type in use (connection-settings.js).
+    const connection = connectionOfPage(settings);
+    // A setting held at two paths (the secret, OpenRouter's routing) the page changed at one other than the mode in
+    // use's: the changed one.
+    const statedBefore = singlesOf({ statements: before });
+    for (const name of settingNames().filter(isConnection)) {
+        const paths = pagePathsOf(name);
+        if (paths.length > 1 && schemaOf(name)?.connection !== 'model' && schemaOf(name)?.connection !== 'url' && schemaOf(name)?.connection !== 'type') {
+            const was = statedBefore[name] ?? schemaOf(name)?.default;
+            const changed = paths.map(path => at(settings, path)).find(value => value !== undefined && !same(value, was));
+            if (changed !== undefined && same(connection[name], was)) connection[name] = changed;
+        }
+        for (const path of paths) drop(settings, path);
+    }
     const { fields } = bundleLayout(settings);
     // What the presets and the user's other statements give, which a value of the page's is stated alone against.
     const places = [{ level: 'user', statements: kept.filter(statement => singleOf(statement) === undefined) }];
@@ -676,10 +720,12 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(settingAtPage(path) ?? path, value, path);
 
     const ext = settings.extension_settings ?? {};
-    const urls = at(settings, SERVER_URLS);
-    const backend = at(settings, 'textgenerationwebui_settings.type');
-    if (urls && typeof urls === 'object' && typeof backend === 'string' && Object.hasOwn(urls, backend)) state(TEXT_URL, urls[backend], `${SERVER_URLS}.${backend}`);
-    drop(settings, SERVER_URLS);
+    for (const [name, value] of Object.entries(connection)) state(name, value);
+    // What the type in use has no path for (a service's fixed address, KoboldAI's model) the page can't change.
+    for (const name of ['connection/url', 'connection/model']) {
+        if (!Object.hasOwn(connection, name) && stated[name] !== undefined) values[name] = stated[name];
+    }
+    drop(settings, 'textgenerationwebui_settings.server_urls');
     for (const key of EXTRAS_KEYS) delete ext[key];
     const fromCapabilities = capabilitiesFromUpstream(ext, entities, newKey);
     entities.push(...fromCapabilities.connections);
@@ -797,12 +843,13 @@ export function catalogOf(presets) {
 
 /**
  * @param {UserModel} model
- * @param {{ places?: import('../settings-cascade.js').Place[], within?: (place: import('../settings-cascade.js').Place) => boolean, viewing?: string[] }} [options]
+ * @param {{ places?: import('../settings-cascade.js').Place[], within?: (place: import('../settings-cascade.js').Place) => boolean, viewing?: string[], koboldCpp?: (url: string) => boolean }} [options]
  *   places: every place but the user's and the presets', at the levels of the cascade; within: the places whose
- *   statements of values are read, all when absent; viewing: the presets read though no place switches them on
+ *   statements of values are read, all when absent; viewing: the presets read though no place switches them on;
+ *   koboldCpp: whether the KoboldAI server at a URL was detected as KoboldCpp, which the page shows as text completion
  * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string> }}
  */
-export function assemble(model, { places: closer = [], within = () => true, viewing = [] } = {}) {
+export function assemble(model, { places: closer = [], within = () => true, viewing = [], koboldCpp = () => false } = {}) {
     /** @type {string[]} */
     const warnings = [];
     /** @type {Record<string, any>} */
@@ -812,7 +859,6 @@ export function assemble(model, { places: closer = [], within = () => true, view
 
     const connections = userConnections(model);
     for (const object of ['oai_settings', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'horde_settings']) settings[object] = {};
-    settings.textgenerationwebui_settings.server_urls = {};
     settings.extension_settings = {};
 
     const { fields } = bundleLayout({});
@@ -825,7 +871,7 @@ export function assemble(model, { places: closer = [], within = () => true, view
      * @param {string} id
      * @param {string} [path]
      */
-    const resolved = (id, path) => {
+    const resolved = (id, path = isConnection(id) ? id : undefined) => {
         const r = resolveField(stating, id, catalog, { within });
         if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r.order.read[r.index]);
         return r.value;
@@ -843,17 +889,26 @@ export function assemble(model, { places: closer = [], within = () => true, view
     const lengths = Object.values(TEXT_PRESET_LENGTH_KEYS);
     // Every setting the page holds, defaults among them: the page keeps none of its own.
     for (const id of settingNames()) {
-        if (layoutPaths.has(id) || lengths.includes(id)) continue;
+        if (layoutPaths.has(id) || lengths.includes(id) || isConnection(id)) continue;
         for (const at of pagePathsOf(id)) {
             const value = resolved(id, at);
             if (value !== undefined && !isAppDefault(value)) put(settings, at, structuredClone(value));
         }
     }
-    const backend = at(settings, 'textgenerationwebui_settings.type');
-    if (typeof backend === 'string') {
-        const url = resolved(TEXT_URL, `${SERVER_URLS}.${backend}`);
-        if (url !== undefined && !isAppDefault(url)) settings.textgenerationwebui_settings.server_urls[backend] = structuredClone(url);
+    /** @type {Map<string, unknown>} */
+    const connection = new Map();
+    const connectionValue = (/** @type {string} */ id) => {
+        if (!connection.has(id)) connection.set(id, resolved(id));
+        return connection.get(id);
+    };
+    settings.textgenerationwebui_settings.server_urls = {};
+    for (const [path, value] of Object.entries(connectionPage(connectionValue, koboldCpp))) {
+        if (value === undefined || isAppDefault(value)) continue;
+        put(settings, path, structuredClone(value));
+        const id = settingAtPage(path);
+        if (id !== undefined && sources[id] !== undefined) sources[path] = sources[id];
     }
+    for (const id of connection.keys()) delete sources[id];
 
     const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
     settings.proxies = proxies;
@@ -913,9 +968,6 @@ export function unitOfPath(keys) {
     for (const path of CATALOG_PATHS) if (under(path)) return { kind: 'catalog', path };
     const setting = settingAtPage(dotted);
     if (setting !== undefined) return { kind: 'field', field: setting, path: dotted };
-    // A backend's server is the setting `connection/text/url` when the backend is the one in use, which the whole
-    // settings say.
-    if (under(SERVER_URLS)) return { kind: 'connection', path: SERVER_URLS };
     const [top, second] = keys;
     if (top === 'extension_settings' && second !== undefined) {
         return { kind: 'ext', key: second };
@@ -947,6 +999,9 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.instruct.system_same_as_user': 'read as the system sequence and suffix not stated, which are the user\'s',
     ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, 'read as not stated where it stood in for another sequence (\'\'), as stated empty where null'])),
     ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
+    ...Object.fromEntries(['connection/model', 'connection/url'].flatMap(name => pagePathsOf(name)).map(path => [path, 'read as the connection\'s, where it is the type in use\'s'])),
+    ...Object.fromEntries(['oai_settings.chat_completion_source', 'textgenerationwebui_settings.type'].map(path => [path, 'read as the connection\'s type, where its main API shows it'])),
+    ...Object.fromEntries(['connection/bypass_status_check', 'connection/openrouter/providers', 'connection/openrouter/quantizations', 'connection/openrouter/allow_fallbacks'].map(name => [pagePathsOf(name)[1], 'one setting with the chat completion one, read from the mode in use'])),
 });
 
 /**
