@@ -74,7 +74,6 @@ function buildSettingsFixture() {
         power_user: {
             token_padding: 8,
             always_force_name2: true,
-            collapse_newlines: true,
             pin_examples: false,
             strip_examples: false,
             persona_data: {
@@ -83,7 +82,6 @@ function buildSettingsFixture() {
             user_prompt_bias: '',
             custom_stopping_strings: '"CUSTOM_STOP"',
             custom_stopping_strings_macro: false,
-            single_line: false,
             request_token_probabilities: true,
             reasoning: {
                 add_to_prompts: true,

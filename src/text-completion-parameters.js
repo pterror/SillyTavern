@@ -46,7 +46,7 @@ export async function createTextCompletionParameters(connection, {
     const { mainApi, settings, model, amountGen, maxContext, requestTokenProbabilities, apiServer } = connection;
     const stoppingStringsParams = {
         namesAsStopStrings: connection.namesAsStopStrings, name1, name2, chat, isGroup, groupMemberNames,
-        singleLine: connection.singleLine, instructPreset: connection.instructPreset, contextSettings: connection.contextSettings,
+        instructPreset: connection.instructPreset, contextSettings: connection.contextSettings,
         customStoppingStringsRaw: connection.customStoppingStringsRaw, customStoppingStringsMacro: connection.customStoppingStringsMacro,
         ephemeralStoppingStrings, macroContext,
     };

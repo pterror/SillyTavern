@@ -107,5 +107,4 @@ export const contextControls = [
 
     // Existing power user settings
     { id: 'always-force-name2-checkbox', property: 'always_force_name2', isCheckbox: true, defaultValue: true },
-    { id: 'single_line', property: 'single_line', isCheckbox: true, defaultValue: false },
 ].map(control => ({ ...control, isGlobalSetting: CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(control.property) }));

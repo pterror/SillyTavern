@@ -696,8 +696,6 @@ export async function loadPowerUserSettings(settings) {
         power_user.tokenizer = tokenizers.GPT2;
     }
 
-    $('#single_line').prop('checked', power_user.single_line);
-    $('#trim_spaces').prop('checked', power_user.trim_spaces);
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
@@ -710,7 +708,6 @@ export async function loadPowerUserSettings(settings) {
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
-    $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
     $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
     $('#start_reply_with').text(power_user.user_prompt_bias);
@@ -1460,17 +1457,6 @@ jQuery(() => {
     });
 
     // Settings that go to settings.json
-    $('#collapse-newlines-checkbox').on('change', function () {
-        power_user.collapse_newlines = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.collapse_newlines');
-    });
-
-    $('#single_line').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.single_line = value;
-        saveSettingsDebounced('power_user.single_line');
-    });
-
     $('#context_size_derived').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.context_size_derived = value;
@@ -1748,11 +1734,6 @@ jQuery(() => {
 
     bindPageControl(CONTINUE_ON_SEND, '#continue_on_send', false);
 
-    $('#trim_spaces').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.trim_spaces = value;
-        saveSettingsDebounced('power_user.trim_spaces');
-    });
 
     bindPageControl(MARKDOWN_HOTKEYS, '#enable_md_hotkeys', false);
     $('#enable_md_hotkeys').on('input', toggleMDHotkeyIconDisplay);

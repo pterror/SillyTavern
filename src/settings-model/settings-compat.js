@@ -62,10 +62,24 @@ export function isAppDefault(value) {
     return Boolean(value) && typeof value === 'object' && /** @type {any} */ (value).$default === true && Object.keys(/** @type {object} */ (value)).length === 1;
 }
 
+/**
+ * The strings a stored custom stop strings value lists: a JSON array of strings, anything else none.
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+export function stopStringsOf(raw) {
+    try {
+        const strings = typeof raw === 'string' && raw ? JSON.parse(raw) : [];
+        return Array.isArray(strings) ? strings.filter(x => typeof x === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
 /** The Extras API's settings, under `extension_settings`. */
 const EXTRAS_KEYS = Object.freeze(['apiUrl', 'apiKey', 'autoConnect']);
 
-/** The page's paths of the settings removed because no code read them, and the Extras API's settings. */
+/** The page's paths of the settings removed: those no code read, the reply cleanup ones and the Extras API's. */
 export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.allow_name1_display', 'power_user.allow_name2_display', 'power_user.experimental_macro_engine',
     'power_user.lazy_load', 'power_user.macro_text_color', 'power_user.message_token_count_enabled',
@@ -76,7 +90,8 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.reasoning.extensions', 'oai_settings.extensions', 'textgenerationwebui_settings.extensions',
     'kai_settings.extensions', 'nai_settings.extensions', 'oai_settings.api_url_scale', 'currentVersion',
     'background.animated', 'background.color', 'background.file', 'background.folders', 'background.thumbnail',
-    'background.title', ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
+    'background.title', 'power_user.single_line', 'power_user.collapse_newlines', 'power_user.trim_spaces',
+    ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 
 export const DEAD_PATHS = Object.freeze([
@@ -405,6 +420,8 @@ export function importUpstream(upstream, { presets, newKey }) {
             const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};
             global[key] = powerUser[key];
         }
+        // Generating one line is a newline among the stop strings.
+        if (powerUser.single_line === true) powerUser.custom_stopping_strings = JSON.stringify(['\n', ...stopStringsOf(powerUser.custom_stopping_strings)]);
     }
 
     const context = at(settings, 'power_user.context');

@@ -46,10 +46,8 @@ const DEFAULT_STORY_STRING_ROLE = extension_prompt_roles.SYSTEM;
  * @property {boolean} [always_force_name2]
  * @property {number} [token_padding]
  * @property {boolean} [request_token_probabilities]
- * @property {boolean} [single_line]
  * @property {string} [custom_stopping_strings]
  * @property {boolean} [custom_stopping_strings_macro]
- * @property {boolean} [collapse_newlines]
  * @property {boolean} [strip_examples]
  * @property {boolean} [pin_examples]
  * @property {PowerUserContextSettings} [context]
@@ -170,7 +168,6 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         instructPreset: instruct,
         contextSettings: context,
         namesAsStopStrings: Boolean(context.names_as_stop_strings ?? false),
-        singleLine: Boolean(powerUser.single_line ?? false),
         customStoppingStringsRaw: powerUser.custom_stopping_strings ?? '',
         customStoppingStringsMacro: Boolean(powerUser.custom_stopping_strings_macro ?? false),
         bannedTokensRaw: textgenSettings.banned_tokens ?? '',
@@ -343,7 +340,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
         sysPromptPostHistory: sysprompt.post_history ?? '',
 
-        collapseNewlines: Boolean(powerUser.collapse_newlines ?? false),
         chatStart: context.chat_start ?? '',
         naiPreamble: mainApi === 'novel' ? /** @type {any} */ (connection.settings).preamble ?? '' : '',
 

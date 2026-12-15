@@ -360,7 +360,7 @@ export class ReasoningHandler {
         if (!message) return mesChanged;
 
         const parseTarget = promptReasoning?.prefixIncomplete ? (promptReasoning.prefixReasoningFormatted + message.mes) : message.mes;
-        const format = { prefix: power_user.reasoning.prefix, suffix: power_user.reasoning.suffix, trimSpaces: Boolean(power_user.trim_spaces) };
+        const format = { prefix: power_user.reasoning.prefix, suffix: power_user.reasoning.suffix, trimSpaces: true };
         if (!this.#parsingReasoning && (this.state !== ReasoningState.None && !this.#isHiddenReasoningModel)) return mesChanged;
         const block = splitReasoningBlock(parseTarget, format, { streamed: true });
         if (!block) return mesChanged;
@@ -958,7 +958,7 @@ const reasoningEditors = new WeakMap();
  */
 export function parseReasoningFromString(str, { strict = true } = {}, template = null) {
     template = template ?? power_user.reasoning;
-    return splitReasoningBlock(String(str), { prefix: template.prefix, suffix: template.suffix, trimSpaces: Boolean(power_user.trim_spaces) }, { strict });
+    return splitReasoningBlock(String(str), { prefix: template.prefix, suffix: template.suffix, trimSpaces: true }, { strict });
 }
 
 /**

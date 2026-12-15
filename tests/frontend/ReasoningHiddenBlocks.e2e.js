@@ -563,59 +563,6 @@ test.describe('Reasoning hidden blocks', () => {
         expect(result.detailsOpen).toBe(false);
     });
 
-    test('renders whitespace-only reasoning as an empty block when trim spaces is disabled', async ({ page }) => {
-        const result = await page.evaluate(async (messageHtml) => {
-            const [reasoningModule, powerUserModule] = await Promise.all([
-                import('/scripts/reasoning.js'),
-                import('/scripts/power-user.js'),
-            ]);
-
-            const context = window.stTest.context();
-            const chat = document.getElementById('chat');
-            if (!chat) {
-                throw new Error('Missing #chat container');
-            }
-
-            context.chat.length = 0;
-            context.chat.push({ extra: { reasoning: '\n' }, name: 'Ilo', mes: 'Foo', gen_started: new Date().toISOString() });
-            chat.removeAttribute('data-show-hidden-reasoning');
-            chat.innerHTML = messageHtml;
-
-            const previousTrimSpaces = powerUserModule.power_user.trim_spaces;
-            try {
-                powerUserModule.power_user.trim_spaces = false;
-                reasoningModule.updateReasoningUI(chat.querySelector('.mes'));
-            } finally {
-                powerUserModule.power_user.trim_spaces = previousTrimSpaces;
-            }
-
-            const details = chat.querySelector('.mes_reasoning_details');
-            const beforeAddDisplay = details ? getComputedStyle(details).display : null;
-            const addReasoning = chat.querySelector('.mes_edit_add_reasoning');
-            addReasoning?.click();
-            for (let waited = 0; waited < 5000 && chat.querySelector('.reasoning_editor:not(:has(.cm-editor))'); waited += 50) {
-                await new Promise(resolve => setTimeout(resolve, 50));
-            }
-            await new Promise(resolve => setTimeout(resolve, 100));
-            const textarea = chat.querySelector('.reasoning_editor');
-            return {
-                beforeAddDisplay,
-                afterAddDisplay: details ? getComputedStyle(details).display : null,
-                detailsOpen: details?.open,
-                hasContent: details?.getAttribute('data-has-content'),
-                textareaCount: chat.querySelectorAll('.reasoning_editor').length,
-                textareaValue: textarea && (await import('/live-editor-lib.js')).view.EditorView.findFromDOM(textarea.querySelector('.cm-editor') ?? textarea)?.state.doc.toString(),
-            };
-        }, createEditableReasoningMessageHtml({ detailsAttributes: '' }));
-
-        expect(result.hasContent).toBeNull();
-        expect(result.beforeAddDisplay).not.toBe('none');
-        expect(result.afterAddDisplay).not.toBe('none');
-        expect(result.detailsOpen).toBe(true);
-        expect(result.textareaCount).toBe(1);
-        expect(result.textareaValue).toBe('\n');
-    });
-
     test('keeps reasoning expanded after changing whitespace-only reasoning to visible content', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
             const context = window.stTest.context();

@@ -3566,12 +3566,6 @@ export const SETTINGS = Object.freeze({
         file: 'always_force_name2',
         default: false,
     },
-    'context/single_line': {
-        page: ['power_user.single_line'],
-        sections: ['template.context'],
-        file: 'single_line',
-        default: false,
-    },
     'context/prompts': {
         page: ['power_user.context.prompts'],
         sections: ['template.context'],
@@ -3829,7 +3823,6 @@ export const SETTINGS = Object.freeze({
     charInfoFullscreen: { page: ['power_user.charInfoFullscreen'], default: false },
     charListGrid: { page: ['power_user.charListGrid'], default: false },
     chat_truncation: { page: ['power_user.chat_truncation'], default: 100 },
-    collapse_newlines: { page: ['power_user.collapse_newlines'], default: false },
     confirm_message_delete: { page: ['power_user.confirm_message_delete'], default: true },
     continue_on_send: { page: ['power_user.continue_on_send'], default: false },
     custom_stopping_strings: { page: ['power_user.custom_stopping_strings'], default: '' },
@@ -3871,7 +3864,6 @@ export const SETTINGS = Object.freeze({
     tag_sort_mode: { page: ['power_user.tag_sort_mode'], default: 'manual' },
     token_padding: { page: ['power_user.token_padding'], default: 64 },
     tokenizer: { page: ['power_user.tokenizer'], default: 99 },
-    trim_spaces: { page: ['power_user.trim_spaces'], default: true },
     user_prompt_bias: { page: ['power_user.user_prompt_bias'], default: '' },
     'world_info/books': { page: ['world_info_settings.world_info'], family: 'worldInfo' },
     'background/name': { page: ['background.name'], subject: 'background' },

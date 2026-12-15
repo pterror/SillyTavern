@@ -23,7 +23,7 @@ import { eventSource, event_types } from './events.js';
 import { generateGroupWrapper, is_group_generating, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
 import { user_avatar } from './personas.js';
-import { autoSwipes, playMessageSound, power_user } from './power-user.js';
+import { autoSwipes, playMessageSound } from './power-user.js';
 import { PromptReasoning } from './reasoning.js';
 import { saveLogprobsForActiveMessage } from './logprobs.js';
 import { reasoningOf } from './reasoning-block.js';
@@ -904,9 +904,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
         const messageChunk = getMessage;
 
-        if (power_user.trim_spaces) {
-            reasoning = reasoning.trim();
-        }
+        reasoning = reasoning.trim();
 
         const finishedInstead = finishedText !== null && (isImpersonate || (type === 'quiet' && removeReasoning));
         getMessage = continuedText + (finishedInstead ? finishedText : getMessage);

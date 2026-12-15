@@ -145,12 +145,12 @@ test('exports each kind as the range resolves it, keyed as upstream\'s file is a
     await openSettingsDocument(directories, handle);
     const user = { handle, directories };
     const document = settingsDocumentOf(directories);
-    await settingsStore.writeSettingsKeys(directories, { 'power_user.single_line': true, amount_gen: 222, max_context: 4444 });
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.always_force_name2': true, amount_gen: 222, max_context: 4444 });
     await presetPorts.importUpstream(user, 'reasoning', 'Reasons', { prefix: '<r>', suffix: '</r>', separator: '\n' });
     assert.equal(await presetPorts.applyPreset(tabScope(user), 'Reasons', true), null);
     const exported = await presetPorts.exportUpstream(tabScope(user), ['context', 'preset', 'reasoning']);
     assert.deepEqual([exported.reasoning?.name, exported.reasoning?.prefix], ['Reasons', '<r>']);
-    assert.equal(exported.context?.single_line, true, 'a context template holds the settings kept on power_user');
+    assert.equal(exported.context?.always_force_name2, true, 'a context template holds the settings kept on power_user');
     assert.ok(typeof exported.context?.name === 'string');
     const preset = /** @type {Record<string, unknown>} */ (exported.preset);
     assert.ok(preset.temp !== undefined);
@@ -351,10 +351,10 @@ test('a save from the page keeps the user’s other statements where they are; a
     await document.statePlace({ level: 'user' }, { put: [swipes, order] }, { actor: null });
     const before = document.model().user.statements;
     const next = structuredClone(document.settings);
-    next.power_user.collapse_newlines = !next.power_user.collapse_newlines;
+    next.power_user.auto_save_msg_edits = !next.power_user.auto_save_msg_edits;
     await document.replace(next);
     const after = document.model().user.statements;
-    const changedAt = after.findIndex(statement => JSON.stringify(statement) === JSON.stringify(singles({ 'collapse_newlines': next.power_user.collapse_newlines })[0]));
+    const changedAt = after.findIndex(statement => JSON.stringify(statement) === JSON.stringify(singles({ 'auto_save_msg_edits': next.power_user.auto_save_msg_edits })[0]));
     assert.ok(changedAt !== -1 && changedAt < after.indexOf(after.find(statement => statement.aspect === 'order')), 'the value changed goes first');
     const others = (/** @type {any[]} */ list) => list.filter(statement => singleOf(statement) === undefined);
     assert.deepEqual(others(after), others(before), 'the statements of several settings and of other aspects, as they were');

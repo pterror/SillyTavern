@@ -11,7 +11,7 @@ import { getCurrentCharacter, processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characters, charactersStore } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
-import { collapseNewlines, power_user } from './power-user.js';
+import { collapseNewlines } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getTagsList } from './tags.js';
 import { groupsStore, selected_group } from './group-chats.js';
@@ -324,16 +324,16 @@ export async function resetScrollHeight(element) {
 }
 
 /**
- * Trims leading and trailing whitespace from the input string based on a configuration setting.
+ * Trims leading and trailing whitespace from the input string.
  * @param {string} input - The string to be trimmed
- * @returns {string} The trimmed string if trimming is enabled; otherwise, returns the original string
+ * @returns {string} The trimmed string
  */
 
 export function trimSpaces(input) {
     if (!input || typeof input !== 'string') {
         return input;
     }
-    return power_user.trim_spaces ? input.trim() : input;
+    return input.trim();
 }
 
 /**

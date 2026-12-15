@@ -18,7 +18,7 @@ test.describe('the Formatting drawer under Chat Completion', () => {
             await expect(drawer.locator(used).locator('xpath=..')).toBeVisible();
             expect(await grayed(used), used).toBe(false);
         }
-        for (const ignored of ['#context_story_string_position', '#instruct_input_sequence', '#reasoning_add_to_prompts', '#collapse-newlines-checkbox']) {
+        for (const ignored of ['#context_story_string_position', '#instruct_input_sequence', '#reasoning_add_to_prompts', '#always-force-name2-checkbox']) {
             expect(await grayed(ignored), ignored).toBe(true);
         }
     });

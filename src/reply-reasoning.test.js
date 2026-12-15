@@ -60,7 +60,7 @@ describe('splitReasoningBlock', () => {
         assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom, { streamed: true }), { reasoning: 'weighing it', content: 'Answer.' });
     });
 
-    test('keeps spaces with trim_spaces off', () => {
+    test('keeps spaces when not trimming', () => {
         assert.deepEqual(splitReasoningBlock('<think> a </think> b ', { ...s, trimSpaces: false }), { reasoning: ' a ', content: ' b ' });
     });
 });

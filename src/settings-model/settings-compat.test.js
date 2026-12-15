@@ -316,7 +316,7 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'instruct/enabled', path: 'power_user.instruct.enabled' });
-    assert.deepEqual(unitOfPath(['power_user', 'single_line']), { kind: 'field', field: 'context/single_line', path: 'power_user.single_line' });
+    assert.deepEqual(unitOfPath(['power_user', 'always_force_name2']), { kind: 'field', field: 'context/always_force_name2', path: 'power_user.always_force_name2' });
     assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'ignored', path: 'power_user.trim_sentences' }, 'a setting no code read');
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
     assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });
@@ -465,4 +465,15 @@ test('reads upstream\'s older names of the tag and CFG settings as the settings 
     assert.equal(user.context_size_derived, true, 'kept, as a setting');
     assert.deepEqual([back.extension_settings.cfg?.global?.guidance_scale, back.extension_settings.cfg?.global?.negative_prompt], [1.5, 'blurry']);
     assert.equal(back.power_user.auto_sort_tags, undefined);
+});
+
+test('reads upstream\'s one-line generation as a newline among the stop strings', () => {
+    const on = structuredClone(SHIPPED);
+    Object.assign(on.power_user, { single_line: true, custom_stopping_strings: '["END"]', trim_spaces: false, collapse_newlines: true });
+    const { model, back } = roundTrip(on);
+    assert.equal(singlesOf(model.user).custom_stopping_strings, '["\\n","END"]');
+    assert.deepEqual([back.power_user.single_line, back.power_user.trim_spaces, back.power_user.collapse_newlines], [undefined, undefined, undefined]);
+    const off = structuredClone(SHIPPED);
+    Object.assign(off.power_user, { single_line: false, custom_stopping_strings: '["END"]' });
+    assert.equal(singlesOf(roundTrip(off).model.user).custom_stopping_strings, '["END"]');
 });

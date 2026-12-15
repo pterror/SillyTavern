@@ -115,9 +115,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} mainApi
  * @property {string} [naiPreamble]
  * @property {string} [chatStart]
- * @property {boolean} [collapseNewlines]
  * @property {boolean} [namesAsStopStrings]
- * @property {boolean} [singleLine]
  * @property {string} [customStoppingStringsRaw]
  * @property {boolean} [customStoppingStringsMacro]
  * @property {string[]} [ephemeralStoppingStrings]
@@ -229,8 +227,8 @@ export async function buildTextCompletionPrompt(input) {
         isInstruct = false, instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
         instructWrap = false, pinExamples = false,
         sysPromptPostHistory = '',
-        mainApi, naiPreamble = '', chatStart = '', collapseNewlines = false,
-        namesAsStopStrings = false, singleLine = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
+        mainApi, naiPreamble = '', chatStart = '',
+        namesAsStopStrings = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
         ephemeralStoppingStrings = [], groupMemberNames = [],
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
         settings = {}, presetNames = null, model,
@@ -474,10 +472,7 @@ export async function buildTextCompletionPrompt(input) {
         const force = !isInstruct ? false : variant.lastUser ? force_output_sequence.LAST : variant.first ? force_output_sequence.FIRST : false;
         return formatMessageHistoryItem(item, isInstruct, force, formatContext);
     };
-    const finish = (/** @type {string} */ text) => {
-        const plain = stripCarriageReturns(text);
-        return collapseNewlines ? plain.replaceAll(/\n+/g, '\n') : plain;
-    };
+    const finish = stripCarriageReturns;
 
     const { rendered, excluded } = await fitBudget(root, {
         budget: thisMaxContext - tokenPadding,
@@ -510,7 +505,7 @@ export async function buildTextCompletionPrompt(input) {
     const { generate_data, droppedEntries, stoppingStrings, bannedTokens, bannedStrings, logitBias } = await createTextCompletionParameters({
         mainApi, settings, model, amountGen, maxContext: input.maxContext ?? input.thisMaxContext, thisMaxContext: input.thisMaxContext,
         requestTokenProbabilities, apiServer, isInstruct, instructPreset, contextSettings,
-        namesAsStopStrings, singleLine, customStoppingStringsRaw, customStoppingStringsMacro,
+        namesAsStopStrings, customStoppingStringsRaw, customStoppingStringsMacro,
         bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries,
     }, {
         prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, isGroup, groupMemberNames, ephemeralStoppingStrings,

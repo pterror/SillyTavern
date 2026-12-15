@@ -378,7 +378,7 @@ function reasoningFormatOf(powerUser) {
         autoParse: Boolean(reasoning.auto_parse),
         prefix: typeof reasoning.prefix === 'string' ? reasoning.prefix : '<think>',
         suffix: typeof reasoning.suffix === 'string' ? reasoning.suffix : '</think>',
-        trimSpaces: powerUser.trim_spaces !== false,
+        trimSpaces: true,
     };
 }
 

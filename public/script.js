@@ -64,7 +64,6 @@ import {
 } from './scripts/group-chats.js';
 
 import {
-    collapseNewlines,
     loadPowerUserSettings,
     playMessageSound,
     power_user,
@@ -3178,10 +3177,6 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
 export function baseChatReplace(value, name1Override = null, name2Override = null) {
     if (typeof value === 'string' && value.length > 0) {
         value = substituteNames(value, { name1Override, name2Override });
-
-        if (power_user.collapse_newlines) {
-            value = collapseNewlines(value);
-        }
 
         value = value.replace(/\r/g, '');
     }
@@ -9810,9 +9805,7 @@ jQuery(async function () {
         const this_edit_mes_element = $(this).closest('.mes');
         clone.mes = editedMessageText() ?? String(clone.mes ?? '');
 
-        if (power_user.trim_spaces) {
-            clone.mes = clone.mes.trim();
-        }
+        clone.mes = clone.mes.trim();
 
         const targetId = Number(this_edit_mes_id) + 1;
         chat.splice(targetId, 0, clone);

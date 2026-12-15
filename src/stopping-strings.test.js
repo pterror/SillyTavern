@@ -94,7 +94,6 @@ assert.deepEqual(
         name2: 'Char',
         isGroup: true,
         groupMemberNames: [{ name: 'Other' }],
-        singleLine: true,
         instructPreset: { ...disabledInstructPreset, enabled: true, stop_sequence: 'STOP' },
         customStoppingStringsRaw: JSON.stringify(['custom1']),
     });
@@ -208,17 +207,6 @@ assert.deepEqual(
         instructPreset: disabledInstructPreset,
     });
     assert.deepEqual(result, ['\nUser:'], 'group members skipped entirely when name2 falsy and not impersonating');
-}
-
-{
-    const result = getStoppingStrings({
-        api: 'textgenerationwebui',
-        namesAsStopStrings: false,
-        singleLine: true,
-        instructPreset: disabledInstructPreset,
-        customStoppingStringsRaw: JSON.stringify(['custom1']),
-    });
-    assert.deepEqual(result, ['\n', 'custom1'], 'single_line prepends newline before everything else');
 }
 
 {
