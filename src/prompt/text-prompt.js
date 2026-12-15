@@ -115,6 +115,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [naiPreamble]
  * @property {string} [chatStart]
  * @property {boolean} [namesAsStopStrings]
+ * @property {boolean} [singleLine]
  * @property {string} [customStoppingStringsRaw]
  * @property {boolean} [customStoppingStringsMacro]
  * @property {string[]} [ephemeralStoppingStrings]
@@ -225,7 +226,7 @@ export async function buildTextCompletionPrompt(input) {
         instructWrap = false, pinExamples = false,
         sysPromptPostHistory = '',
         mainApi, naiPreamble = '', chatStart = '',
-        namesAsStopStrings = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
+        namesAsStopStrings = false, singleLine = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
         ephemeralStoppingStrings = [], groupMemberNames = [],
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
         settings = {}, presetNames = null, model,
@@ -498,7 +499,7 @@ export async function buildTextCompletionPrompt(input) {
     const { generate_data, droppedEntries, stoppingStrings, bannedTokens, bannedStrings, logitBias } = await createTextCompletionParameters({
         mainApi, settings, model, amountGen, maxContext: input.maxContext ?? input.thisMaxContext, thisMaxContext: input.thisMaxContext,
         requestTokenProbabilities, apiServer, instructPreset, contextSettings,
-        namesAsStopStrings, customStoppingStringsRaw, customStoppingStringsMacro,
+        namesAsStopStrings, singleLine, customStoppingStringsRaw, customStoppingStringsMacro,
         bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries,
     }, {
         prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, isGroup, groupMemberNames, ephemeralStoppingStrings,

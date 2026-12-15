@@ -106,7 +106,7 @@ export function instructFile(file) {
 }
 
 /** Keys of upstream's files whose settings were removed, as no code read them: left out without a word. */
-const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences', 'single_line']);
+const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences']);
 
 /**
  * A section's file as the settings it states; its name is the preset's. A key naming no setting (none the schema

@@ -74,8 +74,8 @@ and written in that form.
 
 Each idea is one setting, read by both completion modes, each formatting it its own way: the system prompt (chat
 completion's main and post-history prompts are its content and post-history instructions, and its quick edits views
-of them), chat start, the example separator, Start Reply With, and one stop-string list (one-line generation is a
-newline in it). Text completion always writes the chat through an instruct template: there is no instruct mode, and
+of them), chat start, the example separator, Start Reply With, and one stop-string list (a one-line context
+template adds a newline to text completion's stop strings while it is in effect). Text completion always writes the chat through an instruct template: there is no instruct mode, and
 the shipped Plain template writes what upstream wrote with instruct mode off.
 
 ### Presets

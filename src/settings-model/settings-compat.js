@@ -92,7 +92,7 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.reasoning.extensions', 'oai_settings.extensions', 'textgenerationwebui_settings.extensions',
     'kai_settings.extensions', 'nai_settings.extensions', 'oai_settings.api_url_scale', 'currentVersion',
     'background.animated', 'background.color', 'background.file', 'background.folders', 'background.thumbnail',
-    'background.title', 'power_user.single_line', 'power_user.collapse_newlines', 'power_user.trim_spaces',
+    'background.title', 'power_user.collapse_newlines', 'power_user.trim_spaces',
     ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 
@@ -468,8 +468,11 @@ export function importUpstream(upstream, { presets, newKey, newSecret }) {
             const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};
             global[key] = powerUser[key];
         }
-        // Generating one line is a newline among the stop strings.
-        if (powerUser.single_line === true) powerUser.custom_stopping_strings = JSON.stringify(['\n', ...stopStringsOf(powerUser.custom_stopping_strings)]);
+        // Upstream kept the context template's one-line generation beside the template's other settings.
+        if (powerUser.single_line !== undefined) {
+            if (powerUser.context && typeof powerUser.context === 'object') powerUser.context.single_line = powerUser.single_line === true;
+            delete powerUser.single_line;
+        }
     }
 
     warnings.push(...foldUpstreamPrompts(settings));

@@ -495,13 +495,14 @@ test('reads upstream\'s older names of the tag and CFG settings as the settings 
     assert.equal(back.power_user.auto_sort_tags, undefined);
 });
 
-test('reads upstream\'s one-line generation as a newline among the stop strings', () => {
+test('reads upstream\'s one-line generation as the context template\'s, not a stop string', () => {
     const on = structuredClone(SHIPPED);
     Object.assign(on.power_user, { single_line: true, custom_stopping_strings: '["END"]', trim_spaces: false, collapse_newlines: true });
     const { model, back } = roundTrip(on);
-    assert.equal(singlesOf(model.user).custom_stopping_strings, '["\\n","END"]');
-    assert.deepEqual([back.power_user.single_line, back.power_user.trim_spaces, back.power_user.collapse_newlines], [undefined, undefined, undefined]);
+    assert.equal(singlesOf(model.user)['context/single_line'], true);
+    assert.equal(singlesOf(model.user).custom_stopping_strings, '["END"]');
+    assert.deepEqual([back.power_user.context.single_line, back.power_user.single_line, back.power_user.trim_spaces, back.power_user.collapse_newlines], [true, undefined, undefined, undefined]);
     const off = structuredClone(SHIPPED);
-    Object.assign(off.power_user, { single_line: false, custom_stopping_strings: '["END"]' });
-    assert.equal(singlesOf(roundTrip(off).model.user).custom_stopping_strings, '["END"]');
+    Object.assign(off.power_user, { single_line: false });
+    assert.notEqual(singlesOf(roundTrip(off).model.user)['context/single_line'], true);
 });

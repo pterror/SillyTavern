@@ -3442,6 +3442,13 @@ export const SETTINGS = Object.freeze({
         file: 'names_as_stop_strings',
         default: true,
     },
+    // A one-line template stops the reply at its first newline: text completion sends a newline stop string.
+    'context/single_line': {
+        page: ['power_user.context.single_line'],
+        sections: ['template.context'],
+        file: 'single_line',
+        default: false,
+    },
     'context/story_string_position': {
         page: ['power_user.context.story_string_position'],
         sections: ['template.context'],

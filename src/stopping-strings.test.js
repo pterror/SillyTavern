@@ -243,4 +243,15 @@ assert.deepEqual(
     assert.deepEqual(result, ['kept'], 'empty-string entries filtered from final result');
 }
 
+{
+    const result = getStoppingStrings({
+        api: 'textgenerationwebui',
+        namesAsStopStrings: false,
+        singleLine: true,
+        instructPreset: noSequences,
+        customStoppingStringsRaw: JSON.stringify(['custom1']),
+    });
+    assert.deepEqual(result, ['\n', 'custom1'], 'a one-line template puts a newline before everything else');
+}
+
 console.log('stopping-strings.test.js: all assertions passed');

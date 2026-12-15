@@ -69,6 +69,7 @@ export function getCustomStoppingStrings({
  * @property {{is_user?: boolean}[]} [chat]
  * @property {boolean} [isGroup]
  * @property {{name?: string}[]} [groupMemberNames]
+ * @property {boolean} [singleLine] the context template is one-line: a newline stops the reply, before anything else
  * @property {import('./instruct-template-format.js').InstructSettings} [instructPreset]
  * @property {{use_stop_strings?: boolean, chat_start?: string, example_separator?: string}} [contextSettings]
  * @property {string} [customStoppingStringsRaw]
@@ -91,6 +92,7 @@ export function getStoppingStrings({
     chat = [],
     isGroup = false,
     groupMemberNames = [],
+    singleLine = false,
     instructPreset,
     contextSettings,
     customStoppingStringsRaw,
@@ -128,6 +130,10 @@ export function getStoppingStrings({
 
     result.push(...getInstructStoppingSequences(instructPreset, contextSettings, { name1, name2, macroContext }));
     result.push(...getCustomStoppingStrings(customStoppingStringsParams));
+
+    if (singleLine) {
+        result.unshift('\n');
+    }
 
     return result.filter(x => x).filter(onlyUnique);
 }

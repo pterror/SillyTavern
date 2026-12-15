@@ -161,6 +161,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         instructPreset: instruct,
         contextSettings: context,
         namesAsStopStrings: Boolean(context.names_as_stop_strings),
+        singleLine: context.single_line === true,
         customStoppingStringsRaw: powerUser.custom_stopping_strings,
         customStoppingStringsMacro: Boolean(powerUser.custom_stopping_strings_macro),
         bannedTokensRaw: textgenSettings.banned_tokens,
