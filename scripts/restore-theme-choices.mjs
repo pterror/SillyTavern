@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// For a store convert-settings-statements.mjs converted before 36220d44f: switches on again the theme each level chose
-// before presets (54a149325), and takes back the theme colors the page stated since at the user's level only because
-// it showed the default theme. Run it with the server stopped; --dry-run prints what it would change.
+// For a store convert-settings-statements.mjs converted before 26b859b34: switches on again the theme, presets and
+// templates each level chose before presets (54a149325), and takes back the theme colors the page stated since the
+// conversion only because its color pickers showed the defaults (fixed in 069468333). Run it with the server stopped;
+// --dry-run prints what it would change.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -9,10 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = `Usage: bun scripts/restore-theme-choices.mjs --data-root <data folder> [--user <handle>] [--dry-run]
-For each user folder holding a store/ (or only --user's) that the settings converter converted: the theme a level chose
-before presets is switched on again at it, unless it switches a theme on already (a theme kept only as the entity of
-that time becomes a preset), and the user's level no longer states the default color of a theme color that the page
-stated since the conversion. Running it again changes nothing. Stop the server first.`;
+For each user folder holding a store/ (or only --user's) that the settings converter converted: each level (the user, a
+tab, device, world, character, group, bookmark or chat) that chose a theme, sampler preset or template before presets
+switches it on again, unless it switches one of that kind on already; one kept only as the record of that time becomes
+a preset. A chat's former choices are taken back. A level no longer states a theme color at its default that the page
+stated there since the conversion. Running it again changes nothing. Stop the server first.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
 if (args.help || !args['data-root']) {
@@ -28,31 +30,30 @@ const { setConfigFilePath } = await import('../src/util.js');
 setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
-const { TYPE } = await import('../src/library-codes.js');
+const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
-const { singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { SECTION_LABELS, holdsSection, presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
+const { singleOf, singlesOf } = await import('../src/settings-cascade.js');
+const { holdsSection, switchStatement } = await import('../src/settings-model/presets.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
+const { CHAT_CHOICE, CHOICE, formerRecords, presetOfRecord } = await import('./former-choices.mjs');
 setStoreEngine(() => loadEngine().binding);
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
 const PAGE = 500;
-const SECTION = 'theme';
-const CHOICE = `b:${SECTION}`;
 const LIST = 'stmt:settings';
 const BOOKMARK_LIST = 'stmt:settings:';
 const SWITCH = 'on:preset:';
 /** The converter's session: this script writes as it, so the converter takes what it changes as converted. */
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
+const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
 /** The theme's colors, which the page's color pickers state when they show one (their CSS variable's settings). */
-const COLORS = settingNames().filter(name => name.startsWith(`${SECTION}/`) && /** @type {any} */ (schemaOf(name))?.css !== undefined);
+const COLORS = settingNames().filter(name => name.startsWith('theme/') && /** @type {any} */ (schemaOf(name))?.css !== undefined);
 
 /** @param {any} v a stored value */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(v.json));
@@ -121,23 +122,20 @@ async function valueAfter(lib, entity, field, id) {
 }
 
 /**
- * The theme a place's map chose before presets, in the newest map its field held before the converter wrote it.
+ * A field's history around the conversion: the list the converter wrote (null where it wrote none), and the newest
+ * value before it.
  * @param {any} lib
- * @param {any} entity
+ * @param {bigint} entity
  * @param {string} field
  * @param {bigint} session the converter's
- * @returns {Promise<unknown>} the chosen entity's id
  */
-async function placeChoice(lib, entity, field, session) {
-    const changes = await changesOf(lib, entity.id, field);
+async function aroundConversion(lib, entity, field, session) {
+    const changes = await changesOf(lib, entity, field);
     const converted = changes.findIndex(change => change.session === session);
-    if (converted === -1) return undefined;
-    for (const change of changes.slice(converted + 1)) {
-        if (change.kind === 'delete') continue;
-        const value = await valueAfter(lib, entity.id, field, change.id);
-        if (isMap(value)) return isMap(value.bundles) ? value.bundles[SECTION] : undefined;
-    }
-    return undefined;
+    if (converted === -1) return { written: null, before: undefined };
+    const written = changes[converted].kind === 'delete' ? [] : await valueAfter(lib, entity, field, changes[converted].id);
+    const earlier = changes.slice(converted + 1).find(change => change.kind !== 'delete');
+    return { written: Array.isArray(written) ? written : [], before: earlier ? await valueAfter(lib, entity, field, earlier.id) : undefined };
 }
 
 /**
@@ -145,7 +143,7 @@ async function placeChoice(lib, entity, field, session) {
  * @param {string} handle
  */
 async function restore(store, handle) {
-    const { lib } = store;
+    const { lib, chats } = store;
     const [session] = await lib.store.chatQuery('ids', { space: SPACE.session, keys: [CONVERTER_SESSION] });
     if (session === null || session === undefined) {
         console.log('  not converted: the converter reads its choices (convert-settings-statements.mjs)');
@@ -153,51 +151,63 @@ async function restore(store, handle) {
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
 
-    /** @type {Map<string, Statement[]>} each preset's list, by key */
+    /** @type {Map<string, Statement[]>} */
     const presets = new Map();
-    /** @type {Map<string, string>} each preset's key, by name */
+    /** @type {Map<string, string>} */
     const names = new Map();
     for await (const preset of entitiesOf(lib, TYPE.preset)) {
         presets.set(preset.key, valueAt(preset, 'statements') ?? []);
         names.set(String(valueAt(preset, 'name') ?? preset.key), preset.key);
     }
-    /** @type {Map<string, any>} the themes stored before presets, by id */
-    const themes = new Map();
-    for await (const theme of entitiesOf(lib, TYPE.theme)) themes.set(String(theme.id), theme);
+    const into = { names, presets, taken: new Set(names.keys()), newKey: (/** @type {string} */ hint) => keyOf(handle, hint) };
+    const former = await formerRecords(lib, entitiesOf);
     /** @type {any[]} */
     const drafts = [];
-    const holdsTheme = (/** @type {string} */ key) => holdsSection(SECTION, singlesOf({ statements: presets.get(key) ?? [] }));
 
-    /** The theme preset of a theme entity's id: the theme preset of its name, else one made from it. */
-    const presetOf = (/** @type {unknown} */ id) => {
-        const theme = themes.get(String(id));
-        if (!theme) {
-            console.log('  a theme chosen before presets is no theme entity there: left out');
-            return undefined;
+    /**
+     * A list switching on, at its end, each preset its level chose before presets, unless it switches one of that
+     * section on already.
+     * @param {Statement[]} list
+     * @param {Record<string, unknown>} choices each section's choice
+     * @param {string} label
+     */
+    const choosing = (list, choices, label) => {
+        let out = list;
+        for (const [section, ref] of Object.entries(choices)) {
+            if (typeof ref !== 'string' || ref === '') continue;
+            if (out.some(statement => statement.value === true && statement.aspect.startsWith(SWITCH) && holdsSection(section, singlesOf({ statements: presets.get(statement.aspect.slice(SWITCH.length)) ?? [] })))) continue;
+            const record = former.chosen(section, ref);
+            if (!record) {
+                console.log(`  ${label}: a choice of ${section} made before presets names nothing there: left out`);
+                continue;
+            }
+            const found = presetOfRecord(record, into);
+            for (const warning of found.warnings) console.log(`  ${warning}`);
+            if (found.draft) {
+                drafts.push(found.draft);
+                console.log(`  preset ${found.key}: "${found.name}", the ${section} chosen before presets`);
+            }
+            out = [...out, switchStatement(found.key)];
         }
-        for (const name of [theme.key, `${theme.key} (${SECTION_LABELS.theme})`]) {
-            const key = names.get(name);
-            if (key !== undefined && holdsTheme(key)) return key;
-        }
-        const values = Object.fromEntries(theme.values
-            .filter((/** @type {any} */ v) => typeof v.field === 'string' && THEME_FIELDS.includes(v.field))
-            .map((/** @type {any} */ v) => [`${SECTION}/${v.field}`, valueOf(v)]));
-        let unique = theme.key;
-        for (let n = 2; names.has(unique); n++) unique = `${theme.key} ${n}`;
-        const key = keyOf(handle, `preset:theme:${theme.key}`);
-        const statements = singles(values);
-        drafts.push(presetDraft(key, unique, statements));
-        presets.set(key, statements);
-        names.set(unique, key);
-        console.log(`  preset ${key}: "${unique}", made of the theme chosen before presets`);
-        return key;
+        return out;
     };
 
-    /** A list switching the chosen theme on at its end, unless it switches a theme on already. */
-    const choosing = (/** @type {Statement[]} */ list, /** @type {unknown} */ id) => {
-        if (id === undefined || list.some(statement => statement.value === true && statement.aspect.startsWith(SWITCH) && holdsTheme(statement.aspect.slice(SWITCH.length)))) return list;
-        const key = presetOf(id);
-        return key === undefined ? list : [...list, switchStatement(key)];
+    /**
+     * A list without the theme colors at their defaults that it gained since the converter wrote `written` (every one,
+     * where the converter wrote none).
+     * @param {Statement[]} list
+     * @param {Statement[] | null} written
+     * @param {string} label
+     */
+    const unpinned = (list, written, label) => {
+        const had = new Set((written ?? []).map(singleOf).filter(name => name !== undefined));
+        const taken = list.filter(statement => {
+            const name = singleOf(statement);
+            return name !== undefined && COLORS.includes(name) && !had.has(name) && channels(statement.value) !== undefined
+                && channels(statement.value) === channels(/** @type {any} */ (schemaOf(name))?.default);
+        });
+        if (taken.length) console.log(`  ${label}: the default theme colors the page stated since the conversion taken back: ${taken.map(singleOf).join(', ')}`);
+        return taken.length ? list.filter(statement => !taken.includes(statement)) : list;
     };
 
     /** @type {[any, [string, unknown][], string][]} each entity's changes */
@@ -206,35 +216,25 @@ async function restore(store, handle) {
     const user = await lib.entity(TYPE.user, handle);
     if (user) {
         const now = /** @type {Statement[]} */ (valueAt(user, LIST) ?? []);
-        let list = now;
         /** @type {[string, unknown][]} */
         const changes = [];
-        // The choice: as it is, or its newest value in history where a save before the converter deleted it.
-        let choice = valueAt(user, CHOICE);
-        if (choice === undefined) {
-            const changesOfChoice = await changesOf(lib, user.id, CHOICE);
-            if (!changesOfChoice.some(change => change.session === session)) {
-                const last = changesOfChoice.find(change => change.kind !== 'delete');
-                if (last) choice = await valueAfter(lib, user.id, CHOICE, last.id);
+        /** @type {Record<string, unknown>} */
+        const choices = {};
+        for (const field of await fieldsOf(lib, user.id)) {
+            if (typeof field !== 'string' || !field.startsWith(CHOICE)) continue;
+            const present = valueAt(user, field);
+            if (present !== undefined) {
+                choices[field.slice(CHOICE.length)] = present;
+                changes.push([field, undefined]);
+                continue;
             }
-        } else changes.push([CHOICE, undefined]);
-        list = choosing(list, choice);
-        // The colors the page stated at the default since the converter wrote the list.
-        const versions = await changesOf(lib, user.id, LIST);
-        const converted = versions.find(change => change.session === session && change.kind !== 'delete');
-        const had = converted ? /** @type {Statement[]} */ (await valueAfter(lib, user.id, LIST, converted.id) ?? []) : null;
-        if (had) {
-            const stated = new Set(had.map(singleOf).filter(name => name !== undefined));
-            const taken = list.filter(statement => {
-                const name = singleOf(statement);
-                return name !== undefined && COLORS.includes(name) && !stated.has(name) && channels(statement.value) !== undefined
-                    && channels(statement.value) === channels(/** @type {any} */ (schemaOf(name))?.default);
-            });
-            if (taken.length) {
-                console.log(`  user: the default color the page stated since the conversion taken back: ${taken.map(singleOf).join(', ')}`);
-                list = list.filter(statement => !taken.includes(statement));
-            }
+            // Deleted since: its newest value. A level switching one of the section on already keeps its switch.
+            const history = await changesOf(lib, user.id, field);
+            const last = history.find(change => change.kind !== 'delete');
+            if (last) choices[field.slice(CHOICE.length)] = await valueAfter(lib, user.id, field, last.id);
         }
+        const { written } = await aroundConversion(lib, user.id, LIST, session);
+        const list = unpinned(choosing(now, choices, 'user'), written, 'user');
         if (list !== now) changes.push([LIST, list]);
         writes.push([user, changes, 'user']);
     }
@@ -243,8 +243,11 @@ async function restore(store, handle) {
         for await (const entity of entitiesOf(lib, type)) {
             const list = valueAt(entity, LIST);
             if (!Array.isArray(list)) continue;
-            const next = choosing(list, await placeChoice(lib, entity, LIST, session));
-            if (next !== list) writes.push([entity, [[LIST, next]], `${Object.entries(TYPE).find(([, code]) => code === type)?.[0]} ${entity.key}`]);
+            const label = `${TYPE_NAMES.get(type)} ${entity.key}`;
+            const { written, before } = await aroundConversion(lib, entity.id, LIST, session);
+            const choices = isMap(before) && isMap(before.bundles) ? before.bundles : {};
+            const next = unpinned(choosing(list, choices, label), written, label);
+            if (next !== list) writes.push([entity, [[LIST, next]], label]);
         }
     }
     for await (const marks of entitiesOf(lib, TYPE.bookmarkSettings)) {
@@ -254,10 +257,46 @@ async function restore(store, handle) {
             if (typeof field !== 'string' || !field.startsWith(BOOKMARK_LIST)) continue;
             const list = valueAt(marks, field);
             if (!Array.isArray(list)) continue;
-            const next = choosing(list, await placeChoice(lib, marks, field, session));
+            const { before } = await aroundConversion(lib, marks.id, field, session);
+            const next = choosing(list, isMap(before) && isMap(before.bundles) ? before.bundles : {}, `bookmark ${field}`);
             if (next !== list) changes.push([field, next]);
         }
         writes.push([marks, changes, `bookmarks of tree ${marks.key}`]);
+    }
+
+    // The chats' former choices: their keys at the root and at the messages that made them, each taken back.
+    /** @type {{ tree: bigint, at: bigint | null, key: string | null, field: string, list: Statement[], taken: string[], label: string }[]} */
+    const chatWrites = [];
+    const choicesIn = (/** @type {{ field: string, json: string }[]} */ state) => state.filter(e => e.field.startsWith(CHAT_CHOICE));
+    for (const type of [TYPE.character, TYPE.group]) {
+        for await (const owner of entitiesOf(lib, type)) {
+            const tree = owner.id;
+            const label = `chat of ${owner.key}`;
+            const rootState = await lib.store.chatQuery('state', { tree });
+            const rootChoices = choicesIn(rootState);
+            if (rootChoices.length) {
+                const list = JSON.parse(rootState.find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? '[]');
+                const choices = Object.fromEntries(rootChoices.map(e => [e.field.slice(CHAT_CHOICE.length), JSON.parse(e.json)]));
+                chatWrites.push({ tree, at: null, key: null, field: CHAT_STATEMENTS, list: choosing(list, choices, label), taken: rootChoices.map(e => e.field), label: `${label}, at its root` });
+            }
+            /** @type {(bigint | null)[]} */
+            const queue = [null];
+            while (queue.length) {
+                const parent = /** @type {bigint | null} */ (queue.shift());
+                for (const message of await chats.children(tree, parent)) {
+                    queue.push(message);
+                    const keys = (await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key)
+                        .filter((/** @type {unknown} */ key) => typeof key === 'string' && key.startsWith(CHAT_CHOICE));
+                    if (!keys.length) continue;
+                    const here = await lib.store.chatQuery('state', { tree, at: message });
+                    const field = chatStatementsAt(message);
+                    const list = JSON.parse(here.find((/** @type {any} */ e) => e.field === field)?.json ?? '[]');
+                    const choices = Object.fromEntries(here.filter((/** @type {any} */ e) => keys.includes(e.field)).map((/** @type {any} */ e) => [e.field.slice(CHAT_CHOICE.length), JSON.parse(e.json)]));
+                    const key = chats.externalId((await chats.stored([message])).get(message));
+                    chatWrites.push({ tree, at: message, key, field, list: choosing(list, choices, label), taken: keys, label: `${label}, at message ${key}` });
+                }
+            }
+        }
     }
 
     if (!dry && drafts.length) await writeDrafts(lib, drafts, { actor });
@@ -275,6 +314,17 @@ async function restore(store, handle) {
             else records.push(...basedOn(entity, stamped.json(entity.id, field, JSON.stringify(value), was?.json)));
         }
         await lib.store.commit(records);
+    }
+    for (const { tree, at, key, field, list, taken, label } of chatWrites) {
+        console.log(`  ${label}: ${list.length} statements at ${field}, taking back ${taken.join(', ')}`);
+        if (dry) continue;
+        const by = { user: handle, session: null };
+        const done = await chats.mergeMetadata({ tree, at: key, set: list.length ? { [field]: list } : {}, unset: at === null ? taken : [], actor: by });
+        if (!done.ok) throw new Error(`the ${label} wasn't restored: ${done.reason}`);
+        if (key !== null) {
+            const reverted = await chats.revertStatements({ tree, at: key, keys: taken, actor: by });
+            if (!reverted.ok) throw new Error(`the ${label} wasn't restored: ${reverted.reason}`);
+        }
     }
 }
 
