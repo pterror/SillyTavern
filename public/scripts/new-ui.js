@@ -119,6 +119,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
             tabStrip: element('tab_strip'),
             home: element('home_tab'),
             pageTabs: element('page_tabs'),
+            chat: element('chat_tab'),
         },
     });
     oldSession = sessionHeaderValue();

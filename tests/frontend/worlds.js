@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
  * @param {import('@playwright/test').Page} page
  */
 export function worldsPane(page) {
-    return page.locator('#page_tabs > .page-tab[data-page="worldbuilding"]:not([hidden])');
+    return page.locator('.page-tab[data-page="worldbuilding"]:not([hidden])');
 }
 
 /**

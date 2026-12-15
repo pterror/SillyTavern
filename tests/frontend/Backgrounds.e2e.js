@@ -5,7 +5,7 @@ import { testSetup } from './frontent-test-utils.js';
 const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page');
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip [role=tab]');
+const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
 
 /**
  * Adds an empty tab and shows it, whose background is the window's own.

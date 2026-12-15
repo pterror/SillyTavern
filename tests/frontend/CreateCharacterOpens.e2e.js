@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
-const chatTab = page => page.locator('#tab_strip [role=tab]').first();
+const chatTab = page => page.locator('#tab_strip .tab-strip > [role=tab]').first();
 
 test('opens a created character without searching the list', async ({ page }) => {
     await testSetup.awaitST({ page });

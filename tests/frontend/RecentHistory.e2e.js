@@ -35,7 +35,7 @@ async function chatWithALineLeft(page) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip [role=tab]');
+const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
 /** @param {import('@playwright/test').Page} page */
 const historyTabs = page => tabs(page).filter({ hasText: 'Recent history' });
 /** @param {import('@playwright/test').Page} page */

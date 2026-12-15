@@ -67,7 +67,8 @@ export type Avatar = { images: Thumbnail[]; collage: boolean };
 
 // A surface an area shows in a tab of its own (docs/design/tabs.md). `actsOnChat`: its views read the chat of the tab
 // they act for: the chat tab the user was in last, or the one the page targets.
-export type PageSpec = { id: string; actsOnChat: boolean };
+// `area`: where a tab of the page opens unless the user put one elsewhere before: main by default.
+export type PageSpec = { id: string; actsOnChat: boolean; area?: 'main' | 'left' | 'right' | 'bottom' };
 
 export const viewActions = {
     'view.open': v.object({ key: v.string() }),

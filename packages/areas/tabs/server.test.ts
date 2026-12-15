@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, test } from 'vite-plus/test';
 import { VIEW } from './protocol.ts';
-import type { ListView } from './protocol.ts';
+import type { ListView, NodeView } from './protocol.ts';
 import { tabsArea } from './server.ts';
-import type { Ports, Stored } from './server.ts';
+import type { Ports, Stored, StoredTab } from './server.ts';
+import { emptyWindow } from './layout.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 import type { Avatar, ChatOwner } from '@st/protocol';
 
@@ -96,6 +97,7 @@ function stand() {
             },
         },
         { id: 'help', actsOnChat: false },
+        { id: 'characters', actsOnChat: false, area: 'right' },
     ]);
     const context = (session: string): ActionContext => ({
         user,
@@ -132,6 +134,14 @@ const avatarOf = (tree: string): Avatar => ({
 });
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
+
+// A window whose main area shows `tabs`, `active` among them.
+const mainOf = (tabs: StoredTab[], active: string, lastChat: string | null): Stored => {
+    const window = emptyWindow('g', null);
+    window.areas.main = { type: 'group', id: 'g', tabs, active };
+    window.lastChat = lastChat;
+    return window;
+};
 
 test('a new window shows one empty tab and states what the window used last states', async () => {
     const { tabs, act, list, statements, forked } = stand();
@@ -231,7 +241,7 @@ test('closing a tab activates its right neighbor, else its left', async () => {
     const { tabs, act, list, windows } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     const tab = (id: string) => ({ id, kind: 'chat' as const, session: `x${id}` });
-    windows.set(home, { tabs: [tab('a'), tab('b'), tab('c')], active: 'b', listOpen: false, lastChat: null });
+    windows.set(home, mainOf([tab('a'), tab('b'), tab('c')], 'b', null));
     await act(home, 'tabs.close', { id: 'b' });
     expect((await list(home)).active).toBe('c');
     await act(home, 'tabs.close', { id: 'c' });
@@ -360,17 +370,19 @@ test('a page opened again shows the tab it has, and its title names no chat', as
 test('a page acts on the chat tab the user was in last, unless it targets another', async () => {
     const { tabs, act, list, windows } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    windows.set(home, {
-        tabs: [
-            { id: 'a', kind: 'chat', session: 'sa' },
-            { id: 'b', kind: 'chat', session: 'sb' },
-            { id: 'p', kind: 'page', session: 'sp', page: 'backgrounds', target: null },
-            { id: 'h', kind: 'page', session: 'sh', page: 'help', target: null },
-        ],
-        active: 'a',
-        listOpen: false,
-        lastChat: 'a',
-    });
+    windows.set(
+        home,
+        mainOf(
+            [
+                { id: 'a', kind: 'chat', session: 'sa' },
+                { id: 'b', kind: 'chat', session: 'sb' },
+                { id: 'p', kind: 'page', session: 'sp', page: 'backgrounds', target: null },
+                { id: 'h', kind: 'page', session: 'sh', page: 'help', target: null },
+            ],
+            'a',
+            'a',
+        ),
+    );
     const actsFor = async () => (await tabs.sessionsOf(user, home)).all.find((each) => each.session === 'sp')?.actsFor;
     expect(await actsFor()).toBe('sa');
     await act(home, 'tabs.activate', { id: 'b' });
@@ -527,12 +539,7 @@ test('closing several tabs leaves the pinned ones, which close one by one', asyn
     const { tabs, act, list, windows } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     const tab = (id: string) => ({ id, kind: 'chat' as const, session: `x${id}` });
-    windows.set(home, {
-        tabs: [tab('a'), tab('b'), tab('c'), tab('d')],
-        active: 'd',
-        listOpen: false,
-        lastChat: null,
-    });
+    windows.set(home, mainOf([tab('a'), tab('b'), tab('c'), tab('d')], 'd', null));
     const ids = async () => (await list(home)).tabs.map((each) => each.id);
     expect(rejected(await act(home, 'tabs.pin', { id: 'a', pinned: true }))).toBeNull();
     expect(rejected(await act(home, 'tabs.pin', { id: 'c', pinned: true }))).toBeNull();
@@ -568,4 +575,133 @@ test('a page opened as new gets a tab of its own beside the one showing it', asy
     expect(view.tabs[1]!.session).not.toBe(first.session);
     expect(opened).toMatchObject({ outcome: { session: view.tabs[1]!.session } });
     expect(view.active).toBe(view.tabs[1]!.id);
+});
+
+test('a page opens in its own area, then where its tab was last; a side area goes with its last tab', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.openPage', { page: 'characters', from: null });
+    let view = await list(home);
+    const chars = view.tabs.find((tab) => tab.page === 'characters')!;
+    expect(chars.area).toBe('right');
+    expect(view.shown.right).toBe(true);
+    expect(view.active).toBe(chars.id);
+    expect(view.focus).toBe(chars.group);
+    expect(view.areas.right).toEqual({ type: 'group', id: chars.group, tabs: [chars.id], active: chars.id });
+
+    await act(home, 'tabs.move', { id: chars.id, area: 'left', to: 0 });
+    view = await list(home);
+    expect(view.tabs.find((tab) => tab.id === chars.id)!.area).toBe('left');
+    expect(view.areas.right).toBeNull();
+    expect(view.shown).toEqual({ left: true, right: false, bottom: false });
+
+    await act(home, 'tabs.close', { id: chars.id });
+    view = await list(home);
+    expect(view.areas.left).toBeNull();
+    expect(view.shown.left).toBe(false);
+    expect(view.focus).toBe((view.areas.main as { id: string }).id);
+    await act(home, 'tabs.openPage', { page: 'characters', from: null });
+    expect((await list(home)).tabs.find((tab) => tab.page === 'characters')!.area).toBe('left');
+});
+
+test('a side area hides and shows with its tabs kept, and its size stays in bounds', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    expect(rejected(await act(home, 'tabs.showArea', { area: 'right', shown: true }))).not.toBeNull();
+    await act(home, 'tabs.openPage', { page: 'characters', from: null });
+    await act(home, 'tabs.showArea', { area: 'right', shown: false });
+    let view = await list(home);
+    expect(view.shown.right).toBe(false);
+    expect(view.areas.right).not.toBeNull();
+    expect(view.tabs.find((tab) => tab.id === view.active)!.area).toBe('main');
+    await act(home, 'tabs.showArea', { area: 'right', shown: true });
+    view = await list(home);
+    expect(view.tabs.find((tab) => tab.id === view.active)!.page).toBe('characters');
+
+    await act(home, 'tabs.sizeArea', { area: 'right', size: 5 });
+    expect((await list(home)).size.right).toBe(160);
+    await act(home, 'tabs.sizeArea', { area: 'right', size: 480.4 });
+    expect((await list(home)).size.right).toBe(480);
+
+    const next = await tabs.startWindow(user, { home: null, from: null });
+    view = await list(next.home);
+    expect(view.size.right).toBe(480);
+    expect(view.areas.right).toBeNull();
+    expect(view.tabs.map((tab) => tab.kind)).toEqual(['new']);
+});
+
+test('splits make groups beside one another, which close back into one', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: null });
+    let view = await list(home);
+    const main = view.areas.main as Extract<NodeView, { type: 'group' }>;
+    const [empty, help, backgrounds] = view.tabs.map((tab) => tab.id) as [string, string, string];
+    expect(rejected(await act(home, 'tabs.split', { id: help, group: 'nope', side: 'right' }))).not.toBeNull();
+
+    await act(home, 'tabs.split', { id: backgrounds, group: main.id, side: 'right' });
+    view = await list(home);
+    const right = view.tabs.find((tab) => tab.id === backgrounds)!.group;
+    expect(view.areas.main).toEqual({
+        type: 'split',
+        dir: 'row',
+        sizes: [0.5, 0.5],
+        children: [
+            { type: 'group', id: main.id, tabs: [empty, help], active: help },
+            { type: 'group', id: right, tabs: [backgrounds], active: backgrounds },
+        ],
+    });
+    expect(view.focus).toBe(right);
+    expect(rejected(await act(home, 'tabs.split', { id: backgrounds, group: right, side: 'down' }))).not.toBeNull();
+
+    // Another split the same way divides the group's share.
+    await act(home, 'tabs.split', { id: help, group: main.id, side: 'right' });
+    view = await list(home);
+    expect((view.areas.main as Extract<NodeView, { type: 'split' }>).sizes).toEqual([0.25, 0.25, 0.5]);
+    expect(rejected(await act(home, 'tabs.resize', { area: 'main', path: [], sizes: [1, 1] }))).not.toBeNull();
+    await act(home, 'tabs.resize', { area: 'main', path: [], sizes: [1, 1, 2] });
+    expect((await list(home)).areas.main).toMatchObject({ sizes: [0.25, 0.25, 0.5] });
+
+    // A new tab goes to the focused group; moving a group's last tab away closes the group.
+    await act(home, 'tabs.new', {});
+    view = await list(home);
+    expect(view.tabs.find((tab) => tab.id === view.active)!.group).toBe(view.tabs.find((t) => t.id === help)!.group);
+    await act(home, 'tabs.move', { id: backgrounds, group: main.id, to: 0 });
+    await act(home, 'tabs.closeMany', { which: 'others', of: help });
+    await act(home, 'tabs.move', { id: help, group: main.id, to: 1 });
+    view = await list(home);
+    expect(view.areas.main).toEqual({ type: 'group', id: main.id, tabs: [backgrounds, help, empty], active: help });
+});
+
+test('the chat tab stays in the main area', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.openPage', { page: 'characters', from: null });
+    const view = await list(home);
+    const chat = view.tabs.find((tab) => tab.kind === 'chat')!;
+    const side = view.tabs.find((tab) => tab.page === 'characters')!;
+    expect(rejected(await act(home, 'tabs.move', { id: chat.id, area: 'right', to: 0 }))).not.toBeNull();
+    expect(rejected(await act(home, 'tabs.split', { id: chat.id, group: side.group, side: 'down' }))).not.toBeNull();
+    expect((await list(home)).tabs.find((tab) => tab.kind === 'chat')!.area).toBe('main');
+});
+
+test('a page reopened shows the tab of it the user was in last', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    const first = (await list(home)).active!;
+    await act(home, 'tabs.openPage', { page: 'help', from: first, new: true });
+    const second = (await list(home)).active!;
+    await act(home, 'tabs.activate', { id: first });
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: null });
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    expect((await list(home)).active).toBe(first);
+    await act(home, 'tabs.activate', { id: second });
+    await act(home, 'tabs.activate', { id: first });
+    await act(home, 'tabs.activate', { id: second });
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: null });
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    expect((await list(home)).active).toBe(second);
 });

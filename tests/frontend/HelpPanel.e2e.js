@@ -29,7 +29,7 @@ async function openChat(page) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip [role=tab]');
+const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
 /** @param {import('@playwright/test').Page} page */
 const helpTab = page => tabs(page).filter({ hasText: 'Help' });
 /** @param {import('@playwright/test').Page} page */

@@ -17,7 +17,7 @@ async function windowState(page) {
             home: tabSession(),
             old: sessionHeaderValue(),
             chat: newUi().tabs.chatSession(),
-            tabs: [...document.querySelectorAll('#tab_strip [role=tab]')].map(tab => ({ id: tab.getAttribute('data-tab'), title: tab.textContent })),
+            tabs: [...document.querySelectorAll('#tab_strip .tab-strip > [role=tab]')].map(tab => ({ id: tab.getAttribute('data-tab'), title: tab.textContent })),
         };
     });
 }
@@ -57,7 +57,7 @@ async function openChat(page) {
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
-    await expect(page.locator('#tab_strip [role=tab]').first()).toContainText('Seraphina');
+    await expect(page.locator('#tab_strip .tab-strip > [role=tab]').first()).toContainText('Seraphina');
 }
 
 test('a new window starts with one empty tab, its old code acting for the window\'s own session', async ({ browser, baseURL }) => {
@@ -72,7 +72,7 @@ test('a new window starts with one empty tab, its old code acting for the window
         expect(before.old).not.toBe(before.home);
 
         const second = await freshTab(context);
-        await expect(second.locator('#tab_strip [role=tab]')).toHaveCount(1);
+        await expect(second.locator('#tab_strip .tab-strip > [role=tab]')).toHaveCount(1);
         const copied = await windowState(second);
         expect(copied.tabs.map(tab => tab.title)).toEqual(['New tab']);
         expect(copied.home).not.toBe(before.home);
@@ -92,7 +92,7 @@ test('a duplicated window forks every session in its list', async ({ browser, ba
         const before = await windowState(original);
 
         const duplicate = await tabWith(context, await tabStorage(original));
-        await expect(duplicate.locator('#tab_strip [role=tab]').first()).toContainText('Seraphina');
+        await expect(duplicate.locator('#tab_strip .tab-strip > [role=tab]').first()).toContainText('Seraphina');
         const forked = await windowState(duplicate);
         expect(forked.home).not.toBe(before.home);
         expect(forked.chat).not.toBe(before.chat);

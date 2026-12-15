@@ -1,14 +1,27 @@
-/* The main area (#sheld): the tab strip, then the active tab's body. An empty tab, or no tab at all, shows the
-   launcher in #home_tab; the page tabs are drawn in #page_tabs; the chat tab's body is #chat_tab, the old chat (#chat
-   and #form_sheld). The main area spans the space between the pinned side panels; an unpinned one is transient and
-   lies over it. The chat width setting (--sheldWidth) sizes only the chat's column, centered in it. */
+/* The main area (#sheld) draws its groups in #tab_strip (@st/tabs/page Layout); each side area is drawn in its own
+   element, #layout_left, #layout_right and #layout_bottom. A group is a tab strip over the body of the tab it shows: an
+   empty tab, or none, shows the launcher; a page tab its page (.page-tab); the chat tab the old chat (#chat_tab: #chat
+   and #form_sheld), moved into the group holding it. #home_tab and #page_tabs are no longer drawn in. The main area
+   spans the space between the pinned side panels and the side areas; an unpinned side panel is transient and lies
+   over it. The chat width setting (--sheldWidth) sizes only the chat's column, centered in its group. */
 
 /* Its empty part, beside the chat's column, is the window's background. */
-#sheld {
+#sheld,
+#sheld > #tab_strip,
+.layout-group,
+.layout-body,
+.layout-split,
+.layout-cell {
     pointer-events: none;
 }
 
-#sheld > * {
+#sheld > :not(#tab_strip),
+.tab-strip,
+.tab-list-header,
+.layout-launcher,
+.layout-splitter,
+.page-tab,
+#chat_tab {
     pointer-events: auto;
 }
 
@@ -36,8 +49,111 @@
 }
 
 #tab_strip {
-    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
     z-index: 31;
+}
+
+.layout-group,
+.layout-split,
+.layout-cell,
+.layout-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+}
+
+.layout-group,
+.layout-body,
+.layout-split.column {
+    flex-direction: column;
+}
+
+.layout-body {
+    position: relative;
+}
+
+/* The group the user was in last, whose tab is the window's active one. */
+.layout-split .layout-group.focused > .tab-strip,
+.layout-side-area .layout-group.focused > .tab-strip {
+    box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
+}
+
+.layout-splitter,
+.layout-side-handle {
+    flex: 0 0 4px;
+    background-color: var(--SmartThemeBorderColor);
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.layout-split.column > .layout-splitter,
+.layout-side-area[data-side="bottom"] > .layout-side-handle {
+    cursor: row-resize;
+}
+
+.layout-launcher {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+    overflow-y: auto;
+    background-color: var(--SmartThemeChatTintColor);
+}
+
+#chat_tab[hidden] {
+    display: none;
+}
+
+/* A side area lies along its edge of the space between the drawer bars, past a pinned side panel there; the bottom
+   one is under the main area only. */
+.layout-side {
+    position: fixed;
+    z-index: 30;
+    display: flex;
+    overflow: hidden;
+}
+
+#layout_left {
+    top: var(--drawerBarTop);
+    bottom: var(--drawerBarBottom);
+    left: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft));
+    width: var(--layoutLeft);
+}
+
+#layout_right {
+    top: var(--drawerBarTop);
+    bottom: var(--drawerBarBottom);
+    right: calc(var(--drawerBarRight) + var(--mainAreaInsetRight));
+    width: var(--layoutRight);
+}
+
+#layout_bottom {
+    left: var(--mainAreaLeft);
+    right: var(--mainAreaRight);
+    bottom: var(--drawerBarBottom);
+    height: var(--layoutBottom);
+}
+
+.layout-side-area {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+}
+
+/* Its handle is on its edge toward the main area. */
+.layout-side-area[data-side="left"] {
+    flex-direction: row-reverse;
+}
+
+.layout-side-area[data-side="bottom"] {
+    flex-direction: column;
 }
 
 .tab-strip {
@@ -137,44 +253,13 @@ body.tabIconsOnly .tab-strip-tab {
     opacity: 1;
 }
 
-#home_tab {
-    display: none;
-    flex-grow: 1;
-    min-height: 0;
-    overflow-y: auto;
-    background-color: var(--SmartThemeChatTintColor);
-    z-index: 30;
-}
-
-#sheld.tab-shows-new #home_tab {
-    display: flex;
-    flex-direction: column;
-}
-
-#sheld.tab-shows-new #chat_tab,
-#sheld.tab-shows-page #chat_tab {
-    display: none;
-}
-
-#page_tabs {
-    display: none;
-    flex-grow: 1;
-    min-height: 0;
-    background-color: var(--SmartThemeChatTintColor);
-    z-index: 30;
-}
-
-#sheld.tab-shows-page #page_tabs {
-    display: flex;
-    flex-direction: column;
-}
-
 .page-tab {
     display: flex;
     flex-direction: column;
     flex-grow: 1;
     min-height: 0;
     overflow-y: auto;
+    background-color: var(--SmartThemeChatTintColor);
 }
 
 .page-tab[hidden] {
@@ -382,4 +467,10 @@ body.tabIconsOnly .tab-strip-tab {
 
 .recent-history-label {
     font-weight: bold;
+}
+
+.tab-list-area {
+    padding: 6px 8px 2px;
+    font-size: smaller;
+    opacity: 0.7;
 }

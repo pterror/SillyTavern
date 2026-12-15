@@ -113,9 +113,9 @@ import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Launcher, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
-import { ChatTarget, PageTabs, TabStrip, pageOpener, tabsCompat } from '@st/tabs/page';
+import { ChatTarget, Layout, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
-import type { Kind as TabKind } from '@st/tabs/protocol';
+import type { Side, Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { Personas, personasCompat } from '@st/personas/page';
@@ -203,12 +203,14 @@ export type StartOptions = {
         // The top bar's Worlds icon, which opens the worldbuilding page.
         worldbuilding: HTMLElement;
         usageStats: UsageStatsButtons;
-        // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip, the launcher
-        // and the page tabs are drawn in it.
+        // The main area, whose `tab-shows-<kind>` class names the kind of the window's active tab. Its groups are drawn
+        // in `tabStrip`; `home` and `pageTabs`, where the launcher and the page tabs were drawn, are hidden.
+        // `chat`: the old chat's body, moved into the group holding the chat tab.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
         pageTabs: HTMLElement;
+        chat: HTMLElement;
     };
 };
 
@@ -559,31 +561,24 @@ export function start(options: StartOptions) {
     ]);
 
     const { main, tabStrip, home, pageTabs } = options.containers;
+    const tabsView = tabsModel({ client: pageWindow.home, old: options.tabs, pages, t: options.t });
+    commands.register(tabsView.commands());
+    // Each side area's element, beside the main area.
+    const sideElement = (side: Side) => {
+        const element = document.createElement('div');
+        element.id = `layout_${side}`;
+        element.className = 'layout-side';
+        element.dataset['side'] = side;
+        return element;
+    };
+    const sides: Record<Side, HTMLElement> = {
+        left: sideElement('left'),
+        right: sideElement('right'),
+        bottom: sideElement('bottom'),
+    };
+    main.after(...Object.values(sides));
     mountIn(
         tabStrip,
-        () => (
-            <TabStrip
-                old={options.tabs}
-                pages={pages}
-                animated={backgrounds.animatedThumbnails}
-                menu={(anchor, list) => surfaces.openMenu(anchor, list)}
-            />
-        ),
-        windowTab,
-    );
-    mountIn(
-        pageTabs,
-        () => (
-            <PageTabs
-                pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
-                window={pageWindow}
-                openPage={openPage}
-            />
-        ),
-        windowTab,
-    );
-    mountIn(
-        home,
         () => {
             createEffect(
                 () => tabs.active()?.kind ?? 'new',
@@ -602,10 +597,29 @@ export function start(options: StartOptions) {
                     options.tabs.chatTabChanged(session);
                 },
             );
-            return <Launcher old={recentHistoryOld} openHistory={() => openRecentHistory(windowTab.openPage)} />;
+            return (
+                <Layout
+                    model={tabsView}
+                    animated={backgrounds.animatedThumbnails}
+                    menu={(anchor, list) => surfaces.openMenu(anchor, list)}
+                    pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
+                    window={pageWindow}
+                    openPage={openPage}
+                    launcher={() => (
+                        <Launcher old={recentHistoryOld} openHistory={() => openRecentHistory(windowTab.openPage)} />
+                    )}
+                    chat={options.containers.chat}
+                    chatHome={main}
+                    sides={sides}
+                    root={document.documentElement}
+                />
+            );
         },
         windowTab,
     );
+    // The launcher and the page tabs' bodies are drawn in the groups (`Layout`).
+    home.hidden = true;
+    pageTabs.hidden = true;
 
     return {
         receive: (push: ViewPush) => {

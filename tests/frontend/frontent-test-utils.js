@@ -386,7 +386,7 @@ export const personasPage = page => page.locator('.page-tab[data-page="personas"
  * @returns {Promise<T>}
  */
 export async function inPersonasPage(page, act) {
-    const shown = page.locator('#tab_strip [role=tab][aria-selected="true"]');
+    const shown = page.locator('#tab_strip .tab-strip > [role=tab][aria-selected="true"]');
     const empty = (await shown.count()) === 0 || (await shown.textContent())?.trim() === 'New tab';
     const from = empty ? null : await shown.getAttribute('data-tab');
     await page.locator('#persona-management-button .drawer-toggle').click();
@@ -396,8 +396,8 @@ export async function inPersonasPage(page, act) {
         await page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
         await expect(personasPage(page)).toBeHidden();
     } else {
-        await page.locator(`#tab_strip [role=tab][data-tab="${from}"]`).click();
-        await expect(page.locator(`#tab_strip [role=tab][data-tab="${from}"]`)).toHaveAttribute('aria-selected', 'true');
+        await page.locator(`#tab_strip .tab-strip > [role=tab][data-tab="${from}"]`).click();
+        await expect(page.locator(`#tab_strip .tab-strip > [role=tab][data-tab="${from}"]`)).toHaveAttribute('aria-selected', 'true');
     }
     return done;
 }

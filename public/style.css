@@ -153,9 +153,14 @@
     /* How far the main area's sides are from the drawer bars: the side panels pinned beside it (tabs.css). */
     --mainAreaInsetLeft: 0px;
     --mainAreaInsetRight: 0px;
-    /* How far the main area's sides are from the window's, and its width */
-    --mainAreaLeft: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft));
-    --mainAreaRight: calc(var(--drawerBarRight) + var(--mainAreaInsetRight));
+    /* Each side area's size, 0 while it isn't drawn (@st/tabs/page Layout) */
+    --layoutLeft: 0px;
+    --layoutRight: 0px;
+    --layoutBottom: 0px;
+    /* How far the main area's sides are from the window's, and its width: past the pinned side panels, then the side
+       areas */
+    --mainAreaLeft: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft) + var(--layoutLeft));
+    --mainAreaRight: calc(var(--drawerBarRight) + var(--mainAreaInsetRight) + var(--layoutRight));
     --mainAreaWidth: calc(100dvw - var(--mainAreaLeft) - var(--mainAreaRight));
     /* The chat's column: the chat width, no wider than the main area, centered in it */
     --chatColumnWidth: min(var(--sheldWidth), var(--mainAreaWidth));
@@ -840,9 +845,9 @@ hr {
     display: flex;
     flex-direction: column;
     /* -1px to give sheld some wiggle room to bounce off tobar when moving*/
-    height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom) - 1px);
-    height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - 1px);
-    max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - 1px);
+    height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--layoutBottom) - 1px);
+    height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--layoutBottom) - 1px);
+    max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--layoutBottom) - 1px);
     overflow-x: hidden;
     position: absolute;
     top: var(--drawerBarTop);

@@ -4,13 +4,13 @@ import { awaitPowerUserSettingStored, chatBox, testSetup } from './frontent-test
 const SERAPHINA = 'default_Seraphina.png';
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip [role=tab]');
+const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
 
 /** @param {import('@playwright/test').Page} page */
-const launcher = page => page.locator('#home_tab .launcher');
+const launcher = page => page.locator('#tab_strip .layout-launcher .launcher');
 
 /** @param {import('@playwright/test').Page} page */
-const launcherRows = page => page.locator('#home_tab .recent-history-entry');
+const launcherRows = page => page.locator('#tab_strip .layout-launcher .recent-history-entry');
 
 /** @param {import('@playwright/test').Page} page */
 const newTab = page => page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
@@ -286,11 +286,86 @@ test.describe('launcher', () => {
 
     test('starts a new chat with a character it finds', async ({ page }) => {
         await testSetup.awaitST({ page });
-        await page.locator('#home_tab .launcher-new-chat-kinds .menu_button').first().click();
-        await page.locator('#home_tab .launcher-new-chat-picker input').fill('Sera');
-        await page.locator('#home_tab .launcher-new-chat-found .menu_button', { hasText: 'Seraphina' }).click();
+        await page.locator('#tab_strip .layout-launcher .launcher-new-chat-kinds .menu_button').first().click();
+        await page.locator('#tab_strip .layout-launcher .launcher-new-chat-picker input').fill('Sera');
+        await page.locator('#tab_strip .layout-launcher .launcher-new-chat-found .menu_button', { hasText: 'Seraphina' }).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('#chat .mes .name_text').first()).toHaveText('Seraphina');
+    });
+});
+
+test.describe('areas', () => {
+    /**
+     * Picks the item named `name` from the menu of the tab `tab`.
+     * @param {import('@playwright/test').Page} page
+     * @param {import('@playwright/test').Locator} tab
+     * @param {string} name
+     */
+    const fromMenu = async (page, tab, name) => {
+        await tab.click({ button: 'right' });
+        await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    /** @param {import('@playwright/test').Page} page */
+    const openHistory = page => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+
+    test('a tab moved to a side area is drawn there beside the main area, and stays there across a reload', async ({ page }) => {
+        await launcherWithAChat(page);
+        await openHistory(page);
+        const history = tabs(page).filter({ hasText: 'Recent history' });
+        await expect(history).toHaveCount(1);
+        const before = await page.locator('#sheld').boundingBox();
+        await fromMenu(page, history, 'Move to the right area');
+
+        const right = page.locator('#layout_right .tab-strip > [role=tab]');
+        await expect(right).toHaveCount(1);
+        await expect(right.first()).toContainText('Recent history');
+        await expect(tabs(page)).toHaveCount(2);
+        await expect(page.locator('#layout_right .page-tab[data-page]:not([hidden])')).toBeVisible();
+        const after = await page.locator('#sheld').boundingBox();
+        const side = await page.locator('#layout_right').boundingBox();
+        expect(after.width).toBeLessThan(before.width);
+        expect(Math.round(after.x + after.width)).toBeLessThanOrEqual(Math.round(side.x) + 1);
+
+        await testSetup.awaitST({ page });
+        await expect(page.locator('#layout_right .tab-strip > [role=tab]')).toHaveCount(1);
+        await expect(tabs(page)).toHaveCount(2);
+
+        await fromMenu(page, page.locator('#layout_right .tab-strip > [role=tab]').first(), 'Close tab');
+        await expect(page.locator('#layout_right .tab-strip')).toHaveCount(0);
+        expect((await page.locator('#sheld').boundingBox()).width).toBeCloseTo(before.width, 0);
+    });
+
+    test('a tab split off draws a group of its own beside the first, and the chat moves with its tab', async ({ page }) => {
+        await launcherWithAChat(page);
+        const chat = tabs(page).first();
+        await fromMenu(page, chat, 'Split right');
+        await expect(page.locator('#tab_strip .layout-group')).toHaveCount(2);
+        await expect(page.locator('#tab_strip .layout-split.row')).toHaveCount(1);
+        const groups = page.locator('#tab_strip .layout-group');
+        await expect(groups.nth(1).locator('#chat_tab')).toBeVisible();
+        await expect(groups.nth(1).locator('#chat .last_mes .mes_text')).toHaveText('hello');
+        await expect(groups.nth(0).locator('.layout-launcher')).toBeVisible();
+
+        // Dragged back, the chat tab leaves its group with no tabs, which closes.
+        await groups.nth(1).locator('.tab-strip > [role=tab]').first().dragTo(groups.nth(0).locator('.tab-strip'));
+        await expect(page.locator('#tab_strip .layout-group')).toHaveCount(1);
+        await expect(page.locator('#tab_strip .layout-group #chat_tab')).toBeVisible();
+    });
+
+    test('at narrow widths one tab body is drawn, and the list holds every area\'s tabs', async ({ page }) => {
+        await launcherWithAChat(page);
+        await openHistory(page);
+        await fromMenu(page, tabs(page).filter({ hasText: 'Recent history' }), 'Move to the right area');
+        await expect(page.locator('#layout_right .tab-strip > [role=tab]')).toHaveCount(1);
+        await page.setViewportSize({ width: 800, height: 700 });
+        await expect(page.locator('#layout_right .tab-strip')).toHaveCount(0);
+        await expect(page.locator('.page-tab[data-page]:not([hidden])')).toBeVisible();
+        await page.locator('.tab-list-toggle').click();
+        await expect(page.locator('#tab_list .tab-list-item')).toHaveCount(3);
+        await expect(page.locator('#tab_list .tab-list-area')).toHaveText(['Main area', 'Right area']);
+        await page.locator('#tab_list .tab-list-item', { hasText: 'Seraphina' }).click();
+        await expect(page.locator('#chat_tab')).toBeVisible();
+        await expect(page.locator('.page-tab[data-page]:not([hidden])')).toHaveCount(0);
     });
 });

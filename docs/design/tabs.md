@@ -214,15 +214,32 @@ through the same sink, so none aborts on disconnect.
 
 ## Layout
 
+A window has four areas: the main one, and a left, right and bottom one along its edges, the bottom one under the main
+area only (`packages/areas/tabs/layout.ts`, kept as the window's `areas`). Each area is a tree of groups and splits, the
+same code for all four: a group is a tab strip over the body of the tab it shows, a split puts groups side by side or
+one over another, each with its share. A tab is in one group. The window's active tab is the one shown by the group the
+user was in last (`focus`); input in a group, or showing one of its tabs, makes it that group. A tab's menu and the
+palette move it to another area, or split it into a group of its own beside its group; a tab dragged onto another
+group's strip goes there. A group left with no tabs goes, its split's other children taking its share; the main area
+keeps its last group, which then shows the launcher, and a side area with no tabs left isn't drawn. A side area holding
+tabs can be hidden and shown again with its tabs (the palette), and resized by its edge toward the main area; splits by
+the handles between their children. A page opens in the area its tab was last opened or moved to in the window, else
+the one its area declares (`PageSpec.area`), else the main one; opening a page shows the tab of it the user was in last,
+if there is one. The chat tab stays in the main area while the old page draws the one chat (stage 6): its body moves to
+whichever group holds it. A new window keeps the last one's side-area sizes and where pages open, with one empty tab.
+
 The side panels have their own width (`--sidePanelWidth`, a quarter of the space between the drawer bars: what the
 default chat width leaves at each side). An unpinned side panel is transient, as a click outside it closes it: it lies
 over the main area (`#sheld`, the tab strip over the active tab's body), so nothing under the pointer moves as it
 opens or closes. A pinned one takes its space, as VS Code's side bar does: the main area spans the space between the
 drawer bars less the pinned side panels open beside it (`--mainAreaInsetLeft`, `--mainAreaInsetRight`,
 `public/css/tabs.css`; `--mainAreaLeft`, `--mainAreaRight`, `--mainAreaWidth` in `public/style.css`). A side panel
-shown fullscreen covers it instead. Each tab fills it. The chat width setting (`--sheldWidth`) sizes only the
-chat tab's body (`#chat_tab`), the chat's column (`--chatColumnWidth`, `--chatColumnLeft`): centered in the main area
-and no wider than it. A drawer bar along the top or bottom edge lies over the chat's column, and the drawers dropping
+shown fullscreen covers it instead. The side areas take their space beside the main area too (`--layoutLeft`,
+`--layoutRight`, `--layoutBottom`), past the pinned side panels. The chat width setting (`--sheldWidth`) sizes only the
+chat tab's body (`#chat_tab`), the chat's column: centered in its group and no wider than it. The chat column's
+variables (`--chatColumnWidth`, `--chatColumnLeft`) still assume it is centered in the main area, which a split of the
+main area breaks for what is placed by them (the top bar).
+A drawer bar along the top or bottom edge lies over the chat's column, and the drawers dropping
 from any drawer bar are centered in the main area, so they move with it as a side panel is pinned. Floating windows
 that open in a side panel's place (the floating prompt, CFG, logprobs, zoomed avatars) take its width. Drawers and
 floating windows lie over the main area in either drawer mode: stacked drawers (`body.stackedDrawers`,
@@ -234,8 +251,10 @@ included (behind them all), so a transparent overlay shows the window background
 
 ## Mobile
 
-At the 1000px breakpoint the tab strip becomes one header button (active title, count, status) that opens the tab
-list. Only the active tab's body is visible. The breakpoint is the page's (CSS); whether the list is open is the window's
+At the 1000px breakpoint the strips become one header button (active title, count, status) that opens the tab list,
+every area's tabs under the area's name. Only the active tab's body is drawn, in the main area; side areas and splits
+aren't drawn, and stay kept for a wider window.
+The breakpoint is the page's (CSS); whether the list is open is the window's
 (`tabs.showList`), and making a tab active closes it, as picking from a menu does.
 
 ## Window background

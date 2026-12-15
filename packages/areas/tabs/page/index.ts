@@ -1,6 +1,6 @@
-export { TabStrip } from './TabStrip.tsx';
-export type { OldPage, PageLabel } from './TabStrip.tsx';
-export { PageTabs } from './PageTabs.tsx';
+export { Layout } from './Layout.tsx';
+export { tabsModel, SIDES } from './model.ts';
+export type { OldPage, PageLabel, TabsModel } from './model.ts';
 export { ChatTarget } from './ChatTarget.tsx';
 export { pageOpener, tabsCompat } from './compat.ts';
 export type { PageOpener, TabsCompat } from './compat.ts';
