@@ -237,7 +237,10 @@
 - Tokenizer leftovers: opt-in hosted count endpoints, request-time alias lookup, unresearched model families.
 - Native apps.
 - Cloud sync.
-- Import and export of cards as JPEG and other image formats, not only PNG.
+- Card image formats: WebP and JPEG cards import and are kept as they are, but export only writes PNG (no WebP/JPEG
+  writer in `src/character-card-parser.js`), and exporting a WebP/JPEG avatar sends PNG bytes under the avatar's own
+  extension and Content-Type. No AVIF/GIF cards, no CharX export. Check whether the `PNGC` chunk WebP/JPEG cards use
+  is read by other tools.
 - Budget tracking, management, enforcement (money).
 - Encryption at rest (opt-in). A CLI for the engine and one for the app.
 - Auto-install and management of llama.cpp / koboldcpp / ollama and models (optionally TTS and image gen).
