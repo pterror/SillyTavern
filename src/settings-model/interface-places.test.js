@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import { PLACES, SETTINGS } from '../../packages/areas/settings/settings-data.js';
 import { membersOf, touchedBy } from './interface-places.js';
+import * as BACKGROUNDS from '@st/backgrounds/protocol';
+import * as PERSONAS from '@st/personas/protocol';
 
 const names = Object.keys(SETTINGS);
 const shipped = (/** @type {string} */ name) => ({ ...SETTINGS[name], name });
@@ -27,7 +29,19 @@ test('each panel\'s place covers the settings it showed, in its order', () => {
     const drawer = Object.entries(PANELS).filter(([id]) => id !== 'worldInfo').flatMap(([, shown]) => shown);
     assert.deepEqual(new Set(members.aiResponse), new Set(drawer));
     assert.deepEqual(members.backgrounds, names.filter(name => name.startsWith('background/')));
-    assert.deepEqual(members.personas, ['persona']);
+    assert.deepEqual(members.personas, ['persona', 'persona/sort_order', 'persona/tile_size']);
+});
+
+test('the Backgrounds and Personas pages\' options are settings of the values those pages take', () => {
+    const values = (/** @type {string} */ name) => SETTINGS[name].options?.map(option => option.value);
+    assert.deepEqual(values('background/fitting'), [...BACKGROUNDS.FITTINGS]);
+    assert.deepEqual(values('background/sort_order'), [...BACKGROUNDS.SORT_ORDERS]);
+    assert.deepEqual([SETTINGS['background/tile_size'].min, SETTINGS['background/tile_size'].max], [BACKGROUNDS.TILE_SIZE.min, BACKGROUNDS.TILE_SIZE.max]);
+    assert.deepEqual(values('persona/sort_order'), [...PERSONAS.SORT_ORDERS]);
+    assert.deepEqual([SETTINGS['persona/tile_size'].min, SETTINGS['persona/tile_size'].max], [PERSONAS.TILE_SIZE.min, PERSONAS.TILE_SIZE.max]);
+    const paths = (/** @type {string} */ prefix) => names.filter(name => name.startsWith(prefix)).map(name => SETTINGS[name].page?.[0]);
+    for (const field of BACKGROUNDS.OPTION_FIELDS) assert.ok(paths('background/').includes(`background.${field}`), field);
+    for (const field of PERSONAS.OPTION_FIELDS) assert.ok(paths('persona/').includes(`personas.${field}`), field);
 });
 
 test('a statement of metadata moves a setting between places', () => {

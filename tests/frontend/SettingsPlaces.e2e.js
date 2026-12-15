@@ -204,4 +204,17 @@ test.describe('the settings interface built from places', () => {
         await expect(shown.locator('.settings_cycle_settings')).toHaveText('chat/top_p');
         await expect(shown.locator('.settings_cycle_statement')).toHaveCount(2);
     });
+
+    test('states a Backgrounds or Personas option at any level, in its page\'s place', async ({ page }) => {
+        await act(page, 'view.open', { key: 'settings' });
+        expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
+        expect(await act(page, 'backgrounds.options', { fitting: 'cover' })).toMatchObject({ ok: true });
+        expect(await act(page, 'personas.options', { sortOrder: 'za' })).toMatchObject({ ok: true });
+        await expect.poll(async () => (await shownSettings(page))?.statements.map(({ set }) => set.equals)).toEqual(expect.arrayContaining(['background/fitting', 'persona/sort_order']));
+        expect((await act(page, 'settings.range', { from: 'default', to: 'user' })).ok).toBe(true);
+        await expect.poll(async () => (await shownSettings(page))?.touches.tab).toEqual(expect.arrayContaining(['backgrounds', 'personas']));
+        const shown = await shownSettings(page);
+        expect(shown.places.backgrounds).toEqual(expect.arrayContaining(['background/fitting', 'background/sort_order', 'background/tile_size']));
+        expect(shown.values['background.fitting'], 'the user level states none').toBe('classic');
+    });
 });
