@@ -620,6 +620,26 @@ export function themeFromServer(theme) {
 }
 
 /**
+ * Whether two CSS colors written as rgb()/rgba() are the same color, an alpha left out being 1; other forms compare as
+ * text.
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+function sameColor(a, b) {
+    const parts = (/** @type {unknown} */ color) => {
+        const match = typeof color === 'string' ? /^\s*rgba?\(([^)]*)\)\s*$/i.exec(color) : null;
+        if (!match) return null;
+        const values = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+        if (values.length < 3 || values.length > 4 || values.some(Number.isNaN)) return null;
+        return [values[0], values[1], values[2], values[3] ?? 1];
+    };
+    const [x, y] = [parts(a), parts(b)];
+    if (!x || !y) return a === b;
+    return x.every((value, i) => Math.abs(value - y[i]) < (i === 3 ? 0.005 : 0.5));
+}
+
+/**
  * Register a function to be executed when the debug menu is opened.
  * @param {string} functionId Unique ID for the function.
  * @param {string} name Name of the function.
@@ -1615,7 +1635,9 @@ jQuery(() => {
 
     for (const { key, selector, type } of themeColorPickers) {
         $(selector).on('change', (/** @type {ColorPickerEvent} */ evt) => {
-            if (evt.detail.rgba === power_user[key]) return;
+            // The picker reports the color it was given as rgba() on load: saving that would state the theme's color
+            // at the user's level, where it outlasts the theme.
+            if (sameColor(evt.detail.rgba, power_user[key])) return;
             power_user[key] = evt.detail.rgba;
             applyThemeColor(type);
             saveSettingsDebounced(`power_user.${key}`);
