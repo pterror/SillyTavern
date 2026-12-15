@@ -605,8 +605,8 @@ async function getStyleContentsFromMarkdown(text) {
         .join('\n\n');
 }
 
-const MEDIA_ALLOWED_FOR = 'power_user.external_media_allowed_overrides';
-const MEDIA_FORBIDDEN_FOR = 'power_user.external_media_forbidden_overrides';
+const MEDIA_ALLOWED_FOR = 'external_media_allowed_overrides';
+const MEDIA_FORBIDDEN_FOR = 'external_media_forbidden_overrides';
 
 /**
  * @param {string} name

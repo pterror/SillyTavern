@@ -314,14 +314,14 @@ test('a save from the page keeps the user’s other statements where they are; a
     await openSettingsDocument(directories, handle);
     const document = settingsDocumentOf(directories);
     const swipes = { set: { key: 'name', contains: 'swipe' }, aspect: 'value', value: true };
-    const order = { set: { key: 'name', equals: 'power_user.auto_swipe' }, aspect: 'order', value: ['user', 'tab'] };
+    const order = { set: { key: 'name', equals: 'auto_swipe' }, aspect: 'order', value: ['user', 'tab'] };
     await document.statePlace({ level: 'user' }, { put: [swipes, order] }, { actor: null });
     const before = document.model().user.statements;
     const next = structuredClone(document.settings);
     next.power_user.collapse_newlines = !next.power_user.collapse_newlines;
     await document.replace(next);
     const after = document.model().user.statements;
-    const changedAt = after.findIndex(statement => JSON.stringify(statement) === JSON.stringify(singles({ 'power_user.collapse_newlines': next.power_user.collapse_newlines })[0]));
+    const changedAt = after.findIndex(statement => JSON.stringify(statement) === JSON.stringify(singles({ 'collapse_newlines': next.power_user.collapse_newlines })[0]));
     assert.ok(changedAt !== -1 && changedAt < after.indexOf(after.find(statement => statement.aspect === 'order')), 'the value changed goes first');
     const others = (/** @type {any[]} */ list) => list.filter(statement => singleOf(statement) === undefined);
     assert.deepEqual(others(after), others(before), 'the statements of several settings and of other aspects, as they were');
@@ -443,11 +443,11 @@ test('a setting the page states by name is kept when the page saves the object h
     const directories = seedUser('stated-by-name');
     await openSettingsDocument(directories, 'stated-by-name');
     const document = settingsDocumentOf(directories);
-    assert.equal(document.resolve([], ['power_user.play_sound_unfocused'])['power_user.play_sound_unfocused'].value, true);
-    await document.state([], 'power_user.play_message_sound', true, { actor: null, line: null, session: null, device: null, avatar: null, groupId: null });
+    assert.equal(document.resolve([], ['play_sound_unfocused']).play_sound_unfocused.value, true);
+    await document.state([], 'play_message_sound', true, { actor: null, line: null, session: null, device: null, avatar: null, groupId: null });
     const sent = pageWrite('power_user', { ...settingsStore.readAllSettings(directories).power_user, play_message_sound: false }, document.settings);
     await settingsStore.writeSettingsKeys(directories, { power_user: sent?.value });
-    assert.equal(document.resolve([], ['power_user.play_message_sound'])['power_user.play_message_sound'].value, true);
+    assert.equal(document.resolve([], ['play_message_sound']).play_message_sound.value, true);
 });
 
 test('a statement made in a reading that began before another one keeps both', async () => {
@@ -468,12 +468,12 @@ test('a statement made in a reading that began before another one keeps both', a
         await stated;
         await document.state([], 'active_character', 'a.png', where);
     });
-    await document.state([], 'power_user.play_message_sound', true, where);
+    await document.state([], 'play_message_sound', true, where);
     otherStated();
     await opening;
     await reopen(directories, 'stated-in-reading');
-    const values = settingsDocumentOf(directories).resolve([], ['power_user.play_message_sound', 'active_character']);
-    assert.equal(values['power_user.play_message_sound'].value, true);
+    const values = settingsDocumentOf(directories).resolve([], ['play_message_sound', 'active_character']);
+    assert.equal(values.play_message_sound.value, true);
     assert.equal(values.active_character.value, 'a.png');
 });
 

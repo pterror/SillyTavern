@@ -82,10 +82,6 @@ export const chatCompletionDefaultPrompts = {
     ],
 };
 
-export const promptManagerDefaultPromptOrders = {
-    'prompt_order': [],
-};
-
 export const promptManagerDefaultPromptOrder = [
     {
         'identifier': 'main',

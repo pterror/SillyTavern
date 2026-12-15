@@ -21,7 +21,8 @@ import { TOKENIZER_SUPPORTED_KEY } from './tokenizers.js';
 import { AbortReason } from './util/AbortReason.js';
 import { getSortableDelay, arraysEqual } from './utils.js';
 import { setting_names } from './textgen-setting-names.js';
-import { textgen_connection_defaults, textgen_types } from './textgen-connection-defaults.js';
+import { textgen_types } from './textgen-connection-defaults.js';
+import { pageDefaults, schemaOf } from './setting-schemas.js';
 
 const {
     GENERIC,
@@ -40,57 +41,9 @@ const {
     FEATHERLESS,
 } = textgen_types;
 
-const LLAMACPP_DEFAULT_ORDER = [
-    'penalties',
-    'dry',
-    'top_n_sigma',
-    'top_k',
-    'typ_p',
-    'top_p',
-    'min_p',
-    'xtc',
-    'temperature',
-    'adaptive_p',
-];
-const OOBA_DEFAULT_ORDER = [
-    'repetition_penalty',
-    'presence_penalty',
-    'frequency_penalty',
-    'dry',
-    'temperature',
-    'dynamic_temperature',
-    'quadratic_sampling',
-    'top_n_sigma',
-    'top_k',
-    'top_p',
-    'typical_p',
-    'epsilon_cutoff',
-    'eta_cutoff',
-    'tfs',
-    'top_a',
-    'min_p',
-    'adaptive_p',
-    'mirostat',
-    'xtc',
-    'encoder_repetition_penalty',
-    'no_repeat_ngram',
-];
-const APHRODITE_DEFAULT_ORDER = [
-    'dry',
-    'penalties',
-    'no_repeat_ngram',
-    'temperature',
-    'top_nsigma',
-    'top_p_top_k',
-    'top_a',
-    'min_p',
-    'tfs',
-    'eta_cutoff',
-    'epsilon_cutoff',
-    'typical_p',
-    'quadratic',
-    'xtc',
-];
+const LLAMACPP_DEFAULT_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/samplers')?.default);
+const OOBA_DEFAULT_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/sampler_priority')?.default);
+const APHRODITE_DEFAULT_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/samplers_priorities')?.default);
 const BIAS_KEY = '#textgenerationwebui_api-settings';
 
 // Maybe let it be configurable in the future?
@@ -116,84 +69,10 @@ export const SERVER_INPUTS = {
     [textgen_types.GENERIC]: '#generic_api_url_text',
 };
 
-const KOBOLDCPP_ORDER = [6, 0, 1, 3, 4, 2, 5];
-export const textgenerationwebui_settings = {
-    temp: 0.7,
-    temperature_last: true,
-    top_p: 0.5,
-    top_k: 40,
-    top_a: 0,
-    tfs: 1,
-    epsilon_cutoff: 0,
-    eta_cutoff: 0,
-    typical_p: 1,
-    min_p: 0,
-    rep_pen: 1.2,
-    rep_pen_range: 0,
-    rep_pen_decay: 0,
-    rep_pen_slope: 1,
-    no_repeat_ngram_size: 0,
-    penalty_alpha: 0,
-    num_beams: 1,
-    length_penalty: 1,
-    min_length: 0,
-    encoder_rep_pen: 1,
-    freq_pen: 0,
-    presence_pen: 0,
-    skew: 0,
-    do_sample: true,
-    early_stopping: false,
-    dynatemp: false,
-    min_temp: 0,
-    max_temp: 2.0,
-    dynatemp_exponent: 1.0,
-    smoothing_factor: 0.0,
-    smoothing_curve: 1.0,
-    dry_allowed_length: 2,
-    dry_multiplier: 0.0,
-    dry_base: 1.75,
-    dry_sequence_breakers: '["\\n", ":", "\\"", "*"]',
-    dry_penalty_last_n: 0,
-    max_tokens_second: 0,
-    seed: -1,
-    preset: 'Default',
-    add_bos_token: true,
-    stopping_strings: [],
-    //truncation_length: 2048,
-    ban_eos_token: false,
-    skip_special_tokens: true,
-    include_reasoning: true,
-    streaming: false,
-    mirostat_mode: 0,
-    mirostat_tau: 5,
-    mirostat_eta: 0.1,
-    guidance_scale: 1,
-    negative_prompt: '',
-    grammar_string: '',
-    json_schema: null,
-    json_schema_allow_empty: false,
-    banned_tokens: '',
-    global_banned_tokens: '',
-    send_banned_tokens: true,
-    sampler_priority: OOBA_DEFAULT_ORDER,
-    samplers: LLAMACPP_DEFAULT_ORDER,
-    samplers_priorities: APHRODITE_DEFAULT_ORDER,
-    ignore_eos_token: false,
-    spaces_between_special_tokens: true,
-    speculative_ngram: false,
-    type: textgen_types.OOBA,
-    sampler_order: KOBOLDCPP_ORDER,
-    logit_bias: [],
-    n: 1,
-    xtc_threshold: 0.1,
-    xtc_probability: 0,
-    nsigma: 0.0,
-    min_keep: 0,
-    ...structuredClone(textgen_connection_defaults),
-    extensions: {},
-    adaptive_target: -0.01,
-    adaptive_decay: 0.9,
-};
+const KOBOLDCPP_ORDER = structuredClone(schemaOf('preset.textgenerationwebui/sampler_order')?.default);
+// The settings' defaults are their schema entries'; the preset's selection, the stop strings a preset holds and the
+// backends' addresses (`connection/text/url` is the one in use's) are given here.
+export const textgenerationwebui_settings = { ...pageDefaults('textgenerationwebui_settings'), preset: 'Default', stopping_strings: [], server_urls: {} };
 
 export { textgen_types };
 

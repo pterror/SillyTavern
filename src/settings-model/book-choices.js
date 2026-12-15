@@ -6,7 +6,7 @@ export const CHOICE = Object.freeze({ selected: 0, lorebook: 1, lastOpened: 2 })
 
 export const UPSTREAM_LAST_OPENED_PATH = 'power_user.wi_last_editor_book';
 
-export const SELECTION_FIELD = 'world_info_settings.world_info';
+export const SELECTION_FIELD = 'world_info/books';
 
 const PAGE = 1000;
 

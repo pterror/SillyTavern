@@ -253,7 +253,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, previou
         for (const name of lorebookNames) {
             if (names.includes(bookKey(name))) continue;
             warnings.push(avatar === null
-                ? `${SELECTION_FIELD}.globalSelect names ${JSON.stringify(name)}, which is no lorebook; left out`
+                ? `world_info_settings.world_info.globalSelect names ${JSON.stringify(name)}, which is no lorebook; left out`
                 : `persona ${JSON.stringify(avatar)}: its lorebook ${JSON.stringify(name)} is no lorebook; left out`);
         }
         if (avatar === null) chosen.selected = names;

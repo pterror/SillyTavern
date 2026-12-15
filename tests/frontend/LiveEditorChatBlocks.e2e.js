@@ -22,7 +22,7 @@ const TEXT = [
 async function editedMessage(page) {
     await page.evaluate(async () => {
         // @ts-ignore
-        (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', false);
+        (await import('/scripts/view-state.js')).setViewState('auto_save_msg_edits', false);
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });

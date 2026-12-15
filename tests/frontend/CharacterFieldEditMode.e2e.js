@@ -153,7 +153,7 @@ async function getAutoSaveTimeout(page) {
  */
 async function setAutoSaveEdits(page, value) {
     await page.evaluate(async (value) => {
-        (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', value);
+        (await import('/scripts/view-state.js')).setViewState('auto_save_msg_edits', value);
     }, value);
 }
 

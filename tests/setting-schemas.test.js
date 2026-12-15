@@ -2,9 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { VIEW_SETTINGS, schemaOf } from '../public/scripts/setting-schemas.js';
+import { VIEW_SETTINGS, pageDefaults, pagePathsOf, schemaOf, settingAtPage, settingNames } from '../public/scripts/setting-schemas.js';
+import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
+import { setting_names } from '../public/scripts/textgen-setting-names.js';
+import { themeDefaultsCss } from '../src/theme-defaults-css.js';
 import { covers } from '../src/settings-cascade.js';
-import { unitOfPath } from '../src/settings-model/settings-compat.js';
+import { DOCUMENTED_LOSSES, unitOfPath } from '../src/settings-model/settings-compat.js';
 import { FIELDS } from '../packages/areas/settings/protocol.ts';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 
@@ -31,38 +34,62 @@ function pathsOf(settings) {
 }
 
 describe('the settings schema', () => {
-    test('a pattern gives its metadata with the parameters it matched', () => {
-        expect(schemaOf('connection/text/ooba/url')).toEqual({ connection: 'text', source: 'ooba' });
-        expect(schemaOf('connection/chat/openrouter/providers')).toEqual({ connection: 'chat', source: 'openrouter', sections: ['preset.openai'], default: [] });
+    test('a setting\'s metadata is its entry\'s, by its whole name', () => {
+        expect(schemaOf('connection/chat/openrouter/providers')).toEqual({ page: ['oai_settings.openrouter_providers'], sections: ['preset.openai'], connection: 'chat', source: 'openrouter', default: [] });
+        expect(schemaOf('connection/text/url')).toEqual({ connection: 'text' });
         expect(schemaOf('regex/scoped')).toEqual({ regex: 'scoped' });
-        expect(schemaOf('view/greeting/Aria.png')).toEqual({ view: true, editsAt: 'first' });
+        expect(schemaOf('auto_continue')).toEqual({ page: ['power_user.auto_continue'], combine: 'merge', default: { enabled: false, allow_chat_completions: false, target_length: 400 } });
+    });
+
+    test('a name no entry has is no setting', () => {
+        expect(schemaOf('connection/text/ooba/url')).toBeUndefined();
+        expect(schemaOf('power_user.no_such_key')).toBeUndefined();
+        expect(schemaOf('preset.textgenerationwebui/rep_pen_size')).toBeUndefined();
+    });
+
+    test('a view setting is one until their names are settled', () => {
+        expect(schemaOf('view/charInfo/tab')).toEqual({ view: true, editsAt: 'first' });
         expect(covers(VIEW_SETTINGS, { ...schemaOf('view/charInfo/tab'), name: 'view/charInfo/tab' })).toBe(true);
     });
 
-    test('a parameter listing its values matches only those, and a name no entry matches is no setting', () => {
-        expect(schemaOf('connection/text/nowhere/url')).toBeUndefined();
-        expect(schemaOf('power_user.no_such_key')).toBeUndefined();
-        expect(schemaOf('preset.textgenerationwebui/rep_pen_size')).toBeUndefined();
-        expect(schemaOf('view/')).toBeUndefined();
+    test('each path of the page\'s settings holds one setting at most, and gives it back', () => {
+        const paths = settingNames().flatMap(name => pagePathsOf(name));
+        expect(paths.length).toBe(new Set(paths).size);
+        for (const name of settingNames()) for (const path of pagePathsOf(name)) expect(settingAtPage(path)).toBe(name);
     });
 
-    test('a name several entries match takes the one with the most characters outside parameters', () => {
-        expect(schemaOf('power_user.auto_continue')).toEqual({ combine: 'merge', default: { enabled: false, allow_chat_completions: false, target_length: 400 } });
-        expect(schemaOf('power_user.tokenizer')).toEqual({});
-    });
-
-    test('a default holding braces is kept as it is', () => {
-        expect(schemaOf('power_user.aux_field')?.default).toBe('character_version');
-    });
-
-    test('every setting of the shipped settings, the settings area and the page has an entry', () => {
+    test('every value of the shipped settings, the settings area and the page is a setting\'s or known', () => {
         const shipped = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
-        const paths = [...pathsOf(shipped), ...FIELDS.map(field => field.path), ...PAGE_SETTINGS];
-        const missing = paths.flatMap((p) => {
-            const unit = unitOfPath(p.split('.'));
-            return unit.kind === 'field' && schemaOf(unit.field) === undefined ? [unit.field] : [];
-        });
-        // The shipped settings still hold upstream's former name of the repetition penalty range, kept as it came.
-        expect(missing).toEqual(['preset.textgenerationwebui/rep_pen_size']);
+        const unknown = pathsOf(shipped).filter(p => unitOfPath(p.split('.')).kind === 'unknown' && !Object.hasOwn(DOCUMENTED_LOSSES, p));
+        // Keys nothing reads, which an import drops; `rep_pen_size` is upstream's former name of the repetition
+        // penalty range.
+        expect(unknown).toEqual(['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size']);
+        expect(FIELDS.filter(field => settingAtPage(field.path) !== field.setting)).toEqual([]);
+        expect(PAGE_SETTINGS.filter(name => schemaOf(name) === undefined)).toEqual([]);
+    });
+
+    test('the page\'s lists of its controls name settings', () => {
+        expect(Object.values(settingsToUpdate).map(([, key]) => `oai_settings.${key}`).filter(p => settingAtPage(p) === undefined)).toEqual([]);
+        expect(setting_names.map(key => `textgenerationwebui_settings.${key}`).filter(p => settingAtPage(p) === undefined)).toEqual([]);
+    });
+
+    test('the page\'s defaults are the settings\' defaults, in the page\'s shape, each call a new copy', () => {
+        expect(pageDefaults('power_user.reasoning')).toEqual({ prefix: '<think>', suffix: '</think>', separator: '\n', auto_parse: false, add_to_prompts: false, auto_expand: false, show_hidden: false, max_additions: 1 });
+        const one = pageDefaults('nai_settings');
+        expect(one.mirostat_lr).toBe(1);
+        expect(one.order).toEqual(/** @type {any} */ (schemaOf('preset.novel/order')).default);
+        one.order.push(9);
+        expect(pageDefaults('nai_settings').order).not.toContain(9);
+    });
+
+    test('the theme colors\' defaults are the stylesheet\'s', () => {
+        const css = themeDefaultsCss();
+        expect(css).toContain('--SmartThemeBodyColor: rgb(220, 220, 210);');
+        expect(css).toContain('--SmartThemeCheckboxBgColorB: 210;');
+        const sheet = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'style.css'), 'utf8');
+        for (const name of settingNames()) {
+            const variable = schemaOf(name)?.css;
+            if (variable !== undefined) expect(sheet).not.toContain(`${variable}:`);
+        }
     });
 });

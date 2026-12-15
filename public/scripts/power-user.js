@@ -9,7 +9,6 @@ import {
     setAnimationDuration,
     ANIMATION_DURATION_DEFAULT,
     extension_prompt_types,
-    extension_prompt_roles,
 } from '../script.js';
 import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
@@ -19,10 +18,7 @@ import { characters } from './character-store.js';
 import { isMobile, renderHotswap, countCharTokensWhenVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
 import { drawerStackChanged } from './drawer-stack.js';
 import { groups } from './group-store.js';
-import {
-    loadInstructMode,
-    names_behavior_types,
-} from './instruct-mode.js';
+import { loadInstructMode } from './instruct-mode.js';
 
 import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
 import { tokenizers } from './tokenizers.js';
@@ -37,33 +33,36 @@ import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
-import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
+import { IMAGE_OVERSWIPE } from './constants.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
-import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-colors.js';
-import { defaultStoryPrompts } from './story-prompts.js';
+import { applyMacroColors, macroColorsOf } from './macro-colors.js';
 import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
+import { pageDefaults, pagePathsOf, schemaOf } from './setting-schemas.js';
 
-const MESSAGE_SOUND = 'power_user.play_message_sound';
-const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
-const AUTO_CONTINUE = 'power_user.auto_continue';
-const MEDIA_VOLUME = 'power_user.media_volume';
-const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
-const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
-const STREAMING_FPS = 'power_user.streaming_fps';
-const STREAM_FADE_IN = 'power_user.stream_fade_in';
-const AUX_FIELD = 'power_user.aux_field';
-const SEND_ON_ENTER = 'power_user.send_on_enter';
-const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
-const CONFIRM_DELETE = 'power_user.confirm_message_delete';
-const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
-const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
-const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
-const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
-const CONTINUE_ON_SEND = 'power_user.continue_on_send';
+const MESSAGE_SOUND = 'play_message_sound';
+const MESSAGE_SOUND_UNFOCUSED = 'play_sound_unfocused';
+const AUTO_CONTINUE = 'auto_continue';
+const MEDIA_VOLUME = 'media_volume';
+const MEDIA_AUTOPLAY = 'media_autoplay';
+const EXTERNAL_MEDIA_FORBIDDEN = 'forbid_external_media';
+const STREAMING_FPS = 'streaming_fps';
+const STREAM_FADE_IN = 'stream_fade_in';
+const AUX_FIELD = 'aux_field';
+const SEND_ON_ENTER = 'send_on_enter';
+const AUTO_SAVE_EDITS = 'auto_save_msg_edits';
+const CONFIRM_DELETE = 'confirm_message_delete';
+const ALWAYS_ALLOW_CARD_CSS = 'always_allow_custom_css';
+const IMAGE_OVERSWIPE_SETTING = 'image_overswipe';
+const MARKDOWN_HOTKEYS = 'enable_md_hotkeys';
+const EDITOR_TOOLBAR = 'editor_toolbar';
+const CONTINUE_ON_SEND = 'continue_on_send';
+
+/** The paths of the page's settings that PAGE_SETTINGS hold, which the page reads through the cascade instead. */
+const PAGE_SETTING_PATHS = new Set(PAGE_SETTINGS.flatMap(name => pagePathsOf(name)));
 
 /** @type {(() => void)[]} shows each page setting bound to a control in it */
 const pageControls = [];
@@ -116,10 +115,10 @@ function bindPageControl(name, selector, fallback, { counter, event = 'input' } 
     watchViewState(name, show);
     pageControls.push(show);
 }
-const AUTO_SWIPE = 'power_user.auto_swipe';
-const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
-const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
-const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'power_user.auto_swipe_blacklist_threshold';
+const AUTO_SWIPE = 'auto_swipe';
+const AUTO_SWIPE_MINIMUM_LENGTH = 'auto_swipe_minimum_length';
+const AUTO_SWIPE_BLACKLIST = 'auto_swipe_blacklist';
+const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'auto_swipe_blacklist_threshold';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -134,9 +133,7 @@ export const MAX_CONTEXT_DEFAULT = 8192;
 export const MAX_RESPONSE_DEFAULT = 2048;
 const MAX_CONTEXT_UNLOCKED = 512 * 1024;
 
-const defaultExampleSeparator = '***';
-const defaultChatStart = '***';
-const defaultToastPosition = 'toast-top-center';
+const defaultToastPosition = schemaOf('theme/toastr_position')?.default;
 
 const avatar_styles = {
     ROUND: 0,
@@ -157,129 +154,15 @@ export const send_on_enter_options = {
     ENABLED: 1,
 };
 
-export const power_user = {
-    charListGrid: false,
-    charGalleryView: false,
-    charGalleryFullscreen: true,
-    charGalleryGrid: true,
-    charInfoFullscreen: false,
-    tokenizer: tokenizers.BEST_MATCH,
-    token_padding: 64,
-    collapse_newlines: false,
-    pin_examples: false,
-    strip_examples: false,
-    always_force_name2: false,
-    user_prompt_bias: '',
-    markdown_escape_strings: '',
-    chat_truncation: 100,
-
-    avatar_style: avatar_styles.ROUND,
-    chat_display: chat_styles.DEFAULT,
-    expand_message_actions: false,
-    toastr_position: defaultToastPosition,
-    chat_width: 50,
-    chat_width_max: 120,
-
-    sort_field: 'name',
-    sort_order: 'asc',
-    sort_rule: null,
-    font_scale: 1,
-    shadow_width: 2,
-
-    main_text_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBodyColor').trim()}`,
-    italics_text_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeEmColor').trim()}`,
-    underline_text_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeUnderlineColor').trim()}`,
-    quote_text_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeQuoteColor').trim()}`,
-    macro_colors: structuredClone({ ...DEFAULT_MACRO_COLORS }),
-    blur_tint_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBlurTintColor').trim()}`,
-    chat_tint_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeChatTintColor').trim()}`,
-    user_mes_blur_tint_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeUserMesBlurTintColor').trim()}`,
-    bot_mes_blur_tint_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBotMesBlurTintColor').trim()}`,
-    shadow_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeShadowColor').trim()}`,
-    border_color: `${getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBorderColor').trim()}`,
-
-    custom_css: '',
-
-    stacked_drawers: false,
-    tab_icons_only: false,
-    drawer_bar_position: 'top',
-    drawer_bar_position_mobile: 'top',
-    theme: 'Default (Dark) 1.7.1',
-
-    request_token_probabilities: false,
-    max_context_unlocked: false,
-    prefer_character_prompt: true,
-    prefer_character_jailbreak: true,
-    trim_spaces: true,
-    /** The person's own bindings of the page's commands, by command id */
-    keybindings: {},
-    tag_import_setting: tag_import_setting.ASK,
-    tag_sort_mode: tag_sort_mode.MANUAL,
-    single_line: false,
-
-    instruct: {
-        enabled: false,
-        preset: 'Alpaca',
-        input_sequence: '### Instruction:',
-        input_suffix: '',
-        output_sequence: '### Response:',
-        output_suffix: '',
-        system_sequence: '',
-        system_suffix: '',
-        last_system_sequence: '',
-        first_input_sequence: '',
-        first_output_sequence: '',
-        last_input_sequence: '',
-        last_output_sequence: '',
-        story_string_prefix: '',
-        story_string_suffix: '',
-        stop_sequence: '',
-        wrap: true,
-        macro: true,
-        names_behavior: names_behavior_types.FORCE,
-        user_alignment_message: '',
-        system_same_as_user: false,
-        /** @deprecated Use output_suffix instead */
-        separator_sequence: '',
-        sequences_as_stop_strings: true,
-    },
-
-    context: {
-        preset: 'Default',
-        ...defaultStoryPrompts(),
-        chat_start: defaultChatStart,
-        example_separator: defaultExampleSeparator,
-        use_stop_strings: true,
-        names_as_stop_strings: true,
-        story_string_position: extension_prompt_types.IN_PROMPT,
-        story_string_role: extension_prompt_roles.SYSTEM,
-        story_string_depth: 1,
-    },
-
-    context_size_derived: false,
-
-    sysprompt: {
-        enabled: true,
-        name: 'Neutral - Chat',
-        content: 'Write {{char}}\'s next reply in a fictional chat between {{char}} and {{user}}.',
-        post_history: '',
-    },
-
-    reasoning: { ...DEFAULT_REASONING_SETTINGS },
-
-    preset_order: {},
-
-    custom_stopping_strings: '',
-    custom_stopping_strings_macro: true,
-    fuzzy_search: false,
-    encode_tags: false,
-    servers: [],
-    show_tag_filters: false,
-    reduced_motion: false,
-    auto_connect: false,
-    forbid_linked_lorebooks: true,
-    media_display: MEDIA_DISPLAY.LIST,
-};
+// The settings' defaults are their schema entries'; the page's settings that aren't settings, and the selections of
+// the templates (`preset`, `name`), are given here. The settings the page holds apart (PAGE_SETTINGS) aren't here.
+export const power_user = pageDefaults('power_user');
+for (const path of PAGE_SETTING_PATHS) if (path.startsWith('power_user.')) delete power_user[path.slice('power_user.'.length)];
+Object.assign(power_user, { charGalleryView: false, theme: 'Default (Dark) 1.7.1', context_size_derived: false, servers: [] });
+Object.assign(power_user.instruct, { preset: 'Alpaca', separator_sequence: '' });
+power_user.context.preset = 'Default';
+power_user.sysprompt.name = 'Neutral - Chat';
+power_user.reasoning.name = DEFAULT_REASONING_SETTINGS.name;
 
 Object.defineProperty(power_user, 'auto_fix_generated_markdown', {
     get: () => false,
@@ -786,7 +669,7 @@ export async function loadPowerUserSettings(settings, data) {
         delete settings.power_user.console_log_prompts;
         for (const [key, value] of Object.entries(settings.power_user)) {
             if (newUiStarted() && SERVER_OWNED.has(`power_user.${key}`)) continue;
-            if (PAGE_SETTINGS.includes(`power_user.${key}`)) continue;
+            if (PAGE_SETTING_PATHS.has(`power_user.${key}`)) continue;
             power_user[key] = value;
         }
     }
@@ -1921,9 +1804,9 @@ jQuery(() => {
 
     bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
     bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
-    bindPageControl('power_user.smooth_streaming', '#smooth_streaming', false);
-    bindPageControl('power_user.smooth_streaming_no_think', '#smooth_streaming_no_think', false);
-    bindPageControl('power_user.smooth_streaming_speed', '#smooth_streaming_speed', 50);
+    bindPageControl('smooth_streaming', '#smooth_streaming', false);
+    bindPageControl('smooth_streaming_no_think', '#smooth_streaming_no_think', false);
+    bindPageControl('smooth_streaming_speed', '#smooth_streaming_speed', 50);
 
     $('input[name="font_scale"]').on('input', async function (e, data) {
         const applyMode = data?.forced ? 'forced' : 'normal';

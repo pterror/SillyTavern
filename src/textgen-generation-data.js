@@ -1,6 +1,7 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { substituteNames } from './name-substitution.js';
 import { computeTextgenLogitBias } from './endpoints/tokenizers.js';
+import { schemaOf } from '../public/scripts/setting-schemas.js';
 
 function toIntArray(value) {
     if (!value) return [];
@@ -36,10 +37,7 @@ function isDynamicTemperatureSupported(settings) {
     return !!(settings.dynatemp && DYNATEMP_SUPPORTED_TYPES.includes(settings.type));
 }
 
-export const APHRODITE_DEFAULT_ORDER = [
-    'dry', 'penalties', 'no_repeat_ngram', 'temperature', 'top_nsigma', 'top_p_top_k',
-    'top_a', 'min_p', 'tfs', 'eta_cutoff', 'epsilon_cutoff', 'typical_p', 'quadratic', 'xtc',
-];
+export const APHRODITE_DEFAULT_ORDER = schemaOf('preset.textgenerationwebui/samplers_priorities')?.default;
 
 const { OOBA, MANCER, VLLM, APHRODITE, TABBY, KOBOLDCPP, LLAMACPP, OLLAMA, INFERMATICAI, DREAMGEN, OPENROUTER, HUGGINGFACE } = TEXTGEN_TYPES;
 

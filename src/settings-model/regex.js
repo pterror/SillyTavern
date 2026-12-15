@@ -5,7 +5,8 @@ import { singles } from '../settings-cascade.js';
 
 const SCRIPT_LISTS = Object.freeze(['trimStrings', 'placement']);
 
-const PRESET_LISTS = Object.freeze(['global', 'scoped', 'preset']);
+/** An upstream regex preset's lists, by scope, and the setting each is. */
+const PRESET_LISTS = Object.freeze({ global: 'regex/global', scoped: 'regex/scoped', preset: 'regex/preset' });
 
 /** @typedef {import('./entity-draft.js').EntityDraft} EntityDraft */
 
@@ -119,8 +120,8 @@ export function regexPresetsFromUpstream(presets, { newKey, has }) {
         }
         /** @type {Record<string, unknown>} */
         const overrides = {};
-        for (const field of PRESET_LISTS) {
-            if (Array.isArray(record[field])) overrides[`regex/${field}`] = record[field].map(item => String(item?.id));
+        for (const [field, setting] of Object.entries(PRESET_LISTS)) {
+            if (Array.isArray(record[field])) overrides[setting] = record[field].map(item => String(item?.id));
         }
         drafts.push(presetDraft(key, name, singles(overrides)));
     }

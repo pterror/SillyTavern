@@ -102,7 +102,7 @@ test.describe('chat box', () => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
-            (await import('/scripts/view-state.js')).setViewState('power_user.enable_md_hotkeys', true);
+            (await import('/scripts/view-state.js')).setViewState('enable_md_hotkeys', true);
         });
         await chatBox(page).click();
         await page.keyboard.type('loud');
@@ -210,7 +210,7 @@ test.describe('chat box', () => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
-            (await import('/scripts/view-state.js')).setViewState('power_user.send_on_enter', 1);
+            (await import('/scripts/view-state.js')).setViewState('send_on_enter', 1);
         });
         await chatBox(page).click();
         await page.keyboard.type('one');

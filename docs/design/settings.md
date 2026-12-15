@@ -49,15 +49,23 @@ in order and each level's statements in order; the first statement covering the 
 
 ### Schemas
 
-Every setting the app knows has a schema entry: metadata, any keys and values (`public/scripts/setting-schemas.js`,
-which the server and the page both load). An entry names one setting or a family of them by a pattern, `{param}`
-standing for one or more characters other than `/`, `{param...}` for any; a parameter may be limited to listed values,
-and a metadata value that is exactly `{param}` is the value it matched (`connection/text/{type}/url` has
-`source: '{type}'`). A name several entries match takes the one with the most characters outside parameters, then the
-first listed. Groupings are metadata, never a name's prefix: `sections` (the preset kinds whose files hold the setting),
-`family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` and `source`, `view: true`, `regex` (a scope).
-A place showing a set of settings shows those a predicate over this metadata matches. A name no entry matches is no
-setting: a key of an imported file naming none is left out with a warning, and one the page holds is kept as it came.
+Every setting the app knows has an entry under its whole, fixed name, with its metadata, any keys and values
+(`packages/areas/settings/settings-data.js`: plain data, which the server serves to the page, read through
+`public/scripts/setting-schemas.js` and by the settings area's fields). No name is built from data: what upstream keeps
+per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
+in a preset (each backend's server a preset upstream's settings import as one). Groupings are metadata, never part of
+a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it),
+`family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` and `source`, `regex` (a scope), and what
+the settings area shows it for (`sources`, `textgen`, `api`, `samplers`). A place showing a set of settings shows those
+a predicate over this metadata matches. A name no entry has is no setting: a key of an imported file naming none is
+dropped with a warning, and one the page holds is kept as it came. (The page's view settings, `view/<key>`, wait on a
+decision about their names; until then any name under `view/` is one.)
+
+An entry's `default` is the setting's one default. The page builds its settings objects from them
+(`pageDefaults`), giving only what isn't a setting (a section's selection) itself; the theme colors' entries name
+the stylesheet's variable they set (`css`), and the server serves their defaults as `css/theme-defaults.css`. A
+save states no value the place already gets without stating it: one a preset switched on gives, or the default when
+the place didn't state the setting before.
 
 ### Presets
 

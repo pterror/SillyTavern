@@ -37,7 +37,7 @@ async function storedMessage(page, id) {
  */
 async function setAutoSave(page, on) {
     await page.evaluate(async (on) => {
-        (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', on);
+        (await import('/scripts/view-state.js')).setViewState('auto_save_msg_edits', on);
     }, on);
 }
 

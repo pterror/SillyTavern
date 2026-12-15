@@ -265,17 +265,22 @@ test('a change of tokenizer answers with the counts of every text shown and of t
     assert.equal(changed.card_token_counts.counts.length, first.card_token_counts.counts.length);
 });
 
-test('opens with the tab\'s current greeting, tracked by id', async () => {
+test('opens with the character\'s current greeting, tracked by id', async () => {
     await writeCharacter('Shown.png', 'Shown', 'First', { alternateGreetings: ['Second', 'Third'] });
     const tab = newSessionKey();
     const { showGreeting } = await import('../tab-views.js');
     const { hashGreetingText } = await import('../greeting-ops.js');
     assert.equal((await open({ avatar_url: 'Shown.png' }, tab)).body.greeting_selected, null);
     const { greetings } = await user.store.lib.greetingModel('Shown.png');
-    assert.equal(await showGreeting(user.store, { user: 'u', session: tab }, 'Shown.png', greetings[2].id, 2), true);
-    assert.equal(await showGreeting(user.store, { user: 'u', session: tab }, 'Shown.png', greetings[0].id, 1), false, 'a move made earlier that arrives later is not kept');
+    const { settingsDocumentOf } = await import('../settings-documents.js');
+    const document = /** @type {import('../settings-documents.js').OpenSettingsDocument} */ (settingsDocumentOf(directories));
+    assert.equal(await showGreeting(document, { user: 'u', session: tab }, 'Shown.png', greetings[2].id, 2), true);
+    assert.equal(await showGreeting(document, { user: 'u', session: tab }, 'Shown.png', greetings[0].id, 1), false, 'a move made earlier that arrives later is not kept');
     assert.deepEqual((await open({ avatar_url: 'Shown.png' }, tab)).body.greeting_selected, { id: greetings[2].id });
-    assert.equal((await open({ avatar_url: 'Shown.png' }, newSessionKey())).body.greeting_selected, null, 'another tab has its own');
+    const other = newSessionKey();
+    assert.deepEqual((await open({ avatar_url: 'Shown.png' }, other)).body.greeting_selected, { id: greetings[2].id }, 'every tab shows the character\'s');
+    assert.equal(await showGreeting(document, { user: 'u', session: other }, 'Shown.png', greetings[1].id, 1), true, 'another tab\'s moves are ordered apart');
+    assert.equal(await showGreeting(document, { user: 'u', session: tab }, 'Shown.png', greetings[2].id, 3), true);
 
     const { changeGreetings } = await import('./characters.js');
     await changeGreetings({ directories, store: user.store, actor: null, avatar: 'Shown.png', change: { op: 'delete', id: greetings[0].id, hash: hashGreetingText('First') } });

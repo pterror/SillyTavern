@@ -1,20 +1,14 @@
-import { SHOWN_GREETING, writePlace } from './settings-places.js';
 import { resolveSettingsFor } from './settings-reads.js';
 import { singlesOf } from './settings-cascade.js';
 
-/**
- * The greeting a tab's character info shows for a character, as stated: its id, and the order of the move that showed
- * it
- * @typedef {{ id: number, order: number }} SelectedGreeting
- */
+/** Stated at a character's level: the greeting its character info shows, `SelectedGreeting`. */
+const GREETING = 'greeting';
 
 /**
- * @param {string} avatar
- * @returns {string} the setting that says which greeting the tab's character info shows for the character
+ * The greeting a character's info shows, as stated: its id, and the tab whose move showed it with the move's order
+ * among that tab's
+ * @typedef {{ id: number, order: number, session?: string }} SelectedGreeting
  */
-export function shownGreetingSetting(avatar) {
-    return `${SHOWN_GREETING}${avatar}`;
-}
 
 /**
  * @param {unknown} value
@@ -22,41 +16,39 @@ export function shownGreetingSetting(avatar) {
  */
 function selectedGreetingOf(value) {
     const v = /** @type {any} */ (value);
-    return v && Number.isInteger(v.id) && Number.isSafeInteger(v.order) ? { id: v.id, order: v.order } : null;
+    if (!v || !Number.isInteger(v.id) || !Number.isSafeInteger(v.order)) return null;
+    return { id: v.id, order: v.order, ...(typeof v.session === 'string' ? { session: v.session } : {}) };
 }
 
 /**
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./settings-reads.js').SettingsContext} settingsContext the tab's
- * @param {string} avatar
- * @returns {number | null} the id of the greeting the tab's character info shows for the character
+ * @param {import('./settings-reads.js').SettingsContext} settingsContext the tab's, with the character's places
+ * @returns {number | null} the id of the greeting the character's info shows
  */
-export function selectedGreeting(directories, settingsContext, avatar) {
-    const name = shownGreetingSetting(avatar);
-    return selectedGreetingOf(resolveSettingsFor(directories, settingsContext, [name])[name]?.value)?.id ?? null;
+export function selectedGreeting(directories, settingsContext) {
+    return selectedGreetingOf(resolveSettingsFor(directories, settingsContext, [GREETING])[GREETING]?.value)?.id ?? null;
 }
 
 /**
- * States at the tab the greeting its character info shows, unless a later move of the tab's is stated already: the
- * tab's moves may reach the server in any order, and the last made is the one shown
- * @param {import('./settings-places.js').Stores} stores
+ * States at the character's level the greeting its info shows, unless a later move of the same tab's is stated
+ * already: a tab's moves may reach the server in any order, and the last made is the one shown
+ * @param {import('./settings-documents.js').OpenSettingsDocument} document
  * @param {import('./world-info-engine.js').Actor & { session: string }} actor the tab's
  * @param {string} avatar
  * @param {number} greetingId
  * @param {number} order the move's place among the tab's moves, increasing
  * @returns {Promise<boolean>} whether it is kept: false when a later move is
  */
-export async function showGreeting(stores, actor, avatar, greetingId, order) {
-    const name = shownGreetingSetting(avatar);
+export async function showGreeting(document, actor, avatar, greetingId, order) {
     let kept = true;
-    await writePlace(stores, { level: 'tab', id: actor.session }, {
-        set: { [name]: { id: greetingId, order } },
+    await document.writeLevel(`character:${avatar}`, {
+        set: { [GREETING]: { id: greetingId, order, session: actor.session } },
         unless: (statements) => {
-            const was = selectedGreetingOf(singlesOf({ statements })[name]);
-            if (!was || was.order < order) return false;
+            const was = selectedGreetingOf(singlesOf({ statements })[GREETING]);
+            if (!was || was.session !== actor.session || was.order < order) return false;
             kept = was.order === order && was.id === greetingId;
             return true;
         },
-    }, { actor });
+    });
     return kept;
 }

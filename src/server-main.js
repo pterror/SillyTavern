@@ -52,6 +52,7 @@ import userCssMiddleware from './middleware/userCss.js';
 import { FrontendAssets, frontendAssetMiddleware } from './frontend-assets.js';
 import compressionMiddleware from './middleware/compression.js';
 import { serveUi } from '@st/serve-ui';
+import { themeDefaultsCss } from './theme-defaults-css.js';
 import {
     getVersion,
     color,
@@ -302,6 +303,13 @@ let servedUi = null;
 app.use((request, response, next) => (servedUi ? servedUi.router(request, response, next) : next()));
 app.use(userCssMiddleware);
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
+// The settings' data, plain JavaScript that public/scripts/setting-schemas.js imports by this path, on the page as on
+// the server: a file, as public's are.
+const SETTINGS_DATA = path.join(serverDirectory, 'packages', 'areas', 'settings', 'settings-data.js');
+app.use('/packages/areas/settings/settings-data.js', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.sendFile(SETTINGS_DATA) : next()));
+// The theme colors' defaults, from the settings' data, for the stylesheets index.html and login.html link.
+const THEME_DEFAULTS_CSS = themeDefaultsCss();
+app.use('/css/theme-defaults.css', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('css').send(THEME_DEFAULTS_CSS) : next()));
 // A vendored library file that isn't there is missing, not a route of the server's.
 app.use('/lib', (_request, response) => response.sendStatus(404));
 

@@ -3,9 +3,8 @@ import { writeBundle } from './bundle-store.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../public/scripts/preset-file-keys.js';
 import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
-import { connectionIdOf } from '../public/scripts/connection-settings.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
-import { templateOf } from './settings-held.js';
+import { connectionAt, templateOf } from './settings-held.js';
 
 /** @typedef {import('@st/presets/protocol').UpstreamKind} UpstreamKind */
 
@@ -52,7 +51,7 @@ function upstreamFileOf(settings, kind) {
         const paths = [];
         for (const [key, value] of Object.entries(object)) {
             const path = `textgenerationwebui_settings.${key}`;
-            if (PRESET_EXCLUDED_KEYS.includes(key) || connectionIdOf(path) !== undefined) continue;
+            if (PRESET_EXCLUDED_KEYS.includes(key) || connectionAt(path) !== undefined) continue;
             file[key] = structuredClone(value);
             paths.push(path);
         }

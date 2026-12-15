@@ -5,7 +5,6 @@ import { power_user } from './power-user.js';
 import { resetScrollHeight } from './utils.js';
 
 import { instructControls as controls, migrateInstructModeSettings } from './formatting-template-fields.js';
-export { names_behavior_types } from './formatting-template-fields.js';
 
 /**
  * Shows the instruct template's values as the server resolves them for the window's range, firing no save handlers.

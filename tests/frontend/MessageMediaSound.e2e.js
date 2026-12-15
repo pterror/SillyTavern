@@ -8,8 +8,8 @@ import { testSetup } from './frontent-test-utils.js';
 async function sendAudio(page, settings) {
     return page.evaluate(async (settings) => {
         const { setViewState } = await import('/scripts/view-state.js');
-        setViewState('power_user.media_volume', settings.volume);
-        setViewState('power_user.media_autoplay', settings.autoplay);
+        setViewState('media_volume', settings.volume);
+        setViewState('media_autoplay', settings.autoplay);
         // @ts-ignore
         const ctx = stTest.context();
         await ctx.sendMessageAsUser(`<audio controls autoplay src="/sounds/message.mp3"></audio> ${Date.now()}`);

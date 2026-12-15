@@ -1,4 +1,4 @@
-import { connectionIdOf } from '../public/scripts/connection-settings.js';
+import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settings.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from '../public/scripts/preset-file-keys.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { seedKeyHashes } from '../public/scripts/hash-utils.js';
@@ -10,6 +10,13 @@ const TEMPLATE_KINDS = /** @type {const} */ (['instruct', 'context', 'sysprompt'
 const APIS = /** @type {const} */ (['nai_settings', 'kai_settings']);
 
 /**
+ * The setting a path of the connection holds: a backend's server is `connection/text/url`, the backend in use's.
+ * @param {string} path
+ * @returns {string | undefined}
+ */
+export const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? 'connection/text/url' : undefined);
+
+/**
  * The connection settings among settings, by their paths.
  * @param {Record<string, any>} settings
  * @returns {Record<string, unknown>}
@@ -18,7 +25,7 @@ function connectionIn(settings) {
     /** @type {Record<string, unknown>} */
     const found = {};
     const visit = (/** @type {unknown} */ value, /** @type {string} */ path, /** @type {number} */ depth) => {
-        if (path !== '' && connectionIdOf(path) !== undefined) found[path] = value;
+        if (path !== '' && connectionAt(path) !== undefined) found[path] = value;
         else if (depth < 3 && value && typeof value === 'object' && !Array.isArray(value)) {
             for (const [key, inner] of Object.entries(value)) visit(inner, path === '' ? key : `${path}.${key}`, depth + 1);
         }

@@ -547,10 +547,12 @@ async function open(directories, handle) {
         writeLevel(owner, change) {
             const run = queued(async () => {
                 const levels = structuredClone(current.statements.levels ?? {});
+                if (change.unless?.(levels[owner]?.statements ?? [])) return false;
                 const statements = changed(levels[owner]?.statements, change);
                 if (statements.length) levels[owner] = { statements };
                 else delete levels[owner];
                 await commit({ ...current, statements: { ...current.statements, levels } });
+                return true;
             });
             writing = run.catch(() => {});
             return run;
@@ -625,7 +627,10 @@ async function open(directories, handle) {
             return document.resolve(after, [name])[name];
         },
         async statePlace(place, change, options) {
-            if (place.level === 'character') return document.writeLevel(/** @type {string} */ (place.id), change);
+            if (place.level === 'character') {
+                await document.writeLevel(/** @type {string} */ (place.id), change);
+                return;
+            }
             if (place.level === PRESET_LEVEL) {
                 const preset = current.entities.find(e => e.type === TYPE.preset && e.key === place.id);
                 if (!preset) throw new Error(`no preset ${place.id}`);

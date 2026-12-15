@@ -399,11 +399,11 @@ function firstMessageStateForPage(request, chat) {
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string} avatar
- * @returns {Promise<{ id: number } | null>} the greeting the tab's character info shows, while the card has it
+ * @returns {Promise<{ id: number } | null>} the greeting the character's info shows, while the card has it
  */
 async function selectedGreetingOf(request, chat, avatar) {
     const { directories } = request.user;
-    const id = selectedGreeting(directories, await settingsContextOf(directories, { chat, avatar }), avatar);
+    const id = selectedGreeting(directories, await settingsContextOf(directories, { chat, avatar }));
     if (id === null) return null;
     return (await chat.store.lib.readGreeting(avatar, id)) === null ? null : { id };
 }

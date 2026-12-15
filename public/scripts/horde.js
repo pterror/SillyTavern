@@ -8,15 +8,11 @@ import { getRequestHeaders } from './request-headers.js';
 import { SECRET_KEYS, writeSecret } from './secrets.js';
 import { isMobile } from './RossAscends-mods.js';
 import { t } from './i18n.js';
+import { pageDefaults } from './setting-schemas.js';
 
 let models = [];
 
-export let horde_settings = {
-    models: [],
-    auto_adjust_response_length: true,
-    auto_adjust_context_length: false,
-    trusted_workers_only: false,
-};
+export let horde_settings = pageDefaults('horde_settings');
 
 async function getWorkers(force) {
     const response = await fetch('/api/horde/text-workers', {

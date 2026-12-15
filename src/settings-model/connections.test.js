@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
 import { CONNECTION_PRESET_KEYS, default_settings as ccDefaults } from '../../public/scripts/chat-completion-defaults.js';
-import { textgen_connection_defaults } from '../../public/scripts/textgen-connection-defaults.js';
-import { COVERED, modelPathOf } from './connections.js';
-import { connectionIdOf, connectionPathsOf } from '../../public/scripts/connection-settings.js';
+import { modelPathOf } from './connections.js';
+import { connectionIdOf } from '../../public/scripts/connection-settings.js';
+import { pagePathsOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
 import { presetDraft, presetsIn, sectionFile, sectionStatements } from './presets.js';
 import { assemble, modelOf, unitOfPath } from './settings-compat.js';
 import { singles, singlesOf } from '../settings-cascade.js';
@@ -22,9 +22,15 @@ function model(settings, drafts = [], statements = []) {
     return { ...made, entities: [...drafts, ...made.entities] };
 }
 
+/** The page's paths of every connection key of chat and text completion; a backend's server is one of upstream's map. */
+const CONNECTION_PATHS = [
+    ...CONNECTION_PRESET_KEYS.map(key => `oai_settings.${key}`),
+    ...['mancer_model', 'togetherai_model', 'infermaticai_model', 'ollama_model', 'openrouter_model', 'openrouter_providers', 'openrouter_quantizations', 'vllm_model', 'aphrodite_model', 'dreamgen_model', 'tabby_model', 'llamacpp_model', 'custom_model', 'bypass_status_check', 'openrouter_allow_fallbacks', 'featherless_model', 'generic_model']
+        .map(key => `textgenerationwebui_settings.${key}`),
+];
+
 test('covers every connection key of chat and text completion', () => {
-    assert.deepEqual([...COVERED.chat].sort(), [...CONNECTION_PRESET_KEYS].sort());
-    assert.deepEqual([...COVERED.text].sort(), Object.keys(textgen_connection_defaults).sort());
+    assert.deepEqual(CONNECTION_PATHS.filter(path => settingAtPage(path) === undefined), []);
 });
 
 test('states each connection value as a setting of its own, each source its own model', () => {
@@ -42,15 +48,15 @@ test('states each connection value as a setting of its own, each source its own 
         'connection/chat/source': 'claude', 'connection/chat/claude/model': 'claude-x', 'connection/chat/openrouter/model': 'meta/llama',
         'connection/proxy/url': 'http://proxy',
         'connection/text/source': 'llamacpp', 'connection/text/llamacpp/model': 'm.gguf',
-        'connection/text/llamacpp/url': 'http://127.0.0.1:8080', 'connection/text/koboldcpp/url': 'http://127.0.0.1:5001',
+        'connection/text/url': 'http://127.0.0.1:8080',
         'connection/kobold/url': 'http://kobold', 'connection/horde/models': ['a'],
     });
     const back = assemble(JSON.parse(JSON.stringify(made))).settings;
     assert.equal(back.main_api, 'textgenerationwebui');
     assert.equal(back.oai_settings.claude_model, 'claude-x');
     assert.equal(back.oai_settings.openai_model, ccDefaults.openai_model, 'a source no one stated has its default');
-    assert.deepEqual(back.textgenerationwebui_settings.server_urls, settings.textgenerationwebui_settings.server_urls);
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'llamacpp']), { kind: 'field', field: 'connection/text/llamacpp/url', path: 'textgenerationwebui_settings.server_urls.llamacpp' });
+    assert.deepEqual(back.textgenerationwebui_settings.server_urls, { llamacpp: 'http://127.0.0.1:8080' }, 'the server of the backend in use');
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'llamacpp']), { kind: 'connection', path: 'textgenerationwebui_settings.server_urls' });
     assert.deepEqual(unitOfPath(['main_api']), { kind: 'field', field: 'connection/api', path: 'main_api' });
 });
 
@@ -91,12 +97,12 @@ test('names each connection setting our own way, under `connection/`, and maps i
     for (const [path, id] of [
         ['main_api', 'connection/api'], ['oai_settings.azure_base_url', 'connection/chat/azure_openai/base_url'],
         ['oai_settings.google_model', 'connection/chat/makersuite/model'], ['horde_settings.models', 'connection/horde/models'],
-        ['textgenerationwebui_settings.server_urls.ooba', 'connection/text/ooba/url'], ['nai_settings.model_novel', 'connection/novel/model'],
+        ['nai_settings.model_novel', 'connection/novel/model'],
     ]) {
         assert.equal(connectionIdOf(path), id);
-        assert.deepEqual(connectionPathsOf(id), [path]);
+        assert.deepEqual(pagePathsOf(id), [path]);
     }
-    assert.deepEqual(connectionPathsOf('connection/secret'), ['oai_settings.secret_id', 'textgenerationwebui_settings.secret_id']);
-    const ids = [...COVERED.chat.map(key => `oai_settings.${key}`), ...COVERED.text.map(key => `textgenerationwebui_settings.${key}`)].map(connectionIdOf).filter(id => id !== undefined);
+    assert.deepEqual(pagePathsOf('connection/secret'), ['oai_settings.secret_id', 'textgenerationwebui_settings.secret_id']);
+    const ids = CONNECTION_PATHS.map(connectionIdOf).filter(id => id !== undefined);
     assert.equal(new Set(ids).size, ids.length, 'no two of the page\'s connection keys share a setting');
 });

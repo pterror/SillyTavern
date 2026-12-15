@@ -1,6 +1,8 @@
-export let amount_gen = 80;
+import { schemaOf } from './setting-schemas.js';
 
-export let max_context = 2048;
+export let amount_gen = schemaOf('amount_gen')?.default;
+
+export let max_context = schemaOf('max_context')?.default;
 
 /** @type {string} */
 export let main_api;

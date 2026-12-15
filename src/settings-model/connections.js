@@ -1,9 +1,4 @@
-import { CC_FIELDS, CC_PREFERENCE_KEYS, TC_FIELDS } from '../../public/scripts/connection-settings.js';
-
-export const COVERED = Object.freeze({
-    chat: Object.freeze([...Object.keys(CC_FIELDS), ...CC_PREFERENCE_KEYS, 'chat_completion_source']),
-    text: Object.freeze([...Object.keys(TC_FIELDS), 'server_urls']),
-});
+import { pagePathsOf, schemaOf, settingNames } from '../../public/scripts/setting-schemas.js';
 
 /**
  * The page's path of a source's model: a chat completion source's, or a text completion backend's.
@@ -12,7 +7,10 @@ export const COVERED = Object.freeze({
  * @returns {string | undefined}
  */
 export function modelPathOf(family, source) {
-    const [object, fields] = family === 'openai' ? ['oai_settings', CC_FIELDS] : ['textgenerationwebui_settings', TC_FIELDS];
-    const key = Object.entries(fields).find(([, [s, field]]) => s === source && field === 'model')?.[0];
-    return key === undefined ? undefined : `${object}.${key}`;
+    const part = family === 'openai' ? 'chat' : 'text';
+    const name = settingNames().find(n => {
+        const meta = schemaOf(n);
+        return meta?.connection === part && meta.source === source && meta.model === true;
+    });
+    return name === undefined ? undefined : pagePathsOf(name)[0];
 }

@@ -145,8 +145,12 @@ function roundTrip(settings, list) {
  */
 function lost(settings, back) {
     return lostLeaves(settings, back)
-        .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`);
+        .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`)
+        .filter(l => !UNKNOWN_SHIPPED.some(path => l.startsWith(`${path}:`)));
 }
+
+// The keys of the shipped settings that are no setting, which an import drops.
+const UNKNOWN_SHIPPED = ['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size'];
 
 test('tells apart the presets of files of several kinds with a name, and switches on the ones upstream chose', () => {
     const model = imported(structuredClone(SHIPPED));
@@ -201,7 +205,7 @@ test('drops a selection of no preset, keeping every value an override', () => {
     assert.equal(back.power_user.main_text_color, settings.power_user.main_text_color);
 });
 
-test('drops dead keys and keeps unknown ones with warnings', () => {
+test('drops dead keys and unknown ones with warnings', () => {
     const settings = structuredClone(SHIPPED);
     settings.selected_button = 'settings';
     settings.power_user.movingUIState = { sheld: { top: 1 } };
@@ -209,9 +213,9 @@ test('drops dead keys and keeps unknown ones with warnings', () => {
     const { model, back } = roundTrip(settings);
     assert.equal(back.selected_button, undefined);
     assert.equal(back.power_user.movingUIState, undefined);
-    assert.deepEqual(back.someday_key, { a: 1 });
+    assert.equal(back.someday_key, undefined);
     assert.ok(model.warnings.some(w => w.startsWith('selected_button')));
-    assert.ok(model.warnings.some(w => w.startsWith('someday_key')));
+    assert.ok(model.warnings.includes('someday_key isn\'t a setting this app knows; dropped'));
 });
 
 test('round-trips a settings file using every catalog', () => {
@@ -294,24 +298,24 @@ test('states a connection profile\'s connection and options as the settings they
     assert.deepEqual(overrides('Router'), {
         'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
         'connection/proxy/url': 'http://proxy', 'connection/proxy/password': 'pw', 'connection/secret': 's1',
-        'connection/chat/prompt_post_processing': '', 'power_user.custom_stopping_strings': '["END"]', 'power_user.user_prompt_bias': '',
+        'connection/chat/prompt_post_processing': '', 'custom_stopping_strings': '["END"]', 'user_prompt_bias': '',
     });
     assert.deepEqual(overrides('Llama'), {
-        'connection/api': 'textgenerationwebui', 'connection/text/source': 'llamacpp', 'connection/text/llamacpp/url': 'http://127.0.0.1:8080',
-        'power_user.tokenizer': 12, 'power_user.instruct.enabled': false, 'power_user.sysprompt.enabled': true,
+        'connection/api': 'textgenerationwebui', 'connection/text/source': 'llamacpp', 'connection/text/url': 'http://127.0.0.1:8080',
+        'tokenizer': 12, 'instruct/enabled': false, 'sysprompt/enabled': true,
     });
 });
 
 test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'preset.openai/temperature', path: 'oai_settings.temp_openai' });
     assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/chat/claude/model', path: 'oai_settings.claude_model' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'field', field: 'connection/text/ooba/url', path: 'textgenerationwebui_settings.server_urls.ooba' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'connection', path: 'textgenerationwebui_settings.server_urls' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'ignored', path: 'oai_settings.preset_settings_openai' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'preset.textgenerationwebui/temp', path: 'textgenerationwebui_settings.temp' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'textgenerationwebui_settings.streaming', path: 'textgenerationwebui_settings.streaming' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'template.instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
-    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'power_user.instruct.enabled', path: 'power_user.instruct.enabled' });
+    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'instruct/enabled', path: 'power_user.instruct.enabled' });
     assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'field', field: 'template.context/trim_sentences', path: 'power_user.trim_sentences' });
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
     assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });
@@ -374,7 +378,7 @@ test('reads every setting at the closer places before the user’s', () => {
     assert.equal(settings.power_user.theme, 'Azure');
     assert.equal(sources['power_user.theme'], 'character');
     assert.notEqual(userTemp, 1.25);
-    const shown = assemble(model, { places: [{ level: 'device', statements: [value('power_user.chat_display', 1)] }] });
+    const shown = assemble(model, { places: [{ level: 'device', statements: [value('theme/chat_display', 1)] }] });
     assert.equal(shown.settings.power_user.chat_display, 1);
     assert.equal(shown.sources['power_user.chat_display'], 'device');
 });
