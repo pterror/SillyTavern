@@ -232,7 +232,7 @@ import { initReasoning, PromptReasoning, ReasoningHandler, reasoningFromServer, 
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from './scripts/preset-file-keys.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
-import { refreshViewState, setViewState, takeViewState, viewState, viewStorage } from './scripts/view-state.js';
+import { refreshViewState, setViewState, takeViewState, viewState } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initDataMaid } from './scripts/data-maid.js';
 import { initDevices } from './scripts/devices.js';
@@ -6051,9 +6051,9 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
 
 
 const PANEL_OPEN_STATES = {
-    'right-nav-panel': 'view/panel/right/open',
-    'char-info-panel': 'view/panel/charInfo/open',
-    'left-nav-panel': 'view/panel/left/open',
+    'right-nav-panel': 'panel/right/open',
+    'char-info-panel': 'panel/char_info/open',
+    'left-nav-panel': 'panel/left/open',
 };
 let panelOpenStatesRead = false;
 
@@ -6278,7 +6278,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
         if (type === 'char_import' || type === 'char_create' || type === 'char_import_no_toast') {
             // Find the page at which the character is located
             const avatarFileName = charId;
-            const perPage = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
+            const perPage = Number(viewState('character_list/page_size', 0)) || per_page_default;
             const page = await findCharacterListPage((x) => x?.item?.avatar?.startsWith(avatarFileName), perPage);
 
             if (page === -1) {
@@ -6308,7 +6308,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
         }
 
         if (type === 'group_create') {
-            const perPage = Number(viewStorage.getItem('Characters_PerPage')) || per_page_default;
+            const perPage = Number(viewState('character_list/page_size', 0)) || per_page_default;
             const page = await findCharacterListPage((x) => x?.type === 'group' && String(x?.item?.id) === String(charId), perPage);
 
             if (page === -1) {

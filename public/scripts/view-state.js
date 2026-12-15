@@ -3,8 +3,8 @@ import { PAGE_SETTINGS } from './page-setting-names.js';
 import { VIEW_SETTINGS } from './setting-schemas.js';
 
 // The settings the page reads by name, as they resolve for its tab: how the page is shown (which tab, drawer or panel
-// is open, a list's filters and sorts) under `view/`, stated at the first level of each one's order (the tab unless an
-// order says), and the settings areas in PAGE_SETTINGS, stated where the cascade edits them.
+// is open, a list's filters and sorts), the view settings, stated at the first level of each one's order (the tab
+// unless an order says), and the settings areas in PAGE_SETTINGS, stated where the cascade edits them.
 
 /** @type {Map<string, import('./settings-state.js').SettingAnswer>} */
 const answers = new Map();
@@ -47,7 +47,7 @@ export async function refreshViewState() {
 
 /**
  * @template T
- * @param {string} name under `view/`, or one of PAGE_SETTINGS
+ * @param {string} name a view setting's, or one of PAGE_SETTINGS
  * @param {T} fallback the value when nothing states one
  * @returns {T | unknown}
  */
@@ -69,7 +69,7 @@ export function watchViewState(name, watch) {
 
 /**
  * Shows the change at once and states it; a name's writes go one after another, so the last made is the one kept.
- * @param {string} name under `view/`, or one of PAGE_SETTINGS
+ * @param {string} name a view setting's, or one of PAGE_SETTINGS
  * @param {unknown} value undefined takes the statement back
  */
 export function setViewState(name, value) {
@@ -88,21 +88,10 @@ export function setViewState(name, value) {
 }
 
 /**
- * View state as a store of strings by key, each kept as the setting `view/<key>`, for the modules that keep theirs so.
- * @type {{ getItem(key: string): string | null, setItem(key: string, value: unknown): void, removeItem(key: string): void, keysWithPrefix(prefix: string): string[] }}
+ * The view settings as a store, for the modules handed one: `get` a setting's value, undefined when nothing states it;
+ * `set` states it, undefined taking the statement back.
+ * @typedef {{ get(name: string): unknown, set(name: string, value: unknown): void }} ViewStore
  */
-export const viewStorage = {
-    getItem(key) {
-        const value = viewState(`view/${key}`, null);
-        return value === null ? null : String(value);
-    },
-    setItem(key, value) {
-        setViewState(`view/${key}`, String(value));
-    },
-    removeItem(key) {
-        setViewState(`view/${key}`, undefined);
-    },
-    keysWithPrefix(prefix) {
-        return [...answers].filter(([name, answer]) => name.startsWith(`view/${prefix}`) && answer.value !== undefined).map(([name]) => name.slice('view/'.length));
-    },
-};
+
+/** @type {ViewStore} */
+export const viewStore = Object.freeze({ get: name => viewState(name, undefined), set: (name, value) => setViewState(name, value) });

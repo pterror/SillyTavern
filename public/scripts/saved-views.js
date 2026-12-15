@@ -3,10 +3,12 @@ import { newUi, newUiStarted } from './new-ui-page.js';
 
 let t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...values) => String.raw({ raw: strings }, ...values);
 
-const CURRENT_ID_KEY = 'characterListViewId';
-const CURRENT_NAME_KEY = 'characterListViewName';
-const DRAFT_KEY = 'characterListViewDraft';
-const APPLIED_VIEW_KEY = 'characterListViewApplied';
+// The view settings keeping the saved view in use: its id and name, the changes made to it unsaved (`{ id, view }`)
+// and the view as last applied (`{ id, name, view }`).
+const CURRENT_ID_KEY = 'character_list/view_id';
+const CURRENT_NAME_KEY = 'character_list/view_name';
+const DRAFT_KEY = 'character_list/view_draft';
+const APPLIED_VIEW_KEY = 'character_list/view_applied';
 const PAGE_SIZE = 50;
 
 /** @typedef {{ id: string, name: string, view: import('./character-view.js').CharacterView }} SavedView */
@@ -21,7 +23,7 @@ const PAGE_SIZE = 50;
  * @typedef {{ id: string, name: string, thing?: string }} OpenFolder `thing`: its tag's, which its look is drawn by
  */
 
-/** @type {{ getView: () => import('./character-view.js').CharacterView, setView: (view: import('./character-view.js').CharacterView) => void, sameView: (a: any, b: any) => boolean, headers: () => Record<string, string>, storage: { getItem(key: string): string|null, setItem(key: string, value: string): void, removeItem(key: string): void }, folders: FolderQueries, pinView: (id: string, view: import('./character-view.js').CharacterView | null) => void } | null} */
+/** @type {{ getView: () => import('./character-view.js').CharacterView, setView: (view: import('./character-view.js').CharacterView) => void, sameView: (a: any, b: any) => boolean, headers: () => Record<string, string>, storage: import('./view-state.js').ViewStore, folders: FolderQueries, pinView: (id: string, view: import('./character-view.js').CharacterView | null) => void } | null} */
 let deps = null;
 
 const FOLDER_VIEW_PREFIX = 'folder:';
@@ -75,21 +77,20 @@ async function call(route, body) {
     }
 }
 
-function safeGet(/** @type {string} */ key) {
-    try {
-        return deps.storage.getItem(key);
-    } catch {
-        return null;
-    }
+/**
+ * @param {string} key
+ * @returns {any} null when nothing states it
+ */
+function safeGet(key) {
+    return deps.storage.get(key) ?? null;
 }
 
-function safeSet(/** @type {string} */ key, /** @type {string|null} */ value) {
-    try {
-        if (value === null) deps.storage.removeItem(key);
-        else deps.storage.setItem(key, value);
-    } catch {
-        // Not remembered across reloads.
-    }
+/**
+ * @param {string} key
+ * @param {unknown} value null takes the statement back
+ */
+function safeSet(key, value) {
+    deps.storage.set(key, value === null ? undefined : value);
 }
 
 /** @param {any} view */
@@ -135,7 +136,7 @@ function publish() {
 
 export function refreshSavedViewState() {
     if (!deps || !picker) return;
-    if (restored) safeSet(DRAFT_KEY, hasUnsavedViewChanges() ? JSON.stringify({ id: currentId, view: deps.getView() }) : null);
+    if (restored) safeSet(DRAFT_KEY, hasUnsavedViewChanges() ? { id: currentId, view: deps.getView() } : null);
     publish();
 }
 
@@ -151,7 +152,7 @@ function setCurrent(id, name) {
  * @param {string} [name]
  */
 function keepCurrentView(name = safeGet(CURRENT_NAME_KEY) ?? '') {
-    safeSet(APPLIED_VIEW_KEY, currentId && appliedView ? JSON.stringify({ id: currentId, name, view: appliedView }) : null);
+    safeSet(APPLIED_VIEW_KEY, currentId && appliedView ? { id: currentId, name, view: appliedView } : null);
 }
 
 /** @param {string} [name] */
@@ -371,12 +372,8 @@ export function applySavedView() {
 
 /** @returns {SavedView|null} */
 function readSavedView() {
-    try {
-        const kept = JSON.parse(safeGet(APPLIED_VIEW_KEY) ?? 'null');
-        return kept && typeof kept.id === 'string' && kept.view && typeof kept.view === 'object' ? kept : null;
-    } catch {
-        return null;
-    }
+    const kept = safeGet(APPLIED_VIEW_KEY);
+    return kept && typeof kept.id === 'string' && kept.view && typeof kept.view === 'object' ? kept : null;
 }
 
 export async function restoreCurrentView() {
@@ -421,11 +418,7 @@ export async function restoreCurrentView() {
 
 /** @returns {{ id: string|null, view: object } | null} */
 function readDraft() {
-    try {
-        const draft = JSON.parse(safeGet(DRAFT_KEY) ?? 'null');
-        return draft && typeof draft === 'object' && draft.view && typeof draft.view === 'object' ? { id: typeof draft.id === 'string' ? draft.id : null, view: draft.view } : null;
-    } catch {
-        return null;
-    }
+    const draft = safeGet(DRAFT_KEY);
+    return draft && typeof draft === 'object' && draft.view && typeof draft.view === 'object' ? { id: typeof draft.id === 'string' ? draft.id : null, view: draft.view } : null;
 }
 

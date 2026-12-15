@@ -16,6 +16,7 @@ export type SettingData = {
     readonly samplers?: readonly string[];
     readonly api?: readonly string[];
     readonly css?: string;
+    readonly view?: true;
     readonly default?: unknown;
 };
 

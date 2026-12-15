@@ -1,5 +1,5 @@
 import { setHoles, uncoveredPieces, unionArea } from './util/underlay-clip.js';
-import { viewStorage } from './view-state.js';
+import { setViewState, viewState } from './view-state.js';
 
 const STACK_DRAWER_SELECTOR = '#top-settings-holder > .drawer > .drawer-content';
 const DRAWER_SELECTOR = '.drawer-content';
@@ -10,7 +10,8 @@ const ORDERED_SELECTOR = `${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
 const HOLE_SOURCE = 'drawer-stack';
 const MAX_ORDER = 1000;
-const SAVED_ORDER_KEY = 'DrawerOrder';
+/** The view setting keeping the drawers' order: their elements' ids, the lowest first. */
+const SAVED_ORDER_KEY = 'drawer_order';
 let savedOrderRestored = false;
 
 /** @typedef {import('./util/underlay-clip.js').Rect} Rect */
@@ -142,16 +143,11 @@ export function raiseDrawer(el) {
 
 function saveOrder() {
     const order = orderedLayers().filter(el => el.id && drawerOrder(el) > 0).sort(compareOrder).map(el => el.id);
-    viewStorage.setItem(SAVED_ORDER_KEY, JSON.stringify(order));
+    setViewState(SAVED_ORDER_KEY, order);
 }
 
 export function restoreLayerOrder() {
-    let saved = [];
-    try {
-        saved = JSON.parse(viewStorage.getItem(SAVED_ORDER_KEY) ?? '[]');
-    } catch {
-        saved = [];
-    }
+    let saved = viewState(SAVED_ORDER_KEY, []);
     if (!Array.isArray(saved)) saved = [];
     orderedLayers().filter(el => el.id && isVisible(el))
         .map((el, i) => ({ el, savedIndex: saved.indexOf(el.id), i }))

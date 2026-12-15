@@ -343,8 +343,9 @@ test.describe('tag deletion in the tag manager', () => {
         await expect(filterBar.locator(`.tag[id="${fixture.target}"].selected`)).toBeAttached();
         await expect(filterBar.locator(`.tag[id="${fixture.deleted}"]`)).toHaveCount(0);
         const stored = await page.evaluate(({ deleted, target }) => {
-            const { viewStorage } = window['stTest'].context();
-            return { deleted: viewStorage.getItem(`CharacterList_tag_${deleted}`), target: viewStorage.getItem(`CharacterList_tag_${target}`) };
+            const filters = window['stTest'].context().viewStore.get('character_list/tag_filters') ?? { selected: [], excluded: [] };
+            const state = id => (filters.selected.includes(id) ? 'SELECTED' : filters.excluded.includes(id) ? 'EXCLUDED' : null);
+            return { deleted: state(deleted), target: state(target) };
         }, fixture);
         expect(stored).toEqual({ deleted: null, target: 'SELECTED' });
     });

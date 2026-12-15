@@ -90,7 +90,8 @@ mock.module('../public/scripts/power-user.js', () => ({
 mock.module('../public/scripts/popup.js', () => ({ POPUP_RESULT: {}, POPUP_TYPE: {} }));
 mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
 mock.module('../public/scripts/view-state.js', () => ({
-    viewStorage: { getItem: () => null, setItem: noop, removeItem: noop, keysWithPrefix: () => [] },
+    setViewState: noop,
+    viewState: (_name, fallback) => fallback,
 }));
 mock.module('../public/scripts/util/underlay-clip.js', () => ({
     refreshUnderlayClips: noop,

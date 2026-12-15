@@ -1135,7 +1135,7 @@ export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
 
     const isSearch = forceSearch || getCharacterView().sort.field === 'search';
     const isRandom = !isSearch && power_user.sort_order === 'random';
-    const randomSeed = isRandom ? getRandomSortSeed(accountStorage) : null;
+    const randomSeed = isRandom ? getRandomSortSeed({ get: key => accountStorage.getItem(key), set: (key, seed) => accountStorage.setItem(key, String(seed)) }, 'CharacterListRandomSortSeed') : null;
 
     entities.sort((a, b) => {
         // Sort tags/folders will always be at the top. Their original sorting will be kept, to respect manual tag sorting.

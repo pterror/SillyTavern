@@ -30,7 +30,7 @@ test('keeps the divider across a refetch', () => {
     });
     try {
         const stored = new Map();
-        const draw = searchReadDivider({ getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }, () => true, () => 'Unread');
+        const draw = searchReadDivider({ get: key => stored.get(key), set: (key, value) => stored.set(key, value) }, () => true, () => 'Unread');
         const list = browser.document.createElement('div');
         browser.document.body.append(list);
         const render = () => {
@@ -70,7 +70,7 @@ test('keeps the divider until navigation after catching up', () => {
     });
     try {
         const stored = new Map();
-        const draw = searchReadDivider({ getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }, () => true, () => 'Unread');
+        const draw = searchReadDivider({ get: key => stored.get(key), set: (key, value) => stored.set(key, value) }, () => true, () => 'Unread');
         const list = browser.document.createElement('div');
         browser.document.body.append(list);
         Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 500 } });
@@ -90,7 +90,7 @@ test('keeps the divider until navigation after catching up', () => {
         browser.document.dispatchEvent(new browser.Event('visibilitychange'));
         intersect();
         expect(list.querySelector('.search_unread_divider')).toBe(divider);
-        const saved = new Map(JSON.parse(stored.get('characterSearchReadProgress')));
+        const saved = new Map(stored.get('character_list/search_read_progress'));
         expect(saved.get('query').map(([id]) => id)).toEqual(['character:a', 'character:b']);
         render();
         expect(list.querySelector('.search_unread_divider')).not.toBeNull();

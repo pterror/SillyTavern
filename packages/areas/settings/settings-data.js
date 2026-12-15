@@ -16,7 +16,9 @@
 // - `sources`: the chat completion sources that use the setting, all when absent; `textgen` the text completion
 //   backends (`only` those, or all `except` those); `api` the APIs (`main_api`) that use it;
 // - `samplers`: the samplers (`sampler_select`) whose being shown shows the setting;
-// - `css`: the stylesheet's variable the setting sets, which takes its default from here.
+// - `css`: the stylesheet's variable the setting sets, which takes its default from here;
+// - `view: true`: how the page is shown (a panel open, a list's page size, filters and sorts), stated where it is edited
+//   (`editsAt: 'first'`: the tab, unless an order says otherwise).
 
 export const SETTINGS = Object.freeze({
     'connection/api': { page: ['main_api'], connection: 'api' },
@@ -2753,4 +2755,31 @@ export const SETTINGS = Object.freeze({
     persona: { page: ['persona'] },
     'connection/text/url': { connection: 'text' },
     greeting: {},
+    'panel/left/open': { view: true, editsAt: 'first', default: false },
+    'panel/left/pinned': { view: true, editsAt: 'first', default: false },
+    'panel/right/open': { view: true, editsAt: 'first', default: false },
+    'panel/right/pinned': { view: true, editsAt: 'first', default: false },
+    'panel/char_info/open': { view: true, editsAt: 'first', default: false },
+    'panel/char_info/pinned': { view: true, editsAt: 'first', default: false },
+    'char_info/tab': { view: true, editsAt: 'first' },
+    drawer_order: { view: true, editsAt: 'first', default: [] },
+    'settings_panel/range': { view: true, editsAt: 'first' },
+    'character_list/place': { view: true, editsAt: 'first' },
+    'character_list/page_size': { view: true, editsAt: 'first' },
+    'character_list/search_form_visible': { view: true, editsAt: 'first', default: false },
+    'character_list/tag_mode': { view: true, editsAt: 'first', default: 'and' },
+    'character_list/ranges': { view: true, editsAt: 'first' },
+    'character_list/folder_case': { view: true, editsAt: 'first' },
+    'character_list/random_seed': { view: true, editsAt: 'first' },
+    'character_list/search_read_progress': { view: true, editsAt: 'first', default: [] },
+    'character_list/view_id': { view: true, editsAt: 'first' },
+    'character_list/view_name': { view: true, editsAt: 'first' },
+    'character_list/view_draft': { view: true, editsAt: 'first' },
+    'character_list/view_applied': { view: true, editsAt: 'first' },
+    'character_list/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    'group_candidates/page_size': { view: true, editsAt: 'first' },
+    'group_candidates/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    'group_members/page_size': { view: true, editsAt: 'first' },
+    'group_members/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    'featherless_models/page_size': { view: true, editsAt: 'first' },
 });
