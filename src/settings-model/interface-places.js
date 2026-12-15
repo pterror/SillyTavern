@@ -15,7 +15,9 @@ export function membersOf(places, names, metaOf) {
 }
 
 /**
- * The places each level touches: those with a setting one of the level's statements is about.
+ * The places each level touches: those with a setting one of the level's statements is about. A statement switching a
+ * level on (`on:<level>`) is about the settings of its set that the level it switches is about, none for a level not
+ * given.
  * @param {Readonly<Record<string, readonly import('../settings-cascade.js').Statement[]>>} levels each level's statements
  * @param {Readonly<Record<string, readonly string[]>>} members each place's settings (`membersOf`)
  * @param {(name: string) => Record<string, unknown>} metaOf
@@ -23,9 +25,26 @@ export function membersOf(places, names, metaOf) {
  */
 export function touchedBy(levels, members, metaOf) {
     const shown = [...new Set(Object.values(members).flat())];
-    return Object.fromEntries(Object.entries(levels).map(([level, statements]) => {
+    /** @type {Map<string, Set<string>>} */
+    const abouts = new Map();
+    /**
+     * @param {string} level
+     * @returns {Set<string>}
+     */
+    const aboutOf = level => {
+        const known = abouts.get(level);
+        if (known) return known;
         const about = new Set();
-        for (const statement of statements) for (const name of shown) if (!about.has(name) && covers(statement.set, metaOf(name))) about.add(name);
+        // Set before the statements are read, so that levels switching each other on end.
+        abouts.set(level, about);
+        for (const statement of levels[level] ?? []) {
+            const switched = typeof statement.aspect === 'string' && statement.aspect.startsWith('on:') ? aboutOf(statement.aspect.slice(3)) : null;
+            for (const name of shown) if (!about.has(name) && (!switched || switched.has(name)) && covers(statement.set, metaOf(name))) about.add(name);
+        }
+        return about;
+    };
+    return Object.fromEntries(Object.keys(levels).map(level => {
+        const about = aboutOf(level);
         return [level, Object.keys(members).filter(id => members[id].some(name => about.has(name)))];
     }));
 }

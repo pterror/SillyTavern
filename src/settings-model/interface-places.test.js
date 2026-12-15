@@ -64,3 +64,14 @@ test('a level touches the places with a setting one of its statements is about',
     assert.deepEqual(touching['preset:all'], ['worldInfo']);
     assert.deepEqual(touching.user, []);
 });
+
+test('a level switching another on touches the places that level touches', () => {
+    const members = membersOf(PLACES, names, shipped);
+    const touching = touchedBy({
+        'preset:look': [{ set: { key: 'name', equals: 'background/name' }, aspect: 'value', value: 'a.png' }],
+        'preset:both': [{ set: true, aspect: 'on:preset:look', value: true }, { set: true, aspect: 'on:preset:gone', value: true }],
+        'preset:loop': [{ set: true, aspect: 'on:preset:loop', value: true }],
+    }, members, shipped);
+    assert.deepEqual(touching['preset:both'], ['backgrounds']);
+    assert.deepEqual(touching['preset:loop'], []);
+});
