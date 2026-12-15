@@ -212,7 +212,7 @@ test.describe('the Characters page', () => {
             const { characterLists } = await import('/scripts/character-list.js');
             const { resolveSettings } = await import('/scripts/settings-state.js');
             const { VIEW_SETTINGS } = await import('/scripts/setting-schemas.js');
-            const session = characterLists().find(list => !list.drawer)?.view.session;
+            const session = characterLists().find(list => list.view.session !== undefined)?.view.session;
             const resolved = await resolveSettings({ set: VIEW_SETTINGS, session });
             return [resolved['character_list/page']?.value, resolved['character_list/place']?.value?.position];
         })).toEqual([2, 10]);

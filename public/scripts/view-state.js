@@ -1,6 +1,6 @@
 import { resolveSettings, stateSetting } from './settings-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
-import { VIEW_SETTINGS, schemaOf } from './setting-schemas.js';
+import { VIEW_SETTINGS, schemaOf, settingNames } from './setting-schemas.js';
 
 // The settings the page reads by name, as they resolve for a tab: how the page is shown (which tab, drawer or panel
 // is open, a list's filters and sorts), the view settings, stated at the first level of each one's order (the tab
@@ -155,6 +155,8 @@ export const viewStore = Object.freeze({ get: name => viewState(name, undefined)
  *   another value (not on this page's own writes); the function returned stops it
  * @property {() => Promise<void>} refresh reads the session's view settings again (the old page's: its page settings
  *   too)
+ * @property {() => void} takeBack takes back the family's statements at the first level, the tab's: the keys stated at
+ *   the user's are kept
  * @property {ViewStore} store the same by key, for the modules handed a store
  */
 
@@ -190,6 +192,12 @@ export function viewHandle(family, { session } = {}) {
         set,
         watch: (key, watch) => settings.watch(name(key), watch),
         refresh: () => settings.refresh(),
+        takeBack() {
+            for (const each of settingNames()) {
+                const key = each.startsWith(`${family}/`) ? each.slice(family.length + 1) : null;
+                if (key !== null && level(key) === undefined) settings.set(each, undefined);
+            }
+        },
         store: Object.freeze({ get: key => get(key), set }),
     });
 }

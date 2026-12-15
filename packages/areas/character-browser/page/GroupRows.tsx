@@ -3,21 +3,86 @@ import { useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
 import { InlineTags } from '@st/page/tags';
 import type { createBrowser } from './Browser.tsx';
-import type { GroupPorts, MemberAction, Row } from './types.ts';
+import type { RowActions } from './Actions.tsx';
+import type { MemberPorts, MemberAction, Row } from './types.ts';
 
-export function GroupRows(props: { browser: ReturnType<typeof createBrowser>; old: GroupPorts }) {
+// The group editor's rows: a character with its member actions, chosen by a click while its list is selecting; a
+// folder, opened by a click.
+const BACK_ICON = 'fa-right-from-bracket fa-flip-horizontal';
+
+export function GroupRows(props: {
+    browser: ReturnType<typeof createBrowser>;
+    actions?: RowActions | undefined;
+    old: MemberPorts;
+}) {
     return (
         <>
             <Show when={props.browser.error()}>{(message) => <p role="alert">{message()}</p>}</Show>
-            <For each={props.browser.view().rows}>{(row) => <GroupRow row={row} old={props.old} />}</For>
+            <For each={props.browser.view().rows}>
+                {(row) =>
+                    row.type === 'folder' ? (
+                        <FolderRow row={row} actions={props.actions} />
+                    ) : (
+                        <GroupRow row={row} actions={props.actions} old={props.old} />
+                    )
+                }
+            </For>
         </>
     );
 }
 
-function GroupRow(props: { row: Row; old: GroupPorts }) {
+function FolderRow(props: { row: Row; actions?: RowActions | undefined }) {
+    const { t } = useUi();
+    const back = () => props.row.entity === 'none';
+    const open = () => {
+        if (props.actions) void props.actions.state.run(() => props.actions!.old.activate('folder', props.row.entity));
+    };
+    return (
+        <div
+            class={['group_member bogus_folder_select', { bogus_folder_select_back: back() }]}
+            data-folder-case={props.row.entity}
+            data-search-result-id={props.row.id}
+            data-list-position={props.row.position}
+            role="button"
+            tabindex={0}
+            aria-label={
+                back()
+                    ? t('Go back')
+                    : `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`
+            }
+            onClick={open}
+            onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                open();
+            }}
+        >
+            <div class="avatar">
+                <i
+                    class={`bogus_folder_icon fa-solid fa-xl ${back() ? BACK_ICON : 'fa-folder-closed'}`}
+                    aria-hidden="true"
+                />
+            </div>
+            <div class="group_member_name">
+                <span class="ch_name">{props.row.name}</span>
+                <Show when={!back()}>
+                    <small class="ch_additional_info bogus_folder_counter">{props.row.count}</small>
+                </Show>
+            </div>
+        </div>
+    );
+}
+
+function GroupRow(props: { row: Row; actions?: RowActions | undefined; old: MemberPorts }) {
     const { t } = useUi();
     const [pending, setPending] = createSignal(false);
     const [error, setError] = createSignal('');
+    const choosing = () => props.actions?.state.view().selecting === true;
+    const selected = () => props.actions?.state.selected(props.row.entity) === true;
+    const toggle = (shift: boolean) => {
+        if (props.actions && !props.actions.state.busy())
+            props.actions.old.toggle(props.row.entity, props.row.position, shift);
+    };
     const act = async (action: MemberAction) => {
         if (pending()) return;
         setPending(true);
@@ -37,7 +102,7 @@ function GroupRow(props: { row: Row; old: GroupPorts }) {
             title={t(title)}
             aria-label={t(title)}
             class={`right_menu_button fa-solid ${icon}`}
-            disabled={pending()}
+            disabled={pending() || choosing()}
             onClick={(event) => {
                 event.stopPropagation();
                 void act(name);
@@ -53,11 +118,28 @@ function GroupRow(props: { row: Row; old: GroupPorts }) {
                     disabled: props.row.member?.disabled,
                     is_queued: (props.row.member?.queue ?? 0) > 1,
                     is_active: props.row.member?.queue === 1,
+                    character_selected: selected(),
                 },
             ]}
             data-id={props.row.entity}
             data-avatar={props.row.entity}
+            data-search-result-id={props.row.id}
+            data-list-position={props.row.position}
+            onClick={(event) => {
+                if (choosing()) toggle(event.shiftKey);
+            }}
         >
+            <Show when={choosing()}>
+                <input
+                    type="checkbox"
+                    class="bulk_select_checkbox"
+                    checked={selected()}
+                    aria-label={`${t('Select')} ${props.row.name}`}
+                    disabled={props.actions?.state.busy()}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={() => toggle(false)}
+                />
+            </Show>
             <div class="avatar">
                 <img src={props.row.image} title={props.row.entity} alt={props.row.name} loading="lazy" />
             </div>

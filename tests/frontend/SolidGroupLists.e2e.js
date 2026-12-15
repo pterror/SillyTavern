@@ -17,7 +17,8 @@ async function openMemberList(page) {
 /** @param {import('@playwright/test').Page} page */
 async function openCandidateList(page) {
     await openGroupDrawer(page);
-    if (!await page.locator('#rm_group_filter').isVisible()) await page.locator('#groupAddMemberListToggle').click();
+    const search = page.locator('[id="group-candidates-character_search_bar"]');
+    if (!await search.isVisible()) await page.locator('#groupAddMemberListToggle').click();
 }
 
 /**
@@ -106,7 +107,7 @@ test('shares member pages and actions with a disposable Solid popout', async ({ 
     await page.locator('#groupMemberListPopoutClose').click();
     await expect(popout).toHaveCount(0);
     await openCandidateList(page);
-    await page.locator('#rm_group_filter').fill(removedName);
+    await page.locator('[id="group-candidates-character_search_bar"]').fill(removedName);
     const candidate = page.locator(`#rm_group_add_members [data-avatar="${avatars[1]}"]`);
     await expect(candidate).toBeVisible();
     await candidate.locator('[data-action="add"]').click();

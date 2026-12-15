@@ -42,8 +42,6 @@ import {
     createBulkTags,
     createCharacterActions,
     actionMenu,
-    GroupFilters,
-    createGroupFilters,
     BrowserRows,
     BrowserPagination,
     createBrowser,
@@ -58,7 +56,6 @@ import {
 import type {
     OldPage as CharacterBrowserOldPage,
     ControlPorts,
-    GroupPorts,
     GroupEditorPorts,
     FieldConfig,
     FieldPorts,
@@ -66,6 +63,8 @@ import type {
     ActionPorts,
     BulkTagPorts,
     BulkTagView,
+    BulkItem,
+    MemberAction,
 } from '@st/character-browser/page';
 import { PresetList, presetsCompat } from '@st/presets/page';
 import type { ChatOwner, ViewPush } from '@st/protocol';
@@ -131,9 +130,16 @@ import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
-// Where a character list is drawn, and the old page's ports it acts through.
+// Where a character list is drawn, and the old page's ports it acts through. A list without a bulk selection has no
+// `bulk`; `bulkActions` are its own, in place of the character list's. `rowsKind` 'group' draws its rows as the group
+// editor's, whose member actions `rowAction` runs. `pageSizes`: the page sizes it offers, and what their control is
+// called.
 export type CharacterListHosts = {
-    bulk: HTMLElement;
+    bulk?: HTMLElement;
+    bulkActions?: BulkItem[];
+    rowsKind?: 'browser' | 'group';
+    rowAction?: (id: string, action: MemberAction) => Promise<void>;
+    pageSizes?: { sizes: number[]; label: string };
     actions: ActionPorts;
     rows: HTMLElement;
     pagination: HTMLElement;
@@ -155,8 +161,6 @@ export type StartOptions = {
             input: InputPorts;
             tags: AssignedPorts;
         };
-        candidates: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
-        members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
     };
     characterFields: {
         hosts: FieldConfig[];
@@ -303,13 +307,36 @@ export function start(options: StartOptions) {
         active: () => tabs.active()?.session === session,
         openPage: tabs.openPage,
     });
-    // Draws a character list into its hosts, in `tab`. `idPrefix` goes before its controls' element ids; its bulk
-    // commands' keys are listened to in `commandTarget`, the window when absent.
+    // The elements holding the lists drawn, the drawer's first, and the one the person last pressed or focused in.
+    // Lists offering a bulk action register the same command id; it acts on the list holding focus, else on the one
+    // used last of those shown, else on the first shown.
+    const listRegions: HTMLElement[] = [];
+    let usedList: HTMLElement | null = null;
+    const noteUsedList = (event: Event) => {
+        const target = event.target;
+        if (target instanceof Node) usedList = listRegions.find((region) => region.contains(target)) ?? usedList;
+    };
+    document.addEventListener('pointerdown', noteUsedList, true);
+    document.addEventListener('focusin', noteUsedList, true);
+    const regionShown = (region: HTMLElement) =>
+        region.isConnected && region.checkVisibility({ visibilityProperty: true });
+    const activeList = () => {
+        const focused = document.activeElement;
+        const holding = focused
+            ? listRegions.find((region) => region.contains(focused) && regionShown(region))
+            : undefined;
+        if (holding) return holding;
+        if (usedList && listRegions.includes(usedList) && regionShown(usedList)) return usedList;
+        return listRegions.find(regionShown) ?? null;
+    };
+    // Draws a character list into its hosts, in `tab`. `idPrefix` goes before its controls' element ids; `region`
+    // holds the whole list (its rows' parent when absent).
     const mountCharacterList = (
         hosts: CharacterListHosts,
         tab: Tab,
-        { idPrefix, commandTarget }: { idPrefix?: string | undefined; commandTarget?: HTMLElement | undefined } = {},
+        { idPrefix, region: given }: { idPrefix?: string | undefined; region?: HTMLElement | undefined } = {},
     ) => {
+        const region = given ?? hosts.rows.parentElement ?? hosts.rows;
         const browser = createBrowser();
         const controls = createControls();
         const ports = hosts.controls;
@@ -321,27 +348,61 @@ export function start(options: StartOptions) {
             inTab(hosts.tagFilters, () => <TagFilters controls={controls} old={ports} idPrefix={idPrefix} />),
             inTab(hosts.folderBreadcrumbs, () => <FolderBreadcrumbs controls={controls} old={ports} />),
         ];
+        listRegions.push(region);
+        disposers.push(() => {
+            listRegions.splice(listRegions.indexOf(region), 1);
+            if (usedList === region) usedList = null;
+        });
         const actions = createCharacterActions();
-        const bulkCommands = actionMenu(actions, hosts.actions, options.t);
-        disposers.push(commands.register(bulkCommands, commandTarget === undefined ? {} : { target: commandTarget }));
+        const bulkCommands = actionMenu(actions, hosts.actions, options.t, {
+            items: hosts.bulkActions,
+            applies: () => activeList() === region,
+        });
+        if (hosts.bulk) disposers.push(commands.register(bulkCommands));
+        // A row's menu acts on the row's list, whichever list the palette acts on.
+        const menuCommands = actionMenu(actions, hosts.actions, options.t, { items: hosts.bulkActions });
         const rowActions = {
             state: actions,
             old: hosts.actions,
             menu: (anchor: Anchor) => {
-                surfaces.openMenu(anchor, bulkCommands);
+                surfaces.openMenu(anchor, menuCommands);
             },
         };
-        disposers.push(
-            inTab(hosts.rows, () => <BrowserRows browser={browser} actions={rowActions} host={hosts.rows} />),
-            inTab(hosts.bulk, () => <BulkControls {...rowActions} idPrefix={idPrefix} />),
-            inTab(hosts.pagination, () => (
-                <BrowserPagination browser={browser} old={hosts.old} id={elementId(idPrefix, 'character-page-size')} />
-            )),
+        const memberPorts = {
+            action: (id: string, action: MemberAction) => hosts.rowAction?.(id, action) ?? Promise.resolve(),
+        };
+        const Rows = (props: { host?: HTMLElement }) =>
+            hosts.rowsKind === 'group' ? (
+                <GroupRows browser={browser} actions={rowActions} old={memberPorts} />
+            ) : (
+                <BrowserRows browser={browser} actions={rowActions} host={props.host} />
+            );
+        const Pagination = (props: { id: string }) => (
+            <BrowserPagination
+                browser={browser}
+                old={hosts.old}
+                id={props.id}
+                label={hosts.pageSizes?.label}
+                sizes={hosts.pageSizes?.sizes}
+            />
         );
+        disposers.push(
+            inTab(hosts.rows, () => <Rows host={hosts.rows} />),
+            inTab(hosts.pagination, () => <Pagination id={elementId(idPrefix, 'character-page-size')} />),
+        );
+        const bulkHost = hosts.bulk;
+        if (bulkHost) {
+            disposers.push(
+                inTab(bulkHost, () => <BulkControls {...rowActions} idPrefix={idPrefix} items={hosts.bulkActions} />),
+            );
+        }
         return {
             ...browser,
             controls,
             actions,
+            // Its rows and page controls, to draw again elsewhere (the group members' popout): they share its page.
+            Rows,
+            Pagination,
             async confirmDelete(count: number, samples: BulkTagView['samples']) {
                 const answer = await ask(
                     {
@@ -486,34 +547,6 @@ export function start(options: StartOptions) {
     mount(options.groupLists.editor.missing, () => (
         <MissingMembers state={groupEditor} old={options.groupLists.editor.old} />
     ));
-    const groupCandidates = createBrowser();
-    const groupMembers = createBrowser();
-    const groupCandidateFilters = createGroupFilters();
-    const groupMemberFilters = createGroupFilters();
-    const groupSizes = [5, 10, 25, 50, 100, 200, 500, 1000];
-    for (const [kind, browser] of [
-        ['candidates', groupCandidates],
-        ['members', groupMembers],
-    ] as const) {
-        const config = options.groupLists[kind];
-        mount(config.filters, () => (
-            <GroupFilters
-                kind={kind}
-                controls={kind === 'members' ? groupMemberFilters : groupCandidateFilters}
-                old={config.old}
-            />
-        ));
-        mount(config.rows, () => <GroupRows browser={browser} old={config.old} />);
-        mount(config.pagination, () => (
-            <BrowserPagination
-                browser={browser}
-                old={config.old}
-                id={`group-${kind}-page-size`}
-                label={kind === 'members' ? 'Members per page' : 'Candidates per page'}
-                sizes={groupSizes}
-            />
-        ));
-    }
     const backgroundsOptions = { quietPrompt: options.quietPrompt };
     const { backgroundLayer, backgroundAnimation } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {
@@ -842,7 +875,7 @@ export function start(options: StartOptions) {
             // answer's `dispose` takes it away.
             mount(
                 hosts: CharacterListHosts,
-                where: { session?: string; idPrefix?: string; commandTarget?: HTMLElement } = {},
+                where: { session?: string; idPrefix?: string; region?: HTMLElement } = {},
             ) {
                 const { session, ...drawn } = where;
                 return mountCharacterList(hosts, session === undefined ? oldTab : sessionTab(session), drawn);
@@ -867,25 +900,18 @@ export function start(options: StartOptions) {
                     )) !== null
                 );
             },
-            candidates: { ...groupCandidates, controls: groupCandidateFilters },
-            members: { ...groupMembers, controls: groupMemberFilters },
-            popout(host: HTMLElement) {
+            // Draws the members list (`members`, as `characterLists.mount` drew it) again in a popout.
+            popout(host: HTMLElement, members: ReturnType<typeof mountCharacterList>) {
                 return mount(host, () => (
                     <>
                         <div class="group_pagination">
-                            <BrowserPagination
-                                browser={groupMembers}
-                                old={options.groupLists.members.old}
-                                id="group-popout-page-size"
-                                label="Members per page"
-                                sizes={groupSizes}
-                            />
+                            <members.Pagination id="group-popout-page-size" />
                         </div>
                         <div
                             class="rm_group_members overflowYAuto flex-container"
                             data-empty-text={options.t('Group is empty.')}
                         >
-                            <GroupRows browser={groupMembers} old={options.groupLists.members.old} />
+                            <members.Rows />
                             <MissingMembers state={groupEditor} old={options.groupLists.editor.old} popout />
                         </div>
                     </>

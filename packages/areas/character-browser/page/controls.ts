@@ -68,6 +68,8 @@ export type ControlPorts = {
     moreTags(element: HTMLElement, retry: boolean): void;
     removeFolder(this: void, id: string): void;
     saved: SavedPorts;
+    // What the search box is called, for assistive technology; translated here.
+    searchLabel?: string;
 };
 
 export type GroupFilterPorts = Pick<ControlPorts, 'tagAction' | 'moreTags'> & {

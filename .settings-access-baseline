@@ -64,6 +64,7 @@ unread	fastui_bg_color
 unread	group_candidates/folder_case
 unread	group_candidates/grid
 unread	group_candidates/page
+unread	group_candidates/page_size
 unread	group_candidates/place
 unread	group_candidates/random_seed
 unread	group_candidates/ranges
@@ -76,6 +77,7 @@ unread	group_candidates/sort_field
 unread	group_candidates/sort_order
 unread	group_candidates/sort_rule
 unread	group_candidates/tag_bar_shown
+unread	group_candidates/tag_filters
 unread	group_candidates/tag_mode
 unread	group_candidates/view_applied
 unread	group_candidates/view_draft
@@ -84,6 +86,7 @@ unread	group_candidates/view_name
 unread	group_members/folder_case
 unread	group_members/grid
 unread	group_members/page
+unread	group_members/page_size
 unread	group_members/place
 unread	group_members/random_seed
 unread	group_members/ranges
@@ -96,6 +99,7 @@ unread	group_members/sort_field
 unread	group_members/sort_order
 unread	group_members/sort_rule
 unread	group_members/tag_bar_shown
+unread	group_members/tag_filters
 unread	group_members/tag_mode
 unread	group_members/view_applied
 unread	group_members/view_draft

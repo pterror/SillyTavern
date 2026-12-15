@@ -33,7 +33,7 @@ export function createBrowser() {
 type Browser = ReturnType<typeof createBrowser>;
 type Props = { browser: Browser; old: OldPage };
 
-export function BrowserRows(props: { browser: Browser; actions?: RowActions; host?: HTMLElement }) {
+export function BrowserRows(props: { browser: Browser; actions?: RowActions; host?: HTMLElement | undefined }) {
     const { t } = useUi();
     createEffect(
         () => props.actions?.state.view().selecting === true,
@@ -263,7 +263,9 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     );
 }
 
-export function BrowserPagination(props: Props & { id?: string; label?: string; sizes?: readonly number[] }) {
+export function BrowserPagination(
+    props: Props & { id?: string; label?: string | undefined; sizes?: readonly number[] | undefined },
+) {
     const { t } = useUi();
     const view = () => props.browser.view();
     const [error, setError] = createSignal('');

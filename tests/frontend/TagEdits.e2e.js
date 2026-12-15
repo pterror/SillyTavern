@@ -155,6 +155,8 @@ test.describe('tag edits', () => {
         await loadApp(page);
         await openTagManagement(page);
         const rows = page.locator('#tag_view_list .tag_view_item');
+        // The dialog may show before its first page of tags is drawn.
+        await expect(rows).not.toHaveCount(0);
         const rowsBefore = await rows.count();
         const tagsBefore = await page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().length);
 

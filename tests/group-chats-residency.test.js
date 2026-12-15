@@ -27,19 +27,14 @@ const charactersStoreMock = {
     onChange: () => () => {},
 };
 
-let uiReady = false;
-const candidatesUi = { loading: jest.fn(), show: jest.fn(async () => {}), controls: { showSearch: jest.fn() } };
 mock.module('../public/scripts/new-ui-page.js', () => ({
-    newUiStarted: () => uiReady,
-    newUi: () => ({ groupLists: { candidates: candidatesUi, editor: { show: jest.fn() } } }),
+    newUiStarted: () => false,
+    newUi: () => ({ groupLists: { editor: { show: jest.fn() } } }),
     onceStarted: () => () => {},
 }));
 
 mock.module('../public/lib.js', () => ({ Fuse: class {} }));
 mock.module('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
-
-/** The character list's sort, which the group candidates follow. */
-const listSort = { field: 'name', order: 'asc', rule: null };
 
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: {},
@@ -61,43 +56,12 @@ mock.module('../public/scripts/constants.js', () => ({
     debounce_timeout: { quick: 100 },
 }));
 
-mock.module('../public/scripts/random-sort.js', () => ({
-    getRandomSortSeed: jest.fn(() => 42),
-    compareByRandomSeed: (aKey, bKey) => (aKey < bKey ? 1 : aKey > bKey ? -1 : 0),
-}));
-
-const queryMock = jest.fn();
-
-class CharacterQueryError extends Error {
-    constructor(message, { status, reason } = {}) {
-        super(message);
-        this.name = 'CharacterQueryError';
-        this.status = status;
-        this.reason = reason;
-    }
-}
-
 mock.module('../public/scripts/character-repository.js', () => ({
     characterRepository: {
         exists: existsMock,
         getMany: getManyMock,
         get: getMock,
-        query: queryMock,
     },
-    buildCharacterQuery: ({ searchTerm = '', tagsInclude = [], tagsExclude = [], fav, sortField, sortOrder = 'asc', randomSeed } = {}) => {
-        const filter = {};
-        const search = String(searchTerm ?? '').trim();
-        if (search) filter.search = search;
-        if (tagsInclude.length > 0 || tagsExclude.length > 0) filter.tags = { include: tagsInclude, exclude: tagsExclude, mode: 'and' };
-        if (typeof fav === 'boolean') filter.fav = fav;
-        let sort;
-        if (sortField === 'random') sort = { field: 'random', order: sortOrder, seed: randomSeed };
-        else if (sortField) sort = { field: sortField, order: sortOrder };
-        return { filter, sort };
-    },
-    isServerQueryableSort: (sortField) => sortField !== 'search',
-    CharacterQueryError,
-    isInvalidSortFieldError: (error) => error instanceof CharacterQueryError && error.reason === 'invalid-sort-field',
 }));
 
 mock.module('../public/script.js', () => ({
@@ -172,23 +136,10 @@ mock.module('../public/scripts/character-field-editor.js', () => ({
     blockWhileFieldEditing: jest.fn(),
 }));
 
-const unsupportedSortWarnings = [];
 mock.module('../public/scripts/character-list.js', () => ({
+    createCharacterList: jest.fn(),
     getCharacters: jest.fn(),
-    getCharacterListSort: () => listSort,
     printCharactersDebounced: jest.fn(),
-    queryWithSortFallback: async (filter, sort, request) => {
-        if (!(sort?.field === 'search' && !filter.search)) {
-            try {
-                return { sort, result: await request(sort) };
-            } catch (error) {
-                if (!(error instanceof CharacterQueryError && error.reason === 'invalid-sort-field')) throw error;
-            }
-        }
-        unsupportedSortWarnings.push(String(sort?.field));
-        const fallback = filter.search ? { field: 'search', order: 'asc' } : { field: 'name', order: 'asc' };
-        return { sort: fallback, result: await request(fallback) };
-    },
 }));
 
 mock.module('../public/scripts/chat-state.js', () => ({
@@ -296,15 +247,12 @@ let validateGroup;
 let getGroupMembers;
 /** @type {typeof import('../public/scripts/group-chats.js').groupsStore} */
 let groupsStore;
-/** @type {typeof import('../public/scripts/group-chats.js').buildGroupCandidateQuery} */
-let buildGroupCandidateQuery;
-/** @type {typeof import('../public/scripts/group-chats.js').printGroupCandidates} */
-let printGroupCandidates;
 /** @type {typeof import('../public/scripts/group-chats.js').applyCachedGroupChanges} */
 let applyCachedGroupChanges;
 
 beforeAll(async () => {
-    ({ validateGroup, getGroupMembers, groupsStore, buildGroupCandidateQuery, printGroupCandidates, applyCachedGroupChanges } = await import('../public/scripts/group-chats.js'));
+    ({ validateGroup, getGroupMembers, groupsStore, applyCachedGroupChanges } =
+        await import('../public/scripts/group-chats.js'));
 });
 
 beforeEach(() => {
@@ -427,187 +375,6 @@ describe('getGroupMembers()', () => {
 
         expect(result.resolved).toEqual([remote]);
         expect(result.unresolved).toEqual([]);
-    });
-});
-
-describe('buildGroupCandidateQuery()', () => {
-    beforeEach(() => {
-        listSort.field = 'name';
-        listSort.order = 'asc';
-    });
-
-    test('excludes the given member ids and maps the current sort state', () => {
-        listSort.field = 'name';
-        listSort.order = 'asc';
-
-        const { filter, sort } = buildGroupCandidateQuery(['alice.png', 'bob.png']);
-
-        expect(filter.excludeIds).toEqual(['alice.png', 'bob.png']);
-        expect(sort).toEqual({ field: 'name', order: 'asc' });
-    });
-
-});
-
-describe('add-member picker', () => {
-    const originalDollar = global.$;
-    let searchOptionSelected = false;
-    /** @type {import('../public/scripts/filters.js').FilterHelper} */
-    let groupCandidatesFilter;
-
-    beforeAll(async () => {
-        ({ groupCandidatesFilter } = await import('../public/scripts/group-chats.js'));
-    });
-
-    beforeEach(() => {
-        listSort.field = 'name';
-        listSort.order = 'asc';
-        queryMock.mockReset();
-        unsupportedSortWarnings.length = 0;
-        searchOptionSelected = false;
-        uiReady = true;
-        candidatesUi.show.mockClear();
-        candidatesUi.loading.mockClear();
-        groupCandidatesFilter.filterData = {};
-        groupCandidatesFilter.applyFiltersCalls = [];
-        global.$ = (selector) => {
-            if (selector === '#character_sort_order option[data-field="search"]') {
-                return { is: () => searchOptionSelected };
-            }
-            return originalDollar(selector);
-        };
-    });
-
-    afterEach(() => {
-        global.$ = originalDollar;
-        uiReady = false;
-    });
-
-    /**
-     * @param {number} pageNumber
-     * @param {number} pageSize
-     */
-    async function showPage(pageNumber, pageSize) {
-        if (candidatesUi.show.mock.lastCall?.[0]?.page !== pageNumber) await printGroupCandidates(pageNumber);
-        const view = candidatesUi.show.mock.lastCall[0];
-        expect(view.size).toBe(pageSize);
-        return { rows: view.rows.map(row => ({ avatar: row.entity, name: row.name })), total: view.total };
-    }
-
-    test('requests the first page once and later pages one at a time', async () => {
-        const a = { avatar: 'a.png', name: 'A' };
-        const b = { avatar: 'b.png', name: 'B' };
-        queryMock.mockResolvedValueOnce({ rows: [a], total: 7 }).mockResolvedValueOnce({ rows: [b], total: 7 });
-
-        await printGroupCandidates();
-        expect(await showPage(1, 5)).toEqual({ rows: [a], total: 7 });
-        expect(await showPage(2, 5)).toEqual({ rows: [b], total: 7 });
-
-        expect(queryMock.mock.calls).toEqual([
-            [{ excludeIds: [] }, { field: 'name', order: 'asc' }, 1, 5, ['rows', 'total'], { draws: 'page.groupCandidates' }],
-            [{ excludeIds: [] }, { field: 'name', order: 'asc' }, 2, 5, ['rows', 'total'], { draws: 'page.groupCandidates' }],
-        ]);
-        expect(groupCandidatesFilter.applyFiltersCalls).toEqual([]);
-    });
-
-    test('retries a rejected sort in name order with a warning', async () => {
-        listSort.field = 'made_up_field';
-        queryMock
-            .mockRejectedValueOnce(new CharacterQueryError('bad field', { status: 400, reason: 'invalid-sort-field' }))
-            .mockResolvedValue({ rows: [], total: 7 });
-
-        await printGroupCandidates();
-        await showPage(1, 5);
-        await showPage(2, 5);
-
-        expect(queryMock.mock.calls.map(([, sort, page]) => [sort, page])).toEqual([
-            [{ field: 'made_up_field', order: 'asc' }, 1],
-            [{ field: 'name', order: 'asc' }, 1],
-            [{ field: 'name', order: 'asc' }, 2],
-        ]);
-        expect(unsupportedSortWarnings).toEqual(['made_up_field']);
-    });
-
-    test('sends a search term in relevance order without the members', async () => {
-        groupCandidatesFilter.filterData.search = 'ali';
-        queryMock.mockResolvedValue({ rows: [], total: 0 });
-
-        await printGroupCandidates();
-
-        const [filter, sort] = queryMock.mock.calls[0];
-        expect(filter).toEqual({ search: 'ali', excludeIds: [] });
-        expect(sort).toEqual({ field: 'search', order: 'asc' });
-    });
-
-    test('sends the tag and fav filters to the server', async () => {
-        groupCandidatesFilter.filterData.tag = { selected: ['t1'], excluded: ['t2'] };
-        groupCandidatesFilter.filterData.fav = 'SELECTED';
-        queryMock.mockResolvedValue({ rows: [], total: 0 });
-
-        await printGroupCandidates();
-
-        expect(queryMock.mock.calls[0][0]).toEqual({ tags: { include: ['t1'], exclude: ['t2'], mode: 'and' }, fav: true, excludeIds: [] });
-    });
-
-    test('sends an excluded fav filter as fav: false', async () => {
-        groupCandidatesFilter.filterData.fav = 'EXCLUDED';
-        queryMock.mockResolvedValue({ rows: [], total: 0 });
-
-        await printGroupCandidates();
-
-        expect(queryMock.mock.calls[0][0]).toEqual({ fav: false, excludeIds: [] });
-    });
-
-    test('uses the server\'s seeded order for random sort', async () => {
-        listSort.order = 'random';
-        const a = { avatar: 'a.png', name: 'A' };
-        const b = { avatar: 'b.png', name: 'B' };
-        queryMock.mockResolvedValue({ rows: [a, b], total: 2 });
-
-        await printGroupCandidates();
-
-        expect(queryMock.mock.calls[0][1]).toEqual({ field: 'random', order: 'asc', seed: 42 });
-        expect(await showPage(1, 5)).toEqual({ rows: [a, b], total: 2 });
-    });
-
-    test('shows and requests no candidates for a group filter', async () => {
-        groupCandidatesFilter.filterData.group = 'SELECTED';
-
-        await printGroupCandidates();
-
-        expect(await showPage(1, 5)).toEqual({ rows: [], total: 0 });
-        expect(await showPage(2, 5)).toEqual({ rows: [], total: 0 });
-        expect(queryMock).not.toHaveBeenCalled();
-    });
-
-    test('reports another server rejection without falling back', async () => {
-        queryMock.mockRejectedValue(new CharacterQueryError('server exploded', { status: 500, reason: 'internal-error' }));
-
-        await printGroupCandidates();
-        expect(candidatesUi.loading).toHaveBeenLastCalledWith(false, 'server exploded');
-        expect(candidatesUi.show).not.toHaveBeenCalled();
-    });
-
-    test('reports a network failure without falling back', async () => {
-        queryMock.mockRejectedValue(new TypeError('Failed to fetch'));
-
-        await printGroupCandidates();
-        expect(candidatesUi.loading).toHaveBeenLastCalledWith(false, 'Failed to fetch');
-        expect(candidatesUi.show).not.toHaveBeenCalled();
-    });
-
-    test('ignores a late query response for an older filter', async () => {
-        let finishOld;
-        queryMock.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
-            .mockResolvedValueOnce({ rows: [{ avatar: 'new.png', name: 'New' }], total: '~1' });
-        const oldRequest = printGroupCandidates();
-        groupCandidatesFilter.filterData.search = 'new';
-        await printGroupCandidates();
-        finishOld({ rows: [{ avatar: 'old.png', name: 'Old' }], total: 1 });
-        await oldRequest;
-        expect(candidatesUi.show).toHaveBeenCalledTimes(1);
-        expect(candidatesUi.show.mock.lastCall[0]).toMatchObject({
-            rows: [{ entity: 'new.png', name: 'New' }], total: 1, approximate: true,
-        });
     });
 });
 

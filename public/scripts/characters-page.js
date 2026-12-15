@@ -67,7 +67,7 @@ export const charactersPage = {
             showFavs: favs => showFavs(hosts.favs, favs),
             showGrid: grid,
         });
-        list.mount(hosts, { commandTarget: root });
+        list.mount(hosts, { region: root });
         const started = list.start().catch(error => console.error('[characters] The page\'s list did not start:', error));
         mounted.set(session, { list, tab, started });
         for (const resolve of waiting.get(session) ?? []) resolve();

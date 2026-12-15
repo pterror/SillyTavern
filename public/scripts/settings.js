@@ -9,14 +9,15 @@ import { setting } from '../../packages/areas/settings/setting.js';
 // and how it is shown, all stated at the tab; how far each search was read, the user's. `selection`: the bulk selection
 // (`{ selecting, queryKey, all, ranges, excludeRanges, include, exclude }`, include and exclude as [avatar, position]
 // pairs); `grid`: rows drawn as a grid in the gallery; `search_sort`: sorted by relevance while searching.
-const listView = (/** @type {string} */ family) => [
+// `sortField`: the sort it shows until one is chosen; the group members' is their order in the group (`member`).
+const listView = (/** @type {string} */ family, { sortField = 'name' } = {}) => [
     setting(`${family}/search`, { view: true, editsAt: 'first', default: '' }),
     setting(`${family}/search_sort`, { view: true, editsAt: 'first' }),
     setting(`${family}/tag_filters`, { view: true, editsAt: 'first', default: { selected: [], excluded: [] } }),
     setting(`${family}/tag_mode`, { view: true, editsAt: 'first', default: 'and' }),
     setting(`${family}/ranges`, { view: true, editsAt: 'first' }),
     setting(`${family}/folder_case`, { view: true, editsAt: 'first' }),
-    setting(`${family}/sort_field`, { view: true, editsAt: 'first', default: 'name' }),
+    setting(`${family}/sort_field`, { view: true, editsAt: 'first', default: sortField }),
     setting(`${family}/sort_order`, { view: true, editsAt: 'first', default: 'asc' }),
     setting(`${family}/sort_rule`, { view: true, editsAt: 'first', default: null }),
     setting(`${family}/random_seed`, { view: true, editsAt: 'first' }),
@@ -3512,8 +3513,6 @@ export const PREFER_CHARACTER_PROMPT = setting('prefer_character_prompt', { page
 export const REQUEST_TOKEN_PROBABILITIES = setting('request_token_probabilities', { page: ['power_user.request_token_probabilities'], default: false });
 export const SAMPLER_SELECT = setting('sampler_select', { page: ['power_user.sampler_select'] });
 export const SEND_ON_ENTER = setting('send_on_enter', { page: ['power_user.send_on_enter'], default: 0 });
-export const SHOW_TAG_FILTERS_GROUP_CANDIDATES = setting('show_tag_filters_group_candidates', { page: ['power_user.show_tag_filters_group_candidates'], default: false });
-export const SHOW_TAG_FILTERS_GROUP_MEMBERS = setting('show_tag_filters_group_members', { page: ['power_user.show_tag_filters_group_members'], default: false });
 // Whether the context size is the one the text completion backend reports, whenever it reports one.
 export const CONTEXT_SIZE_DERIVED = setting('context_size_derived', { page: ['power_user.context_size_derived'], default: false });
 export const STREAM_FADE_IN = setting('stream_fade_in', { page: ['power_user.stream_fade_in'], default: false });
@@ -3531,5 +3530,7 @@ export const CHAR_INFO_TAB = setting('char_info/tab', { view: true, editsAt: 'fi
 export const DRAWER_ORDER = setting('drawer_order', { view: true, editsAt: 'first', default: [] });
 export const CHARACTER_LIST = listView('character_list');
 export const GROUP_CANDIDATES = listView('group_candidates');
-export const GROUP_MEMBERS = listView('group_members');
+export const GROUP_MEMBERS = listView('group_members', { sortField: 'member' });
+// The group the group editor's lists were drawn for, '' a new one: another group starts them over.
+export const GROUP_EDITOR_GROUP = setting('group_editor/group', { view: true, editsAt: 'first' });
 export const FEATHERLESS_MODELS_PAGE_SIZE = setting('featherless_models/page_size', { view: true, editsAt: 'first' });

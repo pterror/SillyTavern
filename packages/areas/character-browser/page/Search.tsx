@@ -399,6 +399,7 @@ export function Search(props: Props) {
                 id={elementId(props.idPrefix, 'character_search_bar')}
                 type="search"
                 placeholder={t('Search... (try tag:foo)')}
+                aria-label={props.old.searchLabel === undefined ? undefined : t(props.old.searchLabel)}
                 value={view()?.text ?? ''}
                 ref={(element) => {
                     input = element;

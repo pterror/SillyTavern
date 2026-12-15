@@ -31,9 +31,6 @@ mock.module('../public/scripts/new-ui-page.js', () => ({ newUiStarted: () => fal
 mock.module('../public/lib.js', () => ({ Fuse: class {} }));
 mock.module('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
 
-/** The character list's sort, which the group candidates follow. */
-const listSort = { field: 'name', order: 'asc', rule: null };
-
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: {},
     sortEntitiesList: jest.fn(),
@@ -141,7 +138,6 @@ mock.module('../public/script.js', () => ({
 
 mock.module('../public/scripts/tags.js', () => ({
     groupEditorTagsUi: jest.fn(), selectGroupTags: jest.fn(), groupDraftTagIds: () => [], saveGroupDraftTags: jest.fn(),
-    groupTagFilterUi: jest.fn(),
     inlineTagView: () => [],
     createTagMapFromList: jest.fn(),
     applyTagsOnCharacterSelect: jest.fn(),
@@ -159,12 +155,11 @@ mock.module('../public/scripts/character-field-editor.js', () => ({
 }));
 
 mock.module('../public/scripts/character-list.js', () => ({
+    createCharacterList: jest.fn(),
     getCharacters: jest.fn(),
-    getCharacterListSort: () => listSort,
     printCharactersDebounced: jest.fn(),
     showCharacterSyncFailedToast: jest.fn(),
     SYNC_REQUEST_TIMEOUT_MS: 60000,
-    queryWithSortFallback: async (filter, sort, request) => ({ sort, result: await request(sort) }),
 }));
 
 mock.module('../public/scripts/chat-state.js', () => ({

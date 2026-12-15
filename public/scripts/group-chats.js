@@ -11,22 +11,18 @@ import { onAnyEntityStoreChange } from './entity-store.js';
 import {
     shuffle,
     onlyUnique,
-    debounce,
-    cancelDebounce,
     delay,
     isDataURL,
     extractAllWords,
     saveUserImage,
     getBase64Async,
 } from './utils.js';
-import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
-import { externalMediaForbidden, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
+import { externalMediaForbidden, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
-import { getRandomSortSeed } from './random-sort.js';
-import { characterRepository, buildCharacterQuery } from './character-repository.js';
+import { characterRepository } from './character-repository.js';
 import { checkCharactersExistOrNull } from './character-existence-check.js';
 
 import {
@@ -71,21 +67,23 @@ import {
     _snapshotMessages,
     removeMessageElements,
 } from '../script.js';
-import { getCharacterListSort, getCharacters, printCharactersDebounced, queryWithSortFallback } from './character-list.js';
+import { createCharacterList, getCharacters, printCharactersDebounced } from './character-list.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
-import { groupTagFilterUi, groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, inlineTagView, applyTagsOnCharacterSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
+import {
+    groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, applyTagsOnCharacterSelect,
+    removeEntityTags,
+} from './tags.js';
 import { _setChatIntegrity, takeFirstMessage, takeSiblingPlace } from './chat-store.js';
 import { forgetNearSiblings } from './near-siblings.js';
-import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filters.js';
 import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
 import { t } from './i18n.js';
 import { adjustCrop } from './popup.js';
-import { setViewState, viewState, viewStore } from './view-state.js';
-import { drawName, setNameStyles } from './names.js';
+import { setViewState, viewHandle, viewState } from './view-state.js';
+import { drawName } from './names.js';
 import { CANDIDATE_NAME_STYLES } from './name-scopes.js';
 
 export {
@@ -124,23 +122,6 @@ export const group_generation_mode = {
 
 export const DEFAULT_AUTO_MODE_DELAY = 5;
 
-const refreshCandidates = debounce(printGroupCandidates, debounce_timeout.quick);
-const refreshMembers = debounce(printGroupMembers, debounce_timeout.quick);
-export const groupCandidatesFilter = new FilterHelper(() => {
-    candidateRequest++;
-    candidateQuery = undefined;
-    publishGroupSearch('candidates', groupCandidatesFilter);
-    refreshCandidates();
-});
-export const groupMembersFilter = new FilterHelper(() => {
-    memberRequest++;
-    publishGroupSearch('members', groupMembersFilter);
-    refreshMembers();
-});
-
-function publishGroupSearch(kind, helper) {
-    if (newUiStarted()) newUi().groupLists[kind].controls.showSearch(String(helper.getFilterData(FILTER_TYPES.SEARCH) ?? ''));
-}
 let autoModeWorker = null;
 /** @type {Map<string, number>} */
 let groupChatQueueOrder = new Map();
@@ -177,9 +158,9 @@ groupsStore.onChange(change => {
         missingGroupMembers.delete(change.id);
     }
     if (change.id === openGroupId) publishGroupEditor();
-    if (change.op === 'updated' && change.id === openGroupId && change.patch && 'members' in change.patch) {
-        printGroupCandidates(candidatePage);
-        printGroupMembers(memberPage);
+    if (change.op === 'updated' && change.id === openGroupId && change.patch) {
+        if ('members' in change.patch) void printGroupLists();
+        else if ('disabled_members' in change.patch) groupLists.members?.redraw();
     }
 });
 retainCachedGroups(() => [selected_group, openGroupId]);
@@ -643,7 +624,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             deactivateSendButtons();
             setCharacterId(avatar);
             setCharacterName(charactersStore.get(avatar).name);
-            printGroupMembers();
+            groupLists.members?.redraw();
 
             // Wait for generation to finish
             const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
@@ -665,7 +646,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         setSendButtonState(false);
         setCharacterId(undefined);
         groupChatQueueOrder = new Map();
-        printGroupMembers();
+        groupLists.members?.redraw();
         setCharacterName('');
         activateSendButtons();
         showSwipeButtons();
@@ -1005,44 +986,6 @@ async function changeGroupMember(groupId, op, avatar) {
 }
 
 /**
- * Modifies a group member by adding or removing them.
- * @param {string} groupId Group ID
- * @param {string} id Member avatar
- * @param {boolean} isDelete If true, removes the member; otherwise adds the member
- */
-async function modifyGroupMember(groupId, id, isDelete) {
-    const thisGroup = groupsStore.get(groupId);
-    const membersArray = thisGroup?.members ?? newGroupMembers;
-
-    if (thisGroup) {
-        await changeGroupMember(groupId, isDelete ? 'remove' : 'add', id);
-    } else if (isDelete) {
-        const index = membersArray.findIndex((x) => x === id);
-        if (index !== -1) {
-            membersArray.splice(membersArray.indexOf(id), 1);
-        }
-    } else {
-        membersArray.unshift(id);
-    }
-
-    if (!thisGroup) {
-        printGroupCandidates();
-        printGroupMembers();
-    }
-
-    if (openGroupId) {
-        if (openGroupId === selected_group) await cacheOpenGroupMembers();
-        updateGroupAvatar(groupsStore.get(openGroupId));
-    }
-
-    // Refresh the tag filters for both lists to reflect any new tags
-    printTagFilters(tag_filter_type.group_candidates_list);
-    printTagFilters(tag_filter_type.group_members_list);
-
-    publishGroupEditor();
-}
-
-/**
  * Reorders a group member up or down.
  * @param {string} groupId Group ID
  * @param {string} id Member avatar
@@ -1076,203 +1019,185 @@ async function reorderGroupMember(groupId, id, direction) {
         }
     }
 
-    printGroupMembers();
+    await printGroupLists();
 }
 
-/**
- * The candidates' `/query` request: every character but `excludeIds`, in the saved sort. With `doFilter`, the
- * candidates' search term, tag filter and fav filter go with it, and a search term orders by relevance.
- * @param {string[]} excludeIds Current group's member list - excluded from the result.
- * @param {object} [options]
- * @param {boolean} [options.doFilter=false]
- * @returns {{filter: import('./character-repository.js').CharacterQueryFilter, sort: import('./character-repository.js').CharacterQuerySort|undefined}}
- */
-export function buildGroupCandidateQuery(excludeIds, { doFilter = false } = {}) {
-    const searchTerm = doFilter ? String(groupCandidatesFilter.getFilterData(FILTER_TYPES.SEARCH) ?? '').trim() : '';
-    const tagFilterData = (doFilter && groupCandidatesFilter.getFilterData(FILTER_TYPES.TAG)) || { selected: [], excluded: [] };
-    const favState = doFilter ? groupCandidatesFilter.getFilterData(FILTER_TYPES.FAV) : undefined;
-    let fav;
-    if (isFilterState(favState, FILTER_STATES.SELECTED)) fav = true;
-    else if (isFilterState(favState, FILTER_STATES.EXCLUDED)) fav = false;
+/** @returns {string[]} the members of the group the editor shows, the new group's while one is made */
+function editorMembers() {
+    const group = openGroupId ? groupsStore.get(openGroupId) : null;
+    return group?.members ?? newGroupMembers;
+}
 
-    // The candidates are sorted as the character list is.
-    const listSort = getCharacterListSort();
-    const isRandom = !searchTerm && listSort.order === 'random';
-    const { filter, sort } = buildCharacterQuery({
-        searchTerm,
-        tagsInclude: tagFilterData.selected ?? [],
-        tagsExclude: tagFilterData.excluded ?? [],
-        fav,
-        sortField: searchTerm ? 'search' : (isRandom ? 'random' : listSort.field),
-        sortOrder: listSort.order === 'desc' ? 'desc' : 'asc',
-        randomSeed: isRandom ? getRandomSortSeed(viewStore) : undefined,
+/** @typedef {import('./character-list.js').CharacterList} CharacterList */
+/** @typedef {import('./character-list.js').Entity} Entity */
+
+/**
+ * @param {Entity} entity
+ * @returns {{ member: { disabled: boolean, queue: number, existingGroup: boolean } }}
+ */
+function memberFields(entity) {
+    const avatar = String(entity.id);
+    const queue = groupChatQueueOrder.get(avatar) ?? 0;
+    return { member: { disabled: isGroupMemberDisabled(avatar), queue, existingGroup: Boolean(openGroupId) } };
+}
+
+/** @param {Entity} entity its place in the group's reply order */
+function memberIndex(entity) {
+    const index = editorMembers().indexOf(String(entity.id));
+    return index === -1 ? Infinity : index;
+}
+
+const GROUP_PAGE_SIZES = [5, 10, 25, 50, 100, 200, 500, 1000];
+/** The members' order in the group, the order they reply in: the members list's own sort, ordered in the browser. */
+const MEMBER_ORDER = Object.freeze({
+    field: 'member', label: 'Member order',
+    compare: (/** @type {Entity} */ a, /** @type {Entity} */ b) => memberIndex(a) - memberIndex(b),
+});
+/** The candidates' own bulk action. */
+const ADD_SELECTED = Object.freeze({
+    id: 'add', label: 'Add selected to the group', icon: 'fa-user-plus',
+    run: (/** @type {string[]} */ avatars) => changeGroupMembers(avatars, false),
+});
+/** The view setting naming the group the editor's lists were drawn for (GROUP_EDITOR_GROUP). */
+const GROUP_LISTS_GROUP = 'group_editor/group';
+
+
+/**
+ * The group editor's lists of the characters to add (`candidates`) and of the members, in the old page's session:
+ * made at their first use, drawn when the editor first shows a group, and made again for another group.
+ * @type {{ candidates: CharacterList | null, members: CharacterList | null, drawn: boolean }}
+ */
+const groupLists = { candidates: null, members: null, drawn: false };
+
+/** @param {'candidates' | 'members'} kind */
+function makeGroupList(kind) {
+    const members = kind === 'members';
+    return createCharacterList({
+        view: viewHandle(members ? 'group_members' : 'group_candidates'),
+        idPrefix: members ? 'group-members' : 'group-candidates',
+        label: members ? t`a group's members` : t`the characters to add to a group`,
+        // Sorted, so that a change of the members' order alone asks the same query.
+        scope: () => (members ? { ids: [...editorMembers()].sort() } : { excludeIds: [...editorMembers()] }),
+        groups: false,
+        sorts: members ? [MEMBER_ORDER] : [],
+        nameStyles: CANDIDATE_NAME_STYLES,
+        bulk: members ? false : [ADD_SELECTED],
+        rows: 'group',
+        rowFields: memberFields,
+        rowAction: groupMemberAction,
+        pageSizes: { sizes: GROUP_PAGE_SIZES, label: members ? 'Members per page' : 'Candidates per page', size: 5 },
+        searchLabel: members ? 'Search group members' : 'Search characters to add',
     });
-    filter.excludeIds = excludeIds;
-    return { filter, sort };
 }
 
 /**
- * @param {object} param
- * @param {boolean} [param.doFilter=false] Whether to apply filters
- * @returns {Promise<Array<{item: Character, id: string, type: string}>>}
+ * The elements of the editor's markup a list is drawn into: its controls over its rows, its bulk controls and pages
+ * above them.
+ * @param {'candidates' | 'members'} kind
+ * @returns {import('./character-list.js').CharacterListHosts}
  */
-async function getGroupMemberEntities({ doFilter = false } = {}) {
-    function handleMembers(results, thisGroup) {
-        const membersArray = thisGroup?.members ?? newGroupMembers;
-
-        // Create index map for O(1) lookups in member sort function
-        // (separate from characterIndexMap which maps character objects to their array indices)
-        const memberIndexMap = new Map(membersArray.map((avatar, index) => [avatar, index]));
-
-        function sortMembersFn(a, b) {
-            const aIndex = memberIndexMap.get(a.item.avatar) ?? -1;
-            const bIndex = memberIndexMap.get(b.item.avatar) ?? -1;
-            return aIndex - bIndex;
-        }
-
-        // Apply manual member sort before filter and sort
-        let filtered = results;
-        if (doFilter) {
-            filtered = groupMembersFilter.applyFilters(filtered);
-        }
-        filtered.sort(sortMembersFn);
-
-        // Apply conditional filter-based sort and cleanup
-        const useFilterOrder = doFilter && !!groupMembersFilter.getFilterData(FILTER_TYPES.SEARCH);
-        if (useFilterOrder) {
-            sortEntitiesList(filtered, useFilterOrder, groupMembersFilter);
-        }
-        groupMembersFilter.clearFuzzySearchCaches();
-        return filtered;
-    }
-
-    const thisGroup = openGroupId && groupsStore.get(openGroupId);
-    const membersArray = thisGroup?.members ?? newGroupMembers;
-
-    const { resolved } = await resolveGroupMembers(membersArray);
-    const results = resolved.map((x) => ({ item: x, id: x.avatar, type: 'character' }));
-    return handleMembers(results, thisGroup);
-}
-
-const GROUP_CANDIDATES_WANT = /** @type {('rows'|'total')[]} */ (['rows', 'total']);
-
-let candidatePage = 1;
-let memberPage = 1;
-let candidateRequest = 0;
-let candidateQuery;
-let memberRequest = 0;
-let listedCandidates = [];
-let listedMembers = [];
-let candidateView = { page: 1, size: 5, total: 0, approximate: false };
-let memberView = { page: 1, size: 5, total: 0, approximate: false };
-
-function groupRow(character) {
-    const resident = charactersStore.get(character.avatar);
-    const current = isFetchedTagIdsCurrent(character.avatar, character.tagFetchStamp);
-    const ids = current && Array.isArray(character.tag_ids) ? character.tag_ids : resident?.tag_ids ?? [];
-    if (current && resident && (resident.tag_ids?.length !== ids.length || ids.some(id => !resident.tag_ids?.includes(id)))) {
-        charactersStore.update(character.avatar, { tag_ids: ids });
-        heldTagIdsRead(character.avatar, character.tagFetchStamp);
-    }
+function groupListHosts(kind) {
+    const [top, pages, rows] = kind === 'members'
+        ? ['rm_group_members_header', 'rm_group_members_pagination', 'rm_group_members']
+        : ['rm_group_add_members_header', 'rm_group_add_members_pagination', 'rm_group_add_members'];
+    const element = (/** @type {string} */ className, tag = 'div') =>
+        Object.assign(document.createElement(tag), { className });
+    const sort = element('st-group-list-sort', 'span');
+    const saved = element('st-group-list-saved');
+    const search = element('text_pole textarea_compact width100p st-group-list-search');
+    const tagFilters = element('tags rm_tag_filter');
+    const folderBreadcrumbs = element('st-folder-breadcrumbs');
+    const tagControls = element('rm_tag_controls');
+    tagControls.append(tagFilters, folderBreadcrumbs);
+    const bar = element('st-group-list-bar');
+    bar.append(sort, saved);
+    document.getElementById(top)?.replaceChildren(bar, search, tagControls);
+    const pagination = element('st-group-list-pages');
+    const bulk = kind === 'candidates' ? element('st-group-list-bulk', 'span') : null;
+    document.getElementById(pages)?.replaceChildren(...(bulk ? [bulk] : []), pagination);
     return {
-        id: `character:${character.avatar}`, entity: character.avatar, type: 'character', name: character.name,
-        thing: String(character.thing ?? ''), image: characterThumbnail(character), favorite: normalizeFav(character.fav),
-        assistant: false, description: '', version: String(character.data?.character_version ?? ''),
-        filename: '', position: 0, count: '', members: [], tags: inlineTagView(ids),
-        member: { disabled: isGroupMemberDisabled(character.avatar), queue: groupChatQueueOrder.get(character.avatar) ?? 0, existingGroup: Boolean(openGroupId) },
+        rows: /** @type {HTMLElement} */ (document.getElementById(rows)),
+        pagination, search, sort, saved, tagFilters, folderBreadcrumbs,
+        ...(bulk ? { bulk } : {}),
     };
 }
 
-/** The IDs in the current query answers, including overflow and hidden-on-card chips. */
-export function getGroupRowTagIds() {
-    return new Map([...listedCandidates, ...listedMembers].filter(character => !charactersStore.has(character.avatar)).map(character => [character.avatar, character.tag_ids ?? []]));
+/** @returns {import('./character-list.js').CharacterList[]} the editor's lists that are drawn */
+function drawnGroupLists() {
+    return groupLists.drawn ? [groupLists.candidates, groupLists.members].filter(list => list !== null) : [];
 }
 
-export function setGroupRowTagIds(key, ids, fetchStamp) {
-    const update = character => character.avatar === key ? { ...character, tag_ids: [...ids], tagFetchStamp: fetchStamp } : character;
-    listedCandidates = listedCandidates.map(update);
-    listedMembers = listedMembers.map(update);
-    refreshGroupRowTags();
+/** Prints the editor's lists again, each on its page: which characters are members may have changed. */
+function printGroupLists() {
+    return Promise.all(drawnGroupLists().map(list => list.print(false)));
 }
 
-/** Republish current answers after tag edits without replacing row DOM or fetching pages again. */
-export function refreshGroupRowTags() {
-    if (!newUiStarted()) return;
-    const fresh = character => {
-        const resident = charactersStore.get(character.avatar);
-        return groupRow(resident ?? character);
-    };
-    void newUi().groupLists.candidates.show({ ...candidateView, rows: listedCandidates.map(fresh) });
-    void newUi().groupLists.members.show({ ...memberView, rows: listedMembers.map(fresh) });
+function disposeGroupLists() {
+    groupLists.candidates?.dispose();
+    groupLists.members?.dispose();
+    groupLists.candidates = groupLists.members = null;
+    groupLists.drawn = false;
 }
 
-/** The view settings keeping the group lists' page sizes. */
-const CANDIDATES_PAGE_SIZE = 'group_candidates/page_size';
-const MEMBERS_PAGE_SIZE = 'group_members/page_size';
-
-export async function printGroupCandidates(page = 1) {
-    if (!newUiStarted()) return;
-    const request = ++candidateRequest;
-    const list = newUi().groupLists.candidates;
-    list.loading(true);
-    const pageSize = Number(viewState(CANDIDATES_PAGE_SIZE, 0)) || 5;
-    if (page === 1 || !candidateQuery) {
-        const thisGroup = openGroupId && groupsStore.get(openGroupId);
-        candidateQuery = { ...buildGroupCandidateQuery(thisGroup?.members ?? newGroupMembers, { doFilter: true }),
-            noCharacters: isFilterState(groupCandidatesFilter.getFilterData(FILTER_TYPES.GROUP), FILTER_STATES.SELECTED) };
+/**
+ * Shows the editor's lists for the group it opened. For another group than they were drawn for, they start over: the
+ * tab's statements of their view settings are taken back and they are made again. The character list's are not
+ * touched.
+ */
+async function showGroupLists() {
+    const group = openGroupId ?? '';
+    if (viewState(GROUP_LISTS_GROUP, undefined) !== group) {
+        disposeGroupLists();
+        viewHandle('group_candidates').takeBack();
+        viewHandle('group_members').takeBack();
+        setViewState(GROUP_LISTS_GROUP, group);
     }
-    const query = candidateQuery;
-    try {
-        const { result, sort } = query.noCharacters ? { result: { rows: [], total: 0 }, sort: query.sort }
-            : await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, pageSize, GROUP_CANDIDATES_WANT, { draws: CANDIDATE_NAME_STYLES }));
-        if (request !== candidateRequest) return;
-        query.sort = sort;
-        const parsedTotal = Number(String(result.total ?? 0).replace(/^~/, ''));
-        const total = Number.isFinite(parsedTotal) ? parsedTotal : 0;
-        const last = Math.max(1, Math.ceil(total / pageSize));
-        if (page > last) return printGroupCandidates(last);
-        if ('nameStyles' in result && result.nameStyles) setNameStyles(CANDIDATE_NAME_STYLES, result.nameStyles);
-        listedCandidates = result.rows ?? [];
-        candidatePage = page;
-        candidateView = { page, size: pageSize, total, approximate: String(result.total).startsWith('~') };
-        await list.show({ ...candidateView, rows: listedCandidates.map(groupRow) });
-    } catch (error) {
-        if (request === candidateRequest) list.loading(false, error.message ?? String(error));
-        console.error('[groups] candidates:', error);
+    if (groupLists.drawn) {
+        await printGroupLists();
+        return;
     }
-}
-
-async function printGroupMembers(page = 1) {
-    if (!newUiStarted()) return;
-    const request = ++memberRequest;
-    const list = newUi().groupLists.members;
-    list.loading(true);
-    try {
-        const size = Number(viewState(MEMBERS_PAGE_SIZE, 0)) || 5;
-        const entities = await getGroupMemberEntities({ doFilter: true });
-        if (request !== memberRequest) return;
-        memberPage = Math.min(page, Math.max(1, Math.ceil(entities.length / size)));
-        listedMembers = entities.slice((memberPage - 1) * size, memberPage * size).map(entity => entity.item);
-        memberView = { page: memberPage, size, total: entities.length, approximate: false };
-        await list.show({ ...memberView, rows: listedMembers.map(groupRow) });
-        publishGroupEditor();
-    } catch (error) {
-        if (request === memberRequest) list.loading(false, error.message ?? String(error));
-        console.error('[groups] members:', error);
-    }
-}
-
-export function groupListsUi(back) {
-    const hosts = (kind, rows, pagination, filters, pageSizeSetting, show) => ({
-        rows: document.getElementById(rows), pagination: document.getElementById(pagination), filters: document.getElementById(filters),
-        old: { ...groupTagFilterUi(kind), search(text) {
-            const helper = kind === 'members' ? groupMembersFilter : groupCandidatesFilter;
-            helper.setFilterData(FILTER_TYPES.SEARCH, text);
-        }, page: page => show(page), async size(size) {
-            setViewState(pageSizeSetting, Number(size));
-            await show(1);
-        }, action: groupMemberAction },
+    const made = /** @type {const} */ (['candidates', 'members']).map((kind) => {
+        const list = groupLists[kind] ??= makeGroupList(kind);
+        const region = document.getElementById(kind === 'members' ? 'currentGroupMembers' : 'unaddedCharList')
+            ?? undefined;
+        list.mount(groupListHosts(kind), { region });
+        return list;
     });
+    groupLists.drawn = true;
+    drawMemberPopout();
+    await Promise.all(made.map(list => list.start()));
+}
+
+/**
+ * Adds or removes members of the group the editor shows: on the server for a saved group, else in the new one.
+ * @param {string[]} avatars
+ * @param {boolean} remove
+ */
+async function changeGroupMembers(avatars, remove) {
+    const id = openGroupId;
+    for (const avatar of avatars) {
+        if (editorMembers().includes(avatar) !== remove) continue;
+        if (id) {
+            if (!await changeGroupMember(id, remove ? 'remove' : 'add', avatar)) break;
+        } else if (remove) {
+            newGroupMembers.splice(newGroupMembers.indexOf(avatar), 1);
+        } else {
+            newGroupMembers.unshift(avatar);
+        }
+    }
+    if (id && id === openGroupId) {
+        if (id === selected_group) await cacheOpenGroupMembers();
+        updateGroupAvatar(groupsStore.get(id));
+    }
+    await printGroupLists();
+    publishGroupEditor();
+}
+
+/**
+ * The group editor's hosts and ports, for the page's start; its lists are drawn when it first shows a group.
+ * @param {() => void} back
+ */
+export function groupListsUi(back) {
     return {
         editor: {
             host: document.getElementById('group-editor'),
@@ -1318,8 +1243,6 @@ export function groupListsUi(back) {
                 },
             },
         },
-        candidates: hosts('candidates', 'rm_group_add_members', 'rm_group_add_members_pagination', 'rm_group_add_members_header', CANDIDATES_PAGE_SIZE, printGroupCandidates),
-        members: hosts('members', 'rm_group_members', 'rm_group_members_pagination', 'rm_group_members_header', MEMBERS_PAGE_SIZE, printGroupMembers),
     };
 }
 
@@ -1367,24 +1290,12 @@ function select_group_chats(groupId, skipAnimation) {
 
     setMenuType(group ? 'group_edit' : 'group_create');
     publishGroupEditor();
-    cancelDebounce(refreshCandidates);
-    cancelDebounce(refreshMembers);
-    groupCandidatesFilter.setFilterData(FILTER_TYPES.SEARCH, '', true);
-    groupMembersFilter.setFilterData(FILTER_TYPES.SEARCH, '', true);
-    publishGroupSearch('candidates', groupCandidatesFilter);
-    publishGroupSearch('members', groupMembersFilter);
     if (!skipAnimation) {
         selectRightMenuWithAnimation('rm_group_chats_block');
     }
 
-    // render tags
     selectGroupTags(groupId);
-    printTagFilters(tag_filter_type.group_candidates_list);
-    printTagFilters(tag_filter_type.group_members_list);
-
-    // render characters list
-    printGroupCandidates();
-    printGroupMembers();
+    void showGroupLists().catch(error => console.error('[groups] The group editor\'s lists were not drawn:', error));
 
     if (!openGroupId && $('#groupAddMemberListToggle .inline-drawer-content').css('display') !== 'block') {
         $('#groupAddMemberListToggle').trigger('click');
@@ -1457,14 +1368,17 @@ async function restoreGroupAvatar() {
     await saveGroupField(id, { avatar_url: '' }, true, true);
 }
 
+/**
+ * Runs a row's action. The lists follow a saved group's change as the group store takes it.
+ * @param {string} id
+ * @param {string} action
+ */
 async function groupMemberAction(id, action) {
-    const candidates = candidatePage, members = memberPage;
-    if (action === 'remove' || action === 'add') await modifyGroupMember(openGroupId, id, action === 'remove');
+    if (action === 'remove' || action === 'add') await changeGroupMembers([id], action === 'remove');
     if (action === 'enable' || action === 'disable') await changeGroupMember(openGroupId, action === 'enable' ? 'unmute' : 'mute', id);
     if (action === 'up' || action === 'down') await reorderGroupMember(openGroupId, id, action);
     if (action === 'view') await openCharacterDefinition(id);
     if (action === 'speak' && charactersStore.has(id)) await Generate('normal', { force_avatar: id });
-    await Promise.all([printGroupCandidates(candidates), printGroupMembers(members)]);
 }
 
 /**
@@ -1696,6 +1610,19 @@ function stopAutoModeGeneration() {
 }
 
 let closeMemberPopout;
+/** @type {HTMLElement | null} where the popout draws the members list again, while it is open */
+let memberPopoutHost = null;
+/** @type {(() => void) | null} */
+let disposeMemberPopout = null;
+
+/** Draws the members list again in the popout, as the editor now draws it. */
+function drawMemberPopout() {
+    if (!memberPopoutHost) return;
+    disposeMemberPopout?.();
+    const drawn = groupLists.drawn ? groupLists.members?.ui() : null;
+    disposeMemberPopout = drawn ? newUi().groupLists.popout(memberPopoutHost, drawn) : null;
+}
+
 function doCurMemberListPopout() {
     if (closeMemberPopout) { closeMemberPopout(); return; }
     const element = $('<div id="groupMemberListPopout" class="draggable"></div>');
@@ -1707,12 +1634,15 @@ function doCurMemberListPopout() {
     host.className = 'st-group-member-popout flex-container flexFlowColumn flex1';
     element.append(bar).append(host);
     addLayer(element[0], document.getElementById('movingDivs') ?? document.body);
-    const dispose = newUi().groupLists.popout(host);
+    memberPopoutHost = host;
+    drawMemberPopout();
     let closing = false;
     closeMemberPopout = () => {
         if (closing) return;
         closing = true;
-        dispose();
+        disposeMemberPopout?.();
+        disposeMemberPopout = null;
+        memberPopoutHost = null;
         element.fadeOut(animation_duration, () => { element.remove(); closeMemberPopout = undefined; });
     };
     close.on('click', closeMemberPopout);
@@ -1721,6 +1651,11 @@ function doCurMemberListPopout() {
 }
 
 jQuery(() => {
+    // Made before the editor draws them, so that the tags their kept filters name are read with the character list's
+    // (tags.js restoreSavedTagFilters) and a filter on a tag gone is found.
+    eventSource.on(event_types.SETTINGS_LOADED, () => {
+        for (const kind of /** @type {const} */ (['candidates', 'members'])) groupLists[kind] ??= makeGroupList(kind);
+    });
     eventSource.on(event_types.CHAT_CHANGED, publishGroupEditor);
     eventSource.on(event_types.SETTINGS_UPDATED, publishGroupEditor);
     $(document).on('click', '.group_select:not([data-search-result-id])', async function () {

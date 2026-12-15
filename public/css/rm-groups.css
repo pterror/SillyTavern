@@ -102,16 +102,62 @@
     width: 100%;
 }
 
-#rm_group_add_members_header {
+/* The group editor's character lists (group-chats.js groupListHosts): their sort and saved views over their search
+   box and tag bar, their bulk actions beside their page controls. */
+:is(#rm_group_add_members_header, #rm_group_members_header) {
     display: flex;
-    flex-direction: row;
+    flex-direction: column;
     width: 100%;
-    column-gap: 10px;
+    row-gap: 5px;
 }
 
-#rm_group_add_members_header input {
+.st-group-list-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+}
+
+.st-group-list-sort {
+    display: flex;
     flex: 1;
-    width: 100%;
+    gap: 5px;
+    align-items: center;
+    min-width: 75px;
+}
+
+.st-group-list-sort select {
+    flex: 1;
+    margin: 0;
+    min-width: 75px;
+}
+
+.st-group-list-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+}
+
+.st-group-list-search > [id$="-character_search_pills"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.st-group-list-search > input[type="search"] {
+    flex: 1 1 60px;
+    min-width: 60px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: none;
+}
+
+.group_pagination:has(.st-group-list-pages) {
+    flex-wrap: wrap;
+    gap: 5px;
 }
 
 #rm_group_add_members:empty::before {

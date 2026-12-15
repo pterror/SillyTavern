@@ -1,21 +1,24 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
+const CANDIDATE_SEARCH = '[id="group-candidates-character_search_bar"]';
+const MEMBER_SEARCH = '[id="group-members-character_search_bar"]';
+
 async function showLists(page) {
     await page.locator('#char-info-panel').evaluate(async element => {
         await window['$'](element).promise();
         await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
     });
     await expect(page.locator('#groupCurrentMemberListToggle')).toBeVisible();
-    if (!await page.locator('#rm_group_members_filter').isVisible()) await page.locator('#groupCurrentMemberListToggle').click();
-    if (!await page.locator('#rm_group_filter').isVisible()) await page.locator('#groupAddMemberListToggle').click();
+    if (!await page.locator(MEMBER_SEARCH).isVisible()) await page.locator('#groupCurrentMemberListToggle').click();
+    if (!await page.locator(CANDIDATE_SEARCH).isVisible()) await page.locator('#groupAddMemberListToggle').click();
 }
 
 async function showTags(bar) {
     if (await bar.locator('.showTagList').getAttribute('data-toggle-state') !== 'SELECTED') await bar.locator('.showTagList').click();
 }
 
-test('keeps group searches and tag filters independent across reload', async ({ page }) => {
+test('keeps group searches and tag filters independent, and for the group opened again', async ({ page }) => {
     await testSetup.awaitST({ page });
     const { id, avatars, tagId, prefix } = await page.evaluate(async () => {
         const headers = window['stTest'].context().getRequestHeaders();
@@ -56,12 +59,12 @@ test('keeps group searches and tag filters independent across reload', async ({ 
     await page.getByRole('searchbox', { name: 'Search group members', exact: true }).fill(prefix);
     await expect(candidates.locator('.group_member')).toHaveCount(2);
     await expect(members.locator('.group_member')).toHaveCount(2);
-    const candidateTag = candidateFilters.locator(`[data-tag-id="${tagId}"]`);
-    const memberTag = memberFilters.locator(`[data-tag-id="${tagId}"]`);
+    const candidateTag = candidateFilters.locator(`.rm_tag_filter [data-tag-id="${tagId}"]`);
+    const memberTag = memberFilters.locator(`.rm_tag_filter [data-tag-id="${tagId}"]`);
     await expect(candidateTag).toBeVisible();
     await expect(memberTag).toBeVisible();
-    await expect(candidateTag).toHaveAttribute('id', `group-candidates-filter-${tagId}`);
-    await expect(memberTag).toHaveAttribute('id', `group-members-filter-${tagId}`);
+    await expect(candidateTag).toHaveAttribute('id', `group-candidates-${tagId}`);
+    await expect(memberTag).toHaveAttribute('id', `group-members-${tagId}`);
     await candidateTag.click();
     await expect(candidateTag).toHaveClass(/selected/);
     await expect(candidates.locator('.group_member')).toHaveCount(1);
@@ -78,11 +81,11 @@ test('keeps group searches and tag filters independent across reload', async ({ 
     await memberTag.press('Space');
     await expect(members.locator('.group_member')).toHaveCount(2);
 
-    await page.locator('#rm_group_filter').fill('No results pending search');
+    await page.locator(CANDIDATE_SEARCH).fill('No results pending search');
     await candidateFilters.locator('.clearAllFilters').click();
-    await expect(page.locator('#rm_group_filter')).toHaveValue('');
+    await expect(page.locator(CANDIDATE_SEARCH)).toHaveValue('');
     await expect(candidateTag).not.toHaveClass(/selected|excluded/);
-    await page.locator('#rm_group_filter').fill(prefix);
+    await page.locator(CANDIDATE_SEARCH).fill(prefix);
     await expect(candidates.locator('.group_member')).toHaveCount(2);
     await candidateFilters.locator('.filterByFavorites').click();
     await expect(candidates.locator('.group_member')).toHaveCount(1);
@@ -97,7 +100,7 @@ test('keeps group searches and tag filters independent across reload', async ({ 
     await showLists(page);
     await expect(candidateTag).toHaveClass(/selected/);
     await expect(candidateFilters.locator('.filterByFavorites')).toHaveClass(/selected/);
-    await expect(page.locator('#rm_group_filter')).toHaveValue('');
+    await expect(page.locator(CANDIDATE_SEARCH)).toHaveValue(prefix);
     await expect(candidates.locator('.group_member')).toHaveCount(1);
     await expect(candidates.locator('.group_member')).toHaveAttribute('data-avatar', avatars[2]);
     await expect(memberTag).not.toHaveClass(/selected|excluded/);

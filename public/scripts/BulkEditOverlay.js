@@ -670,6 +670,17 @@ class BulkEditOverlay {
     };
 
     /**
+     * Hands the selected characters to `run`, a page of them at a time, then stops selecting.
+     * @param {(avatars: string[]) => Promise<void>} run
+     */
+    runOnSelected = async (run) => {
+        await this.#withPrepared(async (prepared) => {
+            for await (const avatars of preparedAvatars(prepared.selection)) await run(avatars);
+        });
+        this.browseState();
+    };
+
+    /**
      * Attaches and opens the tag menu for every selected character.
      */
     handleContextMenuTag = async () => {

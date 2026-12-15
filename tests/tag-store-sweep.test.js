@@ -26,10 +26,15 @@ mock.module('../public/script.js', () => ({
     saveSettingsDebounced: noop,
     menu_type: '',
 }));
-const drawerList = { filter: entitiesFilter, rowsElement: () => null, folders: { shows: () => false, listChanged: noop } };
+const listOf = (/** @type {ReturnType<typeof filterHelper>} */ filter) => ({
+    filter, rowsElement: () => null, folders: { shows: () => false, listChanged: noop },
+});
+const drawerList = listOf(entitiesFilter);
+// The group editor's lists are character lists too.
+const lists = [drawerList, listOf(groupCandidatesFilter), listOf(groupMembersFilter)];
 mock.module('../public/scripts/character-list.js', () => ({
-    characterLists: () => [drawerList],
-    characterListOf: helper => (helper === entitiesFilter ? drawerList : undefined),
+    characterLists: () => lists,
+    characterListOf: helper => lists.find(list => list.filter === helper),
     drawerCharacterList: () => drawerList,
     printCharactersDebounced: noop,
     getUncachedRowTagIds: () => new Map(),
@@ -57,14 +62,7 @@ mock.module('../public/scripts/filters.js', () => {
         FilterHelper: class {},
     };
 });
-mock.module('../public/scripts/group-chats.js', () => ({
-    groupCandidatesFilter,
-    groupMembersFilter,
-    selected_group: null,
-    refreshGroupRowTags: noop,
-    getGroupRowTagIds: () => new Map(),
-    setGroupRowTagIds: noop,
-}));
+mock.module('../public/scripts/group-chats.js', () => ({ selected_group: null }));
 mock.module('../public/scripts/group-store.js', async () => {
     const { EntityStore } = await import('../public/scripts/entity-store.js');
     return { groupsStore: new EntityStore([], g => g.id) };
@@ -90,10 +88,6 @@ mock.module('../public/scripts/power-user.js', () => ({
 }));
 mock.module('../public/scripts/popup.js', () => ({ POPUP_RESULT: {}, POPUP_TYPE: {} }));
 mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
-mock.module('../public/scripts/view-state.js', () => ({
-    setViewState: noop,
-    viewState: (_name, fallback) => fallback,
-}));
 mock.module('../public/scripts/util/underlay-clip.js', () => ({
     refreshUnderlayClips: noop,
     registerUnderlayClip: noop,

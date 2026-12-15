@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, flush } from 'solid-js';
+import { For, Show, createMemo, createSignal, flush } from 'solid-js';
 import type { Anchor } from '@st/page/command-surfaces';
 import type { Command } from '@st/page/commands';
 import { useUi } from '@st/page/context';
@@ -6,13 +6,16 @@ import { elementId } from './controls.ts';
 import type { Row } from './types.ts';
 
 export type BulkAction = 'favorite' | 'tag' | 'duplicate' | 'persona' | 'delete';
+// An action a list offers on its selection in place of the character list's (BulkAction); `label` is translated here.
+export type BulkItem = { id: string; label: string; icon: string };
 export type ActionView = { selecting: boolean; selected: string[]; count: number; approximate: boolean; all: boolean };
 export type ActionPorts = {
     mode(selecting: boolean): void;
     all(): void;
     toggle(id: string, position: number, shift: boolean): void;
     activate(type: Row['type'], id: string): Promise<void>;
-    bulk(action: BulkAction): Promise<void>;
+    // A BulkAction, or the id of one of the list's own (BulkItem).
+    bulk(action: string): Promise<void>;
 };
 
 export function createCharacterActions() {
@@ -50,22 +53,40 @@ export function createCharacterActions() {
 export type CharacterActions = ReturnType<typeof createCharacterActions>;
 export type RowActions = { state: CharacterActions; old: ActionPorts; menu(anchor: Anchor): void };
 
-export function actionMenu(state: CharacterActions, old: ActionPorts, t: (text: string) => string): Command[] {
-    return (['favorite', 'tag', 'duplicate', 'persona', 'delete'] as const).map((action) => ({
-        id: `characters.bulk.${action}`,
-        label: t(
-            { favorite: 'Favorite', tag: 'Tag', duplicate: 'Duplicate', persona: 'Persona', delete: 'Delete' }[action],
-        ),
+const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
+    { id: 'favorite', label: 'Favorite' },
+    { id: 'tag', label: 'Tag' },
+    { id: 'duplicate', label: 'Duplicate' },
+    { id: 'persona', label: 'Persona' },
+    { id: 'delete', label: 'Delete' },
+];
+
+/**
+ * A list's bulk actions as commands: `items`, the list's own, or the character list's. Lists offering the same
+ * action register the same id; `applies` says whether this list is the one it acts on now.
+ */
+export function actionMenu(
+    state: CharacterActions,
+    old: ActionPorts,
+    t: (text: string) => string,
+    { items, applies = () => true }: { items?: readonly BulkItem[] | undefined; applies?: () => boolean } = {},
+): Command[] {
+    const listed: readonly { id: string; label: string }[] = items ?? BULK_ACTIONS;
+    return listed.map(({ id, label }) => ({
+        id: `characters.bulk.${id}`,
+        label: t(label),
         category: t('Characters'),
-        ...(action === 'delete' ? { className: 'danger-button' } : {}),
-        when: () => !state.busy() && state.view().count > 0,
+        ...(id === 'delete' && !items ? { className: 'danger-button' } : {}),
+        when: () => applies() && !state.busy() && state.view().count > 0,
         run: () => {
-            void state.run(() => old.bulk(action));
+            void state.run(() => old.bulk(id));
         },
     }));
 }
 
-export function BulkControls(props: RowActions & { idPrefix?: string | undefined }) {
+export function BulkControls(
+    props: RowActions & { idPrefix?: string | undefined; items?: readonly BulkItem[] | undefined },
+) {
     const { t } = useUi();
     return (
         <>
@@ -97,25 +118,51 @@ export function BulkControls(props: RowActions & { idPrefix?: string | undefined
                     disabled={props.state.busy()}
                     onClick={() => props.old.all()}
                 />
-                <button
-                    type="button"
-                    class="menu_button"
-                    aria-label={t('Actions for selected characters')}
-                    disabled={props.state.busy() || props.state.view().count === 0}
-                    onClick={(event) => props.menu(event.currentTarget)}
+                <Show
+                    when={props.items}
+                    fallback={
+                        <>
+                            <button
+                                type="button"
+                                class="menu_button"
+                                aria-label={t('Actions for selected characters')}
+                                disabled={props.state.busy() || props.state.view().count === 0}
+                                onClick={(event) => props.menu(event.currentTarget)}
+                            >
+                                {t('Actions')}
+                            </button>
+                            <button
+                                id={elementId(props.idPrefix, 'bulkDeleteButton')}
+                                type="button"
+                                class="menu_button fa-solid fa-trash danger-button"
+                                aria-label={t('Delete selected characters')}
+                                disabled={props.state.busy() || props.state.view().count === 0}
+                                onClick={() => {
+                                    void props.state.run(() => props.old.bulk('delete'));
+                                }}
+                            />
+                        </>
+                    }
                 >
-                    {t('Actions')}
-                </button>
-                <button
-                    id={elementId(props.idPrefix, 'bulkDeleteButton')}
-                    type="button"
-                    class="menu_button fa-solid fa-trash danger-button"
-                    aria-label={t('Delete selected characters')}
-                    disabled={props.state.busy() || props.state.view().count === 0}
-                    onClick={() => {
-                        void props.state.run(() => props.old.bulk('delete'));
-                    }}
-                />
+                    {(items) => (
+                        <For each={items()}>
+                            {(item) => (
+                                <button
+                                    id={elementId(props.idPrefix, `bulk-${item.id}`)}
+                                    type="button"
+                                    class="menu_button menu_button_icon"
+                                    disabled={props.state.busy() || props.state.view().count === 0}
+                                    onClick={() => {
+                                        void props.state.run(() => props.old.bulk(item.id));
+                                    }}
+                                >
+                                    <i class={`fa-solid ${item.icon}`} aria-hidden="true" />
+                                    {t(item.label)}
+                                </button>
+                            )}
+                        </For>
+                    )}
+                </Show>
             </Show>
             <Show when={props.state.error()}>{(error) => <p role="alert">{error()}</p>}</Show>
         </>

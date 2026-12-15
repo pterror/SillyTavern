@@ -7,7 +7,10 @@ import { auxiliaryField, sortEntitiesList } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
-import { filterByTagState, printTagFilters, printListTagFilters, inlineTagView, tag_filter_type, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, searchTagsByName, readTagsForIds, tagQuerySortField, characterTagFilterUi, watchTagFilterBar } from './tags.js';
+import {
+    filterByTagState, printListTagFilters, inlineTagView, applyTagsOnCharacterSelect, applyTagsOnGroupSelect,
+    searchTagsByName, readTagsForIds, tagQuerySortField, characterTagFilterUi, watchTagFilterBar,
+} from './tags.js';
 import { tagFetchStamp, isFetchedTagIdsCurrent, heldTagIdsRead } from './tag-fetch-stamps.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './filters.js';
 import { characterRepository, buildCharacterQuery, isInvalidSortFieldError, normalizeQueryRow } from './character-repository.js';
@@ -19,6 +22,7 @@ import { t } from './i18n.js';
 import { takePersonaChanges } from './personas.js';
 import { Popup } from './popup.js';
 import { viewHandle } from './view-state.js';
+import { schemaOf } from './setting-schemas.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -66,7 +70,7 @@ let characterSorts = [];
 
 /**
  * Where a list is drawn: its controls' and rows' elements. `searchForm` and `searchButton`, when given, are the search
- * form the button shows and hides.
+ * form the button shows and hides. A list without a bulk selection has no `bulk`.
  * @typedef {object} CharacterListHosts
  * @property {HTMLElement} rows
  * @property {HTMLElement} pagination
@@ -75,7 +79,7 @@ let characterSorts = [];
  * @property {HTMLElement} saved
  * @property {HTMLElement} tagFilters
  * @property {HTMLElement} folderBreadcrumbs
- * @property {HTMLElement} bulk
+ * @property {HTMLElement} [bulk]
  * @property {HTMLElement} [searchForm]
  * @property {HTMLElement} [searchButton]
  */
@@ -92,6 +96,42 @@ let characterSorts = [];
  * @property {(grid: boolean) => void} [showGrid] draws the gallery's rows as a grid, or not
  * @property {boolean} [drawer] the old page's drawer list: its bulk selection is script.js's `characterGroupOverlay`
  *   and it is drawn by the page's start (`characterBrowserUi`)
+ * @property {string} [label] what it lists, in messages about it ("the characters to add to a group"); the
+ *   character list by default
+ * @property {() => Pick<import('./character-repository.js').CharacterQueryFilter, 'ids' | 'excludeIds'>} [scope] the
+ *   part of the library it lists, read at each query; all of it by default
+ * @property {boolean} [groups] whether it lists groups (and offers their filter); true by default
+ * @property {ListSort[]} [sorts] sorts it offers before the drawer's, ordered in the browser
+ * @property {string} [nameStyles] the place its names' looks are kept under; the character list's by default
+ * @property {false | ListBulkAction[]} [bulk] its bulk selection's own actions, in place of the character list's
+ *   (favorite, tag, duplicate, persona, delete); false: it has no bulk selection
+ * @property {'browser' | 'group'} [rows] how its rows are drawn: as the character list's, or as the group editor's,
+ *   with their member actions (`rowAction`)
+ * @property {(entity: Entity) => Record<string, unknown>} [rowFields] what its rows show
+ *   besides a character's own fields (a member's state)
+ * @property {(id: string, action: string) => Promise<void>} [rowAction]
+ *   runs a row's action, for rows drawn as the group editor's
+ * @property {{ sizes: number[], label: string, size: number }} [pageSizes] the page sizes it offers, what its page
+ *   size control is called, and its size until one is chosen; the character list's by default
+ * @property {string} [searchLabel] what its search box is called, for assistive technology
+ */
+
+/**
+ * A sort a list orders in the browser: it asks for every row (sorted by name) and orders and pages them itself.
+ * Folder rows stay first.
+ * @typedef {object} ListSort
+ * @property {string} field its value in the list's view settings (`sort_field`), in order `asc`
+ * @property {string} label
+ * @property {(a: Entity, b: Entity) => number} compare
+ */
+
+/**
+ * An action on a list's bulk selection.
+ * @typedef {object} ListBulkAction
+ * @property {string} id its command's is `characters.bulk.<id>`
+ * @property {string} label
+ * @property {string} icon its Font Awesome class
+ * @property {(avatars: string[]) => Promise<void>} run takes the selected characters, a page of them at a time
  */
 
 /** @type {Set<CharacterList>} every list on the page, the drawer's first */
@@ -163,13 +203,23 @@ function isApproxTotal(total) {
     return typeof total === 'string' && total.startsWith('~');
 }
 
+/** The bulk selection's handler of each of the character list's bulk actions. */
+const BULK_HANDLERS = Object.freeze({
+    favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate',
+    persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete',
+});
+
 /**
  * A character list: its view (search, filters, sort, page, place, saved view, selection) kept in its view settings,
  * the page it shows, and the controls and rows it draws. The drawer's is made here; a page tab makes its own, for its
  * session, and mounts it into its hosts.
  * @param {CharacterListOptions} options
  */
-export function createCharacterList({ view, idPrefix = '', showing, showFavs, showGrid, drawer = false }) {
+export function createCharacterList({
+    view, idPrefix = '', showing, showFavs, showGrid, drawer = false, label, scope, groups = true,
+    sorts: listSorts = [], nameStyles = LIST_NAME_STYLES, bulk: ownBulk, rows: rowsKind = 'browser',
+    rowFields, rowAction, pageSizes, searchLabel,
+}) {
     let disposed = false;
     /**
      * Whether its view settings are read: until then a print (another list's, a sync's) would draw the first page and
@@ -298,7 +348,10 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
      */
     function sortKept() {
         const rule = view.get('sort_rule', null);
-        return { field: String(view.get('sort_field', 'name')), order: String(view.get('sort_order', 'asc')), rule: typeof rule === 'string' ? rule : null };
+        // A family's declaration may default to another sort than the name (the group members', to their order).
+        const field = view.get('sort_field', schemaOf(view.name('sort_field'))?.default ?? 'name');
+        const order = String(view.get('sort_order', 'asc'));
+        return { field: String(field), order, rule: typeof rule === 'string' ? rule : null };
     }
 
     /**
@@ -321,9 +374,23 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
             searchSort: searchSortAvailable, random: kept.order === 'random' });
     }
 
+    /** @returns {typeof characterSorts} the sorts it offers: its own, then the drawer's */
+    function allSorts() {
+        return [
+            ...listSorts.map(sort => ({
+                value: `${sort.field}:asc`, field: sort.field, order: 'asc', rule: undefined, label: sort.label,
+                search: false,
+            })),
+            ...characterSorts,
+        ];
+    }
+
+    /** @param {string | undefined} field */
+    const browserSort = field => listSorts.find(sort => sort.field === field);
+
     /** @param {string} value one of the sorts' values (`field:order`) */
     function setSort(value) {
-        const sort = characterSorts.find(sort => sort.value === value);
+        const sort = allSorts().find(sort => sort.value === value);
         if (!sort) return;
         searchSortSelected = sort.search;
         if (!sort.search) keepSort(sort.field, sort.order, sort.rule);
@@ -416,7 +483,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         filter.setFilterData(FILTER_TYPES.TAG, { selected: ids(kept?.selected), excluded: ids(kept?.excluded) }, true);
         const tri = (/** @type {unknown} */ state) => (state === 'SELECTED' || state === 'EXCLUDED' ? state : FILTER_STATES.UNDEFINED.key);
         filter.setFilterData(FILTER_TYPES.FAV, tri(kept?.favorites), true);
-        filter.setFilterData(FILTER_TYPES.GROUP, tri(kept?.groups), true);
+        filter.setFilterData(FILTER_TYPES.GROUP, groups ? tri(kept?.groups) : FILTER_STATES.UNDEFINED.key, true);
     }
 
     /** @returns {import('./character-view.js').CharacterView} */
@@ -441,7 +508,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
             },
             ranges: readRanges(),
             fav: triStateToBoolean(filter.getFilterData(FILTER_TYPES.FAV)),
-            group: triStateToBoolean(filter.getFilterData(FILTER_TYPES.GROUP)),
+            group: groups ? triStateToBoolean(filter.getFilterData(FILTER_TYPES.GROUP)) : undefined,
             sort,
             folderCase: readFolderCase(),
         };
@@ -465,7 +532,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         writeRanges(next.ranges);
         writeFolderCase(next.folderCase);
         filter.setFilterData(FILTER_TYPES.FAV, booleanToTriState(next.fav), true);
-        filter.setFilterData(FILTER_TYPES.GROUP, booleanToTriState(next.group), true);
+        filter.setFilterData(FILTER_TYPES.GROUP, booleanToTriState(groups ? next.group : undefined), true);
         if (JSON.stringify(current.sort) !== JSON.stringify(next.sort)) {
             searchSortSelected = next.sort.field === 'search';
             if (!searchSortSelected) {
@@ -490,9 +557,26 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         filter.setFilterData(filterType, data);
     }
 
-    /** @param {import('./character-view.js').CharacterView} shown */
+    /**
+     * Its query for a view. Groups are asked to be left out by `group: false`, not by leaving out `includeGroups`,
+     * which folder rows need. Under a sort ordered in the browser, the server sorts by name and `order` is that sort.
+     * @param {import('./character-view.js').CharacterView} shown
+     * @returns {{ filter: import('./character-repository.js').CharacterQueryFilter,
+     *   sort: import('./character-repository.js').CharacterQuerySort | undefined, order?: ListSort }}
+     */
     function listQuery(shown) {
-        return buildCharacterQuery({ ...viewToQueryState(shown, { includeGroups: true }), folderOrder: tagQuerySortField() });
+        const state = viewToQueryState(shown, { includeGroups: true });
+        const order = browserSort(state.sortField);
+        const byName = { field: 'name', order: 'asc' };
+        const query = buildCharacterQuery({
+            ...state,
+            ...(groups ? {} : { group: false }),
+            ...(order ? { sortField: byName.field, sortOrder: byName.order } : {}),
+            ...(state.sortTie && browserSort(state.sortTie.field) ? { sortTie: byName } : {}),
+            folderOrder: tagQuerySortField(),
+        });
+        Object.assign(query.filter, scope?.());
+        return order ? { ...query, order } : query;
     }
 
     /**
@@ -500,7 +584,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
      * @returns {import('./character-repository.js').FavsQuery}
      */
     function hotswapQuery(fallback) {
-        const kept = sortKept();
+        const kept = browserSort(sortKept().field) ? { field: 'name', order: 'asc' } : sortKept();
         const isRandom = kept.order === 'random';
         const { filter: favFilter, sort } = buildCharacterQuery({
             fav: true,
@@ -533,7 +617,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
     }
 
     function pageSize() {
-        return Number(view.get('page_size', 0)) || per_page_default;
+        return Number(view.get('page_size', 0)) || pageSizes?.size || per_page_default;
     }
 
     function replaceRenderedCharacterEntity(id, character) {
@@ -623,8 +707,6 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         keepView(current);
         showViewInSearchBox();
         savedViews().refresh();
-        printTagFilters(tag_filter_type.group_members_list);
-        printTagFilters(tag_filter_type.group_candidates_list);
         printListTagFilters(list);
         applyTagsOnCharacterSelect();
         applyTagsOnGroupSelect();
@@ -676,7 +758,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
                 totalApprox: isApproxTotal(result.total),
             };
             if (result.favs) showFavs?.(result.favs);
-            if (result.nameStyles) (drawer ? setNameStyles : addNameStyles)(LIST_NAME_STYLES, result.nameStyles);
+            if (result.nameStyles) (drawer ? setNameStyles : addNameStyles)(nameStyles, result.nameStyles);
             await drawRows();
             if (request !== listRequest) return;
             readDivider ??= searchReadDivider(view.store, isShowing, () => t`↑ Unread ↑`);
@@ -706,14 +788,16 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         pageFetchesInFlight++;
         listUi()?.loading(true);
         try {
-            const sortedPage = await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
-                ...(showFavs ? { favs: hotswapQuery(trySort !== query.sort) } : {}), draws: LIST_NAME_STYLES,
+            const fromServer = trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
+                ...(showFavs ? { favs: hotswapQuery(trySort !== query.sort) } : {}), draws: nameStyles,
                 onFresh: result => {
                     if (request !== listRequest || query !== activeListQuery) return;
                     fresh = result;
                     if (committed) void commit(result, true).catch(error => console.error('[characters] fresh page:', error));
                 },
-            }));
+            });
+            const sortedPage = await queryWithSortFallback(query.filter, query.sort,
+                trySort => (query.order ? browserSortedPage(query, trySort, page, size) : fromServer(trySort)));
             resolvedSort = sortedPage.sort;
             await commit(fresh ?? sortedPage.result);
             committed = true;
@@ -732,6 +816,43 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
     /** @param {number} page */
     function goToPage(page) {
         return loadPage(page, listPageSize);
+    }
+
+    /**
+     * Every row of a query under a sort ordered in the browser, in that order.
+     * @param {ReturnType<typeof listQuery>} query
+     * @param {import('./character-repository.js').CharacterQuerySort | undefined} sort
+     */
+    async function browserSortedRows(query, sort) {
+        const rows = [];
+        for (let chunk = 1; ; chunk++) {
+            const result = await characterRepository.query(query.filter, sort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows'], {
+                draws: nameStyles,
+            });
+            if (result.nameStyles) addNameStyles(nameStyles, result.nameStyles);
+            const answered = result.rows ?? [];
+            rows.push(...answered);
+            if (answered.length < FIND_PAGE_CHUNK_SIZE) break;
+        }
+        const order = /** @type {ListSort} */ (query.order);
+        const entities = rows.map(row => ({ row, entity: queryRowToEntity(row) }));
+        const folders = entities.filter(({ entity }) => entity.type === 'folder');
+        const rest = entities.filter(({ entity }) => entity.type !== 'folder')
+            .sort((a, b) => order.compare(a.entity, b.entity));
+        return [...folders, ...rest].map(({ row }) => row);
+    }
+
+    /**
+     * A page of a query under a sort ordered in the browser, as the repository answers one.
+     * @param {ReturnType<typeof listQuery>} query
+     * @param {import('./character-repository.js').CharacterQuerySort | undefined} sort
+     * @param {number} page
+     * @param {number} size
+     * @returns {Promise<import('./character-repository.js').CharacterQueryResult>}
+     */
+    async function browserSortedPage(query, sort, page, size) {
+        const rows = await browserSortedRows(query, sort);
+        return { rows: rows.slice((page - 1) * size, page * size), total: rows.length, rev: 0 };
     }
 
     function browserRow(entity, index) {
@@ -758,6 +879,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
             count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
             tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group ? getGroupAvatarView(item) : undefined,
             members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
+            ...rowFields?.(entity),
         };
     }
 
@@ -779,7 +901,13 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
      * @returns {Promise<number>} the page of the list it is on, or -1
      */
     async function findPage(isEntity, size) {
-        const { filter: queryFilter, sort: requestedSort } = listQuery(getView());
+        const query = listQuery(getView());
+        if (query.order) {
+            const rows = await browserSortedRows(query, query.sort);
+            const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
+            return index === -1 ? -1 : Math.floor(index / size) + 1;
+        }
+        const { filter: queryFilter, sort: requestedSort } = query;
         let sort = requestedSort;
         for (let chunk = 1; ; chunk++) {
             const sortedPage = await queryWithSortFallback(queryFilter, sort,
@@ -910,9 +1038,15 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
                     }
                 },
                 async bulk(action) {
-                    await bulk()[{ favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate', persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete' }[action]]();
+                    const own = ownBulk ? ownBulk.find(each => each.id === action) : undefined;
+                    if (own) await bulk().runOnSelected(own.run);
+                    else if (ownBulk === undefined) await bulk()[BULK_HANDLERS[action]]();
                 },
             },
+            ...(ownBulk ? { bulkActions: ownBulk.map(({ id, label, icon }) => ({ id, label, icon })) } : {}),
+            rowsKind,
+            ...(rowAction ? { rowAction } : {}),
+            ...(pageSizes ? { pageSizes: { sizes: pageSizes.sizes, label: pageSizes.label } } : {}),
             controls: {
                 change(changed, typing) {
                     if (typing) {
@@ -940,7 +1074,8 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
                 },
                 sort: setSort,
                 reroll() { rerollRandomSortSeed(view.store, 'random_seed'); void print(true); },
-                sorts: characterSorts,
+                sorts: allSorts(),
+                ...(searchLabel ? { searchLabel } : {}),
                 fields: Object.entries(SEARCH_FIELDS).map(([value, aliases]) => ({ value, aliases: [...aliases], label: fieldLabels[value] ?? value })),
                 ranges: Object.entries(RANGE_FIELDS).map(([field, { unit }]) => ({ field, unit, label: rangeLabels[field] ?? field })),
                 tagAction: tagUi.activate, moreTags: tagUi.more, removeFolder: tagUi.removeFolder, saved: savedViews().ports,
@@ -960,6 +1095,8 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         filter,
         idPrefix,
         drawer,
+        label,
+        groups,
         /** the controls and rows the page drew, null until then */
         ui: listUi,
         rowsElement,
@@ -1038,23 +1175,29 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
             await savedViews().restore();
         },
         /**
-         * Draws it into `given`, for a list the page tab makes: its controls and rows, in its session.
+         * Draws it into `given`, for a list another surface makes (a page tab, the group editor): its controls and
+         * rows, in its session.
          * @param {CharacterListHosts} given
-         * @param {{ commandTarget?: HTMLElement }} [where] where its bulk commands' keys are listened to; the window
-         *   when absent
+         * @param {{ region?: HTMLElement }} [where] the element holding the whole list, which its bulk commands act in;
+         *   its rows' parent when absent
          */
-        mount(given, { commandTarget } = {}) {
+        mount(given, { region } = {}) {
             if (drawer) throw new Error('The drawer\'s character list is drawn by the page\'s start');
             const givenPorts = ports(given);
-            drawn = newUi().characterLists.mount({ ...given, ...givenPorts }, { ...(view.session === undefined ? {} : { session: view.session }), idPrefix, ...(commandTarget ? { commandTarget } : {}) });
+            const where = { idPrefix, ...(view.session === undefined ? {} : { session: view.session }) };
+            if (region) Object.assign(where, { region });
+            drawn = newUi().characterLists.mount({ ...given, ...givenPorts }, where);
             unwatchTagBar = watchTagFilterBar(given.tagFilters);
             showViewInSearchBox();
             savedViews().refresh();
             printListTagFilters(list);
         },
-        /** Reads its view settings and draws its first page, for a list the page tab made and mounted. */
+        /**
+         * Reads its view settings and draws its first page, for a list another surface made and mounted. The old
+         * page's settings are read with the page and again as its chat changes: a list in its session reads none.
+         */
         async start() {
-            await view.refresh();
+            if (view.session !== undefined) await view.refresh();
             viewRead = true;
             list.restore();
             showGrid?.(list.grid());

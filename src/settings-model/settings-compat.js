@@ -84,7 +84,7 @@ export function stopStringsOf(raw) {
 const EXTRAS_KEYS = Object.freeze(['apiUrl', 'apiKey', 'autoConnect']);
 
 /** The page's paths of the settings removed: those no code read, the reply cleanup ones, the Extras API's, and the
- * character list's account settings that became its view settings. */
+ * character lists' account settings that became their view settings. */
 export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.allow_name1_display', 'power_user.allow_name2_display', 'power_user.experimental_macro_engine',
     'power_user.lazy_load', 'power_user.macro_text_color', 'power_user.message_token_count_enabled',
@@ -97,7 +97,8 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'background.animated', 'background.color', 'background.file', 'background.folders', 'background.thumbnail',
     'background.title', 'power_user.collapse_newlines', 'power_user.trim_spaces',
     'power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule', 'power_user.charGalleryGrid',
-    'power_user.show_tag_filters',
+    'power_user.show_tag_filters', 'power_user.show_tag_filters_group_candidates',
+    'power_user.show_tag_filters_group_members',
     ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 
