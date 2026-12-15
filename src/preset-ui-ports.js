@@ -104,11 +104,11 @@ export const presetPorts = {
         await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name, statements: changed(others, { set: structuredClone(settings) }) }] });
         return null;
     },
-    async applyPreset(scope, name) {
+    async applyPreset(scope, name, show) {
         const document = documentOf(scope.user);
         const preset = document.presets().find(p => p.name === name);
         if (!preset) return 'The preset no longer exists.';
-        return document.switchAt(writeContextOf(scope), scope.range, preset.key, true, { show: true });
+        return document.switchAt(writeContextOf(scope), scope.range, preset.key, true, { show });
     },
     async importUpstream(user, kind, name, file) {
         if (sanitize(name) !== name) return { refused: 'The name can’t be a file name.' };

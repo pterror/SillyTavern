@@ -17,7 +17,9 @@ export type Ports = {
     removePreset(user: User, name: string): Promise<string | null>;
     // Stores the preset's statements, replacing those of the one with the name.
     putPreset(user: User, name: string, settings: Record<string, unknown>): Promise<string | null>;
-    applyPreset(scope: Scope, name: string): Promise<string | null>;
+    // Switches the preset on at the top of the range, first; `show`: and takes back that level's own statements of
+    // the settings the preset states, so its values show.
+    applyPreset(scope: Scope, name: string, show: boolean): Promise<string | null>;
     // Writes the file's values into the preset with the name; `warnings`: what of it couldn't be imported.
     importUpstream(
         user: User,
@@ -57,17 +59,17 @@ export function presetsArea(ports: Ports) {
                     return { rejected: 'A preset with that name already exists.' };
                 return written(await ports.putPreset(context.user, name, settings));
             },
-            'presets.all.apply': async (context, { name }) => {
+            'presets.all.switchOn': async (context, { name }) => {
                 const scope = await ports.scopeOf(context);
                 if (scope.range.to === 'default') return atDefaults;
-                return written(await ports.applyPreset(scope, name));
+                return written(await ports.applyPreset(scope, name, false));
             },
             'presets.upstream.import': async (context, { kind, name, file }) => {
                 const scope = await ports.scopeOf(context);
                 if (scope.range.to === 'default') return atDefaults;
                 const imported = await ports.importUpstream(context.user, kind, name, file);
                 if ('refused' in imported) return { rejected: imported.refused };
-                const done = written(await ports.applyPreset(scope, name));
+                const done = written(await ports.applyPreset(scope, name, true));
                 return imported.warnings.length > 0 ? { ...done, outcome: { warnings: imported.warnings } } : done;
             },
             'presets.upstream.export': async (context, { kinds }) => ({

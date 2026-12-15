@@ -420,7 +420,7 @@ export function initNovelAISettings() {
         const default_preset = default_presets[nai_settings.model_novel];
         if (default_preset && newUiStarted()) {
             try {
-                await newUi().presets.apply(default_preset);
+                await newUi().presets.switchOn(default_preset);
             } catch (error) {
                 toastr.warning(error instanceof Error ? error.message : String(error), default_preset);
             }

@@ -82,7 +82,7 @@ async function reopen(directories, handle) {
  */
 const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && Object.keys(singlesOf(p)).some(field => field.startsWith(`${section}/`)))?.key);
 
-test('applies a preset at the range\'s top level, taking back what that level states of its settings', async () => {
+test('switches a preset on at the range\'s top level, taking back what that level states of its settings when shown', async () => {
     const { userStore } = await import('./user-stores.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-apply';
@@ -101,14 +101,19 @@ test('applies a preset at the range\'s top level, taking back what that level st
     const userBefore = structuredClone(document.view({}).settings.oai_settings);
     const cara = tabScope(user, { avatar: 'Cara.png' }, 'character');
 
-    assert.equal(await presetPorts.applyPreset(cara, 'Cold'), null);
+    assert.equal(await presetPorts.applyPreset(cara, 'Cold', true), null);
     const level = document.model().statements.levels['character:Cara.png'];
     assert.deepEqual(level.statements[0], on('cold'), 'switched on first');
     assert.deepEqual(switchesOf(level), { 'preset:cold': true, 'preset:hot': true });
     assert.deepEqual(singlesOf(level), { 'preset.openai/top_p': 0.3 }, 'what the preset states, taken back; the rest kept');
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.1);
     assert.deepEqual(document.view({}).settings.oai_settings, userBefore, 'at the character only');
-    assert.equal(await presetPorts.applyPreset(cara, 'Gone'), 'The preset no longer exists.');
+    assert.equal(await presetPorts.applyPreset(cara, 'Gone', true), 'The preset no longer exists.');
+
+    await document.writeLevel('character:Cara.png', { set: { 'preset.openai/temperature': 1.2 } });
+    assert.equal(await presetPorts.applyPreset(cara, 'Hot', false), null);
+    assert.deepEqual(document.model().statements.levels['character:Cara.png'].statements[0], on('hot'), 'switched on only');
+    assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 1.2, 'the level\'s own value still wins');
 });
 
 test('imports an upstream file into the preset with its name, saying what it left out', async () => {
@@ -141,7 +146,7 @@ test('exports each kind as the range resolves it, keyed as upstream\'s file is a
     const document = settingsDocumentOf(directories);
     await settingsStore.writeSettingsKeys(directories, { 'power_user.trim_sentences': true, amount_gen: 222, max_context: 4444 });
     await presetPorts.importUpstream(user, 'reasoning', 'Reasons', { prefix: '<r>', suffix: '</r>', separator: '\n' });
-    assert.equal(await presetPorts.applyPreset(tabScope(user), 'Reasons'), null);
+    assert.equal(await presetPorts.applyPreset(tabScope(user), 'Reasons', true), null);
     const exported = await presetPorts.exportUpstream(tabScope(user), ['context', 'preset', 'reasoning']);
     assert.deepEqual([exported.reasoning?.name, exported.reasoning?.prefix], ['Reasons', '<r>']);
     assert.equal(exported.context?.trim_sentences, true, 'a context template holds the settings kept on power_user');

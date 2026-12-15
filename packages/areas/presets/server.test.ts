@@ -34,10 +34,10 @@ function world() {
             all = [...all.filter((p) => p.name !== name), { name, settings }];
             return null;
         },
-        applyPreset: async (scope, name) => {
+        applyPreset: async (scope, name, show) => {
             scopes.push(scope);
             if (!all.some((p) => p.name === name)) return 'The preset no longer exists.';
-            applied.push(name);
+            applied.push(`${name}${show ? ' shown' : ''}`);
             return null;
         },
         importUpstream: async (_user, kind, name, file) => {
@@ -87,10 +87,10 @@ test('creates, renames, imports and deletes in the list of every preset', async 
     expect(w.all().map((p) => p.name)).toEqual(['A']);
 });
 
-test("applies a preset in the tab's chat and range, never at the defaults", async () => {
+test("switches a preset on in the tab's chat and range, never at the defaults", async () => {
     const w = world();
     w.rangeTo('character');
-    await w.area.actions['presets.all.apply']!({ ...w.context, chat: { tree: '1' } }, { name: 'A' });
+    await w.area.actions['presets.all.switchOn']!({ ...w.context, chat: { tree: '1' } }, { name: 'A' });
     expect(w.scopes).toEqual([
         {
             ...w.context,
@@ -99,13 +99,13 @@ test("applies a preset in the tab's chat and range, never at the defaults", asyn
             range: { from: 'default', to: 'character' },
         },
     ]);
-    expect(await w.act('presets.all.apply', { name: 'gone' })).toEqual({ rejected: 'The preset no longer exists.' });
+    expect(await w.act('presets.all.switchOn', { name: 'gone' })).toEqual({ rejected: 'The preset no longer exists.' });
     w.rangeTo('default');
-    expect(await w.act('presets.all.apply', { name: 'A' })).toEqual({ rejected: 'Defaults can’t be changed.' });
+    expect(await w.act('presets.all.switchOn', { name: 'A' })).toEqual({ rejected: 'Defaults can’t be changed.' });
     expect(w.applied).toEqual(['A']);
 });
 
-test('imports an upstream file as a preset it then applies, answering what was left out', async () => {
+test('imports an upstream file as a preset it then shows, answering what was left out', async () => {
     const w = world();
     expect(await w.act('presets.upstream.import', { kind: 'instruct', name: 'Lossy', file: { a: 1 } })).toEqual({
         changed: ['presets', 'settings'],
@@ -115,7 +115,7 @@ test('imports an upstream file as a preset it then applies, answering what was l
     expect(await w.act('presets.upstream.import', { kind: 'preset', name: 'Empty', file: {} })).toEqual({
         rejected: 'Empty.',
     });
-    expect(w.applied).toEqual(['Lossy']);
+    expect(w.applied).toEqual(['Lossy shown']);
     w.rangeTo('default');
     expect(await w.act('presets.upstream.import', { kind: 'instruct', name: 'D', file: { a: 1 } })).toEqual({
         rejected: 'Defaults can’t be changed.',

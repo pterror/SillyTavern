@@ -24,11 +24,11 @@ export const actions = {
     'presets.all.rename': v.object({ name, to: name }),
     'presets.all.delete': v.object({ name }),
     'presets.all.import': v.object({ name, settings: v.record(v.string(), v.unknown()), overwrite: v.boolean() }),
-    // Switches the preset on at the top level of the tab's range, first, and takes back that level's own statements
-    // of the settings the preset states, so its values show.
-    'presets.all.apply': v.object({ name }),
+    // Switches the preset on at the top level of the tab's range, first; the level's own statements still win.
+    'presets.all.switchOn': v.object({ name }),
     // An upstream formatting file's values written into the preset with the name (a new one if none has it), which
-    // is then applied as `presets.all.apply` does; answers what of it couldn't be imported (`importWarnings`).
+    // is then switched on at the top level of the tab's range, first, taking back that level's own statements of the
+    // settings it states so its values show; answers what of it couldn't be imported (`importWarnings`).
     'presets.upstream.import': v.object({ kind, name, file: v.record(v.string(), v.unknown()) }),
     // Answers the settings of each kind as the tab's range resolves them, as upstream's files (`exportedFiles`).
     'presets.upstream.export': v.object({ kinds: v.array(kind) }),

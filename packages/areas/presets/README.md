@@ -2,8 +2,9 @@ A preset is a level of settings, read only where a place switches it on (see `do
 lists them: `PresetList` creates, renames, deletes, imports and exports presets. Switching one on or off is the
 settings level slider's (`settings.switch`), at the top of the tab's range.
 
-`presets.all.apply` switches a preset on at the top of the tab's range and takes back that level's own statements of
-the settings the preset states, so what the preset gives shows. The NovelAI model's default preset is applied so.
+`presets.all.switchOn` switches a preset on at the top of the tab's range, first; that level's own statements still
+win. The NovelAI model's default preset is switched on so. A file `presets.upstream.import` brings in is switched on
+the same way, and that level's own statements of the settings it states are taken back, so what it gives shows.
 
 `presets.upstream.import` and `presets.upstream.export` are Advanced Formatting's master import and export
 (`public/scripts/preset-manager.js`): upstream's formatting files and text completion preset. A file imported writes
