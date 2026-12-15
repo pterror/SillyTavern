@@ -21,7 +21,7 @@ import { TOKENIZER_SUPPORTED_KEY } from './tokenizers.js';
 import { AbortReason } from './util/AbortReason.js';
 import { getSortableDelay, arraysEqual } from './utils.js';
 import { setting_names } from './textgen-setting-names.js';
-import { textgen_types } from './textgen-connection-defaults.js';
+import { textgen_types } from './textgen-types.js';
 import { pageDefaults, schemaOf } from './setting-schemas.js';
 
 const {

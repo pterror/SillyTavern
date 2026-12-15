@@ -1,7 +1,7 @@
 import { TYPE } from '../library-codes.js';
 import { buildConnectApiMap } from '../../public/scripts/connect-api-map.js';
 import { chat_completion_sources } from '../../public/scripts/chat-completion-defaults.js';
-import { textgen_types } from '../../public/scripts/textgen-connection-defaults.js';
+import { textgen_types } from '../../public/scripts/textgen-types.js';
 import { draft, without } from './entity-draft.js';
 
 const API_NAMES = Object.entries(buildConnectApiMap(textgen_types, chat_completion_sources));

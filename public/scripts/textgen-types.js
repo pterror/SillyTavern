@@ -1,3 +1,4 @@
+// The text completion backends: each one's id, under the constant name upstream's scripts use for it.
 export const textgen_types = {
     OOBA: 'ooba',
     MANCER: 'mancer',

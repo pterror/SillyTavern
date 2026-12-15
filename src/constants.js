@@ -1,5 +1,5 @@
 import { chat_completion_sources } from '../public/scripts/chat-completion-defaults.js';
-import { textgen_types } from '../public/scripts/textgen-connection-defaults.js';
+import { textgen_types } from '../public/scripts/textgen-types.js';
 
 export const PUBLIC_DIRECTORIES = {
     images: 'public/img/',
