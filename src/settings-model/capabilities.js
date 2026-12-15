@@ -14,9 +14,10 @@ const CAPTION_APIS = Object.freeze({
     vllm: tc('vllm'), xai: cc('xai'), zai: cc('zai'),
 });
 
-const CAPTION_SOURCES = Object.freeze({ local: 'transformers', extras: 'extras', horde: 'horde' });
+// Upstream's Extras server, which this app doesn't have, is no provider here: a choice of it is kept as an unknown one.
+const CAPTION_SOURCES = Object.freeze({ local: 'transformers', horde: 'horde' });
 
-const CLASSIFICATION_APIS = Object.freeze({ 0: 'transformers', 1: 'extras', 2: FOLLOWS_TEXT_GENERATION, 3: 'browser:webllm', 99: null });
+const CLASSIFICATION_APIS = Object.freeze({ 0: 'transformers', 2: FOLLOWS_TEXT_GENERATION, 3: 'browser:webllm', 99: null });
 
 const TTS_PROVIDERS = Object.freeze({
     'OpenAI': cc('openai'), 'Chutes': cc('chutes'), 'Electron Hub': cc('electronhub'), 'Pollinations': cc('pollinations'),
@@ -24,14 +25,14 @@ const TTS_PROVIDERS = Object.freeze({
 });
 
 const IMAGE_SOURCES = Object.freeze({
-    extras: 'extras', horde: 'horde', novel: 'novel', openai: cc('openai'), aimlapi: cc('aimlapi'), togetherai: tc('togetherai'),
+    horde: 'horde', novel: 'novel', openai: cc('openai'), aimlapi: cc('aimlapi'), togetherai: tc('togetherai'),
     pollinations: cc('pollinations'), chutes: cc('chutes'), electronhub: cc('electronhub'), nanogpt: cc('nanogpt'), xai: cc('xai'),
     zai: cc('zai'), openrouter: cc('openrouter'), workersai: cc('workers_ai'),
 });
 const IMAGE_GOOGLE_APIS = Object.freeze({ makersuite: cc('makersuite'), vertexai: cc('vertexai') });
 
 const EMBEDDING_SOURCES = Object.freeze({
-    chutes: cc('chutes'), workers_ai: cc('workers_ai'), cohere: cc('cohere'), electronhub: cc('electronhub'), extras: 'extras',
+    chutes: cc('chutes'), workers_ai: cc('workers_ai'), cohere: cc('cohere'), electronhub: cc('electronhub'),
     palm: cc('makersuite'), vertexai: cc('vertexai'), koboldcpp: tc('koboldcpp'), llamacpp: tc('llamacpp'), transformers: 'transformers',
     mistral: cc('mistralai'), nanogpt: cc('nanogpt'), ollama: tc('ollama'), openai: cc('openai'), openrouter: cc('openrouter'),
     siliconflow: cc('siliconflow'), togetherai: tc('togetherai'), vllm: tc('vllm'), webllm: 'browser:webllm',
