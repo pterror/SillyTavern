@@ -219,13 +219,15 @@ const CHANGES = [
         if (out.length !== list.length) note('statements of trim_spaces or collapse_newlines left out');
         return out.length === list.length ? list : out;
     },
-    // One-line generation is a newline among the custom stop strings: stated wherever the list turned it on (at the
-    // user, also through a context template switched on there), and left out of every list.
+    // One-line generation is a newline among the custom stop strings: stated wherever the list turned it on, also
+    // through a context template it switched on, and left out of every list.
     (list, where) => {
         const states = list.some(statement => singleOf(statement) === SINGLE_LINE);
+        const switchedOn = list.some(statement => statement.set === true && statement.value === true && statement.aspect.startsWith(SWITCH)
+            && ownValue(where.presets.get(statement.aspect.slice(SWITCH.length)) ?? [], SINGLE_LINE) === true);
         const on = where.kind === 'user'
             ? resolveField([{ level: 'user', statements: where.user }], SINGLE_LINE, catalogOf(key => where.presets.get(key))).value === true
-            : where.kind !== 'preset' && ownValue(list, SINGLE_LINE) === true;
+            : where.kind !== 'preset' && (ownValue(list, SINGLE_LINE) ?? switchedOn) === true;
         if (!states && !on) return list;
         let out = list.filter(statement => singleOf(statement) !== SINGLE_LINE);
         if (on) {
