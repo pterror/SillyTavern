@@ -31,20 +31,3 @@ export function readTokenizerState(state) {
         secretId: optionalString(state.secretId),
     };
 }
-
-/**
- * @param {import('express').Request} request
- * @returns {TokenizerState|null|undefined}
- */
-export function readConnectionStateHeader(request) {
-    const header = request.get('X-ST-Connection-State');
-    if (header === undefined) {
-        return undefined;
-    }
-    try {
-        const state = readTokenizerState(JSON.parse(header));
-        return state?.api === 'openai' ? state : null;
-    } catch {
-        return null;
-    }
-}

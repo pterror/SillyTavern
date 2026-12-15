@@ -7,6 +7,7 @@ import '../fetch-patch.js';
 const { router: chatCompletionsRouter } = await import('./backends/chat-completions.js');
 const { router: textCompletionsRouter } = await import('./backends/text-completions.js');
 const { router: koboldRouter } = await import('./backends/kobold.js');
+const { router: tokenizersRouter } = await import('./tokenizers.js');
 const { rememberModelLists } = await import('../ui-wiring.js');
 const { modelListOf } = await import('../model-lists.js');
 const { koboldCppAt, rememberKoboldFlavor } = await import('../backend-status.js');
@@ -51,6 +52,7 @@ app.post('/chat/status', rememberModelLists);
 app.use('/chat', chatCompletionsRouter);
 app.use('/text', textCompletionsRouter);
 app.use('/kobold', koboldRouter);
+app.use('/tokenizers', tokenizersRouter);
 
 /**
  * @param {string} route
@@ -149,6 +151,18 @@ test('a model download goes to the TabbyAPI or Ollama server in the settings, wi
         const downloaded = await post('/text/tabby/download', { repo_id: 'a/b', revision: 'main', api_server: 'http://127.0.0.1:9', avatar_url: 'x.png' });
         assert.equal(downloaded.status, 200);
         assert.deepEqual(JSON.parse(backend.bodies['/v1/download']), { repo_id: 'a/b', revision: 'main' });
+    } finally {
+        await backend.close();
+    }
+});
+
+test('the OpenAI tokenizer routes count with the chat completion connection in the settings', async () => {
+    const backend = await startBackend(path => (path === '/props' ? { default_generation_settings: { n_ctx: 4096 }, total_slots: 1, build_info: 'b1' } : path === '/tokenize' ? { tokens: [{ id: 7, piece: 'a' }, { id: 8, piece: 'b' }] } : {}));
+    try {
+        await settle({ main_api: 'openai', oai_settings: { chat_completion_source: 'custom', custom_url: backend.url, custom_model: 'served.gguf' } });
+        const encoded = await post('/tokenizers/openai/encode?model=gpt-4o', { text: 'ab' });
+        assert.deepEqual(encoded.body.ids, [7, 8], 'the llama.cpp server the settings name counts, not the model the query names');
+        assert.ok(backend.paths.includes('/tokenize'));
     } finally {
         await backend.close();
     }

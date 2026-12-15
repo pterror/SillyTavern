@@ -169,7 +169,8 @@ Each switch is as the first statement covering the setting has it, so switches s
   them at upstream's paths, under the pickers they have (main API, chat completion source, text completion type), which
   public/scripts/connection-settings.js maps both ways: the type in use's model and URL at its paths, every other
   type's model its default and URL none, a picker the type doesn't use its default. The server reads only the
-  settings by name (src/connection.js, as the request's context resolves them): generating, counting tokens,
+  settings by name (src/connection.js, as the request's context resolves them): generating, counting tokens (the OpenAI
+  tokenizer routes too: a chat completion connection's model, else the tokenizer the query names),
   Kobold's detection, status checks, a server's properties, credits, TabbyAPI's and Ollama's model downloads, the
   model lists a check keeps, the limits of the chat completion settings (the source's model's; none when the
   connection isn't chat completion), and the settings panel's API in use, the backend neutralizing samplers and a

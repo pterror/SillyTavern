@@ -14,7 +14,6 @@ import tiktoken from 'tiktoken';
 import { TEXTGEN_TYPES } from '../constants.js';
 import { tokenizers, TOKENIZER_TYPE_KEYS } from '../tokenizer-ids.js';
 import { resolveChatCompletionTokenizer, describeMapEntry, localResolution } from '../tokenizer-map-resolution.js';
-import { readConnectionStateHeader } from '../connection-state-header.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
 import { DOWNLOAD_RETRY_MS, isDownloadBackedOff, recordDownloadFailure, clearDownloadFailure } from '../tokenizer-sources.js';
 import { loadRegistryTokenizer, loadTokenizerFile, loadTokenizerFunctions } from '../tokenizer-loader.js';
@@ -22,6 +21,7 @@ import { getConfigValue, isValidUrl, trimV1 } from '../util.js';
 import { unreachableCode, warnBackendUnreachable } from '../backend-unreachable.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 import { settingsContextOf } from '../settings-reads.js';
+import { chatModelOf, chatSourceOf, connectionFor } from '../connection.js';
 
 /**
  * @typedef { (req: import('express').Request, res: import('express').Response) => Promise<any> } TokenizationHandler
@@ -1304,12 +1304,14 @@ const OPENAI_ROUTE_NAMED_TOKENIZERS = [
  * @returns {Promise<import('../tokenizer-resolve.js').ResolvedTokenizer|null>}
  */
 async function resolveOpenAIRouteRequest(req) {
-    const state = readConnectionStateHeader(req);
-    if (state === null) {
-        return null;
-    }
-    if (state) {
-        return resolveChatCompletionTokenizer(state.model, state.source, { url: state.url, directories: req.user?.directories, settingsContext: req.user ? await settingsContextOf(req.user.directories, { request: req }) : {} });
+    // A chat completion connection's tokenizer is its model's; otherwise the tokenizer the query names, or its model's.
+    if (req.user) {
+        const settingsContext = await settingsContextOf(req.user.directories, { request: req });
+        const connection = connectionFor(req.user.directories, settingsContext);
+        const source = chatSourceOf(connection);
+        if (source !== undefined) {
+            return resolveChatCompletionTokenizer(chatModelOf(connection) ?? '', source, { url: connection.url, directories: req.user.directories, settingsContext });
+        }
     }
     const queryModel = String(req.query.model || '');
     const named = OPENAI_ROUTE_NAMED_TOKENIZERS.find(id => TOKENIZER_TYPE_KEYS[id] === queryModel);

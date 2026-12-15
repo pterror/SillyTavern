@@ -233,17 +233,16 @@ describe('tokenizer shims', () => {
         expect(requests[0].body.state).toEqual({ api: 'openai', source: 'nanogpt', model: 'claude-sonnet-4', tokenizerSetting: tokenizerIds.BEST_MATCH });
     });
 
-    test('keeps ?model= for OPENAI and sends the connection state', () => {
+    test('keeps ?model= for OPENAI; the server reads the connection from the settings', () => {
         respond = (url, body) => url === '/api/tokenizers/current/tokenizer'
             ? { tokenizer: tokenizerDescription({ id: tokenizerIds.OPENAI, name: 'gpt-4o', model: 'gpt-4o', key: 'openai|nanogpt||claude-sonnet-4|openai' }) }
             : defaultRespond(url, body);
-        const header = { 'X-ST-Connection-State': JSON.stringify({ api: 'openai', source: 'nanogpt', model: 'claude-sonnet-4', tokenizerSetting: tokenizerIds.BEST_MATCH }) };
         expect(tokenizersModule.getTextTokens(tokenizerIds.OPENAI, 'x')).toEqual([3]);
         tokenizersModule.decodeTextTokens(tokenizerIds.OPENAI, [3]);
         const routeRequests = requests.filter(r => r.url.startsWith('/api/tokenizers/openai/'));
         expect(routeRequests).toEqual([
-            { url: '/api/tokenizers/openai/encode?model=gpt-4o', async: false, body: { text: 'x' }, headers: header },
-            { url: '/api/tokenizers/openai/decode?model=gpt-4o', async: false, body: { ids: [3] }, headers: header },
+            { url: '/api/tokenizers/openai/encode?model=gpt-4o', async: false, body: { text: 'x' } },
+            { url: '/api/tokenizers/openai/decode?model=gpt-4o', async: false, body: { ids: [3] } },
         ]);
     });
 
