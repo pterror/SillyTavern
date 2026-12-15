@@ -87,7 +87,7 @@ export function connectionOfUpstream(settings) {
  * @returns {import('../packages/areas/settings/model-limits.ts').LimitedConnection}
  */
 export function limitedConnectionOf(connection) {
-    return { source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '' };
+    return { api: apiOf(connection) ?? '', source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '' };
 }
 
 /**

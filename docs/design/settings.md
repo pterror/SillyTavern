@@ -170,10 +170,11 @@ Each switch is as the first statement covering the setting has it, so switches s
   public/scripts/connection-settings.js maps both ways: the type in use's model and URL at its paths, every other
   type's model its default and URL none, a picker the type doesn't use its default. The server reads only the
   settings by name (src/connection.js, as the request's context resolves them): generating, counting tokens,
-  Kobold's detection, status checks, a server's properties, credits, the model lists a check keeps and the limits
-  of the chat completion settings (the source's model's; none when the connection isn't chat completion); it doesn't
-  read upstream's paths in the settings it gives the page. A request the page makes for a status check, properties or
-  credits carries its settings changes not yet saved, which the server saves first, as a generation's does. A change the page makes is written
+  Kobold's detection, status checks, a server's properties, credits, TabbyAPI's and Ollama's model downloads, the
+  model lists a check keeps, the limits of the chat completion settings (the source's model's; none when the
+  connection isn't chat completion), and the settings panel's API in use, the backend neutralizing samplers and a
+  sampler select are for (none outside text completion); it doesn't read upstream's paths in the settings it gives
+  the page. A request the page makes for a status check, properties, credits or a model download carries its settings changes not yet saved, which the server saves first, as a generation's does. A change the page makes is written
   as the settings it changes, by name; switching type keeps the URL when the new type has no field for one (a
   service's fixed address). Which of KoboldAI's pickers shows follows what the server last answered it is (KoboldCpp's
   `/api/extra/version`), which this server remembers by address while it runs, and which sends a generation by

@@ -15,7 +15,7 @@ import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../addition
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { resolveTextGenBackend, textServerOf } from '../../textgen-backend-resolve.js';
-import { chosenSecretFor, connectionOfRequest, readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { connectionOfRequest, readSettingsFor, settingsContextOf } from '../../settings-reads.js';
 import { carriedSettings } from '../settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createLlamaCppPropsCheck, llamaCppPropsModelName } from '../../llamacpp-props.js';
@@ -298,17 +298,6 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
  * @param {string} url Server base URL
  * @returns {Promise<void>} Promise resolving when we are done
  */
-/**
- * Gives a request the page sent without the connection's chosen secret the one its tab's settings choose: a server the
- * user gives gets no other.
- * @param {import('express').Request} request
- */
-async function withChosenSecret(request) {
-    if (request.body.secret_id !== undefined) return;
-    const { directories } = request.user;
-    request.body.secret_id = chosenSecretFor(directories, await settingsContextOf(directories, { request })) ?? undefined;
-}
-
 async function abortKoboldCppRequest(request, url) {
     try {
         const args = {
@@ -853,12 +842,24 @@ export const generateTextCompletion = withGenerationStop(async function (request
 
 const ollama = express.Router();
 
-ollama.post('/download', async function (request, response) {
+/**
+ * The text completion server of the type a route serves, as the request's connection has it; none when the connection
+ * is another.
+ * @param {import('express').Request} request
+ * @param {string} type
+ */
+async function serverOfType(request, type) {
+    const backend = textServerOf(await connectionOfRequest(request));
+    return backend?.type === type && backend.serverUrl ? backend : undefined;
+}
+
+ollama.post('/download', carriedSettings('the model was not downloaded'), async function (request, response) {
     try {
-        if (!request.body.name || !request.body.api_server) return response.sendStatus(400);
+        const backend = await serverOfType(request, TEXTGEN_TYPES.OLLAMA);
+        if (!request.body.name || !backend) return response.sendStatus(400);
 
         const name = request.body.name;
-        const url = String(request.body.api_server).replace(/\/$/, '');
+        const url = String(backend.serverUrl).replace(/\/$/, '');
         console.debug('Pulling Ollama model:', name);
 
         const fetchResponse = await fetchOutgoing(`${url}/api/pull`, {
@@ -884,18 +885,22 @@ ollama.post('/download', async function (request, response) {
 
 const tabby = express.Router();
 
-tabby.post('/download', async function (request, response) {
+// What TabbyAPI's download takes (its `DownloadRequest`).
+const TABBY_DOWNLOAD_FIELDS = ['repo_id', 'repo_type', 'folder_name', 'revision', 'token', 'include', 'exclude', 'chunk_limit', 'timeout'];
+
+tabby.post('/download', carriedSettings('the model was not downloaded'), async function (request, response) {
     try {
-        const baseUrl = String(request.body.api_server).replace(/\/$/, '');
+        const backend = await serverOfType(request, TEXTGEN_TYPES.TABBY);
+        if (!backend) return response.sendStatus(400);
+        const baseUrl = String(backend.serverUrl).replace(/\/$/, '');
 
         const args = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(request.body),
+            body: JSON.stringify(Object.fromEntries(TABBY_DOWNLOAD_FIELDS.filter(name => request.body[name] !== undefined).map(name => [name, request.body[name]]))),
         };
 
-        await withChosenSecret(request);
-        setAdditionalHeaders(request, args, baseUrl);
+        setAdditionalHeadersByType(args.headers, backend.type, baseUrl, request.user.directories, backend.secretId);
 
         // Check key permissions
         const permissionResponse = await fetchOutgoing(`${baseUrl}/v1/auth/permission`, {
