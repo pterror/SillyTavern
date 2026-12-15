@@ -347,10 +347,19 @@ test('reads an older top-level \'gui\' KoboldAI choice as KoboldAI\'s own settin
     assert.equal(roundTrip(SHIPPED).back.kai_settings?.gui_settings, false);
 });
 
-test('keeps the page default for a missing field', () => {
+test('states nothing for a missing field the chosen preset gives the default of', () => {
     assert.equal(Object.hasOwn(SHIPPED.power_user, 'reduced_motion'), false);
     assert.equal(shippedFile('theme', SHIPPED.power_user.theme)?.reduced_motion, false);
     const { model, back } = roundTrip(SHIPPED);
+    assert.equal(back.power_user.reduced_motion, false);
+    assert.equal(Object.hasOwn(singlesOf(model.user), 'theme/reduced_motion'), false);
+});
+
+test('keeps the page default for a missing field the chosen preset gives another value of', () => {
+    const settings = structuredClone(SHIPPED);
+    const theme = { ...shippedFile('theme', SHIPPED.power_user.theme), name: 'Moving', reduced_motion: true };
+    settings.power_user.theme = 'Moving';
+    const { model, back } = roundTrip(settings, filesWith([{ section: 'theme', name: 'Moving', file: theme }]));
     assert.equal(Object.hasOwn(back.power_user, 'reduced_motion'), false);
     assert.deepEqual(singlesOf(model.user)['theme/reduced_motion'], { $default: true });
 });
@@ -403,4 +412,16 @@ test('imports a story string as the context template\'s list, against a template
     const model = imported(settings, filesWith([{ section: 'template.context', name: 'Old', file: old }]));
     assert.deepEqual(Object.keys(singlesOf(model.user)).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'the list is the template\'s own');
     assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: the story string\'s {{#unless x}}y{{/unless}} couldn\'t be converted into the prompt list; left out']);
+});
+
+test('states the default of a setting the page lacks only where the preset upstream chose gives another', () => {
+    const model = imported(structuredClone(SHIPPED));
+    const user = singlesOf(model.user);
+    const chosen = presetNamed(model, SHIPPED.oai_settings.preset_settings_openai === 'Default' ? 'Default (Chat Completion)' : SHIPPED.oai_settings.preset_settings_openai);
+    const given = singlesOf(chosen ?? {});
+    // Settings the page lacks: the chosen preset gives each the default, so the user states none of them.
+    for (const id of ['chat/top_a', 'chat/min_p', 'chat/seed', 'chat/n']) {
+        assert.ok(Object.hasOwn(given, id), id);
+        assert.equal(Object.hasOwn(user, id), false, id);
+    }
 });

@@ -517,17 +517,24 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         seen.add(id);
         if (!given(id, value)) values[id] = value;
     }
+    /** Whether a preset switched on gives a value other than the default, which a page without the setting had. */
+    const presetDiffers = (/** @type {string} */ id) => {
+        const resolved = resolveField(places, id, catalog);
+        const shipped = schemaOf(id)?.default;
+        return resolved.level === PRESET_LEVEL && (shipped === undefined || !same(resolved.value, shipped));
+    };
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
         for (const id of Object.keys(singlesOf(place))) {
-            // A setting a section's files hold under a key of its own, which the page gives no value of.
-            if (schemaOf(id)?.file === undefined || seen.has(id)) continue;
+            // A setting a section's files hold under a key of its own, which the page gives no value of: the page had
+            // the default, stated only when the presets give another.
+            if (schemaOf(id)?.file === undefined || seen.has(id) || !presetDiffers(id)) continue;
             values[id] = APP_DEFAULT;
         }
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
         if (!Object.hasOwn(settings, setting)) {
-            if (resolveField(places, setting, catalog).level === PRESET_LEVEL) values[setting] = APP_DEFAULT;
+            if (presetDiffers(setting)) values[setting] = APP_DEFAULT;
             continue;
         }
         if (!given(setting, settings[setting])) values[setting] = settings[setting];
