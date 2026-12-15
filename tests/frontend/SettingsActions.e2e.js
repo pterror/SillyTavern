@@ -32,8 +32,10 @@ test.describe('settings actions', () => {
 
     test('offers the levels the tab has, and refuses a range naming another', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
-        await expect.poll(async () => (await shownSettings(page))?.levels.map(({ level }) => level)).toEqual(expect.arrayContaining(['default', 'preset', 'user', 'tab']));
+        await expect.poll(async () => (await shownSettings(page))?.levels.map(({ level }) => level)).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
         const levels = (await shownSettings(page)).levels.map(({ level }) => level);
+        // Each preset is a level of its own, `preset:<key>`.
+        expect(levels.some(level => /^preset:./.test(level))).toBe(true);
         expect(levels).not.toContain('character');
         expect(levels).not.toContain('chat');
         expect(await act(page, 'settings.range', { from: 'default', to: 'character' })).toMatchObject({ ok: false });
