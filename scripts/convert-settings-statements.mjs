@@ -39,8 +39,8 @@ const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js'
 const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
 const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf } = await import('../src/settings-model/settings-compat.js');
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { SECTION_LABELS, holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
-const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
+const { holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
+const { CHAT_CHOICE, formerRecords, presetOfRecord } = await import('./former-choices.mjs');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
@@ -58,7 +58,7 @@ const ON = 'on/';
 const ORDER_NAMES = 'order/';
 const OVERRIDE = 'o:';
 /** A level's choice of a section's preset, before presets (54a149325): `b:<section>` at the user, `bundles` in a place's
- * map, the id of the section's entity (`OLD_BUNDLE_TYPES`). */
+ * map, `bundle:<section>` in a chat (former-choices.mjs). */
 const BUNDLE = 'b:';
 const SETTINGS_FIELD = `${STATEMENT_PREFIX}settings`;
 const PRESET_STATEMENTS = 'statements';
@@ -335,7 +335,7 @@ const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Num
 
 /**
  * The user being converted: the server presets made for it, by backend and server, and its KoboldAI presets by name.
- * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]>, names?: Map<string, string>, bundles?: Map<string, any> }}
+ * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]>, names?: Map<string, string>, former?: Awaited<ReturnType<typeof formerRecords>> }}
  */
 let made = { handle: '', taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
 
@@ -534,47 +534,27 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
     return listNow(out, label);
 }
 
-/** The entity types a section's presets were before presets (54a149325). */
-const OLD_BUNDLE_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
-
 /**
- * The preset a choice made before presets (54a149325) chose: the preset of the section with the chosen entity's name
- * (as it is, or told apart by the section's label); a theme with none is made a preset of its own from the entity,
- * which held the theme's file.
+ * The preset a choice made before presets (54a149325) chose: the preset of the section with the chosen record's name,
+ * else one made of the record (`presetOfRecord`).
  * @param {string} section
- * @param {unknown} id the chosen entity's id
+ * @param {unknown} ref the chosen entity's id or key
  * @param {string} label
  * @returns {string | undefined} the preset's key
  */
-function bundlePreset(section, id, label) {
-    const entity = made.bundles?.get(String(id));
-    if (!entity) {
-        note(`${label}: a choice of ${section} made before presets names no entity there: left out`);
+function bundlePreset(section, ref, label) {
+    const record = made.former?.chosen(section, ref);
+    if (!record || !made.names || !made.presets) {
+        note(`${label}: a choice of ${section} made before presets names nothing there: left out`);
         return undefined;
     }
-    const name = section === 'theme' ? entity.key : entity.key.slice(entity.key.indexOf(':') + 1);
-    const labelled = `${name} (${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]})`;
-    for (const candidate of [name, labelled]) {
-        const key = made.names?.get(candidate);
-        if (key !== undefined && holdsSection(section, singlesOf({ statements: made.presets?.get(key) ?? [] }))) return key;
+    const found = presetOfRecord(record, { names: made.names, presets: made.presets, taken: made.taken, newKey: hint => keyOf(made.handle, hint) });
+    for (const warning of found.warnings) note(warning);
+    if (found.draft) {
+        made.drafts.push(found.draft);
+        console.log(`  preset ${found.key}: "${found.name}", the ${record.section} chosen before presets`);
     }
-    if (section !== 'theme') {
-        note(`a choice of ${section} made before presets names a preset that isn't there: left out`);
-        return undefined;
-    }
-    const values = Object.fromEntries(entity.values
-        .filter((/** @type {any} */ v) => typeof v.field === 'string' && THEME_FIELDS.includes(v.field))
-        .map((/** @type {any} */ v) => [`theme/${v.field}`, valueOf(v)]));
-    let unique = name;
-    for (let n = 2; made.taken.has(unique); n++) unique = `${name} ${n}`;
-    made.taken.add(unique);
-    const key = keyOf(made.handle, `preset:theme:${name}`);
-    const statements = singles(values);
-    made.drafts.push(presetDraft(key, unique, statements));
-    made.presets?.set(key, statements);
-    made.names?.set(unique, key);
-    console.log(`  preset ${key}: "${unique}", the theme chosen before presets`);
-    return key;
+    return found.key;
 }
 
 /**
@@ -1533,8 +1513,7 @@ async function convertStore(store, handle) {
     for await (const preset of entitiesOf(lib, TYPE.preset)) presetEntities.push(preset);
     for (const preset of presetEntities) made.taken.add(String(valueAt(preset, 'name') ?? preset.key));
     made.names = new Map(presetEntities.map(preset => [String(valueAt(preset, 'name') ?? preset.key), preset.key]));
-    made.bundles = new Map();
-    for (const type of OLD_BUNDLE_TYPES) for await (const entity of entitiesOf(lib, type)) made.bundles.set(String(entity.id), entity);
+    made.former = await formerRecords(lib, entitiesOf);
     /** @type {Map<string, Statement[]>} each preset's list before the changes since statement lists, by key */
     const presets = new Map();
     made.presets = presets;
@@ -1750,7 +1729,7 @@ async function convertGreetings(lib, shown, characters) {
  * @param {{ field: string, json: string }[]} state
  * @returns {Map<string, unknown>}
  */
-const stateMap = state => new Map(state.filter(e => e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_STATEMENTS)).map(e => [e.field, JSON.parse(e.json)]));
+const stateMap = state => new Map(state.filter(e => e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_STATEMENTS) || e.field.startsWith(CHAT_CHOICE)).map(e => [e.field, JSON.parse(e.json)]));
 
 /**
  * Each chat's statements in the former shapes (`chatListOf`), at its root and at each message stating one, as the list
@@ -1761,7 +1740,9 @@ const stateMap = state => new Map(state.filter(e => e.field.startsWith(CHAT_SETT
  */
 async function convertChats(store, where) {
     const { lib, chats } = store;
-    const isOld = (/** @type {unknown} */ key) => typeof key === 'string' && key.startsWith(CHAT_SETTING);
+    const isOld = (/** @type {unknown} */ key) => typeof key === 'string' && (key.startsWith(CHAT_SETTING) || key.startsWith(CHAT_CHOICE));
+    /** A chat key's name in a former map: a setting's name, or a choice's `b:<section>`. */
+    const nameOf = (/** @type {string} */ key) => (key.startsWith(CHAT_CHOICE) ? `${BUNDLE}${key.slice(CHAT_CHOICE.length)}` : key.slice(CHAT_SETTING.length));
     /** @param {Record<string, unknown>} own @param {Map<string, unknown>} above @param {string} label */
     const ownList = (own, above, label) => (Object.keys(own).length ? chatListOf(own, above, label) : []);
     for (const type of [TYPE.character, TYPE.group]) {
@@ -1771,11 +1752,12 @@ async function convertChats(store, where) {
             /** @type {{ at: bigint | null, key: string | null, list: Statement[], taken: string[] }[]} */
             const found = [];
             const root = stateMap(await lib.store.chatQuery('state', { tree }));
-            const rootOwn = Object.fromEntries([...root].filter(([field]) => isOld(field)).map(([field, value]) => [field.slice(CHAT_SETTING.length), value]));
+            const rootKeys = [...root.keys()].filter(isOld);
+            const rootOwn = Object.fromEntries(rootKeys.map(field => [nameOf(field), root.get(field)]));
             const rootSince = /** @type {Statement[]} */ (Array.isArray(root.get(CHAT_STATEMENTS)) ? root.get(CHAT_STATEMENTS) : []);
             const rootOld = ownList(rootOwn, new Map(), label);
             if (Object.keys(rootOwn).length) {
-                found.push({ at: null, key: null, list: converted(behind(rootOld, rootSince), await where('chat', label)), taken: Object.keys(rootOwn).map(name => `${CHAT_SETTING}${name}`) });
+                found.push({ at: null, key: null, list: converted(behind(rootOld, rootSince), await where('chat', label)), taken: rootKeys });
             }
             // Each message with what a list above it turned instruct mode and always-add-name to.
             /** @type {[bigint | null, Partial<Where>][]} */
@@ -1794,7 +1776,7 @@ async function convertChats(store, where) {
                     /** @type {Record<string, unknown>} */
                     const own = {};
                     for (const key of keys) {
-                        if (here.has(key)) own[key.slice(CHAT_SETTING.length)] = here.get(key);
+                        if (here.has(key)) own[nameOf(key)] = here.get(key);
                         else note('a chat message taking a statement back for what is under it, which a statement list can\'t say: left out');
                     }
                     const old = ownList(own, aboveState, label);

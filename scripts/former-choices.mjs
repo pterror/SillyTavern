@@ -1,0 +1,170 @@
+// The presets, templates and themes a store kept before presets (54a149325), and the choices of them, for
+// convert-settings-statements.mjs and restore-theme-choices.mjs. Each was an entity of its own (`FORMER_TYPES`): a
+// sampler preset `<api>:<name>` with its prompts, prompt orders and logit bias as part entities, a template
+// `<kind>:<name>` and a theme `<name>` holding their files. A level chose one by the entity's id (`b:<section>` at the
+// user, an owner's `bundles`) or by its key (a tab's, device's or world's `bundles`, a chat's `bundle:<section>`).
+import { TYPE } from '../src/library-codes.js';
+import { itemField } from '../src/entity-values.js';
+import { singlesOf } from '../src/settings-cascade.js';
+import { SECTION_LABELS, holdsSection, presetsFromFiles } from '../src/settings-model/presets.js';
+
+export const FORMER_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
+
+/** A user's choice of a section's preset, before presets. */
+export const CHOICE = 'b:';
+/** A chat's choice of a section's preset, before presets. */
+export const CHAT_CHOICE = 'bundle:';
+
+const DEFINED = 'model:defined';
+const EMPTY_LIST = 'list:';
+/** A sampler preset's lists of part entities, and the lists of values each kind held as JSON texts. */
+const PART_LISTS = Object.freeze({ bias: 4, prompts: 5, orders: 6 });
+const SCALAR_LISTS = Object.freeze({
+    openai: [],
+    textgenerationwebui: ['sampler_order', 'samplers', 'sampler_priority', 'samplers_priorities'],
+    novel: ['order'],
+    kobold: ['sampler_order'],
+});
+/** A sampler preset's field naming its connection entity: the connection, which a preset no longer holds. */
+const CONNECTION_REF = 'connection';
+
+/**
+ * @typedef {{ section: string, name: string, file: Record<string, unknown> }} FormerRecord
+ * @typedef {{ values: Record<string, unknown>, lists: Record<number, any[]> }} Read
+ */
+
+/**
+ * An entity as the store held it then: its values, and its lists, each part entity read the same way.
+ * @param {any} lib
+ * @param {any} entity
+ * @param {number[]} partLists
+ * @returns {Promise<Read>}
+ */
+async function readEntity(lib, entity, partLists = []) {
+    /** @type {Record<string, unknown>} */
+    const values = {};
+    /** @type {Map<number, string>} */
+    const texts = new Map();
+    /** @type {Record<number, any[]>} */
+    const lists = {};
+    for (const v of entity.values) {
+        if (typeof v.field === 'number' && v.field >= 1024) {
+            texts.set(v.field, v.text);
+            continue;
+        }
+        if (v.field === DEFINED || typeof v.field !== 'string' || v.field.startsWith('\u0001')) continue;
+        if (v.field.startsWith(EMPTY_LIST)) {
+            lists[Number(v.field.slice(EMPTY_LIST.length))] ??= [];
+            continue;
+        }
+        values[v.field] = v.text !== undefined ? v.text : JSON.parse(v.json);
+    }
+    /** @type {Record<number, { item: number, position: number }[]>} */
+    const byList = {};
+    for (const item of entity.items ?? []) (byList[item.list] ??= []).push(item);
+    for (const [list, items] of Object.entries(byList)) {
+        items.sort((a, b) => a.position - b.position);
+        if (partLists.includes(Number(list))) {
+            const parts = await lib.entities(items.map(i => BigInt(i.item)));
+            lists[Number(list)] = await Promise.all(parts.filter((/** @type {any} */ part) => part && part.values.some((/** @type {any} */ v) => v.field === DEFINED))
+                .map((/** @type {any} */ part) => readEntity(lib, part).then(read => ({ key: part.key, ...read }))));
+        } else lists[Number(list)] = items.map(i => texts.get(itemField(Number(list), i.item)) ?? '');
+    }
+    return { values, lists };
+}
+
+/**
+ * A part's record in its preset's file: the part's id was its key after the preset's.
+ * @param {{ key: string, values: Record<string, unknown> }} part
+ * @param {string} holder the preset's key
+ * @param {string} idField
+ */
+function partRecord(part, holder, idField) {
+    if (Object.hasOwn(part.values, idField) || part.key.startsWith(`${holder}:#`)) return { ...part.values };
+    return { [idField]: part.key.slice(holder.length + 1), ...part.values };
+}
+
+/**
+ * A sampler preset's file, as upstream's preset files are, from its entity (54a149325^'s `presetToUpstream`); its
+ * connection, kept apart then, is left out.
+ * @param {string} key
+ * @param {Read} read
+ */
+function samplerFile(key, read) {
+    const api = key.slice(0, key.indexOf(':'));
+    const file = { ...read.values };
+    delete file[CONNECTION_REF];
+    (SCALAR_LISTS[/** @type {keyof typeof SCALAR_LISTS} */ (api)] ?? []).forEach((listKey, list) => {
+        if (read.lists[list]) file[listKey] = read.lists[list].map(text => JSON.parse(text));
+    });
+    if (api === 'openai') {
+        if (read.lists[PART_LISTS.prompts]) file.prompts = read.lists[PART_LISTS.prompts].map(part => partRecord(part, key, 'identifier'));
+        if (read.lists[PART_LISTS.orders]) {
+            file.prompt_order = read.lists[PART_LISTS.orders].map(order => {
+                const off = new Set(order.lists[1] ?? []);
+                return { ...order.values, order: (order.lists[0] ?? []).map((/** @type {string} */ identifier) => ({ identifier, enabled: !off.has(identifier) })) };
+            });
+        }
+    } else if (read.lists[PART_LISTS.bias]) file.logit_bias = read.lists[PART_LISTS.bias].map(part => partRecord(part, key, 'id'));
+    return file;
+}
+
+/**
+ * The store's former records, by the ids and the keys a choice named them by.
+ * @param {any} lib
+ * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
+ */
+export async function formerRecords(lib, entitiesOf) {
+    /** @type {Map<string, FormerRecord>} */
+    const byId = new Map();
+    /** @type {Map<string, FormerRecord>} */
+    const byKey = new Map();
+    for (const type of FORMER_TYPES) {
+        for await (const entity of entitiesOf(lib, type)) {
+            if (!entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) continue;
+            const colon = entity.key.indexOf(':');
+            /** @type {FormerRecord} */
+            let record;
+            if (type === TYPE.theme) record = { section: 'theme', name: entity.key, file: (await readEntity(lib, entity)).values };
+            else if (type === TYPE.template) record = { section: `template.${entity.key.slice(0, colon)}`, name: entity.key.slice(colon + 1), file: (await readEntity(lib, entity)).values };
+            else record = { section: `preset.${entity.key.slice(0, colon)}`, name: entity.key.slice(colon + 1), file: samplerFile(entity.key, await readEntity(lib, entity, Object.values(PART_LISTS))) };
+            byId.set(String(entity.id), record);
+            byKey.set(`${record.section}\u0000${entity.key}`, record);
+        }
+    }
+    return {
+        /**
+         * The record a choice of a section names, by its entity's id or key.
+         * @param {string} section
+         * @param {unknown} ref
+         * @returns {FormerRecord | undefined}
+         */
+        chosen(section, ref) {
+            const byIdFound = byId.get(String(ref));
+            return byIdFound?.section === section ? byIdFound : byKey.get(`${section}\u0000${String(ref)}`);
+        },
+    };
+}
+
+/**
+ * The preset a former choice chose: the section's preset with the record's name (as it is, or told apart by the
+ * section's label), else one made of the record's file as an import of that file makes it.
+ * @param {FormerRecord} record
+ * @param {{ names: Map<string, string>, presets: Map<string, any[]>, taken: Set<string>, newKey: (hint: string) => string }} into
+ *   the presets there are: their keys by name and lists by key, and the names taken, all three added to
+ * @returns {{ key: string, draft?: import('../src/settings-model/entity-draft.js').EntityDraft, name?: string, warnings: string[] }}
+ */
+export function presetOfRecord(record, into) {
+    const { section, name, file } = record;
+    for (const candidate of [name, `${name} (${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]})`]) {
+        const key = into.names.get(candidate);
+        if (key !== undefined && holdsSection(section, singlesOf({ statements: into.presets.get(key) ?? [] }))) return { key, warnings: [] };
+    }
+    const made = presetsFromFiles(each => (each === section ? [{ name, file }] : []), into.newKey, into.taken);
+    const [draft] = made.drafts;
+    const madeName = String(draft.values.name);
+    into.taken.add(madeName);
+    into.names.set(madeName, draft.key);
+    into.presets.set(draft.key, /** @type {any[]} */ (draft.values.statements));
+    return { key: draft.key, draft, name: madeName, warnings: made.warnings };
+}
