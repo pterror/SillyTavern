@@ -13,7 +13,9 @@ Converts, in each user folder holding a store/ (or only --user's), the settings 
 lists to the settings as they are now: the user's o: fields, each preset's o: fields, the { overrides } maps at tabs,
 devices, worlds, characters, groups and bookmarks, the characters' and groups' settings kept for those not in the
 library, and each chat's setting: keys at its root and at its messages. A statement list the app wrote since is kept,
-first, as it is newer. What else each conversion does is said where it is made below. Only data in the former format
+first, as it is newer. Where a save by the app since deleted the user's or a preset's o: fields or replaced a place's
+map, the newest values they had are read from the store's history and converted too, and the save's statement of the
+same setting gives way to them where it says the default. What else each conversion does is said where it is made below. Only data in the former format
 is converted, and it is deleted once converted, so running it again changes nothing. --dry-run prints what would
 change and writes nothing. Run it with the server stopped.`;
 
@@ -30,7 +32,8 @@ setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
 const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
-const { basedOn, historyWrites } = await import('../src/entity-values.js');
+const { basedOn, historyWrites, storedValues, valueRecords } = await import('../src/entity-values.js');
+const { USER_LISTS } = await import('../src/settings-model/refs.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
 const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
 const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf, stopStringsOf } = await import('../src/settings-model/settings-compat.js');
@@ -39,6 +42,7 @@ const { holdsSection, presetDraft, presetsFromFiles, switchStatement } = await i
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
+const { SPACE } = await import('../src/actor-ids.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
 const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
@@ -471,6 +475,138 @@ function chatListOf(own, above, label) {
  * @returns {Statement[]}
  */
 const behind = (old, since) => changed(old, { put: since });
+
+/**
+ * Whether a statement says what the setting or switch is by default (as statement lists had it), as a save of the
+ * whole page wrote for a setting whose value in the former format it didn't read.
+ * @param {Statement} statement
+ */
+function sayingDefault(statement) {
+    const name = singleOf(statement);
+    if (name !== undefined) return JSON.stringify(statement.value) === JSON.stringify(oldDefault(name));
+    if (statement.aspect.startsWith(SWITCH)) return statement.value === false;
+    return statement.aspect.startsWith('on:') && statement.value === true;
+}
+
+/** @param {Statement} statement */
+const subjectOf = statement => JSON.stringify([statement.set, statement.aspect]);
+
+/**
+ * The list the app wrote since, where the former data is recovered from history: a statement of a setting or switch
+ * the former data states gives way to it where it says the default (the page couldn't read the former data, so a save
+ * wrote what it had), and is kept where it says another value (made since).
+ * @param {Statement[]} old the former data, converted
+ * @param {Statement[]} since
+ */
+const sinceRecovered = (old, since) => {
+    const subjects = new Set(old.map(subjectOf));
+    return since.filter(statement => !(subjects.has(subjectOf(statement)) && sayingDefault(statement)));
+};
+/** `behind`, for data in the former format recovered from history. @param {Statement[]} old @param {Statement[]} since */
+const recoveredBehind = (old, since) => behind(old, sinceRecovered(old, since));
+
+// ---------------------------------------------------------------------------------------------------------------------
+// History. A save by the app since statement lists deleted the user's and presets' `o:` fields and replaced a place's
+// map with a list; their newest values in the former format are read from the store's history. The converter's own
+// writes are stamped with its session (`CONVERTER_SESSION`): an entity whose former fields or list it wrote is
+// converted, so its former values in history aren't read again.
+
+/** @type {bigint | null} the converter's session's id in the store being converted, null before it wrote there */
+let converterSession = null;
+
+/**
+ * A field's changes, newest first.
+ * @param {any} lib
+ * @param {bigint} entity
+ * @param {string} field
+ * @returns {Promise<{ id: bigint, kind: string, session: bigint | null }[]>}
+ */
+async function changesOf(lib, entity, field) {
+    const out = [];
+    /** @type {bigint | undefined} */
+    let before;
+    for (;;) {
+        const page = await lib.store.worldQuery('history', { entity, field, ...(before === undefined ? {} : { before }), limit: PAGE });
+        out.push(...page.changes);
+        if (!page.more || !page.changes.length) return out;
+        before = page.changes[page.changes.length - 1].id;
+    }
+}
+
+/**
+ * The fields an entity has had, now or in history.
+ * @param {any} lib
+ * @param {bigint} entity
+ * @returns {Promise<(number | string)[]>}
+ */
+async function fieldsOf(lib, entity) {
+    const out = [];
+    /** @type {number | string | undefined} */
+    let after;
+    for (;;) {
+        const page = await lib.store.worldQuery('historyFields', { entity, ...(after === undefined ? {} : { after }), limit: PAGE });
+        out.push(...page.fields);
+        if (!page.more || !page.fields.length) return out;
+        after = page.fields[page.fields.length - 1];
+    }
+}
+
+/** @param {{ session: bigint | null }[]} changes */
+const byConverter = changes => converterSession !== null && changes.some(change => change.session === converterSession);
+
+/**
+ * The value a field held after a change.
+ * @param {any} lib
+ * @param {bigint} entity
+ * @param {string} field
+ * @param {bigint} id
+ */
+async function valueAfter(lib, entity, field, id) {
+    const found = await lib.store.worldQuery('historyValue', { entity, field, id });
+    return found === null ? undefined : found.json ? JSON.parse(found.value) : found.value;
+}
+
+/**
+ * The `o:` fields an entity no longer has, each with its newest value in history; none where the converter wrote the
+ * entity's former fields or its list.
+ * @param {any} lib
+ * @param {any} entity
+ * @param {string} listField where the entity's list is
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function recoveredOFields(lib, entity, listField) {
+    if (byConverter(await changesOf(lib, entity.id, listField))) return {};
+    const now = new Set(entity.values.map((/** @type {{ field: unknown }} */ v) => v.field));
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const field of await fieldsOf(lib, entity.id)) {
+        if (typeof field !== 'string' || !field.startsWith(OVERRIDE)) continue;
+        const changes = await changesOf(lib, entity.id, field);
+        if (byConverter(changes)) return {};
+        if (now.has(field)) continue;
+        const last = changes.find(change => change.kind !== 'delete');
+        if (last) out[field.slice(OVERRIDE.length)] = await valueAfter(lib, entity.id, field, last.id);
+    }
+    return out;
+}
+
+/**
+ * The newest map in the former format a place's field held, where it holds none now and the converter didn't write it.
+ * @param {any} lib
+ * @param {any} entity
+ * @param {string} field
+ * @returns {Promise<Record<string, unknown> | null>}
+ */
+async function recoveredMap(lib, entity, field) {
+    const changes = await changesOf(lib, entity.id, field);
+    if (byConverter(changes)) return null;
+    for (const change of changes) {
+        if (change.kind === 'delete') continue;
+        const value = await valueAfter(lib, entity.id, field, change.id);
+        if (isMap(value)) return overridesOf(value);
+    }
+    return null;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The changes since statement lists, applied to each list as converted: each takes a list and returns it as it is to
@@ -941,6 +1077,7 @@ async function convertStore(store, handle) {
     const { lib } = store;
     actor = { user: handle, session: CONVERTER_SESSION };
     made = { handle, taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
+    [converterSession] = await lib.store.chatQuery('ids', { space: SPACE.session, keys: [CONVERTER_SESSION] });
 
     // Presets first: the user's map resolves through them.
     /** @type {any[]} */
@@ -953,13 +1090,15 @@ async function convertStore(store, handle) {
     const oldPresets = new Set();
     for (const preset of presetEntities) {
         const since = listNow(/** @type {Statement[]} */ (valueAt(preset, PRESET_STATEMENTS) ?? []), `preset ${preset.key}`);
-        const old = oFields(preset);
+        const recovered = await recoveredOFields(lib, preset, PRESET_STATEMENTS);
+        const old = { ...recovered, ...oFields(preset) };
         if (!Object.keys(old).length) {
             presets.set(preset.key, since);
             continue;
         }
         oldPresets.add(preset.key);
-        let statements = behind(statementsOf(old, { label: `preset ${preset.key}` }), since);
+        if (Object.keys(recovered).length) console.log(`  preset ${preset.key}: recovered from history ${Object.keys(recovered).join(', ')}`);
+        let statements = (Object.keys(recovered).length ? recoveredBehind : behind)(statementsOf(old, { label: `preset ${preset.key}` }), since);
         // A KoboldAI preset turns KoboldAI's own settings off, as an import of its file states.
         const own = singlesOf({ statements });
         if (holdsSection('preset.kobold', own) && !Object.hasOwn(own, KOBOLD_GUI)) {
@@ -979,7 +1118,9 @@ async function convertStore(store, handle) {
 
     // The user's map, behind the list the app wrote since.
     const userEntity = await lib.entity(TYPE.user, handle);
-    const userOld = userEntity ? oFields(userEntity) : {};
+    const userRecovered = userEntity ? await recoveredOFields(lib, userEntity, SETTINGS_FIELD) : {};
+    if (Object.keys(userRecovered).length) console.log(`  user ${handle}: recovered from history ${Object.keys(userRecovered).join(', ')}`);
+    const userOld = userEntity ? { ...userRecovered, ...oFields(userEntity) } : {};
     const userSince = listNow(/** @type {Statement[]} */ (valueAt(userEntity, SETTINGS_FIELD) ?? []), `user ${handle}`);
     let user = userSince;
     if (Object.keys(userOld).length) {
@@ -987,7 +1128,9 @@ async function convertStore(store, handle) {
         let urls = {};
         const listed = statementsOf(userOld, { label: `user ${handle}`, servers: found => ((urls = found), []) });
         // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
-        user = behind(withoutGiven([...(Object.keys(urls).length ? userServers(urls, userOld) : []), ...listed], presets, `user ${handle}`), userSince);
+        const own = [...(Object.keys(urls).length ? userServers(urls, userOld) : []), ...listed];
+        // A recovered value a switched-on preset gives is left out, and still replaces a default the page saved.
+        user = behind(withoutGiven(own, presets, `user ${handle}`), Object.keys(userRecovered).length ? sinceRecovered(own, userSince) : userSince);
     }
 
     // The characters' and groups' settings kept for those not in the library.
@@ -1004,30 +1147,39 @@ async function convertStore(store, handle) {
     const shown = new Map();
     /** @type {Map<string, Statement[]>} each character's list as it is to be, for the greeting to join */
     const characters = new Map();
+    /** @type {Map<number, Set<string>>} the characters and groups whose settings are converted, by type: their ids */
+    const owners = new Map([[TYPE.character, new Set()], [TYPE.group, new Set()]]);
     for (const [type, kind] of /** @type {const} */ ([[TYPE.tabView, 'tab'], [TYPE.device, 'device'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.group, 'group']])) {
         for await (const entity of entitiesOf(lib, type)) {
             const label = `${kind} ${entity.key}`;
             const stored = valueAt(entity, PLACE_FIELD);
             if (type === TYPE.character) characters.set(entity.key, Array.isArray(stored) ? stored : []);
-            if (!isMap(stored)) continue;
+            const recovered = isMap(stored) ? null : await recoveredMap(lib, entity, PLACE_FIELD);
+            if (!isMap(stored) && !recovered) continue;
+            if (recovered) console.log(`  ${label}: its map recovered from history`);
             const greetings = type === TYPE.tabView
                 ? (/** @type {string} */ avatar, /** @type {unknown} */ value) => shown.set(avatar, [...(shown.get(avatar) ?? []), { tab: entity.key, version: entity.version, value }])
                 : undefined;
-            const now = converted(statementsOf(overridesOf(stored), { label, greetings }), await where('place', label));
+            const old = statementsOf(recovered ?? overridesOf(stored), { label, greetings });
+            const now = converted(recovered ? recoveredBehind(old, listNow(Array.isArray(stored) ? stored : [], label)) : old, await where('place', label));
             if (type === TYPE.character) characters.set(entity.key, now);
             await write(lib, entity, [[PLACE_FIELD, held(now)]], label);
+            if (now.length) owners.get(type)?.add(String(entity.id));
         }
     }
     await convertGreetings(lib, shown, characters);
     for await (const marks of entitiesOf(lib, TYPE.bookmarkSettings)) {
         /** @type {[string, unknown][]} */
         const changes = [];
-        for (const v of marks.values) {
-            if (typeof v.field !== 'string' || !v.field.startsWith(BOOKMARK_FIELD)) continue;
-            const stored = valueOf(v);
-            if (!isMap(stored)) continue;
-            const label = `bookmark ${v.field}`;
-            changes.push([v.field, held(converted(statementsOf(overridesOf(stored), { label }), await where('place', label)))]);
+        for (const field of await fieldsOf(lib, marks.id)) {
+            if (typeof field !== 'string' || !field.startsWith(BOOKMARK_FIELD)) continue;
+            const stored = valueAt(marks, field);
+            const label = `bookmark ${field}`;
+            const recovered = isMap(stored) ? null : await recoveredMap(lib, marks, field);
+            if (!isMap(stored) && !recovered) continue;
+            if (recovered) console.log(`  ${label}: its map recovered from history`);
+            const old = statementsOf(recovered ?? overridesOf(stored), { label });
+            changes.push([field, held(converted(recovered ? recoveredBehind(old, listNow(Array.isArray(stored) ? stored : [], label)) : old, await where('place', label)))]);
         }
         await write(lib, marks, changes, `bookmarks of tree ${marks.key}`);
     }
@@ -1056,7 +1208,37 @@ async function convertStore(store, handle) {
             changes.push([ORPHANS, next]);
         }
         await write(lib, userEntity, changes, `user ${handle}`);
+        await listOwners(lib, handle, owners);
     }
+}
+
+/**
+ * Lists in the user's lists of characters and groups each one whose settings were converted: only those listed are
+ * read, and a save by the app since statement lists, which didn't read the former maps, left them out.
+ * @param {any} lib
+ * @param {string} handle
+ * @param {Map<number, Set<string>>} owners by type, their ids
+ */
+async function listOwners(lib, handle, owners) {
+    const user = await lib.entity(TYPE.user, handle);
+    if (!user) return;
+    const { values, lists } = storedValues(user);
+    /** @type {string[]} */
+    const added = [];
+    for (const [type, list] of /** @type {const} */ ([[TYPE.character, USER_LISTS.characters], [TYPE.group, USER_LISTS.groups]])) {
+        const listed = lists.get(list) ?? [];
+        const missing = [...owners.get(type) ?? []].filter(id => !listed.includes(id));
+        if (!missing.length) continue;
+        lists.set(list, [...listed, ...missing]);
+        added.push(...missing);
+    }
+    if (!added.length) return;
+    console.log(`  user ${handle}: entities ${added.join(', ')} listed as characters or groups stating settings`);
+    if (dry) return;
+    /** @type {object[]} */
+    const records = [];
+    records.push(...valueRecords(user.id, user, { values, lists }, historyWrites(await lib.stamper(actor, records))));
+    await lib.store.commit(records);
 }
 
 /**
