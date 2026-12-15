@@ -32,6 +32,12 @@ const { VALUE, nameIs, resolveField, singleOf } = await import('../src/settings-
 const { catalogOf, stopStringsOf } = await import('../src/settings-model/settings-compat.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
+const { holdsSection, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
+const { writeDrafts } = await import('../src/settings-model/model-store.js');
+const { keyOf } = await import('../src/settings-model/keys.js');
+const { schemaOf } = await import('../public/scripts/setting-schemas.js');
+const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
+const { PLAIN_TEMPLATE } = await import('../src/settings-model/settings-compat.js');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
@@ -43,8 +49,10 @@ const SINGLE_LINE = 'context/single_line';
 
 /**
  * A list being converted: `kind` says what holds it; `user` is the user's list as it was read and `presets` each
- * preset's, by key, for a change that resolves what a list doesn't state.
- * @typedef {{ kind: 'user' | 'preset' | 'place' | 'chat', label: string, user: Statement[], presets: Map<string, Statement[]> }} Where
+ * preset's, by key, for a change that resolves what a list doesn't state; `plain` the Plain template's preset, and
+ * whether the store had it before (its instruct mode converted); `instructOn` whether a chat's list above turned
+ * instruct mode on or off, when one did.
+ * @typedef {{ kind: 'user' | 'preset' | 'place' | 'chat', label: string, user: Statement[], presets: Map<string, Statement[]>, plain: { key: string, statements: Statement[], had: boolean }, instructOn?: boolean }} Where
  */
 
 /** @type {Map<string, number>} what each change left out or reshaped, with how many times */
@@ -110,6 +118,59 @@ function foldedPreset(list) {
  * @param {string} name
  */
 const ownValue = (list, name) => list.find(statement => singleOf(statement) === name)?.value;
+
+const ENABLED = 'instruct/enabled';
+const SWITCH = 'on:preset:';
+const ALWAYS_NAME = 'context/always_force_name2';
+const INSTRUCT_FIELDS = Object.keys(SETTINGS).filter(name => name.startsWith('instruct/'));
+/** The instruct settings' defaults before they were the Plain template's; `skip_examples` had none, read as false. */
+const OLD_DEFAULTS = Object.freeze({
+    [ENABLED]: false, 'instruct/wrap': true, 'instruct/input_sequence': '### Instruction:', 'instruct/output_sequence': '### Response:',
+    'instruct/input_suffix': '', 'instruct/output_suffix': '', 'instruct/system_suffix': '', 'instruct/names_behavior': 'force',
+    'instruct/skip_examples': false,
+});
+/** @param {Map<string, Statement[]>} presets */
+const oldCatalog = presets => ({
+    schemaOf: (/** @type {string} */ name) => (Object.hasOwn(OLD_DEFAULTS, name) ? { ...schemaOf(name), default: OLD_DEFAULTS[name] } : schemaOf(name)),
+    preset: (/** @type {string} */ key) => presets.get(key),
+});
+/** @param {Statement[]} list */
+const singlesIn = list => Object.fromEntries(list.map(statement => [singleOf(statement), true]).filter(([name]) => name !== undefined));
+/** Whether a preset is an instruct template: it holds instruct settings and nothing else. */
+const isTemplate = (/** @type {Statement[]} */ list) => {
+    const names = Object.keys(singlesIn(list));
+    return names.length > 0 && names.every(name => name.startsWith('instruct/'));
+};
+/**
+ * The instruct template's values the user's place generated with: with instruct mode off, the Plain template's.
+ * @param {Where} where
+ * @param {boolean} [on] read as on whatever the user's place states
+ */
+function oldInstruct(where, on) {
+    const userPlace = [{ level: 'user', statements: where.user }];
+    const catalog = oldCatalog(where.presets);
+    if (!(on ?? resolveField(userPlace, ENABLED, catalog).value === true)) return plainValues(where);
+    return Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
+}
+/** @param {Where} where */
+const plainValues = where => Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, ownValue(where.plain.statements, name) ?? schemaOf(name)?.default]));
+/**
+ * A preset as the instruct change leaves it: instruct mode off is the Plain template switched on, on states nothing;
+ * a template states the old defaults it relied on where they changed.
+ * @param {Statement[]} list
+ * @param {Where} where
+ */
+function instructPreset(list, where) {
+    let out = list.filter(statement => singleOf(statement) !== ENABLED);
+    if (ownValue(list, ENABLED) === false) out = [switchStatement(where.plain.key), ...out];
+    if (isTemplate(list)) {
+        for (const [name, value] of Object.entries(OLD_DEFAULTS)) {
+            if (name === ENABLED || ownValue(out, name) !== undefined || JSON.stringify(schemaOf(name)?.default) === JSON.stringify(value)) continue;
+            out = [...out, { set: nameIs(name), aspect: VALUE, value }];
+        }
+    }
+    return out.length === list.length && out.every((statement, i) => statement === list[i]) ? list : out;
+}
 
 /**
  * The changes, in order: each takes a list and returns it as it is to be, the same array when it changes nothing.
@@ -208,6 +269,64 @@ const CHANGES = [
         }
         return out;
     },
+    // Always add the character's name is gone: the template always starts the reply's line with the name.
+    (list) => {
+        const out = list.filter(statement => singleOf(statement) !== ALWAYS_NAME);
+        if (out.length !== list.length) note('statements of context/always_force_name2 left out');
+        return out.length === list.length ? list : out;
+    },
+    // Instruct mode is gone, its defaults the Plain template's: with it off, upstream's `Name: text` lines. Where it
+    // was off, a preset (a connection profile's) switches the Plain template on and the user's place does in place of
+    // its instruct template, its own instruct values (which were in no use) left out, and a place's own are left out or
+    // replaced by the Plain template's where it turned it off; where it was on, the place states the values it read
+    // where they would resolve otherwise (the defaults changed). A template states the old defaults it relied on.
+    (list, where) => {
+        if (where.plain.had) return list;
+        if (where.kind === 'preset') {
+            const out = instructPreset(list, where);
+            if (out !== list) note('presets: instruct mode read as the Plain template, or the old defaults stated');
+            return out;
+        }
+        const instructOwn = (/** @type {Statement} */ statement) => INSTRUCT_FIELDS.includes(/** @type {string} */ (singleOf(statement)));
+        if (where.kind === 'user') {
+            const userOn = resolveField([{ level: 'user', statements: where.user }], ENABLED, oldCatalog(where.presets)).value === true;
+            const wanted = oldInstruct(where);
+            let out = list.filter(statement => singleOf(statement) !== ENABLED);
+            if (!userOn) {
+                // The Plain template is switched on where the first template was.
+                const switchesTemplate = (/** @type {Statement} */ statement) => statement.set === true && statement.value === true && statement.aspect.startsWith(SWITCH)
+                    && isTemplate(where.presets.get(statement.aspect.slice(SWITCH.length)) ?? []);
+                const at = out.filter(statement => !instructOwn(statement)).findIndex(switchesTemplate);
+                out = out.filter(statement => !instructOwn(statement) && !switchesTemplate(statement));
+                out.splice(Math.max(at, 0), 0, switchStatement(where.plain.key));
+                note('user: instruct mode off read as the Plain template');
+            }
+            const presetsNow = new Map([...where.presets].map(([key, statements]) => [key, instructPreset(statements, where)]));
+            presetsNow.set(where.plain.key, where.plain.statements);
+            const after = catalogOf(key => presetsNow.get(key));
+            for (const name of INSTRUCT_FIELDS) {
+                if (wanted[name] === undefined) continue;
+                if (JSON.stringify(resolveField([{ level: 'user', statements: out }], name, after).value) === JSON.stringify(wanted[name])) continue;
+                out = stating(out, name, wanted[name]);
+                note(`user: ${name} stated as instruct mode ${userOn ? 'on' : 'off'} read it`);
+            }
+            return JSON.stringify(out) === JSON.stringify(list) ? list : out;
+        }
+        const own = ownValue(list, ENABLED);
+        const on = where.instructOn ?? resolveField([{ level: 'user', statements: where.user }], ENABLED, oldCatalog(where.presets)).value === true;
+        if (own === undefined && (on || !list.some(instructOwn))) return list;
+        let out = list.filter(statement => singleOf(statement) !== ENABLED);
+        if (own === true) {
+            const read = oldInstruct(where, true);
+            for (const name of INSTRUCT_FIELDS) if (ownValue(out, name) === undefined && read[name] !== undefined) out = [...out, { set: nameIs(name), aspect: VALUE, value: read[name] }];
+            note(`${where.kind}: instruct mode on stated as the template's values it read`);
+        } else {
+            out = out.filter(statement => !instructOwn(statement));
+            if (own === false) out = [...out, ...Object.entries(plainValues(where)).map(([name, value]) => ({ set: nameIs(name), aspect: VALUE, value }))];
+            note(`${where.kind}: ${own === false ? 'instruct mode off stated as the Plain template' : 'instruct values in no use (instruct mode off) left out'}`);
+        }
+        return out;
+    },
 ];
 
 /**
@@ -268,6 +387,32 @@ async function write(lib, entity, changes, label) {
     await lib.store.commit(records);
 }
 
+/** @param {any} entity */
+const nameOf = entity => {
+    const v = entity.values.find((/** @type {{ field: unknown }} */ value) => value.field === 'name');
+    return v === undefined ? undefined : valueOf(v);
+};
+
+/**
+ * The store's Plain template preset: made from the shipped file when the store has none (its instruct mode is
+ * converted when it has).
+ * @param {any} lib
+ * @param {string} handle
+ * @param {any[]} entities the store's presets
+ * @param {Map<string, Statement[]>} presets their lists, by key
+ * @returns {Promise<Where['plain']>}
+ */
+async function plainPreset(lib, handle, entities, presets) {
+    const had = entities.find(entity => [PLAIN_TEMPLATE, `${PLAIN_TEMPLATE} (Instruct)`].includes(nameOf(entity)) && holdsSection('template.instruct', singlesIn(presets.get(entity.key) ?? [])));
+    if (had) return { key: had.key, statements: presets.get(had.key) ?? [], had: true };
+    const file = JSON.parse(fs.readFileSync(path.join(ROOT, 'default', 'content', 'presets', 'instruct', `${PLAIN_TEMPLATE}.json`), 'utf8'));
+    const made = presetsFromFiles(section => (section === 'template.instruct' ? [{ name: PLAIN_TEMPLATE, file }] : []), hint => keyOf(handle, hint), new Set(entities.map(nameOf)));
+    const [draft] = made.drafts;
+    console.log(`  preset ${draft.key}: the Plain template, made`);
+    if (!dry) await writeDrafts(lib, made.drafts);
+    return { key: draft.key, statements: draft.values[PRESET_STATEMENTS], had: false };
+}
+
 /**
  * @param {any} store the user's store: `lib` and `chats`
  * @param {string} handle
@@ -280,7 +425,8 @@ async function convertStore(store, handle) {
     const presetEntities = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) presetEntities.push(preset);
     const presets = new Map(presetEntities.map(preset => [preset.key, listAt(preset, PRESET_STATEMENTS) ?? []]));
-    const where = (/** @type {Where['kind']} */ kind, /** @type {string} */ label) => ({ kind, label, user, presets });
+    const plain = await plainPreset(lib, handle, presetEntities, presets);
+    const where = (/** @type {Where['kind']} */ kind, /** @type {string} */ label, /** @type {boolean | undefined} */ instructOn = undefined) => ({ kind, label, user, presets, plain, instructOn });
 
     // The user's list first, while every preset is as it was read: one change resolves through them.
     if (userEntity) {
@@ -318,19 +464,25 @@ async function convertStore(store, handle) {
             const label = `chat of ${owner.key}`;
             const state = (/** @type {bigint | undefined} */ at) => lib.store.chatQuery('state', at === undefined ? { tree } : { tree, at });
             const rootList = (await state(undefined)).find((/** @type {{ field: string }} */ e) => e.field === CHAT_STATEMENTS);
-            const root = rootList && converted(JSON.parse(rootList.json), where('chat', label));
+            const rootStatements = rootList ? JSON.parse(rootList.json) : undefined;
+            const root = rootStatements && converted(rootStatements, where('chat', label));
             if (root) found.push({ key: null, field: CHAT_STATEMENTS, list: root });
-            /** @type {(bigint | null)[]} */
-            const queue = [null];
+            // Each message with whether a list above it turned instruct mode on or off.
+            /** @type {[bigint | null, boolean | undefined][]} */
+            const queue = [[null, rootStatements && ownValue(rootStatements, ENABLED)]];
             while (queue.length) {
-                const parent = queue.shift() ?? null;
+                const [parent, instructOn] = queue.shift() ?? [null, undefined];
                 for (const message of await chats.children(tree, parent)) {
-                    queue.push(message);
                     const field = chatStatementsAt(message);
                     const changes = await lib.store.chatQuery('activeChanges', { message });
-                    if (!changes.some((/** @type {{ key: unknown }} */ c) => c.key === field)) continue;
-                    const own = (await state(message)).find((/** @type {{ field: string }} */ e) => e.field === field);
-                    const now = own && converted(JSON.parse(own.json), where('chat', label));
+                    if (!changes.some((/** @type {{ key: unknown }} */ c) => c.key === field)) {
+                        queue.push([message, instructOn]);
+                        continue;
+                    }
+                    const ownState = (await state(message)).find((/** @type {{ field: string }} */ e) => e.field === field);
+                    const ownList = ownState ? JSON.parse(ownState.json) : undefined;
+                    queue.push([message, (ownList && ownValue(ownList, ENABLED)) ?? instructOn]);
+                    const now = ownList && converted(ownList, where('chat', label, instructOn));
                     if (now) found.push({ key: chats.externalId((await chats.stored([message])).get(message)), field, list: now });
                 }
             }
