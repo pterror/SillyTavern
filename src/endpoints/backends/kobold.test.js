@@ -92,6 +92,7 @@ function buildSettingsFixture() {
         world_info_settings: {},
         kai_settings: {
             api_server: '',
+            gui_settings: false,
             rep_pen: 1.1,
             rep_pen_range: 320,
             rep_pen_slope: 0.9,
