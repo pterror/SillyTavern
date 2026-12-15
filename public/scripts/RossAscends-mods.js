@@ -256,7 +256,7 @@ const COUNTED_FIELDS = Object.freeze({
 /**
  * Totals the counts the server gave for the card's texts as the form holds them; a text it gave no count for adds none.
  */
-export async function RA_CountCharTokens() {
+async function RA_CountCharTokens() {
     editorCountPending = false;
     let total_tokens = 0;
     let permanent_tokens = 0;

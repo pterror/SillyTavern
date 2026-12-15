@@ -396,8 +396,14 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {(macroName: string) => import('../macro-pill.js').MacroPerson | null} [person] who a mention names; by
  *   default the page's person for the speaker
  * @property {string} initial the text
- * @property {(text: string) => void} edited hears the text after each edit
- * @property {(text: string) => Promise<unknown>} save stores the text, answering when it is stored
+ * @property {(text: string) => void} [edited] hears the text after each edit
+ * @property {(text: string) => Promise<unknown>} [save] stores the text, answering when it is stored
+ * @property {import('@pterror/interact-editor/text-editor').Text} [text] the text as kept elsewhere, which says the
+ *   latest of the editor's edits it includes: the editor shows it with the edits it doesn't include laid over it, and
+ *   `save` isn't used
+ * @property {import('@pterror/interact-editor/text-editor').Edit} [edit] hears each edit, with the id `text` names it by
+ * @property {boolean} [toolbar] whether the editor has its toolbar; it has by default
+ * @property {readonly Tool[]} [tools] tools of its own, in place of the default tool of the same id (`undo`, `redo`)
  * @property {string} [className] classes of the element holding the editor and its toolbar
  * @property {string} [label] what the field is, for assistive technology
  * @property {string} [placeholder]
@@ -415,6 +421,9 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {(from: number, to?: number) => void} place selects from one position in the text as it opened to another,
  *   and scrolls to it
  * @property {() => void} redraw draws the text again, as when its macros' values changed
+ * @property {() => { text: string, changes: import('../chat-box-text.js').BoxChange[] }} unincluded the edits the text
+ *   heard last doesn't include, as replacements in that text's positions with what each removes, and that text
+ * @property {() => string | undefined} latest the id of the latest edit
  * @property {() => void} stop
  */
 
@@ -425,7 +434,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @param {ChatEditorOptions} options
  * @returns {ChatEditor}
  */
-export function chatEditor({ parent, setup, macroValue, macroValues, speaker, person = name => page.person(name, speaker), initial, edited, save, className, label, placeholder, presetContext, extensions = [], overlays = [] }) {
+export function chatEditor({ parent, setup, macroValue, macroValues, speaker, person = name => page.person(name, speaker), initial, edited = () => {}, save = async () => {}, text: elsewhere, edit: onEdit = () => {}, toolbar: hasToolbar = true, tools: ownTools = [], className, label, placeholder, presetContext, extensions = [], overlays = [] }) {
     const asOpened = editorText(initial);
     let current = asOpened;
     let changed = false;
@@ -461,17 +470,19 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         findTool(),
         ...editTools(),
         { id: 'presets', label: page.t`Find and replace presets`, icon: icon('fa-wand-magic-sparkles'), run: v => (showPresets(v), true) },
+        ...ownTools,
     ];
     const byId = new Map(tools.map(tool => [tool.id, tool]));
 
     const made = textEditor({
         parent: editorHolder,
-        text: stored.port,
+        text: elsewhere ?? stored.port,
         edit(changes, id) {
             for (const change of [...changes].reverse()) current = current.slice(0, change.from) + change.insert + current.slice(change.to);
             changed = true;
             latest = id;
             edited(current);
+            onEdit(changes, id);
         },
         extensions: [
             kept.extension,
@@ -501,8 +512,8 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, authorship)) }));
 
     // After the text, so opening the editor moves and covers nothing of what the person was pointing at.
-    const bar = toolbarFor(view, visibleTools(byId));
-    holder.append(bar.element);
+    const bar = hasToolbar ? toolbarFor(view, visibleTools(byId)) : null;
+    if (bar) holder.append(bar.element);
     const stopKeys = commandKeys(view, byId);
 
     return {
@@ -521,9 +532,19 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             view.dispatch({ selection: { anchor: at(from), head: at(to) }, scrollIntoView: true });
         },
         redraw,
+        unincluded() {
+            const composed = made.unincluded();
+            /** @type {import('../chat-box-text.js').BoxChange[]} */
+            const changes = [];
+            composed.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+                changes.push({ from, to, insert: inserted.toString(), deleted: composed.text.slice(from, to) });
+            });
+            return { text: composed.text, changes };
+        },
+        latest: () => latest,
         stop() {
             stopKeys();
-            bar.stop();
+            bar?.stop();
             made.stop();
             holder.remove();
         },

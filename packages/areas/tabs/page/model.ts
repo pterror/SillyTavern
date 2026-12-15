@@ -11,8 +11,9 @@ export type OldPage = {
     shown(): void;
 };
 
-// How a page's tab is drawn: its name, and its icon's Font Awesome class.
-export type PageLabel = { label: string; icon: string };
+// How a page's tab is drawn: its name, and its icon's Font Awesome class. `bySubject`: the page shows a thing, opened
+// from where the thing is (`tabs.openPage` with `subject`); it has no command that opens it bare.
+export type PageLabel = { label: string; icon: string; bySubject?: boolean };
 
 export type Many = { which: 'others' | 'right'; of: string } | { which: 'all'; group: string };
 
@@ -184,22 +185,26 @@ export function tabsModel(options: {
     };
     // "Open" and "Open in a new tab" for each page, which the rail's entries are.
     const pageCommands = (): Command[] =>
-        Object.entries(options.pages).flatMap(([page, { label, icon }]): Command[] => [
-            {
-                id: `page.open.${page}`,
-                label,
-                category: t('Pages'),
-                icon,
-                run: () => openPage(page),
-            },
-            {
-                id: `page.openNew.${page}`,
-                label: `${label}: ${t('Open in a new tab')}`,
-                category: t('Pages'),
-                icon,
-                run: () => openPage(page, true),
-            },
-        ]);
+        Object.entries(options.pages).flatMap(([page, { label, icon, bySubject }]): Command[] =>
+            bySubject === true
+                ? []
+                : [
+                      {
+                          id: `page.open.${page}`,
+                          label,
+                          category: t('Pages'),
+                          icon,
+                          run: () => openPage(page),
+                      },
+                      {
+                          id: `page.openNew.${page}`,
+                          label: `${label}: ${t('Open in a new tab')}`,
+                          category: t('Pages'),
+                          icon,
+                          run: () => openPage(page, true),
+                      },
+                  ],
+        );
     const showArea = (side: Side, shown: boolean) => {
         old.shown();
         void act('tabs.showArea', { area: side, shown });

@@ -131,16 +131,28 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                           event.preventDefault();
                           event.stopPropagation();
                           if (props.actions!.state.busy()) return;
-                          if (!choosing()) props.actions!.old.mode(true);
-                          if (!selected()) props.actions!.old.toggle(props.row.entity, props.row.position, false);
-                          props.actions!.menu({
-                              getBoundingClientRect: () => ({
-                                  left: event.clientX,
-                                  right: event.clientX,
-                                  top: event.clientY,
-                                  bottom: event.clientY,
-                              }),
-                          });
+                          const wasChoosing = choosing();
+                          const wasSelected = selected();
+                          if (!wasChoosing) props.actions!.old.mode(true);
+                          if (!wasSelected) props.actions!.old.toggle(props.row.entity, props.row.position, false);
+                          props.actions!.menu(
+                              {
+                                  getBoundingClientRect: () => ({
+                                      left: event.clientX,
+                                      right: event.clientX,
+                                      top: event.clientY,
+                                      bottom: event.clientY,
+                                  }),
+                              },
+                              {
+                                  avatar: props.row.entity,
+                                  leave: () => {
+                                      if (!wasChoosing) props.actions!.old.mode(false);
+                                      else if (!wasSelected)
+                                          props.actions!.old.toggle(props.row.entity, props.row.position, false);
+                                  },
+                              },
+                          );
                       }
                     : undefined
             }

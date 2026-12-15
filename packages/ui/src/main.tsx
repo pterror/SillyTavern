@@ -65,6 +65,7 @@ import type {
     BulkTagView,
     BulkItem,
     MemberAction,
+    MenuRow,
 } from '@st/character-browser/page';
 import { PresetList, presetsCompat } from '@st/presets/page';
 import type { ChatOwner, ViewPush } from '@st/protocol';
@@ -111,6 +112,9 @@ import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
 import type { OldPage as CharactersOldPage } from '@st/characters/page';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
+import { CharacterEditor } from '@st/character-editor/page';
+import type { OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
+import { PAGE as CHARACTER_EDITOR_PAGE, subjectKey as characterSubject } from '@st/character-editor/protocol';
 import { Help } from '@st/help/page';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Launcher, RecentHistory } from '@st/recent-history/page';
@@ -199,6 +203,7 @@ export type StartOptions = {
         released(session: string): void;
     };
     characters: CharactersOldPage;
+    characterEditor: CharacterEditorOldPage;
     worldbuilding: WorldbuildingOldPage;
     personas: PersonasOldPage;
     containers: {
@@ -302,6 +307,22 @@ export function start(options: StartOptions) {
         return shown.ok ? null : shown.error;
     };
 
+    // Opens the character's editor from the tab the window shows: the tab already editing it, else the group's preview
+    // tab, or with `permanent` a tab of its own; why it couldn't, or null.
+    const openCharacterEditor = async (avatar: string, { permanent = false } = {}): Promise<string | null> => {
+        const opened = await tabs.openPageFromShown(CHARACTER_EDITOR_PAGE.id, {
+            subject: characterSubject(avatar),
+            preview: !permanent,
+        });
+        if ('error' in opened) return opened.error;
+        const shown = await opened.client.send('characterEditor.open', { character: avatar });
+        return shown.ok ? null : shown.error;
+    };
+    // An open with Ctrl, Alt, Cmd or the middle button, which opens a permanent tab (docs/design/tabs.md, "Opening").
+    const heldOpen = (event: Event | undefined) =>
+        (event instanceof MouseEvent || event instanceof KeyboardEvent) &&
+        (event.ctrlKey || event.altKey || event.metaKey || (event instanceof MouseEvent && event.button === 1));
+
     const presets = presetsCompat(client);
     // A page tab's session, as a surface drawn for it outside the tab's own body sees it.
     const sessionTab = (session: string): Tab => ({
@@ -368,8 +389,25 @@ export function start(options: StartOptions) {
         const rowActions = {
             state: actions,
             old: hosts.actions,
-            menu: (anchor: Anchor) => {
-                surfaces.openMenu(anchor, menuCommands);
+            menu: (anchor: Anchor, row?: MenuRow) => {
+                if (!row) {
+                    surfaces.openMenu(anchor, menuCommands);
+                    return;
+                }
+                const edit: Command = {
+                    id: 'characters.edit',
+                    label: options.t('Edit'),
+                    category: options.t('Characters'),
+                    icon: 'fa-user-pen',
+                    run: (event) => {
+                        row.leave();
+                        void openCharacterEditor(row.avatar, { permanent: heldOpen(event) }).then((error) => {
+                            if (error !== null) options.tabs.failed(error);
+                        });
+                    },
+                };
+                const first = menuCommands[0];
+                surfaces.openMenu(anchor, [edit, ...menuCommands], new Set(first ? [first.id] : []));
             },
         };
         const memberPorts = {
@@ -673,6 +711,13 @@ export function start(options: StartOptions) {
         body: () => <Characters old={options.characters} />,
     };
 
+    pages[CHARACTER_EDITOR_PAGE.id] = {
+        label: options.t('Character'),
+        icon: 'fa-user-pen',
+        bySubject: true,
+        body: () => <CharacterEditor old={options.characterEditor} />,
+    };
+
     pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };
 
     const recentHistoryOld: RecentHistoryOldPage = {
@@ -868,6 +913,11 @@ export function start(options: StartOptions) {
             attachActions: focusActions.attach,
         },
         backgrounds,
+        characterEditor: {
+            // Opens the character's editor (`openCharacterEditor`), permanent when `event` held Ctrl, Alt or Cmd or was
+            // a middle click; why it couldn't, or null.
+            open: (avatar: string, event?: Event) => openCharacterEditor(avatar, { permanent: heldOpen(event) }),
+        },
         personas: personasCompat(client),
         presets,
         characterLists: {

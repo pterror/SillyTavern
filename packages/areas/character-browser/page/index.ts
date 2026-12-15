@@ -8,7 +8,7 @@ export { createControls, elementId } from './controls.ts';
 export type { ControlPorts, FilterView } from './controls.ts';
 export { GroupRows } from './GroupRows.tsx';
 export { BulkControls, createCharacterActions, actionMenu } from './Actions.tsx';
-export type { ActionPorts, ActionView, BulkAction, BulkItem, RowActions } from './Actions.tsx';
+export type { ActionPorts, ActionView, BulkAction, BulkItem, MenuRow, RowActions } from './Actions.tsx';
 export { BulkTags, createBulkTags } from './BulkTags.tsx';
 export type { BulkTagPorts, BulkTagView } from './BulkTags.tsx';
 

@@ -213,11 +213,15 @@
     "packages/areas/character-editor": {
       "name": "@st/character-editor",
       "dependencies": {
+        "@solidjs/web": "2.0.0",
+        "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",
+        "solid-js": "2.0.0",
         "valibot": "1.5.0",
       },
       "devDependencies": {
+        "@pterror/interact-editor": "catalog:",
         "vite-plus": "1.1.0",
       },
     },
@@ -462,6 +466,7 @@
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
         "@st/character-browser": "workspace:*",
+        "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",

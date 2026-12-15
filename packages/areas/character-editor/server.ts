@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { defineArea, entity, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
-import { CARD_VIEW, EDITS_VIEW, FIELDS, TEXT_FIELDS, VALUE_FIELDS, actions } from './protocol.ts';
+import { CARD_VIEW, EDITS_VIEW, FIELDS, TEXT_FIELDS, VALUE_FIELDS, actions, subjectKey as keyOf } from './protocol.ts';
 import type {
     Card,
     CardValue,
@@ -85,7 +85,6 @@ const HISTORY_GONE = 'That change is no longer in the history.';
 
 const isText = (field: Field): field is TextField => (TEXT_FIELDS as readonly string[]).includes(field);
 const same = (a: CardValue, b: CardValue) => JSON.stringify(a) === JSON.stringify(b);
-const keyOf = (avatar: string) => `character:${avatar}`;
 const newestFirst = (steps: Step[]) => [...new Set(steps.toReversed().map((each) => each.field))];
 
 export function characterEditorArea(ports: Ports) {

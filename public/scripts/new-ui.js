@@ -12,6 +12,7 @@ import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../scr
 import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
+import { characterEditorPage } from './character-editor-page.js';
 
 /** Where the page kept the messages pinned to the welcome screen, before pins were the server's. */
 const OLD_PINS_KEY = 'pinnedChats';
@@ -83,6 +84,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
         characters: charactersPage,
+        characterEditor: characterEditorPage,
         t: (text, key) => translate(text, key ?? null),
         quietPrompt,
         currentChat,

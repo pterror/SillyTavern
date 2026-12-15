@@ -52,7 +52,9 @@ export function createCharacterActions() {
 }
 
 export type CharacterActions = ReturnType<typeof createCharacterActions>;
-export type RowActions = { state: CharacterActions; old: ActionPorts; menu(anchor: Anchor): void };
+// A character row the menu was opened on: its avatar, and `leave` taking back the selection the opening made.
+export type MenuRow = { avatar: string; leave(): void };
+export type RowActions = { state: CharacterActions; old: ActionPorts; menu(anchor: Anchor, row?: MenuRow): void };
 
 const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
     { id: 'favorite', label: 'Favorite' },

@@ -7,6 +7,7 @@ import {
     copyMessage,
     deleteMessage,
     editMessage,
+    getCurrentCharacter,
     is_send_press,
     isSwipingAllowed,
     leaveMessageEdit,
@@ -446,6 +447,22 @@ function mainMenuCommands() {
      */
     const main = (group, order) => [{ menu: 'main', group, order }];
     return [
+        // A group chat's group has no editor page yet
+        {
+            id: 'chat.editCharacter',
+            label: t`Edit character`,
+            category: chatCategory,
+            icon: 'fa-user-pen',
+            menus: main('0-character', 1),
+            when: () => !selected_group && typeof getCurrentCharacter()?.avatar === 'string',
+            run: (event) => {
+                const avatar = getCurrentCharacter()?.avatar;
+                if (typeof avatar !== 'string') return;
+                void newUi().characterEditor.open(avatar, event).then((error) => {
+                    if (error !== null) toastr.warning(error);
+                });
+            },
+        },
         {
             id: 'chat.authorsNote',
             label: t`Author's Note`,

@@ -33,6 +33,8 @@ export type CardValue = string | number | boolean | null;
 
 // The tab's subject: a character, by its avatar, which a rename keeps.
 export type Subject = { character: string };
+// The key the tabs find the tab editing the character by (`tabs.openPage`'s `subject`).
+export const subjectKey = (avatar: string) => `character:${avatar}`;
 
 // `avatar`, `name`: the character's. `text`: each text field's ('' for one the card lacks); `values`: each value
 // field's.

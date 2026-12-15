@@ -19,7 +19,7 @@ import {
 } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer } from './drawer-stack.js';
-import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
+import { dragElement } from './RossAscends-mods.js';
 import { externalMediaForbidden, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { characterRepository } from './character-repository.js';
@@ -48,7 +48,6 @@ import {
     characterThumbnail,
     setMenuType,
     menu_type,
-    select_selected_character,
     cancelTtsPlay,
     displayPastChats,
     sendMessageAsUser,
@@ -73,7 +72,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import {
-    groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, applyTagsOnCharacterSelect,
+    groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags,
     removeEntityTags,
 } from './tags.js';
 import { _setChatIntegrity, takeFirstMessage, takeSiblingPlace } from './chat-store.js';
@@ -1377,7 +1376,10 @@ async function groupMemberAction(id, action) {
     if (action === 'remove' || action === 'add') await changeGroupMembers([id], action === 'remove');
     if (action === 'enable' || action === 'disable') await changeGroupMember(openGroupId, action === 'enable' ? 'unmute' : 'mute', id);
     if (action === 'up' || action === 'down') await reorderGroupMember(openGroupId, id, action);
-    if (action === 'view') await openCharacterDefinition(id);
+    if (action === 'view' && newUiStarted()) {
+        const error = await newUi().characterEditor.open(id);
+        if (error !== null) toastr.warning(error);
+    }
     if (action === 'speak' && charactersStore.has(id)) await Generate('normal', { force_avatar: id });
 }
 
@@ -1440,30 +1442,6 @@ export async function openGroupById(groupId, { inTab = false, preview = undefine
     await cacheOpenGroupMembers();
     await openGroupConversation(groupId, { opened });
     return true;
-}
-
-/**
- * Peeks the character definition from a group member element.
- * @param {string} avatar Member avatar
- * @returns {Promise<void>}
- */
-async function openCharacterDefinition(avatar) {
-    if (is_group_generating) {
-        toastr.warning(t`Can't peek a character while group reply is being generated`);
-        console.warn('Can\'t peek a character def while group reply is being generated');
-        return;
-    }
-
-
-    if (!charactersStore.has(avatar)) {
-        return;
-    }
-
-    setCharacterId(avatar);
-    select_selected_character(avatar);
-    // Gentle nudge to recalculate tokens
-    RA_CountCharTokens();
-    applyTagsOnCharacterSelect();
 }
 
 async function createGroup() {
