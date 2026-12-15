@@ -15,6 +15,7 @@ import {
     positionOf,
 } from './protocol.ts';
 import type {
+    Cycle,
     Field,
     HeldSettings,
     Level,
@@ -67,11 +68,11 @@ export type Ports = {
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
     // For the interface's places (PLACES): the settings each covers as their metadata resolves for the tab, in
-    // settings-data.js's order, and the places each level the tab has touches.
+    // settings-data.js's order, the places each level the tab has touches, and the settings whose order doesn't settle.
     places(
         context: ViewContext,
         owner: ChatOwner | null,
-    ): Promise<{ members: Record<string, string[]>; touching: Record<string, string[]> }>;
+    ): Promise<{ members: Record<string, string[]>; touching: Record<string, string[]>; cycles: Cycle[] }>;
     // The settings a set covers, as their metadata resolves for the tab.
     covered(context: ViewContext, owner: ChatOwner | null, set: Predicate): Promise<string[]>;
     // The statements a level the tab has makes, as an edit there changes them; null when the tab hasn't it.
@@ -289,6 +290,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             levels,
             places: places.members,
             touches: places.touching,
+            cycles: places.cycles,
             statements,
             range,
             values,

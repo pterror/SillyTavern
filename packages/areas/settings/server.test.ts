@@ -20,7 +20,7 @@ const held = (settings: Record<string, unknown>): HeldSettings => ({
 const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' | 'statements' | 'editStatements'> = {
     switchPreset: async () => 'No.',
     held,
-    places: async () => ({ members: {}, touching: {} }),
+    places: async () => ({ members: {}, touching: {}, cycles: [] }),
     covered: async () => [],
     statements: async () => [],
     editStatements: async () => 'No.',
@@ -89,6 +89,7 @@ function world() {
         places: async () => ({
             members: { ccSamplers: ['chat/temperature', 'chat/top_p'] },
             touching: { user: ['ccSamplers'] },
+            cycles: [],
         }),
         covered: async (_context, _owner, set) => {
             const names = (p: unknown): string[] => {

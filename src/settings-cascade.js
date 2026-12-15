@@ -101,6 +101,17 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  * @property {Place[]} read the places read: the places given, then the presets switched on that are there
  * @property {OrderStep[]} steps each order read, from the shipped one
  * @property {OrderStep[] | null} cycle the orders that repeat, when the last step is a repeat and not a fixed point
+ * @property {CycleStatement[]} cycling the statements that make the cycle: for each aspect (the order, a switch, a
+ *   metadata key) whose statement read differs between the cycle's orders, each statement read for it; none without
+ *   a cycle
+ */
+
+/**
+ * @typedef {object} CycleStatement
+ * @property {string} level the level of the place stating it
+ * @property {string} [id] the place's id
+ * @property {number} at its index in the place's statements
+ * @property {Statement} statement
  */
 
 /**
@@ -372,34 +383,61 @@ export function orderOf(places, field, catalog) {
     const steps = [step];
     const keyOf = (/** @type {OrderStep} */ s) => JSON.stringify([s.order, Object.entries(s.on).sort(), s.presets, Object.entries(s.meta).sort()]);
     const seen = [keyOf(step)];
+    /** @type {Map<string, CycleStatement>[]} each step's statement read for each aspect but the value, by the aspect */
+    const stepRead = [];
     for (;;) {
         const read = readOf(step);
         const found = covering(read, placesIn(read, step), metaOf(step));
+        /** @type {Map<string, CycleStatement>} */
+        const taken = new Map();
         /** @type {Record<string, boolean>} */
         const on = {};
         /** @type {Record<string, unknown>} */
         const meta = {};
         /** @type {unknown} */
         let order;
-        for (const { statement } of found) {
+        for (const { statement, index, at } of found) {
             const { aspect, value } = statement;
-            if (aspect === ORDER) order ??= value;
-            else if (aspect.startsWith('on:')) {
+            const place = read[index];
+            const take = () => taken.set(aspect, { level: place.level, ...(place.id === undefined ? {} : { id: place.id }), at, statement });
+            if (aspect === ORDER) {
+                if (order === undefined) take();
+                order ??= value;
+            } else if (aspect.startsWith('on:')) {
                 const id = aspect.slice('on:'.length);
-                if (typeof value === 'boolean' && !Object.hasOwn(on, id)) on[id] = value;
+                if (typeof value === 'boolean' && !Object.hasOwn(on, id)) {
+                    on[id] = value;
+                    take();
+                }
             } else if (aspect.startsWith('meta:')) {
                 const key = aspect.slice('meta:'.length);
-                if (key !== 'name' && !Object.hasOwn(meta, key)) meta[key] = value;
+                if (key !== 'name' && !Object.hasOwn(meta, key)) {
+                    meta[key] = value;
+                    take();
+                }
             }
         }
+        stepRead.push(taken);
         const keys = [...new Set([...Object.keys(on).filter(id => on[id] && id.startsWith(`${PRESET_LEVEL}:`)).map(id => id.slice(PRESET_LEVEL.length + 1)), ...viewing])];
         /** @type {OrderStep} */
         const next = { order: withPresets(orderFrom(order, levelsOf({ ...shipped, ...meta })), keys), on: viewed(on), presets: keys, meta };
         const key = keyOf(next);
-        if (key === seen[seen.length - 1]) return { ...step, meta: metaOf(step), read, steps, cycle: null };
+        if (key === seen[seen.length - 1]) return { ...step, meta: metaOf(step), read, steps, cycle: null, cycling: [] };
         steps.push(next);
         const repeat = seen.indexOf(key);
-        if (repeat !== -1) return { ...next, meta: metaOf(next), read: readOf(next), steps, cycle: steps.slice(repeat, -1) };
+        if (repeat !== -1) {
+            const inCycle = stepRead.slice(repeat);
+            const aspects = new Set(inCycle.flatMap(taken => [...taken.keys()]));
+            /** @type {CycleStatement[]} */
+            const cycling = [];
+            const same = (/** @type {CycleStatement | undefined} */ a, /** @type {CycleStatement | undefined} */ b) => a === b || (a !== undefined && b !== undefined && a.level === b.level && a.id === b.id && a.at === b.at);
+            for (const aspect of aspects) {
+                const each = inCycle.map(taken => taken.get(aspect));
+                if (each.every(c => same(c, each[0]))) continue;
+                for (const c of each) if (c !== undefined && !cycling.some(d => same(d, c))) cycling.push(c);
+            }
+            return { ...next, meta: metaOf(next), read: readOf(next), steps, cycle: steps.slice(repeat, -1), cycling };
+        }
         seen.push(key);
         step = next;
     }

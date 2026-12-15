@@ -1,6 +1,14 @@
 import path from 'node:path';
 
 /**
+ * Settings whose order, switches or metadata don't settle (`orderOf`'s cycle), with the statements that make it so:
+ * each at its level and index there.
+ * @typedef {object} Cycle
+ * @property {string[]} settings
+ * @property {{ level: string, at: number, statement: import('./settings-cascade.js').Statement }[]} statements
+ */
+
+/**
  * @typedef {object} OpenSettingsDocument
  * @property {Record<string, any>} settings
  * @property {(next: Record<string, any>, options?: { upstream?: boolean }) => Promise<void>} replace
@@ -31,9 +39,9 @@ import path from 'node:path';
  *   (the message's, or the root's)
  * @property {(context: import('./settings-document.js').WriteContext, level: string, change: import('./settings-places.js').PlaceChange) => Promise<string | null>} editAt
  *   changes the list of the level the context has (`listAt`'s); answers why not, or null
- * @property {(context: import('./settings-document.js').WriteContext, places: Readonly<Record<string, unknown>>) => Promise<{ members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown> }>} interfaceOf
+ * @property {(context: import('./settings-document.js').WriteContext, places: Readonly<Record<string, unknown>>) => Promise<{ members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown>, cycles: Cycle[] }>} interfaceOf
  *   for the places' predicates, by id: the settings each covers as their metadata resolves for the context, every
- *   setting's metadata, and the places each level's statements touch
+ *   setting's metadata, the places each level's statements touch, and the settings whose order doesn't settle
  * @property {(context: import('./settings-document.js').SettingsView, range: { from: string, to: string }, paths: string[], except?: string[]) => string[]} presetsGiving
  *   the names of the presets read within the range, closest first, that give a value at or under any of the page's
  *   paths, but for those at or under `except`

@@ -184,4 +184,24 @@ test.describe('the settings interface built from places', () => {
         await box.evaluate(input => /** @type {HTMLInputElement} */ (input).click());
         await expect.poll(async () => (await shownSettings(page))?.values['kai_settings.gui_settings']).toBe(!before);
     });
+
+    test('names the statements that keep a setting from settling on an order', async ({ page }) => {
+        const topP = { key: 'name', equals: 'chat/top_p' };
+        await act(page, 'view.open', { key: 'settings' });
+        expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
+        expect(await act(page, 'settings.statements.add', { statement: { set: topP, aspect: 'order', value: ['user'] } })).toMatchObject({ ok: true });
+        expect((await act(page, 'settings.range', { from: 'default', to: 'user' })).ok).toBe(true);
+        expect(await act(page, 'settings.statements.add', { statement: { set: topP, aspect: 'order', value: ['tab'] } })).toMatchObject({ ok: true });
+        await expect.poll(async () => (await shownSettings(page))?.cycles).toEqual([{
+            settings: ['chat/top_p'],
+            statements: expect.arrayContaining([
+                { level: 'tab', at: expect.any(Number), statement: { set: topP, aspect: 'order', value: ['user'] } },
+                { level: 'user', at: 0, statement: { set: topP, aspect: 'order', value: ['tab'] } },
+            ]),
+        }]);
+        await openDrawer(page);
+        const shown = page.locator('#settings_levels .settings_cycle');
+        await expect(shown.locator('.settings_cycle_settings')).toHaveText('chat/top_p');
+        await expect(shown.locator('.settings_cycle_statement')).toHaveCount(2);
+    });
 });

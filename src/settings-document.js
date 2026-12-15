@@ -438,7 +438,7 @@ async function open(directories, handle) {
     /** @type {WeakMap<object, { version: number, settings: Record<string, any> }>} */
     const bounded = new WeakMap();
     /** The last `interfaceOf` answer, for the model and the places read it was made for. */
-    /** @type {{ model: object, key: string, members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown> } | null} */
+    /** @type {{ model: object, key: string, members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown>, cycles: import('./settings-documents.js').Cycle[] } | null} */
     let interfaceMemo = null;
 
     let writing = Promise.resolve();
@@ -520,7 +520,17 @@ async function open(directories, handle) {
             const stating = [...read, userPlace()];
             const key = JSON.stringify([stating, places]);
             if (interfaceMemo?.model !== current || interfaceMemo.key !== key) {
-                const metas = new Map(settingNames().map(name => [name, orderOf(stating, name, catalog()).meta]));
+                const orders = new Map(settingNames().map(name => [name, orderOf(stating, name, catalog())]));
+                const metas = new Map([...orders].map(([name, order]) => [name, order.meta]));
+                /** @type {Map<string, import('./settings-documents.js').Cycle>} the settings of each set of statements making a cycle */
+                const cycles = new Map();
+                for (const [name, order] of orders) {
+                    if (!order.cycle) continue;
+                    const statements = order.cycling.map(({ level, id, at, statement }) => ({ level: levelOfPlace({ level, ...(id === undefined ? {} : { id }) }), at, statement }));
+                    const key = JSON.stringify(statements);
+                    if (!cycles.has(key)) cycles.set(key, { settings: [], statements });
+                    cycles.get(key)?.settings.push(name);
+                }
                 const metaOf = (/** @type {string} */ name) => metas.get(name) ?? { name };
                 const members = membersOf(places, settingNames(), metaOf);
                 /** @type {Record<string, import('./settings-cascade.js').Statement[]>} */
@@ -530,7 +540,7 @@ async function open(directories, handle) {
                     else if (level.startsWith(`${PRESET_LEVEL}:`)) lists[level] = catalog().preset?.(level.slice(PRESET_LEVEL.length + 1)) ?? [];
                     else lists[level] = read.filter(place => levelOfPlace(place) === level).flatMap(place => place.statements ?? []);
                 }
-                interfaceMemo = { model: current, key, members, touching: touchedBy(lists, members, metaOf), metaOf };
+                interfaceMemo = { model: current, key, members, touching: touchedBy(lists, members, metaOf), metaOf, cycles: [...cycles.values()] };
             }
             return interfaceMemo;
         },

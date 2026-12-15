@@ -329,9 +329,9 @@ const settingsPorts = {
     },
     async places(context, owner) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) return { members: Object.fromEntries(Object.keys(PLACES).map(id => [id, []])), touching: {} };
-        const { members, touching } = await document.interfaceOf(settingsWriteContextOf(context, owner), PLACES);
-        return { members, touching };
+        if (!document) return { members: Object.fromEntries(Object.keys(PLACES).map(id => [id, []])), touching: {}, cycles: [] };
+        const { members, touching, cycles } = await document.interfaceOf(settingsWriteContextOf(context, owner), PLACES);
+        return { members, touching, cycles };
     },
     async covered(context, owner, set) {
         const document = settingsDocumentOf(context.user.directories);

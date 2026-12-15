@@ -78,6 +78,15 @@
     color: var(--warning, #e8a33d);
 }
 
+.settings_cycle {
+    overflow-wrap: anywhere;
+}
+
+.settings_cycle_statements {
+    margin: 2px 0;
+    padding-left: 1.2em;
+}
+
 .settings_unset {
     background: none;
     border: none;
@@ -96,6 +105,9 @@
     flex-direction: column;
     gap: 2px;
     margin-bottom: 5px;
+    /* Within its panel's width, however many levels' labels there are: a flex item grows to its content otherwise. */
+    min-width: 0;
+    max-width: 100%;
 }
 
 .settings_level_track {

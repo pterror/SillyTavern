@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from 'solid-js';
 import { VIEW, isPredicate } from '../protocol.ts';
-import type { Predicate, SettingsView, Statement } from '../protocol.ts';
+import type { Cycle, Predicate, SettingsView, Statement } from '../protocol.ts';
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 import { typedValue } from './place.tsx';
@@ -12,6 +12,39 @@ export function setText(set: Predicate): string {
     if ('or' in set && set.or.every((p) => typeof p === 'object' && 'key' in p && p.key === 'name' && 'equals' in p))
         return set.or.map((p) => String((p as { equals: unknown }).equals)).join(', ');
     return JSON.stringify(set);
+}
+
+// Each set of settings whose order doesn't settle, named with the statements that make it so, each at its level.
+export function Cycles() {
+    const { client } = useTab();
+    const { t } = useUi();
+    const view = client.view<SettingsView>(VIEW);
+    const nameOf = (level: string) => view()?.levels.find((present) => present.level === level)?.name ?? null;
+    return (
+        <For each={view()?.cycles ?? []}>
+            {(cycle: Cycle) => (
+                <div class="settings_cycle settings_error">
+                    <small>
+                        <i class="fa-solid fa-rotate" /> {t('These statements don’t settle on an order for')}{' '}
+                        <code class="settings_cycle_settings">{cycle.settings.join(', ')}</code>
+                        {t('; read where they first repeat:')}
+                    </small>
+                    <ul class="settings_cycle_statements">
+                        <For each={cycle.statements}>
+                            {(found) => (
+                                <li class="settings_cycle_statement">
+                                    <LevelName level={found.level} name={nameOf(found.level)} />{' '}
+                                    <small>#{found.at + 1}</small> <code>{setText(found.statement.set)}</code>{' '}
+                                    <small>{found.statement.aspect}</small>{' '}
+                                    <code>{JSON.stringify(found.statement.value)}</code>
+                                </li>
+                            )}
+                        </For>
+                    </ul>
+                </div>
+            )}
+        </For>
+    );
 }
 
 // The statements of the range's top level, closest-wins first: each moved up or down or taken away, and a new one

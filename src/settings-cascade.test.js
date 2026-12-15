@@ -309,3 +309,11 @@ test('a list edit moves or takes away a statement only where it was seen', () =>
     const put = { set: nameIs('d'), aspect: VALUE, value: 0 };
     assert.deepEqual(changed([a, b], { list: { remove: { at: 0, saw: a } }, put: [put] }), [put, b]);
 });
+
+test('a cycle names the statements that cover the setting in some of its orders and not in others', () => {
+    const ps = places({ chat: st({}, { order: ['device'] }), device: st({}, { order: ['chat'] }), user: st({ temp: 1 }) });
+    const o = orderOf(ps, 'temp', catalog);
+    assert.deepEqual(o.cycling.map(c => [c.level, c.at, c.statement.aspect]).sort(), [['chat', 0, 'order'], ['device', 0, 'order']]);
+    const settled = orderOf(places({ user: st({ temp: 1 }, { order: ['user'] }) }), 'temp', catalog);
+    assert.deepEqual(settled.cycling, []);
+});

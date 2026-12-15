@@ -220,6 +220,10 @@ const statement = v.object({
     value: v.unknown(),
 });
 
+// Settings that don't settle, with the statements that make it so (those covering them in some orders the cycle reads
+// and not in others): each at its level and index in that level's statements.
+export type Cycle = { settings: string[]; statements: { level: Level; at: number; statement: Statement }[] };
+
 export type SettingsView = {
     // The levels the tab has, broadest first.
     levels: PresentLevel[];
@@ -227,6 +231,8 @@ export type SettingsView = {
     places: Record<string, string[]>;
     // Each level's places: those with a setting one of its statements is about.
     touches: Partial<Record<Level, string[]>>;
+    // The settings whose order, switches or metadata don't settle, read at the cycle's first repeat.
+    cycles: Cycle[];
     // The statements of the range's top level, closest-wins first, as an edit there changes them; null at the defaults.
     statements: Statement[] | null;
     // Within `levels`.

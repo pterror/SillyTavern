@@ -4,7 +4,7 @@ import { DEFAULT_RANGE, VIEW, isPresetLevel } from '../protocol.ts';
 import type { Level, PresentLevel, SettingsView } from '../protocol.ts';
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
-import { Statements } from './statements.tsx';
+import { Cycles, Statements } from './statements.tsx';
 
 // `chat`: on a page acting on a chat, what names the chat tab its chat's levels are, and picks another. Each preset's
 // position has a switch, which switches it on or off at the range's top level. `place`: the place of the interface
@@ -96,6 +96,7 @@ export function LevelSlider(props: { chat?: JSX.Element; place?: string }) {
                     )}
                 </For>
             </div>
+            <Cycles />
             <Statements />
         </div>
     );

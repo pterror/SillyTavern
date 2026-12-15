@@ -41,6 +41,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     return {
         places: SHIPPED_PLACES,
         touches: {},
+        cycles: [],
         statements: null,
         levels: [
             { level: 'default', name: null },
@@ -565,4 +566,25 @@ test('draws a setting a place has without presentation from its type', () => {
     box?.click();
     flushSync();
     expect(sent.at(-1)).toEqual({ type: 'settings.set', payload: { path: 'kai_settings.gui_settings', value: false } });
+});
+
+test('names the statements that keep settings from settling on an order', () => {
+    const cycles = [
+        {
+            settings: ['chat/temperature', 'chat/top_p'],
+            statements: [
+                { level: 'chat' as const, at: 0, statement: { set: true, aspect: 'order', value: ['device'] } },
+                { level: 'preset:p1' as const, at: 2, statement: { set: true, aspect: 'order', value: ['chat'] } },
+            ],
+        },
+    ];
+    const { host } = mount(viewOf({ cycles }), () => <LevelSlider />);
+    const shown = host.querySelector('.settings_cycle');
+    expect(shown?.querySelector('.settings_cycle_settings')?.textContent).toBe('chat/temperature, chat/top_p');
+    const items = [...(shown?.querySelectorAll('.settings_cycle_statement') ?? [])].map((li) => li.textContent);
+    expect(items[0]).toContain('#1');
+    expect(items[0]).toContain('["device"]');
+    expect(items[1]).toContain('Warm');
+    expect(items[1]).toContain('#3');
+    expect(mount(viewOf(), () => <LevelSlider />).host.querySelector('.settings_cycle')).toBeNull();
 });
