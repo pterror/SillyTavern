@@ -30,8 +30,8 @@ const FIXED_BUT_NOT_FLOATING = {
 };
 
 /** What the page is made of: shown where it is, not floating over it */
-const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, .drawer-content, #movingDivs > *, body > .draggable';
-const PANELS = '#sheld, .drawer-content, #movingDivs > *, body > .draggable';
+const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
+const PANELS = '#sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
 
 /**
  * Every selector of a rule in the page's stylesheets that places something `fixed` (nested rules joined to their
@@ -153,8 +153,8 @@ test.describe('top-layer floating elements', () => {
         await sweep('start');
 
         await openCharacterManagementDrawer(page);
+        // Showing the chat closes the list, as showing a tab closes what lies over the main area (docs/design/tabs.md).
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-        await page.locator('#rightNavDrawerIcon').click();
         await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
         await sweep('a chat');
 
@@ -164,7 +164,7 @@ test.describe('top-layer floating elements', () => {
         await page.locator('#talkativeness_button').click();
 
         await page.locator('#options_button').click();
-        await expect(page.locator('#options')).toBeVisible();
+        await expect(page.locator('.commandMenu')).toBeVisible();
         await sweep('the options menu');
         await page.locator('#options_button').click();
 

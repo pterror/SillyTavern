@@ -13,7 +13,7 @@ export function worldsPane(page) {
  * @param {import('@playwright/test').Page} page
  */
 export async function showWorlds(page) {
-    await page.locator('#WIDrawerIcon').click();
+    await page.locator('#rail [data-command="page.open.worldbuilding"]').click();
     await expect(worldsPane(page)).toBeVisible();
 }
 

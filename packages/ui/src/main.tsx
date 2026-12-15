@@ -113,7 +113,7 @@ import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Launcher, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
-import { ChatTarget, Layout, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
+import { ChatTarget, Layout, Rail, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import type { Side, Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
@@ -211,8 +211,21 @@ export type StartOptions = {
         home: HTMLElement;
         pageTabs: HTMLElement;
         chat: HTMLElement;
+        // The button left of the chat box that opens the chat's menu.
+        optionsButton: HTMLElement;
     };
 };
+
+// The pages the rail opens, in its order.
+const RAIL_PAGES = [
+    WORLDBUILDING_PAGE.id,
+    PERSONAS_PAGE.id,
+    BACKGROUNDS_PAGE.id,
+    RECENT_HISTORY_PAGE.id,
+    USAGE_STATS_PAGE.id,
+    NAME_STYLES_PAGE.id,
+    HELP_PAGE.id,
+];
 
 export function start(options: StartOptions) {
     hostPopoversInModals(document);
@@ -551,9 +564,13 @@ export function start(options: StartOptions) {
     };
     commands.register([
         {
+            // The chat menu's way to the Recent history page (`page.open.recentHistory`)
             id: 'history.recent',
             label: options.t('Recent history'),
             category: options.t('Chat'),
+            icon: 'fa-clock-rotate-left',
+            hidden: true,
+            menus: [{ menu: 'main', group: '2-chat', order: 2 }],
             run: () => {
                 openRecentHistory(tabs.openPageFromShown);
             },
@@ -563,6 +580,43 @@ export function start(options: StartOptions) {
     const { main, tabStrip, home, pageTabs } = options.containers;
     const tabsView = tabsModel({ client: pageWindow.home, old: options.tabs, pages, t: options.t });
     commands.register(tabsView.commands());
+    commands.register(tabsView.pageCommands());
+    const rail = document.createElement('div');
+    rail.id = 'rail';
+    document.body.append(rail);
+    mountIn(
+        rail,
+        () => (
+            <Rail
+                model={tabsView}
+                commands={commands}
+                ids={RAIL_PAGES.map((page) => `page.open.${page}`)}
+                end={['palette.open']}
+                label={options.t('Pages')}
+            />
+        ),
+        windowTab,
+    );
+    // The chat's menu is drawn from the commands placed in it; the old one (`#options`) stays hidden, its links run
+    // by those commands.
+    // A press on the button closes the open menu, as any press outside it does; the click then leaves it closed.
+    let menuWasOpen = false;
+    options.containers.optionsButton.addEventListener(
+        'pointerdown',
+        () => {
+            menuWasOpen = surfaces.menuOpen();
+        },
+        { capture: true },
+    );
+    options.containers.optionsButton.addEventListener(
+        'click',
+        (event) => {
+            event.stopImmediatePropagation();
+            if (!menuWasOpen) surfaces.openMenuOf(options.containers.optionsButton, 'main');
+            menuWasOpen = false;
+        },
+        { capture: true },
+    );
     // Each side area's element, beside the main area.
     const sideElement = (side: Side) => {
         const element = document.createElement('div');

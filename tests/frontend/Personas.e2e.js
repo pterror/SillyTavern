@@ -20,7 +20,7 @@ async function openSeraphina(page) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openPersonas(page) {
-    await page.locator('#persona-management-button .drawer-toggle').click();
+    await page.locator('#rail [data-command="page.open.personas"]').click();
     await expect(personasPage(page)).toBeVisible();
 }
 

@@ -1,7 +1,7 @@
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { VIEW } from '../protocol.ts';
-import type { Area, Direction, ListView, Side, Tab } from '../protocol.ts';
+import type { Area, Direction, ListView, NodeView, Side, Tab } from '../protocol.ts';
 
 export type OldPage = {
     // Whether the tab can close now: the old page says why not itself.
@@ -145,6 +145,57 @@ export function tabsModel(options: {
         when: () => activeAction(name) !== undefined,
         run: () => activeAction(name)?.run(),
     });
+    // The tabs each group of `node` shows.
+    const shownIn = (node: NodeView | null): string[] =>
+        node === null
+            ? []
+            : node.type === 'group'
+              ? node.active === null
+                  ? []
+                  : [node.active]
+              : node.children.flatMap(shownIn);
+    // The shown side area one of whose groups shows a tab of the page, if there is one.
+    const sideShowing = (list: ListView, page: string) =>
+        SIDES.find(
+            (side) =>
+                list.shown[side] &&
+                shownIn(list.areas[side]).some((id) => list.tabs.find((tab) => tab.id === id)?.page === page),
+        );
+    // Whether the page is in sight: the window's active tab, or shown in a shown side area.
+    const showsPage = (page: string) => {
+        const list = view();
+        if (!list) return false;
+        return list.tabs.find((tab) => tab.id === list.active)?.page === page || sideShowing(list, page) !== undefined;
+    };
+    // A page's "open" (the rail's, the palette's): a side area showing the page is hidden, as its rail entry toggles it;
+    // else the tab of it the user was in last is shown, or one is opened (`tabs.openPage`). `separate`: a tab of its
+    // own, opened from the active tab, whatever shows the page.
+    const openPage = (page: string, separate = false) => {
+        const list = view();
+        if (!list) return;
+        const side = separate ? undefined : sideShowing(list, page);
+        old.shown();
+        if (side !== undefined) void act('tabs.showArea', { area: side, shown: false });
+        else void act('tabs.openPage', { page, from: list.active, ...(separate ? { new: true } : {}) });
+    };
+    // "Open" and "Open in a new tab" for each page, which the rail's entries are.
+    const pageCommands = (): Command[] =>
+        Object.entries(options.pages).flatMap(([page, { label, icon }]): Command[] => [
+            {
+                id: `page.open.${page}`,
+                label,
+                category: t('Pages'),
+                icon,
+                run: () => openPage(page),
+            },
+            {
+                id: `page.openNew.${page}`,
+                label: `${label}: ${t('Open in a new tab')}`,
+                category: t('Pages'),
+                icon,
+                run: () => openPage(page, true),
+            },
+        ]);
     const showArea = (side: Side, shown: boolean) => {
         old.shown();
         void act('tabs.showArea', { area: side, shown });
@@ -192,6 +243,9 @@ export function tabsModel(options: {
         showArea,
         actionsOf,
         commands,
+        pageCommands,
+        openPage,
+        showsPage,
         t,
     };
 }

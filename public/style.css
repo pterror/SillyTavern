@@ -142,9 +142,14 @@
     --topBarBlockSize: calc(var(--topBarIconSize) + var(--topBarBlockPadding));
     --topBarBlockPadding: calc(var(--mainFontSize) / 3);
 
+    /* The rail (@st/tabs/page Rail) along the window's left edge, along its bottom at narrow widths (tabs.css): the
+       room it takes there, which the drawer bar along that edge lies past */
+    --railWidth: var(--topBarBlockSize);
+    --railHeight: 0px;
+    /* The room the rail and the drawer bar take at each edge */
     --drawerBarTop: var(--topBarBlockSize);
-    --drawerBarBottom: 0px;
-    --drawerBarLeft: 0px;
+    --drawerBarBottom: var(--railHeight);
+    --drawerBarLeft: var(--railWidth);
     --drawerBarRight: 0px;
     --besideDrawerBarWidth: calc(100dvw - var(--drawerBarLeft) - var(--drawerBarRight));
     /* A side panel's own width: the room the default chat width (half the space between the drawer bars) leaves at
@@ -2128,6 +2133,31 @@ input[type="range"].macro-colors-hue {
 .commandMenu [role="menuitem"][aria-disabled="true"] {
     opacity: 0.45;
     cursor: default;
+}
+
+/* A command's icon before its label, the label taking the room up to its keys */
+.commandPalette [role="option"]:has(> .command-icon),
+.commandMenu [role="menuitem"]:has(> .command-icon) {
+    gap: 0.6em;
+}
+
+.commandPalette .command-icon + span,
+.commandMenu .command-icon + span {
+    flex: 1;
+}
+
+.commandPalette .command-icon,
+.commandMenu .command-icon {
+    align-self: center;
+    opacity: 0.8;
+}
+
+/* The first item of a group of a menu's items, after another group */
+.commandMenu [role="menuitem"].command-group-start {
+    margin-top: 5px;
+    border-top: 1px solid var(--SmartThemeBorderColor);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
 }
 
 /* Each binding of a command, apart from the next */

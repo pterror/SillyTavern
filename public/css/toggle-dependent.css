@@ -61,7 +61,7 @@ body.clipBehindOverlays .stackCovered {
 
     :root:has(> body.drawerBarLeft) {
         --drawerBarTop: 0px;
-        --drawerBarLeft: var(--topBarBlockSize);
+        --drawerBarLeft: calc(var(--railWidth) + var(--topBarBlockSize));
     }
 
     :root:has(> body.drawerBarRight) {
@@ -78,7 +78,7 @@ body.clipBehindOverlays .stackCovered {
     }
 
     body.drawerBarLeft #top-bar {
-        left: 0;
+        left: var(--railWidth);
         right: auto;
         box-shadow: 2px 0 20px 0 var(--black70a);
     }
@@ -101,7 +101,7 @@ body.clipBehindOverlays .stackCovered {
     }
 
     body.drawerBarLeft #top-settings-holder {
-        left: 0;
+        left: var(--railWidth);
     }
 
     body.drawerBarRight #top-settings-holder {
@@ -121,8 +121,8 @@ body.clipBehindOverlays .stackCovered {
     }
 
     body.drawerBarLeft #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
-        --drawerContainerLeft: 0px;
-        --drawerContainerRight: calc(100dvw - var(--topBarBlockSize));
+        --drawerContainerLeft: var(--railWidth);
+        --drawerContainerRight: calc(100dvw - var(--drawerBarLeft));
     }
 
     body.drawerBarRight #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {

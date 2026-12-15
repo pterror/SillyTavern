@@ -16,7 +16,7 @@ test.describe('usage stats', () => {
         });
         await expect(chatBox(page)).toBeVisible();
 
-        await page.locator('#persona-management-button .drawer-toggle').click();
+        await page.locator('#rail [data-command="page.open.personas"]').click();
         await personasPage(page).getByRole('button', { name: 'Usage Stats' }).click();
         await expect(statsTabs(page)).toHaveText('Usage stats');
         await expect(statsTabs(page)).toHaveAttribute('aria-selected', 'true');

@@ -60,7 +60,7 @@ test.describe('the settings interface built from places', () => {
         expect(drawer, 'a preset stating only a background is not on the AI response slider').not.toContain(room);
         expect(drawer.some(level => level?.startsWith('preset:')), 'the shipped presets state samplers').toBe(true);
 
-        await page.locator('#backgrounds-drawer-toggle').click();
+        await page.locator('#rail [data-command="page.open.backgrounds"]').click();
         const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page .settings_level_range');
         await expect(backgrounds.locator('.settings_level_track')).toBeVisible();
         await expect.poll(async () => (await levelsOn(backgrounds)).filter(level => level?.startsWith('preset:'))).toEqual([room]);

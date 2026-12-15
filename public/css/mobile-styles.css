@@ -352,21 +352,27 @@
 }
 
 @media screen and (max-width: 1000px) {
+    /* The rail is a bar along the bottom edge (tabs.css); a drawer bar there lies over it */
+    html:root {
+        --railWidth: 0px;
+        --railHeight: var(--topBarBlockSize);
+    }
+
     :root:has(> body.drawerBarMobileBottom) {
         --drawerBarTop: 0px;
-        --drawerBarBottom: var(--topBarBlockSize);
+        --drawerBarBottom: calc(var(--topBarBlockSize) + var(--railHeight));
     }
 
     body.drawerBarMobileBottom #top-bar {
-        top: 100vh;
-        top: 100dvh;
+        top: calc(100vh - var(--railHeight));
+        top: calc(100dvh - var(--railHeight));
         transform: translateY(-100%);
         box-shadow: 0 -2px 20px 0 var(--black70a);
     }
 
     body.drawerBarMobileBottom #top-settings-holder {
-        top: calc(100vh - var(--topBarBlockSize));
-        top: calc(100dvh - var(--topBarBlockSize));
+        top: calc(100vh - var(--topBarBlockSize) - var(--railHeight));
+        top: calc(100dvh - var(--topBarBlockSize) - var(--railHeight));
     }
 
     :where(body.drawerBarMobileBottom) .drawer-content {
@@ -578,7 +584,7 @@
 
     @media screen and (max-width: 1000px) {
         :root:has(> body.drawerBarMobileBottom:where(.PWA)) {
-            --drawerBarBottom: calc(var(--topBarBlockSize) + var(--pwaSafeAreaBottom));
+            --drawerBarBottom: calc(var(--topBarBlockSize) + var(--pwaSafeAreaBottom) + var(--railHeight));
         }
 
         body.PWA:where(.drawerBarMobileBottom) #sheld {

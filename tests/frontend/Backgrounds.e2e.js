@@ -18,7 +18,7 @@ const newTab = page => page.locator('#tab_strip .tab-strip > .tab-strip-new').cl
  * @param {import('@playwright/test').Page} page
  */
 async function openPage(page) {
-    await page.locator('#backgrounds-drawer-toggle').click();
+    await page.locator('#rail [data-command="page.open.backgrounds"]').click();
     await expect(backgroundsPage(page).locator('.bg_menu_content .bg_example').first()).toBeVisible();
 }
 

@@ -30,7 +30,17 @@ export type Command = {
      * way to reach something listed (Escape where focus isn't), not an action of its own
      */
     hidden?: boolean;
+    /** Its icon's Font Awesome class (`fa-gear`), shown where it is listed and wherever it is given a control */
+    icon?: string;
+    /** The menus it is listed in (`placedIn`) */
+    menus?: readonly MenuPlace[];
 };
+
+/**
+ * A place in a menu: the items of a group are listed together, in `order`, and the groups by their names; what tells
+ * them apart is the names' order alone (`1-panels`, `2-chat`)
+ */
+export type MenuPlace = { menu: string; group: string; order: number };
 
 export type Placement = {
     /** Where its keys are listened to; the window by default */
@@ -246,6 +256,22 @@ export function createCommands() {
         return withOverrides(found);
     }
 
+    /** The commands listed in `menu` that apply now, by group and order, each with the group it starts if it does */
+    function placedIn(menu: string): { command: Command; startsGroup: boolean }[] {
+        const placed = availableCommands().flatMap((command) => {
+            const place = command.menus?.find((each) => each.menu === menu);
+            return place ? [{ command, place }] : [];
+        });
+        placed.sort((a, b) => {
+            const group = a.place.group.localeCompare(b.place.group);
+            return group === 0 ? a.place.order - b.place.order : group;
+        });
+        return placed.map(({ command, place }, index) => ({
+            command,
+            startsGroup: index > 0 && placed[index - 1]!.place.group !== place.group,
+        }));
+    }
+
     function watchCommands(listener: () => void): () => void {
         listeners.add(listener);
         return () => {
@@ -350,6 +376,7 @@ export function createCommands() {
         all: allCommands,
         displayedKeys,
         available: availableCommands,
+        placedIn,
         watch: watchCommands,
         keepBindingsIn,
         overrides: bindingOverrides,

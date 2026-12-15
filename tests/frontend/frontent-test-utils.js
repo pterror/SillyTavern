@@ -389,7 +389,7 @@ export async function inPersonasPage(page, act) {
     const shown = page.locator('#tab_strip .tab-strip > [role=tab][aria-selected="true"]');
     const empty = (await shown.count()) === 0 || (await shown.textContent())?.trim() === 'New tab';
     const from = empty ? null : await shown.getAttribute('data-tab');
-    await page.locator('#persona-management-button .drawer-toggle').click();
+    await page.locator('#rail [data-command="page.open.personas"]').click();
     await expect(personasPage(page)).toBeVisible();
     const done = await act(personasPage(page));
     if (from === null) {

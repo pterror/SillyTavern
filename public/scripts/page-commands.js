@@ -24,6 +24,7 @@ import { EDITOR_KEYS, FORMAT_KEYS, formatCommandId } from './chat-text/format-ke
 import { formatTextarea } from './input-md-formatting.js';
 import { t } from './i18n.js';
 import { newUi } from './new-ui-page.js';
+import { selected_group } from './group-chats.js';
 import { Popup } from './popup.js';
 import { confirmsDelete, markdownHotkeys } from './power-user.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -431,4 +432,116 @@ export function registerPageCommands(actions) {
         },
         ...messageCommands(focusedMessage, actions),
     ]);
+    commands.register(mainMenuCommands());
+}
+
+/**
+ * The chat's menu, the button left of the chat box (`Command.menus`, menu `main`). Each item runs what the old menu's
+ * link (`#options`, hidden) runs.
+ */
+function mainMenuCommands() {
+    const chatCategory = t`Chat`;
+    const link = (/** @type {string} */ id) => () => void $(`#${id}`).trigger('click');
+    /**
+     * @param {string} group
+     * @param {number} order
+     */
+    const main = (group, order) => [{ menu: 'main', group, order }];
+    return [
+        {
+            id: 'chat.authorsNote',
+            label: t`Author's Note`,
+            category: chatCategory,
+            icon: 'fa-note-sticky',
+            menus: main('1-panels', 1),
+            run: link('option_toggle_AN'),
+        },
+        {
+            id: 'chat.cfg',
+            label: t`CFG Scale`,
+            category: chatCategory,
+            icon: 'fa-scale-balanced',
+            menus: main('1-panels', 2),
+            run: link('option_toggle_CFG'),
+        },
+        {
+            id: 'chat.logprobs',
+            label: t`Token Probabilities`,
+            category: chatCategory,
+            icon: 'fa-pie-chart',
+            menus: main('1-panels', 3),
+            run: link('option_toggle_logprobs'),
+        },
+        {
+            id: 'chat.convertToGroup',
+            label: t`Convert to group`,
+            category: chatCategory,
+            icon: 'fa-people-arrows',
+            menus: main('1-panels', 4),
+            // As the old menu offered it: out of a group's chat (`showBookmarksButtons`)
+            when: () => !selected_group,
+            run: link('option_convert_to_group'),
+        },
+        {
+            id: 'chat.bookmarks',
+            label: t`Bookmarks`,
+            category: chatCategory,
+            icon: 'fa-address-book',
+            menus: main('2-chat', 1),
+            run: link('option_select_chat'),
+        },
+        {
+            id: 'chat.deleteMessages',
+            label: t`Delete messages`,
+            category: chatCategory,
+            icon: 'fa-trash-can',
+            className: 'command-danger',
+            menus: main('3-reply', 1),
+            run: link('option_delete_mes'),
+        },
+        // The menu's way to `chat.regenerate`, which runs from its key only with no text typed
+        {
+            id: 'chat.regenerateFromMenu',
+            label: t`Regenerate`,
+            category: chatCategory,
+            icon: 'fa-repeat',
+            hidden: true,
+            menus: main('3-reply', 2),
+            run: link('option_regenerate'),
+        },
+        {
+            id: 'chat.impersonate',
+            label: t`Impersonate`,
+            category: chatCategory,
+            icon: 'fa-user-secret',
+            menus: main('3-reply', 3),
+            run: link('option_impersonate'),
+        },
+        // The menu's way to `chat.continue`, offered whether or not the chat has keys to continue
+        {
+            id: 'chat.continueFromMenu',
+            label: t`Continue`,
+            category: chatCategory,
+            icon: 'fa-arrow-right',
+            hidden: true,
+            menus: main('3-reply', 4),
+            run: link('option_continue'),
+        },
+        {
+            id: 'chat.previewPrompt',
+            label: t`Preview Prompt`,
+            category: chatCategory,
+            icon: 'fa-magnifying-glass',
+            menus: main('3-reply', 5),
+            run: link('option_preview_prompt'),
+        },
+        {
+            id: 'help.open',
+            label: t`Help`,
+            category: t`General`,
+            icon: 'fa-circle-question',
+            menus: main('4-help', 1),
+            run: link('option_help'),
+        },
+    ];
 }

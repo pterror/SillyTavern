@@ -228,6 +228,15 @@ the one its area declares (`PageSpec.area`), else the main one; opening a page s
 if there is one. The chat tab stays in the main area while the old page draws the one chat (stage 6): its body moves to
 whichever group holds it. A new window keeps the last one's side-area sizes and where pages open, with one empty tab.
 
+The actions are one set, the command registry (`packages/page/src/commands.ts`), and every surface is a view of it.
+Each page has an "open" command and an "open in a new tab" one, with its label and icon. The rail along the window's
+left edge (a bar along its bottom at narrow widths) shows the pages' "open" commands, the palette's at its end: an
+entry is lit while its page is in sight, a click on it hides a side area showing the page, else shows the tab of it the
+user was in last, else opens it; a middle click, or one with Ctrl, Cmd or Shift, opens another tab of it. The chat's
+menu (the button left of the chat box) lists the commands placed in it (`Command.menus`), by group. The rail and the
+drawer bar each take their room at their edge (`--railWidth`, `--railHeight` in `public/style.css`); the drawers that
+remain stay in the drawer bar.
+
 The side panels have their own width (`--sidePanelWidth`, a quarter of the space between the drawer bars: what the
 default chat width leaves at each side). An unpinned side panel is transient, as a click outside it closes it: it lies
 over the main area (`#sheld`, the tab strip over the active tab's body), so nothing under the pointer moves as it

@@ -237,7 +237,7 @@ test.describe('an editor keeps its layout', () => {
     });
 
     test('while the count of a prompt text box changes', async ({ page }) => {
-        await page.locator('#persona-management-button > .drawer-toggle').click();
+        await page.locator('#rail [data-command="page.open.personas"]').click();
         const personas = personasPage(page);
         await personas.locator('.persona-row').first().click();
         await expect(personas.locator('.persona-row').first()).toHaveClass(/persona-in-use/);

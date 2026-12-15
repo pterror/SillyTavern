@@ -48,7 +48,7 @@ test.describe('recent history', () => {
         await chatWithALineLeft(page);
 
         await page.locator('#options_button').click();
-        await page.locator('#option_recent_history').click();
+        await page.locator('.commandMenu [role=menuitem]', { hasText: 'Recent history' }).click();
         await expect(history(page)).toBeVisible();
         await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
         await expect(rows(page)).toHaveCount(2);

@@ -303,7 +303,8 @@ test.describe('areas', () => {
      * @param {string} name
      */
     const fromMenu = async (page, tab, name) => {
-        await tab.click({ button: 'right' });
+        // Dispatched, as a drawer the chat opened may lie over a side area
+        await tab.dispatchEvent('contextmenu', { button: 2 });
         await page.getByRole('menuitem', { name, exact: true }).click();
     };
     /** @param {import('@playwright/test').Page} page */

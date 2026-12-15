@@ -5,7 +5,7 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
 /** @param {import('@playwright/test').Page} page */
 async function openChatList(page) {
     await page.locator('#options_button').click();
-    await page.locator('#option_select_chat').click();
+    await page.locator('.commandMenu [role=menuitem]', { hasText: 'Bookmarks' }).click();
     await expect(page.locator('#select_chat_popup')).toBeVisible();
 }
 
@@ -62,7 +62,7 @@ test.describe('starting a new chat', () => {
     test('opens a bookmark from the current group chat', async ({ page }) => {
         await chatWithReply(page, mock.url);
         await page.locator('#options_button').click();
-        await page.locator('#option_convert_to_group').click();
+        await page.locator('.commandMenu [role=menuitem]', { hasText: 'Convert to group' }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Yes', exact: true }).click();
         await expect.poll(() => page.evaluate(async () => {
             const { openChatOwner } = await import('/script.js');

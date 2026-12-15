@@ -139,10 +139,30 @@ function keySettingsIn(commands: Commands, element: HTMLElement, strings: String
  * The palette, the right-click menu and the cheatsheet over the page's commands, and the commands that open the
  * palette and the cheatsheet
  */
+// A palette or menu row: the command's own classes, its icon before its label, and a rule above it where it starts
+// a group of a menu's items.
+function drawRow(element: Element, command: Command | undefined, startsGroup: boolean) {
+    element.setAttribute(
+        'class',
+        [command?.className ?? '', startsGroup ? 'command-group-start' : ''].join(' ').trim(),
+    );
+    const icon = element.querySelector(':scope > .command-icon');
+    if (command?.icon === undefined) {
+        icon?.remove();
+        return;
+    }
+    const drawn = icon ?? document.createElement('i');
+    drawn.setAttribute('class', `command-icon fa-solid fa-fw ${command.icon}`);
+    drawn.setAttribute('aria-hidden', 'true');
+    if (!icon) element.prepend(drawn);
+}
+
 export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     const strings = keyStrings(t);
     let paletteCommands = new Map<string, Command>();
     let menuCommands = new Map<string, Command>();
+    // The menu's commands that start a group of its items, drawn with a rule above
+    let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
     const commandPalette = palette({
         rest: 0,
@@ -154,7 +174,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
             return list;
         },
         row: (id, element) => {
-            element.setAttribute('class', paletteCommands.get(id)?.className ?? '');
+            drawRow(element, paletteCommands.get(id), false);
         },
         element: paletteElement,
         strings,
@@ -165,7 +185,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
         element: menuElement,
         rest: 0,
         row: (id, element) => {
-            element.setAttribute('class', menuCommands.get(id)?.className ?? '');
+            drawRow(element, menuCommands.get(id), groupStarts.has(id));
         },
         strings,
     });
@@ -203,6 +223,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
             id: 'palette.open',
             keys: ['$mod+k', '$mod+shift+p'],
             label: t('Command palette'),
+            icon: 'fa-terminal',
             run: () => {
                 commandPalette.open.set(true);
             },
@@ -240,9 +261,22 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     return {
         palette: commandPalette.open,
         /** Opens the menu with these commands below the anchor; with none that apply it opens nothing */
-        openMenu: (anchor: Anchor, list: readonly Command[]) => {
+        openMenu: (anchor: Anchor, list: readonly Command[], starts: ReadonlySet<string> = new Set()) => {
             menuCommands = new Map(list.map((command) => [command.id, command]));
+            groupStarts = new Set(starts);
             menu.openAt(anchor, list);
+        },
+        /** Whether the menu is open */
+        menuOpen: () => menu.open.get(),
+        /** Opens the menu `name` below the anchor: the commands placed in it (`Command.menus`) that apply now */
+        openMenuOf: (anchor: Anchor, name: string) => {
+            const placed = commands.placedIn(name);
+            menuCommands = new Map(placed.map(({ command }) => [command.id, command]));
+            groupStarts = new Set(placed.filter(({ startsGroup }) => startsGroup).map(({ command }) => command.id));
+            menu.openAt(
+                anchor,
+                placed.map(({ command }) => command),
+            );
         },
         /** Shows the key settings in an element, until the returned function is called */
         keySettings: (element: HTMLElement) => keySettingsIn(commands, element, strings),
