@@ -16,7 +16,8 @@ filters one value). Each text completion backend's server stated becomes a prese
 use's switched on at the user, a place's for a backend it doesn't state switched on at that place; the greeting a tab
 showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on,
 another choice (older ones at the top level) switches on the KoboldAI preset of its name, and each KoboldAI preset
-states the setting off. A user's value the presets the user switches on give already is left out. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+states the setting off. A user's value the presets the user switches on give already is left out. A user's
+statement naming a setting by the page's path of it, as one was before it was declared, is renamed to the setting. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -435,6 +436,27 @@ async function koboldPresetsOf(lib, presets) {
 }
 
 /**
+ * A list the app wrote since it read lists, each statement naming a setting by the page's path of it (as the app named
+ * one it held no setting of, at the user's level alone, before the setting was declared) renamed to the setting.
+ * @param {Statement[]} statements
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function byPathsNamed(statements, label) {
+    /** @type {string[]} */
+    const renamed = [];
+    const out = statements.map((statement) => {
+        const name = singleOf(statement);
+        const now = name === undefined || schemaOf(name) !== undefined ? undefined : settingAtPage(name);
+        if (now === undefined) return statement;
+        renamed.push(`${name} -> ${now}`);
+        return { ...statement, set: nameIs(now) };
+    });
+    if (renamed.length) console.log(`  ${label}: renamed ${renamed.join(', ')}`);
+    return out;
+}
+
+/**
  * The statements without those of one setting's value alone that the presets the statements switch on give already:
  * stated, they would hide what another preset switched on gives.
  * @param {Statement[]} statements
@@ -489,17 +511,19 @@ async function convertUser(lib, handle, presets) {
         }
         if (touched) changes.push(['s:orphans', orphans]);
     }
+    const had = user.values.find((/** @type {{ field: unknown }} */ v) => v.field === SETTINGS_FIELD);
+    /** @type {Statement[]} */
+    const since = had ? byPathsNamed(valueOf(had), `user ${handle}`) : [];
     if (changes.some(([field]) => field.startsWith(OVERRIDE))) {
-        const had = user.values.find((/** @type {{ field: unknown }} */ v) => v.field === SETTINGS_FIELD);
         /** @type {Record<string, string>} */
         let urls = {};
         const listed = statementsOf(overrides, { label: `user ${handle}`, servers: found => ((urls = found), []) });
         // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
         const converted = withoutGiven([...(Object.keys(urls).length ? userServers(urls, overrides) : []), ...listed], presets, `user ${handle}`);
         // Statements made since the app read lists are newer than the map, so they go first.
-        const statements = changed(converted, { put: had ? valueOf(had) : [] });
+        const statements = changed(converted, { put: since });
         changes.push([SETTINGS_FIELD, statements.length ? statements : undefined]);
-    }
+    } else if (had && JSON.stringify(since) !== JSON.stringify(valueOf(had))) changes.push([SETTINGS_FIELD, since]);
     await write(lib, user, changes.filter(([field, value]) => value !== undefined || user.values.some((/** @type {{ field: unknown }} */ v) => v.field === field)), `user ${handle}`);
 }
 
