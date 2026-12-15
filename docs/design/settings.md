@@ -70,7 +70,7 @@ and records a connection with `/api/settings/servers/connected`. A list of a set
 text completion controls', a chat completion preset file's) names each setting by its declaration, its key there
 `pageKeyOf(X, container)`. Under test settings are strict (`ST_STRICT_SETTINGS=1`, which the test harnesses set;
 `public/scripts/strict-settings.js`): the page's settings objects, and the settings the server resolves by name, throw on
-a key no declaration holds, allowing only what `DYNAMIC_KEYS` lists of the state those objects hold besides settings.
+a key no declaration holds: those objects hold settings alone.
 No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of

@@ -153,22 +153,14 @@ export const send_on_enter_options = {
     ENABLED: 1,
 };
 
-// The settings' defaults are their schema entries'; the page's settings that aren't settings, and the selections of
-// the templates (`preset`, `name`), are given here. The settings the page holds apart (PAGE_SETTINGS) aren't here.
+// The settings' defaults are their schema entries'; the selections of the templates (`preset`, `name`) are given
+// here. The settings the page holds apart (PAGE_SETTINGS) aren't here.
 export const power_user = strictContainer('power_user', pageDefaults('power_user'));
 for (const path of PAGE_SETTING_PATHS) if (path.startsWith('power_user.')) delete power_user[path.slice('power_user.'.length)];
-Object.assign(power_user, { charGalleryView: false, theme: 'Default (Dark) 1.7.1' });
 Object.assign(power_user.instruct, { preset: 'Alpaca', separator_sequence: '' });
 power_user.context.preset = 'Default';
 power_user.sysprompt.name = 'Neutral - Chat';
 power_user.reasoning.name = DEFAULT_REASONING_SETTINGS.name;
-
-Object.defineProperty(power_user, 'auto_fix_generated_markdown', {
-    get: () => false,
-    set: () => {},
-    enumerable: false,
-    configurable: false,
-});
 
 
 /** @type {(ContextSettings & { name: string })[]} */

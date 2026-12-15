@@ -46,30 +46,15 @@ test.describe('removed Auto-fix Markdown setting', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('reads as off and ignores writes', async ({ page }) => {
+    test('is no part of the page\'s settings', async ({ page }) => {
         const seen = await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
-            const context = window['stTest'].context();
-            const afterLoad = power_user.auto_fix_generated_markdown;
-            power_user.auto_fix_generated_markdown = true;
-            Object.assign(power_user, { auto_fix_generated_markdown: true });
             return {
-                afterLoad,
-                afterWrite: power_user.auto_fix_generated_markdown,
-                fromContext: context.powerUserSettings.auto_fix_generated_markdown,
                 inKeys: Object.keys(power_user).includes('auto_fix_generated_markdown'),
                 inJson: JSON.stringify(power_user).includes('auto_fix_generated_markdown'),
-                inSpread: Object.hasOwn({ ...power_user }, 'auto_fix_generated_markdown'),
             };
         });
-        expect(seen).toEqual({
-            afterLoad: false,
-            afterWrite: false,
-            fromContext: false,
-            inKeys: false,
-            inJson: false,
-            inSpread: false,
-        });
+        expect(seen).toEqual({ inKeys: false, inJson: false });
         await expect(page.locator('#auto_fix_generated_markdown')).toHaveCount(0);
     });
 

@@ -4,19 +4,9 @@ import { STRICT } from './settings-strictness.js';
 // While settings are strict (settings-strictness.js), the page's settings objects and the server's resolved settings
 // throw on reading or writing a key no declaration has, so a setting read under a wrong or forgotten name fails where
 // it is read instead of reading undefined. Allowed besides: symbols and what every object has (`toJSON`, `then`,
-// `constructor`...), which serializing, awaiting and inspecting read; and DYNAMIC_KEYS.
+// `constructor`...), which serializing, awaiting and inspecting read.
 
-/**
- * What the page's settings objects hold that is no setting: what the page still sends of upstream's (the gallery view,
- * the theme's name, the text completion preset's name and stop strings); and upstream's markdown fixing, which reads as
- * off for extensions.
- */
-const DYNAMIC_KEYS = Object.freeze({
-    power_user: ['charGalleryView', 'theme', 'auto_fix_generated_markdown'],
-    textgenerationwebui_settings: ['preset', 'stopping_strings'],
-});
-
-const PAGE_PATHS = [...Object.values(SETTINGS).flatMap(schema => schema.page ?? []), ...Object.entries(DYNAMIC_KEYS).flatMap(([container, keys]) => keys.map(key => `${container}.${key}`))];
+const PAGE_PATHS = Object.values(SETTINGS).flatMap(schema => schema.page ?? []);
 
 /** Keys asked of any object by what serializes it (`toJSON`) or awaits it (`then`). */
 const PROBES = new Set(['toJSON', 'then']);
