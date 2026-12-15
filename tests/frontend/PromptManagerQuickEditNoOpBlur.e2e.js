@@ -1,6 +1,8 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
+// Chat completion's quick edits of the main and post-history prompts are views of the system prompt's content and
+// post-history instructions, which both modes read.
 async function setup(page) {
     await testSetup.awaitST({ page });
     await page.locator('#leftNavDrawerIcon').click();
@@ -10,62 +12,43 @@ async function setup(page) {
     await expect(page.locator('#main_prompt_quick_edit_textarea + .text_box')).toBeVisible();
     return page.locator('#main_prompt_quick_edit_textarea');
 }
-async function openEditor(page, id) {
-    await page.locator(`#completion_prompt_manager_list li[data-pm-identifier="${id}"] .prompt-manager-edit-action`).click();
-    const box = page.locator('#completion_prompt_manager_popup_entry_form_prompt');
-    await expect(box).toBeVisible();
-    return box;
+async function type(area, value) {
+    await area.evaluate((element, value) => window['$'](element).val(value).trigger('input'), value);
 }
-async function draft(box, text) {
-    await box.getByRole('button', { name: 'Edit', exact: true }).click();
-    await box.locator('.cm-content').fill(text);
-    await box.getByRole('button', { name: 'Confirm', exact: true }).click();
-}
-async function blur(area, value) {
-    await area.evaluate((element, value) => {
-        if (value !== null) element.value = value;
-        element.dispatchEvent(new FocusEvent('blur'));
-    }, value ?? null);
-}
-const editorContent = page => page.evaluate(async () => (await import('/scripts/chat-completion-settings.js')).promptManager.editSession.surface.read().content);
+const savedSysprompt = page => page.evaluate(async () => {
+    const headers = window['stTest'].context().getRequestHeaders();
+    const settingsReply = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
+    return JSON.parse(settingsReply.settings).power_user.sysprompt;
+});
 
-test('neither saves nor changes a draft on a no-op quick-edit blur', async ({ page }) => {
+test('saves nothing on a quick-edit blur without a change', async ({ page }) => {
     const area = await setup(page);
     const before = await area.inputValue();
-    const box = await openEditor(page, 'main');
-    await draft(box, `${before} unsaved draft`);
     const saves = [];
     page.on('request', request => {
         if (request.method() === 'POST' && /\/api\/settings\/save(-partial)?$/.test(request.url())) saves.push(request.url());
     });
-    await blur(area);
+    await area.evaluate(element => element.dispatchEvent(new FocusEvent('blur')));
     // A no-op must stay quiet through the settings-save debounce.
     // eslint-disable-next-line playwright/no-wait-for-timeout
     await page.waitForTimeout(1500);
     expect(saves).toEqual([]);
     await expect(area).toHaveValue(before);
-    await expect.poll(() => editorContent(page)).toBe(`${before} unsaved draft`);
 });
 
-test('saves changed quick-edit content and updates a pristine editor', async ({ page }) => {
+test('the main prompt\'s quick edit writes the system prompt', async ({ page }) => {
     const area = await setup(page);
-    const before = await area.inputValue();
-    await openEditor(page, 'main');
-    const value = `${before} quick edit`;
-    await blur(area, value);
-    await expect.poll(() => editorContent(page)).toBe(value);
-    await expect.poll(() => page.evaluate(async () => {
-        const headers = window['stTest'].context().getRequestHeaders();
-        const settingsReply = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
-        return JSON.parse(settingsReply.settings).oai_settings.prompts.find(prompt => prompt.identifier === 'main').content;
-    })).toBe(value);
+    const value = `${await area.inputValue()} quick edit`;
+    await type(area, value);
+    await expect(page.locator('#sysprompt_content')).toHaveValue(value);
+    await expect.poll(async () => (await savedSysprompt(page)).content).toBe(value);
 });
 
-test('leaves another prompt editor alone on quick edits', async ({ page }) => {
+test('the main prompt\'s quick edit leaves the post-history instructions alone', async ({ page }) => {
     const area = await setup(page);
-    const box = await openEditor(page, 'jailbreak');
-    const original = await box.locator('.text_box_view').textContent();
-    await blur(area, `${await area.inputValue()} changed`);
-    await expect(box.locator('.text_box_view')).toHaveText(original);
+    const postHistory = page.locator('#jailbreak_prompt_quick_edit_textarea');
+    const original = await postHistory.inputValue();
+    await type(area, `${await area.inputValue()} changed`);
+    await expect(postHistory).toHaveValue(original);
+    await expect(page.locator('#sysprompt_post_history')).toHaveValue(original);
 });
-
