@@ -21,8 +21,6 @@ export async function instructFromServer(values) {
         showEmptySequence(control);
         if (!CSS.supports('field-sizing', 'content') && element.is('textarea')) await resetScrollHeight(element);
     }
-    $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
-    $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
     updateSystemSequenceControls(power_user.instruct.system_same_as_user);
 }
 
@@ -47,9 +45,6 @@ function updateSystemSequenceControls(state) {
  */
 export async function loadInstructMode() {
     migrateInstructModeSettings(power_user.instruct);
-
-    $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
-    $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
 
     controls.forEach(control => {
         const $element = $(`#${control.id}`);
@@ -95,11 +90,6 @@ export async function loadInstructMode() {
 jQuery(() => {
     $('#instruct_system_same_as_user').on('input', function () {
         updateSystemSequenceControls($(this).prop('checked'));
-    });
-
-    $('#instruct_enabled').on('change', function () {
-        $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
-        $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
     });
 
     if (!CSS.supports('field-sizing', 'content')) {

@@ -38,7 +38,6 @@ import { persona_description_defaults, persona_description_positions } from '../
  * @typedef {object} PowerUserSettingsBundle
  * @property {Record<string, import('./settings-model/personas.js').PersonaRecord>} [persona_data]
  * @property {string} [user_prompt_bias]
- * @property {boolean} [always_force_name2]
  * @property {number} [token_padding]
  * @property {boolean} [request_token_probabilities]
  * @property {string} [custom_stopping_strings]
@@ -159,7 +158,6 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         maxContext,
         thisMaxContext: promptTokenBudget(mainApi, maxContext, amountGen, /** @type {any} */ (novelSettings).model_novel),
         requestTokenProbabilities: Boolean(powerUser.request_token_probabilities),
-        isInstruct: Boolean(instruct.enabled),
         instructPreset: instruct,
         contextSettings: context,
         namesAsStopStrings: Boolean(context.names_as_stop_strings),
@@ -204,7 +202,6 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {number} [params.amountGen]
  * @param {object} [params.macroExtras]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
  */
 export async function resolveTextCompletionGenerationInput(directories, {
@@ -212,7 +209,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     type, isImpersonate = false, isContinue = false, isSwipe = false,
     textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
-    skipWorldInfoAndNote = false, forceName2 = false,
+    skipWorldInfoAndNote = false,
 } = {}) {
     if (typeof countTokens !== 'function') {
         throw new Error('resolveTextCompletionGenerationInput: countTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
@@ -290,8 +287,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
         personaDescription: activePersona.description,
         chatMetadata, chat, sentMessage, textareaText,
         userPromptBias: powerUser.user_prompt_bias,
-        alwaysForceName2: Boolean(powerUser.always_force_name2),
-        forceName2Override: forceName2,
         skipWorldInfoAndNote,
 
         reasoningAddToPrompts: Boolean(reasoning.add_to_prompts),

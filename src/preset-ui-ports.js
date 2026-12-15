@@ -1,7 +1,7 @@
 import sanitize from 'sanitize-filename';
 import { writeBundle } from './bundle-store.js';
 import { settingsDocumentOf } from './settings-documents.js';
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../public/scripts/preset-file-keys.js';
+import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../public/scripts/preset-file-keys.js';
 import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 import { connectionAt, templateOf } from './settings-held.js';
@@ -67,8 +67,7 @@ function upstreamFileOf(settings, kind) {
     }
     const file = templateOf(settings, kind);
     for (const key of PRESET_EXCLUDED_KEYS) delete file[key];
-    const onPowerUser = (/** @type {string} */ key) => kind === 'context' && CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(key);
-    return { file, paths: Object.keys(file).map(key => (onPowerUser(key) ? `power_user.${key}` : `power_user.${kind}.${key}`)) };
+    return { file, paths: Object.keys(file).map(key => `power_user.${kind}.${key}`) };
 }
 
 /** @type {Omit<import('@st/presets/server').Ports, 'scopeOf'>} */

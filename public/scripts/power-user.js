@@ -708,7 +708,6 @@ export async function loadPowerUserSettings(settings) {
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
-    $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
     $('#start_reply_with').text(power_user.user_prompt_bias);
     showAutoContinue();
@@ -817,7 +816,7 @@ export function getContextSettings() {
     let compiledSettings = {};
 
     contextControls.forEach((control) => {
-        let value = control.isGlobalSetting ? power_user[control.property] : power_user.context[control.property];
+        let value = power_user.context[control.property];
 
         // Force to a boolean if the setting is a checkbox
         if (control.isCheckbox) {
@@ -841,7 +840,7 @@ export async function contextFromServer(values) {
     for (const control of contextControls) {
         const value = settings[control.property];
         if (value === undefined) continue;
-        (control.isGlobalSetting ? power_user : power_user.context)[control.property] = value;
+        power_user.context[control.property] = value;
         const element = $(`#${control.id}`);
         if (control.isCheckbox) element.prop('checked', value);
         else element.val(value);
@@ -855,10 +854,6 @@ export async function contextFromServer(values) {
 async function loadContextSettings() {
     contextControls.forEach(control => {
         const $element = $(`#${control.id}`);
-
-        if (control.isGlobalSetting) {
-            return;
-        }
 
         if (control.isCheckbox) {
             $element.prop('checked', power_user.context[control.property]);
@@ -874,18 +869,13 @@ async function loadContextSettings() {
             if (control.isNumber) {
                 value = Number(value);
             }
-            const oldValue = control.isGlobalSetting ? power_user[control.property] : power_user.context[control.property];
-            const changed = oldValue !== value;
-            if (control.isGlobalSetting) {
-                power_user[control.property] = value;
-            } else {
-                power_user.context[control.property] = value;
-            }
+            const changed = power_user.context[control.property] !== value;
+            power_user.context[control.property] = value;
             if (!CSS.supports('field-sizing', 'content') && $(this).is('textarea')) {
                 await resetScrollHeight($(this));
             }
             if (changed) {
-                saveSettingsDebounced(control.isGlobalSetting ? 'power_user.' + control.property : 'power_user.context');
+                saveSettingsDebounced('power_user.context');
             }
         });
 
@@ -1466,11 +1456,6 @@ jQuery(() => {
     $('#context_story_string_position').on('input', function () {
         const value = Number($(this).val());
         $('#context_story_string_inject_settings').toggle(value === extension_prompt_types.IN_CHAT);
-    });
-
-    $('#always-force-name2-checkbox').on('change', function () {
-        power_user.always_force_name2 = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.always_force_name2');
     });
 
     $('#markdown_escape_strings').on('input', function () {

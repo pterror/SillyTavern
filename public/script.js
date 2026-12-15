@@ -231,7 +231,6 @@ import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
 import { initReasoning, PromptReasoning, ReasoningHandler, reasoningFromServer, updateReasoningUI } from './scripts/reasoning.js';
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from './scripts/preset-file-keys.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { refreshViewState, setViewState, takeViewState, viewState } from './scripts/view-state.js';
@@ -3151,7 +3150,6 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
         quiet_prompt: quietPrompt ?? '',
         quietToLoud: quietToLoud ?? false,
         skipWIAN: skipWIAN ?? false,
-        force_name2: true,
         quietImage: quietImage ?? null,
         quietName: quietName ?? null,
         force_avatar: forceAvatar,
@@ -3186,9 +3184,9 @@ export function baseChatReplace(value, name1Override = null, name2Override = nul
 /**
  * Parses an examples string.
  * @param {string} examplesStr
- * @returns {string[]} Examples array with block heading
+ * @returns {string[]} each block, headed `<START>`
  */
-export function parseMesExamples(examplesStr, isInstruct) {
+export function parseMesExamples(examplesStr) {
     if (!examplesStr || examplesStr.length === 0 || examplesStr === '<START>') {
         return [];
     }
@@ -3197,11 +3195,7 @@ export function parseMesExamples(examplesStr, isInstruct) {
         examplesStr = '<START>\n' + examplesStr.trim();
     }
 
-    const exampleSeparator = power_user.context.example_separator ? `${substituteNames(power_user.context.example_separator)}\n` : '';
-    const blockHeading = (main_api === 'openai' || isInstruct) ? '<START>\n' : exampleSeparator;
-    const splitExamples = examplesStr.split(/<START>/gi).slice(1).map(block => `${blockHeading}${block.trim()}\n`);
-
-    return splitExamples;
+    return examplesStr.split(/<START>/gi).slice(1).map(block => `<START>\n${block.trim()}\n`);
 }
 
 export function showStopButton() {
@@ -3660,7 +3654,7 @@ export function removeLastMessage() {
  *
  * @typedef {object} GenerateOptions
  * @property {boolean} [automatic_trigger] If the generation was triggered automatically (e.g. group auto mode).
- * @property {boolean} [force_name2] If a char name should be forced to add to the prompt's last line (Text Completion, non-Instruct only).
+ * @property {boolean} [force_name2] Has no effect: text completion's template writes the reply's start.
  * @property {string} [quiet_prompt] A system instruction to use for the quiet prompt.
  * @property {boolean} [quietToLoud] Whether the system instruction should be sent in background (quiet) or a foreground (loud) mode.
  * @property {boolean} [skipWIAN] Skip adding World Info and Author's Note to the prompt.
@@ -5182,7 +5176,7 @@ async function heldFromServer(held) {
     /** @type {Record<string, [string[], (values: Record<string, any>) => unknown]>} */
     const parts = {
         instruct: [['power_user.instruct'], instructFromServer],
-        context: [['power_user.context', ...CONTEXT_TEMPLATE_POWER_USER_KEYS.map(key => `power_user.${key}`)], contextFromServer],
+        context: [['power_user.context'], contextFromServer],
         sysprompt: [['power_user.sysprompt'], sysPromptFromServer],
         reasoning: [['power_user.reasoning'], reasoningFromServer],
         nai_settings: [['nai_settings'], loadNovelPreset],

@@ -73,7 +73,6 @@ function buildSettingsFixture() {
         main_api: 'koboldhorde',
         power_user: {
             token_padding: 8,
-            always_force_name2: true,
             pin_examples: false,
             strip_examples: false,
             persona_data: {
@@ -91,7 +90,6 @@ function buildSettingsFixture() {
                 suffix: '</think>',
             },
             instruct: {
-                enabled: true,
                 input_sequence: '### Instruction:',
                 output_sequence: '### Response:',
                 system_sequence: '### System:',
@@ -251,11 +249,9 @@ async function run() {
     assert.equal(promptTokenBudget('novel', 16384, 300, 'llama-3-erato-v1'), 8192 - 10 - 300, 'Erato keeps room for its special tokens');
     assert.equal(input.amountGen, 250, 'amountGen falls back to settings.amount_gen when not overridden');
     assert.equal(input.tokenPadding, 8, 'tokenPadding resolves from power_user.token_padding');
-    assert.equal(input.alwaysForceName2, true, 'alwaysForceName2 resolves from power_user.always_force_name2');
     assert.equal(input.requestTokenProbabilities, true);
     assert.equal(input.reasoningAddToPrompts, true, 'reasoning settings resolve from power_user.reasoning.*');
     assert.equal(input.reasoningMaxAdditions, 2);
-    assert.equal(input.isInstruct, true, 'isInstruct resolves from power_user.instruct.enabled');
     assert.equal(input.instructWrap, true);
     assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['anchorBefore', 'main', 'worldInfoBefore', 'charDescription', 'worldInfoAfter', 'anchorAfter'], 'the context template\'s list');
     assert.deepEqual(input.promptOrder, [{ character_id: 100001, order: input.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })) }]);

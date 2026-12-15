@@ -47,7 +47,7 @@ test('sets max_tokens from the quiet prompt over chat completion', async ({ page
     }
 });
 
-test('flags skipped world info and author\'s note and forces the name', async ({ page }) => {
+test('flags skipped world info and author\'s note', async ({ page }) => {
     const llama = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
@@ -61,7 +61,6 @@ test('flags skipped world info and author\'s note and forces the name', async ({
         });
         const body = JSON.parse((await sent).postData() ?? '{}');
         expect(body.skip_wian).toBe(true);
-        expect(body.force_name2).toBe(true);
     } finally {
         await llama.close();
     }

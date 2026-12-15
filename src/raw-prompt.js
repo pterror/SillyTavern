@@ -1,12 +1,12 @@
 import { substituteNames } from './name-substitution.js';
-import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString } from './instruct-template-format.js';
+import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString, storyStringEndsLine } from './instruct-template-format.js';
 
 /**
  * @typedef {object} RawPromptInput
  * @property {string | { role: string, content: string, name?: string }[]} prompt The text, or messages, to answer.
  * @property {string} [systemPrompt]
  * @property {string} [prefill] How the reply starts.
- * @property {boolean} [instruct] False to leave out the instruct template.
+ * @property {boolean} [instruct] False to leave out the template: plain `Name: text` lines.
  * @property {boolean} [quietToLoud] The reply is the character's, not the system's.
  */
 
@@ -31,7 +31,7 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
     const name2 = String(macroContext.name2 ?? '');
     const isGroup = Boolean(macroContext.isGroup);
     const preset = powerUser.instruct ?? {};
-    const isInstruct = Boolean(preset.enabled) && api !== 'openai' && api !== 'novel' && instruct;
+    const templated = api !== 'openai' && api !== 'novel' && instruct;
     const substitute = (/** @type {string} */ text) => substituteNames(text ?? '', macroContext);
 
     const given = typeof prompt === 'string' ? [{ role: 'user', content: prompt.trim() }] : prompt;
@@ -40,11 +40,11 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
 
     const messages = given.map((message) => {
         const name = message.role === 'user' ? (message.name ?? name1) : message.role === 'assistant' ? (message.name ?? name2) : (message.name ?? '');
-        const prefix = isInstruct || api === 'openai' ? '' : (name ? `${name}: ` : '');
+        const prefix = templated || api === 'openai' ? '' : (name ? `${name}: ` : '');
         const content = prefix + substitute(message.content);
         return {
             role: message.role,
-            content: isInstruct
+            content: templated
                 ? formatInstructModeChat(name, content, message.role === 'user', message.role === 'system', isGroup, undefined, name1, name2, undefined, preset, macroContext)
                 : content,
         };
@@ -52,8 +52,8 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
 
     if (systemPrompt) {
         let system = substitute(systemPrompt);
-        system = isInstruct ? formatInstructModeStoryString(system, preset, { name1, name2, macroContext }) : system.trim();
-        if (isInstruct && system.length > 0 && !system.endsWith('\n') && preset.wrap && !preset.story_string_suffix) system += '\n';
+        system = templated ? formatInstructModeStoryString(system, preset, { name1, name2, macroContext }) : system.trim();
+        if (templated && system.length > 0 && !system.endsWith('\n') && storyStringEndsLine(preset)) system += '\n';
         messages.unshift({ role: 'system', content: system });
     }
 
@@ -62,9 +62,9 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
         return messages;
     }
 
-    let text = messages.map(message => message.content).join(isInstruct ? '' : '\n');
+    let text = messages.map(message => message.content).join(templated ? '' : '\n');
     if (api === 'novel') text = novelInstruction(text);
-    return text + (isInstruct
+    return text + (templated
         ? formatInstructModePrompt(name2, false, filledPrefill, name1, name2, true, quietToLoud, isGroup, preset, macroContext)
         : `\n${filledPrefill}`);
 }

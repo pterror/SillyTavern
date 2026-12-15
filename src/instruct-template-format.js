@@ -16,7 +16,6 @@ function sequenceOr(sequence, fallback) {
 
 /**
  * @typedef {object} InstructSettings
- * @property {boolean} [enabled]
  * @property {boolean} [wrap]
  * @property {boolean} [macro]
  * @property {string} [names_behavior]
@@ -146,7 +145,8 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
     }
 
     if (!isImpersonate && promptBias) {
-        text += (includeNames ? promptBias : (separator + promptBias.trimStart()));
+        // After a name with a space, as a message's text follows its name.
+        text += includeNames ? ` ${promptBias.trimStart()}` : separator + promptBias.trimStart();
     }
 
     return (instruct.wrap ? text.trimEnd() : text) + (includeNames ? '' : separator);
@@ -158,6 +158,17 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
  * @param {{story_string_position?: number, name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [contextSettings]
  * @returns {string}
  */
+/**
+ * Whether the story string, not ending in a newline, gets one before the chat: where the template gives it no suffix
+ * and either wraps, or marks no message's start (no sequences: the Plain template), which would run the chat on.
+ * @param {InstructSettings} instruct
+ * @returns {boolean}
+ */
+export function storyStringEndsLine(instruct) {
+    const marksNoStart = !instruct.input_sequence && !instruct.output_sequence;
+    return !instruct.story_string_suffix && (Boolean(instruct.wrap) || marksNoStart);
+}
+
 export function formatInstructModeStoryString(storyString, instructPreset, contextSettings = {}) {
     if (!storyString) return '';
 
@@ -201,21 +212,19 @@ export function getInstructStoppingSequences(instructPreset, contextSettings, { 
         result.push(stopString);
     };
 
-    if (instruct.enabled) {
-        const stop_sequence = instruct.stop_sequence || '';
-        const input_sequence = instruct.input_sequence?.replace(/{{name}}/gi, name1) || '';
-        const output_sequence = instruct.output_sequence?.replace(/{{name}}/gi, name2) || '';
-        const first_output_sequence = instruct.first_output_sequence?.replace(/{{name}}/gi, name2) || '';
-        const last_output_sequence = instruct.last_output_sequence?.replace(/{{name}}/gi, name2) || '';
-        const system_sequence = instruct.system_sequence?.replace(/{{name}}/gi, 'System') || '';
-        const last_system_sequence = instruct.last_system_sequence?.replace(/{{name}}/gi, 'System') || '';
+    const stop_sequence = instruct.stop_sequence || '';
+    const input_sequence = instruct.input_sequence?.replace(/{{name}}/gi, name1) || '';
+    const output_sequence = instruct.output_sequence?.replace(/{{name}}/gi, name2) || '';
+    const first_output_sequence = instruct.first_output_sequence?.replace(/{{name}}/gi, name2) || '';
+    const last_output_sequence = instruct.last_output_sequence?.replace(/{{name}}/gi, name2) || '';
+    const system_sequence = instruct.system_sequence?.replace(/{{name}}/gi, 'System') || '';
+    const last_system_sequence = instruct.last_system_sequence?.replace(/{{name}}/gi, 'System') || '';
 
-        const combined_sequence = [stop_sequence];
-        if (instruct.sequences_as_stop_strings) {
-            combined_sequence.push(input_sequence, output_sequence, first_output_sequence, last_output_sequence, system_sequence, last_system_sequence);
-        }
-        combined_sequence.join('\n').split('\n').filter(onlyUnique).forEach(addInstructSequence);
+    const combined_sequence = [stop_sequence];
+    if (instruct.sequences_as_stop_strings) {
+        combined_sequence.push(input_sequence, output_sequence, first_output_sequence, last_output_sequence, system_sequence, last_system_sequence);
     }
+    combined_sequence.join('\n').split('\n').filter(onlyUnique).forEach(addInstructSequence);
 
     if (contextSettings?.use_stop_strings) {
         if (contextSettings.chat_start) {

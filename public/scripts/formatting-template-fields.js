@@ -1,5 +1,3 @@
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from './preset-file-keys.js';
-
 const names_behavior_types = {
     NONE: 'none',
     FORCE: 'force',
@@ -10,7 +8,6 @@ const names_behavior_types = {
  * `canBeEmpty`: a sequence that stands in for another one; '' is not set (the other one is used), null is set to nothing.
  */
 export const instructControls = [
-    { id: 'instruct_enabled', property: 'enabled', isCheckbox: true },
     { id: 'instruct_wrap', property: 'wrap', isCheckbox: true },
     { id: 'instruct_macro', property: 'macro', isCheckbox: true },
     { id: 'instruct_story_string_prefix', property: 'story_string_prefix', isCheckbox: false },
@@ -104,7 +101,4 @@ export const contextControls = [
     { id: 'context_story_string_position', property: 'story_string_position', isCheckbox: false, isNumber: true, trigger: true },
     { id: 'context_story_string_depth', property: 'story_string_depth', isCheckbox: false, isNumber: true },
     { id: 'context_story_string_role', property: 'story_string_role', isCheckbox: false, isNumber: true },
-
-    // Existing power user settings
-    { id: 'always-force-name2-checkbox', property: 'always_force_name2', isCheckbox: true },
-].map(control => ({ ...control, isGlobalSetting: CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(control.property) }));
+];

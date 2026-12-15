@@ -23,7 +23,7 @@ import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-compl
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
 import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
 import { createStoredCounter } from './token-count-store.js';
-import { formatMessageHistoryItem, getBiasStrings } from './prompt-line-formatting.js';
+import { getBiasStrings, plainHistoryLine } from './prompt-line-formatting.js';
 import { appendFileAttachments } from './file-attachment-inline.js';
 import { substituteNames } from './name-substitution.js';
 import { filledChat } from './message-scope.js';
@@ -359,12 +359,12 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
     let continued = cyclePrompt;
     if (type === 'continue' && !continued && chat.length > 0) {
-        continued = formatMessageHistoryItem(chat[chat.length - 1], false, false, { isGroup, name1, name2, macroContext });
+        continued = plainHistoryLine(chat[chat.length - 1], name2);
         if (!continued.endsWith(' ')) continued += oaiSettings.continue_postfix;
     }
 
     const messageExamples = buildChatCompletionMessageExamples(
-        exampleBlocks(fields.mesExamples ?? '', worldInfoExamples, { mainApi: 'openai', macroContext }),
+        exampleBlocks(fields.mesExamples ?? '', worldInfoExamples, { macroContext }),
         { isGroup, name1, name2, appendNamesForGroup: true },
     );
 

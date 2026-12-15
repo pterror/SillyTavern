@@ -58,6 +58,8 @@ const chat = [
     { name: 'User', mes: 'Any danger?', is_user: true },
 ];
 const chatEndsAssistant = [...chat, { name: 'Aria', mes: 'Wolves, sometimes. And', is_user: false }];
+const plain = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'default', 'content', 'presets', 'instruct', 'Plain.json'), 'utf8'));
+
 const chatml = {
     enabled: true, input_sequence: '<|im_start|>user', output_sequence: '<|im_start|>assistant', last_output_sequence: '', system_sequence: '<|im_start|>system',
     stop_sequence: '<|im_end|>', wrap: true, macro: true, names_behavior: 'force', first_output_sequence: '', skip_examples: false,
@@ -90,7 +92,7 @@ function input(overrides = {}) {
         encodeTokens: (/** @type {string} */ text) => Array.from(text).map(c => /** @type {number} */ (c.codePointAt(0))),
         amountGen: 80, mainApi: 'textgenerationwebui', worldInfoCandidates: [], worldInfoRandom: () => 0.5,
         worldInfoGlobals: worldInfoGlobalsOf({}), ...storyList(storyString), hasCharacterOrGroup: true,
-        contextSettings: { example_separator: '***', chat_start: '' }, alwaysForceName2: true,
+        contextSettings: { example_separator: '***', chat_start: '' }, instructPreset: plain,
         settings: { type: 'ooba' }, model: 'm', isDryRun: true,
         ...overrides,
     };
@@ -98,7 +100,7 @@ function input(overrides = {}) {
 
 const CASES = {
     'plain': {},
-    'chatml sysprompt': { isInstruct: true, instructPreset: chatml, instructWrap: true, sysPromptEnabled: true, sysPromptContent: 'Sys.', sysPromptPostHistory: 'PHI.' },
+    'chatml sysprompt': { instructPreset: chatml, instructWrap: true, sysPromptEnabled: true, sysPromptContent: 'Sys.', sysPromptPostHistory: 'PHI.' },
     'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.', chatMetadata: { script_injects: injects } },
     'impersonate': { type: 'impersonate', isImpersonate: true },
     'lore all positions + note in chat': {
@@ -135,9 +137,9 @@ for (const [name, overrides] of Object.entries(CASES)) {
 }
 
 test('adds the alignment message only to an instruct chat not starting with the user', async () => {
-    const opened = await buildTextCompletionPrompt(input({ isInstruct: true, instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.' }));
+    const opened = await buildTextCompletionPrompt(input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.' }));
     assert.ok(opened.combinedPrompt.includes('Aria.### FirstIn:User: Let us begin.### First:Aria: Hello there!'), opened.combinedPrompt);
-    const startsWithUser = await buildTextCompletionPrompt(input({ isInstruct: true, instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.', chat: chat.slice(1) }));
+    const startsWithUser = await buildTextCompletionPrompt(input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.', chat: chat.slice(1) }));
     assert.ok(!startsWithUser.combinedPrompt.includes('Let us begin.'));
 });
 
@@ -181,13 +183,6 @@ test('omits lorebook entries and the author note when a turn skips them', async 
     assert.equal((await buildTextCompletionPrompt(input({ ...withLore, skipWorldInfoAndNote: true }))).combinedPrompt, EXPECTED.plain);
 });
 
-test('starts the reply line with a forced character name', async () => {
-    const forced = (await buildTextCompletionPrompt(input({ alwaysForceName2: false, forceName2Override: true }))).combinedPrompt;
-    const unforced = (await buildTextCompletionPrompt(input({ alwaysForceName2: false }))).combinedPrompt;
-    assert.ok(forced.endsWith('\nAria:'), forced);
-    assert.ok(!unforced.endsWith('Aria:'), unforced);
-});
-
 test('fills user macros in history from each message scope', async () => {
     const written = [
         { name: 'Aria', mes: 'Welcome, {{user}}.', is_user: false, extra: {} },
@@ -201,7 +196,7 @@ test('fills user macros in history from each message scope', async () => {
 
 test('falls back to the output sequence for a last output sequence not set, and sends nothing for one set to empty', async () => {
     const build = async (/** @type {string|null} */ last_output_sequence) => (await buildTextCompletionPrompt(input({
-        isInstruct: true, instructPreset: { ...alpaca, last_output_sequence }, instructWrap: false,
+        instructPreset: { ...alpaca, last_output_sequence }, instructWrap: false,
     }))).combinedPrompt;
     const notSet = await build('');
     const empty = await build(null);

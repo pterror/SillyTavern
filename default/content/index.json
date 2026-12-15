@@ -372,6 +372,10 @@
         "type": "instruct"
     },
     {
+        "filename": "presets/instruct/Plain.json",
+        "type": "instruct"
+    },
+    {
         "filename": "presets/instruct/Alpaca.json",
         "type": "instruct"
     },

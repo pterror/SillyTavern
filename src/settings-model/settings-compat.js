@@ -1,7 +1,7 @@
 import { TYPE } from '../library-codes.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
+import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
@@ -202,9 +202,6 @@ function bundleLayout(settings) {
         for (const key of Object.keys(settings.power_user?.[kind] ?? {})) {
             if (!PRESET_EXCLUDED_KEYS.includes(key) && key !== 'name') fields.push([group, key, `power_user.${kind}.${key}`]);
         }
-        if (kind === 'context') {
-            for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) fields.push([group, key, `power_user.${key}`]);
-        }
     }
     for (const key of THEME_FIELDS) fields.push(['theme', key, `power_user.${key}`]);
     return { fields };
@@ -228,6 +225,9 @@ function withDrafts(presets, drafts) {
     };
 }
 
+/** The shipped instruct template writing the chat as `Name: text` lines, as upstream did with instruct mode off. */
+export const PLAIN_TEMPLATE = 'Plain';
+
 const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', 'reasoning-template': 'template.reasoning' });
 
 const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgenerationwebui' });
@@ -242,8 +242,7 @@ const CC_URL_SETTINGS = Object.freeze({
 
 /**
  * A connection profile's connection and options as the settings they set. Upstream's profile holds what its slash
- * commands read (`api` a /api name, `tokenizer` a tokenizer's lowercased name, `instruct-state` and `sysprompt-state`
- * 'true' or 'false', `prompt-post-processing` 'none' for none, `proxy` a proxy's name, `secret-id` a stored secret's
+ * commands read (`api` a /api name, `tokenizer` a tokenizer's lowercased name, `sysprompt-state` 'true' or 'false', `prompt-post-processing` 'none' for none, `proxy` a proxy's name, `secret-id` a stored secret's
  * id, `regex-preset` a regex preset's id).
  * @param {Record<string, any>} profile
  * @param {Record<string, any>[]} proxies upstream's `proxies`
@@ -284,9 +283,7 @@ function profileSettings(profile, proxies, warn) {
         if (family === 'openai' || family === 'textgenerationwebui') overrides[`${FAMILIES[family].object}.secret_id`] = profile['secret-id'];
         else warn('its secret is for an API that reads no chosen secret; left out');
     }
-    for (const [field, setting] of [['instruct-state', 'power_user.instruct.enabled'], ['sysprompt-state', 'power_user.sysprompt.enabled']]) {
-        if (given(field)) overrides[setting] = profile[field] === 'true';
-    }
+    if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
         const id = Object.entries(tokenizers).find(([name]) => name.toLowerCase() === profile.tokenizer)?.[1];
         if (id !== undefined) overrides['power_user.tokenizer'] = id;
@@ -338,7 +335,8 @@ function profilePresets(manager, bindings, presets, newKey, proxies, regexPreset
         const connection = profileSettings(profile, proxies, warning => warnings.push(`${label}: ${warning}`));
         const family = connection.family !== undefined && connection.family !== 'horde' ? `preset.${connection.family}` : PROFILE_FAMILY[profile.mode];
         if (family) select(family, profile.preset);
-        for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(section, profile[field]);
+        // `instruct-state` 'false': instruct mode off, which the Plain template is now.
+        for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(section, field === 'instruct' && profile['instruct-state'] === 'false' ? PLAIN_TEMPLATE : profile[field]);
         if (typeof profile['regex-preset'] === 'string' && profile['regex-preset'] !== '') {
             const key = regexPresets.get(profile['regex-preset']);
             if (key === undefined) warnings.push(`${label} names the regex preset ${JSON.stringify(profile['regex-preset'])}, which is none upstream had; left out`);
@@ -426,6 +424,14 @@ export function importUpstream(upstream, { presets, newKey }) {
     }
 
     warnings.push(...foldUpstreamPrompts(settings));
+
+    // With instruct mode off upstream wrote the chat as `Name: text` lines, which the Plain template writes; the
+    // template's values it held were in no use.
+    const instruct = at(settings, 'power_user.instruct');
+    if (!instruct || typeof instruct !== 'object' || instruct.enabled !== true) put(settings, 'power_user.instruct', { preset: PLAIN_TEMPLATE });
+    else delete instruct.enabled;
+    // The reply's line always starts with the character's name, as the template writes it.
+    drop(settings, 'power_user.always_force_name2');
 
     const context = at(settings, 'power_user.context');
     if (context && typeof context === 'object') {
@@ -869,6 +875,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
     'extension_settings.connectionManager': 'read as presets',
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
+    'power_user.always_force_name2': 'the template always starts the reply\'s line with the character\'s name',
     ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
 });
 
@@ -878,7 +885,9 @@ export const DOCUMENTED_LOSSES = Object.freeze({
  * @returns {{ path: string[], before: unknown, after: unknown }[]}
  */
 export function lostLeaves(settings, back) {
-    const skipped = [...DEAD_PATHS, ...DERIVED_PATHS, ...Object.keys(DOCUMENTED_LOSSES), ...ELSEWHERE];
+    // With instruct mode off the template's values were in no use: read as the Plain template.
+    const instructOff = settings.power_user?.instruct?.enabled !== true;
+    const skipped = [...DEAD_PATHS, ...DERIVED_PATHS, ...Object.keys(DOCUMENTED_LOSSES), ...ELSEWHERE, instructOff ? 'power_user.instruct' : 'power_user.instruct.enabled'];
     /** @type {{ path: string[], before: unknown, after: unknown }[]} */
     const lost = [];
     /**

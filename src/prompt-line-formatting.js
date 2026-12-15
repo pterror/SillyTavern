@@ -90,29 +90,34 @@ export function getBiasStrings({ textareaText, type, chat = [], userPromptBias =
  */
 
 /**
- * @param {{name?: string, mes?: string, is_user?: boolean, force_avatar?: string, extra?: {type?: string, [IGNORE_SYMBOL]?: boolean}}} chatItem
- * @param {boolean} isInstruct
+ * @typedef {{name?: string, mes?: string, is_user?: boolean, force_avatar?: string, extra?: {type?: string, [IGNORE_SYMBOL]?: boolean}}} HistoryItem
+ */
+
+/**
+ * A chat message as the template writes it.
+ * @param {HistoryItem} chatItem
  * @param {boolean|number|undefined} forceOutputSequence
  * @param {FormatMessageHistoryItemContext} context
  * @returns {string}
  */
-export function formatMessageHistoryItem(chatItem, isInstruct, forceOutputSequence, { isGroup = false, name1, name2, instructPreset, macroContext = {} }) {
+export function formatMessageHistoryItem(chatItem, forceOutputSequence, { isGroup = false, name1, name2, instructPreset, macroContext = {} }) {
+    if (chatItem.extra?.[IGNORE_SYMBOL]) return '';
     const isNarratorType = chatItem?.extra?.type === system_message_types.NARRATOR;
-    const characterName = chatItem?.name ? chatItem.name : name2;
-    const itemName = chatItem.is_user ? chatItem.name : characterName;
-    const shouldPrependName = !isNarratorType;
+    const itemName = chatItem.is_user ? chatItem.name : (chatItem?.name || name2);
+    return formatInstructModeChat(itemName, chatItem.mes, chatItem.is_user, isNarratorType, isGroup, chatItem.force_avatar, name1, name2, forceOutputSequence, instructPreset, macroContext);
+}
 
-    if (chatItem.extra?.[IGNORE_SYMBOL]) {
-        return '';
-    }
-
-    let textResult = chatItem?.name && shouldPrependName ? `${itemName}: ${chatItem.mes}\n` : `${chatItem.mes}\n`;
-
-    if (isInstruct) {
-        textResult = formatInstructModeChat(itemName, chatItem.mes, chatItem.is_user, isNarratorType, isGroup, chatItem.force_avatar, name1, name2, forceOutputSequence, instructPreset, macroContext);
-    }
-
-    return textResult;
+/**
+ * A chat message as a line of plain text, `Name: text`, which chat completion continues.
+ * @param {HistoryItem} chatItem
+ * @param {string} name2 the character's name, for a message naming none
+ * @returns {string}
+ */
+export function plainHistoryLine(chatItem, name2) {
+    if (chatItem.extra?.[IGNORE_SYMBOL]) return '';
+    const isNarratorType = chatItem?.extra?.type === system_message_types.NARRATOR;
+    const itemName = chatItem.is_user ? chatItem.name : (chatItem?.name || name2);
+    return chatItem?.name && !isNarratorType ? `${itemName}: ${chatItem.mes}\n` : `${chatItem.mes}\n`;
 }
 
 /**
@@ -120,22 +125,18 @@ export function formatMessageHistoryItem(chatItem, isInstruct, forceOutputSequen
  * @property {string} [quiet_prompt]
  * @property {string} name1
  * @property {string} name2
- * @property {boolean} isInstruct
  * @property {boolean} [quietToLoud]
  * @property {string} [type]
  * @property {string} [quietName]
  * @property {boolean} [isImpersonate]
  * @property {string} [promptBias]
- * @property {{is_user?: boolean}[]} chat
- * @property {boolean} [force_name2]
  * @property {boolean} [isContinue]
  * @property {boolean} [isGroup]
  * @property {import('./instruct-template-format.js').InstructSettings} instructPreset
  */
 
 /**
- * The reply's start, as the parts that join the prompt's last chat item; `breakBefore` parts get a newline first
- * unless the item already ends with one.
+ * The reply's start as the template writes it, as the parts that join the prompt's last chat item.
  * @param {ModifyLastPromptLineParams} params
  * @returns {{ text: string, breakBefore?: boolean }[]}
  */
@@ -143,14 +144,11 @@ export function lastPromptLineParts({
     quiet_prompt,
     name1,
     name2,
-    isInstruct,
     quietToLoud,
     type,
     quietName,
     isImpersonate,
     promptBias,
-    chat,
-    force_name2,
     isContinue,
     isGroup = false,
     instructPreset,
@@ -159,26 +157,13 @@ export function lastPromptLineParts({
     /** @type {{ text: string, breakBefore?: boolean }[]} */
     const parts = [];
     if (quiet_prompt && quiet_prompt.length) {
-        parts.push({ text: isInstruct ? formatInstructModeChat(name1, quiet_prompt, false, true, isGroup, '', name1, name2, false, instructPreset, macroContext) : `\n${quiet_prompt}` });
-        if (!isInstruct && !quietToLoud) {
-            return parts;
-        }
+        parts.push({ text: formatInstructModeChat(name1, quiet_prompt, false, true, isGroup, '', name1, name2, false, instructPreset, macroContext) });
     }
 
-    if (isInstruct && !isContinue) {
+    if (!isContinue) {
         const name = (quiet_prompt && !quietToLoud && !isImpersonate) ? (quietName ?? 'System') : (isImpersonate ? name1 : name2);
         const isQuiet = Boolean(quiet_prompt) && type == 'quiet';
         parts.push({ text: formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud, isGroup, instructPreset, macroContext) });
-    }
-
-    if (!isInstruct && isImpersonate && !isContinue) {
-        parts.push({ text: name1 + ':', breakBefore: true });
-    }
-
-    // A continued message is in the history with its own name already
-    const isContinuingOnFirstMessage = chat.length === 1 && isContinue;
-    if (!isInstruct && force_name2 && !isContinuingOnFirstMessage) {
-        parts.push({ text: isContinue ? '' : `${name2}:`, breakBefore: true });
     }
 
     return parts;

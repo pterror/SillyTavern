@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { getStoppingStrings, getCustomStoppingStrings } from './stopping-strings.js';
 
-const disabledInstructPreset = { enabled: false, wrap: false, macro: false, sequences_as_stop_strings: false };
+const noSequences = { wrap: false, macro: false, sequences_as_stop_strings: false };
 
 assert.deepEqual(
     getCustomStoppingStrings({ customStoppingStringsRaw: JSON.stringify(['a', 'b']) }),
@@ -94,7 +94,7 @@ assert.deepEqual(
         name2: 'Char',
         isGroup: true,
         groupMemberNames: [{ name: 'Other' }],
-        instructPreset: { ...disabledInstructPreset, enabled: true, stop_sequence: 'STOP' },
+        instructPreset: { ...noSequences, stop_sequence: 'STOP' },
         customStoppingStringsRaw: JSON.stringify(['custom1']),
     });
     assert.deepEqual(result, ['custom1'], 'openai api only returns custom stopping strings');
@@ -106,7 +106,7 @@ assert.deepEqual(
         namesAsStopStrings: false,
         name1: 'User',
         name2: 'Char',
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, [], 'names_as_stop_strings off yields no name-based stops (nothing else configured)');
 }
@@ -118,7 +118,7 @@ assert.deepEqual(
         isImpersonate: false,
         name1: 'User',
         name2: 'Char',
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nUser:'], 'non-impersonate: only userString pushed (charString==userString collapses via dedup... but here they differ)');
 }
@@ -130,7 +130,7 @@ assert.deepEqual(
         isImpersonate: true,
         name1: 'User',
         name2: 'Char',
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nChar:', '\nUser:'], 'impersonate: charString then userString');
 }
@@ -144,7 +144,7 @@ assert.deepEqual(
         name1: 'User',
         name2: 'Char',
         chat: [{ is_user: false }, { is_user: true }],
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nUser:', '\nChar:'], 'continue with trailing user message adds charString');
 }
@@ -158,7 +158,7 @@ assert.deepEqual(
         name1: 'User',
         name2: 'Char',
         chat: [{ is_user: false }, { is_user: false }],
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nUser:'], 'continue without trailing user message: no extra charString');
 }
@@ -172,7 +172,7 @@ assert.deepEqual(
         name2: 'Char',
         isGroup: true,
         groupMemberNames: [{ name: 'Char' }, { name: 'Ally' }, { name: '' }, { name: undefined }, 'Buddy'],
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(
         result,
@@ -190,7 +190,7 @@ assert.deepEqual(
         name2: 'Char',
         isGroup: false,
         groupMemberNames: [{ name: 'Ally' }],
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nUser:'], 'group members ignored when isGroup is false');
 }
@@ -204,7 +204,7 @@ assert.deepEqual(
         name2: '',
         isGroup: true,
         groupMemberNames: [{ name: 'Ally' }],
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nUser:'], 'group members skipped entirely when name2 falsy and not impersonating');
 }
@@ -213,7 +213,7 @@ assert.deepEqual(
     const result = getStoppingStrings({
         api: 'textgenerationwebui',
         namesAsStopStrings: false,
-        instructPreset: { ...disabledInstructPreset, enabled: true, sequences_as_stop_strings: false, stop_sequence: 'INSTRUCT_STOP' },
+        instructPreset: { ...noSequences, sequences_as_stop_strings: false, stop_sequence: 'INSTRUCT_STOP' },
         contextSettings: {},
         customStoppingStringsRaw: JSON.stringify(['custom1']),
     });
@@ -227,7 +227,7 @@ assert.deepEqual(
         isImpersonate: false,
         name1: 'User',
         name2: 'Char',
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
         customStoppingStringsRaw: JSON.stringify(['\nUser:', 'unique']),
     });
     assert.deepEqual(result, ['\nUser:', 'unique'], 'duplicate stop strings across sources are deduped, first occurrence kept');
@@ -237,7 +237,7 @@ assert.deepEqual(
     const result = getStoppingStrings({
         api: 'textgenerationwebui',
         namesAsStopStrings: false,
-        instructPreset: disabledInstructPreset,
+        instructPreset: noSequences,
         customStoppingStringsRaw: JSON.stringify(['', 'kept']),
     });
     assert.deepEqual(result, ['kept'], 'empty-string entries filtered from final result');

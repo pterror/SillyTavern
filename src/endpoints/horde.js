@@ -230,11 +230,11 @@ async function buildRawActionHordePayload(request, response) {
     if (!chat) throw new Error(groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}`);
     const turn = await generateTurnOf(response, chat, request.body);
     if (!turn) return null;
-    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
+    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote } = turn;
 
     const built = await buildRawActionKoboldRequest(directories, {
         request, characterAvatar, groupId, chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, skipWorldInfoAndNote,
         macroExtras: { isHorde: true, ...textCompletionQuietInput(quiet) },
     });
 

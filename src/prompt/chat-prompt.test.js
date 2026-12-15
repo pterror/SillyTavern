@@ -62,7 +62,7 @@ function input(c) {
         wiFormat: '{0}', bias: '', type, cyclePrompt: c.cyclePrompt ?? '',
         messages: buildChatCompletionMessages(chatForMessages, { isGroup, name1: 'User', name2: 'Aria', namesBehavior, currentApi: 'openai', currentModel: 'gpt' }),
         messageExamples: buildChatCompletionMessageExamples(
-            exampleBlocks('<START>\nUser: Hi.\nAria: Welcome.\n<START>\nUser: Who?\nAria: Aria.', [], { mainApi: 'openai', macroContext }),
+            exampleBlocks('<START>\nUser: Hi.\nAria: Welcome.\n<START>\nUser: Who?\nAria: Aria.', [], { macroContext }),
             { isGroup, name1: 'User', name2: 'Aria', appendNamesForGroup: true },
         ),
         groupMemberNames: c.groupMemberNames ?? [],

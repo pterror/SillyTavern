@@ -761,7 +761,6 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         stealth_tool_names: stealthToolNames.length ? stealthToolNames : undefined,
         json_schema: jsonSchema ?? undefined,
         skip_wian: skipWIAN === true ? true : undefined,
-        force_name2: force_name2 === true ? true : undefined,
         ...quietPromptRequest(quiet_prompt, quietToLoud, quietName, quietImage),
     };
 

@@ -178,14 +178,13 @@ router.post('/status', async function (req, res) {
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
  * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
  * @returns {Promise<{ params: object, prompt: string, anchorNodeId: string|null, anchorContent: object|null, activations: import('../world-info/activation-record.js').ActivationRecord|null, tokenCountRows: import('../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionNovelRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
     type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
-    tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
+    tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
         throw new Error('character_avatar or group_id is required');
@@ -225,7 +224,7 @@ export async function buildRawActionNovelRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'novel', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, skipWorldInfoAndNote,
         countTokens, encodeTokens, amountGen: responseLength,
         macroExtras: { encodeTokensByType, novelTokenizerType, ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
@@ -329,13 +328,13 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         }
         const turn = await generateTurnOf(res, chat, req.body);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
+        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote } = turn;
 
         let built;
         try {
             built = await buildRawActionNovelRequest(directories, {
                 request: req, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2,
+                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote,
             });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);

@@ -16,7 +16,7 @@ import { withOriginal } from '../../public/scripts/name-macros.js';
 import { filledChat } from '../message-scope.js';
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { formatInstructModeExampleBlocks } from '../instruct-mode-examples.js';
-import { formatInstructModeStoryString, force_output_sequence } from '../instruct-template-format.js';
+import { formatInstructModeStoryString, force_output_sequence, storyStringEndsLine } from '../instruct-template-format.js';
 import { inject_ids, persona_description_defaults, persona_description_positions } from '../../public/scripts/constants.js';
 import { promptParts, samplerConfigOf } from '../prompt-itemization.js';
 import { exampleBlocks } from '../example-blocks.js';
@@ -63,8 +63,6 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [ownName2] `{{char}}` in the person's messages: the chat's own; `name2` when none
  * @property {string} [textareaText]
  * @property {string} [userPromptBias]
- * @property {boolean} [alwaysForceName2]
- * @property {boolean} [forceName2Override] The reply's line starts with the character's name (non-instruct only).
  * @property {boolean} [skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @property {boolean} [reasoningAddToPrompts]
  * @property {number} [reasoningMaxAdditions]
@@ -105,8 +103,8 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {number} [personaDescriptionDepth]
  * @property {number} [personaDescriptionRole]
  * @property {boolean} [stripExamples]
- * @property {boolean} [isInstruct]
- * @property {import('../instruct-template-format.js').InstructSettings} [instructPreset]
+ * @property {import('../instruct-template-format.js').InstructSettings} [instructPreset] the template the chat is
+ *   written in
  * @property {object} [contextSettings]
  * @property {string} [instructUserAlignmentMessage]
  * @property {boolean} [instructWrap]
@@ -144,18 +142,16 @@ function stripCarriageReturns(text) {
 
 /**
  * The story string's own text over its entries: names filled, leading newlines dropped, a trailing one added where
- * its position wants one, and wrapped in the instruct template's story string sequences.
+ * its position wants one, and wrapped in the template's story string sequences.
  * @param {object} options
  * @returns {(args: import('./model.js').ComposeArgs) => string}
  */
-function storyStringText({ position, instructPreset, isInstruct, contextSettings, name1, name2, macroContext }) {
+function storyStringText({ position, instructPreset, contextSettings, name1, name2, macroContext }) {
     return ({ inner }) => {
         let output = substituteNames(inner, { ...macroContext, name1, name2 });
         output = output.replace(/^\n+/, '');
-        if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT) {
-            if (!instructPreset.enabled || (instructPreset.wrap && !instructPreset.story_string_suffix)) output += '\n';
-        }
-        return isInstruct ? formatInstructModeStoryString(output, instructPreset, { ...contextSettings, name1, name2, macroContext }) : output;
+        if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT && storyStringEndsLine(instructPreset)) output += '\n';
+        return formatInstructModeStoryString(output, instructPreset, { ...contextSettings, name1, name2, macroContext });
     };
 }
 
@@ -214,7 +210,7 @@ export async function buildTextCompletionPrompt(input) {
         name1 = '', name2 = '',
         directories, avatar, groupId, preferCharacterPrompt = false, preferCharacterJailbreak = false,
         personaDescription, chatMetadata = {}, chat, sentMessage = null, textareaText = '', userPromptBias = '',
-        alwaysForceName2 = false, forceName2Override, skipWorldInfoAndNote = false,
+        skipWorldInfoAndNote = false,
         reasoningAddToPrompts = false, reasoningMaxAdditions = 999999, reasoningPrefix = '', reasoningSeparator = '', reasoningSuffix = '',
         tokenPadding = 0, countTokens, countPromptTokens = countTokens, encodeTokens, encodeTokensByType, novelTokenizerType, amountGen = 0, requestTokenProbabilities = false,
         chatGuidanceScale, groupchatIndividualChars = false, charaCfg, globalCfg, promptCombine = [], promptSeparator, promptInsertionDepth = 1, chatMetadataPrompts = {},
@@ -224,7 +220,7 @@ export async function buildTextCompletionPrompt(input) {
         prompts = [], promptOrder = [], storyStringPosition = 0, storyStringDepth = 1, storyStringRole = 0,
         sysPromptEnabled = false, sysPromptContent = '', personaDescriptionPosition = 0, stripExamples = false,
         personaDescriptionDepth = persona_description_defaults.depth, personaDescriptionRole = persona_description_defaults.role,
-        isInstruct = false, instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
+        instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
         instructWrap = false, pinExamples = false,
         sysPromptPostHistory = '',
         mainApi, naiPreamble = '', chatStart = '',
@@ -316,11 +312,9 @@ export async function buildTextCompletionPrompt(input) {
     const lore = bucketActivatedEntries(activatedEntries);
 
     const rawExampleBlocks = exampleBlocks(fields.mesExamples, lore.worldInfoExamples, {
-        mainApi, isInstruct, exampleSeparator: contextSettings.example_separator, macroContext,
+        macroContext,
     });
-    const formattedExampleBlocks = isInstruct
-        ? formatInstructModeExampleBlocks(rawExampleBlocks, name1, name2, { instructPreset, contextSettings, isGroup, macroContext }).map(block => block.join(''))
-        : rawExampleBlocks;
+    const formattedExampleBlocks = formatInstructModeExampleBlocks(rawExampleBlocks, name1, name2, { instructPreset, contextSettings, isGroup, macroContext }).map(block => block.join(''));
     const mesExamples = formattedExampleBlocks.join('');
 
     let system = '';
@@ -328,7 +322,7 @@ export async function buildTextCompletionPrompt(input) {
         system = preferCharacterPrompt && fields.system
             ? withOriginal(substituteNames(fields.system, macroContext), sysPromptContent ?? '')
             : baseChatReplace(sysPromptContent, macroContext);
-        system = isInstruct ? substituteNames(system, macroContext) : system;
+        system = substituteNames(system, macroContext);
     }
 
     const storyStringAtDepth = storyStringPosition === extension_prompt_types.IN_CHAT;
@@ -336,7 +330,7 @@ export async function buildTextCompletionPrompt(input) {
 
     const storyString = {
         id: storyStringId, part: 'story_string',
-        compose: storyStringText({ position: storyStringPosition, instructPreset, isInstruct, contextSettings, name1, name2, macroContext }),
+        compose: storyStringText({ position: storyStringPosition, instructPreset, contextSettings, name1, name2, macroContext }),
     };
 
     const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [];
@@ -417,12 +411,11 @@ export async function buildTextCompletionPrompt(input) {
         });
     }
 
-    const forceName2 = isImpersonate ? false : (((promptBias && !isUserPromptBias) || alwaysForceName2 || mainApi === 'novel') ? true : Boolean(forceName2Override));
     const lastLine = lastPromptLineParts({
-        quiet_prompt, name1, name2, isInstruct, quietToLoud, type, quietName, isImpersonate, promptBias,
-        chat, force_name2: forceName2, isContinue, isGroup, instructPreset, macroContext,
+        quiet_prompt, name1, name2, quietToLoud, type, quietName, isImpersonate, promptBias,
+        isContinue, isGroup, instructPreset, macroContext,
     });
-    const trimNewline = type !== 'continue' && (!isInstruct || (instructWrap && type !== 'quiet'));
+    const trimNewline = type !== 'continue' && instructWrap && type !== 'quiet';
     const lastLineAt = /** @type {import('./model.js').Position} */ (continuedShifted ? { fromEnd: 1 } : { last: true });
     (lastLine.length ? lastLine : [{ text: '' }]).forEach((part, i) => {
         sections.push({
@@ -437,18 +430,14 @@ export async function buildTextCompletionPrompt(input) {
             ? { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: positivePrompt.value, joins: { spaceBefore: true }, part: 'injections' }
             : { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: `${positivePrompt.value}\n`, part: 'injections' });
     }
-    if (!isInstruct && !isImpersonate && promptBias.trim().length !== 0) {
-        sections.push({ id: 'bias', parent: 'history', at: { fromEndRendered: 0 }, order: 1, text: promptBias.trimStart(), joins: { spaceBefore: true }, part: 'bias' });
-    }
-
-    const addUserAlignment = Boolean(isInstruct && instructUserAlignmentMessage);
+    const addUserAlignment = Boolean(instructUserAlignmentMessage);
     const historyState = { format: 'text', items: coreChat, continued: isContinue };
     const examplesState = { format: 'text', blocks: stripExamples ? [] : formattedExampleBlocks };
     let collected = await collectSections(sections, { type }, { history: historyState, examples: examplesState });
     if (addUserAlignment && !firstChatItemIsUser(collected)) {
         const alignment = formatMessageHistoryItem(
             { name: name1, mes: substituteNames(instructUserAlignmentMessage, macroContext), is_user: true },
-            isInstruct, force_output_sequence.FIRST, { isGroup, name1, name2, instructPreset, macroContext },
+            force_output_sequence.FIRST, { isGroup, name1, name2, instructPreset, macroContext },
         );
         collected = [...collected, { id: 'alignment', parent: 'history', at: { first: true }, text: alignment, part: 'injections' }];
     }
@@ -461,16 +450,12 @@ export async function buildTextCompletionPrompt(input) {
             extra: { type: section.role === 'system' ? 'narrator' : null, ignore: section.data?.ignore === true },
         };
         if (variant.continued) {
-            if (!isInstruct) {
-                const text = formatMessageHistoryItem(item, false, false, formatContext);
-                return text.slice(0, text.lastIndexOf(inner) + inner.length);
-            }
             const marked = { ...item, mes: inner.replaceAll(FORMAT_TOKEN, '') + FORMAT_TOKEN };
-            const text = formatMessageHistoryItem(marked, true, force_output_sequence.LAST, formatContext);
+            const text = formatMessageHistoryItem(marked, force_output_sequence.LAST, formatContext);
             return text.includes(FORMAT_TOKEN) ? text.slice(0, text.lastIndexOf(FORMAT_TOKEN)) : text;
         }
-        const force = !isInstruct ? false : variant.lastUser ? force_output_sequence.LAST : variant.first ? force_output_sequence.FIRST : false;
-        return formatMessageHistoryItem(item, isInstruct, force, formatContext);
+        const force = variant.lastUser ? force_output_sequence.LAST : variant.first ? force_output_sequence.FIRST : false;
+        return formatMessageHistoryItem(item, force, formatContext);
     };
     const finish = stripCarriageReturns;
 
@@ -504,7 +489,7 @@ export async function buildTextCompletionPrompt(input) {
 
     const { generate_data, droppedEntries, stoppingStrings, bannedTokens, bannedStrings, logitBias } = await createTextCompletionParameters({
         mainApi, settings, model, amountGen, maxContext: input.maxContext ?? input.thisMaxContext, thisMaxContext: input.thisMaxContext,
-        requestTokenProbabilities, apiServer, isInstruct, instructPreset, contextSettings,
+        requestTokenProbabilities, apiServer, instructPreset, contextSettings,
         namesAsStopStrings, customStoppingStringsRaw, customStoppingStringsMacro,
         bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries,
     }, {

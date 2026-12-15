@@ -3342,11 +3342,13 @@ export const SETTINGS = Object.freeze({
     },
     'kobold/seed': { page: ['kai_settings.seed'], family: 'kobold', default: -1 },
     'kobold/gui_settings': { page: ['kai_settings.gui_settings'], family: 'kobold', default: true },
+    // The instruct defaults are the Plain template's: with no template stated the chat is written as `Name: text`
+    // lines, as upstream wrote it by default, with instruct mode off.
     'instruct/wrap': {
         page: ['power_user.instruct.wrap'],
         sections: ['template.instruct'],
         file: 'wrap',
-        default: true,
+        default: false,
     },
     'instruct/macro': {
         page: ['power_user.instruct.macro'],
@@ -3370,25 +3372,25 @@ export const SETTINGS = Object.freeze({
         page: ['power_user.instruct.input_sequence'],
         sections: ['template.instruct'],
         file: 'input_sequence',
-        default: '### Instruction:',
+        default: '',
     },
     'instruct/input_suffix': {
         page: ['power_user.instruct.input_suffix'],
         sections: ['template.instruct'],
         file: 'input_suffix',
-        default: '',
+        default: '\n',
     },
     'instruct/output_sequence': {
         page: ['power_user.instruct.output_sequence'],
         sections: ['template.instruct'],
         file: 'output_sequence',
-        default: '### Response:',
+        default: '',
     },
     'instruct/output_suffix': {
         page: ['power_user.instruct.output_suffix'],
         sections: ['template.instruct'],
         file: 'output_suffix',
-        default: '',
+        default: '\n',
     },
     'instruct/system_sequence': {
         page: ['power_user.instruct.system_sequence'],
@@ -3400,7 +3402,7 @@ export const SETTINGS = Object.freeze({
         page: ['power_user.instruct.system_suffix'],
         sections: ['template.instruct'],
         file: 'system_suffix',
-        default: '',
+        default: '\n',
     },
     'instruct/last_system_sequence': {
         page: ['power_user.instruct.last_system_sequence'],
@@ -3448,12 +3450,13 @@ export const SETTINGS = Object.freeze({
         page: ['power_user.instruct.skip_examples'],
         sections: ['template.instruct'],
         file: 'skip_examples',
+        default: true,
     },
     'instruct/names_behavior': {
         page: ['power_user.instruct.names_behavior'],
         sections: ['template.instruct'],
         file: 'names_behavior',
-        default: 'force',
+        default: 'always',
     },
     'instruct/system_same_as_user': {
         page: ['power_user.instruct.system_same_as_user'],
@@ -3467,7 +3470,6 @@ export const SETTINGS = Object.freeze({
         file: 'sequences_as_stop_strings',
         default: true,
     },
-    'instruct/enabled': { page: ['power_user.instruct.enabled'], default: false },
     // Text and chat completion both read the example separator and the chat start, as they do the system prompt
     // (sysprompt/*) and Start Reply With (user_prompt_bias), each formatting them its own way: text completion puts
     // the separator before each example block and the chat start after the examples; chat completion sends each as
@@ -3514,12 +3516,6 @@ export const SETTINGS = Object.freeze({
         sections: ['template.context'],
         file: 'story_string_role',
         default: 0,
-    },
-    'context/always_force_name2': {
-        page: ['power_user.always_force_name2'],
-        sections: ['template.context'],
-        file: 'always_force_name2',
-        default: false,
     },
     'context/prompts': {
         page: ['power_user.context.prompts'],

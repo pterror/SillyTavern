@@ -203,7 +203,7 @@ async function run() {
         quiet: { quietPrompt: 'Summarize the scene in one line.' },
         tokenizerOptions: fakeTokenizerOptions,
     });
-    assert.ok(quiet.params.prompt.endsWith('What happens next, Rex?\nSummarize the scene in one line.'), 'the quiet prompt ends the assembled prompt');
+    assert.ok(quiet.params.prompt.endsWith('What happens next, Rex?\nSummarize the scene in one line.\n'), 'the quiet prompt ends the assembled prompt, as the template writes a system message');
     const impersonated = await buildRawActionTextCompletionRequest(directories, {
         characterAvatar: avatar, chat: await chatOf(avatar, quietLeafId), nodeId: quietLeafId, type: 'impersonate', isImpersonate: true,
         quiet: { quietPrompt: 'Tester waves.', quietToLoud: true },

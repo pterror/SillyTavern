@@ -159,7 +159,9 @@ test('tells apart the presets of files of several kinds with a name, and switche
     assert.ok(names.includes('Azure'));
     const on = switchedOn(model.user).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
     // Shipped files whose names files of other kinds have too.
-    for (const name of ['Default (Text Completion)', 'Alpaca (Instruct)', 'Default (Context)', 'Default (Chat Completion)']) assert.ok(on.includes(name), name);
+    for (const name of ['Default (Text Completion)', 'Default (Context)', 'Default (Chat Completion)']) assert.ok(on.includes(name), name);
+    assert.ok(on.includes('Plain'), 'the Plain template, where upstream had instruct mode off');
+    assert.ok(!on.includes('Alpaca (Instruct)'), 'not the template upstream held while off');
 });
 
 test('round-trips the shipped settings except dead or derived keys', () => {
@@ -302,8 +304,9 @@ test('states a connection profile\'s connection and options as the settings they
     });
     assert.deepEqual(overrides('Llama'), {
         'connection/api': 'textgenerationwebui', 'connection/text/source': 'llamacpp', 'connection/text/url': 'http://127.0.0.1:8080',
-        'tokenizer': 12, 'instruct/enabled': false, 'sysprompt/enabled': true,
+        'tokenizer': 12, 'sysprompt/enabled': true,
     });
+    assert.deepEqual(switchedOn(presetNamed(model, 'Llama')), [presetNamed(model, 'Plain')?.key], 'instruct mode off: the Plain template');
 });
 
 test('maps upstream paths to model units', () => {
@@ -315,8 +318,6 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'text/temp', path: 'textgenerationwebui_settings.temp' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
-    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'instruct/enabled', path: 'power_user.instruct.enabled' });
-    assert.deepEqual(unitOfPath(['power_user', 'always_force_name2']), { kind: 'field', field: 'context/always_force_name2', path: 'power_user.always_force_name2' });
     assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'ignored', path: 'power_user.trim_sentences' }, 'a setting no code read');
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
     assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });

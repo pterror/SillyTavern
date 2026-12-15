@@ -10,8 +10,6 @@ export const PRESET_EXCLUDED_KEYS = Object.freeze([
     'max_additions',
 ]);
 
-export const CONTEXT_TEMPLATE_POWER_USER_KEYS = Object.freeze(['always_force_name2']);
-
 export const TEXT_PRESET_LENGTH_KEYS = Object.freeze({ genamt: 'amount_gen', max_length: 'max_context' });
 
 const NOVEL_PRESET_LENGTH_KEYS = Object.freeze({ max_length: 'amount_gen', max_context: 'max_context' });

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { getBiasStrings, formatMessageHistoryItem, lastPromptLineParts, IGNORE_SYMBOL } from './prompt-line-formatting.js';
+import fs from 'node:fs';
+import { getBiasStrings, formatMessageHistoryItem, lastPromptLineParts, plainHistoryLine, IGNORE_SYMBOL } from './prompt-line-formatting.js';
 
 const modifyLastPromptLine = (last, params) => lastPromptLineParts(params)
     .reduce((text, part) => text + (part.breakBefore && !text.endsWith('\n') ? '\n' : '') + part.text, last);
 
 const instructPreset = {
-    enabled: true,
     wrap: true,
     macro: true,
     names_behavior: 'force',
@@ -80,28 +80,29 @@ assert.deepEqual(
     assert.equal(result.promptBias, ' Alice loves Bob', 'promptBias gets substituteParams applied');
 }
 
+const plain = JSON.parse(fs.readFileSync(new URL('../default/content/presets/instruct/Plain.json', import.meta.url), 'utf8'));
+
+assert.equal(plainHistoryLine({ name: 'Alice', mes: 'hello there', is_user: true }, 'Bob'), 'Alice: hello there\n');
+assert.equal(plainHistoryLine({ name: '', mes: 'hello there', is_user: true }, 'Bob'), 'hello there\n');
+assert.equal(plainHistoryLine({ name: 'Narrator', mes: 'The sun sets.', is_user: false, extra: { type: 'narrator' } }, 'Bob'), 'The sun sets.\n');
+assert.equal(plainHistoryLine({ name: 'Alice', mes: 'hello', is_user: true, extra: { [IGNORE_SYMBOL]: true } }, 'Bob'), '');
+
 assert.equal(
-    formatMessageHistoryItem({ name: 'Alice', mes: 'hello there', is_user: true }, false, undefined, { name1: 'Alice', name2: 'Bob', instructPreset }),
+    formatMessageHistoryItem({ name: 'Alice', mes: 'hello there', is_user: true }, undefined, { name1: 'Alice', name2: 'Bob', instructPreset: plain }),
     'Alice: hello there\n',
+    'the Plain template writes a message as its name and text',
 );
-
 assert.equal(
-    formatMessageHistoryItem({ name: '', mes: 'hello there', is_user: true }, false, undefined, { name1: 'Alice', name2: 'Bob', instructPreset }),
-    'hello there\n',
-);
-
-assert.equal(
-    formatMessageHistoryItem({ name: 'Narrator', mes: 'The sun sets.', is_user: false, extra: { type: 'narrator' } }, false, undefined, { name1: 'Alice', name2: 'Bob', instructPreset }),
+    formatMessageHistoryItem({ name: 'Narrator', mes: 'The sun sets.', is_user: false, extra: { type: 'narrator' } }, undefined, { name1: 'Alice', name2: 'Bob', instructPreset: plain }),
     'The sun sets.\n',
 );
-
 assert.equal(
-    formatMessageHistoryItem({ name: 'Alice', mes: 'hello', is_user: true, extra: { [IGNORE_SYMBOL]: true } }, false, undefined, { name1: 'Alice', name2: 'Bob', instructPreset }),
+    formatMessageHistoryItem({ name: 'Alice', mes: 'hello', is_user: true, extra: { [IGNORE_SYMBOL]: true } }, undefined, { name1: 'Alice', name2: 'Bob', instructPreset }),
     '',
 );
 
 {
-    const result = formatMessageHistoryItem({ name: 'Bob', mes: 'hi', is_user: false }, true, undefined, { isGroup: false, name1: 'Alice', name2: 'Bob', instructPreset });
+    const result = formatMessageHistoryItem({ name: 'Bob', mes: 'hi', is_user: false }, undefined, { isGroup: false, name1: 'Alice', name2: 'Bob', instructPreset });
     assert.ok(result.includes('### Response:'), `expected instruct wrapper in: ${result}`);
     assert.ok(result.includes('hi'));
 }
@@ -111,14 +112,11 @@ function baseParams(overrides = {}) {
         quiet_prompt: '',
         name1: 'Alice',
         name2: 'Bob',
-        isInstruct: false,
         quietToLoud: false,
         type: 'send',
         quietName: undefined,
         isImpersonate: false,
         promptBias: '',
-        chat: [{ is_user: true }],
-        force_name2: false,
         isContinue: false,
         isGroup: false,
         instructPreset,
@@ -126,86 +124,29 @@ function baseParams(overrides = {}) {
     };
 }
 
-assert.equal(
-    modifyLastPromptLine('base', baseParams({ quiet_prompt: 'Summarize this', isInstruct: false, quietToLoud: false })),
-    'base\nSummarize this',
-);
-
 {
-    const result = modifyLastPromptLine('base', baseParams({ quiet_prompt: 'Summarize this', isInstruct: false, quietToLoud: true, isImpersonate: true, isContinue: false }));
-    assert.equal(result, 'base\nSummarize this\nAlice:', 'no early bailout when quietToLoud, falls through to impersonation line append');
-}
-
-{
-    const result = modifyLastPromptLine('base', baseParams({ quiet_prompt: 'Summarize this', isInstruct: true, quietToLoud: false, isContinue: false }));
+    const result = modifyLastPromptLine('base', baseParams({ quiet_prompt: 'Summarize this', quietToLoud: false, isContinue: false }));
     assert.ok(result.includes('### System:'), result);
     assert.ok(result.includes('Summarize this'));
 }
 
 {
-    const quietResult = modifyLastPromptLine('base', baseParams({ isInstruct: true, type: 'quiet', quiet_prompt: 'Do X', quietToLoud: true }));
-    const nonQuietResult = modifyLastPromptLine('base', baseParams({ isInstruct: true, type: 'send' }));
+    const quietResult = modifyLastPromptLine('base', baseParams({ type: 'quiet', quiet_prompt: 'Do X', quietToLoud: true }));
+    const nonQuietResult = modifyLastPromptLine('base', baseParams({ type: 'send' }));
     assert.notEqual(quietResult, nonQuietResult);
     assert.ok(nonQuietResult.includes('### Response (last):'), nonQuietResult);
 }
 
 {
-    const impersonateResult = modifyLastPromptLine('base', baseParams({ isInstruct: true, isImpersonate: true }));
-    const normalResult = modifyLastPromptLine('base', baseParams({ isInstruct: true, isImpersonate: false }));
+    const impersonateResult = modifyLastPromptLine('base', baseParams({ isImpersonate: true }));
+    const normalResult = modifyLastPromptLine('base', baseParams({ isImpersonate: false }));
     assert.ok(impersonateResult.includes('### Instruction (last):'), impersonateResult);
     assert.ok(normalResult.includes('### Response (last):'), normalResult);
 }
 
-assert.equal(
-    modifyLastPromptLine('base', baseParams({ isInstruct: false, isImpersonate: true, isContinue: false })),
-    'base\nAlice:',
-);
-
-assert.equal(
-    modifyLastPromptLine('base', baseParams({ isInstruct: false, force_name2: true, isContinue: false, chat: [{ is_user: true }, { is_user: false }] })),
-    'base\nBob:',
-);
-
-assert.equal(
-    modifyLastPromptLine('base', baseParams({
-        isInstruct: false,
-        force_name2: true,
-        isContinue: true,
-        chat: [{ is_user: false }, { is_user: true }],
-    })),
-    'base\n',
-);
-
-assert.equal(
-    modifyLastPromptLine('base', baseParams({
-        isInstruct: false,
-        force_name2: true,
-        isContinue: true,
-        chat: [{ is_user: false }],
-    })),
-    'base',
-);
-
-assert.equal(
-    modifyLastPromptLine('base', baseParams({
-        isInstruct: false,
-        force_name2: true,
-        isContinue: true,
-        chat: [{ is_user: true }, { is_user: false }],
-    })),
-    'base\n',
-    'a continued character message has its name in the history already',
-);
-
-assert.equal(
-    modifyLastPromptLine('base', baseParams({
-        isInstruct: false,
-        isImpersonate: false,
-        force_name2: false,
-        isContinue: false,
-        quiet_prompt: '',
-    })),
-    'base',
-);
+assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain })), 'base\nBob:', 'the Plain template starts the reply with its name');
+assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain, isImpersonate: true })), 'base\nAlice:');
+assert.equal(modifyLastPromptLine('base', baseParams({ instructPreset: plain, isContinue: true })), 'base', 'a continued message has its name in the history already');
+assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain, promptBias: 'Sure,' })), 'base\nBob: Sure,', 'Start Reply With follows the name as a message\'s text does');
 
 console.log('All prompt-line-formatting tests passed.');

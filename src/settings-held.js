@@ -1,5 +1,4 @@
 import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settings.js';
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from '../public/scripts/preset-file-keys.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
@@ -48,7 +47,6 @@ function connectionIn(settings) {
 export function templateOf(settings, kind) {
     const stored = settings.power_user?.[kind];
     const values = structuredClone(kind === 'reasoning' ? { ...DEFAULT_REASONING_SETTINGS, ...stored } : stored ?? {});
-    if (kind === 'context') for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) values[key] = structuredClone(settings.power_user?.[key]);
     return values;
 }
 
@@ -73,7 +71,6 @@ export function heldOf(settings) {
     const hashes = {};
     for (const path of Object.keys(connection)) seedKeyHashes(hashes, getAtPath(page, path), path);
     for (const kind of TEMPLATE_KINDS) seedKeyHashes(hashes, page.power_user?.[kind], `power_user.${kind}`);
-    for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, page.power_user?.[key], `power_user.${key}`);
     for (const object of APIS) seedKeyHashes(hashes, page[object], object);
     for (const [object, values] of Object.entries(completions)) for (const key of Object.keys(values)) seedKeyHashes(hashes, page[object]?.[key], `${object}.${key}`);
     for (const field of THEME_FIELDS) seedKeyHashes(hashes, page.power_user?.[field], `power_user.${field}`);
