@@ -14,7 +14,7 @@ world, bookmark and chat (a chat's as one list at its root and one at each messa
 the app now reads them, under the settings' names now, the view settings' values as their types (a list's tag
 filters one value). Each text completion backend's server stated becomes a preset of its own: the user's backend in
 use's switched on at the user, a place's for a backend it doesn't state switched on at that place; the greeting a tab
-showed for a character is stated at the character. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -54,9 +54,11 @@ const OLD_TEXT_URL = /^connection\/text\/([^/]+)\/url$/;
 /** The greeting a tab showed for a character, before the setting `greeting` at the character: `view/greeting/<avatar>`. */
 const OLD_GREETING = 'view/greeting/';
 const GREETING = 'greeting';
-/** Names stored for a section's choice, which no setting has now (presets are switched on): KoboldAI's `gui` choice
- * and the order of each section's preset list. Their statements are left out. */
+/** Names stored for a section's choice, which no setting has now (presets are switched on): KoboldAI's preset choice
+ * and the order of each section's preset list. Their statements are left out, but KoboldAI's `gui` choice's. */
 const RETIRED = Object.freeze(['kai_settings.preset_settings', 'power_user.preset_order', 'preset_order']);
+/** KoboldAI's `gui` choice of its preset (`kai_settings.preset_settings`) used KoboldAI's own settings: this setting. */
+const KOBOLD_GUI = 'kobold/gui_settings';
 
 /** Each view setting's former name, and how its value was kept then: as it is, or as text of a number, a boolean or
  * JSON; `folder` text where 'none' stated none. */
@@ -262,6 +264,7 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
         else if (backend !== undefined) {
             if (typeof value === 'string' && value !== '') urls[backend] = value;
         } else if (field.startsWith(OLD_GREETING) && greetings) greetings(field.slice(OLD_GREETING.length), value);
+        else if (field === 'kai_settings.preset_settings' && value === 'gui') values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: true });
         else if (RETIRED.includes(field)) count(retired, field);
         else if (filter) {
             const [, list, tag, actionable] = filter;
