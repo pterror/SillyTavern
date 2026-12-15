@@ -14,7 +14,7 @@
     "input_suffix": "\n",
     "system_suffix": "\n",
     "user_alignment_message": "",
-    "system_same_as_user": false,
+    "system_same_as_user": true,
     "last_system_sequence": "",
     "first_input_sequence": "",
     "last_input_sequence": "",
