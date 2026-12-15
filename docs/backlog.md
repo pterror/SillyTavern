@@ -190,7 +190,7 @@
   reserved for the toolbar; beginning an edit scrolls to the middle. CodeMirror shows comments as the HTML preview
   under the markup. The WYSIWYG editor's UI needs a UX pass.
 - Unsaved edits: dirty behavior needs design.
-- A view of a text derived from it (any transform shown instead of or beside it) is derived from that exact text, so
+- A view of a text derived from it (any transform shown instead of or beside it, e.g. a translation) is derived from that exact text, so
   an edit means it no longer applies; the screen says what is shown and offers the text itself; changing what the
   model receives is an edit. Never a second stored copy, as upstream's `display_text` is.
 - Text rules: find-and-replace presets and the regex extension are one feature (saved text rules applied to editor
