@@ -109,8 +109,8 @@ Each switch is as the first statement covering the setting has it, so switches s
   the file's name, which is then applied at the range's top level; Start Reply With is written as the setting it is.
   An export holds each kind chosen as the range resolves it, keyed as upstream's file is (a context template with the
   settings upstream keeps beside it, a text completion preset with the lengths), named by the first preset read that
-  gives any of it, else by the kind. A theme file is imported and
-  exported the same way, from the User Settings.
+  gives any of it, else by the kind, which the export dialog lets the user change. A theme file is imported
+  and exported the same way, from the User Settings.
 - The connection is settings like any other, under `connection/`: `connection/api`, the chat completion source
   (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
   completion backend (`connection/text/source`) and each one's model, options and server

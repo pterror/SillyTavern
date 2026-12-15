@@ -10,7 +10,7 @@ import { download, parseJsonFile } from './utils.js';
 // writes into the one with its name), which is applied at the top of the window's range; an export holds each kind's
 // settings as the range resolves them, named by the preset giving them.
 
-/** @typedef {'instruct' | 'context' | 'sysprompt' | 'reasoning' | 'preset'} UpstreamKind */
+/** @typedef {'instruct' | 'context' | 'sysprompt' | 'reasoning' | 'preset' | 'theme'} UpstreamKind */
 
 const isPossiblyInstructData = data => data && ['name', 'input_sequence', 'output_sequence'].every(prop => Object.keys(data).includes(prop));
 const isPossiblyContextData = data => data && Object.hasOwn(data, 'name') && (Object.hasOwn(data, 'story_string') || Object.hasOwn(data, 'prompt_order'));
@@ -116,25 +116,38 @@ async function performMasterImport(data, fileName) {
 }
 
 /**
- * Exports the parts chosen of a master file.
+ * Exports the parts chosen of a master file. Each file is named by the preset giving its settings, else by its kind,
+ * which the user may change.
  * @returns {Promise<string | undefined>} JSON data
  */
 async function performMasterExport() {
-    const sectionNames = Object.fromEntries(Object.entries(masterSections).map(([key, section]) => [key, { key, name: section.name, checked: !['preset', 'srw'].includes(key) }]));
+    const kinds = /** @type {UpstreamKind[]} */ (Object.keys(masterSections).filter(key => key !== 'srw'));
+    const files = await newUi().presets.exportUpstream(kinds);
+    const sectionNames = Object.fromEntries(Object.entries(masterSections).map(([key, section]) => [key, {
+        key, name: section.name, checked: !['preset', 'srw'].includes(key), named: key !== 'srw', fileName: String(files[key]?.name ?? ''),
+    }]));
     const html = $(await renderTemplateAsync('masterExport', { sections: sectionNames }));
     const popup = new Popup(html, POPUP_TYPE.CONFIRM, '', { okButton: t`Export`, cancelButton: t`Cancel` });
     if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) return;
 
-    const confirmedSections = html.find('input:checked').map((_, el) => el instanceof HTMLInputElement && el.value).get();
+    const confirmedSections = html.find('input[type="checkbox"]:checked').map((_, el) => el instanceof HTMLInputElement && el.value).get();
     if (confirmedSections.length === 0) {
         toastr.info(t`No sections selected for export`);
         return;
     }
 
-    const kinds = /** @type {UpstreamKind[]} */ (confirmedSections.filter(section => section !== 'srw' && masterSections[section]));
     /** @type {Record<string, unknown>} */
-    const data = kinds.length > 0 ? await newUi().presets.exportUpstream(kinds) : {};
-    if (confirmedSections.includes('srw')) data.srw = { value: power_user.user_prompt_bias ?? '' };
+    const data = {};
+    for (const section of confirmedSections) {
+        if (section === 'srw') {
+            data.srw = { value: power_user.user_prompt_bias ?? '' };
+            continue;
+        }
+        const file = files[/** @type {UpstreamKind} */ (section)];
+        if (!file) continue;
+        const name = String(html.find(`input[data-name-for="${section}"]`).val() ?? '').trim();
+        data[section] = { ...file, name: name || file.name };
+    }
     return JSON.stringify(data, null, 4);
 }
 

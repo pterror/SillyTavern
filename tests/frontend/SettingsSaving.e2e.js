@@ -91,3 +91,22 @@ test('imports a theme file, and exports the theme under the name given', async (
     const file = JSON.parse(await (await download.createReadStream()).toArray().then(chunks => Buffer.concat(chunks).toString('utf8')));
     expect(file).toMatchObject({ name: 'Renamed', main_text_color: theme.main_text_color, shadow_width: 3 });
 });
+
+test('exports the formatting files under the names given', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    await page.evaluate(() => { window['$']('#af_master_export').trigger('click'); });
+    const instruct = page.locator('dialog[open] input[data-name-for="instruct"]');
+    // The instruct template switched on in the seeded store.
+    await expect(instruct).toHaveValue('Alpaca (Instruct)');
+    await page.locator('dialog[open] input[type="checkbox"][value="context"]').uncheck();
+    await page.locator('dialog[open] input[type="checkbox"][value="sysprompt"]').uncheck();
+    await page.locator('dialog[open] input[type="checkbox"][value="reasoning"]').uncheck();
+    await page.locator('dialog[open] input[type="checkbox"][value="srw"]').uncheck();
+    await instruct.fill('My Instruct');
+    const downloaded = page.waitForEvent('download');
+    await page.locator('dialog[open] .popup-button-ok').click();
+    const download = await downloaded;
+    const file = JSON.parse(await (await download.createReadStream()).toArray().then(chunks => Buffer.concat(chunks).toString('utf8')));
+    expect(Object.keys(file)).toEqual(['instruct']);
+    expect(file.instruct.name).toBe('My Instruct');
+});
