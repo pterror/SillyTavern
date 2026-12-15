@@ -1,11 +1,12 @@
-import { CHAT_SETTING, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
+import { CHAT_SETTING, CHAT_STATEMENTS, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
 import { basedOn, historyWrites } from './entity-values.js';
 import { GROUP_LIST, groupObject } from './library-engine.js';
+import { changed, singleOf, singles } from './settings-cascade.js';
 
-/** On a tab's view, a device and a world's book: the statements made there, `{ overrides? }`. */
+/** On a tab's view, a device and a world's book: the statements made there, `Statement[]`. */
 export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
 
-/** On a tree's bookmark settings (keyed by the tree's id), followed by a bookmark's id: the bookmark's statements. */
+/** On a tree's bookmark settings (keyed by the tree's id), followed by a bookmark's id: the bookmark's `Statement[]`. */
 export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 
 /** A device's record. `deleted`: when the user deleted it; a deleted device states nothing until it is restored. */
@@ -35,19 +36,17 @@ const LINK = '\u0001';
 
 /**
  * @typedef {import('./settings-cascade.js').Place} Place
+ * @typedef {import('./settings-cascade.js').Statement} Statement
  * @typedef {{ lib: import('./library-engine.js').LibraryEngine, chats: import('./chat-engine.js').ChatEngine }} Stores
  */
 
 /**
  * @param {string | undefined} json
- * @returns {{ overrides?: Record<string, unknown> }}
+ * @returns {{ statements?: Statement[] }}
  */
 function statementsOf(json) {
     const parsed = json === undefined ? null : JSON.parse(json);
-    if (!parsed || typeof parsed !== 'object') return {};
-    return {
-        ...(parsed.overrides && typeof parsed.overrides === 'object' ? { overrides: parsed.overrides } : {}),
-    };
+    return Array.isArray(parsed) && parsed.length ? { statements: parsed } : {};
 }
 
 /**
@@ -59,15 +58,23 @@ function jsonOf(entity, field) {
 }
 
 /**
+ * A chat's statements as its state at a message holds them: each one of a setting's value alone at its own key, those
+ * first, then the others, in their order, at `CHAT_STATEMENTS`.
  * @param {{ field: string, json: string }[]} state
+ * @returns {{ statements: Statement[] }}
  */
 function chatStatements(state) {
     /** @type {Record<string, unknown>} */
-    const overrides = {};
+    const values = {};
+    /** @type {Statement[]} */
+    let others = [];
     for (const e of state) {
-        if (e.field.startsWith(CHAT_SETTING)) overrides[e.field.slice(CHAT_SETTING.length)] = JSON.parse(e.json);
+        if (e.field === CHAT_STATEMENTS) {
+            const parsed = JSON.parse(e.json);
+            others = Array.isArray(parsed) ? parsed : [];
+        } else if (e.field.startsWith(CHAT_SETTING)) values[e.field.slice(CHAT_SETTING.length)] = JSON.parse(e.json);
     }
-    return { overrides };
+    return { statements: [...singles(values), ...others] };
 }
 
 /**
@@ -238,23 +245,10 @@ async function bookmarkPlaces({ lib, chats }, line) {
 }
 
 /**
- * @typedef {object} PlaceChange
- * @property {Record<string, unknown>} [set]
- * @property {string[]} [delete]
- * @property {(statements: { overrides?: Record<string, unknown> }) => boolean} [unless]
- *   the change isn't made when this holds of the place's statements as they are when it would be
+ * A change to a place's statements (`changed` in the cascade). `unless`: the change isn't made when this holds of
+ * the place's statements as they are when it would be.
+ * @typedef {import('./settings-cascade.js').PlaceChange & { unless?: (statements: Statement[]) => boolean }} PlaceChange
  */
-
-/**
- * @param {{ overrides?: Record<string, unknown> }} was
- * @param {PlaceChange} change
- */
-function changed(was, change) {
-    const overrides = { ...was.overrides };
-    for (const [field, value] of Object.entries(change.set ?? {})) overrides[field] = value;
-    for (const field of change.delete ?? []) delete overrides[field];
-    return Object.keys(overrides).length ? { overrides } : {};
-}
 
 /**
  * @param {string} userAgent
@@ -275,18 +269,18 @@ export function deviceRecordOf(userAgent) {
  * @param {import('./world-info-engine.js').Actor | null} actor
  * @param {object} [options]
  * @param {(records: object[], id: bigint) => void} [options.created] adds what a new entity holds besides the statements
- * @param {(entity: import('./entity-values.js').StoredEntity | null) => { overrides?: Record<string, unknown> }} [options.read]
+ * @param {(entity: import('./entity-values.js').StoredEntity | null) => { statements?: Statement[] }} [options.read]
  *   the place's statements as its level reads them, for `change.unless`; throws when the place takes no statements
  * @returns {Promise<boolean>} whether the change was made (false when `change.unless` held)
  */
 async function writeEntityPlace(lib, type, key, field, change, actor, { created, read = entity => statementsOf(jsonOf(entity, field)) } = {}) {
     return lib.serialized(type, key, async () => {
         const entity = await lib.entity(type, key);
-        const statements = read(entity);
+        const { statements = [] } = read(entity);
         if (change.unless?.(statements)) return false;
         const was = jsonOf(entity, field);
-        const next = changed(statementsOf(was), change);
-        const json = Object.keys(next).length ? JSON.stringify(next) : undefined;
+        const next = changed(statementsOf(was).statements, change);
+        const json = next.length ? JSON.stringify(next) : undefined;
         if (json === was) return true;
         /** @type {object[]} */
         const records = [];
@@ -350,6 +344,23 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
         const taken = [];
         for (const [field, value] of Object.entries(change.set ?? {})) set[`${CHAT_SETTING}${field}`] = value;
         for (const field of change.delete ?? []) taken.push(`${CHAT_SETTING}${field}`);
+        if (change.put?.length || change.remove?.length) {
+            // A statement of one setting's value alone is at its own key, as `set` and `delete` have it.
+            for (const statement of change.put ?? []) {
+                const field = singleOf(statement);
+                if (field !== undefined) set[`${CHAT_SETTING}${field}`] = statement.value;
+            }
+            for (const subject of change.remove ?? []) {
+                const field = singleOf({ ...subject, value: undefined });
+                if (field !== undefined) taken.push(`${CHAT_SETTING}${field}`);
+            }
+            const [at] = line.at ? await chats.messageIds([line.at]) : [null];
+            const state = await chats.store.chatQuery('state', { tree: line.tree, ...(at === null || at === undefined ? {} : { at }) });
+            const was = /** @type {{ field: string, json: string }[]} */ (state).find(e => e.field === CHAT_STATEMENTS)?.json;
+            const parsed = was === undefined ? [] : JSON.parse(was);
+            const others = changed(Array.isArray(parsed) ? parsed : [], { put: (change.put ?? []).filter(statement => singleOf(statement) === undefined), remove: change.remove });
+            if (JSON.stringify(others) !== JSON.stringify(parsed)) set[CHAT_STATEMENTS] = others;
+        }
         const by = actor ?? { user: '', session: null };
         const done = await chats.mergeMetadata({ tree: line.tree, at: line.at, set, unset: line.at === null ? taken : [], actor: by });
         if (!done.ok) throw new Error(`the chat statement wasn't made: ${done.reason}`);
@@ -370,13 +381,13 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
  * @returns {Promise<boolean>} whether `to` took them: false when it states something already, or `from` states nothing
  */
 export async function copyTabStatements(stores, from, to, actor) {
-    const { overrides = {} } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
-    if (!Object.keys(overrides).length) return false;
+    const { statements = [] } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
+    if (!statements.length) return false;
     let took = false;
     await writePlace(stores, { level: 'tab', id: to }, {
-        set: overrides,
-        unless: (statements) => {
-            took = !statements.overrides;
+        put: statements,
+        unless: (stated) => {
+            took = stated.length === 0;
             return !took;
         },
     }, { actor });

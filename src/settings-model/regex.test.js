@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { TYPE } from '../library-codes.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
+import { singles } from '../settings-cascade.js';
 
 const json = value => JSON.parse(JSON.stringify(value));
 function keys() {
@@ -50,7 +51,7 @@ test('makes regex presets presets stating the scripts each turns on', () => {
     assert.deepEqual([...keyOf], [['p1', 'new-1'], ['p2', 'new-2']]);
     assert.equal(selected, 'new-2');
     assert.deepEqual(drafts.map(d => [d.type, d.values.name]), [[TYPE.preset, 'Chat (Regex)'], [TYPE.preset, 'Prose']]);
-    assert.deepEqual(drafts[1].values, { name: 'Prose', 'o:regex/global': ['r1', 'r2'], 'o:regex/scoped': ['s1'], 'o:regex/preset': [] });
+    assert.deepEqual(drafts[1].values, { name: 'Prose', statements: singles({ 'regex/global': ['r1', 'r2'], 'regex/scoped': ['s1'], 'regex/preset': [] }) });
     const twice = regexPresetsFromUpstream([{ ...presets[0], isSelected: true }, presets[1]], { newKey: keys(), has: () => false });
     assert.equal(twice.selected, 'new-1');
     assert.equal(twice.warnings.length, 1);

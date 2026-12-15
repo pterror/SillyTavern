@@ -6,6 +6,7 @@ import path from 'node:path';
 import { TYPE } from '../library-codes.js';
 import { DEAD_PATHS, assemble, importUpstream, lostLeaves, modelOf, unitOfPath } from './settings-compat.js';
 import { holdsSection, presetOf, presetsFromFiles } from './presets.js';
+import { nameIs, singlesOf, switchesOf } from '../settings-cascade.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -69,20 +70,20 @@ function selected(model) {
     const presets = model.entities.filter(e => e.type === TYPE.preset).map(presetOf);
     /** @type {Record<string, string>} */
     const out = {};
-    for (const key of switchedOn(model.user.overrides['on/'])) {
+    for (const key of switchedOn(model.user)) {
         const preset = presets.find(p => p.key === key);
-        for (const section of Object.keys(FOLDERS)) if (preset && holdsSection(section, preset.overrides)) out[section] ??= preset.name;
+        for (const section of Object.keys(FOLDERS)) if (preset && holdsSection(section, singlesOf(preset))) out[section] ??= preset.name;
     }
     return out;
 }
 
 /**
- * The keys of the presets an `on/` statement switches on, in its order.
- * @param {unknown} on
+ * The keys of the presets a place switches on for every setting, in its order.
+ * @param {{ statements?: import('../settings-cascade.js').Statement[] } | undefined} place
  * @returns {string[]}
  */
-function switchedOn(on) {
-    return Object.entries(/** @type {Record<string, boolean>} */ (on ?? {})).filter(([id, value]) => value && id.startsWith('preset:')).map(([id]) => id.slice('preset:'.length));
+function switchedOn(place) {
+    return Object.entries(switchesOf(place ?? {})).filter(([id, value]) => value && id.startsWith('preset:')).map(([id]) => id.slice('preset:'.length));
 }
 
 const presetNamed = (/** @type {import('./settings-compat.js').UserModel} */ model, /** @type {string} */ name) =>
@@ -93,7 +94,7 @@ test('converts unnamed custom reasoning settings to a template', () => {
         prefix: '<custom>', suffix: '</custom>', separator: 'custom separator', auto_parse: true,
     } } }, filesWith([{ section: 'template.reasoning', name: '[Migrated] Custom', file: { name: '[Migrated] Custom', prefix: '<existing>', suffix: '</existing>', separator: '' } }]));
     assert.equal(selected(model)['template.reasoning'], '[Migrated] Custom (1)');
-    assert.deepEqual(presetNamed(model, '[Migrated] Custom (1)')?.overrides, {
+    assert.deepEqual(singlesOf(presetNamed(model, '[Migrated] Custom (1)') ?? {}), {
         'template.reasoning/prefix': '<custom>', 'template.reasoning/suffix': '</custom>', 'template.reasoning/separator': 'custom separator',
     });
 });
@@ -101,14 +102,14 @@ test('converts unnamed custom reasoning settings to a template', () => {
 test('only upstream settings are converted: the app’s own keep what they state', () => {
     const upstream = { user_avatar: 'a.png', power_user: { reasoning: { prefix: '<custom>', suffix: '</custom>', separator: '' } } };
     const model = imported(upstream);
-    assert.equal(model.user.overrides.persona, 'a.png');
+    assert.equal(singlesOf(model.user).persona, 'a.png');
     assert.ok(presetNamed(model, '[Migrated] Custom'));
     const files = presetsFromFiles(shippedFiles, keys());
     const own = modelOf({ ...upstream, persona: 'b.png' }, { presets: files.presets, newKey: keys() });
-    assert.equal(own.user.overrides.persona, 'b.png');
+    assert.equal(singlesOf(own.user).persona, 'b.png');
     assert.equal(own.unknown.user_avatar, 'a.png');
     assert.equal(own.entities.some(entity => entity.type === TYPE.preset), false);
-    assert.equal(own.user.overrides['on/'], undefined);
+    assert.deepEqual(switchesOf(own.user), {});
 });
 
 test('selects the shipped template for default reasoning settings', () => {
@@ -184,7 +185,7 @@ test('stores live values the preset lacks as overrides', () => {
     delete settings.textgenerationwebui_settings.max_length;
     settings.textgenerationwebui_settings.temp = 1.234;
     const { model, back } = roundTrip(settings);
-    const textOverrides = Object.keys(model.user.overrides).filter(k => k.startsWith('preset.textgenerationwebui/'));
+    const textOverrides = Object.keys(singlesOf(model.user)).filter(k => k.startsWith('preset.textgenerationwebui/'));
     assert.deepEqual(textOverrides, ['preset.textgenerationwebui/temp']);
     assert.deepEqual(lost(settings, back), []);
 });
@@ -243,8 +244,8 @@ test('round-trips a settings file using every catalog', () => {
     assert.deepEqual(lost(settings, back).filter(l => !l.startsWith('extension_settings.regex_presets:')), [], 'regex presets are presets');
     assert.deepEqual(warnings, []);
     const regex = presetNamed(model, 'Mine');
-    assert.deepEqual(regex?.overrides, { 'regex/global': ['r1'], 'regex/scoped': [], 'regex/preset': [] });
-    assert.ok(switchedOn(model.user.overrides['on/']).includes(/** @type {string} */ (regex?.key)), 'the regex preset upstream had selected');
+    assert.deepEqual(singlesOf(regex ?? {}), { 'regex/global': ['r1'], 'regex/scoped': [], 'regex/preset': [] });
+    assert.ok(switchedOn(model.user).includes(/** @type {string} */ (regex?.key)), 'the regex preset upstream had selected');
     const claude = model.entities.find(e => e.values.type === 'openai:claude');
     assert.equal(model.statements.capabilities.captioning, claude.key);
 });
@@ -258,14 +259,14 @@ test('a connection profile is a preset selecting what it names and the templates
     const model = imported(settings);
     const profile = presetNamed(model, 'Local');
     const names = (/** @type {unknown} */ list) => /** @type {string[]} */ (list).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
-    assert.deepEqual(names(switchedOn(profile?.overrides['on/'])), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
+    assert.deepEqual(names(switchedOn(profile)), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
     assert.deepEqual(
-        [profile?.overrides['connection/api'], profile?.overrides['connection/text/source'], profile?.overrides['connection/text/ooba/model']],
+        ['connection/api', 'connection/text/source', 'connection/text/ooba/model'].map(id => singlesOf(profile ?? {})[id]),
         ['textgenerationwebui', 'koboldcpp', undefined],
     );
     assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'KoboldCpp has no model setting');
     assert.ok(model.warnings.some(w => w.includes('"other.gguf"')));
-    const user = switchedOn(model.user.overrides['on/']);
+    const user = switchedOn(model.user);
     assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user switches on directly');
     assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile switches on isn\'t switched on again');
     const back = assemble(JSON.parse(JSON.stringify(model))).settings;
@@ -286,9 +287,9 @@ test('states a connection profile\'s connection and options as the settings they
     ] };
     settings.extension_settings.regex_presets = [{ id: 'rp1', name: 'Tidy', global: [{ id: 'r1' }] }];
     const model = imported(settings);
-    assert.deepEqual(switchedOn(presetNamed(model, 'Router')?.overrides['on/']), [presetNamed(model, 'Tidy')?.key], 'the profile\'s regex preset');
+    assert.deepEqual(switchedOn(presetNamed(model, 'Router')), [presetNamed(model, 'Tidy')?.key], 'the profile\'s regex preset');
     assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"gone"')));
-    const overrides = (/** @type {string} */ name) => Object.fromEntries(Object.entries(presetNamed(model, name)?.overrides ?? {}).filter(([id]) => id !== 'on/'));
+    const overrides = (/** @type {string} */ name) => singlesOf(presetNamed(model, name) ?? {});
     assert.deepEqual(overrides('Router'), {
         'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
         'connection/proxy/url': 'http://proxy', 'connection/proxy/password': 'pw', 'connection/secret': 's1',
@@ -336,7 +337,7 @@ test('keeps the page default for a missing field', () => {
     assert.equal(shippedFile('theme', SHIPPED.power_user.theme)?.reduced_motion, false);
     const { model, back } = roundTrip(SHIPPED);
     assert.equal(Object.hasOwn(back.power_user, 'reduced_motion'), false);
-    assert.deepEqual(model.user.overrides['theme/reduced_motion'], { $default: true });
+    assert.deepEqual(singlesOf(model.user)['theme/reduced_motion'], { $default: true });
 });
 
 test('drops the "Tags as folders" setting', () => {
@@ -345,7 +346,7 @@ test('drops the "Tags as folders" setting', () => {
     const theme = shippedFile('theme', SHIPPED.power_user.theme);
     const model = imported(upstream, filesWith([{ section: 'theme', name: SHIPPED.power_user.theme, file: { ...theme, bogus_folders: true } }]));
     assert.ok(model.warnings.includes('power_user.bogus_folders is no longer read; dropped'));
-    assert.equal(Object.keys(model.user.overrides).some(id => id.endsWith('bogus_folders')), false);
+    assert.equal(Object.keys(singlesOf(model.user)).some(id => id.endsWith('bogus_folders')), false);
     const { settings } = assemble(JSON.parse(JSON.stringify(model)));
     assert.equal(Object.hasOwn(settings.power_user, 'bogus_folders'), false);
     assert.deepEqual(unitOfPath(['power_user', 'bogus_folders']), { kind: 'ignored', path: 'power_user.bogus_folders' });
@@ -364,8 +365,10 @@ test('reads every setting at the closer places before the user’s', () => {
     const model = JSON.parse(JSON.stringify(imported(structuredClone(SHIPPED))));
     const userTemp = assemble(model).settings.oai_settings.temp_openai;
     const keyOf = (/** @type {string} */ name) => presetNamed(model, name)?.key;
-    const character = { level: 'character', overrides: { 'on/': { [`preset:${keyOf('Azure')}`]: true }, 'preset.openai/temperature': 1.25 } };
-    const group = { level: 'character', overrides: { 'on/': { [`preset:${keyOf('Default (Chat Completion)')}`]: true }, 'preset.openai/temperature': 0.1, 'preset.openai/top_p': 0.5 } };
+    const on = (/** @type {string} */ name) => ({ set: true, aspect: `on:preset:${keyOf(name)}`, value: true });
+    const value = (/** @type {string} */ name, /** @type {unknown} */ v) => ({ set: nameIs(name), aspect: 'value', value: v });
+    const character = { level: 'character', statements: [on('Azure'), value('preset.openai/temperature', 1.25)] };
+    const group = { level: 'character', statements: [on('Default (Chat Completion)'), value('preset.openai/temperature', 0.1), value('preset.openai/top_p', 0.5)] };
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);
@@ -373,7 +376,7 @@ test('reads every setting at the closer places before the user’s', () => {
     assert.equal(settings.power_user.theme, 'Azure');
     assert.equal(sources['power_user.theme'], 'character');
     assert.notEqual(userTemp, 1.25);
-    const shown = assemble(model, { places: [{ level: 'device', overrides: { 'power_user.chat_display': 1 } }] });
+    const shown = assemble(model, { places: [{ level: 'device', statements: [value('power_user.chat_display', 1)] }] });
     assert.equal(shown.settings.power_user.chat_display, 1);
     assert.equal(shown.sources['power_user.chat_display'], 'device');
 });
@@ -383,6 +386,6 @@ test('imports a story string as the context template\'s list, against a template
     settings.power_user.context = { preset: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0 };
     const old = { name: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}', story_string_position: 0 };
     const model = imported(settings, filesWith([{ section: 'template.context', name: 'Old', file: old }]));
-    assert.deepEqual(Object.keys(model.user.overrides).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'the list is the template\'s own');
+    assert.deepEqual(Object.keys(singlesOf(model.user)).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'the list is the template\'s own');
     assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: the story string\'s {{#unless x}}y{{/unless}} couldn\'t be converted into the prompt list; left out']);
 });

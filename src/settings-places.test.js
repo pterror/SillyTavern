@@ -9,7 +9,7 @@ import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TYPE } from './library-codes.js';
 import { MODE } from './chat-engine.js';
 import { DEVICE_FIELDS, deviceRecord, deviceSeen, readPlaces, writePlace } from './settings-places.js';
-import { LEVELS, resolveField } from './settings-cascade.js';
+import { LEVELS, ORDER, VALUE, nameIs, resolveField, singles } from './settings-cascade.js';
 
 const stores = await import('./user-stores.js');
 const { loadEngine } = await import('../engine/load.js');
@@ -45,7 +45,7 @@ async function append(parent, mes) {
 const lineAt = async (/** @type {string} */ node) => ({ tree, at: (await store.chats.messageIds([node]))[0] });
 const resolveAt = async (/** @type {string} */ node, /** @type {string} */ name, extra = {}) => {
     const places = await readPlaces(store, model, { line: await lineAt(node), avatar, ...extra });
-    return resolveField([...places, { level: 'user', overrides: { [name]: 'user' } }], name, catalog);
+    return resolveField([...places, { level: 'user', statements: singles({ [name]: 'user' }) }], name, catalog);
 };
 
 test('a statement at a message holds under it, on that branch only', async () => {
@@ -64,6 +64,21 @@ test('a statement at a message holds under it, on that branch only', async () =>
     assert.equal((await resolveAt(leftChild, 'theme')).value, 'at top');
     const shown = await store.chats.metadata(tree, (await lineAt(leftChild)).at);
     assert.equal(Object.keys(shown).some(key => key.startsWith('setting:')), false);
+});
+
+test('a chat holds statements of several settings, read after its statements of one, under their message only', async () => {
+    const top = await append(null, 'shared top');
+    const below = await append(top, 'shared below');
+    const moods = { set: { key: 'name', contains: 'mood' }, aspect: VALUE, value: 'shared' };
+    await writePlace(store, { level: 'chat' }, { put: [moods], set: { 'mood/b': 'own' } }, { actor, line: { tree, at: below } });
+    const [chat] = (await readPlaces(store, model, { line: await lineAt(below) })).filter(p => p.level === 'chat');
+    assert.deepEqual(chat.statements, [...singles({ 'mood/b': 'own' }), moods]);
+    assert.equal((await resolveAt(below, 'mood/a')).value, 'shared');
+    assert.equal((await resolveAt(below, 'mood/b')).value, 'own');
+    assert.equal((await resolveAt(top, 'mood/a')).value, 'user', 'above its message it isn’t made');
+    assert.equal(Object.keys(await store.chats.metadata(tree, (await lineAt(below)).at)).some(key => key.startsWith('setting:')), false, 'no reader takes it as metadata');
+    await writePlace(store, { level: 'chat' }, { remove: [moods] }, { actor, line: { tree, at: below } });
+    assert.equal((await resolveAt(below, 'mood/a')).value, 'user');
 });
 
 test('a pinned bookmark’s statements hold below it on its branch; a following one’s do not', async () => {
@@ -101,12 +116,12 @@ test('a device’s record is made with its first statement, and every level is r
 
     const node = await append(null, 'levels');
     await writePlace(store, { level: 'tab', id: tab }, { set: { look: 'tab' } }, { actor });
-    const levels = { statements: { levels: { [`character:${avatar}`]: { overrides: { look: 'character' } } } } };
+    const levels = { statements: { levels: { [`character:${avatar}`]: { statements: singles({ look: 'character' }) } } } };
     const places = await readPlaces(store, levels, { session: tab, device, line: await lineAt(node), avatar });
     assert.deepEqual(places.map(p => p.level), ['tab', 'chat', 'character', 'device']);
     assert.deepEqual(LEVELS.filter(l => places.some(p => p.level === l)), ['tab', 'chat', 'character', 'device']);
     assert.equal(resolveField(places, 'look', catalog).level, 'tab');
-    const later = resolveField([...places, { level: 'user', overrides: { 'order/look': ['device'] } }], 'look', catalog);
+    const later = resolveField([...places, { level: 'user', statements: [{ set: nameIs('look'), aspect: ORDER, value: ['device'] }] }], 'look', catalog);
     assert.deepEqual([later.value, later.level], ['device', 'device']);
 });
 
@@ -114,8 +129,8 @@ test('in a group, the character level is the speaker, the chat’s group, then e
     await store.lib.writeGroup({ id: 'chat-group', name: 'Chat', members: [avatar] });
     await store.lib.writeGroup({ id: 'by-name', name: 'Old', members: ['Aria'] });
     await store.lib.writeGroup({ id: 'without', name: 'Other', members: ['someone.png'] });
-    const statements = Object.fromEntries(['chat-group', 'by-name', 'without'].map(id => [`group:${id}`, { overrides: { mood: id } }]));
-    const levels = { statements: { levels: { [`character:${avatar}`]: { overrides: { voice: 'speaker' } }, ...statements } } };
+    const statements = Object.fromEntries(['chat-group', 'by-name', 'without'].map(id => [`group:${id}`, { statements: singles({ mood: id }) }]));
+    const levels = { statements: { levels: { [`character:${avatar}`]: { statements: singles({ voice: 'speaker' }) }, ...statements } } };
     const places = await readPlaces(store, levels, { avatar, groupId: 'chat-group' });
     assert.deepEqual(places.map(p => p.id), [`character:${avatar}`, 'group:chat-group', 'group:by-name']);
     assert.equal(resolveField(places, 'voice', catalog).value, 'speaker');
@@ -212,8 +227,8 @@ test('the bookmarks level is read in as many store calls however many bookmarks 
     };
     const { places, stating } = await read();
     assert.deepEqual(places.filter(p => p.level === 'bookmarks'), [
-        { level: 'bookmarks', id: `bookmark:${atEnd}`, overrides: { tone: 'end' } },
-        { level: 'bookmarks', id: `bookmark:${atTop}`, overrides: { tone: 'top', pace: 'top' } },
+        { level: 'bookmarks', id: `bookmark:${atEnd}`, statements: singles({ tone: 'end' }) },
+        { level: 'bookmarks', id: `bookmark:${atTop}`, statements: singles({ tone: 'top', pace: 'top' }) },
     ]);
     assert.deepEqual(stating.places.find(p => p.level === 'bookmarks'), { level: 'bookmarks', id: `bookmark:${atEnd}` });
     const few = await storeCalls(read);

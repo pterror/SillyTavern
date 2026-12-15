@@ -3,7 +3,7 @@ import { settingsDocumentOf } from './settings-documents.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
 import { requestStore, userStore } from './user-stores.js';
 import { placesFor } from './settings-places.js';
-import { resolveField } from './settings-cascade.js';
+import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 
 /**
@@ -38,7 +38,7 @@ export function resolveSettingsFor(directories, context, names) {
     const document = settingsDocumentOf(directories);
     if (document) return document.resolve(context.places ?? [], names);
     const stored = readSettingsAtPaths(directories, names);
-    const user = { level: 'user', overrides: Object.fromEntries(names.filter(name => stored[name] !== undefined).map(name => [name, stored[name]])) };
+    const user = { level: 'user', statements: singles(Object.fromEntries(names.map(name => [name, stored[name]]))) };
     const places = [...context.places ?? [], user];
     const catalog = catalogOf(() => undefined);
     return Object.fromEntries(names.map(name => {

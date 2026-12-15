@@ -13,6 +13,7 @@ import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults
 import { CONNECTION, SECTIONS, holdsSection, inSection } from './settings-model/presets.js';
 import { CONNECTION_PROFILE, pagePathsOf } from './settings-model/settings-compat.js';
 import { connectionIdOf } from './settings-model/connections.js';
+import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
 const fields = {
     kobold: ['kai_settings', 'preset_settings'],
@@ -249,14 +250,14 @@ export const presetPorts = {
         const document = documentOf(scope.user);
         const on = new Set(await document.switchedOn(writeContextOf(scope)));
         return document.presets()
-            .map(({ key, name, overrides }) => ({ name, settings: structuredClone(overrides), on: on.has(key) }))
+            .map(preset => ({ name: preset.name, settings: structuredClone(singlesOf(preset)), on: on.has(preset.key) }))
             .sort((a, b) => a.name.localeCompare(b.name));
     },
     async create(scope, name, from) {
         const document = documentOf(scope.user);
-        const settings = from === null ? {} : await document.statementsAt(writeContextOf(scope), from);
-        if (settings === null) return 'The tab has no such level.';
-        await document.writePresets({ put: [{ key: crypto.randomUUID(), name, overrides: settings }] });
+        const statements = from === null ? [] : await document.statementsAt(writeContextOf(scope), from);
+        if (statements === null) return 'The tab has no such level.';
+        await document.writePresets({ put: [{ key: crypto.randomUUID(), name, statements }] });
         return null;
     },
     async renamePreset(user, name, to) {
@@ -277,7 +278,9 @@ export const presetPorts = {
     async putPreset(user, name, settings) {
         const document = documentOf(user);
         const preset = document.presets().find(p => p.name === name);
-        await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name, overrides: structuredClone(settings) }] });
+        // The settings are the values the preset states each alone; its other statements stay.
+        const others = (preset?.statements ?? []).filter(statement => singleOf(statement) === undefined);
+        await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name, statements: changed(others, { set: structuredClone(settings) }) }] });
         return null;
     },
     async switchPreset(scope, name, on) {
@@ -297,10 +300,10 @@ export const presetPorts = {
  */
 async function selectProfile(scope, name) {
     const document = documentOf(scope.user);
-    const profile = document.presets().find(p => p.name === name && holdsSection(CONNECTION, p.overrides));
+    const profile = document.presets().find(p => p.name === name && holdsSection(CONNECTION, singlesOf(p)));
     if (name !== '' && !profile) return 'The profile no longer exists.';
     /** @type {[string, unknown][]} */
-    const states = Object.entries(profile?.overrides ?? {}).flatMap(([id, value]) => pagePathsOf(id).map(path => /** @type {[string, unknown]} */ ([path, value])));
+    const states = Object.entries(profile ? singlesOf(profile) : {}).flatMap(([id, value]) => pagePathsOf(id).map(path => /** @type {[string, unknown]} */ ([path, value])));
     const context = writeContextOf(scope);
     const routes = await Promise.all(states.map(([path]) => document.route(context, scope.range, path)));
     return document.writeAll(context, scope.range, [

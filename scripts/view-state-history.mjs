@@ -29,10 +29,10 @@ const { setConfigFilePath } = await import('../src/util.js');
 setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR } = await import('../src/user-stores.js');
-const { TYPE, CHAT_SETTING } = await import('../src/library-codes.js');
+const { TYPE, CHAT_SETTING, CHAT_STATEMENTS } = await import('../src/library-codes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { PLACE_FIELD, BOOKMARK_FIELD, DEVICE_FIELDS } = await import('../src/settings-places.js');
-const { ORDER_PREFIX, ON_PREFIX } = await import('../src/settings-cascade.js');
+const { VALUE, covers, singles } = await import('../src/settings-cascade.js');
 const { LAST_USED } = await import('../src/tab-start.js');
 
 // The names the page states them under: public/scripts/RossAscends-mods.js (PINNED) and public/scripts/character-list.js
@@ -45,20 +45,6 @@ const SETTINGS = Object.freeze([
     'view/characterSearchFormVisible',
 ]);
 
-/**
- * The names whose statements change where a setting is read (settings-cascade.js, orderOf): `order/<name>`,
- * `order/<prefix>/`, …, `order/`, and the same under `on/`.
- * @param {string} prefix
- * @param {string} name
- */
-function governing(prefix, name) {
-    const parts = name.split('/');
-    const names = [`${prefix}${name}`];
-    for (let end = parts.length - 1; end >= 1; end--) names.push(`${prefix}${parts.slice(0, end).join('/')}/`);
-    names.push(prefix);
-    return names;
-}
-const NAMES = Object.freeze([...new Set([...SETTINGS, ...SETTINGS.flatMap(n => [...governing(ORDER_PREFIX, n), ...governing(ON_PREFIX, n)])])]);
 const PAGE = 500;
 const HISTORY_PAGE = 200;
 
@@ -74,22 +60,28 @@ function madeAt(key) {
 }
 
 /**
- * @param {string | undefined} json a place's statements, `{ bundles?, overrides? }`
+ * What statements say of the settings this script reports, by the setting's name, followed by the aspect but for a
+ * value: of each aspect the first statement covering the setting's name (its shipped metadata isn't read).
+ * @param {unknown} statements `Statement[]`; anything else, as records made before statements were lists, says nothing
  * @returns {Record<string, unknown>}
  */
-function overridesOf(json) {
-    if (json === undefined) return {};
-    const parsed = JSON.parse(json);
-    return parsed && typeof parsed.overrides === 'object' && parsed.overrides ? parsed.overrides : {};
+function picked(statements) {
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const name of SETTINGS) {
+        for (const statement of Array.isArray(statements) ? statements : []) {
+            if (!covers(statement?.set, { name })) continue;
+            const key = statement.aspect === VALUE ? name : `${name} ${statement.aspect}`;
+            if (!Object.hasOwn(out, key)) out[key] = statement.value;
+        }
+    }
+    return out;
 }
 
 /**
- * @param {Record<string, unknown>} overrides
- * @returns {Record<string, unknown>} only the names this script reports
+ * @param {string | undefined} json
  */
-function picked(overrides) {
-    return Object.fromEntries(NAMES.filter(n => Object.hasOwn(overrides, n)).map(n => [n, overrides[n]]));
-}
+const statedIn = json => picked(json === undefined ? [] : JSON.parse(json));
 
 /**
  * @param {any} store
@@ -193,7 +185,7 @@ async function printHistory(store, names, label, entity, field, read) {
             continue;
         }
         const now = change.kind === 'set' || change.kind === 'edit' ? read(change.left) : change.kind === 'delete' || change.kind === 'deleted' ? {} : was;
-        const moved = NAMES.filter(n => JSON.stringify(was[n]) !== JSON.stringify(now[n]));
+        const moved = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(n => JSON.stringify(was[n]) !== JSON.stringify(now[n]));
         if (moved.length) lines.push(`${head}: ${moved.map(n => `${n}: ${shown(was[n])} → ${shown(now[n])}`).join('; ')}`);
         was = now;
     }
@@ -234,7 +226,7 @@ for (const handle of users) {
         for await (const view of entitiesOf(store, TYPE.tabView)) {
             tabViews++;
             const label = `tab ${view.key} (session made ${iso(madeAt(view.key))}, tab view recorded ${iso(view.added)})`;
-            tabNow.set(view.key, await printHistory(store, names, label, view.id, PLACE_FIELD, json => picked(overridesOf(json))));
+            tabNow.set(view.key, await printHistory(store, names, label, view.id, PLACE_FIELD, statedIn));
         }
         console.log(`  (${tabViews} tab view${tabViews === 1 ? '' : 's'} in all; only those with a change of these settings are listed)`);
         for await (const used of entitiesOf(store, TYPE.tabUse)) {
@@ -253,7 +245,7 @@ for (const handle of users) {
             };
             const deleted = value(DEVICE_FIELDS.deleted);
             const label = `device ${device.key} "${value(DEVICE_FIELDS.name) ?? ''}"${deleted === undefined ? '' : ` (deleted ${iso(deleted)})`}, last seen ${iso(value(DEVICE_FIELDS.seen))}`;
-            deviceNow.set(device.key, await printHistory(store, names, label, device.id, PLACE_FIELD, json => picked(overridesOf(json))));
+            deviceNow.set(device.key, await printHistory(store, names, label, device.id, PLACE_FIELD, statedIn));
         }
 
         console.log(' user:');
@@ -261,16 +253,13 @@ for (const handle of users) {
         const userNow = {};
         for await (const user of entitiesOf(store, TYPE.user)) {
             if (user.key !== handle) continue;
-            for (const name of NAMES) {
-                const now = await printHistory(store, names, `user ${user.key}, ${name}`, user.id, `o:${name}`, json => (json === undefined ? {} : { [name]: JSON.parse(json) }));
-                if (Object.hasOwn(now, name)) userNow[name] = now[name];
-            }
+            Object.assign(userNow, await printHistory(store, names, `user ${user.key}`, user.id, PLACE_FIELD, statedIn));
         }
 
         console.log(' characters, groups and worlds:');
         for (const [type, kind] of /** @type {const} */ ([[TYPE.character, 'character'], [TYPE.group, 'group'], [TYPE.book, 'world']])) {
             for await (const entity of entitiesOf(store, type)) {
-                await printHistory(store, names, `${kind} ${entity.key}`, entity.id, PLACE_FIELD, json => picked(overridesOf(json)));
+                await printHistory(store, names, `${kind} ${entity.key}`, entity.id, PLACE_FIELD, statedIn);
             }
         }
 
@@ -282,7 +271,7 @@ for (const handle of users) {
                 const { fields, more } = await store.worldQuery('historyFields', { entity: marks.id, limit: PAGE, ...(after === undefined ? {} : { after }) });
                 for (const field of fields) {
                     if (typeof field !== 'string' || !field.startsWith(BOOKMARK_FIELD)) continue;
-                    await printHistory(store, names, `tree ${marks.key}, bookmark ${field.slice(BOOKMARK_FIELD.length)}`, marks.id, field, json => picked(overridesOf(json)));
+                    await printHistory(store, names, `tree ${marks.key}, bookmark ${field.slice(BOOKMARK_FIELD.length)}`, marks.id, field, statedIn);
                 }
                 if (!more || fields.length === 0) break;
                 after = fields[fields.length - 1];
@@ -307,11 +296,17 @@ for (const handle of users) {
         for (const s of recent) {
             if (s.tree === null) continue;
             const state = await store.chatQuery('state', { tree: s.tree, ...(s.at === null ? {} : { at: s.at }) });
-            const stated = NAMES.filter(n => state.some((/** @type {{ field: string }} */ e) => e.field === `${CHAT_SETTING}${n}`));
-            if (!stated.length) continue;
+            /** @type {Record<string, unknown>} */
+            const values = {};
+            let others = [];
+            for (const e of /** @type {{ field: string, json: string }[]} */ (state)) {
+                if (e.field === CHAT_STATEMENTS) others = JSON.parse(e.json);
+                else if (e.field.startsWith(CHAT_SETTING)) values[e.field.slice(CHAT_SETTING.length)] = JSON.parse(e.json);
+            }
+            const stated = picked([...singles(values), ...(Array.isArray(others) ? others : [])]);
+            if (!Object.keys(stated).length) continue;
             chatStated++;
-            const values = stated.map(n => `${n} = ${state.find((/** @type {{ field: string, json: string }} */ e) => e.field === `${CHAT_SETTING}${n}`)?.json}`);
-            console.log(`  session ${s.key}, tree ${s.tree}: ${values.join('; ')}`);
+            console.log(`  session ${s.key}, tree ${s.tree}: ${Object.entries(stated).map(([n, v]) => `${n} = ${shown(v)}`).join('; ')}`);
         }
         if (!chatStated) console.log('  none');
 

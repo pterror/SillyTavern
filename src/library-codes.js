@@ -48,6 +48,9 @@ export const STATEMENT_PREFIX = 'stmt:';
 // keys (CHAT_BUNDLE), which no reader takes as metadata.
 export const CHAT_SETTING = 'setting:';
 export const CHAT_BUNDLE = 'bundle:';
+// The chat state key holding a chat's statements other than those of one setting's value alone (`Statement[]`, in the
+// order they are read, after those): the setting key of no setting's name, so readers skipping CHAT_SETTING skip it.
+export const CHAT_STATEMENTS = CHAT_SETTING;
 
 /**
  * @param {string} name

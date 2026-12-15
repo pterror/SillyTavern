@@ -8,6 +8,7 @@ import { USER_LISTS } from './refs.js';
 import { FOLLOWS_TEXT_GENERATION } from './capabilities.js';
 import { keysOf, readCatalog, readDraft, writeDrafts } from './model-store.js';
 import { CHOICE, SELECTION_FIELD, chooseRecord, readChoices, selectionOf } from './book-choices.js';
+import { VALUE, nameIs, singleOf, singlesOf } from '../settings-cascade.js';
 
 
 const CATALOG_TYPES = Object.freeze([
@@ -20,6 +21,7 @@ const MODEL_TYPES = Object.freeze([...Array.from({ length: TYPE.device - TYPE.us
 
 const PAGE = 500;
 
+// On the user's entity and a character's or a group's: `settings`, the statements made there (`Statement[]`).
 const STATEMENTS = Object.freeze({
     settings: `${STATEMENT_PREFIX}settings`,
     dataBank: `${STATEMENT_PREFIX}dataBank`,
@@ -28,7 +30,8 @@ const STATEMENTS = Object.freeze({
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
  * @typedef {import('./settings-compat.js').UserModel} UserModel
- * @typedef {{ overrides?: Record<string, unknown> }} LevelSettings
+ * @typedef {import('../settings-cascade.js').Statement} Statement
+ * @typedef {{ statements: Statement[] }} LevelSettings
  * @typedef {{ dataBank?: string[], settings?: LevelSettings }} OwnerStatements
  * @typedef {import('./book-choices.js').Chosen} Chosen
  */
@@ -39,7 +42,7 @@ const STATEMENTS = Object.freeze({
  */
 function choicesOf(model) {
     return {
-        selected: selectionOf(model.user.overrides[SELECTION_FIELD])?.names ?? [],
+        selected: selectionOf(singlesOf(model.user)[SELECTION_FIELD])?.names ?? [],
         personas: new Map(model.entities.filter(e => e.type === TYPE.persona).map(e => [e.key, typeof e.values.lorebook === 'string' ? e.values.lorebook : ''])),
     };
 }
@@ -52,13 +55,25 @@ function choicesOf(model) {
 export function withChosen(model, chosen) {
     let { user, entities } = model;
     if (chosen.selected) {
-        const rest = selectionOf(user.overrides[SELECTION_FIELD])?.rest ?? {};
-        user = { ...user, overrides: { ...user.overrides, [SELECTION_FIELD]: { ...rest, globalSelect: chosen.selected } } };
+        const rest = selectionOf(singlesOf(user)[SELECTION_FIELD])?.rest ?? {};
+        user = { ...user, statements: withSelection(user.statements, { ...rest, globalSelect: chosen.selected }) };
     }
     if (chosen.personas.size) {
         entities = entities.map(e => (e.type === TYPE.persona && chosen.personas.has(e.key) ? { ...e, values: { ...e.values, lorebook: chosen.personas.get(e.key) } } : e));
     }
     return { ...model, user, entities };
+}
+
+/**
+ * Statements with the user's statement of the lorebook selection's value given: where it is, else first.
+ * @param {Statement[]} statements
+ * @param {unknown} value
+ * @returns {Statement[]}
+ */
+function withSelection(statements, value) {
+    const at = statements.findIndex(statement => singleOf(statement) === SELECTION_FIELD);
+    if (at === -1) return [{ set: nameIs(SELECTION_FIELD), aspect: VALUE, value }, ...statements];
+    return statements.map((statement, i) => (i === at ? { ...statement, value } : statement));
 }
 
 /**
@@ -114,13 +129,14 @@ function ownersOf(statements) {
  */
 export function userDraftOf(handle, model, owners) {
     const { user, statements } = model;
+    // The lorebook selection's names are the user's choices (book-choices.js); its other options stay a statement.
+    const stated = user.statements.flatMap((statement) => {
+        const selection = singleOf(statement) === SELECTION_FIELD ? selectionOf(statement.value) : null;
+        if (!selection) return [statement];
+        return Object.keys(selection.rest).length ? [{ ...statement, value: selection.rest }] : [];
+    });
     /** @type {Record<string, unknown>} */
-    const values = {};
-    for (const [field, value] of Object.entries(user.overrides)) {
-        const selection = field === SELECTION_FIELD ? selectionOf(value) : null;
-        if (!selection) values[`o:${field}`] = value;
-        else if (Object.keys(selection.rest).length) values[`o:${field}`] = selection.rest;
-    }
+    const values = stated.length ? { [STATEMENTS.settings]: stated } : {};
     const slot = (/** @type {string} */ name, /** @type {unknown} */ value) => {
         if (value !== undefined) values[`s:${name}`] = value;
     };
@@ -214,7 +230,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, previou
                 /** @type {[string, unknown][]} */
                 const next = [
                     [STATEMENTS.dataBank, says.dataBank && ref(TYPE.dataBankFile, says.dataBank)],
-                    [STATEMENTS.settings, says.settings && { overrides: says.settings.overrides ?? {} }],
+                    [STATEMENTS.settings, says.settings && says.settings.statements],
                 ];
                 for (const [field, value] of next) {
                     const was = stored?.values.find(v => v.field === field)?.json;
@@ -269,7 +285,7 @@ export async function readUserModel(lib, handle) {
     entities.sort((a, b) => (a.type === TYPE.proxy && b.type === TYPE.proxy ? proxyOrder.indexOf(a.key) - proxyOrder.indexOf(b.key) : 0));
 
     /** @type {UserModel['user']} */
-    const level = { level: 'user', overrides: {} };
+    const level = { level: 'user', statements: [] };
     /** @type {Record<string, any>} */
     const statements = { capabilities: {} };
     /** @type {unknown} */
@@ -282,7 +298,7 @@ export async function readUserModel(lib, handle) {
     const unknown = {};
     for (const [field, value] of Object.entries(user.values)) {
         const name = field.slice(field.indexOf(':') + 1);
-        if (field.startsWith('o:')) level.overrides[name] = value;
+        if (field === STATEMENTS.settings) level.statements = Array.isArray(value) ? value : [];
         else if (field.startsWith('ext:')) ext[name] = value;
         else if (field.startsWith('key:')) unknown[name] = value;
         else if (name.startsWith('capability.')) statements.capabilities[name.slice('capability.'.length)] = capabilityOf(value);
@@ -313,9 +329,7 @@ export async function readUserModel(lib, handle) {
         const keys = await keysOf(lib, (files ?? []).map(id => BigInt(/** @type {string} */ (id))));
         const named = (/** @type {string[]} */ ids) => ids.map(id => keys.get(id)).filter(k => k !== undefined);
         if (files) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: owner.key, files: named(files) });
-        if (settings) {
-            (statements.levels ??= {})[`${owner.kind}:${owner.key}`] = { overrides: settings.overrides ?? {} };
-        }
+        if (Array.isArray(settings)) (statements.levels ??= {})[`${owner.kind}:${owner.key}`] = { statements: settings };
     }
     for (const { type, key, says } of orphans) {
         if (says.dataBank) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: key, files: says.dataBank });
@@ -340,12 +354,12 @@ async function storedChoices(lib, handle, level, entities) {
     const [userId] = await lib.ids(TYPE.user, [handle]);
     const personaIds = personas.length ? await lib.ids(TYPE.persona, personas.map(p => p.key)) : [];
     const choicesByOwner = await readChoices(lib, [userId, ...personaIds].filter(id => id !== null));
-    const stored = level.overrides[SELECTION_FIELD];
+    const stored = singlesOf(level)[SELECTION_FIELD];
     const selection = selectionOf(stored);
     const named = selection !== null && (typeof stored !== 'object' || Array.isArray(stored) || Object.hasOwn(/** @type {object} */ (stored), 'globalSelect'));
     if (named) byName = true;
     const selected = named ? /** @type {{ names: string[] }} */ (selection).names : (userId === null ? undefined : choicesByOwner.get(userId)?.get(CHOICE.selected)) ?? [];
-    level.overrides[SELECTION_FIELD] = { ...(selection?.rest ?? {}), globalSelect: selected };
+    level.statements = withSelection(level.statements, { ...(selection?.rest ?? {}), globalSelect: selected });
     const oldIds = personas.map(p => p.values.lorebook).filter(v => typeof v === 'string' && /^[1-9]\d*$/.test(v));
     /** @type {{ id: bigint, key: string | null, defined: boolean }[]} */
     const resolved = oldIds.length ? await lib.store.worldQuery('resolved', { ids: oldIds.map(v => BigInt(/** @type {string} */ (v))) }) : [];

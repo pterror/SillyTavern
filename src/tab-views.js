@@ -1,5 +1,6 @@
 import { SHOWN_GREETING, writePlace } from './settings-places.js';
 import { resolveSettingsFor } from './settings-reads.js';
+import { singlesOf } from './settings-cascade.js';
 
 /**
  * The greeting a tab's character info shows for a character, as stated: its id, and the order of the move that showed
@@ -51,7 +52,7 @@ export async function showGreeting(stores, actor, avatar, greetingId, order) {
     await writePlace(stores, { level: 'tab', id: actor.session }, {
         set: { [name]: { id: greetingId, order } },
         unless: (statements) => {
-            const was = selectedGreetingOf(statements.overrides?.[name]);
+            const was = selectedGreetingOf(singlesOf({ statements })[name]);
             if (!was || was.order < order) return false;
             kept = was.order === order && was.id === greetingId;
             return true;

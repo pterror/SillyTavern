@@ -16,6 +16,14 @@ const { setSettingsDocument } = await import('./settings-documents.js');
 const { deleteBundle, listBundles, readBundle, renameBundle, writeBundle } = await import('./bundle-store.js');
 const { loadEngine } = await import('../engine/load.js');
 const { presetPorts } = await import('./preset-ui-ports.js');
+const { singleOf, singles, singlesOf, switchesOf } = await import('./settings-cascade.js');
+
+/**
+ * The statement switching a preset on (or off) for every setting.
+ * @param {string} key
+ * @param {boolean} [value]
+ */
+const on = (key, value = true) => ({ set: true, aspect: `on:preset:${key}`, value });
 
 const CONTENT = path.join(here, '../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -70,7 +78,7 @@ async function reopen(directories, handle) {
  * @param {string} section
  * @param {string} name
  */
-const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && Object.keys(p.overrides).some(field => field.startsWith(`${section}/`)))?.key);
+const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && Object.keys(singlesOf(p)).some(field => field.startsWith(`${section}/`)))?.key);
 
 test('captures canonical values in Solid preset ports', async () => {
     const handle = 'preset-ui';
@@ -139,8 +147,8 @@ test('picks a connection profile as a section\'s preset is picked: its connectio
     const user = { handle, directories };
     const document = settingsDocumentOf(directories);
     await document.writePresets({ put: [
-        { key: 'profile-local', name: 'Local', overrides: { 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp', 'connection/text/koboldcpp/url': 'http://kobold' } },
-        { key: 'profile-claude', name: 'Claude', overrides: { 'connection/api': 'openai', 'connection/chat/source': 'claude', 'connection/chat/claude/model': 'claude-x' } },
+        { key: 'profile-local', name: 'Local', statements: singles({ 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp', 'connection/text/koboldcpp/url': 'http://kobold' }) },
+        { key: 'profile-claude', name: 'Claude', statements: singles({ 'connection/api': 'openai', 'connection/chat/source': 'claude', 'connection/chat/claude/model': 'claude-x' }) },
     ] });
     const listed = await presetPorts.list(userScope(user), 'connection');
     assert.deepEqual([listed.selected, listed.presets.map(p => p.name)], ['', ['Claude', 'Local']], 'a chat completion preset holding a connection is no profile');
@@ -149,17 +157,17 @@ test('picks a connection profile as a section\'s preset is picked: its connectio
     assert.equal(await presetPorts.select(userScope(user), 'connection', 'Local'), null);
     let settings = document.view({}).settings;
     assert.deepEqual([settings.connection_profile, settings.main_api, settings.textgenerationwebui_settings.type, settings.textgenerationwebui_settings.server_urls.koboldcpp], ['Local', 'textgenerationwebui', 'koboldcpp', 'http://kobold']);
-    assert.equal(document.model().user.overrides['connection/api'], undefined, 'the profile gives it');
+    assert.equal(singlesOf(document.model().user)['connection/api'], undefined, 'the profile gives it');
 
     assert.equal(await presetPorts.select(userScope(user), 'connection', 'Claude'), null);
     settings = document.view({}).settings;
     assert.deepEqual([settings.connection_profile, settings.main_api, settings.oai_settings.chat_completion_source, settings.oai_settings.claude_model], ['Claude', 'openai', 'claude', 'claude-x']);
-    const userOn = /** @type {Record<string, boolean>} */ (document.model().user.overrides['on/']);
+    const userOn = switchesOf(document.model().user);
     assert.deepEqual([userOn['preset:profile-claude'], userOn['preset:profile-local']], [true, false], 'the profile switched on, the other off');
 
     const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
     assert.equal(await presetPorts.select(cara, 'connection', 'Local'), null);
-    assert.deepEqual(document.model().statements.levels['character:Cara.png'].overrides, { 'on/': { 'preset:profile-local': true, 'preset:profile-claude': false } });
+    assert.deepEqual(document.model().statements.levels['character:Cara.png'].statements, [on('profile-local'), on('profile-claude', false)]);
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.main_api, 'textgenerationwebui');
     assert.equal(document.view({}).settings.main_api, 'openai');
     const shown = await presetPorts.connection(cara);
@@ -182,7 +190,7 @@ test('picks a connection profile as a section\'s preset is picked: its connectio
     assert.equal(await presetPorts.rename(user, 'connection', 'Ours', 'Default (Chat Completion)'), null, 'no two presets have a name');
     assert.equal(await presetPorts.save(user, 'connection', { name: 'Default (Chat Completion)', data: current }), null, 'a section\'s preset doesn\'t become a profile');
     assert.ok((await presetPorts.list(userScope(user), 'connection')).presets.some(p => p.name === 'Ours'));
-    await document.writePresets({ put: [{ key: 'profile-local', name: 'Local', overrides: { 'on/': { 'preset:profile-claude': true }, 'connection/api': 'textgenerationwebui' } }] });
+    await document.writePresets({ put: [{ key: 'profile-local', name: 'Local', statements: [on('profile-claude'), ...singles({ 'connection/api': 'textgenerationwebui' })] }] });
     assert.equal(await presetPorts.remove(user, 'connection', 'Local'), true);
     assert.equal(document.presets().some(p => p.key === 'profile-local'), false, 'a profile goes whole');
 });
@@ -202,7 +210,7 @@ test('writes a preset chosen at the character level there, discarding its overri
     await writeBundle(directories, 'preset.openai', 'Cold', { ...preset, temperature: 0.1 });
     const document = settingsDocumentOf(directories);
     const [hot, cold, user0] = ['Hot', 'Cold', 'Default (Chat Completion)'].map(name => presetKey(document, 'preset.openai', name));
-    await document.writeLevel('character:Cara.png', { set: { 'on/': { [`preset:${hot}`]: true }, 'preset.openai/temperature': 1.2 } });
+    await document.writeLevel('character:Cara.png', { put: [on(hot)], set: { 'preset.openai/temperature': 1.2 } });
     const userBefore = structuredClone(document.view({}).settings.oai_settings);
     const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
 
@@ -212,7 +220,9 @@ test('writes a preset chosen at the character level there, discarding its overri
     assert.equal(savedSettings.sources['oai_settings.preset_settings_openai'], 'character');
     assert.equal(savedSettings.settings.oai_settings.temp_openai, 0.1);
     const level = document.model().statements.levels['character:Cara.png'];
-    assert.deepEqual(level.overrides, { 'on/': { [`preset:${cold}`]: true, [`preset:${hot}`]: false, [`preset:${user0}`]: false } });
+    assert.deepEqual(level.statements[0], on(cold), 'the preset picked, first');
+    assert.deepEqual(switchesOf(level), { [`preset:${cold}`]: true, [`preset:${hot}`]: false, [`preset:${user0}`]: false });
+    assert.deepEqual(singlesOf(level), {});
     assert.deepEqual(document.view({}).settings.oai_settings, userBefore);
     assert.equal((await presetPorts.list(cara, 'openai')).selected, 'Cold');
     assert.equal((await presetPorts.list(userScope(user), 'openai')).selected, userBefore.preset_settings_openai);
@@ -231,8 +241,8 @@ test('states what a template chosen at the character level sets besides its valu
 
     assert.equal(await presetPorts.select(cara, 'instruct', 'Own'), null);
     const level = document.model().statements.levels['character:Cara.png'];
-    assert.equal(level.overrides['on/'][`preset:${presetKey(document, 'template.instruct', 'Own')}`], true);
-    assert.equal(level.overrides['power_user.instruct.enabled'], true);
+    assert.equal(switchesOf(level)[`preset:${presetKey(document, 'template.instruct', 'Own')}`], true);
+    assert.equal(singlesOf(level)['power_user.instruct.enabled'], true);
     assert.equal(document.settings.power_user.instruct.enabled, false);
 
     const names = (await presetPorts.list(cara, 'instruct')).presets.map(preset => preset.name).reverse();
@@ -287,8 +297,8 @@ test('saves a template under a preset\'s name into that preset, which then holds
     await presetPorts.save(user, 'instruct', { name: 'Paired', data: { input_sequence: 'User:' } });
     const paired = document.presets().filter(p => p.name === 'Paired');
     assert.equal(paired.length, 1);
-    assert.equal(paired[0].overrides['template.instruct/input_sequence'], 'User:');
-    assert.ok(paired[0].overrides['template.context/prompts']);
+    assert.equal(singlesOf(paired[0])['template.instruct/input_sequence'], 'User:');
+    assert.ok(singlesOf(paired[0])['template.context/prompts']);
     await presetPorts.select(userScope(user), 'context', 'Paired');
     assert.notEqual(settingsStore.readAllSettings(directories).power_user.instruct.input_sequence, 'User:', 'the instruct template chosen is closer');
     await presetPorts.select(userScope(user), 'instruct', 'Paired');
@@ -467,7 +477,8 @@ test('keeps a character preset and override in its own context', async () => {
     const preset = await readBundle(directories, 'preset.openai', 'Default (Chat Completion)');
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9, top_p: 0.3 });
     const document = settingsDocumentOf(directories);
-    await document.writeLevel('character:Cara.png', { set: { 'on/': { [`preset:${presetKey(document, 'preset.openai', 'Hot')}`]: true }, 'preset.openai/top_p': 0.6 } });
+    const hot = presetKey(document, 'preset.openai', 'Hot');
+    await document.writeLevel('character:Cara.png', { put: [on(hot)], set: { 'preset.openai/top_p': 0.6 } });
 
     const read = context => readSettingsFor(directories, context, ['oai_settings.temp_openai', 'oai_settings.top_p_openai', 'oai_settings.preset_settings_openai']);
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6, 'Hot']);
@@ -478,7 +489,7 @@ test('keeps a character preset and override in its own context', async () => {
     assert.equal(read({ avatar: 'Cara.png' })['oai_settings.temp_openai'], 1.9);
     await reopen(directories, 'levels');
     assert.deepEqual(Object.values(read({ avatar: 'Cara.png' })), [1.9, 0.6, 'Hot']);
-    await settingsDocumentOf(directories).writeLevel('character:Cara.png', { delete: ['on/', 'preset.openai/top_p'] });
+    await settingsDocumentOf(directories).writeLevel('character:Cara.png', { delete: ['preset.openai/top_p'], remove: [on(hot)] });
     assert.deepEqual(read({ avatar: 'Cara.png' }), read({}));
 });
 
@@ -488,15 +499,15 @@ test('lists a preset no place switches on as a level, which a range ending on it
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
     const document = settingsDocumentOf(directories);
-    await document.writePresets({ put: [{ key: 'off', name: 'Off', overrides: { 'preset.openai/temperature': 1.7 } }] });
+    await document.writePresets({ put: [{ key: 'off', name: 'Off', statements: singles({ 'preset.openai/temperature': 1.7 }) }] });
     const levels = (await document.levelsOf({})).map(({ level }) => level);
     assert.ok(levels.indexOf('preset:off') > 0 && levels.indexOf('preset:off') < levels.indexOf('user'), 'off, it is listed past the defaults');
     assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.7, 'off, it isn\'t read');
     const onIt = { from: 'default', to: 'preset:off' };
     assert.equal(document.view({}, onIt).settings.oai_settings.temp_openai, 1.7, 'the handle on it shows it');
     assert.equal(await document.writeAt({}, onIt, 'oai_settings.temp_openai', 0.9), null);
-    assert.equal(document.presets().find(p => p.key === 'off')?.overrides['preset.openai/temperature'], 0.9, 'and edits it');
-    await document.writeLevel('character:Cara.png', { set: { 'on/': { 'preset:off': true } } });
+    assert.equal(singlesOf(document.presets().find(p => p.key === 'off') ?? {})['preset.openai/temperature'], 0.9, 'and edits it');
+    await document.writeLevel('character:Cara.png', { put: [on('off')] });
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.9, 'switched on, it is read');
 });
 
@@ -506,7 +517,7 @@ test('switches a preset on and off at the range\'s top level, and copies what a 
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
     const document = settingsDocumentOf(directories);
-    await document.writePresets({ put: [{ key: 'warm', name: 'Warm', overrides: { 'preset.openai/temperature': 1.6 } }] });
+    await document.writePresets({ put: [{ key: 'warm', name: 'Warm', statements: singles({ 'preset.openai/temperature': 1.6 }) }] });
     const cara = { avatar: 'Cara.png' };
     await document.writeLevel('character:Cara.png', { set: { 'preset.openai/top_p': 0.3 } });
     assert.equal(await document.switchAt(cara, { from: 'default', to: 'character' }, 'warm', true), null);
@@ -521,8 +532,29 @@ test('switches a preset on and off at the range\'s top level, and copies what a 
     assert.notEqual(document.view(cara).settings.oai_settings.temp_openai, 1.6, 'the closer switch wins');
     assert.equal(await document.switchAt({}, { from: 'default', to: 'default' }, 'warm', true), 'Defaults can’t be changed.');
     const stated = await document.statementsAt(cara, 'character');
-    assert.equal(stated?.['preset.openai/top_p'], 0.3);
-    assert.deepEqual((await document.statementsAt(cara, 'preset:warm'))?.['preset.openai/temperature'], 1.6);
+    assert.equal(singlesOf({ statements: stated ?? [] })['preset.openai/top_p'], 0.3);
+    assert.deepEqual(singlesOf({ statements: (await document.statementsAt(cara, 'preset:warm')) ?? [] })['preset.openai/temperature'], 1.6);
+});
+
+test('a save from the page keeps the user’s other statements where they are; a changed value goes first', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const handle = 'save-keeps-statements';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = settingsDocumentOf(directories);
+    const swipes = { set: { key: 'name', contains: 'swipe' }, aspect: 'value', value: true };
+    const order = { set: { key: 'name', equals: 'power_user.auto_swipe' }, aspect: 'order', value: ['user', 'tab'] };
+    await document.statePlace({ level: 'user' }, { put: [swipes, order] }, { actor: null });
+    const before = document.model().user.statements;
+    const next = structuredClone(document.settings);
+    next.power_user.collapse_newlines = !next.power_user.collapse_newlines;
+    await document.replace(next);
+    const after = document.model().user.statements;
+    const changedAt = after.findIndex(statement => JSON.stringify(statement) === JSON.stringify(singles({ 'power_user.collapse_newlines': next.power_user.collapse_newlines })[0]));
+    assert.ok(changedAt !== -1 && changedAt < after.indexOf(after.find(statement => statement.aspect === 'order')), 'the value changed goes first');
+    const others = (/** @type {any[]} */ list) => list.filter(statement => singleOf(statement) === undefined);
+    assert.deepEqual(others(after), others(before), 'the statements of several settings and of other aspects, as they were');
+    assert.deepEqual(others(after).slice(0, 2), [swipes, order]);
 });
 
 test('saves to the top level of the context range', async () => {

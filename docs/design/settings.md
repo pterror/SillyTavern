@@ -25,20 +25,40 @@ Default order, closest first:
 Then the default: the value when no level states one; it can't be moved or switched off, and nothing is written to it.
 There is no level for guests or drafts.
 
+### Statements
+
+A place holds an ordered list of statements, `{ set, aspect, value }`: a value for every setting of a set. `set` is a
+predicate over a setting's metadata (its shipped schema and its name, plus what metadata statements give it), stored
+as data: `true`, `{ has }`, `{ key, equals }`, `{ key, contains }`, `and`/`or`/`not`; one setting is
+`{ key: 'name', equals: <name> }`. `aspect` is what of each setting it gives: `value`, `order` (its order of levels),
+`on:<level id>` (a level, or a preset's `preset:<key>`, switched on or off), or `meta:<key>`. Reading walks the levels
+in order and each level's statements in order; the first statement covering the setting gives each aspect.
+
+- Editing one setting at a level writes that setting's own statement, first in the level, replacing its earlier one;
+  it never changes a statement of several settings. Taking an edit back removes that one statement.
+- Storage: every level stores its list as JSON, `Statement[]`. A tab view, a device and a world's book hold it in
+  `stmt:settings`, a bookmark in its tree's bookmark settings under `stmt:settings:<bookmark>`, the user's entity and a
+  character's or a group's in `stmt:settings` too, a preset's entity in `statements` (beside its `name`). The user's
+  statement of the lorebook selection is stored without its names, which are the user's book choices. A chat's state is
+  keyed and held at a message: a statement of one setting's value is at `setting:<name>`, read first; the chat's other
+  statements are one list at `setting:`, in order, read after them.
+- A save from the page holds values only: the user's statements of one setting's value follow it (a changed one goes
+  first, an unchanged one stays where it is, one the page no longer holds goes), and every other statement of the
+  user's stays where it is.
+
 ### Presets
 
 A preset is a level of its own: a named set of setting values, like any place's. Presets aren't of a kind: any preset
-can hold any setting. Its level is `preset:<key>`, and it is read when `on/` switches it on, as `on/` switches a
-level off: `{ "preset:<key>": true }`, statable at any level, a preset included. A level is on unless switched off, a
-preset off unless switched on. Each switch is as the closest place stating it has it, so switches stated at several
-places combine.
+can hold any setting. Its level is `preset:<key>`, and it is read only when switched on, as a level is switched
+off: a statement `{ set: true, aspect: 'on:preset:<key>', value: true }`, statable at any level, a preset included (or
+with a narrower set, for those settings only). A level is on unless switched off, a preset off unless switched on.
+Each switch is as the first statement covering the setting has it, so switches stated at several places combine.
 
-- A preset nobody's `order/` places is read after every level, so any level's statement wins over it: the presets
-  switched on in the order met, the closest place's first and each place's in the order it lists them.
-- A stated order can place it elsewhere: `order/` may list `preset:<key>`, which does nothing while that preset is off.
-- Switching resolves in the same fixed point as `order/` and `on/`: the presets switched on are read in the next
-  reading (their own `order/` and `on/` included). A preset that switches itself on adds nothing; one that isn't there
-  does nothing.
+- A preset no order places is read after every level, so any level's statement wins over it: the presets switched on
+  in the order met, the closest place's first and each place's in the order of its statements.
+- A stated order can place it elsewhere: an order may list `preset:<key>`, which does nothing while that preset is off.
+- Switching resolves in the same fixed point as the order: the presets switched on are read in the next reading (their
+  own order and switches included). A preset that switches itself on adds nothing; one that isn't there does nothing.
 - A preset is edited as any level is, by putting the slider's handle on it. The slider lists each preset switched on
   where the cascade reads it, and each one no place switches on broader than those, past the defaults; a range with
   an end on one of those reads it as though it were on.
@@ -49,7 +69,8 @@ places combine.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
   set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
   connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the
-  theme) is switched on at the user's level. A connection profile becomes a preset switching on the presets it names,
+  theme) is switched on at the user's level. A connection profile becomes a preset switching on the presets it names
+  (on statements inside the preset),
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
   the API and source, that source's model and server, the proxy's address and password, the secret, instruct and
   system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
@@ -71,8 +92,8 @@ places combine.
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if
   that is taken too.
 - A section is the settings of one of upstream's preset kinds. Its picker lists the presets holding any of its
-  settings. Picking one switches it on at the range's top level, before the presets that level switched on already,
-  and the others holding the section off, and takes back that level's own statements of the section's settings so
+  settings. Picking one switches it on at the range's top level, its on statement first, before the presets that level
+  switched on already, and the others holding the section off (each an on statement of `false`), and takes back that level's own statements of the section's settings so
   the preset's show. The connection profiles have a picker of their own, a section's: it lists the
   presets holding connection settings and no section's, and picking one writes what it states at the user level, or
   takes that level's statements of it back elsewhere. They are managed as a section's presets are: saving one stores
@@ -89,15 +110,16 @@ places combine.
 
 ### The order is a setting
 
-The order is the settings `order/<name>` (a list of levels, closest first) and
-`on/<name>` (which are on), each statable at any level, for one setting or for every setting under a name prefix
-(`order/generation/`, `order/`). "On this phone, my settings win over chats" is a device statement of the order; "never
-let chats change my theme" is an `on/` statement at device or user level.
+The order is an aspect like the value: an `order` statement (a list of levels, closest first) and `on:<level>`
+statements (which are on), each statable at any level, for one setting or for any set of settings (`true` for every
+setting). "On this phone, my settings win over chats" is a device statement of the order; "never let chats change my
+theme" is an `on:chat` statement of `false` for the theme's settings at device or user level. Metadata statements
+(`meta:<key>`) give settings metadata that sets then test, a default order (`meta:order`) among it.
 
 - A level switched off keeps its place. A toggle never edits the list, so switching a level on returns it to the same position.
 - An id in a stated order that is not a level stays in the list and does nothing, so a level an extension adds later
   takes effect where it was placed. A level the list leaves out goes after the listed ones, in the shipped order.
-- `order/` and `on/` resolve themselves: start from the shipped order, read them along it, read them again along the
+- The order, the switches and the metadata resolve themselves: start from the shipped order, read them along it, read them again along the
   result, and repeat until the order stops changing. If an order repeats without being a fixed point, stop at the
   first repeat and use that order. The explanation shows the steps and names a cycle.
 
@@ -136,7 +158,7 @@ store keeps an index of the bookmarks matching a declared filter, not one per me
 ## The level slider
 
 Each panel has one level range slider over the levels its tab has, broadest first: default, then the cascade's order
-as `order/` resolves it, from user to tab, each preset in use at its place in that order (by default just broader than
+as the order resolves it, from user to tab, each preset in use at its place in that order (by default just broader than
 the level selecting it) and named by the preset's name, in the preset color. There is no single preset position. A chat's owner is a character or a group, one position; a level the
 tab lacks (character during a group chat, chat with no chat open) isn't offered. The panel shows the settings resolved
 from the levels inside the range; the top handle is where edits go, and an edit the top level can't hold (a

@@ -24,8 +24,8 @@ import path from 'node:path';
  *   `name`: else the device's, when it has a record
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string) => Promise<import('./settings-document.js').Route>} route
  *   where a write of the setting goes: to the range's top level the context has, else the next one down that holds it
- * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<Record<string, unknown> | null>} statementsAt
- *   what the level the context has states itself, null when the context hasn't it
+ * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<import('./settings-cascade.js').Statement[] | null>} statementsAt
+ *   the statements the level the context has makes, null when the context hasn't it
  * @property {(context: import('./settings-document.js').WriteContext) => Promise<string[]>} switchedOn
  *   the keys of the presets the context reads, closest first
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, key: string, on: boolean) => Promise<string | null>} switchAt
@@ -33,7 +33,7 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string, value: unknown) => Promise<string | null>} writeAt
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry where `route` sends it, or none when one has no place to go; answers why, or null
- * @property {(holder: string, change: { set?: Record<string, unknown>, delete?: string[] }) => Promise<void>} writeLevel
+ * @property {(holder: string, change: import('./settings-cascade.js').PlaceChange) => Promise<void>} writeLevel
  * @property {() => import('./settings-model/presets.js').Preset[]} presets
  * @property {(change: { put?: import('./settings-model/presets.js').Preset[], delete?: string[] }) => Promise<void>} writePresets
  *   stores each preset given whole, by its key, and deletes the presets named

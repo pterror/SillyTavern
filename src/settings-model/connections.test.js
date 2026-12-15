@@ -7,15 +7,17 @@ import { textgen_connection_defaults } from '../../public/scripts/textgen-connec
 import { COVERED, connectionIdOf, connectionPathsOf, modelPathOf } from './connections.js';
 import { presetDraft, presetsIn, sectionFile, sectionStatements } from './presets.js';
 import { assemble, modelOf, unitOfPath } from './settings-compat.js';
+import { singles, singlesOf } from '../settings-cascade.js';
 
 const newKey = (/** @type {string} */ hint) => hint;
 
 /**
  * @param {Record<string, any>} settings
  * @param {import('./entity-draft.js').EntityDraft[]} [drafts]
+ * @param {import('../settings-cascade.js').Statement[]} [statements] the user's statements before
  */
-function model(settings, drafts = []) {
-    const made = modelOf(structuredClone(settings), { presets: presetsIn(drafts), newKey });
+function model(settings, drafts = [], statements = []) {
+    const made = modelOf(structuredClone(settings), { presets: presetsIn(drafts), newKey, statements });
     return { ...made, entities: [...drafts, ...made.entities] };
 }
 
@@ -34,7 +36,7 @@ test('states each connection value as a setting of its own, each source its own 
     };
     const made = model(settings);
     assert.equal(made.entities.some(e => e.type === TYPE.connection), false);
-    assert.deepEqual(Object.fromEntries(Object.entries(made.user.overrides).filter(([id]) => !id.startsWith('ext'))), {
+    assert.deepEqual(Object.fromEntries(Object.entries(singlesOf(made.user)).filter(([id]) => !id.startsWith('ext'))), {
         'connection/api': 'textgenerationwebui',
         'connection/chat/source': 'claude', 'connection/chat/claude/model': 'claude-x', 'connection/chat/openrouter/model': 'meta/llama',
         'connection/proxy/url': 'http://proxy',
@@ -54,20 +56,21 @@ test('states each connection value as a setting of its own, each source its own 
 test('keeps the Extras key in secrets and its address as settings', () => {
     const made = model({ extension_settings: { apiUrl: 'http://extras', apiKey: 'k', autoConnect: true } });
     assert.deepEqual(made.secrets, [{ value: 'k' }]);
-    assert.equal(made.user.overrides['connection/extras/url'], 'http://extras');
-    assert.equal(made.user.overrides['connection/extras/auto_connect'], true);
+    assert.equal(singlesOf(made.user)['connection/extras/url'], 'http://extras');
+    assert.equal(singlesOf(made.user)['connection/extras/auto_connect'], true);
     const back = assemble(JSON.parse(JSON.stringify(made)), { extrasApiKey: 'k' }).settings;
     assert.deepEqual([back.extension_settings.apiUrl, back.extension_settings.apiKey, back.extension_settings.autoConnect], ['http://extras', 'k', true]);
 });
 
 test('takes the connection a selected preset states, unless the user states another', () => {
-    const profile = presetDraft('p', 'Local', { 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp' });
-    const same = model({ 'on/': { 'preset:p': true }, main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp' } }, [profile]);
-    assert.equal(same.user.overrides['connection/api'], undefined);
-    assert.equal(same.user.overrides['connection/text/source'], undefined);
+    const profile = presetDraft('p', 'Local', singles({ 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp' }));
+    const on = [{ set: true, aspect: 'on:preset:p', value: true }];
+    const same = model({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp' } }, [profile], on);
+    assert.equal(singlesOf(same.user)['connection/api'], undefined);
+    assert.equal(singlesOf(same.user)['connection/text/source'], undefined);
     assert.equal(assemble(JSON.parse(JSON.stringify(same))).settings.textgenerationwebui_settings.type, 'koboldcpp');
-    const other = model({ 'on/': { 'preset:p': true }, main_api: 'openai' }, [profile]);
-    assert.equal(other.user.overrides['connection/api'], 'openai');
+    const other = model({ main_api: 'openai' }, [profile], on);
+    assert.equal(singlesOf(other.user)['connection/api'], 'openai');
     assert.equal(assemble(JSON.parse(JSON.stringify(other))).settings.main_api, 'openai');
 });
 

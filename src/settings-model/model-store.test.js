@@ -10,6 +10,7 @@ import { readCatalog, readDraft, writeDrafts } from './model-store.js';
 import { biasListFromUpstream } from './sampler-presets.js';
 import { draft } from './entity-draft.js';
 import { presetDraft, presetOf, sectionFile, sectionStatements } from './presets.js';
+import { singles, singlesOf } from '../settings-cascade.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'model-store-test-'));
@@ -35,11 +36,11 @@ const json = value => JSON.parse(JSON.stringify(value));
 test('round-trips a chat completion preset with prompts and orders', async () => {
     const lib = await open('preset');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/openai/Default.json'), 'utf8'));
-    const preset = presetDraft('p1', 'Default', sectionStatements('preset.openai', file));
+    const preset = presetDraft('p1', 'Default', singles(sectionStatements('preset.openai', file)));
     await writeDrafts(lib, [preset]);
     const read = await readDraft(lib, TYPE.preset, 'p1');
     assert.deepEqual(read, json(preset));
-    assert.deepEqual(sectionFile('preset.openai', presetOf(/** @type {any} */ (read)).overrides), json(file));
+    assert.deepEqual(sectionFile('preset.openai', singlesOf(presetOf(/** @type {any} */ (read)))), json(file));
 });
 
 test('keeps text and JSON values apart', async () => {
@@ -52,9 +53,9 @@ test('keeps text and JSON values apart', async () => {
 test('replaces only what changed on rewrite', async () => {
     const lib = await open('rewrite');
     const prompts = [{ identifier: 'a', content: 'A' }, { identifier: 'b', content: 'B' }, { identifier: 'c', content: 'C' }];
-    const first = presetDraft('P', 'P', { 'preset.openai/temperature': 1, 'preset.openai/prompts': prompts, 'preset.openai/top_p': 1 });
+    const first = presetDraft('P', 'P', singles({ 'preset.openai/temperature': 1, 'preset.openai/prompts': prompts, 'preset.openai/top_p': 1 }));
     await writeDrafts(lib, [first]);
-    const second = presetDraft('P', 'P', { 'preset.openai/temperature': 0.5, 'preset.openai/prompts': [prompts[2], { identifier: 'a', content: 'A2' }] });
+    const second = presetDraft('P', 'P', singles({ 'preset.openai/temperature': 0.5, 'preset.openai/prompts': [prompts[2], { identifier: 'a', content: 'A2' }] }));
     await writeDrafts(lib, [second]);
     assert.deepEqual(await readDraft(lib, TYPE.preset, 'P'), json(second));
 });
@@ -118,10 +119,10 @@ test('keeps an instruct sequence not set apart from one set to empty', async () 
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/instruct/OpenAI Harmony (Thinking).json'), 'utf8'));
     assert.equal(file.last_output_sequence, null);
     assert.equal(file.first_output_sequence, '');
-    await writeDrafts(lib, [presetDraft('h', 'Harmony', sectionStatements('template.instruct', file))]);
+    await writeDrafts(lib, [presetDraft('h', 'Harmony', singles(sectionStatements('template.instruct', file)))]);
     const read = await readDraft(lib, TYPE.preset, 'h');
     assert.ok(read);
     const { name, ...rest } = file;
     assert.equal(name, 'OpenAI Harmony (Thinking)');
-    assert.deepEqual(sectionFile('template.instruct', presetOf(read).overrides), rest);
+    assert.deepEqual(sectionFile('template.instruct', singlesOf(presetOf(read))), rest);
 });

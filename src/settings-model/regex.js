@@ -1,6 +1,7 @@
 import { TYPE } from '../library-codes.js';
 import { draft, keyedPart, partRecord, without } from './entity-draft.js';
 import { presetDraft } from './presets.js';
+import { singles } from '../settings-cascade.js';
 
 const SCRIPT_LISTS = Object.freeze(['trimStrings', 'placement']);
 
@@ -121,7 +122,7 @@ export function regexPresetsFromUpstream(presets, { newKey, has }) {
         for (const field of PRESET_LISTS) {
             if (Array.isArray(record[field])) overrides[`regex/${field}`] = record[field].map(item => String(item?.id));
         }
-        drafts.push(presetDraft(key, name, overrides));
+        drafts.push(presetDraft(key, name, singles(overrides)));
     }
     return { drafts, keyOf, selected, warnings };
 }

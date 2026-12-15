@@ -8,6 +8,7 @@ import { write as writeCardIntoPng } from './character-card-parser.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TYPE } from './library-codes.js';
 import { readPlaces, writePlace } from './settings-places.js';
+import { singlesOf } from './settings-cascade.js';
 import { startSource } from './tab-start.js';
 import { tabPorts } from './tab-ports.js';
 import { recentHistoryPorts } from './recent-history-ports.js';
@@ -74,7 +75,7 @@ const state = (store, session, set) => writePlace(store, { level: 'tab', id: ses
  */
 async function tabOverrides(store, session) {
     const places = await readPlaces(store, { statements: {} }, { session });
-    return places.find(p => p.level === 'tab')?.overrides ?? {};
+    return singlesOf(places.find(p => p.level === 'tab') ?? {});
 }
 
 test('a window keeps its tabs; a new one forks the active chat tab of the window used last, with its statements', async () => {

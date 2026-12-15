@@ -3,10 +3,10 @@ import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
-import { ANY_SETTING, ON_PREFIX, ORDER_PREFIX, PRESET_LEVEL, orderIdOf, presetId, readAlong, resolveField } from '../settings-cascade.js';
+import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
 import { schemaOf } from '../settings-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchingIn } from './presets.js';
+import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { SERVER_URLS, connectionDefaults, connectionIdOf, connectionPathsOf, modelPathOf } from './connections.js';
@@ -71,8 +71,9 @@ const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_cha
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
+ * @typedef {import('../settings-cascade.js').Statement} Statement
  * @typedef {object} UserModel
- * @property {{ level: 'user', overrides: Record<string, unknown> }} user
+ * @property {{ level: 'user', statements: Statement[] }} user
  * @property {EntityDraft[]} entities
  * @property {Record<string, unknown>} ext
  * @property {Record<string, unknown>} unknown
@@ -169,13 +170,6 @@ function bundleLayout(settings) {
 /** @typedef {import('./presets.js').Presets} Presets */
 
 /**
- * An `on/` statement switching presets on.
- * @param {string[]} keys
- * @returns {Record<string, boolean>}
- */
-const switchedOn = keys => Object.fromEntries(keys.map(key => [presetId(key), true]));
-
-/**
  * @param {Presets} presets
  * @param {EntityDraft[]} drafts presets made since
  * @returns {Presets}
@@ -184,6 +178,7 @@ function withDrafts(presets, drafts) {
     const made = presetsIn(drafts);
     return {
         statements: key => made.statements(key) ?? presets.statements(key),
+        values: key => made.values(key) ?? presets.values(key),
         named: (section, name) => presets.named(section, name) ?? made.named(section, name),
         has: name => presets.has(name) || made.has(name),
         keys: () => [...new Set([...presets.keys(), ...made.keys()])],
@@ -202,7 +197,7 @@ export function sectionPreset(places, section, catalog, within = () => true) {
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const index of along) {
         const place = order.read[index];
-        if (place.level === PRESET_LEVEL && place.id !== undefined && within(place) && holdsSection(section, place.overrides ?? {})) return { key: place.id, index, place };
+        if (place.level === PRESET_LEVEL && place.id !== undefined && within(place) && holdsSection(section, singlesOf(place))) return { key: place.id, index, place };
     }
     return null;
 }
@@ -327,11 +322,9 @@ function profilePresets(manager, bindings, presets, newKey, proxies, regexPreset
         if (binding && typeof binding === 'object') {
             bound.add(profile.model);
             for (const [kind, section] of Object.entries(BOUND_SECTIONS)) {
-                if (!selected.some(key => holdsSection(section, presets.statements(key) ?? {}))) select(section, binding[kind]);
+                if (!selected.some(key => holdsSection(section, presets.values(key) ?? {}))) select(section, binding[kind]);
             }
         }
-        /** @type {Record<string, unknown>} */
-        const overrides = { [ON_PREFIX]: switchedOn(selected), ...connection.overrides };
         const named = typeof profile.name === 'string' && profile.name !== '' ? profile.name : `Connection profile ${index + 1}`;
         const taken = (/** @type {string} */ name) => used.has(name) || presets.has(name);
         const base = taken(named) ? `${named} (Connection Profile)` : named;
@@ -340,7 +333,7 @@ function profilePresets(manager, bindings, presets, newKey, proxies, regexPreset
         used.add(name);
         const key = newKey(`preset:profile:${profile.id ?? index}`);
         if (profile.id !== undefined && profile.id === manager?.selectedProfile) chosen = key;
-        drafts.push(presetDraft(key, name, overrides));
+        drafts.push(presetDraft(key, name, [...selected.map(k => switchStatement(k)), ...singles(connection.overrides)]));
     }
     for (const model of Object.keys(bindings ?? {})) {
         if (!bound.has(model)) warnings.push(`the templates bound to the model ${JSON.stringify(model)} are no connection profile's; left out`);
@@ -376,7 +369,7 @@ export function importUpstream(upstream, { presets, newKey }) {
     if (reasoning && reasoning.name === undefined) {
         const section = 'template.reasoning';
         const shippedKey = presets.named(section, DEFAULT_REASONING_SETTINGS.name);
-        const shipped = shippedKey === undefined ? undefined : sectionFile(section, presets.statements(shippedKey) ?? {});
+        const shipped = shippedKey === undefined ? undefined : sectionFile(section, presets.values(shippedKey) ?? {});
         const values = { ...DEFAULT_REASONING_SETTINGS, ...reasoning };
         if (!shipped) reasoning.name = '';
         else if (['prefix', 'suffix', 'separator'].every(key => values[key] === shipped[key])) {
@@ -385,9 +378,9 @@ export function importUpstream(upstream, { presets, newKey }) {
             let name = '[Migrated] Custom';
             let suffix = 1;
             while (presets.has(name)) name = `[Migrated] Custom (${suffix++})`;
-            entities.push(presetDraft(newKey(`preset:${section}:${name}`), name, {
+            entities.push(presetDraft(newKey(`preset:${section}:${name}`), name, singles({
                 [`${section}/prefix`]: values.prefix, [`${section}/suffix`]: values.suffix, [`${section}/separator`]: values.separator,
-            }));
+            })));
             reasoning.name = name;
         }
     }
@@ -400,8 +393,7 @@ export function importUpstream(upstream, { presets, newKey }) {
     const profiles = profilePresets(settings.extension_settings?.connectionManager, at(settings, 'power_user.model_templates_mappings'), withDrafts(presets, entities), newKey, Array.isArray(settings.proxies) ? settings.proxies : [], regex.keyOf);
     entities.push(...profiles.drafts);
     warnings.push(...profiles.warnings);
-    const selected = [regex.selected, profiles.selected].filter(key => key !== undefined);
-    if (selected.length > 0) settings[ON_PREFIX] = switchedOn(selected);
+    const selected = /** @type {string[]} */ ([regex.selected, profiles.selected].filter(key => key !== undefined));
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
@@ -411,25 +403,27 @@ export function importUpstream(upstream, { presets, newKey }) {
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey });
+    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)) });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
 /**
  * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A section's
- * selection, unless a preset the user selects already selects it, replaces the user's selection of a preset holding the
- * section's settings and goes first, before the presets that select others; a value is stated at the user's place when
- * it isn't the one the presets selected give.
+ * selection, unless a preset the user switches on already gives it, switches its preset on at the user's place, first,
+ * and the others holding the section off (`switchingIn`); a value is the user's statement of it alone when it isn't
+ * the one the presets switched on give. The user's statements before (`statements`, which the page doesn't hold) stay
+ * where they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the
+ * page no longer states goes.
  * @param {Record<string, any>} own
- * @param {{ presets: Presets, newKey: (hint: string) => string }} options
+ * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[] }} options
  * @returns {UserModel}
  */
-export function modelOf(own, { presets, newKey }) {
+export function modelOf(own, { presets, newKey, statements: before = [] }) {
     const settings = structuredClone(own);
     /** @type {string[]} */
     const warnings = [];
-    /** @type {UserModel['user']} */
-    const user = { level: 'user', overrides: {} };
+    /** @type {Record<string, unknown>} the values stated at the user's place, each alone */
+    const values = {};
     /** @type {EntityDraft[]} */
     const entities = [];
     /** @type {Record<string, any>} */
@@ -441,22 +435,15 @@ export function modelOf(own, { presets, newKey }) {
     for (const path of DERIVED_PATHS) drop(settings, path);
 
     const catalog = catalogOf(presets.statements);
-    // The user's switches and orders: the page holds none, its document gives them back with what it saves.
-    const stated = settings[ON_PREFIX];
-    let on = stated && typeof stated === 'object' && !Array.isArray(stated) ? { ...stated } : {};
-    for (const key of Object.keys(settings)) {
-        if (key.startsWith(ON_PREFIX) || key.startsWith(ORDER_PREFIX)) {
-            if (key !== ON_PREFIX) user.overrides[key] = settings[key];
-            delete settings[key];
-        }
-    }
-    const selecting = () => [{ level: 'user', overrides: { [ON_PREFIX]: { ...on } } }];
+    let kept = structuredClone(before);
+    // What the presets and the user's other statements give, which a value of the page's is stated alone against.
+    const selecting = () => [{ level: 'user', statements: kept.filter(statement => singleOf(statement) === undefined) }];
     const { fields, selections } = bundleLayout(settings);
     for (const [section, path] of selections) {
         const name = at(settings, path);
         drop(settings, path);
         if (section === 'preset.kobold' && name === KOBOLD_NO_PRESET) {
-            user.overrides[path] = name;
+            values[path] = name;
             continue;
         }
         if (typeof name !== 'string') continue;
@@ -466,9 +453,8 @@ export function modelOf(own, { presets, newKey }) {
             continue;
         }
         if ((sectionPreset(selecting(), section, catalog)?.key ?? undefined) === key) continue;
-        on = switchingIn(on, section, key, presets);
+        kept = changed(kept, switchingIn(section, key, presets));
     }
-    if (Object.keys(on).length) user.overrides[ON_PREFIX] = on;
     const places = selecting();
     /** @type {Set<string>} */
     const seen = new Set();
@@ -479,35 +465,35 @@ export function modelOf(own, { presets, newKey }) {
         seen.add(id);
         drop(settings, path);
         const given = resolveField(places, id, catalog);
-        if (given.level !== PRESET_LEVEL || !same(given.value, value)) user.overrides[id] = value;
+        if (given.level !== PRESET_LEVEL || !same(given.value, value)) values[id] = value;
     }
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
-        for (const id of Object.keys(place.overrides ?? {})) {
+        for (const id of Object.keys(singlesOf(place))) {
             const section = SECTIONS.find(s => id.startsWith(`${s}/`));
             if (section === undefined || seen.has(id) || id === `${section}/name`) continue;
             if (section === 'theme' && !THEME_FIELDS.includes(id.slice('theme/'.length))) continue;
-            user.overrides[id] = APP_DEFAULT;
+            values[id] = APP_DEFAULT;
         }
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
         const given = resolveField(places, setting, catalog);
         if (!Object.hasOwn(settings, setting)) {
-            if (given.level === PRESET_LEVEL) user.overrides[setting] = APP_DEFAULT;
+            if (given.level === PRESET_LEVEL) values[setting] = APP_DEFAULT;
             continue;
         }
-        if (given.level !== PRESET_LEVEL || !same(given.value, settings[setting])) user.overrides[setting] = settings[setting];
+        if (given.level !== PRESET_LEVEL || !same(given.value, settings[setting])) values[setting] = settings[setting];
         delete settings[setting];
     }
 
     // A value the presets the user selects give is the user's statement only when the user's is another.
-    const presetIds = new Set(order.read.filter(place => place.level === PRESET_LEVEL).flatMap(place => Object.keys(place.overrides ?? {})));
+    const presetIds = new Set(order.read.filter(place => place.level === PRESET_LEVEL).flatMap(place => Object.keys(singlesOf(place))));
     const state = (/** @type {string} */ id, /** @type {unknown} */ value) => {
         if (presetIds.has(id)) {
             const given = resolveField(places, id, catalog);
             if (given.level === PRESET_LEVEL && same(given.value, value)) return;
         }
-        user.overrides[id] = value;
+        values[id] = value;
     };
     /** A page's path: its connection setting's name, else the path. */
     const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(connectionIdOf(path) ?? path, value);
@@ -547,8 +533,8 @@ export function modelOf(own, { presets, newKey }) {
     });
     entities.push(...personas.personas);
     for (const { owner, persona } of personas.connected) {
-        const level = ((statements.levels ??= {})[`${owner.type}:${owner.id}`] ??= {});
-        (level.overrides ??= {}).persona = persona;
+        const level = ((statements.levels ??= {})[`${owner.type}:${owner.id}`] ??= { statements: [] });
+        level.statements = changed(level.statements, { set: { persona } });
     }
     if (personas.username !== undefined) statements.username = personas.username;
     warnings.push(...personas.warnings);
@@ -608,6 +594,14 @@ export function modelOf(own, { presets, newKey }) {
             warnings.push(`${key} isn't a setting this app knows; kept as it came`);
         }
     }
+    const had = singlesOf({ statements: kept });
+    const user = /** @type {UserModel['user']} */ ({
+        level: 'user',
+        statements: changed(kept, {
+            set: Object.fromEntries(Object.entries(values).filter(([id, value]) => !Object.hasOwn(had, id) || !same(had[id], value))),
+            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id)),
+        }),
+    });
     return { user, entities, ext: extOut, unknown, elsewhere, statements, secrets: statements.secrets, warnings };
 }
 
@@ -621,7 +615,7 @@ export function userConnections(model) {
 
 /**
  * What the cascade reads settings with: the presets' statements and the settings' schemas.
- * @param {(key: string) => Record<string, unknown> | undefined} presets
+ * @param {(key: string) => Statement[] | undefined} presets
  * @returns {import('../settings-cascade.js').Catalog}
  */
 export function catalogOf(presets) {
@@ -678,7 +672,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     const { fields, selections } = bundleLayout({});
     const catalog = { ...catalogOf(presetsIn(entities).statements), viewing };
     const names = new Map(byType(TYPE.preset).map(e => [e.key, presetOf(e).name]));
-    const stating = [...closer, { level: 'user', overrides: user.overrides }];
+    const stating = [...closer, { level: 'user', statements: user.statements }];
     /** @type {Record<string, string>} */
     const sources = {};
     const sourceOf = (/** @type {import('../settings-cascade.js').Place} */ place) => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
@@ -693,7 +687,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     };
     const { order, along } = readAlong(stating, ANY_SETTING, catalog);
     const layoutPaths = new Map(fields.map(([group, field, path]) => [`${group}/${field}`, path]));
-    for (const id of order.read.flatMap(place => Object.keys(place.overrides ?? {}))) {
+    for (const id of order.read.flatMap(place => Object.keys(singlesOf(place)))) {
         if (layoutPaths.has(id)) continue;
         const path = upstreamPathOf(id);
         if (path !== undefined) layoutPaths.set(id, path);
@@ -706,7 +700,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
         const chosen = sectionPreset(stating, section, catalog, within);
         if (chosen === null) continue;
         put(settings, path, names.get(chosen.key) ?? chosen.key);
-        const selector = along.map(index => order.read[index]).find(place => /** @type {Record<string, unknown> | undefined} */ (place.overrides?.[ON_PREFIX])?.[presetId(chosen.key)] === true);
+        const selector = along.map(index => order.read[index]).find(place => switchesOf(place)[presetId(chosen.key)] === true);
         if (selector) sources[path] = sourceOf(selector);
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
@@ -714,7 +708,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
         if (value !== undefined && !isAppDefault(value)) settings[setting] = value;
     }
 
-    for (const path of new Set(order.read.flatMap(place => Object.keys(place.overrides ?? {})))) {
+    for (const path of new Set(order.read.flatMap(place => Object.keys(singlesOf(place))))) {
         if (path.startsWith('connection/')) {
             for (const at of connectionPathsOf(path)) {
                 const value = resolved(path, at);
@@ -739,7 +733,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     const servers = ordered(TYPE.serverHistory, statements.order?.serverHistory);
     if (servers.length) put(settings, 'power_user.servers', serverHistoryToUpstream(servers));
     const connected = Object.entries(statements.levels ?? {}).flatMap(([owner, level]) => {
-        const persona = level.overrides?.persona;
+        const persona = singlesOf(level).persona;
         const colon = owner.indexOf(':');
         return typeof persona === 'string' ? [{ owner: { type: /** @type {'character' | 'group'} */ (owner.slice(0, colon)), id: owner.slice(colon + 1) }, persona }] : [];
     });

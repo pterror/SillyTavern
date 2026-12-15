@@ -2,7 +2,7 @@ import { TYPE } from '../library-codes.js';
 import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
-import { presetId } from '../settings-cascade.js';
+import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
 import { connectionIdOf } from './connections.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
@@ -29,24 +29,23 @@ export const SECTION_LABELS = Object.freeze({
     'template.sysprompt': 'System Prompt', 'template.reasoning': 'Reasoning', theme: 'Theme',
 });
 
-const OVERRIDE = 'o:';
+/** On a preset's entity: its statements, in the order they are read (`Statement[]`). */
+const STATEMENTS = 'statements';
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
- * @typedef {{ key: string, name: string, overrides: Record<string, unknown> }} Preset
+ * @typedef {import('../settings-cascade.js').Statement} Statement
+ * @typedef {{ key: string, name: string, statements: Statement[] }} Preset
  */
 
 /**
  * @param {string} key
  * @param {string} name
- * @param {Record<string, unknown>} overrides
+ * @param {Statement[]} statements
  * @returns {EntityDraft}
  */
-export function presetDraft(key, name, overrides) {
-    /** @type {Record<string, unknown>} */
-    const values = { name };
-    for (const [field, value] of Object.entries(overrides)) if (value !== undefined) values[`${OVERRIDE}${field}`] = value;
-    return draft(TYPE.preset, key, values);
+export function presetDraft(key, name, statements) {
+    return draft(TYPE.preset, key, { name, [STATEMENTS]: statements.filter(statement => statement.value !== undefined) });
 }
 
 /**
@@ -54,11 +53,17 @@ export function presetDraft(key, name, overrides) {
  * @returns {Preset}
  */
 export function presetOf(stored) {
-    /** @type {Record<string, unknown>} */
-    const overrides = {};
-    for (const [field, value] of Object.entries(stored.values)) if (field.startsWith(OVERRIDE)) overrides[field.slice(OVERRIDE.length)] = value;
-    return { key: stored.key, name: typeof stored.values.name === 'string' ? stored.values.name : stored.key, overrides };
+    const statements = stored.values[STATEMENTS];
+    return { key: stored.key, name: typeof stored.values.name === 'string' ? stored.values.name : stored.key, statements: Array.isArray(statements) ? statements : [] };
 }
+
+/**
+ * The statement switching a preset on (or off) for every setting.
+ * @param {string} key
+ * @param {boolean} [on]
+ * @returns {Statement}
+ */
+export const switchStatement = (key, on = true) => ({ set: true, aspect: onAspect(presetId(key)), value: on });
 
 const CC_CONNECTION = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
     .filter(([, [, , , isConnection]]) => isConnection)
@@ -117,7 +122,7 @@ export function inSection(section, field) {
  * Whether a preset holds settings of a section, or is a connection profile (`CONNECTION`); the settings of their own
  * alone don't make a preset one of a section's.
  * @param {string} section
- * @param {Record<string, unknown>} overrides
+ * @param {Record<string, unknown>} overrides the settings the preset gives a value of alone (`singlesOf`)
  * @returns {boolean}
  */
 export function holdsSection(section, overrides) {
@@ -129,7 +134,8 @@ export function holdsSection(section, overrides) {
 /**
  * The presets settings are read with, and how settings name them. No two presets have the same name.
  * @typedef {object} Presets
- * @property {(key: string) => Record<string, unknown> | undefined} statements
+ * @property {(key: string) => Statement[] | undefined} statements
+ * @property {(key: string) => Record<string, unknown> | undefined} values the settings the preset gives a value of alone
  * @property {(section: string, name: string) => string | undefined} named the key of the preset holding a section's
  *   settings a section's selection names: for the app's own settings a preset's name, for upstream's a file's
  * @property {(name: string) => boolean} has whether a preset has the name
@@ -141,11 +147,12 @@ export function holdsSection(section, overrides) {
  * @returns {Presets}
  */
 export function presetsIn(entities) {
-    const all = entities.filter(e => e.type === TYPE.preset).map(presetOf);
+    const all = entities.filter(e => e.type === TYPE.preset).map(preset => ({ ...presetOf(preset), values: singlesOf(presetOf(preset)) }));
     const byKey = new Map(all.map(p => [p.key, p]));
     return {
-        statements: key => byKey.get(key)?.overrides,
-        named: (section, name) => all.find(p => p.name === name && holdsSection(section, p.overrides))?.key,
+        statements: key => byKey.get(key)?.statements,
+        values: key => byKey.get(key)?.values,
+        named: (section, name) => all.find(p => p.name === name && holdsSection(section, p.values))?.key,
         has: name => all.some(p => p.name === name),
         keys: () => all.map(p => p.key),
     };
@@ -184,7 +191,7 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
         used.add(unique);
         const key = newKey(`preset:${section}:${name}`);
         byFile.set(`${section}/${name}`, key);
-        drafts.push(presetDraft(key, unique, sectionStatements(section, read)));
+        drafts.push(presetDraft(key, unique, singles(sectionStatements(section, read))));
     }
     const presets = presetsIn(drafts);
     return {
@@ -195,20 +202,15 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
 }
 
 /**
- * A place's statement of `on/` with a section's preset picked: it switched on, first, so that it is read before the
- * presets the place switched on before, and every other preset holding the section switched off; `key` undefined
- * switches them all off.
- * @param {unknown} stated the place's statement of `on/`
+ * The change to a place picking a section's preset: it switched on, first, so that it is read before the presets the
+ * place switched on before, and every other preset holding the section switched off; `key` undefined switches them
+ * all off.
  * @param {string} section
  * @param {string | undefined} key
- * @param {Pick<Presets, 'keys' | 'statements'>} presets
- * @returns {Record<string, boolean>}
+ * @param {Pick<Presets, 'keys' | 'values'>} presets
+ * @returns {{ put: Statement[] }}
  */
-export function switchingIn(stated, section, key, presets) {
-    /** @type {Record<string, boolean>} */
-    const on = stated && typeof stated === 'object' && !Array.isArray(stated) ? { ...(/** @type {Record<string, boolean>} */ (stated)) } : {};
-    for (const k of presets.keys()) if (holdsSection(section, presets.statements(k) ?? {})) on[presetId(k)] = k === key;
-    if (key === undefined) return on;
-    delete on[presetId(key)];
-    return { [presetId(key)]: true, ...on };
+export function switchingIn(section, key, presets) {
+    const off = presets.keys().filter(k => k !== key && holdsSection(section, presets.values(k) ?? {})).map(k => switchStatement(k, false));
+    return { put: key === undefined ? off : [switchStatement(key), ...off] };
 }

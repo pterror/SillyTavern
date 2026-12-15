@@ -8,9 +8,9 @@ import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { assemble, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
-import { ANY_SETTING, ON_PREFIX, ORDER_PREFIX, PRESET_LEVEL, editField, orderIdOf, presetId, readAlong, resolveField } from './settings-cascade.js';
+import { ANY_SETTING, PRESET_LEVEL, changed, editField, orderIdOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, switchingIn } from './settings-model/presets.js';
+import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, switchStatement, switchingIn } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
@@ -282,7 +282,7 @@ async function open(directories, handle) {
     let userSourcesMemo = null;
     const userSources = () => (userSourcesMemo ??= assemble(current, { extrasApiKey: extrasKey() }).sources);
     const assembleUser = () => assemble(current, { extrasApiKey: extrasKey() }).settings;
-    const userPlace = () => ({ level: 'user', overrides: current.user.overrides });
+    const userPlace = () => ({ level: 'user', statements: current.user.statements });
 
     /**
      * @param {WriteContext} context
@@ -318,7 +318,7 @@ async function open(directories, handle) {
             if (unit.kind !== 'selection' || found?.to !== 'place') continue;
             const name = getAtPath(saved, path);
             const key = typeof name === 'string' ? presetsIn(current.entities).named(unit.group, name) : undefined;
-            const file = key === undefined ? undefined : sectionFile(unit.group, catalog().preset?.(key) ?? {});
+            const file = key === undefined ? undefined : sectionFile(unit.group, presetsIn(current.entities).values(key) ?? {});
             const ownedFields = file ? ownedFieldsOf(unit.group, file) : [];
             if (ownedFields.length) await statePlaceOf(found.place, { delete: ownedFields.map(({ field }) => field) }, { actor: context.actor ?? null, line });
         }
@@ -382,14 +382,15 @@ async function open(directories, handle) {
      * @returns {Promise<string | null>} why nothing was written, or null
      */
     const writeAll = async (context, range, entries) => {
-        const { routes, line, read } = await routesOf(context, range, entries.map(([path]) => path));
+        const { routes, line } = await routesOf(context, range, entries.map(([path]) => path));
         const routed = entries.map(([path, value]) => ({ path, value, route: /** @type {Route} */ (routes.get(path)) }));
         const refused = routed.find(({ route }) => route.to === 'none');
         if (refused?.route.to === 'none') return refused.route.why;
         const presets = presetsIn(current.entities);
-        /** @type {Map<string, { place: import('./settings-places.js').StatingPlace, set: Record<string, unknown>, delete: string[] }>} */
+        /** @typedef {{ set: Record<string, unknown>, delete: string[], put: import('./settings-cascade.js').Statement[] }} Change */
+        /** @type {Map<string, Change & { place: import('./settings-places.js').StatingPlace }>} */
         const changes = new Map();
-        /** @type {Map<string, { set: Record<string, unknown>, delete: string[] }>} */
+        /** @type {Map<string, Change>} */
         const presetChanges = new Map();
         /** @type {[string, unknown][]} */
         const user = [];
@@ -403,16 +404,13 @@ async function open(directories, handle) {
             if (!('path' in whole) || whole.path !== path) throw new Error(`${path} isn't a setting written whole`);
             const id = route.to === 'place' ? `${route.place.level}\u0000${route.place.id}` : route.key;
             const change = route.to === 'place'
-                ? changes.get(id) ?? { place: route.place, set: {}, delete: [] }
-                : presetChanges.get(id) ?? { set: {}, delete: [] };
+                ? changes.get(id) ?? { place: route.place, set: {}, delete: [], put: [] }
+                : presetChanges.get(id) ?? { set: {}, delete: [], put: [] };
             const { unit } = route;
             if (unit.kind === 'selection') {
-                const stated = Object.hasOwn(change.set, ON_PREFIX) ? change.set[ON_PREFIX]
-                    : route.to === 'place' ? read.find(p => levelOfPlace(p) === route.place.level && p.id === route.place.id)?.overrides?.[ON_PREFIX]
-                        : catalog().preset?.(route.key)?.[ON_PREFIX];
                 const key = typeof value === 'string' && value !== '' ? presets.named(unit.group, value) : undefined;
                 if (key === undefined && typeof value === 'string' && value !== '') return `No preset of its kind is named “${value}”.`;
-                change.set[ON_PREFIX] = switchingIn(stated, unit.group, key, presets);
+                change.put = changed(change.put, switchingIn(unit.group, key, presets));
             } else if (value === undefined) change.delete.push(unit.field);
             else change.set[unit.field] = value;
             if (route.to === 'place') changes.set(id, /** @type {any} */ (change));
@@ -423,10 +421,8 @@ async function open(directories, handle) {
             const put = [...presetChanges].flatMap(([key, change]) => {
                 const preset = current.entities.find(e => e.type === TYPE.preset && e.key === key);
                 if (!preset) return [];
-                const { name, overrides } = presetOf(preset);
-                const next = { ...overrides, ...change.set };
-                for (const field of change.delete) delete next[field];
-                return [{ key, name, overrides: next }];
+                const { name, statements } = presetOf(preset);
+                return [{ key, name, statements: changed(statements, change) }];
             });
             await document.writePresets({ put });
         }
@@ -445,7 +441,7 @@ async function open(directories, handle) {
      */
     const placesIn = (context) => context.places ?? [context.avatar ? `character:${context.avatar}` : '', context.groupId ? `group:${context.groupId}` : '']
         .filter(id => id && current.statements.levels?.[id])
-        .map(id => ({ level: 'character', id, ...current.statements.levels?.[id] }));
+        .map(id => ({ level: 'character', id, statements: current.statements.levels?.[id]?.statements ?? [] }));
     const VIEWS_KEPT = 64;
 
     /**
@@ -521,40 +517,33 @@ async function open(directories, handle) {
             return /** @type {Route} */ ((await routesOf(context, range, [path])).routes.get(path));
         },
         async statementsAt(context, level) {
-            if (level === 'user') return structuredClone(current.user.overrides);
+            if (level === 'user') return structuredClone(current.user.statements);
             if (level.startsWith(`${PRESET_LEVEL}:`)) {
                 const stated = catalog().preset?.(level.slice(PRESET_LEVEL.length + 1));
                 return stated ? structuredClone(stated) : null;
             }
             const { read } = await statingOf(context);
             const place = read.find(p => levelOfPlace(p) === level);
-            return place ? structuredClone(place.overrides ?? {}) : null;
+            return place ? structuredClone(place.statements ?? []) : null;
         },
         async switchedOn(context) {
             const { read } = await statingOf(context);
             return readAlong([...read, userPlace()], ANY_SETTING, catalog()).order.presets;
         },
         async switchAt(context, range, key, on) {
-            const { levels, at, line, read } = await levelsAt(context);
+            const { levels, at, line } = await levelsAt(context);
             if (!levels.includes(range.to)) throw new Error(`no level ${range.to}`);
             const level = at.find(place => (place.level === PRESET_LEVEL ? presetId(/** @type {string} */ (place.id)) : place.level) === range.to);
             if (!level || level.level === 'default') return 'Defaults can’t be changed.';
             // Switched on, it goes first, so it is read before the presets the level switched on before.
-            const switched = (/** @type {unknown} */ stated) => {
-                const rest = { ...(stated && typeof stated === 'object' && !Array.isArray(stated) ? stated : {}) };
-                delete rest[presetId(key)];
-                return on ? { [presetId(key)]: true, ...rest } : { ...rest, [presetId(key)]: false };
-            };
+            const change = { put: [switchStatement(key, on)] };
             if (level.level === 'user') {
-                await document.statePlace(level, { set: { [ON_PREFIX]: switched(current.user.overrides[ON_PREFIX]) } }, { actor: context.actor ?? null });
+                await document.statePlace(level, change, { actor: context.actor ?? null });
             } else if (level.level === PRESET_LEVEL) {
-                const stated = catalog().preset?.(/** @type {string} */ (level.id));
-                if (!stated) return 'The preset no longer exists.';
-                await document.statePlace(level, { set: { [ON_PREFIX]: switched(stated[ON_PREFIX]) } }, { actor: context.actor ?? null });
+                if (!catalog().preset?.(/** @type {string} */ (level.id))) return 'The preset no longer exists.';
+                await document.statePlace(level, change, { actor: context.actor ?? null });
             } else {
-                const place = /** @type {import('./settings-places.js').StatingPlace} */ (level);
-                const stated = read.find(p => levelOfPlace(p) === place.level && p.id === place.id)?.overrides?.[ON_PREFIX];
-                await statePlaceOf(place, { set: { [ON_PREFIX]: switched(stated) } }, { actor: context.actor ?? null, line });
+                await statePlaceOf(/** @type {import('./settings-places.js').StatingPlace} */ (level), change, { actor: context.actor ?? null, line });
             }
             return null;
         },
@@ -577,10 +566,8 @@ async function open(directories, handle) {
         writeLevel(owner, change) {
             const run = queued(async () => {
                 const levels = structuredClone(current.statements.levels ?? {});
-                const level = levels[owner] ?? {};
-                for (const [field, value] of Object.entries(change.set ?? {})) (level.overrides ??= {})[field] = value;
-                for (const field of change.delete ?? []) delete level.overrides?.[field];
-                if (Object.keys(level.overrides ?? {}).length) levels[owner] = level;
+                const statements = changed(levels[owner]?.statements, change);
+                if (statements.length) levels[owner] = { statements };
                 else delete levels[owner];
                 await commit({ ...current, statements: { ...current.statements, levels } });
             });
@@ -595,7 +582,7 @@ async function open(directories, handle) {
                 const gone = new Set([...(change.delete ?? []), ...(change.put ?? []).map(p => p.key)]);
                 const entities = [
                     ...current.entities.filter(e => e.type !== TYPE.preset || !gone.has(e.key)),
-                    ...(change.put ?? []).map(p => presetDraft(p.key, p.name, p.overrides)),
+                    ...(change.put ?? []).map(p => presetDraft(p.key, p.name, p.statements)),
                 ];
                 await commit({ ...current, entities });
                 if (settled === latest) document.settings = assembleUser();
@@ -624,7 +611,7 @@ async function open(directories, handle) {
             const all = new Set(names);
             if (prefixes.length) {
                 for (const place of readAlong(stating, ANY_SETTING, catalog()).order.read) {
-                    for (const name of Object.keys(place.overrides ?? {})) if (prefixes.some(prefix => name.startsWith(prefix))) all.add(name);
+                    for (const name of Object.keys(singlesOf(place))) if (prefixes.some(prefix => name.startsWith(prefix))) all.add(name);
                 }
             }
             return Object.fromEntries([...all].map(name => [name, answerOf(resolveField(stating, name, catalog()))]));
@@ -646,7 +633,7 @@ async function open(directories, handle) {
             if (value !== undefined) change = editField(stating, name, value, catalog(), at);
             else {
                 const from = at ?? resolveField(stating, name, catalog()).index;
-                change = from !== -1 && Object.hasOwn(read[from].overrides ?? {}, name) ? { op: 'delete', index: from, field: name } : null;
+                change = from !== -1 && singleAt(read[from], name) !== undefined ? { op: 'delete', index: from, field: name } : null;
             }
             if (change) {
                 await document.statePlace(read[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });
@@ -659,17 +646,12 @@ async function open(directories, handle) {
             if (place.level === PRESET_LEVEL) {
                 const preset = current.entities.find(e => e.type === TYPE.preset && e.key === place.id);
                 if (!preset) throw new Error(`no preset ${place.id}`);
-                const { key, name, overrides } = presetOf(preset);
-                const next = { ...overrides, ...change.set };
-                for (const field of change.delete ?? []) delete next[field];
-                return document.writePresets({ put: [{ key, name, overrides: next }] });
+                const { key, name, statements } = presetOf(preset);
+                return document.writePresets({ put: [{ key, name, statements: changed(statements, change) }] });
             }
             if (place.level !== 'user') return writePlace(store, place, change, options);
             const run = queued(async () => {
-                const user = { ...current.user, overrides: { ...current.user.overrides } };
-                for (const [field, value] of Object.entries(change.set ?? {})) user.overrides[field] = value;
-                for (const field of change.delete ?? []) delete user.overrides[field];
-                await commit({ ...current, user });
+                await commit({ ...current, user: { ...current.user, statements: changed(current.user.statements, change) } });
                 if (settled === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {});
@@ -684,7 +666,7 @@ async function open(directories, handle) {
                 const presets = presetsIn(current.entities);
                 const fileOf = (/** @type {string} */ section, /** @type {string} */ name) => {
                     const key = presets.named(section, name);
-                    return key === undefined ? undefined : sectionFile(section, presets.statements(key) ?? {});
+                    return key === undefined ? undefined : sectionFile(section, presets.values(key) ?? {});
                 };
                 const was = new Map(selectedBundles(before).map(({ group, name }) => [group, name]));
                 const lengthsSet = new Set();
@@ -698,14 +680,9 @@ async function open(directories, handle) {
                 const needsUnlock = (lengthsSet.has('amount_gen') && Number(nextSettings.amount_gen) > LIMITS.response.locked.max)
                     || (lengthsSet.has('max_context') && Number(nextSettings.max_context) > LIMITS.context.locked.max);
                 if (needsUnlock) setAtPath(nextSettings, 'power_user.max_context_unlocked', true);
-                // The page holds no switch or order; the user's go on unless upstream's settings replace them.
-                const given = structuredClone(nextSettings);
-                if (!upstream) {
-                    for (const [id, value] of Object.entries(current.user.overrides)) {
-                        if ((id.startsWith(ON_PREFIX) || id.startsWith(ORDER_PREFIX)) && !Object.hasOwn(given, id)) given[id] = structuredClone(value);
-                    }
-                }
-                const nextModel = (upstream ? importUpstream : modelOf)(given, { presets, newKey });
+                // The page holds no statement but values of one setting each; the user's others stay, unless upstream's
+                // settings replace them.
+                const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 for (const { value } of nextModel.secrets) if (value !== extrasKey()) writeSecret(directories, SECRET_KEYS.EXTRAS, value);
