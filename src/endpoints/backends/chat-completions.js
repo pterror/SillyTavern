@@ -57,6 +57,7 @@ import {
 
 import { readSecret, SECRET_KEYS } from '../secrets.js';
 import { createGenerationParameters } from '../../chat-completion-generation-data.js';
+import { getCustomStoppingStrings } from '../../stopping-strings.js';
 import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
 import { createLlamaCppPropsCheck } from '../../llamacpp-props.js';
@@ -2448,6 +2449,12 @@ export async function chatCompletionParameters(directories, {
         biasPresetEntries: settings.bias_preset_selected ? settings.bias_presets?.[settings.bias_preset_selected] : undefined,
         droppedBiasEntries,
         useLogprobs: Boolean(powerUser.request_token_probabilities),
+        getStoppingStrings: limit => getCustomStoppingStrings({
+            customStoppingStringsRaw: powerUser.custom_stopping_strings,
+            customStoppingStringsMacro: Boolean(powerUser.custom_stopping_strings_macro),
+            macroContext,
+            limit,
+        }),
         chatId: chatId ?? undefined,
         toolsPayload,
         jsonSchema,
