@@ -11,7 +11,9 @@ const USAGE = `Usage: bun scripts/convert-settings-statements.mjs --data-root <d
 Converts, in each user folder holding a store/ (or only --user's), the settings stored as overrides maps to statement
 lists: the user's settings and every character's and group's, each preset, and the statements at every tab, device,
 world, bookmark and chat (a chat's as one list at its root and one at each message stating something), as
-the app now reads them. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+the app now reads them, under the settings' names now. Each text completion backend's server the user stated becomes
+a preset of its own, the backend in use's switched on; the greeting a tab showed for a character is stated at the
+character. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -28,9 +30,11 @@ const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('
 const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
-const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect } = await import('../src/settings-cascade.js');
-const { VIEW_SETTINGS } = await import('../public/scripts/setting-schemas.js');
-const { SECTIONS } = await import('../src/settings-model/presets.js');
+const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
+const { presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
+const { keyOf } = await import('../src/settings-model/keys.js');
+const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
@@ -42,34 +46,50 @@ const SETTINGS_FIELD = `${STATEMENT_PREFIX}settings`;
 const PRESET_STATEMENTS = 'statements';
 const PAGE = 500;
 
-/** Each old name prefix the app grouped settings by, as the metadata the schema now gives them. */
-const PREFIX_SETS = new Map([
-    ['view/', VIEW_SETTINGS],
-    ['connection/', { has: 'connection' }],
-    ['regex/', { has: 'regex' }],
-    ...SECTIONS.map(section => /** @type {[string, import('../src/settings-cascade.js').Predicate]} */ ([`${section}/`, { key: 'sections', contains: section }])),
-]);
+const TEXT_SOURCE = 'connection/text/source';
+const TEXT_URL = 'connection/text/url';
+/** A backend's server, before the one setting `connection/text/url`: `connection/text/<backend>/url`. */
+const OLD_TEXT_URL = /^connection\/text\/([^/]+)\/url$/;
+/** The greeting a tab showed for a character, before the setting `greeting` at the character: `view/greeting/<avatar>`. */
+const OLD_GREETING = 'view/greeting/';
+const GREETING = 'greeting';
 
-/** The prefixes no set could be made of, each with how many statements of it were left out; reported at the end. */
+/** The old names and prefixes no setting has now, each with how many statements of it were left out or kept as they
+ * were; reported at the end. */
 /** @type {Map<string, number>} */
 const unconverted = new Map();
+/** @type {Map<string, number>} */
+const unknownNames = new Map();
 
 /**
- * The settings an old `on/…` or `order/…` name was about: `''` every setting, a name ending in `/` every setting under
- * that prefix, else the one setting. A prefix is the metadata it grouped by (`PREFIX_SETS`; `connection/<part>/` and
- * `connection/<part>/<source>/` the connection settings of that part and source); null for any other prefix.
+ * A setting's name now, from the name the app stored it by: the same, or, for a setting that had the page's path as
+ * its name, the setting at that path. A name neither is kept as it was, and reported.
+ * @param {string} old
+ * @returns {string}
+ */
+function nameNow(old) {
+    if (schemaOf(old) !== undefined) return old;
+    const now = settingAtPage(old);
+    if (now !== undefined) return now;
+    unknownNames.set(old, (unknownNames.get(old) ?? 0) + 1);
+    return old;
+}
+
+/**
+ * The settings an old `on/…` or `order/…` name was about: `''` every setting, a name ending in `/` every setting
+ * whose name began with it, as the list of their names now, else the one setting. The view settings, whose names wait
+ * on a decision, are their predicate. Null for a prefix no setting's name begins with.
  * @param {string} name what follows `on/` or `order/`
  * @returns {import('../src/settings-cascade.js').Predicate | null}
  */
 function predicateOf(name) {
     if (name === '') return true;
-    if (!name.endsWith('/')) return nameIs(name);
-    const known = PREFIX_SETS.get(name);
-    if (known) return known;
-    const [top, part, source, ...rest] = name.slice(0, -1).split('/');
-    if (top !== 'connection' || part === undefined || rest.length) return null;
-    const ofPart = { key: 'connection', equals: part };
-    return source === undefined ? ofPart : { and: [ofPart, { key: 'source', equals: source }] };
+    if (!name.endsWith('/')) return nameIs(OLD_TEXT_URL.test(name) ? TEXT_URL : nameNow(name));
+    if (name === 'view/') return VIEW_SETTINGS;
+    // The backends' servers, each its own setting under connection/text/<backend>/, are the one setting now.
+    const names = settingNames().filter(setting => setting.startsWith(name) || (setting === TEXT_URL && /^connection\/(text\/([^/]+\/)?)?$/.test(name)));
+    if (!names.length) return null;
+    return names.length === 1 ? nameIs(names[0]) : { or: names.map(setting => nameIs(setting)) };
 }
 
 /**
@@ -79,26 +99,52 @@ function predicateOf(name) {
 const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Number.MAX_SAFE_INTEGER);
 
 /**
+ * The backends' servers a place other than the user's stated, as the one setting: the server of the backend the place
+ * states, else the one server stated when there is one. Any other is left out, with a warning.
+ * @param {Record<string, string>} urls by backend
+ * @param {Record<string, unknown>} overrides the place's map
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function placeServer(urls, overrides, label) {
+    const types = Object.keys(urls);
+    const source = overrides[TEXT_SOURCE];
+    const kept = typeof source === 'string' && Object.hasOwn(urls, source) ? source : types.length === 1 ? types[0] : undefined;
+    const dropped = types.filter(type => type !== kept);
+    if (dropped.length) console.warn(`  ${label}: the servers of ${dropped.join(', ')}, not the backend it states, left out`);
+    return kept === undefined ? [] : [{ set: nameIs(TEXT_URL), aspect: VALUE, value: urls[kept] }];
+}
+
+/**
  * A place's overrides map as statements: each value its setting's own statement, in the map's order, then each
  * `order/…` and `on/…` as statements of the settings it named, the most specific first. A place read only its most
  * specific `on/…` map for a setting, so each switch of a less specific one leaves out the settings a more specific one
- * names; the switches of one map keep its order, which is the order its presets are read in.
+ * names; the switches of one map keep its order, which is the order its presets are read in. The backends' servers go
+ * to `servers`, whose statements follow the values; the greetings a tab showed go to `greetings`, by avatar.
  * @param {Record<string, unknown>} overrides
+ * @param {{ label?: string, servers?: (urls: Record<string, string>) => Statement[], greetings?: (avatar: string, value: unknown) => void }} [how]
  * @returns {Statement[]}
  */
-function statementsOf(overrides) {
+function statementsOf(overrides, { label = 'a place', servers = urls => placeServer(urls, overrides, label), greetings } = {}) {
     /** @type {Statement[]} */
     const values = [];
     /** @type {{ name: string, value: unknown }[]} */
     const orders = [];
     /** @type {{ name: string, value: unknown }[]} */
     const switches = [];
+    /** @type {Record<string, string>} */
+    const urls = {};
     for (const [field, value] of Object.entries(overrides)) {
         if (value === undefined) continue;
+        const backend = OLD_TEXT_URL.exec(field)?.[1];
         if (field.startsWith(ORDER_NAMES)) orders.push({ name: field.slice(ORDER_NAMES.length), value });
         else if (field.startsWith(ON)) switches.push({ name: field.slice(ON.length), value });
-        else values.push({ set: nameIs(field), aspect: VALUE, value });
+        else if (backend !== undefined) {
+            if (typeof value === 'string' && value !== '') urls[backend] = value;
+        } else if (field.startsWith(OLD_GREETING) && greetings) greetings(field.slice(OLD_GREETING.length), value);
+        else values.push({ set: nameIs(nameNow(field)), aspect: VALUE, value });
     }
+    if (Object.keys(urls).length) values.push(...servers(urls));
     const bySpecificity = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) => rankOf(b.name) - rankOf(a.name);
     orders.sort(bySpecificity);
     switches.sort(bySpecificity);
@@ -166,13 +212,58 @@ async function write(lib, entity, changes, label) {
 /**
  * A field holding a place's statements, as it is to be: an overrides map converted, a list as it is.
  * @param {string | undefined} json
+ * @param {Parameters<typeof statementsOf>[1]} [how]
  * @returns {Statement[] | null} null when it needs no change
  */
-function convertedPlace(json) {
+function convertedPlace(json, how) {
     if (json === undefined) return null;
     const stored = JSON.parse(json);
     if (Array.isArray(stored)) return null;
-    return statementsOf(stored?.overrides && typeof stored.overrides === 'object' ? stored.overrides : {});
+    return statementsOf(stored?.overrides && typeof stored.overrides === 'object' ? stored.overrides : {}, how);
+}
+
+/**
+ * The names of the presets there are.
+ * @param {any} lib
+ * @returns {Promise<Set<string>>}
+ */
+async function presetNames(lib) {
+    const names = new Set();
+    for await (const preset of entitiesOf(lib, TYPE.preset)) {
+        const name = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === 'name');
+        names.add(name ? String(valueOf(name)) : preset.key);
+    }
+    return names;
+}
+
+/**
+ * The user's backends' servers as presets, as an import of upstream's settings makes them: one per backend, named
+ * "<backend> server" (a number added when the name is taken), stating the backend and its server; the statement
+ * switching on the backend in use's (the one the user states, else the default) is returned.
+ * @param {any} lib
+ * @param {string} handle
+ * @param {Record<string, string>} urls by backend
+ * @param {Record<string, unknown>} overrides the user's map
+ * @returns {Promise<Statement[]>}
+ */
+async function serverPresets(lib, handle, urls, overrides) {
+    const taken = await presetNames(lib);
+    const source = overrides[TEXT_SOURCE] ?? schemaOf(TEXT_SOURCE)?.default;
+    /** @type {import('../src/settings-model/entity-draft.js').EntityDraft[]} */
+    const drafts = [];
+    /** @type {Statement[]} */
+    const out = [];
+    for (const [type, url] of Object.entries(urls)) {
+        let name = `${type} server`;
+        for (let n = 2; taken.has(name); n++) name = `${type} server ${n}`;
+        taken.add(name);
+        const key = keyOf(handle, `preset:server:${type}`);
+        drafts.push(presetDraft(key, name, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url })));
+        if (type === source) out.push(switchStatement(key));
+        console.log(`  preset ${key}: "${name}", the server of ${type}${type === source ? ', switched on' : ''}`);
+    }
+    if (!dry) await writeDrafts(lib, drafts);
+    return out;
 }
 
 /**
@@ -206,8 +297,13 @@ async function convertUser(lib, handle) {
     }
     if (changes.some(([field]) => field.startsWith(OVERRIDE))) {
         const had = user.values.find((/** @type {{ field: unknown }} */ v) => v.field === SETTINGS_FIELD);
+        /** @type {Record<string, string>} */
+        let urls = {};
+        const listed = statementsOf(overrides, { label: `user ${handle}`, servers: found => ((urls = found), []) });
+        // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
+        const converted = [...(Object.keys(urls).length ? await serverPresets(lib, handle, urls, overrides) : []), ...listed];
         // Statements made since the app read lists are newer than the map, so they go first.
-        const statements = changed(statementsOf(overrides), { put: had ? valueOf(had) : [] });
+        const statements = changed(converted, { put: had ? valueOf(had) : [] });
         changes.push([SETTINGS_FIELD, statements.length ? statements : undefined]);
     }
     await write(lib, user, changes.filter(([field, value]) => value !== undefined || user.values.some((/** @type {{ field: unknown }} */ v) => v.field === field)), `user ${handle}`);
@@ -217,7 +313,10 @@ async function convertUser(lib, handle) {
  * @param {any} lib
  */
 async function convertPresets(lib) {
-    for await (const preset of entitiesOf(lib, TYPE.preset)) {
+    /** @type {any[]} */
+    const all = [];
+    for await (const preset of entitiesOf(lib, TYPE.preset)) all.push(preset);
+    for (const preset of all) {
         /** @type {Record<string, unknown>} */
         const overrides = {};
         /** @type {[string, unknown][]} */
@@ -229,7 +328,7 @@ async function convertPresets(lib) {
         }
         if (!changes.length) continue;
         const had = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === PRESET_STATEMENTS);
-        changes.push([PRESET_STATEMENTS, changed(statementsOf(overrides), { put: had ? valueOf(had) : [] })]);
+        changes.push([PRESET_STATEMENTS, changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: had ? valueOf(had) : [] })]);
         await write(lib, preset, changes, `preset ${preset.key}`);
     }
 }
@@ -239,12 +338,23 @@ async function convertPresets(lib) {
  * @param {any} lib
  */
 async function convertPlaces(lib) {
+    /** The greeting each tab showed for a character, by avatar. @type {Map<string, { tab: string, version: bigint, value: unknown }[]>} */
+    const shown = new Map();
+    /** @type {Map<string, Statement[]>} each character's statements as converted, for the greeting to join */
+    const characters = new Map();
     for (const [type, kind] of /** @type {const} */ ([[TYPE.tabView, 'tab'], [TYPE.device, 'device'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.group, 'group']])) {
         for await (const entity of entitiesOf(lib, type)) {
-            const statements = convertedPlace(entity.values.find((/** @type {{ field: unknown }} */ v) => v.field === PLACE_FIELD)?.json);
-            if (statements) await write(lib, entity, [[PLACE_FIELD, statements.length ? statements : undefined]], `${kind} ${entity.key}`);
+            const label = `${kind} ${entity.key}`;
+            const greetings = type === TYPE.tabView
+                ? (/** @type {string} */ avatar, /** @type {unknown} */ value) => shown.set(avatar, [...(shown.get(avatar) ?? []), { tab: entity.key, version: entity.version, value }])
+                : undefined;
+            const json = entity.values.find((/** @type {{ field: unknown }} */ v) => v.field === PLACE_FIELD)?.json;
+            const statements = convertedPlace(json, { label, greetings });
+            if (type === TYPE.character) characters.set(entity.key, statements ?? (json === undefined ? [] : JSON.parse(json)));
+            if (statements) await write(lib, entity, [[PLACE_FIELD, statements.length ? statements : undefined]], label);
         }
     }
+    await convertGreetings(lib, shown, characters);
     for await (const marks of entitiesOf(lib, TYPE.bookmarkSettings)) {
         /** @type {[string, unknown][]} */
         const changes = [];
@@ -254,6 +364,31 @@ async function convertPlaces(lib) {
             if (statements) changes.push([v.field, statements.length ? statements : undefined]);
         }
         await write(lib, marks, changes, `bookmarks of tree ${marks.key}`);
+    }
+}
+
+/**
+ * The greeting the tabs showed for each character, stated at the character: the one of the tab changed last, with that
+ * tab as the session its later moves are ordered in.
+ * @param {any} lib
+ * @param {Map<string, { tab: string, version: bigint, value: unknown }[]>} shown
+ * @param {Map<string, Statement[]>} characters each character's statements, as converted
+ */
+async function convertGreetings(lib, shown, characters) {
+    for (const [avatar, tabs] of shown) {
+        const character = await lib.entity(TYPE.character, avatar);
+        if (!character) {
+            console.warn(`  the greeting ${tabs.length} tab(s) showed for ${avatar}, which is no character, left out`);
+            continue;
+        }
+        const last = tabs.reduce((a, b) => (b.version > a.version ? b : a));
+        const value = /** @type {any} */ (last.value);
+        if (!value || !Number.isInteger(value.id) || !Number.isSafeInteger(value.order)) continue;
+        if (new Set(tabs.map(t => JSON.stringify(/** @type {any} */ (t.value)?.id))).size > 1) console.warn(`  character ${avatar}: the tabs showed other greetings; the one tab ${last.tab} changed last showed is kept`);
+        const had = characters.get(avatar) ?? [];
+        if (singlesOf({ statements: had })[GREETING] !== undefined) continue;
+        const statements = changed(had, { put: [{ set: nameIs(GREETING), aspect: VALUE, value: { id: value.id, order: value.order, session: last.tab } }] });
+        await write(lib, character, [[PLACE_FIELD, statements]], `character ${avatar}, the greeting shown`);
     }
 }
 
@@ -370,7 +505,8 @@ try {
         await convertPlaces(store.lib);
         await convertChats(store);
     }
-    for (const [name, count] of unconverted) console.warn(`The prefix ${JSON.stringify(name)} names no group of settings the schema has; ${count} statement(s) of it left out.`);
+    for (const [name, count] of unconverted) console.warn(`No setting's name begins with ${JSON.stringify(name)}; ${count} statement(s) of it left out.`);
+    for (const [name, count] of unknownNames) console.warn(`${JSON.stringify(name)} is no setting's name, nor the page's path of one; ${count} statement(s) of it kept as they were.`);
 } finally {
     await closeUserStores();
 }
