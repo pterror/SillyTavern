@@ -1,5 +1,6 @@
-// One-off: converts each user's stored statement lists, as the previous version of this script left them, to the
-// settings as they are now (docs/design/settings.md). Run it once on the data, with the server stopped, then delete it.
+// One-off: converts each user's settings from the format the app wrote before statement lists (14c3ba8db: the user's
+// and presets' `o:` fields, `{ overrides }` maps at places, a chat's `setting:` keys) to the settings as they are now
+// (docs/design/settings.md). Run it once on the data, with the server stopped, then delete it.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -8,10 +9,13 @@ import { parseArgs } from 'node:util';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = `Usage: bun scripts/convert-settings-statements.mjs --data-root <data folder> [--user <handle>] [--dry-run]
-Converts, in each user folder holding a store/ (or only --user's), every statement list (the user's, each preset's,
-each tab's, device's, world's, character's, group's and bookmark's, and each chat's at its root and at its messages)
-to the settings as they are now. What each change does is listed in CHANGES below. Running it again changes nothing.
---dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+Converts, in each user folder holding a store/ (or only --user's), the settings stored in the format before statement
+lists to the settings as they are now: the user's o: fields, each preset's o: fields, the { overrides } maps at tabs,
+devices, worlds, characters, groups and bookmarks, the characters' and groups' settings kept for those not in the
+library, and each chat's setting: keys at its root and at its messages. A statement list the app wrote since is kept,
+first, as it is newer. What else each conversion does is said where it is made below. Only data in the former format
+is converted, and it is deleted once converted, so running it again changes nothing. --dry-run prints what would
+change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -25,49 +29,471 @@ const { setConfigFilePath } = await import('../src/util.js');
 setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
-const { CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
+const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
-const { VALUE, nameIs, resolveField, singleOf } = await import('../src/settings-cascade.js');
-const { catalogOf, stopStringsOf } = await import('../src/settings-model/settings-compat.js');
+const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf, stopStringsOf } = await import('../src/settings-model/settings-compat.js');
+const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
+const { holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
+const { keyOf } = await import('../src/settings-model/keys.js');
+const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
-const { holdsSection, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
-const { writeDrafts } = await import('../src/settings-model/model-store.js');
-const { keyOf } = await import('../src/settings-model/keys.js');
-const { schemaOf } = await import('../public/scripts/setting-schemas.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
-const { PLAIN_TEMPLATE } = await import('../src/settings-model/settings-compat.js');
 const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
+/** @typedef {import('../src/settings-cascade.js').Predicate} Predicate */
 
+const ON = 'on/';
+const ORDER_NAMES = 'order/';
+const OVERRIDE = 'o:';
 const SETTINGS_FIELD = `${STATEMENT_PREFIX}settings`;
 const PRESET_STATEMENTS = 'statements';
+const ORPHANS = 's:orphans';
 const PAGE = 500;
-const STOP_STRINGS = 'custom_stopping_strings';
-const SINGLE_LINE = 'context/single_line';
 
-/**
- * A list being converted: `kind` says what holds it; `user` is the user's list as it was read and `presets` each
- * preset's, by key, for a change that resolves what a list doesn't state; `plain` the Plain template's preset, and
- * whether the store had it before (its instruct mode converted); `instructOn` whether a chat's list above turned
- * instruct mode on or off, when one did.
- * @typedef {{ kind: 'user' | 'preset' | 'place' | 'chat', label: string, user: Statement[], presets: Map<string, Statement[]>, plain: { key: string, statements: Statement[], had: boolean }, instructOn?: boolean }} Where
- */
-
-/** @type {Map<string, number>} what each change left out or reshaped, with how many times */
+/** @type {Map<string, number>} what was left out, reshaped or kept unconverted, with how many times; reported at the end */
 const report = new Map();
 const note = (/** @type {string} */ what) => report.set(what, (report.get(what) ?? 0) + 1);
 
-/** The settings removed, by name: their statements are left out. */
+// ---------------------------------------------------------------------------------------------------------------------
+// The settings' names. The former format named a setting by the page's path of it (`power_user.…`), by its section and
+// file key (`preset.openai/temperature`, `template.instruct/input_sequence`), or by its connection name. Each becomes
+// the setting's name, read from the schema; the settings removed since statement lists keep their last names, which
+// the conversions below read and then leave out.
+
+/**
+ * The settings removed from the schema since statement lists (0eb7cf071 had them), as it listed them. The conversions
+ * below read their statements and leave them out.
+ * @type {Record<string, { file?: string, sections?: string[], page: string[], default: unknown }>}
+ */
+const GONE = Object.freeze({
+    'chat/new_chat_prompt': { file: 'new_chat_prompt', sections: ['preset.openai'], page: ['oai_settings.new_chat_prompt'], default: '[Start a new Chat]' },
+    'chat/new_example_chat_prompt': { file: 'new_example_chat_prompt', sections: ['preset.openai'], page: ['oai_settings.new_example_chat_prompt'], default: '[Example Chat]' },
+    'chat/assistant_prefill': { file: 'assistant_prefill', sections: ['preset.openai'], page: ['oai_settings.assistant_prefill'], default: '' },
+    'instruct/system_same_as_user': { file: 'system_same_as_user', sections: ['template.instruct'], page: ['power_user.instruct.system_same_as_user'], default: false },
+    'instruct/enabled': { page: ['power_user.instruct.enabled'], default: false },
+    'context/always_force_name2': { file: 'always_force_name2', sections: ['template.context'], page: ['power_user.always_force_name2'], default: false },
+    'context/single_line': { file: 'single_line', sections: ['template.context'], page: ['power_user.single_line'], default: false },
+    collapse_newlines: { page: ['power_user.collapse_newlines'], default: false },
+    trim_spaces: { page: ['power_user.trim_spaces'], default: true },
+});
+
+/** @param {string} name */
+const isSetting = name => schemaOf(name) !== undefined || Object.hasOwn(GONE, name);
+const GONE_PAGES = new Map(Object.entries(GONE).flatMap(([name, { page }]) => page.map(at => /** @type {[string, string]} */ ([at, name]))));
+/** @param {string} at a page's path */
+const settingAt = at => settingAtPage(at) ?? GONE_PAGES.get(at);
+
+/** The connection settings, by the page's path of each (the schema's names, which may change). */
+const API = /** @type {string} */ (settingAtPage('main_api'));
+const CHAT_SOURCE = /** @type {string} */ (settingAtPage('oai_settings.chat_completion_source'));
+const TEXT_SOURCE = /** @type {string} */ (settingAtPage('textgenerationwebui_settings.type'));
+/** The one server setting of text completion: the connection setting of text completion with no page path or source. */
+const TEXT_URLS = Object.entries(SETTINGS).filter(([, data]) => /** @type {any} */ (data).connection === 'text' && !(/** @type {any} */ (data).page) && !(/** @type {any} */ (data).source)).map(([name]) => name);
+if (!API || !CHAT_SOURCE || !TEXT_SOURCE || TEXT_URLS.length !== 1) throw new Error('the schema has no API, chat completion source or text completion backend setting, or not one server setting');
+const [TEXT_URL] = TEXT_URLS;
+
+/** A backend's server, before the one server setting: `connection/text/<backend>/url`. */
+const OLD_TEXT_URL = /^connection\/text\/([^/]+)\/url$/;
+/** The greeting a tab showed for a character, before the setting `greeting` at the character: `view/greeting/<avatar>`. */
+const OLD_GREETING = 'view/greeting/';
+const GREETING = 'greeting';
+/** Names stored for a section's choice, which no setting has now (presets are switched on): the order of each
+ * section's preset list. Their statements are left out. */
+const RETIRED = Object.freeze(['power_user.preset_order', 'preset_order']);
+/** KoboldAI's preset choice, `gui` (KoboldAI's own settings: `KOBOLD_GUI` on) or a preset's name (the preset
+ * switched on, `KOBOLD_GUI` off), at the page's path and, before it, at the top level. */
+const KOBOLD_CHOICES = Object.freeze(['kai_settings.preset_settings', 'preset_settings']);
+const KOBOLD_GUI = /** @type {string} */ (settingAtPage('kai_settings.gui_settings'));
+
+/** Each view setting's former name, and how its value was kept then: as it is, or as text of a number, a boolean or
+ * JSON; `folder` text where 'none' stated none. */
+/** @type {Record<string, [string, 'same' | 'number' | 'boolean' | 'json' | 'folder']>} */
+const OLD_VIEW = Object.freeze({
+    'view/panel/right/open': ['panel/right/open', 'same'],
+    'view/panel/right/pinned': ['panel/right/pinned', 'same'],
+    'view/panel/charInfo/open': ['panel/char_info/open', 'same'],
+    'view/panel/charInfo/pinned': ['panel/char_info/pinned', 'same'],
+    'view/panel/left/open': ['panel/left/open', 'same'],
+    'view/panel/left/pinned': ['panel/left/pinned', 'same'],
+    'view/charInfo/tab': ['char_info/tab', 'same'],
+    'view/settings/range': ['settings_panel/range', 'same'],
+    'view/DrawerOrder': ['drawer_order', 'json'],
+    'view/characterList/place': ['character_list/place', 'same'],
+    'view/Characters_PerPage': ['character_list/page_size', 'number'],
+    'view/characterSearchFormVisible': ['character_list/search_form_visible', 'boolean'],
+    'view/characterListTagMode': ['character_list/tag_mode', 'same'],
+    'view/characterListRanges': ['character_list/ranges', 'json'],
+    'view/characterListFolderCase': ['character_list/folder_case', 'folder'],
+    'view/CharacterListRandomSortSeed': ['character_list/random_seed', 'number'],
+    'view/characterSearchReadProgress': ['character_list/search_read_progress', 'json'],
+    'view/characterListViewId': ['character_list/view_id', 'same'],
+    'view/characterListViewName': ['character_list/view_name', 'same'],
+    'view/characterListViewDraft': ['character_list/view_draft', 'json'],
+    'view/characterListViewApplied': ['character_list/view_applied', 'json'],
+    'view/GroupCandidates_PerPage': ['group_candidates/page_size', 'number'],
+    'view/GroupMembers_PerPage': ['group_members/page_size', 'number'],
+    'view/FeatherlessModels_PerPage': ['featherless_models/page_size', 'number'],
+});
+/** A list's tag filters, before one value: `view/<list>_tag_<id>` a tag's state, `view/<list>_TagFilterState_<FAV|GROUP>`
+ * the favorites' and groups' filters', and `view/<list>_tagname_<id>` a copy of a tag's name, which is dropped. */
+const OLD_TAG_FILTER = /^view\/(CharacterList|GroupCandidates|GroupMembers)_(?:tag_(.+)|tagname_.+|TagFilterState_(FAV|GROUP))$/;
+const TAG_FILTERS = Object.freeze({ CharacterList: 'character_list/tag_filters', GroupCandidates: 'group_candidates/tag_filters', GroupMembers: 'group_members/tag_filters' });
+
+/** The settings removed before statement lists' conversion (no code read them, or the Extras API's), by their names
+ * then and the page's paths of them, under either of which a statement may name one. Their statements are left out. */
+const REMOVED_BEFORE = new Set([
+    'allow_name1_display', 'allow_name2_display', 'experimental_macro_engine', 'lazy_load', 'macro_text_color',
+    'message_token_count_enabled', 'never_resize_avatars', 'context/trim_sentences', 'auto_fix_generated_markdown',
+    'console_log_prompts', 'removeXML', 'smooth_streaming', 'smooth_streaming_no_think', 'smooth_streaming_speed',
+    'image_overswipe', 'instruct/extensions', 'context/extensions', 'sysprompt/extensions', 'reasoning/extensions',
+    'chat/extensions', 'text/extensions', 'kobold/extensions', 'novel/extensions', 'chat/api_url_scale',
+    'connection/extras/url', 'connection/extras/auto_connect', 'currentVersion', 'background/animated',
+    'background/color', 'background/file', 'background/folders', 'background/thumbnail', 'background/title',
+    ...REMOVED_SETTING_PATHS,
+]);
+
+/** The settings a kind's files hold under keys of their own, by their former names, `<section>/<key>`. */
+const OLD_FILE_NAMES = new Map([...Object.entries(SETTINGS), ...Object.entries(GONE)].flatMap(([name, data]) => {
+    const { file, sections = [] } = /** @type {{ file?: string, sections?: string[] }} */ (data);
+    return file === undefined ? [] : sections.map(section => /** @type {[string, string]} */ ([`${section}/${file}`, name]));
+}));
+
+/** Each setting's former names, for the old prefixes that named it. @type {Map<string, string[]>} */
+const OLD_NAMES = new Map();
+for (const [old, now] of [...OLD_FILE_NAMES, ...Object.entries(OLD_VIEW).map(([old, [now]]) => [old, now])]) OLD_NAMES.set(now, [...(OLD_NAMES.get(now) ?? []), old]);
+
+/**
+ * A setting's name, from the name the former format stored it by. A name none of the ways names one is kept, and
+ * reported.
+ * @param {string} old
+ * @returns {string}
+ */
+function nameNow(old) {
+    if (isSetting(old)) return old;
+    if (OLD_TEXT_URL.test(old)) return TEXT_URL;
+    const now = OLD_FILE_NAMES.get(old) ?? settingAt(old) ?? OLD_VIEW[old]?.[0];
+    if (now !== undefined) return now;
+    const list = OLD_TAG_FILTER.exec(old)?.[1];
+    if (list !== undefined) return TAG_FILTERS[/** @type {keyof typeof TAG_FILTERS} */ (list)];
+    note(`${JSON.stringify(old)} is no setting's name, nor the page's path of one: statements of it kept as they were`);
+    return old;
+}
+
+/**
+ * A view setting's value, from its former name and value: undefined for a name that wasn't a view setting's, null for
+ * a value stating none.
+ * @param {string} old
+ * @param {unknown} value
+ * @returns {{ name: string, value: unknown } | null | undefined}
+ */
+function viewNow(old, value) {
+    const [name, kept] = OLD_VIEW[old] ?? [];
+    if (name === undefined) return undefined;
+    if (kept === 'number') return value === '' || !Number.isFinite(Number(value)) ? null : { name, value: Number(value) };
+    if (kept === 'boolean') return { name, value: value === true || value === 'true' };
+    if (kept === 'folder') return !value || value === 'none' ? null : { name, value: String(value) };
+    if (kept === 'json' && typeof value === 'string') {
+        try { return { name, value: JSON.parse(value) }; } catch { return null; }
+    }
+    return { name, value };
+}
+
+/**
+ * The settings an old `on/…` or `order/…` name was about: `''` every setting, a name ending in `/` every setting now
+ * whose name or former name began with it (the view settings, all under `view/` then, their predicate), else the one
+ * setting. Null for a prefix naming no setting now.
+ * @param {string} name what follows `on/` or `order/`
+ * @returns {Predicate | null}
+ */
+function predicateOf(name) {
+    if (name === '') return true;
+    if (!name.endsWith('/')) return nameIs(nameNow(name));
+    if (name === 'view/') return VIEW_SETTINGS;
+    // The backends' servers, each its own setting under connection/text/<backend>/, are the one setting now.
+    const names = settingNames().filter(setting => setting.startsWith(name)
+        || OLD_NAMES.get(setting)?.some(old => old.startsWith(name))
+        || (setting === TEXT_URL && /^connection\/(text\/([^/]+\/)?)?$/.test(name)));
+    if (!names.length) return null;
+    return names.length === 1 ? nameIs(names[0]) : { or: names.map(setting => nameIs(setting)) };
+}
+
+/**
+ * How specific an old name was: the cascade read a place's `<name>`, then its prefixes, longest first, then `''`.
+ * @param {string} name
+ */
+const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Number.MAX_SAFE_INTEGER);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The former format's maps as statement lists.
+
+/**
+ * The user being converted: the server presets made for it, by backend and server, and its KoboldAI presets by name.
+ * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string> }}
+ */
+let made = { handle: '', taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
+
+/**
+ * The preset of a backend's server, as an import of upstream's settings makes one: named "<backend> server" (a number
+ * added when the name is taken), stating the backend and its server; one per backend and server.
+ * @param {string} type
+ * @param {string} url
+ * @param {string} hint its key's
+ * @returns {string} its key
+ */
+function serverPreset(type, url, hint) {
+    const id = `${type}\u0000${url}`;
+    const had = made.keys.get(id);
+    if (had !== undefined) return had;
+    let name = `${type} server`;
+    for (let n = 2; made.taken.has(name); n++) name = `${type} server ${n}`;
+    made.taken.add(name);
+    const key = keyOf(made.handle, hint);
+    made.keys.set(id, key);
+    made.drafts.push(presetDraft(key, name, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url })));
+    console.log(`  preset ${key}: "${name}", the server of ${type}`);
+    return key;
+}
+
+/**
+ * The backends' servers a place other than the user's stated: the one of the backend the place states is its server;
+ * each other one a preset switched on at the place.
+ * @param {Record<string, string>} urls by backend
+ * @param {Record<string, unknown>} overrides the place's map
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function placeServers(urls, overrides, label) {
+    const source = overrides[TEXT_SOURCE] ?? overrides['textgenerationwebui_settings.type'];
+    /** @type {Statement[]} */
+    const out = [];
+    for (const [type, url] of Object.entries(urls)) {
+        if (type === source) {
+            out.push({ set: nameIs(TEXT_URL), aspect: VALUE, value: url });
+            continue;
+        }
+        const key = serverPreset(type, url, `preset:server:${type}:${url}`);
+        console.log(`  ${label}: the server of ${type}, a backend it doesn't state, is preset ${key}, switched on there`);
+        out.push(switchStatement(key));
+    }
+    return out;
+}
+
+/**
+ * The user's backends' servers as presets, one per backend; the statement switching on the backend in use's (the one
+ * the user states, else the default) is returned.
+ * @param {Record<string, string>} urls by backend
+ * @param {Record<string, unknown>} overrides the user's map
+ * @returns {Statement[]}
+ */
+function userServers(urls, overrides) {
+    const source = overrides[TEXT_SOURCE] ?? overrides['textgenerationwebui_settings.type'] ?? schemaOf(TEXT_SOURCE)?.default;
+    /** @type {Statement[]} */
+    const out = [];
+    for (const [type, url] of Object.entries(urls)) {
+        const key = serverPreset(type, url, `preset:server:${type}`);
+        if (type === source) {
+            out.push(switchStatement(key));
+            console.log(`  preset ${key} switched on at the user, the backend in use's`);
+        }
+    }
+    return out;
+}
+
+/**
+ * A list as the settings' names were when statement lists came: a statement of a setting removed before left out, and
+ * one naming a setting by the page's path of it renamed to the setting.
+ * @param {Statement[]} statements
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function listNow(statements, label) {
+    /** @type {string[]} */
+    const renamed = [];
+    const out = statements.flatMap((statement) => {
+        const name = singleOf(statement);
+        if (name !== undefined && REMOVED_BEFORE.has(name)) {
+            note(`statements of ${name}, a setting removed, left out`);
+            return [];
+        }
+        const now = name === undefined || isSetting(name) ? undefined : settingAt(name);
+        if (now === undefined) return [statement];
+        renamed.push(`${name} -> ${now}`);
+        return [{ ...statement, set: nameIs(now) }];
+    });
+    if (renamed.length) console.log(`  ${label}: renamed ${renamed.join(', ')}`);
+    return out;
+}
+
+/**
+ * A place's overrides map as statements: each value its setting's own statement, in the map's order, then each
+ * `order/…` and `on/…` as statements of the settings it named, the most specific first. A place read only its most
+ * specific `on/…` map for a setting, so each switch of a less specific one leaves out the settings a more specific one
+ * names; the switches of one map keep its order, which is the order its presets are read in. The backends' servers go
+ * to `servers`, whose statements follow the values; the greetings a tab showed go to `greetings`, by avatar. KoboldAI's
+ * 'gui' choice is `KOBOLD_GUI` on; another choice switches on the KoboldAI preset of its name with `KOBOLD_GUI` off.
+ * @param {Record<string, unknown>} overrides
+ * @param {{ label?: string, servers?: (urls: Record<string, string>) => Statement[], greetings?: (avatar: string, value: unknown) => void }} [how]
+ * @returns {Statement[]}
+ */
+function statementsOf(overrides, { label = 'a place', servers: serversOf = urls => placeServers(urls, overrides, label), greetings } = {}) {
+    /** @type {Statement[]} */
+    const values = [];
+    /** @type {{ name: string, value: unknown }[]} */
+    const orders = [];
+    /** @type {{ name: string, value: unknown }[]} */
+    const switches = [];
+    /** @type {Record<string, string>} */
+    const urls = {};
+    /** @type {Statement[]} the KoboldAI preset chosen, switched on */
+    const switched = [];
+    /** @type {Map<string, { selected: string[], excluded: string[], favorites?: string, groups?: string }>} each list's tag filters */
+    const filters = new Map();
+    for (const [field, value] of Object.entries(overrides)) {
+        if (value === undefined) continue;
+        const backend = OLD_TEXT_URL.exec(field)?.[1];
+        const filter = OLD_TAG_FILTER.exec(field);
+        const view = viewNow(field, value);
+        if (field.startsWith(ORDER_NAMES)) orders.push({ name: field.slice(ORDER_NAMES.length), value });
+        else if (field.startsWith(ON)) switches.push({ name: field.slice(ON.length), value });
+        else if (backend !== undefined) {
+            if (typeof value === 'string' && value !== '') urls[backend] = value;
+        } else if (field.startsWith(OLD_GREETING)) {
+            if (greetings) greetings(field.slice(OLD_GREETING.length), value);
+            else note(`${label}: a greeting shown, stated elsewhere than at a tab, left out`);
+        } else if (KOBOLD_CHOICES.includes(field)) {
+            if (field === 'preset_settings' && Object.hasOwn(overrides, 'kai_settings.preset_settings')) continue;
+            if (value === 'gui') values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: true });
+            else if (typeof value === 'string' && value !== '') {
+                const key = made.kobold.get(value);
+                if (key === undefined) note(`the KoboldAI preset ${JSON.stringify(value)} was chosen, which is no preset: the choice left out (KoboldAI's own settings stated off)`);
+                else switched.push(switchStatement(key));
+                values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: false });
+            }
+        } else if (RETIRED.includes(field)) note(`${field} held a section's choice, which presets switched on replace: left out`);
+        else if (filter) {
+            const [, list, tag, actionable] = filter;
+            const name = TAG_FILTERS[/** @type {keyof typeof TAG_FILTERS} */ (list)];
+            const kept = filters.get(name) ?? { selected: [], excluded: [] };
+            filters.set(name, kept);
+            const state = value === 'SELECTED' || value === 'EXCLUDED' ? value : undefined;
+            if (state && tag !== undefined) kept[state === 'SELECTED' ? 'selected' : 'excluded'].push(tag);
+            if (state && actionable !== undefined) kept[actionable === 'FAV' ? 'favorites' : 'groups'] = state;
+        } else if (view !== undefined) {
+            if (view !== null) values.push({ set: nameIs(view.name), aspect: VALUE, value: view.value });
+        } else values.push({ set: nameIs(nameNow(field)), aspect: VALUE, value });
+    }
+    for (const [name, kept] of filters) {
+        if (kept.selected.length || kept.excluded.length || kept.favorites || kept.groups) values.push({ set: nameIs(name), aspect: VALUE, value: kept });
+    }
+    if (Object.keys(urls).length) values.push(...serversOf(urls));
+    const bySpecificity = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) => rankOf(b.name) - rankOf(a.name);
+    orders.sort(bySpecificity);
+    switches.sort(bySpecificity);
+    const settable = (/** @type {{ name: string }} */ { name }) => {
+        if (/^connection\/text\/[^/]+\/(url)?$/.test(name)) note(`on/${name} switched one backend's settings: it now switches the one server setting, ${TEXT_URL}, too`);
+        if (predicateOf(name) !== null) return true;
+        note(`no setting's name begins with ${JSON.stringify(name)}: its order or switches left out`);
+        return false;
+    };
+    /** @type {Statement[]} */
+    const out = [...switched, ...values, ...orders.filter(settable).map(({ name, value }) => ({ set: /** @type {Predicate} */ (predicateOf(name)), aspect: ORDER, value }))];
+    const kept = switches.filter(settable);
+    kept.forEach(({ name, value }, i) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+        const closer = kept.slice(0, i).filter(other => rankOf(other.name) > rankOf(name)).map(other => /** @type {Predicate} */ (predicateOf(other.name)));
+        const own = /** @type {Predicate} */ (predicateOf(name));
+        const set = closer.length ? { and: [own, { not: closer.length === 1 ? closer[0] : { or: closer } }] } : own;
+        for (const [id, on] of Object.entries(value)) if (typeof on === 'boolean') out.push({ set, aspect: onAspect(id), value: on });
+    });
+    return listNow(out, label);
+}
+
+/**
+ * The statements without those of one setting's value alone that the presets the statements switch on give already:
+ * the former user map stated every value the page had, and as statements they would hide what another preset gives.
+ * @param {Statement[]} statements
+ * @param {Map<string, Statement[]>} presets each preset's statements, by key
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function withoutGiven(statements, presets, label) {
+    const catalog = catalogOf(key => presets.get(key));
+    const places = [{ level: 'user', statements: statements.filter(statement => singleOf(statement) === undefined) }];
+    /** @type {string[]} */
+    const dropped = [];
+    const kept = statements.filter(statement => {
+        const id = singleOf(statement);
+        if (id === undefined) return true;
+        const resolved = resolveField(places, id, catalog);
+        const given = resolved.level === PRESET_LEVEL && JSON.stringify(resolved.value) === JSON.stringify(statement.value);
+        if (given) dropped.push(id);
+        return !given;
+    });
+    if (dropped.length) console.log(`  ${label}: ${dropped.length} value(s) a preset switched on gives left out: ${dropped.join(', ')}`);
+    return kept;
+}
+
+/**
+ * A place's own chat statements in the former shapes, as one list: a statement of one setting's value at
+ * `setting:<name>`, an `on/…` or `order/…` map at `setting:on/<name>` or `setting:order/<name>`, and a list at
+ * `setting:` (14c3ba8db, until a chat's lists moved to `stmt:settings`). One setting's values first, then the orders
+ * and switches, then the list, as they were read. A map at a message replaced the one above it, so an id the map above
+ * switches and this one doesn't is switched as it is by default: a level on, a preset off.
+ * @param {Record<string, unknown>} own each `setting:` key the place itself states, without the prefix, to its value
+ * @param {Map<string, unknown>} above the state above the place, by key; empty at the root
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function chatListOf(own, above, label) {
+    const { '': list, ...rest } = own;
+    const out = statementsOf(rest, { label });
+    for (const [name, map] of Object.entries(rest)) {
+        if (!name.startsWith(ON) || !map || typeof map !== 'object') continue;
+        const was = above.get(`${CHAT_SETTING}${name}`);
+        const set = predicateOf(name.slice(ON.length));
+        if (set === null || !was || typeof was !== 'object') continue;
+        for (const id of Object.keys(was)) {
+            if (!Object.hasOwn(map, id)) out.push({ set, aspect: onAspect(id), value: !id.startsWith(`${PRESET_LEVEL}:`) });
+        }
+    }
+    return [...out, ...(Array.isArray(list) ? listNow(list, label) : [])];
+}
+
+/**
+ * The list a place is to hold before the changes since statement lists: the former format's, converted, behind the
+ * list the app wrote since, which is newer.
+ * @param {Statement[]} old
+ * @param {Statement[]} since
+ * @returns {Statement[]}
+ */
+const behind = (old, since) => changed(old, { put: since });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The changes since statement lists, applied to each list as converted: each takes a list and returns it as it is to
+// be, the same array when it changes nothing.
+
+/**
+ * A list being changed: `kind` says what holds it; `user` is the user's list as converted from the former format and
+ * `presets` each preset's, by key, for a change that resolves what a list doesn't state; `plain` the Plain template's
+ * preset; `instructOn` and `alwaysName` what a chat's list above turned instruct mode and always-add-name to, when one
+ * did.
+ * @typedef {{ kind: 'user' | 'preset' | 'place' | 'chat', label: string, user: Statement[], presets: Map<string, Statement[]>, plain: { key: string, statements: Statement[] }, instructOn?: boolean, alwaysName?: boolean }} Where
+ */
+
+const STOP_STRINGS = /** @type {string} */ (settingAtPage('power_user.custom_stopping_strings'));
+const SINGLE_LINE = 'context/single_line';
+/** The settings removed since statement lists that no other change reads: their statements are left out. */
 const REMOVED = new Set(['trim_spaces', 'collapse_newlines']);
 
 /** Chat completion's copies of texts both modes now read, by their old setting: the setting now and upstream's default. */
 const FOLDED = Object.fromEntries(Object.entries(FOLDED_CC_KEYS).map(([key, folded]) => [`chat/${key}`, folded]));
-const PROMPTS = 'chat/prompts';
-/** What `chat/prompts` held at `main` and `jailbreak` where nothing stated it, by the setting holding each now. */
-const SHIPPED_TEXTS = foldedPrompts([{ identifier: 'main', content: "Write {{char}}'s next reply in a fictional chat between {{group}} and {{user}}." }, { identifier: 'jailbreak', content: '' }]).texts;
+const PROMPTS = /** @type {string} */ (settingAtPage('oai_settings.prompts'));
+/** What the prompt list held at `main` and `jailbreak` where nothing stated it, by the setting holding each now. */
+const SHIPPED_TEXTS = foldedPrompts([{ identifier: 'main', content: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.' }, { identifier: 'jailbreak', content: '' }]).texts;
 
 /**
  * A list with its own statement of a setting replaced by one of the value given, first.
@@ -76,6 +502,13 @@ const SHIPPED_TEXTS = foldedPrompts([{ identifier: 'main', content: "Write {{cha
  * @param {unknown} value
  */
 const stating = (list, name, value) => [{ set: nameIs(name), aspect: VALUE, value }, ...list.filter(statement => singleOf(statement) !== name)];
+
+/**
+ * The value of one setting a list states for itself alone (no condition), or undefined.
+ * @param {Statement[]} list
+ * @param {string} name
+ */
+const ownValue = (list, name) => list.find(statement => singleOf(statement) === name)?.value;
 
 /**
  * Whether a list states chat completion's copies of the texts both modes read, or a prompt list whose `main` or
@@ -113,16 +546,10 @@ function foldedPreset(list) {
     return out;
 }
 
-/**
- * The value of one setting a list states for itself alone (no condition), or undefined.
- * @param {Statement[]} list
- * @param {string} name
- */
-const ownValue = (list, name) => list.find(statement => singleOf(statement) === name)?.value;
-
 const ENABLED = 'instruct/enabled';
 const SWITCH = 'on:preset:';
 const ALWAYS_NAME = 'context/always_force_name2';
+const NAME_REPLY = /** @type {string} */ (settingAtPage('power_user.instruct.name_reply'));
 const INSTRUCT_FIELDS = Object.keys(SETTINGS).filter(name => name.startsWith('instruct/'));
 const SAME = 'instruct/system_same_as_user';
 const SYSTEM = ['instruct/system_sequence', 'instruct/system_suffix'];
@@ -137,6 +564,12 @@ const OLD_DEFAULTS = Object.freeze({
     'instruct/input_suffix': '', 'instruct/output_suffix': '', 'instruct/system_sequence': '', 'instruct/system_suffix': '', 'instruct/names_behavior': 'force',
     'instruct/skip_examples': false, ...Object.fromEntries(Object.keys(STANDING_IN).map(name => [name, ''])),
 });
+/**
+ * A setting's default as statement lists had it.
+ * @param {string} name
+ * @returns {unknown}
+ */
+const oldDefault = name => (Object.hasOwn(OLD_DEFAULTS, name) ? OLD_DEFAULTS[name] : Object.hasOwn(GONE, name) ? GONE[name].default : schemaOf(name)?.default);
 
 /**
  * A list's instruct statements read as the derived sequences are: the system's not stated where it was the user's, a
@@ -152,9 +585,12 @@ function derivedSequences(list) {
         .map(statement => (Object.hasOwn(STANDING_IN, /** @type {string} */ (singleOf(statement))) && statement.value === null ? { ...statement, value: '' } : statement));
     return out.length === list.length && out.every((statement, i) => statement === list[i]) ? list : out;
 }
-/** @param {Map<string, Statement[]>} presets */
+/**
+ * The catalog the former format resolved with: the presets as converted, the defaults as statement lists had them.
+ * @param {Map<string, Statement[]>} presets
+ */
 const oldCatalog = presets => ({
-    schemaOf: (/** @type {string} */ name) => (Object.hasOwn(OLD_DEFAULTS, name) ? { ...schemaOf(name), default: OLD_DEFAULTS[name], defaultFrom: undefined } : schemaOf(name)),
+    schemaOf: (/** @type {string} */ name) => (Object.hasOwn(OLD_DEFAULTS, name) || Object.hasOwn(GONE, name) ? { ...schemaOf(name), default: oldDefault(name), defaultFrom: undefined } : schemaOf(name)),
     preset: (/** @type {string} */ key) => presets.get(key),
 });
 /** @param {Statement[]} list */
@@ -164,30 +600,37 @@ const isTemplate = (/** @type {Statement[]} */ list) => {
     const names = Object.keys(singlesIn(list));
     return names.length > 0 && names.every(name => name.startsWith('instruct/'));
 };
+/** @param {Where} where */
+const userResolved = (where, /** @type {string} */ name) => resolveField([{ level: 'user', statements: where.user }], name, oldCatalog(where.presets)).value;
+/**
+ * The Plain template's values, each derived sequence resolved; with always-add-name off, the reply not named, as
+ * upstream's `Name: text` lines named it only with always-add-name on (outside groups).
+ * @param {Where} where
+ * @param {unknown} alwaysName
+ */
+const plainValues = (where, alwaysName) => {
+    const userPlace = [{ level: 'user', statements: [switchStatement(where.plain.key)] }];
+    const catalog = catalogOf(key => (key === where.plain.key ? where.plain.statements : undefined));
+    const values = Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
+    if (alwaysName === false) values[NAME_REPLY] = false;
+    return values;
+};
 /**
  * The instruct template's values the user's place generated with: with instruct mode off, the Plain template's.
  * @param {Where} where
  * @param {boolean} [on] read as on whatever the user's place states
+ * @param {unknown} [alwaysName] always-add-name as read where instruct mode is off; the user's place's by default
  */
-function oldInstruct(where, on) {
+function oldInstruct(where, on, alwaysName = userResolved(where, ALWAYS_NAME)) {
+    if (!(on ?? userResolved(where, ENABLED) === true)) return plainValues(where, alwaysName);
     const userPlace = [{ level: 'user', statements: where.user }];
     const catalog = oldCatalog(where.presets);
-    if (!(on ?? resolveField(userPlace, ENABLED, catalog).value === true)) return plainValues(where);
     /** @type {Record<string, any>} */
     const values = Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
     if (resolveField(userPlace, SAME, catalog).value === true) for (const name of SYSTEM) values[name] = values[name.replace('system_', 'input_')];
     for (const [name, from] of Object.entries(STANDING_IN)) values[name] = values[name] === null ? '' : values[name] || values[from];
     return values;
 }
-/**
- * The Plain template's values, each derived sequence resolved.
- * @param {Where} where
- */
-const plainValues = where => {
-    const userPlace = [{ level: 'user', statements: [switchStatement(where.plain.key)] }];
-    const catalog = catalogOf(key => (key === where.plain.key ? where.plain.statements : undefined));
-    return Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
-};
 /**
  * A preset as the instruct change leaves it: instruct mode off is the Plain template switched on, on states nothing;
  * a template states the old defaults it relied on where they changed.
@@ -207,11 +650,18 @@ function instructPreset(list, where) {
     }
     return out.length === list.length && out.every((statement, i) => statement === list[i]) ? list : out;
 }
-
 /**
- * The changes, in order: each takes a list and returns it as it is to be, the same array when it changes nothing.
- * @type {((list: Statement[], where: Where) => Statement[])[]}
+ * The own value of a setting a place states, or else the one a preset it switches on states.
+ * @param {Statement[]} list
+ * @param {Where} where
+ * @param {string} name
  */
+const placeValue = (list, where, name) => ownValue(list, name) ?? list
+    .filter(statement => statement.set === true && statement.value === true && statement.aspect.startsWith(SWITCH))
+    .map(statement => ownValue(where.presets.get(statement.aspect.slice(SWITCH.length)) ?? [], name))
+    .find(value => value !== undefined);
+
+/** @type {((list: Statement[], where: Where) => Statement[])[]} */
 const CHANGES = [
     // Removed settings.
     (list) => {
@@ -223,11 +673,9 @@ const CHANGES = [
     // through a context template it switched on, and left out of every list.
     (list, where) => {
         const states = list.some(statement => singleOf(statement) === SINGLE_LINE);
-        const switchedOn = list.some(statement => statement.set === true && statement.value === true && statement.aspect.startsWith(SWITCH)
-            && ownValue(where.presets.get(statement.aspect.slice(SWITCH.length)) ?? [], SINGLE_LINE) === true);
         const on = where.kind === 'user'
-            ? resolveField([{ level: 'user', statements: where.user }], SINGLE_LINE, catalogOf(key => where.presets.get(key))).value === true
-            : where.kind !== 'preset' && (ownValue(list, SINGLE_LINE) ?? switchedOn) === true;
+            ? userResolved(where, SINGLE_LINE) === true
+            : where.kind !== 'preset' && placeValue(list, where, SINGLE_LINE) === true;
         if (!states && !on) return list;
         let out = list.filter(statement => singleOf(statement) !== SINGLE_LINE);
         if (on) {
@@ -256,8 +704,7 @@ const CHANGES = [
         }
         const before = catalogOf(key => where.presets.get(key));
         const userPlace = [{ level: 'user', statements: where.user }];
-        const chat = resolveField(userPlace, 'connection/api', before).value === 'openai';
-        // Once no list states them, the user's has been converted.
+        const chat = resolveField(userPlace, API, before).value === 'openai';
         if (!touches && (where.kind !== 'user' || ![...where.presets.values()].some(touchesFolded))) return list;
         let out = list;
         if (where.kind === 'user') {
@@ -268,7 +715,7 @@ const CHANGES = [
             for (const [name, { setting, shipped }] of chat ? Object.entries(FOLDED) : []) {
                 const value = old(name) ?? shipped;
                 if (setting !== 'user_prompt_bias') wanted[setting] = value;
-                else if (value !== '' && old('connection/chat/source') === 'claude') {
+                else if (value !== '' && old(CHAT_SOURCE) === 'claude') {
                     const bias = old(setting);
                     if (typeof bias === 'string' && bias !== '' && bias !== value) note('user: Claude prefill left out, Start Reply With already starting the reply');
                     else wanted[setting] = value;
@@ -307,19 +754,14 @@ const CHANGES = [
         }
         return out;
     },
-    // Always add the character's name is gone: the template always starts the reply's line with the name.
-    (list) => {
-        const out = list.filter(statement => singleOf(statement) !== ALWAYS_NAME);
-        if (out.length !== list.length) note('statements of context/always_force_name2 left out');
-        return out.length === list.length ? list : out;
-    },
     // Instruct mode is gone, its defaults the Plain template's: with it off, upstream's `Name: text` lines. Where it
     // was off, a preset (a connection profile's) switches the Plain template on and the user's place does in place of
     // its instruct template, its own instruct values (which were in no use) left out, and a place's own are left out or
     // replaced by the Plain template's where it turned it off; where it was on, the place states the values it read
     // where they would resolve otherwise (the defaults changed). A template states the old defaults it relied on.
+    // Always-add-name off, where instruct mode was off, is the template's `name_reply` off: there the reply's line was
+    // named only with it on; with instruct mode on it had no effect.
     (list, where) => {
-        if (where.plain.had) return list;
         if (where.kind === 'preset') {
             const out = instructPreset(list, where);
             if (out !== list) note('presets: instruct mode read as the Plain template, or the old defaults stated');
@@ -327,7 +769,7 @@ const CHANGES = [
         }
         const instructOwn = (/** @type {Statement} */ statement) => INSTRUCT_FIELDS.includes(/** @type {string} */ (singleOf(statement)));
         if (where.kind === 'user') {
-            const userOn = resolveField([{ level: 'user', statements: where.user }], ENABLED, oldCatalog(where.presets)).value === true;
+            const userOn = userResolved(where, ENABLED) === true;
             const wanted = oldInstruct(where);
             let out = derivedSequences(list.filter(statement => singleOf(statement) !== ENABLED));
             if (!userOn) {
@@ -351,7 +793,15 @@ const CHANGES = [
             return JSON.stringify(out) === JSON.stringify(list) ? list : out;
         }
         const own = ownValue(list, ENABLED);
-        const on = where.instructOn ?? resolveField([{ level: 'user', statements: where.user }], ENABLED, oldCatalog(where.presets)).value === true;
+        const on = own ?? where.instructOn ?? userResolved(where, ENABLED) === true;
+        const alwaysAbove = where.alwaysName ?? userResolved(where, ALWAYS_NAME);
+        const alwaysName = placeValue(list, where, ALWAYS_NAME) ?? alwaysAbove;
+        // Where instruct mode stays off, a place's own always-add-name states the reply named or not where it differs.
+        const naming = (/** @type {Statement[]} */ out) => {
+            if (on || own === false || ownValue(list, ALWAYS_NAME) === undefined || (alwaysName === false) === (alwaysAbove === false)) return out;
+            note(`${where.kind}: always-add-name, instruct mode off, stated as the reply named or not`);
+            return stating(out, NAME_REPLY, alwaysName !== false);
+        };
         if (own === undefined && on) {
             // Where the list made the system's sequences the user's, it states the user's, as a list above may state them.
             let out = derivedSequences(list);
@@ -362,7 +812,7 @@ const CHANGES = [
             if (out !== list) note(`${where.kind}: instruct sequences standing in for others read as derived`);
             return out;
         }
-        if (own === undefined && !list.some(statement => instructOwn(statement) || singleOf(statement) === SAME)) return list;
+        if (own === undefined && !list.some(statement => instructOwn(statement) || singleOf(statement) === SAME)) return naming(list);
         let out = derivedSequences(list.filter(statement => singleOf(statement) !== ENABLED));
         if (own === true) {
             const read = oldInstruct(where, true);
@@ -370,31 +820,44 @@ const CHANGES = [
             note(`${where.kind}: instruct mode on stated as the template's values it read`);
         } else {
             out = out.filter(statement => !instructOwn(statement));
-            if (own === false) out = [...out, ...Object.entries(plainValues(where)).filter(([, value]) => value !== undefined).map(([name, value]) => ({ set: nameIs(name), aspect: VALUE, value }))];
+            if (own === false) out = [...out, ...Object.entries(plainValues(where, alwaysName)).filter(([, value]) => value !== undefined).map(([name, value]) => ({ set: nameIs(name), aspect: VALUE, value }))];
             note(`${where.kind}: ${own === false ? 'instruct mode off stated as the Plain template' : 'instruct values in no use (instruct mode off) left out'}`);
         }
-        return out;
+        return naming(out);
+    },
+    // Always-add-name is gone (read above as `name_reply`).
+    (list) => {
+        const out = list.filter(statement => singleOf(statement) !== ALWAYS_NAME);
+        if (out.length !== list.length) note('statements of context/always_force_name2 left out');
+        return out.length === list.length ? list : out;
     },
 ];
 
 /**
  * @param {Statement[]} list
  * @param {Where} where
- * @returns {Statement[] | null} the list as it is to be, or null when nothing changes
+ * @returns {Statement[]}
  */
-function converted(list, where) {
-    const out = CHANGES.reduce((now, change) => change(now, where), list);
-    return out === list ? null : out;
-}
+const converted = (list, where) => CHANGES.reduce((now, change) => change(now, where), list);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The store.
 
 /** @param {{ field: number | string, text?: string, json?: string }} v */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)));
 
 /** @param {any} entity @param {string} field */
-const listAt = (entity, field) => {
-    const v = entity.values.find((/** @type {{ field: unknown }} */ value) => value.field === field);
-    const list = v === undefined ? undefined : valueOf(v);
-    return Array.isArray(list) ? /** @type {Statement[]} */ (list) : undefined;
+const valueAt = (entity, field) => {
+    const v = entity?.values.find((/** @type {{ field: unknown }} */ value) => value.field === field);
+    return v === undefined ? undefined : valueOf(v);
+};
+
+/** @param {unknown} value */
+const isMap = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** A place's field in the former format: an `{ overrides }` map. */
+const overridesOf = (/** @type {unknown} */ value) => {
+    const overrides = isMap(value) ? /** @type {any} */ (value).overrides : undefined;
+    return isMap(overrides) ? /** @type {Record<string, unknown>} */ (overrides) : {};
 };
 
 /**
@@ -413,37 +876,37 @@ async function* entitiesOf(lib, type) {
     }
 }
 
+/** @type {{ user: string, session: string }} who the converter's writes are made by: set per user */
+let actor = { user: '', session: '' };
+
 /**
- * Commits one entity's lists: each field set, or deleted when empty.
+ * Commits one entity's changes: each field set to a JSON value, or deleted when undefined (and present).
  * @param {any} lib
  * @param {any} entity
- * @param {[string, Statement[]][]} changes
+ * @param {[string, unknown][]} changes
  * @param {string} label
  */
 async function write(lib, entity, changes, label) {
-    if (!changes.length) return;
-    console.log(`  ${label}: ${changes.map(([field, list]) => `${field} (${list.length} statements)`).join(', ')}`);
+    const kept = changes.filter(([field, value]) => value !== undefined || entity.values.some((/** @type {{ field: unknown }} */ v) => v.field === field));
+    if (!kept.length) return;
+    console.log(`  ${label}: ${kept.map(([field, value]) => (value === undefined ? `-${field}` : `${field} (${Array.isArray(value) ? `${value.length} statements` : 'set'})`)).join(', ')}`);
     if (dry) return;
     /** @type {object[]} */
     const records = [];
-    const writes = historyWrites(await lib.stamper(null, records));
-    for (const [field, list] of changes) {
+    const writes = historyWrites(await lib.stamper(actor, records));
+    for (const [field, value] of kept) {
         const was = entity.values.find((/** @type {{ field: unknown }} */ v) => v.field === field);
-        if (!list.length) records.push(...basedOn(entity, writes.delete(entity.id, field)));
-        else records.push(...basedOn(entity, writes.json(entity.id, field, JSON.stringify(list), was?.json)));
+        if (value === undefined) records.push(...basedOn(entity, writes.delete(entity.id, field)));
+        else records.push(...basedOn(entity, writes.json(entity.id, field, JSON.stringify(value), was?.json)));
     }
     await lib.store.commit(records);
 }
 
-/** @param {any} entity */
-const nameOf = entity => {
-    const v = entity.values.find((/** @type {{ field: unknown }} */ value) => value.field === 'name');
-    return v === undefined ? undefined : valueOf(v);
-};
+/** A list as a field holds it: none when empty. */
+const held = (/** @type {Statement[]} */ list) => (list.length ? list : undefined);
 
 /**
- * The store's Plain template preset: made from the shipped file when the store has none (its instruct mode is
- * converted when it has).
+ * The store's Plain template preset: made from the shipped file when the store has none.
  * @param {any} lib
  * @param {string} handle
  * @param {any[]} entities the store's presets
@@ -451,98 +914,255 @@ const nameOf = entity => {
  * @returns {Promise<Where['plain']>}
  */
 async function plainPreset(lib, handle, entities, presets) {
-    const had = entities.find(entity => [PLAIN_TEMPLATE, `${PLAIN_TEMPLATE} (Instruct)`].includes(nameOf(entity)) && holdsSection('template.instruct', singlesIn(presets.get(entity.key) ?? [])));
-    if (had) return { key: had.key, statements: presets.get(had.key) ?? [], had: true };
+    const had = entities.find(entity => [PLAIN_TEMPLATE, `${PLAIN_TEMPLATE} (Instruct)`].includes(String(valueAt(entity, 'name'))) && holdsSection('template.instruct', singlesIn(presets.get(entity.key) ?? [])));
+    if (had) return { key: had.key, statements: presets.get(had.key) ?? [] };
     const file = JSON.parse(fs.readFileSync(path.join(ROOT, 'default', 'content', 'presets', 'instruct', `${PLAIN_TEMPLATE}.json`), 'utf8'));
-    const made = presetsFromFiles(section => (section === 'template.instruct' ? [{ name: PLAIN_TEMPLATE, file }] : []), hint => keyOf(handle, hint), new Set(entities.map(nameOf)));
-    const [draft] = made.drafts;
+    const drafts = presetsFromFiles(section => (section === 'template.instruct' ? [{ name: PLAIN_TEMPLATE, file }] : []), hint => keyOf(handle, hint), new Set(entities.map(entity => valueAt(entity, 'name')))).drafts;
+    const [draft] = drafts;
     console.log(`  preset ${draft.key}: the Plain template, made`);
-    if (!dry) await writeDrafts(lib, made.drafts);
-    return { key: draft.key, statements: draft.values[PRESET_STATEMENTS], had: false };
+    if (!dry) await writeDrafts(lib, drafts, { actor });
+    return { key: draft.key, statements: draft.values[PRESET_STATEMENTS] };
 }
+
+/**
+ * The former format's fields of an entity (`o:`), by name without the prefix.
+ * @param {any} entity
+ * @returns {Record<string, unknown>}
+ */
+const oFields = entity => Object.fromEntries(entity.values
+    .filter((/** @type {{ field: unknown }} */ v) => typeof v.field === 'string' && v.field.startsWith(OVERRIDE))
+    .map((/** @type {any} */ v) => [v.field.slice(OVERRIDE.length), valueOf(v)]));
 
 /**
  * @param {any} store the user's store: `lib` and `chats`
  * @param {string} handle
  */
 async function convertStore(store, handle) {
-    const { lib, chats } = store;
-    const userEntity = await lib.entity(TYPE.user, handle);
-    const user = (userEntity && listAt(userEntity, SETTINGS_FIELD)) ?? [];
+    const { lib } = store;
+    actor = { user: handle, session: CONVERTER_SESSION };
+    made = { handle, taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
+
+    // Presets first: the user's map resolves through them.
     /** @type {any[]} */
     const presetEntities = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) presetEntities.push(preset);
-    const presets = new Map(presetEntities.map(preset => [preset.key, listAt(preset, PRESET_STATEMENTS) ?? []]));
-    const plain = await plainPreset(lib, handle, presetEntities, presets);
-    const where = (/** @type {Where['kind']} */ kind, /** @type {string} */ label, /** @type {boolean | undefined} */ instructOn = undefined) => ({ kind, label, user, presets, plain, instructOn });
-
-    // The user's list first, while every preset is as it was read: one change resolves through them.
-    if (userEntity) {
-        const now = converted(user, where('user', `user ${handle}`));
-        if (now) await write(lib, userEntity, [[SETTINGS_FIELD, now]], `user ${handle}`);
+    for (const preset of presetEntities) made.taken.add(String(valueAt(preset, 'name') ?? preset.key));
+    /** @type {Map<string, Statement[]>} each preset's list before the changes since statement lists, by key */
+    const presets = new Map();
+    /** @type {Set<string>} the presets in the former format */
+    const oldPresets = new Set();
+    for (const preset of presetEntities) {
+        const since = listNow(/** @type {Statement[]} */ (valueAt(preset, PRESET_STATEMENTS) ?? []), `preset ${preset.key}`);
+        const old = oFields(preset);
+        if (!Object.keys(old).length) {
+            presets.set(preset.key, since);
+            continue;
+        }
+        oldPresets.add(preset.key);
+        let statements = behind(statementsOf(old, { label: `preset ${preset.key}` }), since);
+        // A KoboldAI preset turns KoboldAI's own settings off, as an import of its file states.
+        const own = singlesOf({ statements });
+        if (holdsSection('preset.kobold', own) && !Object.hasOwn(own, KOBOLD_GUI)) {
+            statements = changed(statements, { set: { [KOBOLD_GUI]: false } });
+            note(`KoboldAI presets: ${KOBOLD_GUI} stated off`);
+        }
+        presets.set(preset.key, statements);
     }
     for (const preset of presetEntities) {
-        const now = converted(/** @type {Statement[]} */ (presets.get(preset.key)), where('preset', `preset ${preset.key}`));
-        if (now) await write(lib, preset, [[PRESET_STATEMENTS, now]], `preset ${preset.key}`);
+        if (!holdsSection('preset.kobold', singlesOf({ statements: presets.get(preset.key) ?? [] }))) continue;
+        const name = String(valueAt(preset, 'name') ?? preset.key);
+        made.kobold.set(name, preset.key);
+        // A file's name other kinds' files had too was told apart by its kind's label (`presetsFromFiles`).
+        const plain = name.replace(/ \(KoboldAI\)( \d+)?$/, '');
+        if (plain !== name && !made.kobold.has(plain)) made.kobold.set(plain, preset.key);
     }
+
+    // The user's map, behind the list the app wrote since.
+    const userEntity = await lib.entity(TYPE.user, handle);
+    const userOld = userEntity ? oFields(userEntity) : {};
+    const userSince = listNow(/** @type {Statement[]} */ (valueAt(userEntity, SETTINGS_FIELD) ?? []), `user ${handle}`);
+    let user = userSince;
+    if (Object.keys(userOld).length) {
+        /** @type {Record<string, string>} */
+        let urls = {};
+        const listed = statementsOf(userOld, { label: `user ${handle}`, servers: found => ((urls = found), []) });
+        // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
+        user = behind(withoutGiven([...(Object.keys(urls).length ? userServers(urls, userOld) : []), ...listed], presets, `user ${handle}`), userSince);
+    }
+
+    // The characters' and groups' settings kept for those not in the library.
+    const orphans = /** @type {any[] | undefined} */ (valueAt(userEntity, ORPHANS));
+    const oldOrphans = Array.isArray(orphans) && orphans.some(orphan => isMap(orphan?.says?.settings) && !Array.isArray(orphan.says.settings.statements));
+
+    /** @type {Where['plain'] | null} */
+    let plain = null;
+    const plainNeeded = async () => (plain ??= await plainPreset(lib, handle, presetEntities, presets));
+    const where = async (/** @type {Where['kind']} */ kind, /** @type {string} */ label, /** @type {Partial<Where>} */ above = {}) => /** @type {Where} */ ({ kind, label, user, presets, plain: await plainNeeded(), ...above });
+
+    // The places, each from the list as converted: tabs, devices, worlds, characters and groups, then bookmarks.
+    /** The greeting each tab showed for a character, by avatar. @type {Map<string, { tab: string, version: bigint, value: unknown }[]>} */
+    const shown = new Map();
+    /** @type {Map<string, Statement[]>} each character's list as it is to be, for the greeting to join */
+    const characters = new Map();
     for (const [type, kind] of /** @type {const} */ ([[TYPE.tabView, 'tab'], [TYPE.device, 'device'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.group, 'group']])) {
         for await (const entity of entitiesOf(lib, type)) {
-            const list = listAt(entity, PLACE_FIELD);
-            const now = list && converted(list, where('place', `${kind} ${entity.key}`));
-            if (now) await write(lib, entity, [[PLACE_FIELD, now]], `${kind} ${entity.key}`);
+            const label = `${kind} ${entity.key}`;
+            const stored = valueAt(entity, PLACE_FIELD);
+            if (type === TYPE.character) characters.set(entity.key, Array.isArray(stored) ? stored : []);
+            if (!isMap(stored)) continue;
+            const greetings = type === TYPE.tabView
+                ? (/** @type {string} */ avatar, /** @type {unknown} */ value) => shown.set(avatar, [...(shown.get(avatar) ?? []), { tab: entity.key, version: entity.version, value }])
+                : undefined;
+            const now = converted(statementsOf(overridesOf(stored), { label, greetings }), await where('place', label));
+            if (type === TYPE.character) characters.set(entity.key, now);
+            await write(lib, entity, [[PLACE_FIELD, held(now)]], label);
         }
     }
+    await convertGreetings(lib, shown, characters);
     for await (const marks of entitiesOf(lib, TYPE.bookmarkSettings)) {
-        /** @type {[string, Statement[]][]} */
+        /** @type {[string, unknown][]} */
         const changes = [];
         for (const v of marks.values) {
             if (typeof v.field !== 'string' || !v.field.startsWith(BOOKMARK_FIELD)) continue;
-            const list = listAt(marks, v.field);
-            const now = list && converted(list, where('place', `bookmark ${v.field}`));
-            if (now) changes.push([v.field, now]);
+            const stored = valueOf(v);
+            if (!isMap(stored)) continue;
+            const label = `bookmark ${v.field}`;
+            changes.push([v.field, held(converted(statementsOf(overridesOf(stored), { label }), await where('place', label)))]);
         }
         await write(lib, marks, changes, `bookmarks of tree ${marks.key}`);
     }
-    const actor = { user: handle, session: null };
+
+    await convertChats(store, where);
+
+    // The user's and the presets' lists last: the places above were converted against them as the former format had them.
+    if (!dry && made.drafts.length) await writeDrafts(lib, made.drafts, { actor });
+    for (const preset of presetEntities) {
+        if (!oldPresets.has(preset.key)) continue;
+        const now = converted(/** @type {Statement[]} */ (presets.get(preset.key)), await where('preset', `preset ${preset.key}`));
+        await write(lib, preset, [...Object.keys(oFields(preset)).map(name => /** @type {[string, unknown]} */ ([`${OVERRIDE}${name}`, undefined])), [PRESET_STATEMENTS, now]], `preset ${preset.key}`);
+    }
+    if (userEntity) {
+        /** @type {[string, unknown][]} */
+        const changes = Object.keys(userOld).map(name => [`${OVERRIDE}${name}`, undefined]);
+        if (Object.keys(userOld).length) changes.push([SETTINGS_FIELD, held(converted(user, await where('user', `user ${handle}`)))]);
+        if (oldOrphans) {
+            const next = structuredClone(orphans);
+            for (const orphan of next ?? []) {
+                const settings = orphan?.says?.settings;
+                if (!isMap(settings) || Array.isArray(settings.statements)) continue;
+                const label = `settings kept for ${orphan.key}, not in the library`;
+                orphan.says.settings = { statements: converted(statementsOf(overridesOf(settings), { label }), await where('place', label)) };
+            }
+            changes.push([ORPHANS, next]);
+        }
+        await write(lib, userEntity, changes, `user ${handle}`);
+    }
+}
+
+/**
+ * The greeting the tabs showed for each character, stated at the character: the one of the tab changed last, with that
+ * tab as the session its later moves are ordered in.
+ * @param {any} lib
+ * @param {Map<string, { tab: string, version: bigint, value: unknown }[]>} shown
+ * @param {Map<string, Statement[]>} characters each character's list as it is to be
+ */
+async function convertGreetings(lib, shown, characters) {
+    for (const [avatar, tabs] of shown) {
+        const character = await lib.entity(TYPE.character, avatar);
+        if (!character) {
+            note('a greeting tabs showed for a character not in the library left out');
+            continue;
+        }
+        const last = tabs.reduce((a, b) => (b.version > a.version ? b : a));
+        const value = /** @type {any} */ (last.value);
+        if (!value || !Number.isInteger(value.id) || !Number.isSafeInteger(value.order)) continue;
+        if (new Set(tabs.map(t => JSON.stringify(/** @type {any} */ (t.value)?.id))).size > 1) console.warn(`  character ${avatar}: the tabs showed other greetings; the one tab ${last.tab} changed last showed is kept`);
+        const had = characters.get(avatar) ?? [];
+        if (singlesOf({ statements: had })[GREETING] !== undefined) continue;
+        const statements = changed(had, { put: [{ set: nameIs(GREETING), aspect: VALUE, value: { id: value.id, order: value.order, session: last.tab } }] });
+        await write(lib, character, [[PLACE_FIELD, statements]], `character ${avatar}, the greeting shown`);
+    }
+}
+
+/**
+ * The statements in a chat's state, former and current, by key.
+ * @param {{ field: string, json: string }[]} state
+ * @returns {Map<string, unknown>}
+ */
+const stateMap = state => new Map(state.filter(e => e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_STATEMENTS)).map(e => [e.field, JSON.parse(e.json)]));
+
+/**
+ * Each chat's statements in the former shapes (`chatListOf`), at its root and at each message stating one, as the list
+ * the app reads there now, behind the list the app wrote there since: the root's at `stmt:settings`, a message's own at
+ * `stmt:settings:<message>`. The former keys are taken back: unset at the root, reverted at a message.
+ * @param {any} store the user's store: `lib` and `chats`
+ * @param {(kind: Where['kind'], label: string, above?: Partial<Where>) => Promise<Where>} where
+ */
+async function convertChats(store, where) {
+    const { lib, chats } = store;
+    const isOld = (/** @type {unknown} */ key) => typeof key === 'string' && key.startsWith(CHAT_SETTING);
+    /** @param {Record<string, unknown>} own @param {Map<string, unknown>} above @param {string} label */
+    const ownList = (own, above, label) => (Object.keys(own).length ? chatListOf(own, above, label) : []);
     for (const type of [TYPE.character, TYPE.group]) {
         for await (const owner of entitiesOf(lib, type)) {
             const tree = owner.id;
-            /** @type {{ key: string | null, field: string, list: Statement[] }[]} */
-            const found = [];
             const label = `chat of ${owner.key}`;
-            const state = (/** @type {bigint | undefined} */ at) => lib.store.chatQuery('state', at === undefined ? { tree } : { tree, at });
-            const rootList = (await state(undefined)).find((/** @type {{ field: string }} */ e) => e.field === CHAT_STATEMENTS);
-            const rootStatements = rootList ? JSON.parse(rootList.json) : undefined;
-            const root = rootStatements && converted(rootStatements, where('chat', label));
-            if (root) found.push({ key: null, field: CHAT_STATEMENTS, list: root });
-            // Each message with whether a list above it turned instruct mode on or off.
-            /** @type {[bigint | null, boolean | undefined][]} */
-            const queue = [[null, rootStatements && ownValue(rootStatements, ENABLED)]];
+            /** @type {{ at: bigint | null, key: string | null, list: Statement[], taken: string[] }[]} */
+            const found = [];
+            const root = stateMap(await lib.store.chatQuery('state', { tree }));
+            const rootOwn = Object.fromEntries([...root].filter(([field]) => isOld(field)).map(([field, value]) => [field.slice(CHAT_SETTING.length), value]));
+            const rootSince = /** @type {Statement[]} */ (Array.isArray(root.get(CHAT_STATEMENTS)) ? root.get(CHAT_STATEMENTS) : []);
+            const rootOld = ownList(rootOwn, new Map(), label);
+            if (Object.keys(rootOwn).length) {
+                found.push({ at: null, key: null, list: converted(behind(rootOld, rootSince), await where('chat', label)), taken: Object.keys(rootOwn).map(name => `${CHAT_SETTING}${name}`) });
+            }
+            // Each message with what a list above it turned instruct mode and always-add-name to.
+            /** @type {[bigint | null, Partial<Where>][]} */
+            const queue = [[null, { instructOn: /** @type {boolean | undefined} */ (ownValue(rootOld, ENABLED)), alwaysName: /** @type {boolean | undefined} */ (ownValue(rootOld, ALWAYS_NAME)) }]];
             while (queue.length) {
-                const [parent, instructOn] = queue.shift() ?? [null, undefined];
+                const [parent, above] = queue.shift() ?? [null, {}];
                 for (const message of await chats.children(tree, parent)) {
-                    const field = chatStatementsAt(message);
-                    const changes = await lib.store.chatQuery('activeChanges', { message });
-                    if (!changes.some((/** @type {{ key: unknown }} */ c) => c.key === field)) {
-                        queue.push([message, instructOn]);
+                    const keys = (await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key).filter(isOld);
+                    if (!keys.length) {
+                        queue.push([message, above]);
                         continue;
                     }
-                    const ownState = (await state(message)).find((/** @type {{ field: string }} */ e) => e.field === field);
-                    const ownList = ownState ? JSON.parse(ownState.json) : undefined;
-                    queue.push([message, (ownList && ownValue(ownList, ENABLED)) ?? instructOn]);
-                    const now = ownList && converted(ownList, where('chat', label, instructOn));
-                    if (now) found.push({ key: chats.externalId((await chats.stored([message])).get(message)), field, list: now });
+                    const here = stateMap(await lib.store.chatQuery('state', { tree, at: message }));
+                    const since = /** @type {Statement[]} */ (Array.isArray(here.get(chatStatementsAt(message))) ? here.get(chatStatementsAt(message)) : []);
+                    const aboveState = parent === null ? root : stateMap(await lib.store.chatQuery('state', { tree, at: parent }));
+                    /** @type {Record<string, unknown>} */
+                    const own = {};
+                    for (const key of keys) {
+                        if (here.has(key)) own[key.slice(CHAT_SETTING.length)] = here.get(key);
+                        else note('a chat message taking a statement back for what is under it, which a statement list can\'t say: left out');
+                    }
+                    const old = ownList(own, aboveState, label);
+                    queue.push([message, {
+                        instructOn: /** @type {boolean | undefined} */ (ownValue(old, ENABLED)) ?? above.instructOn,
+                        alwaysName: /** @type {boolean | undefined} */ (ownValue(old, ALWAYS_NAME)) ?? above.alwaysName,
+                    }]);
+                    found.push({ at: message, key: chats.externalId((await chats.stored([message])).get(message)), list: converted(behind(old, since), await where('chat', label, above)), taken: keys });
                 }
             }
-            for (const { key, field, list } of found) {
-                console.log(`  ${label}${key === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}`);
+            for (const { at, key, list, taken } of found) {
+                const field = at === null ? CHAT_STATEMENTS : chatStatementsAt(at);
+                console.log(`  ${label}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}, taking back ${taken.join(', ')}`);
                 if (dry) continue;
-                const done = await chats.mergeMetadata({ tree, at: key, set: list.length ? { [field]: list } : {}, unset: list.length ? [] : [field], actor });
+                const set = list.length ? { [field]: list } : {};
+                const unset = [...(at === null ? taken : []), ...(list.length ? [] : [field])];
+                const done = await chats.mergeMetadata({ tree, at: key, set, unset, actor: { user: actor.user, session: null } });
                 if (!done.ok) throw new Error(`the ${label} wasn't converted: ${done.reason}`);
+                if (key !== null) {
+                    const reverted = await chats.revertStatements({ tree, at: key, keys: taken, actor: { user: actor.user, session: null } });
+                    if (!reverted.ok) throw new Error(`the ${label} wasn't converted: ${reverted.reason}`);
+                }
             }
         }
     }
 }
+
+/** The session the converter's writes are stamped with. */
+const CONVERTER_SESSION = 'convert-settings-statements';
 
 setStoreEngine(() => loadEngine().binding);
 const handles = (args.user ? [args.user] : fs.readdirSync(dataRoot, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name))
