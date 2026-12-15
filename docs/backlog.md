@@ -235,7 +235,7 @@
   order (`document.elementsFromPoint`); it is asked, not imitated, or the engine goes.
 - `LibraryEngine.query` is unreadable.
 - Tokenizer leftovers: opt-in hosted count endpoints, request-time alias lookup, unresearched model families.
-- Rename the app to Icarus.
+- Rename the app to Icarus. Tentative icon: `~/icarust.svg` (not final, looks a little off).
 - High-quality passes over the docs, the UX and the in-app help.
 - Native apps.
 - Cloud sync.
