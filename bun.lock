@@ -378,12 +378,6 @@
         "solid-js": "2.0.0",
       },
     },
-    "packages/occlusion": {
-      "name": "@st/occlusion",
-      "devDependencies": {
-        "vite-plus": "1.1.0",
-      },
-    },
     "packages/page": {
       "name": "@st/page",
       "dependencies": {
@@ -445,7 +439,6 @@
         "@st/character-browser": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
-        "@st/occlusion": "workspace:*",
         "@st/page": "workspace:*",
         "@st/personas": "workspace:*",
         "@st/presets": "workspace:*",
@@ -981,8 +974,6 @@
     "@st/lint-fixture-page": ["@st/lint-fixture-page@workspace:packages/lint/fixtures/page"],
 
     "@st/name-styles": ["@st/name-styles@workspace:packages/areas/name-styles"],
-
-    "@st/occlusion": ["@st/occlusion@workspace:packages/occlusion"],
 
     "@st/page": ["@st/page@workspace:packages/page"],
 

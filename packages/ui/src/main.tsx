@@ -72,7 +72,6 @@ import type { ChatOwner, ViewPush } from '@st/protocol';
 export type { ViewPush } from '@st/protocol';
 export { SERVER_OWNED } from '@st/settings/page';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
-export * from '@st/occlusion';
 import { createWindow } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';

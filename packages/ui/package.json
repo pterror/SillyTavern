@@ -9,7 +9,6 @@
         "@st/character-browser": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
-        "@st/occlusion": "workspace:*",
         "@st/page": "workspace:*",
         "@st/personas": "workspace:*",
         "@st/presets": "workspace:*",
