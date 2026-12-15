@@ -69,11 +69,20 @@ function selected(model) {
     const presets = model.entities.filter(e => e.type === TYPE.preset).map(presetOf);
     /** @type {Record<string, string>} */
     const out = {};
-    for (const key of /** @type {string[]} */ (model.user.overrides.presets ?? [])) {
+    for (const key of switchedOn(model.user.overrides['on/'])) {
         const preset = presets.find(p => p.key === key);
         for (const section of Object.keys(FOLDERS)) if (preset && holdsSection(section, preset.overrides)) out[section] ??= preset.name;
     }
     return out;
+}
+
+/**
+ * The keys of the presets an `on/` statement switches on, in its order.
+ * @param {unknown} on
+ * @returns {string[]}
+ */
+function switchedOn(on) {
+    return Object.entries(/** @type {Record<string, boolean>} */ (on ?? {})).filter(([id, value]) => value && id.startsWith('preset:')).map(([id]) => id.slice('preset:'.length));
 }
 
 const presetNamed = (/** @type {import('./settings-compat.js').UserModel} */ model, /** @type {string} */ name) =>
@@ -99,7 +108,7 @@ test('only upstream settings are converted: the app’s own keep what they state
     assert.equal(own.user.overrides.persona, 'b.png');
     assert.equal(own.unknown.user_avatar, 'a.png');
     assert.equal(own.entities.some(entity => entity.type === TYPE.preset), false);
-    assert.equal(own.user.overrides.presets, undefined);
+    assert.equal(own.user.overrides['on/'], undefined);
 });
 
 test('selects the shipped template for default reasoning settings', () => {
@@ -235,7 +244,7 @@ test('round-trips a settings file using every catalog', () => {
     assert.deepEqual(warnings, []);
     const regex = presetNamed(model, 'Mine');
     assert.deepEqual(regex?.overrides, { 'regex/global': ['r1'], 'regex/scoped': [], 'regex/preset': [] });
-    assert.ok(/** @type {string[]} */ (model.user.overrides.presets).includes(/** @type {string} */ (regex?.key)), 'the regex preset upstream had selected');
+    assert.ok(switchedOn(model.user.overrides['on/']).includes(/** @type {string} */ (regex?.key)), 'the regex preset upstream had selected');
     const claude = model.entities.find(e => e.values.type === 'openai:claude');
     assert.equal(model.statements.capabilities.captioning, claude.key);
 });
@@ -249,16 +258,16 @@ test('a connection profile is a preset selecting what it names and the templates
     const model = imported(settings);
     const profile = presetNamed(model, 'Local');
     const names = (/** @type {unknown} */ list) => /** @type {string[]} */ (list).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
-    assert.deepEqual(names(profile?.overrides.presets), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
+    assert.deepEqual(names(switchedOn(profile?.overrides['on/'])), ['Universal-Creative (Text Completion)', 'ChatML (Context)', 'ChatML (Instruct)']);
     assert.deepEqual(
         [profile?.overrides['connection/api'], profile?.overrides['connection/text/source'], profile?.overrides['connection/text/ooba/model']],
         ['textgenerationwebui', 'koboldcpp', undefined],
     );
     assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'KoboldCpp has no model setting');
     assert.ok(model.warnings.some(w => w.includes('"other.gguf"')));
-    const user = /** @type {string[]} */ (model.user.overrides.presets);
-    assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user selects directly');
-    assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile selects isn\'t selected again');
+    const user = switchedOn(model.user.overrides['on/']);
+    assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user switches on directly');
+    assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile switches on isn\'t switched on again');
     const back = assemble(JSON.parse(JSON.stringify(model))).settings;
     assert.equal(at(back, 'power_user.model_templates_mappings'), undefined);
     assert.equal(back.connection_profile, 'Local', 'the profile in use, by name');
@@ -277,9 +286,9 @@ test('states a connection profile\'s connection and options as the settings they
     ] };
     settings.extension_settings.regex_presets = [{ id: 'rp1', name: 'Tidy', global: [{ id: 'r1' }] }];
     const model = imported(settings);
-    assert.deepEqual(presetNamed(model, 'Router')?.overrides.presets, [presetNamed(model, 'Tidy')?.key], 'the profile\'s regex preset');
+    assert.deepEqual(switchedOn(presetNamed(model, 'Router')?.overrides['on/']), [presetNamed(model, 'Tidy')?.key], 'the profile\'s regex preset');
     assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"gone"')));
-    const overrides = (/** @type {string} */ name) => Object.fromEntries(Object.entries(presetNamed(model, name)?.overrides ?? {}).filter(([id]) => id !== 'presets'));
+    const overrides = (/** @type {string} */ name) => Object.fromEntries(Object.entries(presetNamed(model, name)?.overrides ?? {}).filter(([id]) => id !== 'on/'));
     assert.deepEqual(overrides('Router'), {
         'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
         'connection/proxy/url': 'http://proxy', 'connection/proxy/password': 'pw', 'connection/secret': 's1',
@@ -355,8 +364,8 @@ test('reads every setting at the closer places before the user’s', () => {
     const model = JSON.parse(JSON.stringify(imported(structuredClone(SHIPPED))));
     const userTemp = assemble(model).settings.oai_settings.temp_openai;
     const keyOf = (/** @type {string} */ name) => presetNamed(model, name)?.key;
-    const character = { level: 'character', overrides: { presets: [keyOf('Azure')], 'preset.openai/temperature': 1.25 } };
-    const group = { level: 'character', overrides: { presets: [keyOf('Default (Chat Completion)')], 'preset.openai/temperature': 0.1, 'preset.openai/top_p': 0.5 } };
+    const character = { level: 'character', overrides: { 'on/': { [`preset:${keyOf('Azure')}`]: true }, 'preset.openai/temperature': 1.25 } };
+    const group = { level: 'character', overrides: { 'on/': { [`preset:${keyOf('Default (Chat Completion)')}`]: true }, 'preset.openai/temperature': 0.1, 'preset.openai/top_p': 0.5 } };
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);

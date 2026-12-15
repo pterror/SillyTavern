@@ -28,28 +28,30 @@ There is no level for guests or drafts.
 ### Presets
 
 A preset is a level of its own: a named set of setting values, like any place's. Presets aren't of a kind: any preset
-can hold any setting. A preset is in use because a setting names it: `presets`, a list of preset keys (or
-`{ items, minus }`), statable at any level, a preset included, and combined as a union along the order, so a closer
-`minus` takes back a farther selection. Each preset in use is in the order as `preset:<key>`:
+can hold any setting. Its level is `preset:<key>`, and it is read when `on/` switches it on, as `on/` switches a
+level off: `{ "preset:<key>": true }`, statable at any level, a preset included. A level is on unless switched off, a
+preset off unless switched on. Each switch is as the closest place stating it has it, so switches stated at several
+places combine.
 
-- By default it goes right after the place selecting it: that place's own statements win over the preset, the preset
-  wins over every farther place. Presets one place selects follow it in the order listed, each followed by the
-  presets it selects in turn; a preset selected at several places is at the closest one.
-- A stated order can place it elsewhere: `order/` may list `preset:<key>`, which does nothing while that preset isn't
-  selected. `on/` switches a preset off as it does a level.
-- Selection resolves in the same fixed point as `order/` and `on/`: each reading of the order also reads `presets`,
-  and the presets selected are read in the next one (their own `presets`, `order/` and `on/` included). A preset that
-  selects itself or its selector adds nothing; one that isn't there does nothing.
+- A preset nobody's `order/` places is read after every level, so any level's statement wins over it: the presets
+  switched on in the order met, the closest place's first and each place's in the order it lists them.
+- A stated order can place it elsewhere: `order/` may list `preset:<key>`, which does nothing while that preset is off.
+- Switching resolves in the same fixed point as `order/` and `on/`: the presets switched on are read in the next
+  reading (their own `order/` and `on/` included). A preset that switches itself on adds nothing; one that isn't there
+  does nothing.
+- A preset is edited as any level is, by putting the slider's handle on it. The slider lists each preset switched on
+  where the cascade reads it, and each one no place switches on broader than those, past the defaults; a range with
+  an end on one of those reads it as though it were on.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
   set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
   connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the
-  theme) becomes the user's `presets`, first. A connection profile becomes a preset selecting the presets it names,
+  theme) is switched on at the user's level. A connection profile becomes a preset switching on the presets it names,
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
   the API and source, that source's model and server, the proxy's address and password, the secret, instruct and
   system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
-  is one it selects. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
-  `regex/scoped`, `regex/preset`, by script id); upstream's selected one is the user's selection. The profile upstream
-  had selected is the user's last selection, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
+  is one it switches on. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
+  `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. The
+  profile upstream had selected is switched on there last, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
   for generation and prompt building reads them resolved, presets included, and never a preset's file.
 - The connection is settings like any other, under `connection/`: `connection/api`, the chat completion source
   (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
@@ -59,15 +61,15 @@ can hold any setting. A preset is in use because a setting names it: `presets`, 
   at upstream's paths, which only the import and the page's settings map; the page is given them as its range
   resolves them, and keeps only a change of its own it hasn't sent. The secret a request uses is
   `connection/secret`, a stored secret's id; with none, or one that isn't the key's, the active one is used, and
-  secrets' values stay in the secrets store. A value the user's selected presets give is the user's
+  secrets' values stay in the secrets store. A value the presets the user switches on give is the user's
   statement only when the user's is another.
 - No two presets have a name. A name files of several kinds have is followed by the kind ("Default (Chat
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if
   that is taken too.
 - A section is the settings of one of upstream's preset kinds. Its picker lists the presets holding any of its
-  settings. Picking one replaces, at the range's top level, that level's selection of a preset holding the section, in
-  its place, taking back with `minus` one selected farther, and takes back that level's own statements of the
-  section's settings so the preset's show. The connection profiles have a picker of their own, a section's: it lists the
+  settings. Picking one switches it on at the range's top level, before the presets that level switched on already,
+  and the others holding the section off, and takes back that level's own statements of the section's settings so
+  the preset's show. The connection profiles have a picker of their own, a section's: it lists the
   presets holding connection settings and no section's, and picking one writes what it states at the user level, or
   takes that level's statements of it back elsewhere. They are managed as a section's presets are: saving one stores
   the connection in use (the API, its source's or backend's settings, the secret, and for chat completion the proxy),

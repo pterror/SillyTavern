@@ -62,11 +62,11 @@ test('keeps the Extras key in secrets and its address as settings', () => {
 
 test('takes the connection a selected preset states, unless the user states another', () => {
     const profile = presetDraft('p', 'Local', { 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp' });
-    const same = model({ presets: ['p'], main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp' } }, [profile]);
+    const same = model({ 'on/': { 'preset:p': true }, main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp' } }, [profile]);
     assert.equal(same.user.overrides['connection/api'], undefined);
     assert.equal(same.user.overrides['connection/text/source'], undefined);
     assert.equal(assemble(JSON.parse(JSON.stringify(same))).settings.textgenerationwebui_settings.type, 'koboldcpp');
-    const other = model({ presets: ['p'], main_api: 'openai' }, [profile]);
+    const other = model({ 'on/': { 'preset:p': true }, main_api: 'openai' }, [profile]);
     assert.equal(other.user.overrides['connection/api'], 'openai');
     assert.equal(assemble(JSON.parse(JSON.stringify(other))).settings.main_api, 'openai');
 });

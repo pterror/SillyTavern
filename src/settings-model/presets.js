@@ -2,6 +2,7 @@ import { TYPE } from '../library-codes.js';
 import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
+import { presetId } from '../settings-cascade.js';
 import { connectionIdOf } from './connections.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
@@ -132,6 +133,7 @@ export function holdsSection(section, overrides) {
  * @property {(section: string, name: string) => string | undefined} named the key of the preset holding a section's
  *   settings a section's selection names: for the app's own settings a preset's name, for upstream's a file's
  * @property {(name: string) => boolean} has whether a preset has the name
+ * @property {() => string[]} keys every preset's key
  */
 
 /**
@@ -145,6 +147,7 @@ export function presetsIn(entities) {
         statements: key => byKey.get(key)?.overrides,
         named: (section, name) => all.find(p => p.name === name && holdsSection(section, p.overrides))?.key,
         has: name => all.some(p => p.name === name),
+        keys: () => all.map(p => p.key),
     };
 }
 
@@ -192,38 +195,20 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
 }
 
 /**
- * A statement of `presets`, as its items and what it takes back.
- * @param {unknown} stated
- * @returns {{ items: string[], minus?: string[] }}
- */
-export function presetList(stated) {
-    if (Array.isArray(stated)) return { items: stated.filter(key => typeof key === 'string') };
-    if (!stated || typeof stated !== 'object') return { items: [] };
-    const { items, minus } = /** @type {{ items?: unknown, minus?: unknown }} */ (stated);
-    return {
-        items: Array.isArray(items) ? items.filter(key => typeof key === 'string') : [],
-        ...(Array.isArray(minus) ? { minus: minus.filter(key => typeof key === 'string') } : {}),
-    };
-}
-
-/**
- * A place's statement of `presets` with the selection of a section's preset replaced: the presets holding the
- * section's settings it selects give way to `key`, in the first one's place, else last, and those selected farther are
- * taken back.
- * @param {unknown} stated the place's statement
+ * A place's statement of `on/` with a section's preset picked: it switched on, first, so that it is read before the
+ * presets the place switched on before, and every other preset holding the section switched off; `key` undefined
+ * switches them all off.
+ * @param {unknown} stated the place's statement of `on/`
  * @param {string} section
- * @param {string | undefined} key undefined: no preset of the section
- * @param {string[]} read the presets read now
- * @param {(key: string) => Record<string, unknown> | undefined} statements
- * @returns {string[] | { items: string[], minus: string[] }}
+ * @param {string | undefined} key
+ * @param {Pick<Presets, 'keys' | 'statements'>} presets
+ * @returns {Record<string, boolean>}
  */
-export function selectingIn(stated, section, key, read, statements) {
-    const list = presetList(stated);
-    const holds = (/** @type {string} */ k) => holdsSection(section, statements(k) ?? {});
-    const at = list.items.findIndex(holds);
-    const kept = list.items.filter(k => !holds(k));
-    const position = at === -1 ? kept.length : list.items.slice(0, at).filter(k => !holds(k)).length;
-    const items = key === undefined ? kept : [...kept.slice(0, position), key, ...kept.slice(position)];
-    const minus = [...new Set([...(list.minus ?? []), ...read.filter(k => holds(k) && !items.includes(k) && !list.items.includes(k))])].filter(k => k !== key);
-    return minus.length ? { items, minus } : items;
+export function switchingIn(stated, section, key, presets) {
+    /** @type {Record<string, boolean>} */
+    const on = stated && typeof stated === 'object' && !Array.isArray(stated) ? { ...(/** @type {Record<string, boolean>} */ (stated)) } : {};
+    for (const k of presets.keys()) if (holdsSection(section, presets.statements(k) ?? {})) on[presetId(k)] = k === key;
+    if (key === undefined) return on;
+    delete on[presetId(key)];
+    return { [presetId(key)]: true, ...on };
 }

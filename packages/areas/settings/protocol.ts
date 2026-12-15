@@ -1688,8 +1688,8 @@ export const VIEW = 'settings';
 
 // The levels settings are read and written at, broadest first: the defaults, then the cascade's levels from the user's
 // to the tab's (docs/design/settings.md). A chat's owner is a character or a group, which share one position: a tab
-// has at most one of them. Each preset read is a level of its own between them, `preset:<key>`, where the cascade
-// reads it: by default right below the level selecting it.
+// has at most one of them. Each preset is a level of its own, `preset:<key>`: one switched on where the cascade reads
+// it, by default broader than the user's; one no level switches on broader than those, so it can be edited.
 export const LEVELS = ['default', 'user', 'device', 'world', 'group', 'character', 'bookmarks', 'chat', 'tab'] as const;
 export type PresetLevel = `preset:${string}`;
 export type Level = (typeof LEVELS)[number] | PresetLevel;

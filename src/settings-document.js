@@ -8,9 +8,9 @@ import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { assemble, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
-import { PRESETS, PRESET_LEVEL, editField, orderIdOf, presetId, readAlong, resolveField } from './settings-cascade.js';
+import { ANY_SETTING, ON_PREFIX, ORDER_PREFIX, PRESET_LEVEL, editField, orderIdOf, presetId, readAlong, resolveField } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, selectingIn } from './settings-model/presets.js';
+import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, switchingIn } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
@@ -58,15 +58,18 @@ const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings', 'power_user.pers
 const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
 
 /**
- * The levels of the places given and the user's, broadest first, as the slider shows them: the defaults, then the
- * order the cascade reads settings in, reversed, each preset read in its place, a group's level below its character's.
+ * The levels of the places given and the user's, broadest first, as the slider shows them: the defaults, then every
+ * preset no place switches on, so it can be edited and switched on, then the order the cascade reads settings in,
+ * reversed, each preset switched on in its place, a group's level below its character's.
  * @param {import('./settings-cascade.js').Place[]} stating closest first, the user's last
  * @param {import('./settings-cascade.js').Catalog} catalog
+ * @param {string[]} keys every preset's key
  * @returns {string[]}
  */
-function levelsRead(stating, catalog) {
-    const ids = readAlong(stating, PRESETS, catalog).order.order;
-    return ['default', ...ids.flatMap(id => (id === 'character' ? ['character', 'group'] : [id])).reverse()];
+function levelsRead(stating, catalog, keys) {
+    const ids = readAlong(stating, ANY_SETTING, catalog).order.order;
+    const off = keys.map(presetId).filter(id => !ids.includes(id));
+    return ['default', ...off, ...ids.flatMap(id => (id === 'character' ? ['character', 'group'] : [id])).reverse()];
 }
 
 /**
@@ -262,6 +265,17 @@ async function open(directories, handle) {
         if (catalogMemo?.model !== current) catalogMemo = { model: current, catalog: catalogOf(presetsIn(current.entities).statements) };
         return catalogMemo.catalog;
     };
+    const presetKeys = () => presetsIn(current.entities).keys();
+    /**
+     * The presets no place switches on that a range has an end on: read though off, so the handle put on one shows it
+     * and edits it.
+     * @param {import('./settings-cascade.js').Place[]} closer
+     * @param {{ from: string, to: string }} range
+     */
+    const viewedIn = (closer, range) => {
+        const switchedOn = new Set(readAlong([...closer, userPlace()], ANY_SETTING, catalog()).order.presets);
+        return [...new Set([range.from, range.to])].filter(level => level.startsWith(`${PRESET_LEVEL}:`)).map(level => level.slice(PRESET_LEVEL.length + 1)).filter(key => !switchedOn.has(key));
+    };
     /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string> }>} */
     const contexts = new Map();
     /** @type {Record<string, string> | null} */
@@ -323,7 +337,7 @@ async function open(directories, handle) {
      */
     const levelsAt = async (context) => {
         const { places, line, read } = await statingOf(context);
-        const levels = levelsRead([...read, userPlace()], catalog());
+        const levels = levelsRead([...read, userPlace()], catalog(), presetKeys());
         /** @type {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} */
         const at = levels.flatMap(level => {
             if (level === 'default' || level === 'user') return [{ level }];
@@ -361,7 +375,7 @@ async function open(directories, handle) {
 
     /**
      * Writes every entry where `routeOf` sends it, or none of them when one has no place to go. A section's selection
-     * written at a place or a preset replaces its statement of `presets` there (`selectingIn`).
+     * written at a place or a preset switches its preset on there, and the others holding the section off (`switchingIn`).
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole
@@ -373,7 +387,6 @@ async function open(directories, handle) {
         const refused = routed.find(({ route }) => route.to === 'none');
         if (refused?.route.to === 'none') return refused.route.why;
         const presets = presetsIn(current.entities);
-        const selected = readAlong([...read, userPlace()], PRESETS, catalog()).order.presets;
         /** @type {Map<string, { place: import('./settings-places.js').StatingPlace, set: Record<string, unknown>, delete: string[] }>} */
         const changes = new Map();
         /** @type {Map<string, { set: Record<string, unknown>, delete: string[] }>} */
@@ -394,12 +407,12 @@ async function open(directories, handle) {
                 : presetChanges.get(id) ?? { set: {}, delete: [] };
             const { unit } = route;
             if (unit.kind === 'selection') {
-                const stated = Object.hasOwn(change.set, PRESETS) ? change.set[PRESETS]
-                    : route.to === 'place' ? read.find(p => levelOfPlace(p) === route.place.level && p.id === route.place.id)?.overrides?.[PRESETS]
-                        : catalog().preset?.(route.key)?.[PRESETS];
+                const stated = Object.hasOwn(change.set, ON_PREFIX) ? change.set[ON_PREFIX]
+                    : route.to === 'place' ? read.find(p => levelOfPlace(p) === route.place.level && p.id === route.place.id)?.overrides?.[ON_PREFIX]
+                        : catalog().preset?.(route.key)?.[ON_PREFIX];
                 const key = typeof value === 'string' && value !== '' ? presets.named(unit.group, value) : undefined;
                 if (key === undefined && typeof value === 'string' && value !== '') return `No preset of its kind is named “${value}”.`;
-                change.set[PRESETS] = selectingIn(stated, unit.group, key, selected, catalog().preset ?? (() => undefined));
+                change.set[ON_PREFIX] = switchingIn(stated, unit.group, key, presets);
             } else if (value === undefined) change.delete.push(unit.field);
             else change.set[unit.field] = value;
             if (route.to === 'place') changes.set(id, /** @type {any} */ (change));
@@ -442,16 +455,17 @@ async function open(directories, handle) {
      */
     const assembledView = (context, range) => {
         const closer = placesIn(context);
-        const levels = levelsRead([...closer, userPlace()], catalog());
+        const levels = levelsRead([...closer, userPlace()], catalog(), presetKeys());
         const within = withinRange(levels, range);
+        const viewing = viewedIn(closer, range);
         const top = levels.indexOf(range.to);
         if (closer.length === 0 && range.from === 'default' && top >= levels.indexOf('user') && levels.slice(top + 1).every(level => !level.startsWith(`${PRESET_LEVEL}:`))) {
             return { settings: document.settings, sources: userSources() };
         }
-        const key = JSON.stringify([range.from, range.to, closer]);
+        const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
-            const assembled = assemble(current, { extrasApiKey: extrasKey(), places: closer, within });
+            const assembled = assemble(current, { extrasApiKey: extrasKey(), places: closer, within, viewing });
             found = { settings: assembled.settings, sources: assembled.sources };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
@@ -571,7 +585,7 @@ async function open(directories, handle) {
             const stating = [...places, userPlace()];
             const all = new Set(names);
             if (prefixes.length) {
-                for (const place of readAlong(stating, PRESETS, catalog()).order.read) {
+                for (const place of readAlong(stating, ANY_SETTING, catalog()).order.read) {
                     for (const name of Object.keys(place.overrides ?? {})) if (prefixes.some(prefix => name.startsWith(prefix))) all.add(name);
                 }
             }
@@ -646,7 +660,14 @@ async function open(directories, handle) {
                 const needsUnlock = (lengthsSet.has('amount_gen') && Number(nextSettings.amount_gen) > LIMITS.response.locked.max)
                     || (lengthsSet.has('max_context') && Number(nextSettings.max_context) > LIMITS.context.locked.max);
                 if (needsUnlock) setAtPath(nextSettings, 'power_user.max_context_unlocked', true);
-                const nextModel = (upstream ? importUpstream : modelOf)(structuredClone(nextSettings), { presets, newKey });
+                // The page holds no switch or order; the user's go on unless upstream's settings replace them.
+                const given = structuredClone(nextSettings);
+                if (!upstream) {
+                    for (const [id, value] of Object.entries(current.user.overrides)) {
+                        if ((id.startsWith(ON_PREFIX) || id.startsWith(ORDER_PREFIX)) && !Object.hasOwn(given, id)) given[id] = structuredClone(value);
+                    }
+                }
+                const nextModel = (upstream ? importUpstream : modelOf)(given, { presets, newKey });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 for (const { value } of nextModel.secrets) if (value !== extrasKey()) writeSecret(directories, SECRET_KEYS.EXTRAS, value);

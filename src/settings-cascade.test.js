@@ -103,16 +103,18 @@ test('an order that repeats without being a fixed point stops at its first repea
     assert.deepEqual(o.steps.map(s => s.order[0]), ['tab', 'device', 'chat', 'device']);
 });
 
-test('on/ for the order’s own levels resolves along the same fixed point', () => {
+test('on/ for the order’s own levels resolves along the same fixed point, each switch as the closest place has it', () => {
     const ps = places({
         chat: { overrides: { 'on/': { device: false }, x: 'chat' } },
-        device: { overrides: { 'order/': ['device'], 'on/': { chat: false }, x: 'device' } },
+        device: { overrides: { 'on/': { world: false, device: true }, x: 'device' } },
+        world: { overrides: { x: 'world' } },
     });
     const o = orderOf(ps, 'x', catalog);
-    assert.deepEqual(o.on, { device: false });
-    assert.equal(o.order[0], 'tab');
+    assert.deepEqual(o.on, { device: false }, 'a level switched off switches nothing');
     assert.equal(o.cycle, null);
     assert.equal(resolveField(ps, 'x', catalog).value, 'chat');
+    const both = places({ chat: { overrides: { 'on/': { tab: false } } }, user: { overrides: { 'on/': { world: false } } } });
+    assert.deepEqual(orderOf(both, 'x', catalog).on, { tab: false, world: false }, 'switches stated at several places combine');
 });
 
 test('statements combine as the schema says', () => {
@@ -154,75 +156,74 @@ const PRESETS = {
     Warm: { temp: 1.5, top_p: 0.95 },
     Cool: { temp: 0.3 },
     Base: { rep_pen: 1.2, top_p: 0.8 },
-    Stack: { presets: ['Base'], temp: 0.7 },
-    Loop: { presets: ['Stack', 'Loop'] },
+    Stack: { 'on/': { 'preset:Base': true }, temp: 0.7 },
+    Loop: { 'on/': { 'preset:Stack': true, 'preset:Loop': true } },
     Sorted: { 'order/': ['user', 'preset:Sorted', 'chat'] },
 };
 /** @type {import('./settings-cascade.js').Catalog} */
 const withPresets = { ...catalog, preset: key => PRESETS[key] };
+const on = (/** @type {string[]} */ ...keys) => Object.fromEntries(keys.map(key => [`preset:${key}`, true]));
 
-test('a preset is a place right after the one selecting it: its own statements win over it, it wins over farther ones', () => {
-    const ps = places({ chat: { overrides: { presets: ['Cool'] } }, user: { overrides: { presets: ['Warm'], top_p: 0.5 } } });
+test('a preset is read when on/ switches it on, after every level, the closest switch of each one winning', () => {
+    const ps = places({ chat: { overrides: { 'on/': on('Cool') } }, user: { overrides: { 'on/': on('Warm'), top_p: 0.5 } } });
     const order = orderOf(ps, 'temp', withPresets);
-    assert.deepEqual(order.order, ['tab', 'chat', 'preset:Cool', 'bookmarks', 'character', 'world', 'device', 'user', 'preset:Warm']);
+    assert.deepEqual(order.order, ['tab', 'chat', 'bookmarks', 'character', 'world', 'device', 'user', 'preset:Cool', 'preset:Warm']);
     const r = resolveField(ps, 'temp', withPresets);
     assert.deepEqual([r.value, r.level, r.place], [0.3, 'preset', 'Cool']);
-    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.5);
-    const chatStates = places({ chat: { overrides: { presets: ['Cool'], temp: 0.9 } } });
-    assert.equal(resolveField(chatStates, 'temp', withPresets).value, 0.9);
+    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.5, 'a level wins over a preset');
+    const offAtChat = places({ chat: { overrides: { 'on/': { 'preset:Warm': false } } }, user: { overrides: { 'on/': on('Warm', 'Cool') } } });
+    assert.deepEqual(orderOf(offAtChat, 'temp', withPresets).presets, ['Cool']);
+    assert.equal(resolveField(offAtChat, 'temp', withPresets).value, 0.3);
+    assert.equal(resolveField(places({ user: { overrides: { temp: 0.1 } } }), 'temp', withPresets).value, 0.1, 'a preset nobody switches on isn’t read');
 });
 
-test('presets a preset selects follow it; several follow in the order listed; a closer minus takes one back', () => {
-    const ps = places({ user: { overrides: { presets: ['Stack', 'Warm'] } } });
-    assert.deepEqual(orderOf(ps, 'temp', withPresets).order.slice(-4), ['user', 'preset:Stack', 'preset:Base', 'preset:Warm']);
+test('presets a preset switches on follow it, through the same fixed point', () => {
+    const ps = places({ user: { overrides: { 'on/': on('Stack', 'Warm') } } });
+    assert.deepEqual(orderOf(ps, 'temp', withPresets).order.slice(-4), ['user', 'preset:Stack', 'preset:Warm', 'preset:Base']);
     assert.equal(resolveField(ps, 'rep_pen', withPresets).value, 1.2);
-    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.8);
-    const minus = places({ chat: { overrides: { presets: { minus: ['Warm'] } } }, user: { overrides: { presets: ['Warm'] } } });
-    assert.equal(resolveField(minus, 'temp', withPresets).value, undefined);
-    assert.deepEqual(orderOf(minus, 'temp', withPresets).presets, []);
+    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.95);
 });
 
-test('a stated order places a preset; one it lists that isn’t selected does nothing; on/ switches one off', () => {
-    const placed = places({ user: { overrides: { 'order/': ['preset:Warm', 'chat', 'preset:Gone'], presets: ['Warm'], temp: 0.1 } } });
+test('a stated order places a preset; one it lists that isn’t on does nothing', () => {
+    const placed = places({ user: { overrides: { 'order/': ['preset:Warm', 'chat', 'preset:Gone'], 'on/': on('Warm'), temp: 0.1 } } });
     const order = orderOf(placed, 'temp', withPresets);
     assert.deepEqual(order.order.slice(0, 3), ['preset:Warm', 'chat', 'preset:Gone']);
     assert.equal(resolveField(placed, 'temp', withPresets).value, 1.5);
-    const off = places({ user: { overrides: { 'on/': { 'preset:Warm': false }, presets: ['Warm'], temp: 0.1 } }, device: { overrides: { temp: 0.2 } } });
-    assert.equal(resolveField(off, 'temp', withPresets).value, 0.2);
-    assert.deepEqual(orderOf(off, 'temp', withPresets).order.at(-1), 'preset:Warm');
 });
 
-test('a preset’s own order is read in the same fixed point; a preset selecting itself or its selector stops at the repeat', () => {
-    const sorted = places({ chat: { overrides: { temp: 0.4 } }, user: { overrides: { presets: ['Sorted'], temp: 0.6 } } });
+test('a preset’s own order is read in the same fixed point; a preset switching itself on stops at the repeat', () => {
+    const sorted = places({ chat: { overrides: { temp: 0.4 } }, user: { overrides: { 'on/': on('Sorted'), temp: 0.6 } } });
     const order = orderOf(sorted, 'temp', withPresets);
     assert.deepEqual(order.order.slice(0, 3), ['user', 'preset:Sorted', 'chat']);
     assert.equal(order.cycle, null);
     assert.equal(resolveField(sorted, 'temp', withPresets).value, 0.6);
-    const loop = places({ user: { overrides: { presets: ['Loop'] } } });
+    const loop = places({ user: { overrides: { 'on/': on('Loop') } } });
     assert.deepEqual(orderOf(loop, 'temp', withPresets).presets, ['Loop', 'Stack', 'Base']);
     assert.equal(resolveField(loop, 'temp', withPresets).value, 0.7);
 });
 
-test('a selected preset that isn’t there does nothing', () => {
-    const ps = places({ user: { overrides: { presets: ['Missing'], temp: 0.2 } } });
+test('a preset switched on that isn’t there does nothing; one viewed is read though off', () => {
+    const ps = places({ user: { overrides: { 'on/': on('Missing'), temp: 0.2 } } });
     const order = orderOf(ps, 'temp', withPresets);
     assert.equal(order.order.at(-1), 'preset:Missing');
     assert.equal(order.read.length, ps.length);
     assert.equal(resolveField(ps, 'temp', withPresets).value, 0.2);
+    const viewed = resolveField(places({}), 'temp', { ...withPresets, viewing: ['Cool'] });
+    assert.deepEqual([viewed.value, viewed.place], [0.3, 'Cool']);
 });
 
 test('an edit goes to the preset supplying the value, its index past the places given', () => {
-    const ps = places({ user: { overrides: { presets: ['Warm'] } } });
+    const ps = places({ user: { overrides: { 'on/': on('Warm') } } });
     const change = editField(ps, 'temp', 1.1, withPresets);
     assert.deepEqual(change, { op: 'set', index: ps.length, field: 'temp', value: 1.1 });
     assert.equal(orderOf(ps, 'temp', withPresets).read[ps.length].id, 'Warm');
-    const userOver = places({ user: { overrides: { presets: ['Warm'], temp: 0.9 } } });
+    const userOver = places({ user: { overrides: { 'on/': on('Warm'), temp: 0.9 } } });
     assert.deepEqual(editField(userOver, 'temp', 1.5, withPresets), { op: 'delete', index: at(userOver, 'user'), field: 'temp' });
     assert.equal(editField(ps, 'temp', 1.5, withPresets, ps.length), null);
 });
 
-test('a value read within some places only still has the order and presets every place selects', () => {
-    const ps = places({ chat: { overrides: { temp: 0.4 } }, user: { overrides: { presets: ['Warm'], temp: 0.1 } } });
+test('a value read within some places only still has the order and presets every place switches on', () => {
+    const ps = places({ chat: { overrides: { temp: 0.4 } }, user: { overrides: { 'on/': on('Warm'), temp: 0.1 } } });
     const r = resolveField(ps, 'temp', withPresets, { within: place => place.level === 'preset' || place.level === 'chat' });
     assert.equal(r.value, 0.4);
     const presetOnly = resolveField(ps, 'temp', withPresets, { within: place => place.level === 'preset' });
