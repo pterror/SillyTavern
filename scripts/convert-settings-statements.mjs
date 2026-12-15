@@ -31,7 +31,8 @@ const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('
 const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
-const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { catalogOf } = await import('../src/settings-model/settings-compat.js');
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
 const { presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
@@ -396,10 +397,36 @@ function userServers(urls, overrides) {
 }
 
 /**
+ * The statements without those of one setting's value alone that the presets the statements switch on give already:
+ * stated, they would hide what another preset switched on gives.
+ * @param {Statement[]} statements
+ * @param {Map<string, Statement[]>} presets each preset's statements, by key
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+function withoutGiven(statements, presets, label) {
+    const catalog = catalogOf(key => presets.get(key));
+    const places = [{ level: 'user', statements: statements.filter(statement => singleOf(statement) === undefined) }];
+    /** @type {string[]} */
+    const dropped = [];
+    const kept = statements.filter(statement => {
+        const id = singleOf(statement);
+        if (id === undefined) return true;
+        const resolved = resolveField(places, id, catalog);
+        const given = resolved.level === PRESET_LEVEL && JSON.stringify(resolved.value) === JSON.stringify(statement.value);
+        if (given) dropped.push(id);
+        return !given;
+    });
+    if (dropped.length) console.log(`  ${label}: ${dropped.length} value(s) a preset switched on gives left out: ${dropped.join(', ')}`);
+    return kept;
+}
+
+/**
  * @param {any} lib
  * @param {string} handle
+ * @param {Map<string, Statement[]>} presets each preset's statements as converted, by key
  */
-async function convertUser(lib, handle) {
+async function convertUser(lib, handle, presets) {
     const user = await lib.entity(TYPE.user, handle);
     if (!user) return;
     /** @type {Record<string, unknown>} */
@@ -430,7 +457,7 @@ async function convertUser(lib, handle) {
         let urls = {};
         const listed = statementsOf(overrides, { label: `user ${handle}`, servers: found => ((urls = found), []) });
         // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
-        const converted = [...(Object.keys(urls).length ? userServers(urls, overrides) : []), ...listed];
+        const converted = withoutGiven([...(Object.keys(urls).length ? userServers(urls, overrides) : []), ...listed], presets, `user ${handle}`);
         // Statements made since the app read lists are newer than the map, so they go first.
         const statements = changed(converted, { put: had ? valueOf(had) : [] });
         changes.push([SETTINGS_FIELD, statements.length ? statements : undefined]);
@@ -440,12 +467,17 @@ async function convertUser(lib, handle) {
 
 /**
  * @param {any} lib
+ * @returns {Promise<Map<string, Statement[]>>} each preset's statements as converted (or as they were), by key
  */
 async function convertPresets(lib) {
     /** @type {any[]} */
     const all = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) all.push(preset);
+    /** @type {Map<string, Statement[]>} */
+    const out = new Map();
     for (const preset of all) {
+        const listed = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === PRESET_STATEMENTS);
+        out.set(preset.key, listed ? valueOf(listed) : []);
         /** @type {Record<string, unknown>} */
         const overrides = {};
         /** @type {[string, unknown][]} */
@@ -457,9 +489,12 @@ async function convertPresets(lib) {
         }
         if (!changes.length) continue;
         const had = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === PRESET_STATEMENTS);
-        changes.push([PRESET_STATEMENTS, changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: had ? valueOf(had) : [] })]);
+        const statements = changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: had ? valueOf(had) : [] });
+        out.set(preset.key, statements);
+        changes.push([PRESET_STATEMENTS, statements]);
         await write(lib, preset, changes, `preset ${preset.key}`);
     }
+    return out;
 }
 
 /**
@@ -630,8 +665,7 @@ try {
         console.log(`${handle}${dry ? ' (dry run)' : ''}`);
         const store = await userStore({ root: path.join(dataRoot, handle) }, handle);
         servers = { handle, taken: await presetNames(store.lib), keys: new Map(), drafts: [] };
-        await convertUser(store.lib, handle);
-        await convertPresets(store.lib);
+        await convertUser(store.lib, handle, await convertPresets(store.lib));
         await convertPlaces(store.lib);
         await convertChats(store);
         if (!dry) await writeDrafts(store.lib, servers.drafts);
