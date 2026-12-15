@@ -46,6 +46,18 @@ in order and each level's statements in order; the first statement covering the 
   first, an unchanged one stays where it is, one the page no longer holds goes), and every other statement of the
   user's stays where it is.
 
+### Schemas
+
+Every setting the app knows has a schema entry: metadata, any keys and values (`public/scripts/setting-schemas.js`,
+which the server and the page both load). An entry names one setting or a family of them by a pattern, `{param}`
+standing for one or more characters other than `/`, `{param...}` for any; a parameter may be limited to listed values,
+and a metadata value that is exactly `{param}` is the value it matched (`connection/text/{type}/url` has
+`source: '{type}'`). A name several entries match takes the one with the most characters outside parameters, then the
+first listed. Groupings are metadata, never a name's prefix: `sections` (the preset kinds whose files hold the setting),
+`family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` and `source`, `view: true`, `regex` (a scope).
+A place showing a set of settings shows those a predicate over this metadata matches. A name no entry matches is no
+setting: a key of an imported file naming none is left out with a warning, and one the page holds is kept as it came.
+
 ### Presets
 
 A preset is a level of its own: a named set of setting values, like any place's. Presets aren't of a kind: any preset

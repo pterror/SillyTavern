@@ -3,7 +3,9 @@ import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
-import { connectionIdOf } from './connections.js';
+import { connectionIdOf } from '../../public/scripts/connection-settings.js';
+import { schemaOf } from '../../public/scripts/setting-schemas.js';
+import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
 /**
@@ -77,18 +79,38 @@ const lengthsOf = (section, /** @type {Record<string, unknown> | undefined} */ f
     section === 'preset.openai' ? CC_CONNECTION : section.startsWith('preset.') ? presetLengthKeys(section, file) : {};
 
 /**
- * A section's file as the settings it states; its name is the preset's.
- * @param {string} section
+ * An instruct template file with upstream's older keys renamed as its page does (`migrateInstructModeSettings`):
+ * `separator_sequence` is `output_suffix`, `names` and `names_force_groups` are `names_behavior`. Keys the file
+ * doesn't hold aren't given defaults.
  * @param {Record<string, unknown>} file
  * @returns {Record<string, unknown>}
  */
-export function sectionStatements(section, file) {
+export function instructFile(file) {
+    const migrated = structuredClone(file);
+    migrateInstructModeSettings(migrated);
+    const held = new Set(Object.keys(file));
+    if (held.has('separator_sequence')) held.add('output_suffix');
+    if (held.has('names') || held.has('names_force_groups')) held.add('names_behavior');
+    return Object.fromEntries(Object.entries(migrated).filter(([key]) => held.has(key)));
+}
+
+/**
+ * A section's file as the settings it states; its name is the preset's. A key naming no setting (none the schema
+ * has) is left out.
+ * @param {string} section
+ * @param {Record<string, unknown>} file
+ * @param {(key: string) => void} [leftOut] told each key left out
+ * @returns {Record<string, unknown>}
+ */
+export function sectionStatements(section, file, leftOut = () => {}) {
     const lengths = lengthsOf(section, file);
     /** @type {Record<string, unknown>} */
     const out = {};
     for (const [key, value] of Object.entries(file)) {
         if (key === 'name') continue;
-        out[lengths[key] ?? `${section}/${key}`] = value;
+        const setting = lengths[key] ?? `${section}/${key}`;
+        if (schemaOf(setting) === undefined) leftOut(key);
+        else out[setting] = value;
     }
     return out;
 }
@@ -185,13 +207,14 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
             warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
             read = context;
         }
+        if (section === 'template.instruct') read = instructFile(file);
         const base = /** @type {number} */ (count.get(name)) > 1 ? `${name} (${SECTION_LABELS[section]})` : name;
         let unique = base;
         for (let n = 2; used.has(unique); n++) unique = `${base} ${n}`;
         used.add(unique);
         const key = newKey(`preset:${section}:${name}`);
         byFile.set(`${section}/${name}`, key);
-        drafts.push(presetDraft(key, unique, singles(sectionStatements(section, read))));
+        drafts.push(presetDraft(key, unique, singles(sectionStatements(section, read, leftOut => warnings.push(`${SECTION_LABELS[section]} preset ${JSON.stringify(name)}: ${JSON.stringify(leftOut)} isn't a setting this app knows; left out`)))));
     }
     const presets = presetsIn(drafts);
     return {

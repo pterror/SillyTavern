@@ -12,7 +12,7 @@ import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { CONNECTION, SECTIONS, holdsSection, inSection } from './settings-model/presets.js';
 import { CONNECTION_PROFILE, pagePathsOf } from './settings-model/settings-compat.js';
-import { connectionIdOf } from './settings-model/connections.js';
+import { connectionIdOf } from '../public/scripts/connection-settings.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
 const fields = {

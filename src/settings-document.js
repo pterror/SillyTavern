@@ -8,7 +8,7 @@ import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { assemble, catalogOf, importUpstream, modelOf, selectedBundles, unitOfPath } from './settings-model/settings-compat.js';
-import { ANY_SETTING, PRESET_LEVEL, changed, editField, orderIdOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
+import { ANY_SETTING, PRESET_LEVEL, changed, covers, editField, orderIdOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, sectionFile, switchStatement, switchingIn } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
@@ -606,15 +606,17 @@ async function open(directories, handle) {
         placesOf(context) {
             return placesFor(store, current, context);
         },
-        resolve(places, names, prefixes = []) {
+        resolve(places, names, set = false) {
             const stating = [...places, userPlace()];
-            const all = new Set(names);
-            if (prefixes.length) {
-                for (const place of readAlong(stating, ANY_SETTING, catalog()).order.read) {
-                    for (const name of Object.keys(singlesOf(place))) if (prefixes.some(prefix => name.startsWith(prefix))) all.add(name);
-                }
+            const answers = Object.fromEntries(names.map(name => [name, answerOf(resolveField(stating, name, catalog()))]));
+            if (set === false) return answers;
+            const stated = new Set(readAlong(stating, ANY_SETTING, catalog()).order.read.flatMap(place => Object.keys(singlesOf(place))));
+            for (const name of stated) {
+                if (Object.hasOwn(answers, name)) continue;
+                const resolved = resolveField(stating, name, catalog());
+                if (covers(set, resolved.order.meta)) answers[name] = answerOf(resolved);
             }
-            return Object.fromEntries([...all].map(name => [name, answerOf(resolveField(stating, name, catalog()))]));
+            return answers;
         },
         async state(places, name, value, { level, place, actor, line, userAgent, session, device, avatar, groupId }) {
             const stating = [...places];

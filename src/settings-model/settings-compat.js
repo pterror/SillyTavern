@@ -4,12 +4,13 @@ import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
-import { schemaOf } from '../settings-schemas.js';
+import { schemaOf } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
-import { SERVER_URLS, connectionDefaults, connectionIdOf, connectionPathsOf, modelPathOf } from './connections.js';
+import { modelPathOf } from './connections.js';
+import { SERVER_URLS, connectionDefaults, connectionIdOf, connectionPathsOf } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -430,6 +431,12 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
     const entities = [];
     /** @type {Record<string, any>} */
     const statements = {};
+    /** @type {Record<string, unknown>} the values the page holds at paths naming no setting, by path */
+    const unknown = {};
+    const keepUnknown = (/** @type {string} */ path, /** @type {unknown} */ value) => {
+        unknown[path] = value;
+        warnings.push(`${path} isn't a setting this app knows; kept as it came`);
+    };
 
     for (const path of DEAD_PATHS) {
         if (at(settings, path) !== undefined && drop(settings, path)) warnings.push(`${path} is no longer read; dropped`);
@@ -466,6 +473,10 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         const id = `${section}/${field}`;
         seen.add(id);
         drop(settings, path);
+        if (schemaOf(id) === undefined) {
+            keepUnknown(path, value);
+            continue;
+        }
         const given = resolveField(places, id, catalog);
         if (given.level !== PRESET_LEVEL || !same(given.value, value)) values[id] = value;
     }
@@ -474,7 +485,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         for (const id of Object.keys(singlesOf(place))) {
             const section = SECTIONS.find(s => id.startsWith(`${s}/`));
             if (section === undefined || seen.has(id) || id === `${section}/name`) continue;
-            if (section === 'theme' && !THEME_FIELDS.includes(id.slice('theme/'.length))) continue;
+            if (schemaOf(id) === undefined) continue;
             values[id] = APP_DEFAULT;
         }
     }
@@ -491,7 +502,11 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
     // A value the presets the user selects give is the user's statement only when the user's is another.
     const presetIds = new Set(order.read.filter(place => place.level === PRESET_LEVEL).flatMap(place => Object.keys(singlesOf(place))));
     const stated = singlesOf({ statements: before });
-    const state = (/** @type {string} */ id, /** @type {unknown} */ value) => {
+    const state = (/** @type {string} */ id, /** @type {unknown} */ value, path = id) => {
+        if (schemaOf(id) === undefined) {
+            keepUnknown(path, value);
+            return;
+        }
         const unstatedDefault = !stateDefaults && !Object.hasOwn(stated, id);
         if (presetIds.has(id) || unstatedDefault) {
             const given = resolveField(places, id, catalog);
@@ -500,7 +515,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         values[id] = value;
     };
     /** A page's path: its connection setting's name, else the path. */
-    const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(connectionIdOf(path) ?? path, value);
+    const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(connectionIdOf(path) ?? path, value, path);
 
     const ext = settings.extension_settings ?? {};
     const urls = at(settings, SERVER_URLS);
@@ -580,8 +595,6 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
             delete settings[key];
         }
     }
-    /** @type {Record<string, unknown>} */
-    const unknown = {};
     for (const [key, value] of Object.entries(settings)) {
         if (TOP_PREFERENCES.includes(key)) {
             stateAt(key, value);
@@ -755,7 +768,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     warnings.push(...caps.warnings);
     Object.assign(settings.extension_settings, caps.settings);
 
-    for (const [key, value] of Object.entries(model.unknown)) settings[key] = structuredClone(value);
+    for (const [path, value] of Object.entries(model.unknown)) put(settings, path, structuredClone(value));
     for (const [key, value] of Object.entries(model.elsewhere)) settings[key] = structuredClone(value);
     return { settings, warnings, sources };
 }

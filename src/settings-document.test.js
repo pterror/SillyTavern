@@ -322,7 +322,7 @@ test('carries overrides in template views until reload', async () => {
     await settingsStore.writeSettingsKeys(directories, { 'power_user.context.prompts': edited });
     assert.deepEqual((await presetPorts.list(userScope(user), 'context')).current.prompts, edited);
     const updated = await presetPorts.current(userScope(user), 'context');
-    assert.equal(updated.custom_metadata, 7);
+    assert.equal(Object.hasOwn(updated, 'custom_metadata'), false, 'a key naming no setting isn\'t kept');
     assert.deepEqual(updated.prompts, edited);
     assert.equal(updated.always_force_name2, false);
     assert.deepEqual(updated.extensions, { example: { retained: true } });
@@ -363,7 +363,7 @@ test('keeps runtime options when selecting a reasoning template', async () => {
     await settingsStore.writeSettingsKeys(directories, { 'power_user.reasoning.prefix': '<edited>' });
     const current = await presetPorts.current(userScope(user), 'reasoning');
     assert.equal(current.prefix, '<edited>');
-    assert.equal(current.custom_metadata, 7);
+    assert.equal(Object.hasOwn(current, 'custom_metadata'), false, 'a key naming no setting isn\'t kept');
     assert.deepEqual(current.extensions, { example: true });
     for (const key of ['auto_parse', 'auto_expand', 'add_to_prompts', 'show_hidden', 'max_additions']) assert.equal(Object.hasOwn(current, key), false);
     await presetPorts.select(userScope(user), 'reasoning', 'Reasoning');

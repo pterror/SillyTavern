@@ -12,8 +12,8 @@ import path from 'node:path';
  * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
  *   the places a request reads, besides the user's; with no tree, the tab's line is the session's; `world`, the world
  *   of the settings' subject when it isn't the line's
- * @property {(places: import('./settings-cascade.js').Place[], names: string[], prefixes?: string[]) => Record<string, Answer>} resolve
- *   the settings named, and every setting stated under the prefixes, at the places given and the user's
+ * @property {(places: import('./settings-cascade.js').Place[], names: string[], set?: import('./settings-cascade.js').Predicate) => Record<string, Answer>} resolve
+ *   the settings named, and every setting stated whose metadata `set` covers, at the places given and the user's
  * @property {(places: import('./settings-cascade.js').Place[], name: string, value: unknown, options: StateOptions) => Promise<Answer>} state
  *   states a value (undefined: takes the statement back) at the level and place given, else where the cascade edits it;
  *   answers the setting as it now resolves

@@ -101,7 +101,7 @@ async function awaitPlaceStored(page) {
     const shown = await topRow(page);
     await expect.poll(() => page.evaluate(async () => {
         const { resolveSettings } = await import('./scripts/settings-state.js');
-        return (await resolveSettings({ prefixes: ['view/characterList/'] }))['view/characterList/place']?.value ?? null;
+        return (await resolveSettings({ names: ['view/characterList/place'] }))['view/characterList/place']?.value ?? null;
     }).then(place => place && Math.abs(place.offset - (shown?.offset ?? 0)) <= 1 ? place.row : null)).toMatch(/^character:/);
 }
 

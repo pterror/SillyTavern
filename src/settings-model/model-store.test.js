@@ -36,7 +36,12 @@ const json = value => JSON.parse(JSON.stringify(value));
 test('round-trips a chat completion preset with prompts and orders', async () => {
     const lib = await open('preset');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/openai/Default.json'), 'utf8'));
-    const preset = presetDraft('p1', 'Default', singles(sectionStatements('preset.openai', file)));
+    /** @type {string[]} */
+    const leftOut = [];
+    const preset = presetDraft('p1', 'Default', singles(sectionStatements('preset.openai', file, key => leftOut.push(key))));
+    // Upstream's per-source model list options, which no setting holds.
+    assert.deepEqual(leftOut, ['openrouter_group_models', 'openrouter_sort_models', 'chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models'].filter(key => Object.hasOwn(file, key)));
+    for (const key of leftOut) delete file[key];
     await writeDrafts(lib, [preset]);
     const read = await readDraft(lib, TYPE.preset, 'p1');
     assert.deepEqual(read, json(preset));
@@ -117,6 +122,8 @@ test('keeps character statements through a card write', async () => {
 test('keeps an instruct sequence not set apart from one set to empty', async () => {
     const lib = await open('instruct-empty');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/instruct/OpenAI Harmony (Thinking).json'), 'utf8'));
+    // A retired key, which no setting holds.
+    delete file.activation_regex;
     assert.equal(file.last_output_sequence, null);
     assert.equal(file.first_output_sequence, '');
     await writeDrafts(lib, [presetDraft('h', 'Harmony', singles(sectionStatements('template.instruct', file)))]);

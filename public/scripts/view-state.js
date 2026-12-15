@@ -1,5 +1,6 @@
 import { resolveSettings, stateSetting } from './settings-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
+import { VIEW_SETTINGS } from './setting-schemas.js';
 
 // The settings the page reads by name, as they resolve for its tab: how the page is shown (which tab, drawer or panel
 // is open, a list's filters and sorts) under `view/`, stated at the first level of each one's order (the tab unless an
@@ -39,7 +40,7 @@ export function takeViewState(resolved) {
  * change them. A name with a write on its way keeps what the page shows.
  */
 export async function refreshViewState() {
-    const resolved = await resolveSettings({ names: [...PAGE_SETTINGS], prefixes: ['view/'] });
+    const resolved = await resolveSettings({ names: [...PAGE_SETTINGS], set: VIEW_SETTINGS });
     for (const name of [...answers.keys()]) if (!Object.hasOwn(resolved, name) && !writing.has(name)) answer(name, undefined);
     for (const [name, resolvedAnswer] of Object.entries(resolved)) if (!writing.has(name)) answer(name, resolvedAnswer);
 }

@@ -30,7 +30,7 @@ import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings
 import { deviceHeaderOf, deviceIdOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
-import { VIEW_PREFIX } from '../settings-schemas.js';
+import { VIEW_SETTINGS } from '../../public/scripts/setting-schemas.js';
 import { PAGE_SETTINGS } from '../../public/scripts/page-setting-names.js';
 import { wholeCharacter } from './characters.js';
 
@@ -470,7 +470,7 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     if (device) deviceSeen(lib, device, request.get('User-Agent') ?? '').catch(error => console.error('Could not mark the device seen:', error));
     const filled = JSON.stringify(await withCharLore(lib, JSON.parse(settings)), null, 4);
     const document = settingsDocumentOf(directories);
-    const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [...PAGE_SETTINGS], [VIEW_PREFIX]) : {};
+    const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [...PAGE_SETTINGS], VIEW_SETTINGS) : {};
     const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings))).catch((error) => {
         console.error('Could not count the shown texts:', error);
         return null;
@@ -521,17 +521,18 @@ function ownerOfBody(request) {
 const isNames = (/** @type {unknown} */ v) => Array.isArray(v) && v.every(x => typeof x === 'string' && x !== '');
 
 /**
- * Settings as they resolve for the request's tab, device and line: each named one and each stated under a prefix,
- * with the level, place and preset it came from.
+ * Settings as they resolve for the request's tab, device and line: each named one and each stated one in `set` (a
+ * predicate over a setting's metadata), with the level, place and preset it came from.
  */
 router.post('/resolve', storeRoute('resolving settings', async (request, response) => {
-    const { names = [], prefixes = [] } = request.body ?? {};
-    if (!isNames(names) || !isNames(prefixes)) return response.status(400).send({ error: 'names and prefixes are lists of setting names' });
+    const { names = [], set = false } = request.body ?? {};
+    if (!isNames(names)) return response.status(400).send({ error: 'names is a list of setting names' });
+    if (typeof set !== 'boolean' && (set === null || typeof set !== 'object')) return response.status(400).send({ error: 'set is a predicate over settings\' metadata' });
     const { directories } = request.user;
     const document = settingsDocumentOf(directories);
     if (!document) return response.status(503).send({ error: 'The settings aren\'t open' });
     const context = await settingsContextOf(directories, { ...ownerOfBody(request), request });
-    response.send({ values: document.resolve(context.places ?? [], names, prefixes) });
+    response.send({ values: document.resolve(context.places ?? [], names, set) });
 }));
 
 /**

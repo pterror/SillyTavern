@@ -36,11 +36,12 @@ async function post(route, body) {
 }
 
 /**
- * @param {{ names?: string[], prefixes?: string[] } & SettingsOwner} what the settings named, and every one stated under a prefix
+ * @param {{ names?: string[], set?: unknown } & SettingsOwner} what the settings named, and every one stated whose
+ *   metadata `set` (a predicate, docs/design/settings.md) covers
  * @returns {Promise<Record<string, SettingAnswer>>}
  */
-export async function resolveSettings({ names = [], prefixes = [], ...owner }) {
-    return (await post('resolve', { names, prefixes, ...ownerBody(owner) })).values;
+export async function resolveSettings({ names = [], set = false, ...owner }) {
+    return (await post('resolve', { names, set, ...ownerBody(owner) })).values;
 }
 
 /**

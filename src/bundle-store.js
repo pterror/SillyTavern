@@ -4,7 +4,7 @@ import sanitize from 'sanitize-filename';
 
 import { settingsDocumentOf } from './settings-documents.js';
 import { deleteBundleFile, listBundleFiles, readBundleFile, renameBundleFile, writeBundleFile } from './bundle-files.js';
-import { CONNECTION, SECTIONS, holdsSection, inSection, sectionFile, sectionStatements } from './settings-model/presets.js';
+import { CONNECTION, SECTIONS, holdsSection, inSection, instructFile, sectionFile, sectionStatements } from './settings-model/presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/story-string.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
@@ -94,10 +94,11 @@ export async function writeBundle(directories, group, name, content, warnings = 
         warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(safe)}`, unconverted));
         file = context;
     }
+    if (group === 'template.instruct') file = instructFile(file);
     const preset = document.presets().find(p => p.name === safe);
     // A preset holding a section's settings would hold the connection without being a profile.
     if (group === CONNECTION && preset && SECTIONS.some(section => holdsSection(section, singlesOf(preset)))) return undefined;
-    const statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file) });
+    const statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`${JSON.stringify(key)} isn't a setting this app knows; left out`)) });
     await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name: safe, statements }] });
     return safe;
 }
