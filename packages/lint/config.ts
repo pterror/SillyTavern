@@ -51,6 +51,13 @@ export const lintConfig = {
             files: ['packages/ui/test/**', 'packages/page/test/**', 'packages/areas/*/page/**/*.test.{ts,tsx}'],
             rules: { 'no-restricted-globals': 'off' },
         },
+        // The settings' declaration modules and their generated index, which the page loads as served, by their paths in
+        // the repository: the index imports every declaration module, a declaration module only setting.js
+        // (scripts/settings-index.mjs checks it).
+        {
+            files: ['packages/areas/settings/settings-index.js', 'packages/areas/*/settings.js'],
+            rules: { 'st/declared-imports': 'off' },
+        },
         {
             files: ['packages/page/src/client.ts'],
             rules: {
