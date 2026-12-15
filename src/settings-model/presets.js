@@ -3,8 +3,7 @@ import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
-import { connectionIdOf } from '../../public/scripts/connection-settings.js';
-import { schemaOf } from '../../public/scripts/setting-schemas.js';
+import { schemaOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
@@ -69,7 +68,7 @@ export const switchStatement = (key, on = true) => ({ set: true, aspect: onAspec
 
 const CC_CONNECTION = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
     .filter(([, [, , , isConnection]]) => isConnection)
-    .map(([presetKey, [, settingKey]]) => [presetKey, connectionIdOf(`oai_settings.${settingKey}`) ?? `oai_settings.${settingKey}`])));
+    .map(([presetKey, [, settingKey]]) => [presetKey, settingAtPage(`oai_settings.${settingKey}`) ?? `oai_settings.${settingKey}`])));
 
 /**
  * The keys of a section's file that are settings of their own, and the settings.

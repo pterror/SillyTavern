@@ -67,7 +67,7 @@ async function expectLinesWhereMeasured(editor, name) {
 async function openChat(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
-        (await import('/scripts/view-state.js')).setViewState('power_user.auto_save_msg_edits', false);
+        (await import('/scripts/view-state.js')).setViewState('auto_save_msg_edits', false);
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });

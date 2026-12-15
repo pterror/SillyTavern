@@ -257,7 +257,7 @@ test('an imported chat’s locked background and persona are its statements at i
     });
     assert.ok(done.ok);
     const last = done.node_ids[done.node_ids.length - 1];
-    assert.equal((await resolveAt(last, 'background.name')).value, 'inn.png');
+    assert.equal((await resolveAt(last, 'background/name')).value, 'inn.png');
     assert.equal((await resolveAt(last, 'persona')).value, 'ann.png');
     assert.equal((await resolveAt(done.node_ids[0], 'persona')).value, 'user', 'above its last message it isn’t made');
     assert.equal((await store.chats.metadata(tree, (await lineAt(last)).at)).note_prompt, 'kept');

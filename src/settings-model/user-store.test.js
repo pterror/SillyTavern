@@ -140,17 +140,17 @@ test('keeps chosen books by id', async () => {
     assert.equal(await lib.books.rename('Shared lore', 'Renamed lore'), 'ok');
     await lib.books.write('Ann lore', { entries: {} });
     const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.deepEqual(singlesOf(back.user)['world_info_settings.world_info'], { globalSelect: ['Renamed lore'] });
+    assert.deepEqual(singlesOf(back.user)['world_info/books'], { globalSelect: ['Renamed lore'] });
     assert.equal(back.choicesByName, false);
     const next = structuredClone(back);
     next.entities.find((/** @type {any} */ e) => e.type === TYPE.persona).values.lorebook = 'Ann lore';
-    next.user.statements = changed(next.user.statements, { set: { 'world_info_settings.world_info': { globalSelect: ['Ann lore', 'Renamed lore', 'Ann lore'] } } });
+    next.user.statements = changed(next.user.statements, { set: { 'world_info/books': { globalSelect: ['Ann lore', 'Renamed lore', 'Ann lore'] } } });
     const again = await writeUserModel(lib, 'default-user', next, { previous: back });
     assert.deepEqual(again.warnings, []);
     assert.deepEqual(again.chosen.selected, ['Ann lore', 'Renamed lore']);
     const userModel = /** @type {any} */ (await readUserModel(lib, 'default-user'));
     assert.equal(userModel.entities.find((/** @type {any} */ e) => e.type === TYPE.persona).values.lorebook, 'Ann lore');
-    assert.deepEqual(singlesOf(userModel.user)['world_info_settings.world_info'], { globalSelect: ['Ann lore', 'Renamed lore'] });
+    assert.deepEqual(singlesOf(userModel.user)['world_info/books'], { globalSelect: ['Ann lore', 'Renamed lore'] });
 });
 
 test('carries over name-based book choices once', async () => {
@@ -168,7 +168,7 @@ test('carries over name-based book choices once', async () => {
     const settingsField = `${STATEMENT_PREFIX}settings`;
     const [userEntity] = await lib.entities([user]);
     const was = userEntity?.values.find(v => v.field === settingsField)?.json;
-    const selection = JSON.stringify(changed(JSON.parse(was ?? '[]'), { set: { 'world_info_settings.world_info': { globalSelect: ['Kept lore', 'Gone lore'], other: 1 } } }));
+    const selection = JSON.stringify(changed(JSON.parse(was ?? '[]'), { set: { 'world_info/books': { globalSelect: ['Kept lore', 'Gone lore'], other: 1 } } }));
     /** @type {object[]} */
     const records = [];
     const writes = historyWrites(await lib.stamper(null, records));
@@ -188,10 +188,10 @@ test('carries over name-based book choices once', async () => {
     assert.deepEqual(written.warnings.filter(w => w.includes('lore')), ['world_info_settings.world_info.globalSelect names "Gone lore", which is no lorebook; left out']);
     const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
     assert.equal(back.choicesByName, false);
-    assert.deepEqual(singlesOf(back.user)['world_info_settings.world_info'], { other: 1, globalSelect: ['Kept lore'] });
+    assert.deepEqual(singlesOf(back.user)['world_info/books'], { other: 1, globalSelect: ['Kept lore'] });
     assert.deepEqual(Object.fromEntries(back.entities.filter((/** @type {any} */ e) => e.type === TYPE.persona).map((/** @type {any} */ e) => [e.key, e.values.lorebook])), { 'a.png': '', 'b.png': 'Kept lore' });
     const values = (await lib.entities([user, persona, otherPersona])).map(e => e?.values ?? []);
-    assert.deepEqual(singlesOf({ statements: JSON.parse(/** @type {string} */ (values[0].find(v => v.field === settingsField)?.json)) })['world_info_settings.world_info'], { other: 1 });
+    assert.deepEqual(singlesOf({ statements: JSON.parse(/** @type {string} */ (values[0].find(v => v.field === settingsField)?.json)) })['world_info/books'], { other: 1 });
     assert.ok(!values[1].some(v => v.field === 'lorebook') && !values[2].some(v => v.field === 'lorebook'));
 });
 

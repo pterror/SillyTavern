@@ -47,24 +47,28 @@ import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
+import { pagePathsOf } from './setting-schemas.js';
 
-const MESSAGE_SOUND = 'power_user.play_message_sound';
-const MESSAGE_SOUND_UNFOCUSED = 'power_user.play_sound_unfocused';
-const AUTO_CONTINUE = 'power_user.auto_continue';
-const MEDIA_VOLUME = 'power_user.media_volume';
-const MEDIA_AUTOPLAY = 'power_user.media_autoplay';
-const EXTERNAL_MEDIA_FORBIDDEN = 'power_user.forbid_external_media';
-const STREAMING_FPS = 'power_user.streaming_fps';
-const STREAM_FADE_IN = 'power_user.stream_fade_in';
-const AUX_FIELD = 'power_user.aux_field';
-const SEND_ON_ENTER = 'power_user.send_on_enter';
-const AUTO_SAVE_EDITS = 'power_user.auto_save_msg_edits';
-const CONFIRM_DELETE = 'power_user.confirm_message_delete';
-const ALWAYS_ALLOW_CARD_CSS = 'power_user.always_allow_custom_css';
-const IMAGE_OVERSWIPE_SETTING = 'power_user.image_overswipe';
-const MARKDOWN_HOTKEYS = 'power_user.enable_md_hotkeys';
-const EDITOR_TOOLBAR = 'power_user.editor_toolbar';
-const CONTINUE_ON_SEND = 'power_user.continue_on_send';
+const MESSAGE_SOUND = 'play_message_sound';
+const MESSAGE_SOUND_UNFOCUSED = 'play_sound_unfocused';
+const AUTO_CONTINUE = 'auto_continue';
+const MEDIA_VOLUME = 'media_volume';
+const MEDIA_AUTOPLAY = 'media_autoplay';
+const EXTERNAL_MEDIA_FORBIDDEN = 'forbid_external_media';
+const STREAMING_FPS = 'streaming_fps';
+const STREAM_FADE_IN = 'stream_fade_in';
+const AUX_FIELD = 'aux_field';
+const SEND_ON_ENTER = 'send_on_enter';
+const AUTO_SAVE_EDITS = 'auto_save_msg_edits';
+const CONFIRM_DELETE = 'confirm_message_delete';
+const ALWAYS_ALLOW_CARD_CSS = 'always_allow_custom_css';
+const IMAGE_OVERSWIPE_SETTING = 'image_overswipe';
+const MARKDOWN_HOTKEYS = 'enable_md_hotkeys';
+const EDITOR_TOOLBAR = 'editor_toolbar';
+const CONTINUE_ON_SEND = 'continue_on_send';
+
+/** The paths of the page's settings that PAGE_SETTINGS hold, which the page reads through the cascade instead. */
+const PAGE_SETTING_PATHS = new Set(PAGE_SETTINGS.flatMap(name => pagePathsOf(name)));
 
 /** @type {(() => void)[]} shows each page setting bound to a control in it */
 const pageControls = [];
@@ -117,10 +121,10 @@ function bindPageControl(name, selector, fallback, { counter, event = 'input' } 
     watchViewState(name, show);
     pageControls.push(show);
 }
-const AUTO_SWIPE = 'power_user.auto_swipe';
-const AUTO_SWIPE_MINIMUM_LENGTH = 'power_user.auto_swipe_minimum_length';
-const AUTO_SWIPE_BLACKLIST = 'power_user.auto_swipe_blacklist';
-const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'power_user.auto_swipe_blacklist_threshold';
+const AUTO_SWIPE = 'auto_swipe';
+const AUTO_SWIPE_MINIMUM_LENGTH = 'auto_swipe_minimum_length';
+const AUTO_SWIPE_BLACKLIST = 'auto_swipe_blacklist';
+const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'auto_swipe_blacklist_threshold';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -788,7 +792,7 @@ export async function loadPowerUserSettings(settings, data) {
         delete settings.power_user.console_log_prompts;
         for (const [key, value] of Object.entries(settings.power_user)) {
             if (newUiStarted() && SERVER_OWNED.has(`power_user.${key}`)) continue;
-            if (PAGE_SETTINGS.includes(`power_user.${key}`)) continue;
+            if (PAGE_SETTING_PATHS.has(`power_user.${key}`)) continue;
             power_user[key] = value;
         }
     }
@@ -1927,9 +1931,9 @@ jQuery(() => {
 
     bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
     bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
-    bindPageControl('power_user.smooth_streaming', '#smooth_streaming', false);
-    bindPageControl('power_user.smooth_streaming_no_think', '#smooth_streaming_no_think', false);
-    bindPageControl('power_user.smooth_streaming_speed', '#smooth_streaming_speed', 50);
+    bindPageControl('smooth_streaming', '#smooth_streaming', false);
+    bindPageControl('smooth_streaming_no_think', '#smooth_streaming_no_think', false);
+    bindPageControl('smooth_streaming_speed', '#smooth_streaming_speed', 50);
 
     $('input[name="font_scale"]').on('input', async function (e, data) {
         const applyMode = data?.forced ? 'forced' : 'normal';

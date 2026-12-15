@@ -305,11 +305,11 @@ test('states a connection profile\'s connection and options as the settings they
     assert.deepEqual(overrides('Router'), {
         'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
         'connection/proxy/url': 'http://proxy', 'connection/proxy/password': 'pw', 'connection/secret': 's1',
-        'connection/chat/prompt_post_processing': '', 'power_user.custom_stopping_strings': '["END"]', 'power_user.user_prompt_bias': '',
+        'connection/chat/prompt_post_processing': '', 'custom_stopping_strings': '["END"]', 'user_prompt_bias': '',
     });
     assert.deepEqual(overrides('Llama'), {
         'connection/api': 'textgenerationwebui', 'connection/text/source': 'llamacpp', 'connection/text/url': 'http://127.0.0.1:8080',
-        'power_user.tokenizer': 12, 'power_user.instruct.enabled': false, 'power_user.sysprompt.enabled': true,
+        'tokenizer': 12, 'instruct/enabled': false, 'sysprompt/enabled': true,
     });
 });
 
@@ -320,9 +320,9 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'selection', group: 'preset.openai', path: 'oai_settings.preset_settings_openai' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'preset.textgenerationwebui/temp', path: 'textgenerationwebui_settings.temp' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'textgenerationwebui_settings.streaming', path: 'textgenerationwebui_settings.streaming' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'template.instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
-    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'power_user.instruct.enabled', path: 'power_user.instruct.enabled' });
+    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'instruct/enabled', path: 'power_user.instruct.enabled' });
     assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'field', field: 'template.context/trim_sentences', path: 'power_user.trim_sentences' });
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
     assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });

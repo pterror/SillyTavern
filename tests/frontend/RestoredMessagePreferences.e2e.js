@@ -86,10 +86,10 @@ test('keeps compact mobile input and click-to-edit alongside a saved action menu
 
 test('creator subtitle and stream fade preferences are read again after reload', async ({ page }) => {
     await page.locator('#user-settings-button .drawer-toggle').click();
-    const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && response.request().postDataJSON()?.name === 'power_user.aux_field');
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && response.request().postDataJSON()?.name === 'aux_field');
     await page.locator('#aux_field').selectOption('creator');
     await saved;
-    const fadeSaved = page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && response.request().postDataJSON()?.name === 'power_user.stream_fade_in');
+    const fadeSaved = page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && response.request().postDataJSON()?.name === 'stream_fade_in');
     await page.locator('#stream_fade_in').check();
     await fadeSaved;
     await page.reload();

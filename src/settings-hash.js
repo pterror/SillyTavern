@@ -1,6 +1,7 @@
 import { FIELDS, SERVER_FAMILIES } from '@st/settings/protocol';
 import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
+import { pagePathsOf } from '../public/scripts/setting-schemas.js';
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVER_FAMILIES.includes(field.family)).map(field => field.path)];
 
@@ -10,7 +11,7 @@ const SERVER_WRITTEN_PATHS = [
     'world_info_settings.world_info', 'power_user.persona_data', 'power_user.personas', 'power_user.persona_descriptions',
     'persona', 'username', 'personas',
 ];
-const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS];
+const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name))];
 
 /**
  * @param {Record<string, any>} settings

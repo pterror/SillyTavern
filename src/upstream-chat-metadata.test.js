@@ -12,7 +12,7 @@ test('reads the background a stored CSS url names', () => {
 });
 
 test('makes upstream\'s locked background the chat\'s statement of the background', () => {
-    expect(fromUpstreamMetadata({ custom_background: 'url("backgrounds/tavern.png")', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: singles({ 'background.name': 'tavern.png' }) });
+    expect(fromUpstreamMetadata({ custom_background: 'url("backgrounds/tavern.png")', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: singles({ 'background/name': 'tavern.png' }) });
     expect(fromUpstreamMetadata({ custom_background: '', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: [] });
     expect(fromUpstreamMetadata({ note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: [] });
 });

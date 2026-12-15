@@ -35,7 +35,7 @@ describe('the settings schema', () => {
         expect(schemaOf('connection/chat/openrouter/providers')).toEqual({ page: ['oai_settings.openrouter_providers'], sections: ['preset.openai'], connection: 'chat', source: 'openrouter', default: [] });
         expect(schemaOf('connection/text/url')).toEqual({ connection: 'text' });
         expect(schemaOf('regex/scoped')).toEqual({ regex: 'scoped' });
-        expect(schemaOf('power_user.auto_continue')).toEqual({ page: ['power_user.auto_continue'], combine: 'merge', default: { enabled: false, allow_chat_completions: false, target_length: 400 } });
+        expect(schemaOf('auto_continue')).toEqual({ page: ['power_user.auto_continue'], combine: 'merge', default: { enabled: false, allow_chat_completions: false, target_length: 400 } });
     });
 
     test('a name no entry has is no setting', () => {

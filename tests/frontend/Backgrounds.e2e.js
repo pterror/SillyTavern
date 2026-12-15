@@ -81,7 +81,7 @@ async function stateBackground(page, level, file) {
     await page.evaluate(async ({ level, file }) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/settings/state', { method: 'POST', headers, body: JSON.stringify({ name: 'background.name', value: file, level }) });
+        const response = await fetch('/api/settings/state', { method: 'POST', headers, body: JSON.stringify({ name: 'background/name', value: file, level }) });
         if (!response.ok) throw new Error(`state failed: ${response.status} ${await response.text()}`);
     }, { level, file });
 }

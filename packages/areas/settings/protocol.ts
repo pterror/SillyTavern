@@ -465,7 +465,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'n_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.n',
+        setting: 'text/n',
         kind: 'number',
         label: 'Swipes per generation',
         min: 1,
@@ -695,7 +695,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'max_tokens_second_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.max_tokens_second',
+        setting: 'text/max_tokens_second',
         kind: 'range',
         label: 'Max Tokens per Second',
         min: 0,
@@ -1006,7 +1006,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'include_reasoning_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.include_reasoning',
+        setting: 'text/include_reasoning',
         kind: 'checkbox',
         label: 'Request model reasoning',
         family: 'textgen',
@@ -1036,7 +1036,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'seed_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.seed',
+        setting: 'text/seed',
         kind: 'number',
         label: 'Seed',
         tip: 'Seed_desc',
@@ -1045,14 +1045,14 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'send_banned_tokens_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.send_banned_tokens',
+        setting: 'text/send_banned_tokens',
         kind: 'checkbox',
         label: 'Banned Tokens',
         family: 'textgen',
     },
     {
         id: 'global_banned_tokens_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.global_banned_tokens',
+        setting: 'text/global_banned_tokens',
         kind: 'text',
         label: 'Global list',
         family: 'textgen',
@@ -1109,35 +1109,35 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'max_context_unlocked',
-        setting: 'power_user.max_context_unlocked',
+        setting: 'max_context_unlocked',
         kind: 'checkbox',
         label: 'Unlocked',
         family: 'common',
     },
     {
         id: 'streaming_textgenerationwebui',
-        setting: 'textgenerationwebui_settings.streaming',
+        setting: 'text/streaming',
         kind: 'checkbox',
         label: 'Streaming',
         family: 'common',
     },
     {
         id: 'streaming_kobold',
-        setting: 'kai_settings.streaming_kobold',
+        setting: 'kobold/streaming',
         kind: 'checkbox',
         label: 'Streaming',
         family: 'common',
     },
     {
         id: 'streaming_novel',
-        setting: 'nai_settings.streaming_novel',
+        setting: 'novel/streaming',
         kind: 'checkbox',
         label: 'Streaming',
         family: 'common',
     },
     {
         id: 'wi_scan_depth',
-        setting: 'world_info_settings.world_info_depth',
+        setting: 'world_info/depth',
         kind: 'number',
         label: 'Scan depth (messages)',
         tip: 'How many of the newest messages are scanned for keys.',
@@ -1149,7 +1149,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_budget',
-        setting: 'world_info_settings.world_info_budget',
+        setting: 'world_info/budget',
         kind: 'number',
         label: 'Budget (% of context)',
         tip: 'Entries past this share of the context are left out.',
@@ -1161,7 +1161,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_budget_cap',
-        setting: 'world_info_settings.world_info_budget_cap',
+        setting: 'world_info/budget_cap',
         kind: 'number',
         label: 'Budget cap (tokens)',
         tip: 'A token limit on top of the percentage. 0 for no cap.',
@@ -1173,7 +1173,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_min_activations',
-        setting: 'world_info_settings.world_info_min_activations',
+        setting: 'world_info/min_activations',
         kind: 'number',
         label: 'Min activations',
         tip: 'Keeps scanning older messages until this many entries activate or the budget is full. 0 to disable. Disables recursion.',
@@ -1186,7 +1186,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_min_activations_depth_max',
-        setting: 'world_info_settings.world_info_min_activations_depth_max',
+        setting: 'world_info/min_activations_depth_max',
         kind: 'number',
         label: 'Max depth (messages)',
         tip: '0 for the whole chat.',
@@ -1198,7 +1198,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_max_recursion_steps',
-        setting: 'world_info_settings.world_info_max_recursion_steps',
+        setting: 'world_info/max_recursion_steps',
         kind: 'number',
         label: 'Max recursion steps',
         tip: '0 for no limit, 1 for no recursion, 2 for one round, and so on. Disables Min activations.',
@@ -1211,7 +1211,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_character_strategy',
-        setting: 'world_info_settings.world_info_character_strategy',
+        setting: 'world_info/character_strategy',
         kind: 'select',
         label: 'Insertion strategy',
         tip: 'Chat and persona lorebooks always come first.',
@@ -1224,7 +1224,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_include_names',
-        setting: 'world_info_settings.world_info_include_names',
+        setting: 'world_info/include_names',
         kind: 'checkbox',
         label: 'Include names',
         tip: 'Each message is scanned with its sender’s name in front.',
@@ -1232,7 +1232,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_recursive',
-        setting: 'world_info_settings.world_info_recursive',
+        setting: 'world_info/recursive',
         kind: 'checkbox',
         label: 'Recursive scan',
         tip: 'The text of activated entries is scanned for more keys.',
@@ -1240,7 +1240,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_case_sensitive',
-        setting: 'world_info_settings.world_info_case_sensitive',
+        setting: 'world_info/case_sensitive',
         kind: 'checkbox',
         label: 'Case-sensitive',
         tip: '“Rose” won’t match “rose”.',
@@ -1248,7 +1248,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_match_whole_words',
-        setting: 'world_info_settings.world_info_match_whole_words',
+        setting: 'world_info/match_whole_words',
         kind: 'checkbox',
         label: 'Match whole words',
         tip: '“cat” won’t match “category”.',
@@ -1256,7 +1256,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_use_group_scoring',
-        setting: 'world_info_settings.world_info_use_group_scoring',
+        setting: 'world_info/use_group_scoring',
         kind: 'checkbox',
         label: 'Use group scoring',
         tip: 'Within an inclusion group, only the entries with the most key matches can be picked.',
@@ -1264,7 +1264,7 @@ const FIELD_ENTRIES: readonly FieldEntry[] = [
     },
     {
         id: 'wi_overflow_alert',
-        setting: 'world_info_settings.world_info_overflow_alert',
+        setting: 'world_info/overflow_alert',
         kind: 'checkbox',
         label: 'Alert on overflow',
         tip: 'Shows a notice when entries were left out of the budget.',
