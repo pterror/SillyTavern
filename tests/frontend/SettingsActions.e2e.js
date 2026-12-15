@@ -124,8 +124,10 @@ test.describe('settings actions', () => {
                     [settingAtPage('oai_settings.prompts')]: prompts,
                     [settingAtPage('oai_settings.prompt_order')]: promptOrder,
                     [settingAtPage('textgenerationwebui_settings.logit_bias')]: logitBias,
+                    // The main prompt's quick edit is the system prompt both modes read.
+                    'sysprompt/content': 'From the preset.',
                 },
-                keys: { 'oai_settings.prompts': prompts, 'oai_settings.prompt_order': promptOrder, 'textgenerationwebui_settings.logit_bias': logitBias },
+                keys: { 'oai_settings.prompts': prompts, 'oai_settings.prompt_order': promptOrder, 'textgenerationwebui_settings.logit_bias': logitBias, 'power_user.sysprompt.content': 'From the preset.' },
             };
         });
         expect((await act(page, 'presets.all.import', { name: 'Prompts', settings, overwrite: false })).ok).toBe(true);
@@ -154,7 +156,7 @@ test.describe('settings actions', () => {
         expect((await act(page, 'settings.switch', { level, on: false })).ok).toBe(true);
         await expect.poll(async () => (await shown()).main).toBe(before.main);
         const off = await shown();
-        expect(off).toMatchObject({ quickEdit: before.main, ordered: before.ordered, bias: before.bias, biasShown: before.biasShown });
+        expect(off).toMatchObject({ quickEdit: before.quickEdit, ordered: before.ordered, bias: before.bias, biasShown: before.biasShown });
         await expect.poll(async () => (await shown()).listed).toEqual(before.listed);
 
         expect((await act(page, 'settings.switch', { level, on: true })).ok).toBe(true);
